@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from hearth import sdmx_json
 from hearth.data_output import Question, matching_reply
 from hearth.data_shape import MAX_ROWS, PREVIEW_CHARS, preview
 from hearth.data_tree import Data, exact_path, parse
@@ -45,6 +46,9 @@ def render_data(
     if (parsed := parse(text, kind)) is None:
         return None
     (value,) = parsed
+    if not (query and exact_path(query)) and (table := sdmx_json.read(value)) is not None:
+        # An SDMX-JSON data message reads as labelled rows, one per observation.
+        return DataReply(*sdmx_json.render(table, query, limit, offset or 0))
     try:
         return _json(value, text, query, limit, fetched_at, offset)
     except (ValueError, RecursionError):

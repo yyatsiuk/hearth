@@ -11,7 +11,8 @@ TABLE_RESULT_LIMIT = 2400
 
 def table_url(url: str) -> bool:
     try:
-        return urlsplit(url).path.lower().endswith((".csv", ".xlsx"))
+        # A .zip is read as a table when it holds a workbook or a CSV (FAOSTAT's bulk files).
+        return urlsplit(url).path.lower().endswith((".csv", ".xlsx", ".zip"))
     except ValueError:
         return False
 
@@ -24,6 +25,18 @@ class Focus:
 
 
 current_focus: ContextVar[Focus | None] = ContextVar("hearth_read_focus", default=None)
+# A whole read whose reply is shown, not saved: a data file over the inline cap then answers
+# with its columns and first rows instead of a size error (the scrape tool sets it).
+table_preview: ContextVar[bool] = ContextVar("hearth_table_preview", default=False)
+
+
+@contextmanager
+def previewing(enabled: bool) -> Iterator[None]:
+    token = table_preview.set(enabled)
+    try:
+        yield
+    finally:
+        table_preview.reset(token)
 
 
 @contextmanager

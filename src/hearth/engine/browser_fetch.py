@@ -22,8 +22,9 @@ from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser import _bounded_close, _finish_cleanup
 from hearth.engine.cdp_targets import Session, TargetGuard
 from hearth.engine.detect import detect
-from hearth.engine.direct import PDF_CAP, TEXT_CAP, RawResource, content_kind
+from hearth.engine.direct import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.request_feedback import RequestFeedback
+from hearth.engine.table_archive import size_text
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Document
 from hearth.ports import Admission, DispatchLease, Gatekeeper
@@ -39,6 +40,11 @@ def _refused_response(status: int, headers: Mapping[str, str]) -> bool:
         or headers.get("cf-mitigated", "").lower() == "challenge"
         or "retry-after" in headers
     )
+
+
+def _too_large(cap: int, size: int | None) -> BodyTooLarge:
+    found = f": the file is {size_text(size)} ({size:,} bytes)" if size is not None else ""
+    return BodyTooLarge(f"Browser response exceeds size cap of {cap} bytes{found}")
 
 
 class _Request(BaseModel):
@@ -669,7 +675,13 @@ class BrowserFetch:
         cap = PDF_CAP if kind == "pdf" else TEXT_CAP
         if kind == "json" and self._feed_cap:
             cap = self._feed_cap  # a named feed (request_context.larger_feed)
+        declared = headers.get("content-length", "")
+        size = int(declared) if declared.isdecimal() else None
+        # A body no cap here admits is not read at all, and its size is said: an 87.4 MB
+        # workbook read 5 MiB and answered "check the network" (dol.gov, 2026-11-30).
         try:
+            if size is not None and size > max(cap, PDF_CAP):
+                raise _too_large(cap, size)
             while True:
                 chunk = await self.session.send("IO.read", {"handle": handle, "size": 65536})
                 data = (
@@ -680,7 +692,7 @@ class BrowserFetch:
                 if not body and data.lstrip().startswith(b"%PDF-"):
                     cap = PDF_CAP
                 if len(body) + len(data) > cap:
-                    raise ValueError(f"Browser response exceeds size cap of {cap} bytes")
+                    raise _too_large(cap, size)
                 body.extend(data)
                 if chunk["eof"]:
                     break

@@ -23,6 +23,8 @@ from hearth.policy import normalize_url
 from hearth.ports import Gatekeeper
 
 log = logging.getLogger(__name__)
+# "zip" is a zipped data file: a CSV with its side files (FAOSTAT's bulk downloads).
+type TableKind = Literal["office", "text", "other_office", "zip"]
 
 
 class TableSource(BaseModel):
@@ -32,7 +34,7 @@ class TableSource(BaseModel):
     fetched_at: datetime
     mime: str = ""  # Older manifests came only from files above the inline cap.
     encoding: str
-    kind: Literal["office", "text", "other_office"]
+    kind: TableKind
 
     async def check_hops(self, gate: Gatekeeper) -> None:
         for hop in self.hops:

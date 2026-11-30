@@ -10,6 +10,23 @@ from hearth.keyed_rows import parts
 
 _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")
 _KEY = re.compile(r"(?:^|[_\W])(?:id|identifier|code|key|number|year|date|time|period)$")
+# A wide table names one column per year: FAOSTAT's Y2015, a plain 2015, World Bank's
+# "2015 [YR2015]". A year the question names selects that column (2026-11-30 FAOSTAT run).
+_YEAR_COLUMN = re.compile(r"[A-Za-z]{0,2} ?((?:1[5-9]|2[0-2])\d\d)(?: ?\[[A-Za-z]{0,4}\d{4}\])?")
+_UNIT = re.compile(r"(?:^|[_\W])units?(?:$|[_\W])")
+_TIME = re.compile(r"(?:year|date|time|period)$")
+_TIME_NAMES = {"time_period", "time period", "year", "date", "period", "time"}
+_FUNCTION = frozenset(
+    {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "per", "the", "to"}
+)
+# The measure of a long table when none is named: FAOSTAT's Value, SDMX-CSV's OBS_VALUE.
+_VALUE_NAMES = ("obs_value", "value", "observation value")
+
+
+def year_column(name: object) -> str | None:
+    """The year a column's name is, or None."""
+    match = _YEAR_COLUMN.fullmatch(str(name).strip()) if name is not None else None
+    return match[1] if match else None
 
 
 def _words(value: str) -> tuple[str, ...]:
@@ -43,10 +60,17 @@ class Query:
             full = " ".join(parts)
             if full and full in phrases:
                 return full, True
-            # Labels, unlike paragraphs, can identify a row by a whole-word fragment.
+            # Labels, unlike paragraphs, can identify a row by a whole-word fragment, but not
+            # by a function word alone: "of" from "United States of America" made "Beer of
+            # barley" a row key of its own beside Wheat (FAOSTAT, 2026-11-30).
             if len(parts) <= 16:
                 for part in _spans(parts):
-                    if part in phrases and len(part) >= 2 and any(c.isalpha() for c in part):
+                    if (
+                        part in phrases
+                        and len(part) >= 2
+                        and any(c.isalpha() for c in part)
+                        and not _FUNCTION.issuperset(part.split())
+                    ):
                         return part, False
             return "", False
 
@@ -73,6 +97,14 @@ def _keys(first: Sequence[object], ids: frozenset[int]) -> tuple[frozenset[int],
     return ids, keys
 
 
+def _value_column(names: Sequence[str], keys: set[int]) -> list[int]:
+    for wanted in _VALUE_NAMES:
+        for i, name in enumerate(names):
+            if name == wanted and i not in keys:
+                return [i]
+    return []
+
+
 class RowMatch(NamedTuple):
     rank: tuple[int, int, int]
     indices: list[int]
@@ -88,6 +120,9 @@ class Columns:
     selected: tuple[int, ...]
     catalog: tuple[str, ...]
     only_header: bool
+    periods: tuple[int, ...] = ()  # year columns the question names, shown one per line
+    units: tuple[int, ...] = ()  # shown beside a measure: "t" says the value is in tonnes
+    times: tuple[int, ...] = ()  # a period or date key, which dates the value
 
     @classmethod
     def infer(cls, header: Sequence[object], first: Sequence[object], query: Query) -> "Columns":
@@ -101,6 +136,14 @@ class Columns:
                 matches = [i for i, key in enumerate(names) if key.startswith(word)]
                 if len(matches) == 1 and matches[0] not in selected:
                     selected.append(matches[0])
+        periods = [
+            i
+            for i, v in enumerate(header)
+            if year_column(v) in query.digits and i not in keys and i not in selected
+        ]
+        selected += periods
+        if not set(selected) - keys:
+            selected += _value_column(names, keys)
         # In an all-text table the first value alone cannot distinguish keys from measures.
         measure_indices = set(range(len(header))) - keys or set(range(1, len(header))) - ids
         measures = [
@@ -120,19 +163,42 @@ class Columns:
             tuple(sorted(selected)),
             catalog,
             query.whole in names,
+            tuple(periods),
+            tuple(i for i, name in enumerate(names) if _UNIT.search(name) and i not in periods),
+            # SDMX's TIME_PERIOD before its WORK_PERIOD: a plainer name is the date.
+            tuple(
+                sorted(
+                    (i for i in ids if _TIME.search(names[i])),
+                    key=lambda i: (names[i] not in _TIME_NAMES, i),
+                )
+            ),
         )
 
-    def projection(self, labels: list[int], limit: int) -> tuple[int, ...]:
-        measures = [i for i in self.selected if i not in self.keys] or list(self.selected)
-        other_labels = [i for i in labels if i not in self.keys]
-        # Keep the requested value and its matching label even when keys alone fill the budget.
+    def projection(
+        self,
+        labels: list[int],
+        limit: int,
+        *,
+        periods: bool = True,
+        row: Sequence[object] | None = None,
+    ) -> tuple[int, ...]:
+        selected = [i for i in self.selected if periods or i not in self.periods]
+        measures = [i for i in selected if i not in self.keys] or list(selected)
+        units = [
+            i
+            for i in (self.units if measures or not periods else ())
+            if row is None or (i < len(row) and row[i] not in (None, ""))
+        ]
+        # Keep the requested value, the cells that matched the question, its date and unit
+        # even when keys alone fill the budget: an SDMX-CSV export has 30 key columns.
         order = (
             *self.keys[:1],
             *measures[:1],
-            *other_labels[:1],
-            *self.keys,
-            *self.selected,
             *labels,
+            *self.times[:1],
+            *units,
+            *self.keys,
+            *selected,
         )
         return tuple(sorted(list(dict.fromkeys(order))[:limit]))
 
@@ -146,6 +212,7 @@ class Columns:
                 break
             if cell is not None and i in self.identifiers and str(cell).casefold() in query.phrases:
                 identifiers.add(str(cell).casefold())
+                indices.append(i)
             if isinstance(cell, str) and any(c.isalpha() for c in cell):
                 part, full = query.label(cell)
                 if part:

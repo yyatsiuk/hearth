@@ -725,16 +725,117 @@ and the first row of each key comes before a second of any. A part with a capita
 that found no row is said so: "No row names: Fresno." Before, the Census places
 file asked for "Austin city" and "San Jose city" returned San Jose twice and Austin never,
 because a name matching more of the question's words won alone (2026-11-26 civic re-run).
-A question in one part ranks as before. When no measure column is named and at most five
+A question in one part is grouped the same way, so names of one column given without commas
+are alternatives and names of different columns must all hold: on FAOSTAT's production
+file "India Russian Federation Wheat Production 2022" returned only the Russian Federation
+row and, with "United States of America" added, only that row, because the longer name held
+more of the question's words; the same question with commas returned 63 rows, since "of"
+from "United States of America" made "Beer of barley, malted" a key beside Wheat (main
+`75fab5b` did the same, 2026-11-30). A label fragment made only of function words ("of",
+"the", "and") no longer matches. In a question in one part the capitalised words are not
+taken as one name every row must hold, as "Korea Mexico Germany" is three countries; the
+parts' names and "No row names" apply to a question in parts. A row whose possible words
+are a subset of a key already found is skipped before its cells are decoded (the CSV
+pre-filter and the workbook's shared-string test below), which is what makes the grouping
+safe to skip by. The three countries' wheat rows came in 12.4 s on the 520 MiB file, with
+commas 13.3 s. When no measure column is named and at most five
 rows match, they come with every column if the row is no wider than 12 columns and the
-reply fits; otherwise the reply lists source column names within the budget and asks for
-one. DOR's Seattle row came without its three rates until a second call named them. A
+reply fits; a wider row comes as `column: value` lines of its non-empty cells, a "Row N:"
+line before each, when they fit; otherwise the reply lists source column names within the
+budget and asks for one. DOR's Seattle row came without its three rates until a second call
+named them, and a childcare price map's San Mateo row (14 columns) came with its five key
+columns and the note, after which the panel agent gave up (2026-11-30); main did the same.
+Now the one call shows all fourteen values, `mcinfant_weekly_median: 554.56` among them. A
 column name alone returns the first rows from sheets with that heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 if decoding
 fails.
 The count includes ties that exceed the budget. Concurrent questions share the source
 download and each worker scans a pinned copy. Later questions can reuse the same bytes
 within the file cache lifetime. The retained file contains the original bytes. Each
 workbook lookup reopens the ZIP and decodes worksheet XML in its own worker.
+
+**Official data series** (2026-11-30). A twelve-task run on official statistics (FAOSTAT,
+World Bank, Eurostat, UN, OECD, IMF, BLS, BEA, EIA, WHO) ended 8 answered, 2 partial and 2
+failed, and the failures and the slow tasks came from four reading defects, each reproduced
+on main `75fab5b`. What changed, with the reply before and after (each read in its own empty
+home, `--no-fallback`, wall seconds of the CLI call):
+
+| Read | Before | After |
+|---|---|---|
+| OECD SDMX API, `format=csvfilewithlabels` (1,524 bytes) | `UNSUPPORTED (binary)`, saved as `.bin`; 2.9 s | `ok · text`, the three rows; with "Korea Mexico Germany 2023 hours" a 3-row table with country, `TIME_PERIOD` 2023 and `OBS_VALUE` 1338.8, 2228.3, 1872; 3.1 s |
+| The same, `format=jsondata` | metadata and `data.dataSets: 1 object`; with the query, dimension labels and no value; 3.1 s | one row per observation (section 8, SDMX-JSON); 2.6 s |
+| UN WPP2024 demographic indicators, 24.9 MiB XLSX, "Nigeria 2000 2010 2020 Total Population, as of 1 July (thousands)" | "Rows: 2 matched", both title lines; "Columns: United Nations"; 6.5 s | Nigeria's 2000, 2010 and 2020 rows with that column (126382.494, 166642.886, 213996.181); 7.4 s |
+| The same with `offset=1500000`, `max_chars=3000` | `ERROR (size_limit)` | `ok`: the file's size, why offset cannot page it, every column name and the first rows |
+| FAOSTAT `Trade_CropsLivestock_E_Americas.zip` (9.6 MiB), Brazil's green coffee exports 2015-2022 | `ERROR (network) Browser response exceeds size cap of 5242880 bytes`; 3.0 s | eight lines in tonnes, one per year, and the archive's other files named; 3.2 s (5.9 s before the scan speed-up below) |
+| FAOSTAT `Trade_CropsLivestock_E_All_Data_(Normalized).zip` (260.8 MiB) | the same network error | `ERROR (size_limit)` naming 260.8 MiB and the 96 MiB cap, from the declared length, nothing downloaded; 2.0 s |
+
+- **CSV by content** (`delimited.py`, `table_text.py`). A text body is a table when most of
+  its first 200 records share one width under one of `,`, tab, `;` or `|`, after at most 16
+  title rows, and its header has short, mostly distinct labels. The width must be 2 when the
+  server calls the body CSV (a CSV media type, an SDMX `+csv` type or a `.csv`/`.tsv`
+  attachment name) and 3 otherwise, so a log line ("12:00:01,123 INFO ...") is not taken for
+  a two-column table; a body that starts with `<`, `{` or `[` never is. Such a body served
+  as an SDMX CSV type, `text/plain` or a binary type reads as text and is cached whole; a
+  query then selects its rows with the scan below, in the same worker. `+csv` types are text
+  everywhere (`content_kind`).
+- **The header under a title block** (`table_header.py`). The header is the first of the
+  top 64 rows that fills at least half as many cells as the widest of them, and two at
+  least; a title, a note or a group label fills one. WPP2024 puts its header on row 17,
+  under titles, a citation and the group label "Population". A sheet whose first row is the
+  header keeps it. The workbook reader decodes those 64 rows of every sheet before skipping
+  rows by their shared strings: the second sheet had skipped its header after the first
+  sheet's match and taken a Nigeria row for it. Column words are split as the question's
+  are, so "Population," in a column name is not taken for a row name.
+- **Columns a value needs.** A column named for a year the question asks for (`Y2015`,
+  `2015`, `2015 [YR2015]`) is selected, and each asked year of a matched row is a line of its
+  own beside the row's labels and unit: FAOSTAT's regional files hold a column per year,
+  and Brazil's exports were one row of 201 columns. A long table with no measure named
+  shows its `Value`/`OBS_VALUE` column. The cells that matched the question, a period key
+  (`TIME_PERIOD` before `WORK_PERIOD`) and a unit column with a value come before other key
+  columns: an SDMX-CSV export has 30 key columns, and the first answer showed twelve codes
+  and no year.
+- **Zipped data files** (`table_archive.py`). A `.zip` address is read directly and is a
+  table when it holds a workbook or a delimited member. The largest `.csv`, `.tsv` or
+  `.txt` member is scanned as it inflates; the reply's first line gives the archive's size,
+  the member and its unzipped size, and names the other files (flags, codes, a second copy
+  without flags). An archive whose first entry is neither a data member nor a workbook part
+  keeps the 5 MiB cap, so a software archive is not downloaded to 96 MiB.
+- **The cap stays 96 MiB.** It covers FAOSTAT's 32.4 MiB production file with room to
+  grow, and a declared length over it is refused before any byte is read, naming the size
+  and the cap. The 260.8 MiB trade file stays out: the 32.4 MiB file inflates to 520 MiB of
+  CSV (4.2 million rows), and reading that took most of a 30 s read (below); eight times
+  more would not finish. A file a query read in full past the 5 MiB inline cap is named
+  with its size on the reply's first line. The scan keeps its fresh budget after the
+  download (section 5, Failing fast).
+- **Scan speed.** Matching each cell cost about 6 µs a row: the 520 MiB file took 28 s to
+  scan (inflate 0.2 s, CSV parsing 3.7 s) and the first live read stopped at the time limit
+  with three rows. Once a row has matched, a CSV row is skipped before its cells are
+  matched when the question's words in its text are a subset of a key already found, or,
+  in a question in parts, when it lacks every part's names. Measured on the same files:
+  the Americas query 3.2 s to 0.5 s; "India Wheat Production 2022" on the 520 MiB file
+  8.5 s; "Brazil Coffee, green Production 2020 2021 2022" 9.5 s (19.9 s with the first
+  pre-filter, which counted words). Live, that read ended complete ("3 matched · 0
+  omitted") 21.2 s into the daemon's read with the first pre-filter, download included.
+- **A whole read over the inline cap** (`table_preview.py`). The scrape tool's read of a
+  table address without a query, a section or `save_to` downloads it as a query would and
+  answers `ok` with its size, why offset cannot page it, how to query it, each sheet's
+  column names and its first three rows (an archive's data member likewise, at any size).
+  Before, the paged read of a file the row query had just read answered `size_limit`. A
+  save, a batch and an evidence read keep the size error and its step.
+- **Generic download types.** A table address served as `binary/octet-stream` (or
+  `application/binary`, `application/download`, `application/x-download`,
+  `application/force-download`) streams like `application/octet-stream`; its first bytes
+  still decide the cap, so an archive of images keeps 5 MiB and is not a table. The Labor
+  Department's childcare archive (66.2 MiB, one stored 66.2 MiB CSV of 370 columns,
+  `2024-11-20 15_29_00 -0500_chunk_1.csv`) answered `size_limit` in 1.4 s; it now gives San
+  Mateo County's 2022 row with `mcbto5` 554.56 in 6.1 s.
+- **A refused plain request.** dol.gov answers hearth's plain request for `NDCP2022.xlsx`
+  with 403 "Access Denied" (Akamai), so the read went to the browser, which read 5 MiB of
+  the 87.4 MiB file and answered `ERROR (network)` with "Check the URL and network
+  connection". The refusal stands. The browser now refuses a body whose declared length no
+  cap admits before reading it, and the reply is `size_limit` naming the file's size, the
+  403 and both limits: "the file is 87.4 MiB (91,691,849 bytes). The site refused hearth's
+  plain HTTP request (HTTP 403), which reads data files up to 96.0 MiB; the browser route
+  carries 5.0 MiB" (3.4 s, nothing downloaded).
 
 Batch reads use the same query for every table. One scan can match several rows and columns.
 A batch output directory requests whole files, like a single-page save. Evidence uses its
@@ -4377,6 +4478,21 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   the selection reply. The arXiv listing adapter covers `https://export.arxiv.org/api/query`
   with `search_query` and `sortBy=submittedDate` or `lastUpdatedDate`; `http://` addresses,
   `id_list` and relevance sorting are plain XML and read as rows.
+- **SDMX-JSON data messages** (`sdmx_json.py`). A message with data sets of series and
+  observations and a structure whose dimensions list their values is shown as one row per
+  observation: the label of each dimension that varies, the time period, the value, the
+  unit (a component whose id or name says unit) and the attributes that vary; the
+  dimensions and attributes with one value in every row are said once above the rows
+  ("Same in every row: Measure: Hours worked; ..."). Both layouts are read, series keys
+  (`"0:2:0"`) with observations under them and flat observation keys holding every
+  dimension, in version 1.0 (one `structure`, under `data` or at the top) and 2.x (a list of
+  `structures` that each data set names, data-set level dimensions, coded measures). A
+  query selects rows by their labels and periods with the CSV scan's ranking; `offset`
+  pages rows; a `$` path still reads the source value. The OECD's hours-worked reply showed
+  the metadata and `data.dataSets: 1 object`, and with a question the dimension labels and
+  no value; the agent joined two paths by hand (2026-11-30 statistics run). A key that is
+  not a list of positions, a position past a dimension's values or a data set without a
+  structure that names its dimensions keeps the ordinary reply.
 - **Paging.** `offset` counts records in this view: `offset=20` shows records from position
   20, and the reply names the next one (`Next records: offset=25`). Past the end it says how
   many records there are. For a JSON or XML document without records, `offset` still pages

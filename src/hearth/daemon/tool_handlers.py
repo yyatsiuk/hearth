@@ -56,7 +56,7 @@ from hearth.output import (
     save_map,
     write_confined,
 )
-from hearth.read_focus import focused
+from hearth.read_focus import focused, previewing
 from hearth.records_runtime import runtime_name
 
 try:
@@ -263,11 +263,17 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         section=section if save_to else None,
         overwrite=call.body.overwrite,
     )
-    with focused(query if not (save_to or section) else None, max_chars):
+    # A shown whole read of a data file over the inline cap answers with its columns and
+    # first rows; offset cannot page a file that is not held whole (table_read.py).
+    with (
+        focused(query if not (save_to or section) else None, max_chars),
+        previewing(not (query or save_to or section)),
+    ):
         doc = await call.scrape(request)
+    paged = None if doc.meta.get("table_preview") == "true" else offset
     return await call.model_reply(
         doc,
-        lambda: render_document(doc, max_chars, offset, section, query=query),
+        lambda: render_document(doc, max_chars, paged, section, query=query),
         failed=not doc.ok,
     )
 
