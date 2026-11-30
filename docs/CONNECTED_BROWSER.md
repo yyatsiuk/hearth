@@ -6,7 +6,7 @@ the document, closes its tab, and sends the snapshot through Hearth's existing e
 In the default per-site mode, the MCP `scrape` tool accepts `browser="connected"` after the operator enables
 `[connected_browser] allow_mcp = true` in configuration (default false).
 
-The default setup requires an explicit read request. The owner connects the profile
+The default setup requires an explicit read request. The user connects the profile
 and chooses each exact site origin. Two
 opt-in lists, empty by default, let an ordinary scrape use the profile on its own: after
 a login wall and after a visitor check. A site may still present a login or
@@ -39,9 +39,9 @@ check persists, the public result stands and says so. Hearth presses and solves 
 
 Two more public results get the same single read, both measured on 2026-11-23. A site
 that ends the public reader's HTTP/2 stream (`net::ERR_HTTP2_PROTOCOL_ERROR`): a shop did
-so on every product page and served the same pages to the owner's Chrome. And a page the
+so on every product page and served the same pages to the user's Chrome. And a page the
 public reader could only return as a loading shell (an `incomplete:` warning): an airline
-page held 6 words there and 1,681 through the owner's Chrome. For a loading shell the
+page held 6 words there and 1,681 through the user's Chrome. For a loading shell the
 reading from your Chrome replaces the public one only when it holds more words. Other
 network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
@@ -244,7 +244,7 @@ On a shop's product, listing or search page a store a pickup or stock line names
 the shop chose for the account: it becomes `[the reader's own store is withheld]` and the
 words around it stay ("Pickup at [the reader's own store is withheld]", "Only 2 left at
 ..."), counted in the same warning. The public reader applies the same rule to the store and
-ZIP a shop picks from the network address (DESIGN.md, Product pages).
+ZIP a shop picks from the network address (DESIGN.md section 5, The reader's own place).
 Hearth never supplies a location as a request parameter. Connected replies bypass
 the cache.
 
@@ -287,7 +287,7 @@ stops these checks.
 
 ## What you will see
 
-Real shop pages can hold the background tab for seconds. The owner's explicit Amazon
+Real shop pages can hold the background tab for seconds. An explicit Amazon
 product read on November 20, 2026 took **11.0 seconds** from request to result and
 returned 8,745 words. That measurement includes extraction after the tab closed.
 
@@ -295,7 +295,7 @@ In a disposable Chrome for Testing 148.0.7778.96 profile on macOS, a synthetic s
 with about 20,000 DOM nodes, a hanging image, a beacon every 300 ms and layout changes every 400 ms held
 the tab for **8.2 seconds before this change and 1.2 seconds afterward** (medians).
 The full read took **8.8 and 1.7 seconds**, respectively. All 10,000 detail paragraphs
-arrived. For the owner's Amazon page, **3.5–4.5 seconds is an estimate**. It assumes
+arrived. For such an Amazon page, **3.5–4.5 seconds is an estimate**. It assumes
 the text stabilizes early enough to save most of the old eight-second wait and the
 remaining work takes as long as before.
 
@@ -558,7 +558,7 @@ run on macOS with Chrome for Testing 156; Linux has not been live-verified.
 ## Chrome Web Store distribution
 
 A Store listing would replace Developer mode and **Load unpacked** with **Add to Chrome**.
-It would still require a local Hearth installation, a running daemon and the access mode selected by the owner. Chrome looks for a native-host executable and manifest on the
+It would still require a local Hearth installation, a running daemon and the access mode selected by the user. Chrome looks for a native-host executable and manifest on the
 computer. The manifest must name each allowed extension ID explicitly.
 [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 
@@ -683,7 +683,7 @@ a visitor check with the same real pieces. The public reader meets a one-button 
 a local shop page; the fixture profile holds the shop's cookie and receives the product.
 It checks the CLI and MCP reads, the listed site before connecting and the retry after,
 a page where the profile also gets the check, a path outside the limit (the fixture
-server receives no request carrying the cookie) and the hourly ceiling. The owner separately reported a successful Amazon US read. The expanded catalog was
+server receives no request carrying the cookie) and the hourly ceiling. A successful Amazon US read was also reported. The expanded catalog was
 exercised with synthetic connected captures and a disposable fixture profile.
 
 MCP's opt-in is a client feature switch, not a boundary against a local agent that can

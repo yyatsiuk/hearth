@@ -7,11 +7,10 @@ tools and how well it works. The pages here go further.
 |---|---|
 | [USAGE.md](USAGE.md) | Every command with examples, and the full story of pages behind a check (`hearth unlock`, passes). |
 | [CONFIGURATION.md](CONFIGURATION.md) | Every setting: host policy, tool sets, output files, cache, HTTP first, evidence reads, crawls, search engines, proxies, copies of blocked pages, Firecrawl recovery, the daemon and its logs. |
-| [DESIGN.md](DESIGN.md) | What is in, what is out and why, with the measurement behind each decision. |
+| [DESIGN.md](DESIGN.md) | What is in, what is out and why; section 7 lists the access features and the evidence for each. |
 | [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) | The tier, on by default, that retries a detected bot check in a separate browser. |
 | [BROWSER_HTTP.md](BROWSER_HTTP.md) | HTTP reading for public HTML and the optional browser-like transport for typed files. |
 | [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) | Reading granted sites through your own signed-in Chrome profile. |
-| [ACCESS_STATUS.md](ACCESS_STATUS.md) | Which access features have shipped, with their evidence and limits. |
 
 Measurements:
 
