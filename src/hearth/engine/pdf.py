@@ -32,9 +32,12 @@ from hearth.engine.pdf_structure import (
 )
 from hearth.engine.pdf_tables import PdfTable, page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
+from hearth.read_focus import PDF_SEARCH
 
 # Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured
 # on 2026-11-17, within the parse budget below; page 500 took up to 13.5 s (DESIGN.md 5).
+# A read with a query has no page cap: it searches every page the time limit allows (a
+# 480-page programme parsed whole in 4.5 s; its answer was on pages 305-312, 2026-11-30).
 PDF_PAGE_CAP = 300
 PDF_TIMEOUT_S = 15.0
 _STOP_MARGIN_S = 0.5  # Parse time kept back to assemble and write a document stopped early.
@@ -227,7 +230,14 @@ def _base(raw: RawResource) -> Document:
     )
 
 
-def _parse_pdf(raw: RawResource, first_page: int = 1, budget_s: float = PDF_TIMEOUT_S) -> Document:
+def _parse_pdf(
+    raw: RawResource,
+    first_page: int = 1,
+    budget_s: float = PDF_TIMEOUT_S,
+    *,
+    searching: bool = False,
+) -> Document:
+    """The window from `first_page`; with `searching`, every page to the end in the time."""
     stop_at = time.monotonic() + budget_s - _STOP_MARGIN_S
     base = _base(raw)
     try:
@@ -240,7 +250,8 @@ def _parse_pdf(raw: RawResource, first_page: int = 1, budget_s: float = PDF_TIME
             if first_page > total:
                 reason = f"first_page {first_page} is past the end; the PDF has {total} pages"
                 return _failure(base, "pdf_page_range", reason)
-            window = range(first_page - 1, min(total, first_page - 1 + PDF_PAGE_CAP))
+            last_page = total if searching else min(total, first_page - 1 + PDF_PAGE_CAP)
+            window = range(first_page - 1, last_page)
             read = _pages_markdown(pdf, window, stop_at)
             title = pdf.title
     except PdfiumError as exc:
@@ -270,6 +281,9 @@ def _parse_pdf(raw: RawResource, first_page: int = 1, budget_s: float = PDF_TIME
         if partial
         else {}
     )
+    if searching:
+        # The pages were searched for a query, not one window read (cache.py keys it apart).
+        meta = {**meta, PDF_SEARCH: "true"}
     if ocr:
         meta = {**meta, "pdf_ocr_pages": str(len(ocr))}
     return base.model_copy(
@@ -346,8 +360,17 @@ def _exit_reason(returncode: int, stderr: Path) -> tuple[str, str]:
     return "invalid_pdf", f"PDF parser failed: {last}"
 
 
-def read_pdf(raw: RawResource, *, deadline: float | None = None, first_page: int = 1) -> Document:
-    """Isolate native PDF work so the scrape deadline can terminate it, not abandon a thread."""
+def read_pdf(
+    raw: RawResource,
+    *,
+    deadline: float | None = None,
+    first_page: int = 1,
+    searching: bool = False,
+) -> Document:
+    """Isolate native PDF work so the scrape deadline can terminate it, not abandon a thread.
+
+    `searching` (a read with a query) reads past the page cap to the end or the time limit.
+    """
     deadline = min(deadline or float("inf"), time.monotonic() + PDF_TIMEOUT_S)
     root = paths().home / "run" / "pdf"
     root.mkdir(parents=True, exist_ok=True)
@@ -370,6 +393,7 @@ def read_pdf(raw: RawResource, *, deadline: float | None = None, first_page: int
                     str(directory),
                     str(stop),
                     str(first_page),
+                    "search" if searching else "window",
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -390,10 +414,16 @@ def read_pdf(raw: RawResource, *, deadline: float | None = None, first_page: int
         return Document.model_validate_json(output.read_bytes())
 
 
-def _worker(directory: Path, stop: float, first_page: int) -> None:
-    document = _parse_pdf(RawResource.load(directory / "input"), first_page, stop - time.time())
+def _worker(directory: Path, stop: float, first_page: int, *, searching: bool) -> None:
+    raw = RawResource.load(directory / "input")
+    document = _parse_pdf(raw, first_page, stop - time.time(), searching=searching)
     (directory / "document.json").write_text(document.model_dump_json())
 
 
 if __name__ == "__main__":
-    _worker(Path(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3]))
+    _worker(
+        Path(sys.argv[1]),
+        float(sys.argv[2]),
+        int(sys.argv[3]),
+        searching=sys.argv[4:5] == ["search"],
+    )

@@ -612,6 +612,27 @@ hung parse and the native library never shares a thread:
   request. Continue with first_page=301." Page comments keep the PDF's own page numbers,
   and a heading level inherited from a bookmark before the window still nests the window's
   headings. A `first_page` past the end is `error` (`pdf_page_range`).
+- **A read with a query searches every page the time allows.** The window is for reading
+  in order; a question's answer can be anywhere. With `query` on `scrape` (MCP and CLI;
+  not with `save_to` or `section`) the parser has no page cap, only the time limit below,
+  from page 1 or `first_page` to the end (`pdf_search` in `meta`). `batch_scrape` and a
+  search's `scrape_top` carry their query into the read only for data files, so they still
+  read a PDF's first window. When it cannot finish, the
+  line says which pages were searched: "Partial PDF: only pages 1-412 of 480 were searched
+  for the query; parsing stopped at the time limit. Continue with first_page=413." A read
+  without a query keeps its window and its line. The cache keeps the two apart: a
+  searched reading is stored under its own key, and a query never reuses a window that
+  stopped at the cap before the end (`cache.py`). Measured 2026-11-30 on the California
+  Transportation Commission's 480-page 2026 SHOPP (6.2 MB, a text layer on 478 pages, 2
+  pages by OCR): converting runs at about 105 pages a second (page 300 at 2.8 s, page 480 at
+  4.5 s, three runs, load average 4.4). Asked "San Mateo County Route 280 rehabilitate
+  pavement", the read returned pages 1-300 (68,925 words, parsed in 4.45 s) and passages from
+  pages 280 and earlier, while every page naming both San Mateo and 280 lies on pages
+  305-312. Now it searches all 480 pages (108,449 words, parsed in 5.8 s at load average 7.7;
+  13.3 s for the whole call from a cold home, 0.85 s for a repeat from the cache), and the
+  passages come from pages 304-312 and 452. The 15 s parse limit, the 50 MiB size cap and
+  the OCR stop rule are unchanged; the 300-page cap still bounds a read without a query
+  (set on 2026-11-17 in `fcffc2de` to fit the time limit, below).
 - **Why 300.** Parsing has 15 s (`PDF_TIMEOUT_S`) inside the 30 s scrape deadline. CPU
   time to page N, which is close to wall time on an idle machine, measured on 12 public
   PDFs of 181 to 2,953 pages on 2026-11-17: page 300 took 4.7-8.9 s on 9 of the 10 that
@@ -3293,7 +3314,7 @@ read returned the protected content.
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | HTTP 404 or 410, a redirect to the site's home page or to its error page (both above, before Block detection), or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `browser_refused`, `policy_refused` | The underlying error in one line. `browser_refused` and `policy_refused` are refusals inside hearth (Chrome's own block, hearth's host policy; Browser tier), never called a network fault. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read (or, for a read with a query, searched) and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 **An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
 `article-medium-airbnb` came back `error` (Medium's "500 Apologies, but something went

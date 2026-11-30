@@ -12,6 +12,7 @@ from hearth.engine.documents import stats
 from hearth.engine.office import OfficeKind, office_kind, office_markdown
 from hearth.engine.pdf import read_pdf, save_bytes
 from hearth.models import BlockInfo, Diagnostics, Document
+from hearth.read_focus import current_focus
 
 
 def decode_text(raw: RawResource) -> str:
@@ -135,7 +136,9 @@ def from_raw(
     if kind == "html":
         return None
     if kind == "pdf":
-        return read_pdf(raw, deadline=deadline, first_page=first_page)
+        # A read with a query searches past the page window (pdf.py, PDF_PAGE_CAP).
+        searching = current_focus.get() is not None
+        return read_pdf(raw, deadline=deadline, first_page=first_page, searching=searching)
     if kind == "binary" and (office := office_kind(raw)):
         return _office_document(raw, office, base)
     if kind == "binary" and (table := _table_text(raw)) is not None:
