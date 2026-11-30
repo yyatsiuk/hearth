@@ -6603,8 +6603,10 @@ of each page read:
 | neon.com (one page each run) | plain stand-in | browser, 1.75 s | browser, 1.73 s |
 | betterstack.com | plain stand-in | not asked | browser, 3.24 s |
 
-In a new home with no trusted host every page that call read was a stand-in (5 of 5 on
-main), so none is cached and each is read again: that is the rule, not a miss.
+In a new home with no trusted host every page that call read was a stand-in (5 of 5, before
+and after the change), so none is cached and each is read again: that is the rule, not a
+miss. After the change the five scrapes were all browser reads (1.38, 4.15, 3.36, 1.76 and
+2.35 s), none from the cache.
 
 *What a stand-in costs* (2026-11-19, the 59 `accept2` SimpleQA captures, each question's
 first five result pages read live in one engine with batch pacing, both readings run to
