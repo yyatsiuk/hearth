@@ -1,5 +1,5 @@
 """The record registry: finance first, at most three, and silence on every unrelated panel
-question (evals/real-tasks and evals/hard-tasks)."""
+question (the example panel in evals/example-panel and the made-up rows below)."""
 
 import json
 from datetime import date
@@ -10,31 +10,46 @@ import pytest
 from hearth.publisher_records import HELPERS, records, style
 
 TODAY = date(2026, 11, 26)
-EVALS = Path(__file__).resolve().parents[2] / "evals"
+EXAMPLE = Path(__file__).resolve().parents[2] / "evals" / "example-panel" / "questions.jsonl"
+# Made-up questions in the panel's shape, each for a helper that answers it.
+MADE_UP = [
+    {"id": "finance-franc-pound", "question": "What was the European Central Bank's euro "
+     "reference rate for the Swiss franc and the pound sterling on its last published day?"},
+    {"id": "local-forecast-high", "question": "What high temperature does the National "
+     "Weather Service forecast for Saturday at 39.74, -104.99?"},
+    {"id": "local-forecast-low", "question": "What low temperature does the National Weather "
+     "Service forecast for Saturday night at 39.74, -104.99?"},
+    {"id": "research-cpi", "question": "What 12-month change in the Consumer Price Index did "
+     "the Bureau of Labor Statistics report in its latest release?"},
+    {"id": "research-unemployment", "question": "What national unemployment rate did the "
+     "latest BLS Employment Situation release report?"},
+    {"id": "research-mortgage", "question": "What is the latest 30-year fixed mortgage rate "
+     "average in Freddie Mac's weekly survey?"},
+    {"id": "legal-naturalization-fee", "question": "What is the USCIS filing fee for Form "
+     "N-400 in the current fee schedule?"},
+    {"id": "developer-flask-release", "question": "What is the latest release of the Flask "
+     "web framework on GitHub, and its version number?"},
+]  # fmt: skip
 PANEL = [
-    json.loads(line)
-    for name in ("real-tasks", "hard-tasks")
-    for line in (EVALS / name / "questions.jsonl").read_text().splitlines()
-    if line.strip()
+    *(json.loads(line) for line in EXAMPLE.read_text().splitlines() if line.strip()),
+    *MADE_UP,
 ]
 # The panel questions a helper answers, each with its record: the ECB's reference rate and
 # the NWS point forecast at the coordinates the question gives.
 ANSWERED = {
-    "finance-euro-dollar": "rates",
-    "local-tahoe-high": "weather",
-    "local-tahoe-low": "weather",
+    "finance-franc-pound": "rates",
+    "local-forecast-high": "weather",
+    "local-forecast-low": "weather",
     # BLS's latest releases: the CPI release states the latest 12-month change (or that it
     # is unavailable), the Employment Situation release the national unemployment rate.
     "research-cpi": "bls",
     "research-unemployment": "bls",
     # Freddie Mac's weekly survey file: the latest 30-year average and its week.
     "research-mortgage": "mortgage",
-    # The G-1055 fee schedule holds the I-485 and I-765 rows these ask about.
-    "[private text removed]": "uscis_fees",
-    "uscis-pending-after": "uscis_fees",
-    "[private text removed]": "uscis_fees",
-    # GitHub's search finds fastapi/fastapi, whose latest release is the project's newest.
-    "[private text removed]": "releases",
+    # The G-1055 fee schedule holds the row of the form the question names.
+    "legal-naturalization-fee": "uscis_fees",
+    # GitHub's search finds the project, whose latest release is the project's newest.
+    "developer-flask-release": "releases",
 }
 
 
@@ -49,10 +64,10 @@ def test_each_helper_is_silent_on_every_panel_question_it_does_not_answer(
 
 def test_the_panel_answers_name_the_records_that_answer_them() -> None:
     by_id = {case["id"]: case["question"] for case in PANEL}
-    (rate,) = records(by_id["finance-euro-dollar"], TODAY)
-    assert rate.url.startswith("https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.")
-    (high,) = records(by_id["local-tahoe-high"], TODAY)
-    assert high.url == "https://api.weather.gov/points/38.94,-119.99"
+    (rate,) = records(by_id["finance-franc-pound"], TODAY)
+    assert rate.url.startswith("https://data-api.ecb.europa.eu/service/data/EXR/D.CHF+GBP.EUR.")
+    (high,) = records(by_id["local-forecast-high"], TODAY)
+    assert high.url == "https://api.weather.gov/points/39.74,-104.99"
     assert high.title.endswith("· Saturday")
 
 
@@ -141,7 +156,8 @@ TASKS = {
 }  # fmt: skip
 
 
-# The fresh-facts and civic task wordings of 2026-11-26 (W1-W12, G1-G12).
+# The fresh-facts and civic task wordings of 2026-11-26 (W1-W12, G1-G12); G2 and G6 name
+# another program and other forms than the originals.
 TASKS_R3 = {
     'W1': (
         'The forecast for Saturday 2026-11-28 in Truckee, CA: high and low temperature,'
@@ -202,7 +218,7 @@ TASKS_R3 = {
         , None, []),
     'G2': (
         'Federal Register documents published in the last 14 days by the Department of '
-        'Homeland Security about H-1B: title, document type, publication date, document'
+        'Homeland Security about E-Verify: title, document type, publication date, document'
         ' number and link.'
         , 'register', ['published 2026-11-12 to 2026-11-26']),
     'G3': (
@@ -219,9 +235,9 @@ TASKS_R3 = {
         'with the effective date and the state agency page that states it.'
         , 'minimum_wage', ['CA, WA, TX']),
     'G6': (
-        'What are the current USCIS filing fees for Form I-140 and Form I-765, and when'
+        'What are the current USCIS filing fees for Form N-400 and Form N-600, and when'
         " did the fee schedule take effect? From USCIS's own pages."
-        , 'uscis_fees', ['I-140, I-765']),
+        , 'uscis_fees', ['N-400, N-600']),
     'G7': (
         'How do the 2026 federal income tax standard deduction amounts compare with '
         '2025 for single and married filing jointly? From IRS releases, with their '

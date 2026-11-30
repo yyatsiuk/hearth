@@ -10,16 +10,16 @@ from math import comb
 from pathlib import Path
 from statistics import mean, median
 
-from real_tasks import HARD, PANEL, digest, panel
+from real_tasks import default_panel, digest, panel, require_panel
 from real_tasks_agent import Record
 
 
-def read_arm(directory: Path, arm: str, hard: bool, repeat: bool) -> Record:
+def read_arm(directory: Path, arm: str, panel_dir: Path, repeat: bool) -> Record:
     run: Record = json.loads((directory / arm / "run.json").read_text())
-    cases = panel(date.fromisoformat(run["started"][:10]), repeat, hard=hard)
+    cases = panel(panel_dir, date.fromisoformat(run["started"][:10]), repeat)
     expected = [(c["id"], digest(json.dumps(c, sort_keys=True).encode())) for c in cases]
     actual = [(r["id"], r["question_hash"]) for r in run["rows"]]
-    panel_path = HARD / "questions.jsonl" if hard else PANEL
+    panel_path = require_panel(panel_dir)
     if (
         actual != expected
         or run["arm"] != arm
@@ -48,13 +48,13 @@ def exact_p(wins: int, losses: int) -> float:
     return min(1.0, 2 * sum(comb(n, i) for i in range(min(wins, losses) + 1)) / (1 << n))
 
 
-def tables(base: Path, arms: list[str]) -> None:
+def tables(base: Path, arms: list[str], panels: dict[str, Path]) -> None:
     revisions = set()
     for label in ("real", "hard"):
         runs = {}
         for repeat in (False, True):
             name = label + ("-repeat" if repeat else "")
-            group = {a: read_arm(base / name, a, label == "hard", repeat) for a in arms}
+            group = {a: read_arm(base / name, a, panels[label], repeat) for a in arms}
             runs[repeat] = group
             for r in group.values():
                 revisions.add((r["revision"], r["protocol"], r["model"], r["grader"]))
@@ -128,5 +128,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("--arms", nargs="+", default=["hearth", "tavily", "ddg"])
+    parser.add_argument("--real-panel", type=Path, default=default_panel(hard=False))
+    parser.add_argument("--hard-panel", type=Path, default=default_panel(hard=True))
     args = parser.parse_args()
-    tables(args.base, args.arms)
+    tables(args.base, args.arms, {"real": args.real_panel, "hard": args.hard_panel})
