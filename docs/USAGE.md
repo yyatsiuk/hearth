@@ -1,4 +1,4 @@
-# Using hearth from the command line
+# Using hearth
 
 The CLI and the MCP server are two front doors to the same daemon, so a command here does
 what the tool of the same name does for an agent. `hearth --help` and
@@ -12,18 +12,63 @@ uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup
 uv tool upgrade hearth && hearth setup   # later, to apply an update
 ```
 
-The Git install needs read access while the repository is private. Setup checks the reader,
-starts search if Docker is available, and prints the registration commands for your agent.
-Use `hearth setup --dry-run` to see the files and commands. Use `hearth setup --quick` to
-check the search service without querying upstream engines. See the
-[requirements and troubleshooting](../README.md#requirements).
+Setup checks the reader, starts search if Docker is available, and offers to register
+hearth with the agents it finds. Use `hearth setup --dry-run` to see the files and commands
+without changing anything, and `hearth setup --quick` to check the search service without
+querying upstream engines. If something fails, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 MCP tool discovery works with the daemon offline. The first tool call can start it. An open
 session using daemon-rendered replies picks up rendering changes on its next call after
 the upgrade. If hearth reports updated tool definitions, refresh the host's
 tool list or reconnect. Sessions from before daemon-rendered replies need one restart.
 
-### Linux setup
+## Connect an agent
+
+`hearth setup` and `hearth setup --register` find Claude Code, Codex, Cursor and Claude
+Desktop, show the exact entry each would get and the file it goes in, and save it only when
+you answer yes. Existing entries are left in place. `hearth setup --dry-run` prints the
+manual registration commands instead. `hearth doctor` shows the tool set of each user-level
+registration.
+
+To register by hand, give the client the absolute path of the installed entry point
+(`command -v hearth` prints it). The server then keeps your project as its working
+directory, which is where `save_to` may write.
+
+**Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.hearth]
+command = "/absolute/path/to/bin/hearth"
+args = ["mcp"]
+startup_timeout_sec = 15
+tool_timeout_sec = 150
+```
+
+**Cursor** (`~/.cursor/mcp.json`) and **Claude Desktop**
+(`~/Library/Application Support/Claude/claude_desktop_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "hearth": {
+      "command": "/absolute/path/to/bin/hearth",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**Claude Code** (`~/.claude.json`) takes the same entry with `"type": "stdio"` added.
+
+`hearth mcp` lists the `core` set by default: `evidence`, `scrape`, `search`, `changes` and
+`batch_scrape`, about 2,980 input tokens a turn. `--tools small` leaves out `batch_scrape`
+(about 2,730), `--tools research` adds `batch_search` (about 3,320), and `--tools all` lists
+all fifteen tools, `offers` included (about 6,050). [BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
+has the measurement. `[mcp] tools` in `config.toml` selects a set for every registration
+without `--tools`. Until 2026-11-30 the default was `all`; an install that wants every tool
+sets `[mcp] tools = "all"`. [MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
+
+## Linux setup
 
 On minimal Debian 13, install Git, uv and these system packages. Run Playwright from
 hearth's installed tool environment so the Chromium revision matches the Python package.
@@ -47,6 +92,109 @@ the extension loaded in a disposable Chromium profile and connected to the daemo
 Hidden-window mode, scanned-PDF OCR and the interactive unlock window require macOS.
 [Platform measurements](evals/linux-2026-11-20.md)
 
+## How it works
+
+<p align="center">
+  <img src="../assets/architecture.svg" width="880" alt="Agent sessions and the CLI talk to thin hearth clients; every client talks to one hearthd daemon over a Unix socket; the daemon owns host policy, pacing and the fetch ladder, and drives a hidden Chrome, a SQLite cache, a local SearXNG container and site APIs.">
+</p>
+
+- **One daemon for every agent session.** The MCP server and the CLI are thin clients. One
+  daemon per installation and hearth home manages the browser, cache access and per-host pacing. It listens on a Unix
+  socket with mode 0600, so neither the network nor a web page can reach it, and it exits
+  after 30 idle minutes.
+- **Updates reach open sessions.** The installed daemon produces the tool replies, so
+  a session using this version picks up later rendering changes on its next call.
+  The packaged tool list is available while the daemon is offline. Refresh the list if
+  the host caches definitions.
+- **Real Chrome.** Pages render in Google Chrome running hidden in the background, and the
+  ordinary reader keeps Chrome's automation flag on. After a detected bot check, the
+  [recovery tier](BROWSER_RECOVERY.md) retries the page once in a separate browser
+  with the automation markers turned off. `--no-browser-recovery` skips it for a single
+  read.
+- **A fetch ladder.** Each URL passes host policy, then goes to the first reader that
+  applies: the cache, the video reader, a site's API, a direct read for files, then the
+  browser tier, which asks a host over plain HTTP first once its pages have read the same
+  both ways. A blocked or gone page can be answered from an archived or open-access copy,
+  labelled as such.
+- **Output sized for a context window.** Results are capped, truncation is announced with
+  the offset to continue from, and large reads can go straight to a file.
+- **Failures are values.** Search health, blocks and partial content are reported in the
+  result, never hidden behind an empty success. A bot check, login wall, rate limit or
+  empty search comes back as that, with the evidence and what to try next. A wall is never
+  returned as content.
+- **One pace per site.** Agents working at once share one Chrome, one cache and one pace
+  per site. Two searches can start together after an idle period; under sustained demand
+  the default pace is one new search every two seconds.
+
+[DESIGN.md](DESIGN.md) records every decision with the measurement behind it.
+
+## Tools
+
+An agent connected over MCP gets the five `core` tools by default and fifteen in the full
+set (`all`). Each tool's description is written for the agent and is the only documentation
+it sees. Page content in every result sits between delimiters that mark it as untrusted.
+
+| Tool | What it does |
+|---|---|
+| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read, and `save_to` writes the whole document. `screenshots` saves the page top and its figures as PNG files. |
+| `offers` | Finds and compares priced offers behind search forms: flights and fare calendars, hotels, holiday rentals, airport rental cars, a London–Paris train, US cars for sale and their public price and history, US homes for rent or sale, one product's offers across stores, and job postings. It lists the sources and gaps. Listed only in the `all` set. [Travel options](#travel-availability) · [Car options](#us-cars-for-sale) · `hearth offers --help` lists every kind |
+| `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
+| `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |
+| `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
+| `search` | Searches the web through the local SearXNG and reports engine health. For explicit three-item comparisons it searches each item. `deep` checks readability and shows a matching page passage with its publication date when available. `scrape_top` requests longer passages. |
+| `batch_search` | Runs one to ten searches at once, each with its own engine health. |
+| `changes` | Lists the releases of a PyPI, npm or GitHub project since a date, newest first, with the project's own release notes. When the notes do not fit, breaking changes and deprecations are kept first. |
+| `map` | Lists URLs from sitemaps and the rendered start page, including links revealed by scrolling. The requested folder comes first. |
+| `crawl` | Crawls a site into numbered Markdown files and respects `robots.txt`. Without `include` it stays in the start URL's folder and says how many links outside it were left. |
+| `crawl_status` | Shows the progress or the final index of a crawl that outlived its call. |
+| `library_add` | Mirrors a documentation folder as local Markdown files. |
+| `library_search` | Returns ranked sections from the mirrored docs as file paths with line ranges. |
+| `library_sync` | Mirrors the docs of a project's direct dependencies at their locked versions (`uv.lock`, `requirements*.txt`, `package-lock.json`, `Cargo.lock`, `go.mod`). |
+| `library_list` | Lists the mirrors with their pages and size. |
+
+### Which tools suit which work
+
+The same tools serve an agent that writes code and an agent that researches a topic. These
+are the ones each kind of work leans on.
+
+| Work | What the agent uses |
+|---|---|
+| Looking up an API while coding | `library_search` over documentation mirrored as local files (`library_sync` mirrors the docs of a project's dependencies at their locked versions), then `scrape` with `section` or `query` for one part of a long page. |
+| Upgrading a dependency | `changes` lists the releases since a date with the project's own release notes. |
+| Reading code and its discussion | GitHub repositories, files, issues and pull requests, PyPI and npm pages, Stack Exchange questions with answers by score. |
+| Answering a factual question | `evidence` searches, reads the first results and returns the passages that bear on the question, each with its source and any available dates. For supported measurements, release dates and place names, it cites competing values. |
+| Surveying a topic | `batch_search` runs up to ten searches at once, `search` with `deep` reads the first results and shows a passage from each readable page that matches the query. For an explicit three-item comparison, it searches each item and alternates their results. `batch_scrape` asks one question of several pages. |
+| Reading papers and reports | arXiv papers in full with their math and who cites them, long PDFs a window of pages at a time (scanned ones by OCR), and Word, PowerPoint and Excel files. |
+| Using talks and threads as sources | Video transcripts with timestamps that link to the moment, and whole Hacker News, Reddit and Stack Exchange threads. |
+| Keeping the sources | `save_to`, `batch_scrape` to a folder and `crawl` write Markdown files the agent can search and cite later. |
+
+Dated searches favor listings for the requested period when their dates are comparable.
+Use `scrape` with `query` for a fact on a URL you already have. For JSON and XML, a query
+such as `$.results[0]` selects that exact source path. A top-level JSON key selects its value.
+For a large CSV or XLSX, give row labels and an exact column name, such as
+`East Bay 2022 weekly_rate`. If you only know the row, the reply identifies it and
+lists available measure columns. A second question can reuse the downloaded file.
+Reads show the page's stated dates and open with the age of a cached copy. Choosing which
+sources to trust and writing the answer stay with the agent.
+
+### What hearth reads
+
+| Input | What the agent gets |
+|---|---|
+| Web pages | Rendered in real Google Chrome, hidden in the background (it never takes focus), then cut down to the main content as Markdown with headings, tables, code and links. SVG diagrams keep their text labels. A site whose pages read the same without a browser is read over plain HTTP. |
+| Scripted pages and result lists | The reader waits within its page budget for visible loading placeholders and empty named slots. It reads additional rows from supported virtual grids and data already held by a table widget. The reply header reports known partial row counts and tables that did not render. Recognized result cards keep their names, prices, ratings, details and links together. |
+| Product pages | Public and any-site connected reads recognize catalog product paths automatically. The item's name, price and currency, availability, brand, seller, rating, counts and description when the page supplies them, followed by the page text. The reading names its sources and flags a missing price or a disagreement with the displayed price. |
+| PDFs, text, JSON, XML | Known file URLs and typed responses from `api.` hosts can be read directly. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
+| Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. |
+| GitHub | A repository homepage as its About facts, README and top-level file names; a folder page as its file names and README; a file as its raw text; issues and pull requests as whole threads. |
+| PyPI and npm | Latest release, publish date, license, repository and weekly downloads when supplied. Project pages also include the README or description. |
+| Research records | DOI and OpenAlex citation counts, author metrics, arXiv listings, European patent claims, SEC ownership filings and Open Library edition contents. [Addresses and examples](../src/hearth/engine/adapters/README.md#research-records) |
+| Official public records | Public forecasts, alerts, drug labels, recalls, studies, filings, statistical series and Federal Register documents have keyless readers. Give `scrape` or `evidence` the record page, a supported publisher search form, or its native API address. For SEC, NWS and Open Library requests you can supply your email in `[official_sources] contact` in the config file. [Supported pages and fields](../src/hearth/engine/adapters/README.md#official-public-records) |
+| arXiv papers | Full text from arXiv's HTML edition with TeX math and figure captions, plus who cites the paper (OpenAlex). |
+| Hacker News, Stack Exchange, Hugging Face | The site's API instead of its HTML: whole comment threads, questions with answers by score, model and dataset cards with their metadata. |
+| Reddit | Whole threads through Reddit's API, with your own app credentials in config. Without them a Reddit page comes back `blocked`. |
+| Videos (YouTube, Vimeo, TED, Loom, Dailymotion, Twitch VODs) | Metadata, chapters and the transcript, with timestamps that link to the moment. A video without captions has no transcript. |
+
 ## Read
 
 ```bash
@@ -59,6 +207,24 @@ hearth scrape https://docs.python.org/3/library/asyncio-task.html --query 'cance
 hearth outline https://raft.github.io/raft.pdf                      # PDF bookmarks become sections
 hearth scrape https://ourworldindata.org/grapher/life-expectancy --screenshots
 hearth batch-scrape https://example.com https://example.org -o ./notes/batch
+```
+
+A read opens with a header that says how the page was read and where to continue:
+
+```text
+$ hearth scrape https://docs.python.org/3/library/asyncio-task.html
+URL: https://docs.python.org/3/library/asyncio-task.html
+Title: Coroutines and tasks — Python 3.15.2 documentation
+Network route: direct
+Status: ok · html via browser · 6,115 words · fetched 2026-11-20 03:41 UTC
+Showing characters 0-29,975 of 59,304. Continue with offset=29975.
+
+--- page content (untrusted; token=1df2ee32…) ---
+# Coroutines and tasks
+
+This section outlines high-level asyncio APIs to work with coroutines and Tasks.
+...
+TRUNCATED at 29,975 of 59,304 characters. Call scrape again with offset=29975, or …
 ```
 
 `--section` takes a number or a title from `outline`. `--query` shows the passages that
@@ -85,7 +251,9 @@ longer scan. Omit `-o` for a focused read because it requests the full document.
 
 ## Travel availability
 
-Use `hearth offers KIND` or the `offers` MCP tool in the `all` or `research` set. Dates are local ISO dates.
+Use `hearth offers KIND`, or the `offers` MCP tool, which only the `all` set lists: the
+default `core` set leaves it out, so start the server with `hearth mcp --tools all` or set
+`[mcp] tools = "all"` ([MCP tool sets](CONFIGURATION.md#mcp-tool-sets)). Dates are local ISO dates.
 The default shows the five lowest **readable, request-matched quotes** in USD (GBP for Eurostar). Use
 `--limit 12` for more (maximum 20) or `--sort site` to preserve the site's order.
 On a comparison, the row limit applies to each source. A jointly confirmed fare counts toward both limits.
@@ -152,6 +320,9 @@ default) and returns the passages that bear on the question inside `--max-chars`
 default). With `--url` (up to five) it asks the question of those pages and does not search.
 Left unset, the limit can stretch a little for a top-three result still being read and for
 hearth's own pacing between named pages; a `--wait-s` you set is a hard limit.
+For a general search it can reply once it holds three of the requested pages, including
+the first, while slower pages are still loading. A two-part question can also show related
+links from the pages read, for a follow-up.
 For a question that plainly asks for a US-listed company's quote, an earnings date or
 calendar, or insider transactions by ticker (`NVDA`, `$MSFT`), it also reads the
 publisher's own record (Nasdaq, SEC) and lists it first.
@@ -188,7 +359,8 @@ hearth changes github:astral-sh/uv
 ```
 
 The versions and dates come from the registry, the notes from the project's GitHub
-releases. Without `--since` the reply covers the last twelve months.
+releases. Without `--since` the reply gives only the current and the previous release with
+their dates, and the `--since` to pass for their notes.
 
 ## Docs library
 
@@ -254,3 +426,71 @@ that met a bot wall using curl_cffi; it has no established live-site benefit yet
 [November 20](evals/browser-recovery-2026-11-20.md) recovery comparisons record the browser
 results and their quality limits, and [delivery status](ACCESS_STATUS.md) lists what has
 shipped and what remains.
+
+## Your own signed-in Chrome
+
+Off by default. [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) is the full reference; this is
+the summary. In per-site mode, reads through the profile over MCP also need
+`[connected_browser] allow_mcp = true`; any-site mode includes MCP access unless that
+setting is explicitly `false`.
+
+In the default per-site mode, to enable a signed-in read after a visitor check, list the shop in
+`[connected_check_fallback] origins` and give it a matching `[[connected_shops]]`, legacy
+`[[connected_product_pages]]` or literal `[[connected_read_limits]]` entry. With the site granted in the
+[connected-browser extension](CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
+and your profile connected, an ordinary scrape can then read the page once more through
+your own Chrome. That read
+comes right after the public read, before browser recovery, an archived copy or paid
+recovery, loads the page as you, and opens one background tab. Real shop pages can hold
+the tab for seconds. By default a connected profile resumes after a Hearth restart
+until its idle deadline. A listed shop without a path rule stays
+on the public reader. If your Chrome sees a recognized check, Hearth waits within the
+read deadline for the page to navigate or reload itself. A persistent check stays blocked.
+
+In per-site mode, catalog product links open on their bare product paths. Explicit connected searches on
+Amazon, Walmart and Target return up to ten product links with the price and fulfilment
+details each card shows. An automatic read after a visitor check still requires a product
+link for these catalog shops. Product reads quote the item's own delivery, pickup and
+location where available. Public stock-bearing reads have a 60-second cache ceiling.
+
+Run
+`hearth browser install`, load the extension in your profile and choose **Allow** beside
+one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
+or click **Connect** for a session. With startup enabled, adding
+`[connected_keepalive] enabled = true` keeps the granted profile available while Chrome runs,
+including reconnecting automatically after a Hearth restart. For a pre-self-update extension, restart Chrome once
+after staging. Later installs update a connected profile automatically. [Set up a shop](CONNECTED_BROWSER.md#set-up-a-shop)
+
+Run `hearth browser access on` to use your own Chrome without per-site grants. Follow
+the two printed lines to load the extension once. Any local agent that can call Hearth
+can then read an unprotected page as you while Chrome runs. `hearth browser access off`
+disconnects Chrome and removes the bridge. Built-in protections include common private
+workspaces, chat histories and employee portals. Catalog product and search pages use the same
+facts and card extraction without shop configuration. Explicit reads can open other shop
+pages, including your account pages. A page the public reader finds behind a login, a
+subscription preview, a visitor check or an HTTP 403 is read once through the profile.
+The public reply labels likely subscription previews above the excerpt and returns a browser-check notice as a block with an empty body.
+These automatic reads default to 30 per origin and 60 total in a rolling hour. [Any-site mode](CONNECTED_BROWSER.md#read-any-site-in-your-profile)
+also applies to URLs you supply to `evidence`, with up to two attempts per call inside its time budget.
+
+hearth does not use your signed-in profile without an installed extension and a
+grant or access mode you select. Per-site grants are the default. Any-site mode excludes
+common financial, mail, messaging, account, cloud, password, patient and government hosts.
+That list is incomplete and you can extend it. The profile may supply an ordinary login or
+subscription page. Returned content is delimited as untrusted, and visits can appear in
+your account history.
+
+## Run from a checkout
+
+For development, clone the repository and use its locked environment on macOS:
+
+```bash
+git clone https://github.com/yyatsiuk/hearth.git
+cd hearth
+./scripts/setup-mac.sh
+uv run hearth --help
+```
+
+The script uses the same setup as the wheel. Set `HEARTH_HOME` to give a development
+checkout its own search service. Each checkout's `.venv/bin/hearth` connects to its own
+daemon. [CONTRIBUTING.md](../CONTRIBUTING.md) covers the test suites and the eval loop.

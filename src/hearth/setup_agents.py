@@ -13,6 +13,7 @@ import tomlkit
 
 from hearth.config import MCPSettings, hearth_home
 from hearth.setup_config import ConfigFile
+from hearth.tool_sets import DEFAULT_TOOL_SET, TOOL_SETS
 
 
 @dataclass(frozen=True)
@@ -136,11 +137,7 @@ def _registered_set(entry: object, default: MCPSettings) -> str:
         elif arg.startswith("--tools="):
             selected = arg.partition("=")[2]
     if selected is not None:
-        return (
-            selected
-            if selected in {"all", "research", "small"}
-            else "unavailable (invalid --tools)"
-        )
+        return selected if selected in TOOL_SETS else "unavailable (invalid --tools)"
     env = entry.get("env", {})
     if not isinstance(env, MutableMapping):
         raise ValueError("Invalid registration environment")
@@ -153,6 +150,18 @@ def _registered_set(entry: object, default: MCPSettings) -> str:
         data = tomllib.loads((config.original or b"").decode())
         return MCPSettings.model_validate(data.get("mcp", {})).tools
     return default.tools
+
+
+def pinned_set(mcp: MCPSettings) -> str | None:
+    """One line when this home's settings select a set other than the default, else None."""
+    if "tools" not in mcp.model_fields_set or mcp.tools == DEFAULT_TOOL_SET:
+        return None
+    where = (
+        "HEARTH_MCP__TOOLS"
+        if "HEARTH_MCP__TOOLS" in os.environ
+        else f"[mcp] tools in {hearth_home() / 'config.toml'}"
+    )
+    return f"{where} pins the {mcp.tools} tool set; the default is {DEFAULT_TOOL_SET}"
 
 
 def registered_tool_sets(root: Path, default: MCPSettings) -> list[tuple[str, str]]:

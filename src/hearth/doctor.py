@@ -25,7 +25,7 @@ from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import packaged_model
-from hearth.setup_agents import registered_tool_sets
+from hearth.setup_agents import pinned_set, registered_tool_sets
 from hearth.setup_files import docker_problem
 from hearth.stray_chrome import stray_pids
 
@@ -486,6 +486,8 @@ async def diagnose(
         Check(name="MCP tools", passed=True, detail=f"{agent} uses {tool_set}")
         for agent, tool_set in registrations
     )
+    if (pinned := pinned_set(settings.mcp)) is not None:
+        checks.append(Check(name="MCP tools", passed=True, detail=pinned))
     search_error = any(c.name == "Web search" and not c.passed and not c.warning for c in checks)
     return DoctorReport(checks=tuple(checks), exit_code=int(reader_error or search_error))
 

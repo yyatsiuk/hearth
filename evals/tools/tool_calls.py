@@ -50,7 +50,7 @@ import json, sys
 from hearth.daemon.tool_registry import catalog
 from hearth.tool_sets import instructions
 listing = {}
-for name in ("all", "research", "small"):
+for name in ("all", "research", "core", "small"):
     tools = [{k: v for k, v in item.items() if v is not None} for item in catalog(name).tools]
     listing[name] = {"instructions": instructions(name), "tools": tools}
 json.dump(listing, sys.stdout)
@@ -233,7 +233,7 @@ def main() -> None:
     running = commands.add_parser("run")
     running.add_argument("--listing", type=Path, required=True)
     running.add_argument("--out", type=Path, required=True)
-    running.add_argument("--tools", default="all", choices=["all", "research", "small"])
+    running.add_argument("--tools", default="all", choices=["all", "research", "core", "small"])
     running.add_argument("--model", default="claude-sonnet-5-5")
     running.add_argument("--only", default="")
     running.add_argument("--jobs", type=int, default=4)

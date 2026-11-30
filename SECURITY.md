@@ -27,8 +27,13 @@ as `login_wall`. Two features use a person's own session, and only when that per
 them up. `hearth unlock` opens an ordinary Chrome window where you pass a site's check
 yourself; hearth keeps the cookies the site sets as a pass in `$HEARTH_HOME/passes.json`
 (mode 0600) and never shows them. The [connected browser](docs/CONNECTED_BROWSER.md) reads
-the exact sites you grant through your own signed-in Chrome profile, after you install its
-extension; MCP use needs a separate opt-in.
+through your own signed-in Chrome profile after you install its extension. By default it
+reads only the exact sites you grant, and MCP use needs a separate opt-in
+(`[connected_browser] allow_mcp = true`). If you turn on any-site mode
+(`hearth browser access on`), any local agent that can call hearth can read any
+unprotected site as you, including over MCP unless `allow_mcp = false`; a built-in list
+of financial, mail, messaging, account, cloud, password, patient and government hosts,
+which you can extend, stays excluded.
 
 Out of scope: the security of the sites you choose to read, and what a site does with a
 session you connect.

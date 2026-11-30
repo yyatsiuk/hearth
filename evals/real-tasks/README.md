@@ -35,7 +35,8 @@ To print or compare saved rows offline, use `--show path/to/run.json` and option
 
 Pass `--arms hearth hearth-research` to compare `--tools all` and `--tools research`
 on one checkout. Both arms use the same Hearth tool names and grading rules, each with
-its own scratch home. Both use `offers` for live travel and US car lookups. Saved runs
+its own scratch home. Only `all` lists `offers` for live travel and US car lookups
+(`research` did until 2026-11-30). Saved runs
 predating the rename record `availability` as it was called at the time. The first arm
 rotates per question. Add `--hard` for the hard panel.
 

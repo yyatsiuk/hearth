@@ -1,0 +1,246 @@
+# Benchmarks
+
+Every measurement the project stands behind, with its date, the build it ran on, the method,
+what was compared and how to repeat it. Builds are named by date; the version is 0.1.0
+throughout. A number quoted anywhere else in the repository should match this page. Where
+two files quoted one benchmark differently, the section says which value is kept and why.
+
+The first three sections are the ones the [README](../README.md#how-well-it-works) quotes.
+
+## Answers to public questions (2026-11-29 and 2026-11-30)
+
+**Question.** Does hearth help a model answer questions it was not built or tuned on, compared
+with the tools an agent already has?
+
+**Questions.** 150, sampled with seed 20261129 from three public sets written by others:
+
+| Set | Source | Sampled | Pool |
+|---|---|---:|---|
+| SimpleQA | OpenAI's 4,326 short factual questions | 60 | 3,326, leaving out the first 1,000 in hashed order and every question used earlier in hearth's development |
+| SealQA (Seal-Hard) | `vtllms/sealqa`, 254 questions whose search results conflict or mislead | 45 | the 190 marked never-changing or slow-changing; fast-changing ones are left out because their gold answers go stale |
+| FRAMES | `google/frames-benchmark`, 824 multi-step questions over Wikipedia | 45 | all 824 |
+
+A core of 50 (the first 20, 15 and 15 of each set in sampled order) was answered by every
+arm; the other 100 by the arms without a credit limit.
+
+**Arms.** One toolset each, nothing else allowed:
+
+| Arm | Tools |
+|---|---|
+| hearth | every tool of the hearth MCP server (main as of 2026-11-29), public reads only, no paid fallback, no signed-in browser |
+| Claude Code built-in | WebSearch and WebFetch |
+| Free toolset | `mcp-server-fetch` and `duckduckgo-mcp-server` |
+| Tavily | `tavily-mcp` 0.2.22, search and extract, on a free-plan key: its remaining credits covered the core 50 only |
+| No tools | the model alone |
+
+Firecrawl's hosted server was also run without a key; it answered its first 21 questions and
+then refused at its daily keyless limit, so it is not a result.
+
+**Method.** The protocol was written down before the first run. Same answering model for
+every arm (Claude Sonnet 5.5 in Claude Code's print mode), same system prompt, at most eight
+turns, arm order rotated per question. A model without tools graded each answer with the
+SimpleQA rubric (CORRECT, INCORRECT or NOT_ATTEMPTED) from the question, the gold answer and
+the prediction, without seeing the arm. "Better than" was to be claimed only when a paired
+two-sided sign test gave p < 0.05.
+
+**Result (run 1, the protocol run):**
+
+| Arm | Questions | Correct | Wrong | No answer | Tool calls a question | Median seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| hearth | 150 | 127 | 21 | 2 | 1.69 | 10.1 |
+| Claude Code built-in | 150 | 127 | 21 | 2 | 2.12 | 10.5 |
+| Free toolset | 150 | 111 | 8 | 31 | 5.51 | 10.4 |
+| No tools | 150 | 93 | 27 | 30 | 0 | 2.5 |
+| Tavily | 50 | 45 | 4 | 1 | 1.38 | 7.5 |
+
+- **hearth and built-in: level.** 7 questions only hearth got right, 7 only built-in (p = 1.0).
+- **hearth and Tavily: level.** 45 each on the core 50, the same outcome on every question.
+  One run only: the free credits ran out.
+- **hearth and the free toolset: hearth ahead.** 21 hearth-only to 5 free-only (p = 0.002).
+  All 21 hearth-only wins are the free toolset giving no answer (12 out of turns, 9 "not found").
+- Per set (hearth / built-in / free toolset / no tools): SimpleQA 54 / 56 / 46 / 35 of 60,
+  SealQA 32 / 31 / 25 / 24 of 45, FRAMES 41 / 40 / 40 / 34 of 45.
+
+**Movement between runs.** Two more runs of three arms on the core 50: hearth 45, 44, 45;
+built-in 46, 44, 44; free toolset 40, 40, 37. A difference smaller than an arm's own spread is
+not reported as a difference.
+
+**Speed.** On the core 50 hearth's median was 11.0, 8.3 and 8.4 seconds a question in its
+three runs, built-in's 12.0, 10.5 and 11.4, Tavily's 7.5 (one run). The README's "about 8 to
+11 seconds against about 7.5" comes from these.
+
+**Later build.** After the tool list was made lighter (main as of 2026-11-30), the same 150
+questions with all tools gave hearth 131 correct, 18 wrong, 1 no answer. Paired with the
+protocol run of the earlier build: 7 to 3 (p = 0.34), so accuracy is unchanged; against
+built-in's run 1: 9 to 5 (p = 0.42), level. The README quotes the protocol run.
+
+**Limits.** One machine and one home connection over an evening and a morning. The
+answering model and the built-in tools come from the same vendor. The model alone scores 93
+of 150, so tools decide about a third of the questions. Exa, Brave, Perplexity and SerpApi
+were not run (no key). The eight-turn limit decides most of the free toolset's losses.
+
+**Repeat.** The runner and the sampled questions are not in this repository: SealQA rows
+carry a canary string asking that they stay out of published text. To repeat, sample the
+three sets as above, give each arm only its tools through Claude Code's `--mcp-config` and
+`--strict-mcp-config`, and grade with the SimpleQA rubric. This benchmark cannot yet be
+repeated from the repository alone.
+
+## Cost of the tool list (2026-11-30)
+
+**Question.** How many input tokens does a turn cost with a tool set loaded and no tool called?
+
+**Method.** One turn in Claude Code's print mode (Claude Sonnet 5.5), with only the server
+under test in `--mcp-config` and `--strict-mcp-config`, a system prompt asking for the word
+OK and no tool call; the count is the input, cache-creation and cache-read tokens of the
+turn's result event. The same turn with no server cost 590 tokens.
+
+| Tool list | Tokens a turn | The list's own share |
+|---|---:|---:|
+| hearth `core` (default, 5 tools) | 2,980 | 2,390 |
+| hearth `small` (4) | 2,733 | 2,143 |
+| hearth `research` (6) | 3,319 | 2,729 |
+| hearth `all` (15) | 6,052 | 5,462 |
+| Tavily (`tavily-mcp` 0.2.22) | 3,819 | 3,229 |
+
+**Reconciled.** Two runs on 2026-11-30 measured these lists: a morning run whose no-server
+turn cost 590 tokens, and an afternoon run, after the `core` set was added, whose no-server
+turn cost 620. `small` and `all`, measured in both, had the same share in both. Earlier
+versions of [CONFIGURATION.md](CONFIGURATION.md) and [USAGE.md](USAGE.md) quoted the
+afternoon totals (`core` 3,010, `small` 2,763, `research` 3,349, `all` 6,082). This page and
+the README quote every list on the 590-token basis, because the Tavily row was measured in
+the morning run. `small` and `all` are measured totals;
+`core` and `research` are their afternoon share plus 590.
+
+**Repeat.** Run the turn above with `hearth mcp --tools <set>` as the only server, once with no
+server, and subtract. The measuring script is not in this repository.
+
+## Official statistics tasks (2026-11-30)
+
+**Question.** Can an agent get figures straight from statistics offices and central agencies?
+
+**Tasks.** Twelve, each naming the publisher and the series: FAOSTAT coffee exports, World
+Bank GDP per capita, Eurostat unemployment, UN World Population Prospects, US BLS
+unemployment, US BEA GDP growth, US EIA gasoline prices, WHO and UNICEF measles
+vaccination coverage, UN IGME infant mortality, OECD hours worked, IMF World Economic
+Outlook inflation, and FAOSTAT wheat production.
+
+**Method.** One Claude Sonnet agent per run worked the twelve tasks in sequence, with only
+the hearth command line (installed build of 2026-11-30, public reads, paid fallback off) or
+only Claude Code's WebSearch and WebFetch, and wrote a ledger of every call. Each task was
+scored from the ledgers with one rule: answered (from the named publisher, one source or
+confirmed by a second), partial, or failed.
+
+| | Answered | Partial | Failed | Calls |
+|---|---:|---:|---:|---:|
+| hearth | 10 | 1 | 1 | 40 |
+| Claude Code built-in | 8 | 3 | 1 | 33 |
+
+hearth's partial answer is the IMF task: the IMF data reply names no edition. Its failure is
+FAOSTAT coffee exports: the agent did not find the publisher's readable bulk file. A third
+run, whose prompt added one line saying publishers often offer data files, answered 11; it is
+not like for like and is not quoted.
+
+**Repeat.** The task text and ledgers are not in this repository.
+
+## Reader eval suite (2026-11-19)
+
+`evals/cases/` holds 138 public pages today: 117 a reader should read and 21 it should refuse
+(walls, errors, bot checks). The scored run of 2026-11-19 covered the 136 cases that existed
+then (115 and 21); two product cases were added later that day. A page passes when every
+required passage and structure check is met and none of the listed boilerplate is present.
+
+| Captures | Readable pages with every check passed | Refusals classified correctly |
+|---|---|---|
+| Stored, captured 2026-11-14 to 2026-11-19 | 113 of 115 | 17 of 21 |
+| Live, 2026-11-19 | 109 of 115 | 20 of 21 |
+
+Two stored captures are bad (a timeout and a rate-limited page). Live, two sites rate-limited
+the machine, two refused or erred (both reported as such), one page returned a fifth of its
+required passages and one thread lost its structure checks. The missed refusals are
+bot-protected pages that their sites served in full; the cases still expect a refusal.
+
+```bash
+uv run hearth eval capture         # read every case live and store it in ~/.hearth/evals
+uv run hearth eval run --offline   # score the stored captures
+uv run hearth eval check           # compare with the accepted record, evals/accepted.json
+```
+
+Captures are third-party pages and stay out of the repository, so counts can differ where
+pages changed. The accepted record holds 128 of the 138 cases.
+
+## Article extraction (2026-11-19)
+
+On Scrapinghub's [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark)
+(181 archived news articles, scored by the publisher's own script), hearth scored 90.2% F1,
+82.8% precision and 99.1% recall. Trafilatura 2.0.0 scored 95.8% F1 (93.8% precision) and
+Readability.js 0.6.0 94.7% (91.4%), from the publisher's saved outputs. hearth has the highest
+recall of the three and the lowest precision: the benchmark counts only the article body,
+hearth keeps comments, captions, headlines and bylines on purpose, and it still lets some
+boilerplate through.
+
+**Reconciled.** This benchmark was quoted three ways: 90.2% F1 and 82.8% precision (the old
+README), 89.9% and 82.4% ([reader-comparison/README.md](../evals/reader-comparison/README.md)),
+and 89.95% and 82.36% ([independent-articles.md](../evals/reader-comparison/independent-articles.md)).
+They are two runs, not a disagreement. 89.95% / 82.36% (89.9 / 82.4 rounded) is the scorer's
+result for an earlier build on Playwright's headless Chromium 151; 90.18% / 82.75% / 99.07%
+(90.2 / 82.8 / 99.1 rounded) is the re-run of 2026-11-19 on a later build with Google Chrome
+158, recorded at the end of `independent-articles.md`. This page keeps the later run.
+
+**Repeat.** The commands are in the "Reproduce" section of
+[independent-articles.md](../evals/reader-comparison/independent-articles.md). The
+predictions contain third-party text and stay out of the repository.
+
+## Known-item search (2026-11-19)
+
+For the 48 queries in `evals/search/cases.yaml`, 12 of them long-tail (error strings,
+single-author blogs, small project sites), the right site was in the first five results for
+all 48 (the first ten for four non-English queries), at a median of 1.7 s a search. Results
+depend on which engines answer from your network.
+
+```bash
+uv run python evals/tools/search_eval.py --backend hearth
+```
+
+## Research tasks (2026-11-20)
+
+On 64 questions requiring 89 facts from specified public sources, `evidence`, deep search and
+supplied-URL reads together supplied every required fact on 24 questions before a round of
+changes and 31 after. Deep search alone went from 11 to 23; its median reply grew from 5,081
+to 13,631 characters. 33 of the 64 stayed short of at least one fact: `evidence` often
+misses the second primary source, many pages carry no publication date, and a large PDF can
+need an explicit page window. Tasks, method,
+per-source results and the commands: [evals/research/README.md](../evals/research/README.md).
+
+## Results that cannot be fully repeated from the repository
+
+These are kept for the record. Read them with their conditions.
+
+- **Four web readers on hearth's own suite (2026-11-17).** On the 106 readable pages all four
+  attempted, hearth passed every check on 102, Firecrawl on 72, wigolo on 59 and PageSift on
+  48; Firecrawl had the highest passage recall (98.6% against hearth's 97.2%). Median read
+  time: hearth 3.0 s, Firecrawl 0.9 s, wigolo 1.1 s, PageSift 0.24 s, recorded under
+  different conditions; hearth's reads in that run rendered every page in Chrome, and reading
+  over plain HTTP, for hosts where it gives the same text, became the default on 2026-11-18. The pages are hearth's development suite, and the other readers'
+  versions, settings and cache state were not pinned. The counts can be recounted from the
+  CSV (`uv run python evals/tools/recount_comparison.py evals/reader-comparison/2026-11-17.csv`);
+  re-scoring needs the original outputs, which are not in the repository.
+  [Conditions](../evals/reader-comparison/README.md)
+- **hearth and Tavily on hearth's graded panels (2026-11-23).** 142 against 125 of 153. The
+  panels were written during hearth's development and graded by a model; the lead did not
+  appear on the public questions above. [Write-up](evals/rivals-2026-11-23.md)
+- **Browser recovery (2026-11-20).** The retry in a second browser recovered 23 pages on 11
+  hosts, all behind one kind of check, and pages that stayed blocked failed more slowly: the
+  90th percentile rose from 18–19 s to 35–39 s. The reader has since been changed to give up
+  earlier on a repeated 403 check. [Study](evals/browser-recovery-2026-11-20.md)
+- **Priced travel offers (2026-11-20 and 2026-11-23).** On 8 flight and 12 hotel searches the
+  travel lookup returned five priced offers every time, and all 100 rows shown matched their
+  source cards. A second site agreed on all five offers for 3 of the 8 flight searches and
+  none of the hotel searches. In the 2026-11-23 panel all 109 displayed prices matched their
+  source cards across 39 lookups; eight unfinished historical flight pages yielded no
+  confirmed fare. [2026-11-20](evals/availability-2026-11-20.md) ·
+  [2026-11-23](evals/availability-2026-11-23.md) · [Round 3](evals/availability-round3.md)
+- **Linux (2026-11-20).** Debian arm64 and emulated amd64 installed from a wheel and from Git
+  and passed reader-only setup. Debian arm64 matched all 118 expected passages in a 15-case
+  comparison with a Mac; its browser suite still had 33 failures on the measured build,
+  including the recovery Chrome's process lookup when Linux truncated the process listing.
+  [Results](evals/linux-2026-11-20.md)
