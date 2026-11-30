@@ -2,10 +2,11 @@
 
 import re
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import NamedTuple
 
+from hearth.engine.table_bind import Binding, bindings
 from hearth.keyed_rows import parts
 
 _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")
@@ -15,6 +16,9 @@ _KEY = re.compile(r"(?:^|[_\W])(?:id|identifier|code|key|number|year|date|time|p
 _YEAR_COLUMN = re.compile(r"[A-Za-z]{0,2} ?((?:1[5-9]|2[0-2])\d\d)(?: ?\[[A-Za-z]{0,4}\d{4}\])?")
 _UNIT = re.compile(r"(?:^|[_\W])units?(?:$|[_\W])")
 _TIME = re.compile(r"(?:year|date|time|period)$")
+# A column that says which row it is: the nine Route 101 counts of a county came without
+# their places (Caltrans's DESCRIPTION, 2026-11-30).
+_NAMING = re.compile(r"(?:^|[_\W])(?:description|name|location|place|title|label)(?:$|[_\W])")
 _TIME_NAMES = {"time_period", "time period", "year", "date", "period", "time"}
 FUNCTION_WORDS = frozenset(
     {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "per", "the", "to"}
@@ -52,10 +56,18 @@ class Query:
     source: str = ""  # the question as written
 
     @classmethod
-    def parse(cls, query: str) -> "Query":
+    def parse(
+        cls,
+        query: str,
+        upper: frozenset[str] | None = None,
+        blocked: frozenset[str] = frozenset(),
+    ) -> "Query":
         words = _words(query)[:64]
         phrases = frozenset(_spans(words))
-        upper = frozenset(w.casefold() for w in _WORD.findall(query) if len(w) > 1 and w.isupper())
+        if upper is None:
+            upper = frozenset(
+                w.casefold() for w in _WORD.findall(query) if len(w) > 1 and w.isupper()
+            )
 
         def plain(part: str) -> bool:
             """A function word alone, written in lower case, names nothing.
@@ -81,12 +93,25 @@ class Query:
                         and len(part) >= 2
                         and any(c.isalpha() for c in part)
                         and not plain(part)
+                        and blocked.isdisjoint(part.split())
                     ):
                         return part, False
             return "", False
 
         digits = frozenset(re.findall(r"\d+", query))
         return cls(phrases, label, digits, " ".join(words), parts(query), upper, query)
+
+    def for_sheet(self, positions: frozenset[int], columns: frozenset[str]) -> "Query":
+        """The question as one sheet reads it: less the words a binding took, and with no
+        column's name inside a label fragment.
+
+        A column name is not a word a row holds: "RTE" matched "JCT. RTE. 101" in other
+        routes' descriptions. A cell that is the whole phrase still matches ("Area
+        harvested" beside an Area column).
+        """
+        rest = " ".join(w for i, w in enumerate(self.whole.split()) if i not in positions)
+        sheet = Query.parse(rest, self.upper, columns)
+        return replace(sheet, parts=self.parts, upper=self.upper, source=self.source)
 
     def identifies(self, cell: object) -> bool:
         """An identifier cell the question names, never by a lower-case function word."""
@@ -128,6 +153,13 @@ class RowMatch(NamedTuple):
     indices: list[int]
     words: frozenset[str]  # the question's words the row's labels hold: its key
     found: frozenset[str]  # those words and the identifiers it matched
+    excluded: bool = False  # a bound column holds none of its values
+    bound: frozenset[str] = frozenset()  # the bindings the row holds, by label
+
+
+_EXCLUDED = RowMatch((0, 0, 0), [], frozenset(), frozenset(), excluded=True)
+# A row's bound columns, the key words and binding labels it holds, and whether it holds all.
+type Bound = tuple[list[int], frozenset[str], frozenset[str], bool]
 
 
 @dataclass(frozen=True)
@@ -141,9 +173,17 @@ class Columns:
     periods: tuple[int, ...] = ()  # year columns the question names, shown one per line
     units: tuple[int, ...] = ()  # shown beside a measure: "t" says the value is in tonnes
     times: tuple[int, ...] = ()  # a period or date key, which dates the value
+    bindings: tuple[Binding, ...] = ()  # a column named with a value: RTE 101
+    naming: tuple[int, ...] = ()  # a column that names or describes the row
 
     @classmethod
-    def infer(cls, header: Sequence[object], first: Sequence[object], query: Query) -> "Columns":
+    def infer(
+        cls,
+        header: Sequence[object],
+        first: Sequence[object],
+        query: Query,
+        dropped: frozenset[str] = frozenset(),
+    ) -> "Columns":
         names = [" ".join(_words(str(v))) if v is not None else "" for v in header]
         ids = frozenset(i for i, k in enumerate(names) if _KEY.search(k) or k.endswith("year"))
         ids, keys = _keys(first[: len(header)], ids)
@@ -190,6 +230,8 @@ class Columns:
                     key=lambda i: (names[i] not in _TIME_NAMES, i),
                 )
             ),
+            bindings([tuple(n.split()) for n in names], query.whole.split(), dropped, query.source),
+            tuple(i for i, name in enumerate(names) if _NAMING.search(name))[:1],
         )
 
     def projection(
@@ -218,12 +260,39 @@ class Columns:
             *self.times[:1],
             *units,
             *selected,
+            *self.naming,
             *self.keys,
         )
         return tuple(sorted(list(dict.fromkeys(order))[:limit]))
 
+    def bound(self, row: Sequence[object]) -> "Bound":
+        """The bound columns' positions and key words, the labels the row holds, and
+        whether it holds them all.
+
+        Bindings on one column are alternatives; bindings on different columns must all hold.
+        """
+        held: dict[int, set[str]] = {}
+        labels: set[str] = set()
+        for binding in self.bindings:
+            cell = row[binding.column] if binding.column < len(row) else None
+            words = _words(str(cell)) if cell is not None else ()
+            keys = held.setdefault(binding.column, set())
+            if values := binding.held(cell, words):
+                keys.update(binding.keys(values))
+                labels.add(binding.label)
+        complete = all(held.values())
+        return list(held), frozenset().union(*held.values()), frozenset(labels), complete
+
     def match(self, row: Sequence[object], query: Query) -> RowMatch:
-        indices: list[int] = []
+        bound_columns: list[int] = []
+        bound_words: frozenset[str] = frozenset()
+        bound_labels: frozenset[str] = frozenset()
+        if self.bindings:
+            bound_columns, bound_words, bound_labels, complete = self.bound(row)
+            if not complete:
+                # The bindings it holds still count as held: CNTY SM beside RTE 999.
+                return _EXCLUDED._replace(bound=bound_labels)
+        indices: list[int] = list(bound_columns)
         labels: set[str] = set()
         exact: set[str] = set()
         identifiers: set[str] = set()
@@ -240,5 +309,8 @@ class Columns:
                     labels.update(part.split())
                     if full:
                         exact.add(part)
-        rank = (len(labels), len(exact), len(identifiers))
-        return RowMatch(rank, indices, frozenset(labels), frozenset(labels | identifiers))
+        # Each bound column counts as a label held exactly.
+        held = len(bound_columns)
+        rank = (len(labels) + held, len(exact) + held, len(identifiers))
+        words = frozenset(labels) | bound_words
+        return RowMatch(rank, indices, words, words | identifiers, bound=bound_labels)

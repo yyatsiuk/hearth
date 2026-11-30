@@ -864,6 +864,41 @@ home, `--no-fallback`, wall seconds of the CLI call):
   (network)` from the browser's 5 MiB cap; it now gives Nigeria's 2000, 2010 and 2020
   `PopTotal` (126382.494, 166642.886, 213996.181) in 7.6 s. A size refusal on any address
   is `size_limit`, never `network`.
+- **A column named with its value** (`table_bind.py`, 2026-11-30, the owner's own use). A
+  column name followed by a value binds the value to that column: "RTE 101 CNTY SM
+  TOT_TRK_AADT" on Caltrans's truck counts is the rows whose RTE is 101 and CNTY is SM. It
+  returned six rows of other routes whose DESCRIPTION reads "JCT. RTE. 101", and no Route
+  101 row, because they held more of the question's words (main before round 1 did the
+  same). A value is the numbers that follow (alternatives: "Year 2000 2010 2020"; 84
+  equals 084) or the words up to the next column name or number, of which a cell holds the
+  longest leading part. Bindings on one column are alternatives, on different columns all
+  must hold. A column's name is never a word inside a label fragment ("RTE" in "JCT. RTE.
+  101"), though a cell that is the whole phrase still matches ("Area harvested" beside an
+  Area column). When no row holds a binding the scan runs again reading its words as row
+  values ("TOT_TRK_AADT SM" is the county's rows), and says so when the value matched
+  nothing: "No row has RTE 999." A column that names or describes a row (description,
+  name, location, place) is shown when the table has room, so each of the nine Route 101
+  counts carries its place. Measured on the 0.7 MiB workbook: Route 101's nine rows in San
+  Mateo County in 4.4 s (first read), Route 280's fifteen in 1.1 s from the cache.
+- **Every matched row can be reached.** The rows a reply shows grow with the `max_chars`
+  the caller sets (about 60 characters a row, up to 1,000 rows); without one a row reply
+  keeps its 2,400 characters. "SM TOT_TRK_AADT" showed twelve of 77 rows at any size; it
+  shows all 77 at 20,000 characters, 40 at 2,400 with "Next rows: offset=39 with the same
+  query, or a larger max_chars; save_to (CLI -o) with this query writes every matched
+  row". `offset` with a row query continues the matched rows ("rows 40-77 shown"); a key's
+  latest row that stands last on a full page is not counted, so no row is skipped.
+- **A save of a data file is whole** (`table_export.py`, `table_saved.py`). `save_to` of a
+  CSV, XLSX, zipped or gzipped data address writes all rows of all sheets, or with a query
+  every matched row (up to 20,000), from the header under any title block down: CSV for a
+  `.csv` path (a leading `Sheet` column when more than one sheet has rows), otherwise one
+  Markdown table per sheet under `## Sheet: <name>`. The scan worker writes the file and
+  the daemon copies it into the allowed root; the reply names the rows, sheets, size and
+  format, and "PARTIAL" with the reason when a save stopped at the time limit, the row
+  limit or the 1 GiB file cap. Before, a save wrote the bounded reading, the first 200 rows
+  by 30 columns, and said nothing: 30,411 characters of the truck workbook. Now "3,463
+  rows of 1 sheet, 510.7 KiB, Markdown tables" (its data rows; the workbook's "Preface"
+  sheet is empty) in 1.2 s, the volumes workbook "7,258 rows of 1 sheet" in 2.1 s, and
+  "SM TOT_TRK_AADT" to `rows.csv` 77 rows and the header.
 - **Plain `.tsv` and YAML** (2026-11-30). A `.tsv` address is a table file like `.csv`, as
   `.tsv.gz` already was: it is read directly, with the table download's caps, and a query
   selects its rows. On a local fixture a row query took Chrome 1.43 s before and plain
@@ -3854,11 +3889,11 @@ that site. A host with a port and no scheme is also left alone.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown, a JSON record list as one line per record (paged by record with `offset`), a large JSON object as fields by path, or an XML preview (section 8, JSON records). `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `save_to` with a `.json` path writes a JSON answer's exact body. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown, a JSON record list as one line per record (paged by record with `offset`), a large JSON object as fields by path, or an XML preview (section 8, JSON records). `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads; with a row query `offset` continues the matched rows. `save_to` with a `.json` path writes a JSON answer's exact body; `save_to` of a CSV, XLSX, zipped or gzipped data address writes all its rows, or with `query` every matched row (CSV for a `.csv` path, which MCP accepts for scrape). `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, US homes for rent, for sale and recently sold, one product's store prices or the products of a kind, and job postings. The reply names its sources, observations and gaps. |
-| `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
+| `mcp` (CLI) | `--tools core\|small\|research\|all` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `core` (Tool sets below). |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
-| `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
+| `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations (and one line when the home pins a set other than the default) and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
@@ -3923,7 +3958,8 @@ instructions):
 | `research` (7) | 6,049 | 4,644 | 11,792 | 8,410 |
 | `small` (4) | 3,519 | 2,733 | 5,929 | 4,026 |
 
-The tool set's own share fell by a quarter in each set (7,321 to 5,462, 5,459 to 4,054,
+`research` then still listed `offers`; the same day it lost it and `core` became the default
+(Tool sets below). The tool set's own share fell by a quarter in each set (7,321 to 5,462, 5,459 to 4,054,
 2,929 to 2,143). What remains is mostly what the rule keeps: `offers` is 1,200 to 1,300
 tokens for 38 typed arguments, its enums and the per-kind lines a first call needs, and the
 numeric and enum defaults cost about 7 tokens each (24 in `all`). `evals/tools/tool_calls.py` checks that a model still writes valid first
@@ -3944,20 +3980,59 @@ catalog the host already listed changes, naming the affected tools once per revi
 Refreshing the list shows the installed definitions. A host that caches definitions can
 reconnect to refresh them. Code changes that keep the catalog the same add no note.
 
-**Tool sets.** `hearth mcp --tools research` lists `scrape`, `evidence`, `search`, `batch_search`,
-`batch_scrape`, `changes` and `offers`. These cover the tools called across 203 sessions
-in the November 23 graded panels, including two calls to the former `availability` tool.
-`outline`, `map`, `crawl`, `crawl_status` and the four library tools recorded zero calls. All fifteen
-remain on `all`, the default. The existing four-tool `small` set still lists `evidence`,
-`scrape`, `changes` and `search`. Known tools outside a connection's set return a one-line
-error with the command for reconnecting with all tools. A tool has the same definition
-in every set that lists it.
+**Tool sets.** The default is lean, and the priced-offer tool is not part of it (a maintainer
+decision of 2026-11-30, after an outside review and that day's measurements). `offers` is
+the largest single definition (38 arguments, about 1,200 tokens). On 50 public questions of
+the neutral benchmark a model answered 45 with all fifteen tools and 44 with the four of
+`small` (one run moves by one), at a median of 16,574 input tokens a question against 8,262.
 
-A registration selects a set through its command arguments; setup writes none, so the
-default applies. Profiles share the same daemon and policy. Existing registrations keep their command, and the shared config and
-health contract stay compatible with already-running clients. The existing `[mcp]` table
-accepts `all` and `small`; `research` is a connection argument so older strict settings
-parsers can still read the same files. Each registration starts a separate stdio server
+| Set | Tools | Tokens a turn | The set's own share |
+|---|---|---:|---:|
+| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape` | 3,010 | 2,390 |
+| `small` | `evidence`, `scrape`, `search`, `changes` | 2,763 | 2,143 |
+| `research` | `core` and `batch_search` | 3,349 | 2,729 |
+| `all` | all fifteen, `offers` included | 6,082 | 5,462 |
+
+Tokens a turn with no tool called (`fixed_cost.py`, Sonnet 5.5, Claude Code print mode,
+2026-11-30): 620 with no server in this run, 590 in the morning's run whose `all` and `small`
+totals are in the table above; the shares of `all` and `small` are the same in both. `core`
+is `small` and `batch_scrape`, which reads several known pages in one call for about 250
+tokens. `research` was these six and `offers` until 2026-11-30: the tools called across 203
+sessions in the November 23 graded panels. `outline`, `map`, `crawl`, `crawl_status`, the
+four library tools and `offers` are listed only in `all`. To use `offers` over MCP, select
+`all` (`hearth mcp --tools all` or `[mcp] tools = "all"`); `hearth offers` on the command
+line is unchanged. On the `core` listing Sonnet 5.5 wrote a valid first call to the expected
+tool for all 10 of the `evals/tool-calls` prompts whose tool `core` lists, and for 9 of them
+on the `all` listing (`evidence-question` began with `search`), one run each.
+
+Known tools outside a connection's set return a one-line error with the command for
+reconnecting with all tools. A tool has the same definition in every set that lists it.
+
+A registration selects a set with `--tools`; without it, `HEARTH_MCP__TOOLS` in its
+environment, then `[mcp] tools` in the home's `config.toml`, then the default `core`
+applies. Each of the four sets is a valid value in all three places. Setup writes no
+`--tools`. `hearth doctor` prints the set of each user-level registration and says when the
+home pins a set other than the default. A home whose file cannot be read at start lists
+every tool for the session; its calls report the error. Profiles share the same daemon and
+policy, and the health contract stays compatible with already-running clients.
+
+Code from before 2026-11-30 accepts only `all` and `small` in `[mcp] tools` and defaults to
+`all`. Checked by running `origin/main` at `7d3dd7aa`, as an older checkout started on a home
+and as a session started on that code whose files were then replaced by this change:
+
+- A file that says `tools = "all"`, a file with no `[mcp]` table, or no `config.toml`: an
+  older checkout lists fifteen tools and its calls work. It never reads `core`.
+- A session started on the older code keeps its listing and its calls work after the update,
+  also once the file says `core` or `research`: its client asks the installed code
+  (`daemon/stale.py`) instead of reading a value it does not know.
+- A session on the older `research` set lists six tools after the update; its next reply
+  names `offers` as changed, and an `offers` call is refused as outside the set.
+- An older checkout started on a home whose file says `core` or `research` lists fifteen
+  tools, and its calls fail (`Daemon reply failed (ValidationError)`). While older
+  checkouts share a home, select those sets with `--tools` or `HEARTH_MCP__TOOLS`; `core`
+  needs no pin.
+
+Each registration starts a separate stdio server
 with a fixed catalog, which follows the current MCP requirement that the list offered by
 a server cannot depend on connection state. Claude Code refreshes its tool catalog on a
 list-change notification. In Codex CLI 0.170.0, refreshing ordinary MCP servers on that
@@ -3967,7 +4042,8 @@ a changed selection the next time the client starts the server. [MCP tools spec]
 · [Codex CLI 0.170.0 feature defaults](https://github.com/openai/codex/blob/rust-v0.170.0/codex-rs/features/src/lib.rs#L1747-L1752)
 
 On the November 23 paired run, Claude Code with Sonnet 5.5 used 6,732 input tokens for
-a one-turn prompt with `all` and 4,870 with `research`, without calling a tool. The
+a one-turn prompt with `all` and 4,870 with `research` (then seven tools, `offers`
+included), without calling a tool. The
 interleaved panels scored 87/90 and 54/63 with `all`, and 89/90 and 55/63 with `research`.
 Answering input fell by 3,992 tokens per everyday question and 7,033 per hard question.
 Both arms called only tools from the research set.

@@ -37,10 +37,28 @@ def test_preview_and_confirmation_are_required_for_agent_file_edits(
     assert "private-existing" not in "\n".join(lines)
     assert json.loads(claude.read_text())["mcpServers"]["hearth"]["command"] == "private-existing"
     described = setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings())
-    assert described == [("Claude Code", "all"), ("Codex", "all")]
-    # A person selects the research set by adding the argument to the entry.
+    assert described == [("Claude Code", "core"), ("Codex", "core")]
+    # A person selects another set by adding the argument to the entry.
     codex.write_text(
-        codex.read_text().replace('args = ["mcp"]', 'args = ["mcp", "--tools", "research"]')
+        codex.read_text().replace('args = ["mcp"]', 'args = ["mcp", "--tools", "all"]')
     )
     described = setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings())
-    assert described == [("Claude Code", "all"), ("Codex", "research")]
+    assert described == [("Claude Code", "core"), ("Codex", "all")]
+
+
+def test_doctor_names_a_set_the_home_pins_only_when_it_is_not_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hearth import setup_agents  # noqa: PLC0415
+    from hearth.config import Settings  # noqa: PLC0415
+
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    monkeypatch.delenv("HEARTH_MCP__TOOLS", raising=False)
+    assert setup_agents.pinned_set(Settings().mcp) is None
+    config = tmp_path / "config.toml"
+    config.write_text('[mcp]\ntools = "core"\n')
+    assert setup_agents.pinned_set(Settings().mcp) is None
+    config.write_text('[mcp]\ntools = "all"\n')
+    assert setup_agents.pinned_set(Settings().mcp) == (
+        f"[mcp] tools in {config} pins the all tool set; the default is core"
+    )

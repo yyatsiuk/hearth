@@ -203,7 +203,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         str | None,
         typer.Option(
             help="Find passages or JSON/XML fields. For CSV/XLSX, give row values and "
-            "the exact column name. Omit --offset."
+            "the exact column name; --offset continues the rows, -o writes them all."
         ),
     ] = None,
 ) -> None:
@@ -828,7 +828,10 @@ def mcp(
     tools: Annotated[
         ToolSet | None,
         typer.Option(
-            help="all (15 tools), research (7 web tools), or small (4 tools). Default: mcp.tools."
+            help=(
+                "core (5 tools), small (4), research (6), or all (15, with offers). "
+                "Default: mcp.tools (core)."
+            )
         ),
     ] = None,
 ) -> None:

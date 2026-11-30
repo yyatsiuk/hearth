@@ -49,7 +49,7 @@ from hearth.policy_files import (
     policy_document,
     policy_token,
 )
-from hearth.tool_sets import ConfiguredToolSet
+from hearth.tool_sets import DEFAULT_TOOL_SET, ToolSet
 
 __all__ = ["HostPolicy", "PolicySettings", "PolicySource"]
 
@@ -244,8 +244,11 @@ class MCPSettings(_Section):
     asked. `hearth mcp --tools` and `HEARTH_MCP__TOOLS` override it per agent configuration.
     """
 
-    # Keep the older config values readable by sessions already running.
-    tools: ConfiguredToolSet = "all"
+    # "core" since 2026-11-30; until then "all". Code from before this change accepts only
+    # "all" and "small" here. A session it started keeps working after an update, since it
+    # asks the installed code (daemon/stale.py); an older checkout started on such a home
+    # lists every tool and its calls fail (docs/DESIGN.md section 8, Tool sets).
+    tools: ToolSet = DEFAULT_TOOL_SET
 
 
 def _exact_origins(values: tuple[str, ...]) -> tuple[str, ...]:

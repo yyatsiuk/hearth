@@ -19,6 +19,7 @@ from hearth.tool_sets import ToolSet, instructions
 
 
 class _Server(MCPServer[None]):
+    # Every tool until `main` selects the connection's set (in-process callers reach all).
     _tool_set: ToolSet = "all"
     _seen: ToolCatalog | None = None
     _announced: str = ""
@@ -84,7 +85,9 @@ def main(tool_set: ToolSet | None = None) -> None:
         try:
             tool_set = Settings().mcp.tools
         except (ValueError, OSError):
-            tool_set = "all"  # Calls report the config error through their normal reply path.
+            # The set the home asks for is unknown, so none of its tools is withheld for the
+            # life of the session. Calls report the config error through their reply path.
+            tool_set = "all"
     server.use_tools(tool_set)
     server.run(transport="stdio")
 

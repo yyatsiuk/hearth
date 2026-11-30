@@ -39,7 +39,12 @@ async def test_the_next_reply_and_tool_list_use_the_installed_daemon(tmp_path: P
     install = tmp_path / "installed"
     source = Path(hearth.__file__).parent
     shutil.copytree(source, install / "hearth", ignore=shutil.ignore_patterns("__pycache__"))
-    env = {**os.environ, "PYTHONPATH": str(install), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(install),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "HEARTH_MCP__TOOLS": "all",  # library_list is outside the default set
+    }
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=tmp_path, env=env
     )
@@ -99,8 +104,10 @@ async def test_catalog_and_recovery_when_daemon_is_unavailable(
     bad_config = "[output]\ndefault_max_chars = 'not an integer'\n"
     if broken_at_start:
         config.write_text(bad_config)
+    # library_list is outside the default set. A config broken at start lists every tool.
+    env = {**os.environ, "HEARTH_MCP__TOOLS": "all"}
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=tmp_path, env=dict(os.environ)
+        command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=tmp_path, env=env
     )
     try:
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:

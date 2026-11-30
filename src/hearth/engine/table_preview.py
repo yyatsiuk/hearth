@@ -6,8 +6,9 @@ from collections.abc import Iterator, Sequence
 from itertools import islice
 from pathlib import Path
 
+from hearth.engine import direct
 from hearth.engine.office import table
-from hearth.engine.table_archive import file_note, layout
+from hearth.engine.table_archive import file_note, layout, size_text
 from hearth.engine.table_header import filled, split_header
 from hearth.engine.table_query import Query
 from hearth.engine.table_rows import MAX_COLUMNS
@@ -77,3 +78,20 @@ def preview(path: Path, limit: int, encoding: str = "utf-8-sig") -> str:
             break
         kept.append(section)
     return _with_note(note, "\n".join(kept))
+
+
+def preview_lead(path: Path, transfer_limit: int) -> str:
+    """Why a whole read shows columns and first rows, and how to read the rows."""
+    size = path.stat().st_size
+    if size > direct.TEXT_CAP:
+        why = (
+            f"This data file is {size_text(size)} ({size:,} bytes), over the "
+            f"{size_text(direct.TEXT_CAP)} limit for reading a file whole, so offset cannot "
+            "page it."
+        )
+    else:
+        why = "This is a zipped data file, which is not read whole."
+    return (
+        f"{why} A query reads all of its rows (up to {size_text(transfer_limit)}): pass row "
+        "values and an exact column name. Its columns and first rows:"
+    )
