@@ -16,7 +16,7 @@ _YEAR_COLUMN = re.compile(r"[A-Za-z]{0,2} ?((?:1[5-9]|2[0-2])\d\d)(?: ?\[[A-Za-z
 _UNIT = re.compile(r"(?:^|[_\W])units?(?:$|[_\W])")
 _TIME = re.compile(r"(?:year|date|time|period)$")
 _TIME_NAMES = {"time_period", "time period", "year", "date", "period", "time"}
-_FUNCTION = frozenset(
+FUNCTION_WORDS = frozenset(
     {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "per", "the", "to"}
 )
 # The measure of a long table when none is named: FAOSTAT's Value, SDMX-CSV's OBS_VALUE.
@@ -48,34 +48,52 @@ class Query:
     digits: frozenset[str]
     whole: str
     parts: tuple[str, ...] = ()
+    upper: frozenset[str] = frozenset()  # words the question wrote in capitals: "AS", "IN"
+    source: str = ""  # the question as written
 
     @classmethod
     def parse(cls, query: str) -> "Query":
         words = _words(query)[:64]
         phrases = frozenset(_spans(words))
+        upper = frozenset(w.casefold() for w in _WORD.findall(query) if len(w) > 1 and w.isupper())
+
+        def plain(part: str) -> bool:
+            """A function word alone, written in lower case, names nothing.
+
+            "of" from "United States of America" made "Beer of barley" a row key beside Wheat,
+            and "as" from "as of 1 July" matched American Samoa's ISO code "AS" (FAOSTAT, UN
+            WPP2024, 2026-11-30). Written in capitals ("AS") it is a code the caller asked for.
+            """
+            words = part.split()
+            return FUNCTION_WORDS.issuperset(words) and not upper.issuperset(words)
 
         @lru_cache(maxsize=8192)
         def label(cell: str) -> tuple[str, bool]:
             parts = _words(cell)
             full = " ".join(parts)
-            if full and full in phrases:
+            if full and full in phrases and not plain(full):
                 return full, True
-            # Labels, unlike paragraphs, can identify a row by a whole-word fragment, but not
-            # by a function word alone: "of" from "United States of America" made "Beer of
-            # barley" a row key of its own beside Wheat (FAOSTAT, 2026-11-30).
+            # Labels, unlike paragraphs, can identify a row by a whole-word fragment.
             if len(parts) <= 16:
                 for part in _spans(parts):
                     if (
                         part in phrases
                         and len(part) >= 2
                         and any(c.isalpha() for c in part)
-                        and not _FUNCTION.issuperset(part.split())
+                        and not plain(part)
                     ):
                         return part, False
             return "", False
 
         digits = frozenset(re.findall(r"\d+", query))
-        return cls(phrases, label, digits, " ".join(words), parts(query))
+        return cls(phrases, label, digits, " ".join(words), parts(query), upper, query)
+
+    def identifies(self, cell: object) -> bool:
+        """An identifier cell the question names, never by a lower-case function word."""
+        text = str(cell).casefold()
+        if text not in self.phrases:
+            return False
+        return text not in FUNCTION_WORDS or text in self.upper
 
 
 def _keys(first: Sequence[object], ids: frozenset[int]) -> tuple[frozenset[int], set[int]]:
@@ -136,12 +154,12 @@ class Columns:
                 matches = [i for i, key in enumerate(names) if key.startswith(word)]
                 if len(matches) == 1 and matches[0] not in selected:
                     selected.append(matches[0])
+        # A year column is one line of its own however it is asked: "2015" or "Y2015" (FAOSTAT
+        # Y2015..Y2022 showed five of eight columns, the rest cut without a word, 2026-11-30).
         periods = [
-            i
-            for i, v in enumerate(header)
-            if year_column(v) in query.digits and i not in keys and i not in selected
+            i for i, v in enumerate(header) if year_column(v) in query.digits and i not in keys
         ]
-        selected += periods
+        selected += [i for i in periods if i not in selected]
         if not set(selected) - keys:
             selected += _value_column(names, keys)
         # In an all-text table the first value alone cannot distinguish keys from measures.
@@ -191,14 +209,16 @@ class Columns:
         ]
         # Keep the requested value, the cells that matched the question, its date and unit
         # even when keys alone fill the budget: an SDMX-CSV export has 30 key columns.
+        # The asked columns come before the remaining keys; what still does not fit is
+        # named in the reply (table_scan.py).
         order = (
             *self.keys[:1],
             *measures[:1],
             *labels,
             *self.times[:1],
             *units,
-            *self.keys,
             *selected,
+            *self.keys,
         )
         return tuple(sorted(list(dict.fromkeys(order))[:limit]))
 
@@ -210,7 +230,7 @@ class Columns:
         for i, cell in enumerate(row):
             if i >= self.width:
                 break
-            if cell is not None and i in self.identifiers and str(cell).casefold() in query.phrases:
+            if cell is not None and i in self.identifiers and query.identifies(cell):
                 identifiers.add(str(cell).casefold())
                 indices.append(i)
             if isinstance(cell, str) and any(c.isalpha() for c in cell):

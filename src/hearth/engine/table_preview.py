@@ -10,7 +10,8 @@ from hearth.engine.office import table
 from hearth.engine.table_archive import file_note, layout
 from hearth.engine.table_header import filled, split_header
 from hearth.engine.table_query import Query
-from hearth.engine.table_scan import MAX_COLUMNS, _delimited, _dialect, _opener, _with_note
+from hearth.engine.table_rows import MAX_COLUMNS
+from hearth.engine.table_scan import _delimited, _dialect, _opener, _with_note
 
 FIRST_ROWS = 3
 # Every column name is listed, so a query can name the measure exactly.

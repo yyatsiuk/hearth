@@ -6,7 +6,7 @@ import json
 import math
 import sys
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from functools import cached_property, partial
@@ -17,39 +17,19 @@ from typing import IO
 from hearth.engine.office import cell, table
 from hearth.engine.table_archive import file_note, layout, member_stream
 from hearth.engine.table_header import split_header
-from hearth.engine.table_query import Columns, Query, RowMatch, year_column
-from hearth.keyed_rows import KeyGroups, alternate, missing, names, words
+from hearth.engine.table_names import kept_keys, part_names, unheld
+from hearth.engine.table_query import Columns, Query, RowMatch
+from hearth.engine.table_rows import MAX_COLUMNS, Match, aligned, row_item
+from hearth.keyed_rows import KeyGroups, alternate, words
 
 type Opener = Callable[[], AbstractContextManager[IO[bytes]]]
 
 MAX_ROWS = 12
-MAX_COLUMNS = 12
 MAX_WIDTH = 16384  # Excel's physical column limit.
 # This many matched rows show every column instead of asking for a column name: DOR's
 # Seattle row came without its three rates, and a second call was needed (2026-11-26).
 FEW_ROWS = 5
 _NO_MATCH = RowMatch((0, 0, 0), [], frozenset(), frozenset())
-
-
-@dataclass(frozen=True, slots=True)
-class Match:
-    sheet: str
-    header: tuple[object, ...]
-    cells: tuple[object, ...]
-    catalog: tuple[str, ...]
-    # Every column of the row, and the question's words it holds.
-    whole: tuple[tuple[object, ...], tuple[object, ...]] | None = None
-    found: frozenset[str] = frozenset()
-    more: tuple[tuple[object, ...], ...] = ()  # a wide row's further asked years
-
-    def lines(self, *, whole: bool = False) -> tuple[str, str]:
-        if whole and self.whole:
-            header, rows = self.whole[0], [self.whole[1]]
-        else:
-            header, rows = self.header, [self.cells, *self.more]
-        top, rule, *body = table([header, *rows]).split("\n")
-        heading = f"{top}\n{rule}"
-        return (f"{self.sheet}\n{heading}" if self.sheet else heading), "\n".join(body)
 
 
 @dataclass
@@ -69,6 +49,7 @@ class Selection:
     columns: set[str] = field(default_factory=set)
     absent: list[str] = field(default_factory=list)
     wanted: list[frozenset[str]] = field(default_factory=list)  # each part's names
+    cut: list[str] = field(default_factory=list)  # asked columns no table line could hold
 
     @cached_property
     def words(self) -> tuple[str, ...]:
@@ -81,14 +62,14 @@ class Selection:
         return self.timed_out
 
     def _names(self) -> list[frozenset[str]]:
-        """Each part's names, which a kept row must hold; none for a question in one part.
+        """Each part's names (table_names.py); none for a question in one part.
 
         Without commas the capitalised words can be several names of one column, any of
         which a row may hold: "Korea Mexico Germany 2023 hours" is three countries.
         """
         if len(self.query.parts) <= 1:
             return []
-        return names(self.query.parts, frozenset(self.columns))
+        return part_names(self.query.parts, frozenset(self.columns))
 
     def cannot_hold(self, present: frozenset[str]) -> bool:
         """A row whose label words are among `present` cannot be kept.
@@ -109,8 +90,8 @@ class Selection:
         if not self.keys.groups:
             return False
         text = "\x1f".join(row).casefold()
-        # A question in parts keeps only rows holding one part's names.
-        if self.wanted and not any(all(w in text for w in key) for key in self.wanted):
+        # A question in parts keeps only rows holding one of its names.
+        if self.wanted and not any(w in text for names in self.wanted for w in names):
             return True
         return self.cannot_hold(frozenset(word for word in self.words if word in text))
 
@@ -160,7 +141,7 @@ class Selection:
             # city" kept each key's rows already.
             if any(rank):
                 self.best = max(self.best, rank)
-                self.keys.add(found.words, rank, _item(name, header, row, columns, found))
+                self.keys.add(found.words, rank, row_item(name, header, row, columns, found))
                 continue
             if rank < self.best or (not any(rank) and not columns.only_header):
                 continue
@@ -168,7 +149,7 @@ class Selection:
                 self.best, self.matches = rank, 0
                 self.sample.clear()
             self.matches += 1
-            item = _item(name, header, row, columns, found)
+            item = row_item(name, header, row, columns, found)
             if len(self.sample) < MAX_ROWS:
                 self.sample.append(item)
             elif not any(rank):
@@ -179,16 +160,24 @@ class Selection:
             else:
                 self.sample[-1] = item
 
-    def result(self) -> str:
+    def _settle(self) -> None:
+        """The kept rows, the names no row holds, and one heading for a sheet's rows."""
+        held = [item.found for item in self.sample]
         if self.keys.groups:
-            kept = self.keys.kept(self.query.whole.split(), self._names())
+            keys = kept_keys(self.keys.maximal(self.query.whole.split()), self._names())
+            kept = [self.keys.groups[key] for key in keys]
             self.sample = alternate(kept, MAX_ROWS)
             self.matches = sum(group.count for group in kept)
-            if len(self.query.parts) > 1:
-                found = (item.found for group in kept for item in group.rows)
-                self.absent = missing(self.query.parts, found, frozenset(self.columns))
+            held = [item.found for group in kept for item in group.rows]
+        if not self.column_only and not self.partial:
+            self.absent = unheld(self.query.source, held, frozenset(self.columns))
+        self.sample = aligned(self.sample)
+
+    def result(self) -> str:
+        self._settle()
         catalog = tuple(dict.fromkeys(name for item in self.sample for name in item.catalog))
-        if catalog and (whole := self._whole()):
+        whole = self._whole() if catalog else ""
+        if whole or (whole := self._asked() or ""):
             return whole
         rows = [item.lines() for item in self.sample]
         while rows:
@@ -228,7 +217,7 @@ class Selection:
         text = "\n".join(lines)
         return text if len(text) <= self.limit else ""
 
-    def _records(self) -> str:
+    def _records(self, columns: Callable[[Match], Iterable[int]] | None = None) -> str:
         """Rows too wide for a table as `column: value` lines, their empty cells left out.
 
         A county's childcare row matched alone and came back with its five key columns and
@@ -239,19 +228,42 @@ class Selection:
         for number, item in enumerate(self.sample, 1):
             assert item.whole is not None
             header, cells = item.whole
+            shown = columns(item) if columns else range(len(header))
             lines.append(f"Row {number}" + (f", {item.sheet}" if item.sheet else "") + ":")
             lines.extend(
-                f"{cell(name)}: {cell(value)}"
-                for name, value in zip(header, cells, strict=False)
-                if cell(value)
+                f"{cell(header[i])}: {cell(cells[i])}"
+                for i in shown
+                if i < len(cells) and cell(cells[i])
             )
         text = "\n".join(lines)
         return text if len(text) <= self.limit else ""
+
+    def _asked(self) -> str:
+        """A reply that holds every asked column a table could not; "" when none was cut.
+
+        A few rows come as lines of their drawn and asked columns; otherwise a line names
+        the asked columns left out, which used to go without a word (FAOSTAT Y2020-Y2022).
+        """
+        cut = [i for item in self.sample for i in item.left_out]
+        if not cut:
+            return ""
+        rows = [item for item in self.sample if item.whole is not None]
+        if 0 < self.matches <= FEW_ROWS and len(rows) == len(self.sample):
+            lines = self._records(lambda item: sorted({*item.chosen, *item.asked}))
+            if lines:
+                return lines
+        names = {cell(item.whole[0][i]) for item in rows for i in item.left_out if item.whole}
+        names |= {str(i) for item in self.sample if item.whole is None for i in item.left_out}
+        self.cut = sorted(names)
+        return ""
 
     def counts(self, shown: int) -> str:
         note = "".join(f" No row names: {key}." for key in self.absent)
         if shown and any(item.more for item in self.sample):
             note += " Each asked year column is a line."
+        if shown and self.cut:
+            note += f" Asked columns not shown, over the {MAX_COLUMNS} a table holds: "
+            note += ", ".join(self.cut) + "."
         return self._counts(shown) + note
 
     def _counts(self, shown: int) -> str:
@@ -276,49 +288,6 @@ class Selection:
                 f"Rows: first {shown} shown, the rest not scanned. Add row values to select a row."
             )
         return f"Rows: {self.matches:,} matched · {self.matches - shown:,} omitted."
-
-
-def _item(
-    name: str, header: Sequence[object], row: Sequence[object], columns: Columns, found: RowMatch
-) -> Match:
-    cells = tuple(row[i] if i < len(row) else None for i in range(len(header)))
-    if columns.periods:
-        return _by_year(name, header, cells, columns, found)
-    chosen = columns.projection(found.indices, MAX_COLUMNS, row=cells)
-    return Match(
-        name,
-        tuple(header[i] for i in chosen),
-        tuple(cells[i] for i in chosen),
-        columns.catalog,
-        (tuple(header), cells),
-        found.found,
-    )
-
-
-def _by_year(
-    name: str,
-    header: Sequence[object],
-    cells: tuple[object, ...],
-    columns: Columns,
-    found: RowMatch,
-) -> Match:
-    """A wide row's asked year columns, one line each, beside its labels and unit.
-
-    FAOSTAT's regional files hold one row per country, item and element with a column per
-    year: Brazil's green coffee exports for 2015-2022 are one row and eight columns.
-    """
-    chosen = columns.projection(found.indices, MAX_COLUMNS - 2, periods=False, row=cells)
-    labels = tuple(cells[i] for i in chosen)
-    lines = [(*labels, year_column(header[p]), cells[p]) for p in columns.periods]
-    return Match(
-        name,
-        (*(header[i] for i in chosen), "Year", "Value"),
-        lines[0],
-        columns.catalog,
-        None,
-        found.found,
-        tuple(lines[1:]),
-    )
 
 
 def _discovery(names: tuple[str, ...], room: int) -> str:

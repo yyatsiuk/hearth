@@ -57,14 +57,19 @@ class KeyGroups[Item]:
         "Austin city Texas, San Jose city California" must not keep San Antonio, whose key
         {san, city, texas} no other key contains but which holds neither part's names.
         """
-        keys = [key for key in self.groups if not any(key < other for other in self.groups)]
+        keys = self.maximal(order)
         if wanted:
             keys = [key for key in keys if any(names <= key for names in wanted)]
+        return [self.groups[key] for key in keys]
+
+    def maximal(self, order: list[str]) -> list[frozenset[str]]:
+        """Keys no other key contains, in the order the question names their words."""
+        keys = [key for key in self.groups if not any(key < other for other in self.groups)]
 
         def first(key: frozenset[str]) -> int:
             return min((order.index(word) for word in key if word in order), default=len(order))
 
-        return [self.groups[key] for key in sorted(keys, key=first)]
+        return sorted(keys, key=first)
 
 
 def alternate[Item](groups: list[Group[Item]], capacity: int) -> list[Item]:
