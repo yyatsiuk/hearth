@@ -49,7 +49,7 @@ from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import archived_check, passable, with_unlock_hint
 from hearth.engine.detect import network_kind, stale_page_verdict
 from hearth.engine.diagrams import svg_labels
-from hearth.engine.direct import DirectClient, RawResource, looks_direct
+from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.http_first.checks import unfilled_plain_read
@@ -70,7 +70,7 @@ from hearth.engine.sibling_refusals import record_refusal, sibling_answer
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
-from hearth.engine.table_read import fetch_table, needs_source, table_failure
+from hearth.engine.table_read import fetch_table, needs_source, refused_download, table_failure
 from hearth.engine.table_text import delimited_rows, has_rows
 from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
@@ -794,6 +794,7 @@ class Engine:
     ) -> ScrapeResult:
         warnings: tuple[str, ...] = ()
         prefetched: RawResource | None = None
+        refused: int | None = None  # the status of a plain request the site refused
         if looks_direct(url):
             download = await fetch_table(
                 self.direct,
@@ -830,6 +831,7 @@ class Engine:
             )
             if document is not None and not retry:
                 return ScrapeResult(document, raw=raw)
+            refused = raw.status if retry else None
         elif retry_on_block:
             public = await timed("plain", self._public_html.read(url, options, deadline))
             if public is not None:
@@ -839,6 +841,24 @@ class Engine:
                     prefetched = public.raw
         if (sibling := self._sibling(url, options, retry_on_block)) is not None:
             return sibling
+        try:
+            return await self._rendered(
+                url, options, deadline, retry_on_block, prefetched, warnings
+            )
+        except BodyTooLarge as exc:
+            if (named := refused_download(url, refused, exc)) is exc:
+                raise
+            raise named from exc
+
+    async def _rendered(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        retry_on_block: bool,
+        prefetched: RawResource | None,
+        warnings: tuple[str, ...],
+    ) -> ScrapeResult:
         for attempt in range(2):
             try:
                 result = await timed(

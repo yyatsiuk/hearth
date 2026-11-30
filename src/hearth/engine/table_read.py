@@ -43,6 +43,13 @@ _TABLE_TYPES = {
     "application/zip",
     "application/x-zip",
     "application/x-zip-compressed",
+    # Generic download labels. The Labor Department serves its 66.2 MB childcare archive
+    # as binary/octet-stream (2026-11-30); the first bytes still decide the cap below.
+    "binary/octet-stream",
+    "application/binary",
+    "application/download",
+    "application/x-download",
+    "application/force-download",
 }
 _DATA_MEMBERS = (".csv", ".tsv", ".txt")
 # The first entry of a workbook's ZIP is one of its own parts.
@@ -81,9 +88,35 @@ def _too_large(size: int | None) -> BodyTooLarge:
     )
 
 
+_BROWSER_CAP = "Browser response exceeds size cap"
+
+
+def refused_download(url: str, status: int | None, error: BodyTooLarge) -> BodyTooLarge:
+    """The browser's size error for a data file whose plain request the site refused.
+
+    dol.gov answers hearth's plain request for its 87.4 MB childcare workbook with 403
+    "Access Denied", and the browser route carries 5 MiB; the reply said "Check the URL and
+    network connection" (2026-11-30). The refusal stands; the reply now says both facts.
+    """
+    if status is None or not table_url(url) or not str(error).startswith(_BROWSER_CAP):
+        return error
+    return BodyTooLarge(
+        f"{error}. The site refused hearth's plain HTTP request (HTTP {status}), which reads "
+        f"data files up to {size_text(TRANSFER_LIMIT)}; the browser route carries "
+        f"{size_text(direct.TEXT_CAP)}"
+    )
+
+
 def table_failure(url: str, error: str) -> BlockInfo | None:
     if not table_url(url):
         return None
+    if error.startswith(_BROWSER_CAP):
+        return BlockInfo(
+            kind="size_limit",
+            evidence=error,
+            suggestion="Read a smaller download of the same data (an extract, a CSV or a "
+            "single year) or another source.",
+        )
     if error.startswith(("Table exceeds size cap", "Response exceeds size cap")):
         step = "Use a smaller file or a publisher-provided subset."
         if error.startswith("Response exceeds size cap") and current_focus.get() is None:
