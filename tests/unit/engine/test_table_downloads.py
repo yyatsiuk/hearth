@@ -39,9 +39,9 @@ _CHILDCARE = "\n".join(
     [
         ",".join(_COLUMNS),
         *[_county("Alabama", f"County {n}", 1000 + n, 2022, "104.95") for n in range(30)],
-        _county("California", "San Mateo County", 6081, 2021, "530.00"),
-        _county("California", "San Mateo County", 6081, 2022, "554.56"),
-        _county("California", "Santa Clara County", 6085, 2022, "560.00"),
+        _county("California", "Juniper County", 6997, 2021, "530.00"),
+        _county("California", "Juniper County", 6997, 2022, "554.56"),
+        _county("California", "Larch County", 6998, 2022, "560.00"),
     ]
 )
 
@@ -73,7 +73,7 @@ async def test_a_zipped_csv_served_as_generic_binary_is_read_past_the_inline_cap
     response = httpx.Response(200, content=body, headers={"content-type": "binary/octet-stream"})
     engine = _engine({url: response})
     try:
-        with focused("San Mateo County California 2022 MCBto5", 2400):
+        with focused("Juniper County California 2022 MCBto5", 2400):
             doc = await engine.scrape(url, ScrapeOptions(fallback=False))
     finally:
         await engine.close()
@@ -89,7 +89,7 @@ async def test_a_zip_of_images_under_the_same_type_is_not_a_table() -> None:
     response = httpx.Response(200, content=body, headers={"content-type": "binary/octet-stream"})
     engine = _engine({url: response})
     try:
-        with focused("San Mateo", 2400):
+        with focused("Juniper", 2400):
             doc = await engine.scrape(url, ScrapeOptions(fallback=False))
     finally:
         await engine.close()
@@ -116,7 +116,7 @@ async def test_a_refused_plain_request_and_a_file_too_large_for_the_browser_say_
 
     monkeypatch.setattr(engine, "_browser_scrape", browser)
     try:
-        with focused("San Mateo County California 2022 MCInfant", 2400):
+        with focused("Juniper County California 2022 MCInfant", 2400):
             doc = await engine.scrape(url, ScrapeOptions(fallback=False))
     finally:
         await engine.close()
@@ -134,27 +134,27 @@ def _wide(tmp_path: Path, rows: int) -> Path:
     lines = [header]
     for n in range(rows):
         values = ",".join(f"{500 + n}.{m}" for m in range(9))
-        lines.append(f"0608{n},California,CA,San Mateo County,2022,{values}")
+        lines.append(f"0699{n},California,CA,Juniper County,2022,{values}")
     path.write_text("\n".join(lines) + "\n")
     return path
 
 
 def test_one_matched_wide_row_shows_its_values(tmp_path: Path) -> None:
     path = _wide(tmp_path, 1)
-    path.write_text(path.read_text() + "06085,California,CA,Santa Clara County,2022" + ",1" * 9)
-    text = scan(path, "06080 San Mateo County 2022", 4000)
+    path.write_text(path.read_text() + "06998,California,CA,Larch County,2022" + ",1" * 9)
+    text = scan(path, "06990 Juniper County 2022", 4000)
     assert "Rows: 1 matched" in text and "No measure column named" not in text
-    assert "county: San Mateo County" in text and "m0_weekly: 500.0" in text
-    assert "m8_weekly: 500.8" in text and "Santa Clara" not in text
+    assert "county: Juniper County" in text and "m0_weekly: 500.0" in text
+    assert "m8_weekly: 500.8" in text and "Larch" not in text
 
 
 def test_many_matched_wide_rows_keep_the_short_form(tmp_path: Path) -> None:
-    text = scan(_wide(tmp_path, 9), "San Mateo County 2022", 4000)
+    text = scan(_wide(tmp_path, 9), "Juniper County 2022", 4000)
     assert "Rows: 9 matched" in text and "No measure column named" in text
     assert "m0_weekly:" not in text
 
 
 def test_a_matched_row_too_wide_for_the_reply_keeps_the_note(tmp_path: Path) -> None:
     path = _wide(tmp_path, 1)
-    text = scan(path, "San Mateo County 2022", 200)
+    text = scan(path, "Juniper County 2022", 200)
     assert "Rows: 1 matched" in text and "No measure column named" in text

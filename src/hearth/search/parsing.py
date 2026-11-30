@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from hearth.models import SearchOptions
+from hearth.search.words import ascii_words
 
 logger = logging.getLogger(__name__)
 # SearXNG's duckduckgo web fails on quotes and word: forms (2026-11-17: 0 of 75 answered).
@@ -92,6 +93,24 @@ def routed_options(query: str, options: SearchOptions, cjk_engines: str) -> Sear
 def on_site(url: str, site: str) -> bool:
     host, site = (urlsplit(url).hostname or "").lower(), site.lower().strip(".")
     return host == site or host.endswith("." + site)
+
+
+def engine_language(query: str, options: SearchOptions) -> str | None:
+    """The `language` SearXNG is asked for: the caller's `lang`, else none for a query
+    written in ASCII and every language ("all") for one with other letters.
+
+    Without a language SearXNG applies its `default_lang` (`en` in hearth's settings), and
+    its yahoo engine then asks Yahoo for English pages only (`vl=lang_en`). Measured
+    2026-11-30: so asked, Yahoo answered questions in Ukrainian, Russian, Greek, Japanese,
+    Korean, Arabic, Hebrew, German and Polish with ten unrelated pages each. With "all"
+    (`vl=lang_any`) it answered the Korean, Greek, Hebrew and German ones, two Ukrainian,
+    the Russian and the Japanese one on topic; one Ukrainian query stayed unrelated
+    (search/topic.py handles that). An ASCII query keeps the default, so English searches
+    do not change.
+    """
+    if options.lang:
+        return options.lang
+    return None if ascii_words(query) else "all"
 
 
 def engine_query(query: str, options: SearchOptions) -> str:

@@ -192,7 +192,7 @@ async def test_an_empty_202_is_read_once_more_then_said(monkeypatch: pytest.Monk
         )
         return doc, snapshot(target.url)
 
-    q = query("sale", "00000", state="sold")
+    q = query("sale", "60657", state="sold")
     monkeypatch.setattr(service, "_RETRY_S", 0.0)
     report = await service.research_homes(q, read)
     assert calls.count("redfin") == 2

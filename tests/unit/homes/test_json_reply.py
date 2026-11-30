@@ -10,22 +10,22 @@ from hearth.homes.export import report_json
 
 
 def test_json_lists_each_page_once_and_keeps_every_claim() -> None:
-    q = query(destination="00000")
+    q = query(destination="60614")
     rows = (
         listing(
             "zillow",
             "461",
-            address="100 Example St",
+            address="185 Tamsin St",
             unit="461",
-            zip="00000",
+            zip="60614",
             rent_usd=6462,
             price_basis="unit",
             feature="Dishwasher",
         ),
         listing(
-            "rentcom", "b", address="100 Example St", zip="00000", rent_usd=6462, price_basis="from"
+            "rentcom", "b", address="185 Tamsin St", zip="60614", rent_usd=6462, price_basis="from"
         ),
-        listing("trulia", "y", address="100 Example St", zip="00000", rent_usd=5759),
+        listing("trulia", "y", address="1200 Zed St", zip="60614", rent_usd=5759),
     )
     found = homes(q, rows)
     report = HomeReport(homes=found, coverage=(), listings=3, sources=())
@@ -49,9 +49,9 @@ def test_json_lists_each_page_once_and_keeps_every_claim() -> None:
 
 
 def test_json_follows_the_limit_and_the_asked_bounds() -> None:
-    q = query(destination="00000", price=(None, 3000), limit=2)
+    q = query(destination="60614", price=(None, 3000), limit=2)
     rows = tuple(
-        listing("zillow", str(i), address=f"{i} A St", zip="00000", rent_usd=rent)
+        listing("zillow", str(i), address=f"{i} A St", zip="60614", rent_usd=rent)
         for i, rent in enumerate((2000, 2500, 2800, 9000))
     )
     found = homes(q, rows)

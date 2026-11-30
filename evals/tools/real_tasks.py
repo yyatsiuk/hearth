@@ -1,4 +1,4 @@
-"""Run the fixed real-task questions through interleaved web-tool arms."""
+"""Run a panel's fixed questions through interleaved web-tool arms."""
 
 from __future__ import annotations
 
@@ -17,9 +17,12 @@ from statistics import mean
 from real_tasks_agent import MODEL, Record, ask, grade, grade_inputs
 from real_tasks_providers import ALLOWED, HEARTH_ARMS, rival_config, tavily_meter
 
-HERE = Path(__file__).resolve().parents[1] / "real-tasks"
-HARD = HERE.with_name("hard-tasks")
-PANEL = HERE / "questions.jsonl"
+from hearth.config import paths
+
+# A panel is a directory outside the tree: questions.jsonl, at most one noise-<N>.txt and
+# its saved runs. The example panel in the tree shows the format.
+EXAMPLE = Path(__file__).resolve().parents[1] / "example-panel"
+QUESTIONS = "questions.jsonl"
 DOMAINS = {
     "shopping",
     "local",
@@ -41,8 +44,41 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def panel(today: date, subset: bool, *, hard: bool = False) -> list[Record]:
-    cases = read_rows(HARD / "questions.jsonl" if hard else PANEL)
+def default_panel(hard: bool) -> Path:
+    """`$HEARTH_EVALS_DIR/panels/real-tasks` or `.../hard-tasks`."""
+    return paths().evals / "panels" / ("hard-tasks" if hard else "real-tasks")
+
+
+def require_panel(directory: Path) -> Path:
+    """The panel's question file, or a stop that says where a panel goes."""
+    path = directory / QUESTIONS
+    if not path.is_file():
+        raise SystemExit(
+            f"No panel at {directory}: a panel is a directory holding {QUESTIONS} (and, for "
+            "--noise, one noise-<N>.txt). Put one there, set HEARTH_EVALS_DIR to the folder "
+            f"whose panels/ holds it, or pass --panel {EXAMPLE} to run the example panel."
+        )
+    return path
+
+
+def locate(path: Path, directory: Path) -> Path:
+    """A saved run named as given, or else by its name inside the panel directory."""
+    return path if path.exists() or path.is_absolute() else directory / path
+
+
+def noise_ids(directory: Path) -> list[str]:
+    files = sorted(directory.glob("noise-*.txt"))
+    if len(files) != 1 or not files[0].stem.removeprefix("noise-").isdigit():
+        raise ValueError(f"The fixed noise panel needs exactly one noise-<N>.txt in {directory}")
+    size = int(files[0].stem.removeprefix("noise-"))
+    ids = files[0].read_text().split()
+    if len(ids) != size or len(set(ids)) != size:
+        raise ValueError(f"The fixed noise panel needs {size} distinct active questions")
+    return ids
+
+
+def panel(directory: Path, today: date, subset: bool) -> list[Record]:
+    cases = read_rows(require_panel(directory))
     if len({r["id"] for r in cases}) != len(cases):
         raise ValueError("Duplicate question ID")
     active = []
@@ -61,12 +97,10 @@ def panel(today: date, subset: bool, *, hard: bool = False) -> list[Record]:
         if expiry >= today:
             active.append(r)
     if subset:
-        size = 20 if hard else 30
-        directory = HARD if hard else HERE
-        ids = (directory / f"noise-{size}.txt").read_text().split()
+        ids = noise_ids(directory)
         pool = {r["id"]: r for r in active}
-        if len(ids) != size or len(set(ids)) != size or not set(ids) <= pool.keys():
-            raise ValueError(f"The fixed noise panel needs {size} distinct active questions")
+        if not set(ids) <= pool.keys():
+            raise ValueError(f"The fixed noise panel needs {len(ids)} distinct active questions")
         active = [pool[i] for i in ids]
     if not active:
         raise ValueError("No active questions")
@@ -275,8 +309,8 @@ def run(args: argparse.Namespace) -> list[Record]:
     ):
         raise ValueError("Target checkout has local product changes")
     now = datetime.now(UTC)
-    panel_hash = digest((HARD / "questions.jsonl" if args.hard else PANEL).read_bytes())
-    active = panel(now.date(), args.noise, hard=args.hard)
+    panel_hash = digest(require_panel(args.panel).read_bytes())
+    active = panel(args.panel, now.date(), args.noise)
     # Fresh directory per invocation isolates the daemon, profile, answerer and cache.
     out.mkdir(parents=True, exist_ok=False, mode=0o700)
     arms: list[str] = args.arms
@@ -388,15 +422,40 @@ def run(args: argparse.Namespace) -> list[Record]:
     return results
 
 
+def dry_run(args: argparse.Namespace, previous: Record | None) -> None:
+    """Check the panel, its noise list and the comparison run; ask nothing."""
+    path = require_panel(args.panel)
+    try:
+        active = panel(args.panel, datetime.now(UTC).date(), args.noise)
+    except ValueError as error:
+        raise SystemExit(f"Panel {args.panel} would not start: {error}") from error
+    print(f"Panel {args.panel}: {len(active)} active of {len(read_rows(path))} questions")
+    print(f"Panel sha256 {digest(path.read_bytes())}; arms {args.arms}; dry run, nothing asked")
+    if args.hard and not all("cause" in r for r in active):
+        raise SystemExit("--hard needs a cause on every question")
+    if previous is not None:
+        if previous["protocol"] != 3:
+            raise SystemExit("Incompatible comparison run; this runner uses grading protocol 3")
+        print(f"Compare with a protocol 3 run of {len(previous['rows'])} questions")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkout", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--lock-runner", type=Path, help="Shared with_search_lock.py wrapper")
     parser.add_argument(
-        "--hard", action="store_true", help="Use the hard panel and its 20-question noise subset"
+        "--panel",
+        type=Path,
+        help="Panel directory (default: $HEARTH_EVALS_DIR/panels/real-tasks, or hard-tasks)",
     )
-    parser.add_argument("--noise", action="store_true")
+    parser.add_argument(
+        "--hard", action="store_true", help="A panel whose rows carry a cause (the hard panel)"
+    )
+    parser.add_argument("--noise", action="store_true", help="Only the IDs in noise-<N>.txt")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Check the panel and stop before any answer"
+    )
     parser.add_argument(
         "--resume-from",
         type=Path,
@@ -412,9 +471,13 @@ def main() -> None:
     args = parser.parse_args()
     if len(set(args.arms)) != len(args.arms):
         parser.error("Each arm must occur once")
-    previous = json.loads(args.compare.read_text()) if args.compare else None
+    args.panel = (args.panel or default_panel(args.hard)).expanduser().resolve()
+    previous = json.loads(locate(args.compare, args.panel).read_text()) if args.compare else None
     if args.show:
-        results = [json.loads(args.show.read_text())]
+        results = [json.loads(locate(args.show, args.panel).read_text())]
+    elif args.dry_run:
+        dry_run(args, previous)
+        return
     else:
         if not all((args.checkout, args.out, args.lock_runner)):
             parser.error("A live run needs --checkout, --out and --lock-runner")

@@ -25,13 +25,13 @@ _HEADER = ["RTE", "CNTY", "POSTMILE", "DESCRIPTION", "TOT_TRK_AADT", "EST_YEAR"]
 # The shape of Caltrans's truck counts: a route's own rows, and other routes' rows whose
 # description names a junction with it.
 _ROWS = [
-    ["084", "SM", "1.0", "MENLO PARK, JCT. RTE. 101", "1940", "0"],
-    ["092", "SM", "2.0", "SAN MATEO, JCT. RTE. 101", "6120", "94"],
-    ["101", "SM", "3.0", "SAN MATEO, THIRD AVENUE", "9101", "1"],
-    ["101", "SM", "4.0", "MILLBRAE, MILLBRAE AVENUE", "9102", "22"],
-    ["101", "SF", "5.0", "SAN FRANCISCO, CESAR CHAVEZ STREET", "8800", "1"],
-    ["280", "SM", "6.0", "DALY CITY, JCT. RTE. 1", "3000", "1"],
-    *[["082", "SM", f"{n}.5", f"SAN CARLOS, STREET {n}", f"{5000 + n}", "3"] for n in range(70)],
+    ["084", "QZ", "1.0", "ALDER FLAT, JCT. RTE. 205", "1940", "0"],
+    ["092", "QZ", "2.0", "BIRCH HOLLOW, JCT. RTE. 205", "6120", "94"],
+    ["205", "QZ", "3.0", "BIRCH HOLLOW, THIRD AVENUE", "9101", "1"],
+    ["205", "QZ", "4.0", "CEDARTON, CEDAR AVENUE", "9102", "22"],
+    ["205", "QY", "5.0", "ELMWOOD, ELM STREET", "8800", "1"],
+    ["280", "QZ", "6.0", "FIRVIEW, JCT. RTE. 1", "3000", "1"],
+    *[["082", "QZ", f"{n}.5", f"GLENTOWN, STREET {n}", f"{5000 + n}", "3"] for n in range(70)],
 ]
 
 
@@ -47,15 +47,15 @@ def _values(text: str) -> set[str]:
 
 
 def test_a_column_named_with_a_value_binds_the_value(tmp_path: Path) -> None:
-    text = scan(_truck_csv(tmp_path / "truck.csv"), "RTE 101 CNTY SM TOT_TRK_AADT", 2400)
+    text = scan(_truck_csv(tmp_path / "truck.csv"), "RTE 205 CNTY QZ TOT_TRK_AADT", 2400)
     assert "Rows: 2 matched" in text and _values(text) == {"9101", "9102"}
     # A code asked without its leading zero.
-    text = scan(_truck_csv(tmp_path / "truck.csv"), "RTE 84 CNTY SM TOT_TRK_AADT", 2400)
+    text = scan(_truck_csv(tmp_path / "truck.csv"), "RTE 84 CNTY QZ TOT_TRK_AADT", 2400)
     assert "Rows: 1 matched" in text and _values(text) == {"1940"}
 
 
 def test_a_name_without_a_column_still_selects_its_row(tmp_path: Path) -> None:
-    text = scan(_truck_csv(tmp_path / "truck.csv"), "MILLBRAE AVENUE TOT_TRK_AADT", 2400)
+    text = scan(_truck_csv(tmp_path / "truck.csv"), "CEDAR AVENUE TOT_TRK_AADT", 2400)
     assert "Rows: 1 matched" in text and _values(text) == {"9102"}
 
 
@@ -63,11 +63,11 @@ def test_a_column_followed_by_a_value_it_does_not_hold_reads_the_words_as_values
     tmp_path: Path,
 ) -> None:
     path = _truck_csv(tmp_path / "truck.csv")
-    # TOT_TRK_AADT is a measure: "SM" after it is the county.
-    text = scan(path, "TOT_TRK_AADT SM", 20_000)
+    # TOT_TRK_AADT is a measure: "QZ" after it is the county.
+    text = scan(path, "TOT_TRK_AADT QZ", 20_000)
     assert "Rows: 75 matched" in text and {"1940", "9101", "3000"} <= _values(text)
     # No row's RTE is 999: the reply says so and keeps the county's rows.
-    text = scan(path, "RTE 999 CNTY SM TOT_TRK_AADT", 20_000)
+    text = scan(path, "RTE 999 CNTY QZ TOT_TRK_AADT", 20_000)
     assert "No row has RTE 999" in text and "No row has CNTY" not in text
     assert "Rows: 75 matched" in text
 
@@ -86,18 +86,18 @@ def test_a_word_that_is_a_column_name_and_a_value(tmp_path: Path) -> None:
 
 def test_rows_shown_grow_with_the_limit_and_the_rest_are_reachable(tmp_path: Path) -> None:
     path = _truck_csv(tmp_path / "truck.csv")
-    wide = scan(path, "SM TOT_TRK_AADT", 20_000)
+    wide = scan(path, "QZ TOT_TRK_AADT", 20_000)
     assert "Rows: 75 matched · 0 omitted." in wide and len(_values(wide)) == 75
-    short = scan(path, "SM TOT_TRK_AADT", 2400)
+    short = scan(path, "QZ TOT_TRK_AADT", 2400)
     shown = len(_values(short))
     found = re.search(r"Next rows: offset=(\d+)", short)
     assert 12 < shown < 75 and found and "save_to" in short
     # The last matched row stands in last, so the next page starts after the rows before it.
     following = int(found[1])
     assert following == shown - 1 and "| 5069 |" in short
-    rest = scan(path, "SM TOT_TRK_AADT", 20_000, start=following)
+    rest = scan(path, "QZ TOT_TRK_AADT", 20_000, start=following)
     assert f"rows {following + 1}-75 shown" in rest
-    assert _values(short) | _values(rest) == {row[4] for row in _ROWS if row[1] == "SM"}
+    assert _values(short) | _values(rest) == {row[4] for row in _ROWS if row[1] == "QZ"}
 
 
 def _workbook(path: Path, sheets: dict[str, list[list[object]]]) -> Path:
@@ -156,16 +156,16 @@ async def test_a_save_with_a_query_writes_every_matched_row_as_csv(
     url = "http://127.0.0.1:8000/truck.csv"
     daemon_with[url] = (_truck_csv(tmp_path / "source.csv").read_bytes(), "text/csv")
     target = tmp_path / "rows.csv"
-    text = await _tool(url=url, query="SM TOT_TRK_AADT", save_to=str(target))
+    text = await _tool(url=url, query="QZ TOT_TRK_AADT", save_to=str(target))
     assert "75 rows of 1 sheet" in text and "the query matched 75 rows" in text
     rows = list(csv.reader(target.read_text().splitlines()))
-    assert rows[0] == _HEADER and len(rows) == 76 and all(row[1] == "SM" for row in rows[1:])
+    assert rows[0] == _HEADER and len(rows) == 76 and all(row[1] == "QZ" for row in rows[1:])
     # Paging the same query in the reply.
-    page = await _tool(url=url, query="SM TOT_TRK_AADT", max_chars=2400, offset=40)
+    page = await _tool(url=url, query="QZ TOT_TRK_AADT", max_chars=2400, offset=40)
     assert "Rows: 75 matched · rows 41-" in page
     # Rows fill a max_chars the caller sets; without one the reply stays compact.
-    assert len(_values(await _tool(url=url, query="SM TOT_TRK_AADT", max_chars=20_000))) == 75
-    compact = await _tool(url=url, query="SM TOT_TRK_AADT")
+    assert len(_values(await _tool(url=url, query="QZ TOT_TRK_AADT", max_chars=20_000))) == 75
+    compact = await _tool(url=url, query="QZ TOT_TRK_AADT")
     assert len(_values(compact)) < 75 and "Next rows: offset=" in compact
 
 

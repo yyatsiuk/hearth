@@ -6,10 +6,11 @@ only together with docs/DESIGN.md.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 Status = Literal[
     "ok",
@@ -35,6 +36,27 @@ Tier = Literal[
 BrowserChoice = Literal["auto", "public", "connected"]
 Mode = Literal["main", "full"]
 TimeRange = Literal["day", "week", "month", "year"]
+
+
+_LANGUAGE_CODE = re.compile(r"(?:[a-z]{2,3}(?:-[A-Za-z]{2})?|auto)")
+
+
+def _language_code(value: object) -> object:
+    # "UK" and " uk " mean "uk"; the region keeps its case ("pt-BR"); "" is no language.
+    if not isinstance(value, str):
+        return value
+    language, dash, region = value.strip().partition("-")
+    code = language.lower() + dash + region
+    if code and not _LANGUAGE_CODE.fullmatch(code):
+        raise ValueError('a language is a code such as "uk" or "de-DE", or "all"')
+    return code or None
+
+
+# SearXNG's `language` ("uk", "de-DE", "all"). SearXNG refuses any other value, and that
+# failed every engine of the search. What each engine does with it: docs/DESIGN.md section 10.
+# The check is in the validator and not a schema `pattern`: in the tool list a pattern cost
+# about 60 input tokens a turn for each tool with `lang` (measured 2026-11-30).
+Language = Annotated[str | None, BeforeValidator(_language_code)]
 
 
 class Frozen(BaseModel):
@@ -136,7 +158,7 @@ class SearchOptions(Frozen):
     max_results: int = Field(default=10, ge=1, le=50)
     time_range: TimeRange | None = None
     site: str | None = None
-    lang: str | None = None
+    lang: Language = None
     categories: str | None = None
     engines: str | None = None
     scrape_top: int = Field(default=0, ge=0, le=5)

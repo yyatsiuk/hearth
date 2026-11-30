@@ -278,12 +278,23 @@ def outline(
     )
 
 
+# The MCP tools' `lang`, under the same name and with the same meaning (models.Language).
+Lang = Annotated[
+    str | None,
+    typer.Option(
+        help="Language of the pages wanted: a code such as uk or de-DE, or all. Unset: an "
+        "ASCII query gets the engines' default (English), any other query all languages."
+    ),
+]
+
+
 @app.command()
 def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
     query: str,
     count: Annotated[int, typer.Option("-n", min=1, max=50)] = 10,
     time_range: Annotated[TimeRange | None, typer.Option("--time")] = None,
     site: str | None = None,
+    lang: Lang = None,
     scrape_top: Annotated[int, typer.Option("--scrape", min=0, max=5)] = 0,
     max_chars_each: Annotated[
         int,
@@ -310,6 +321,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
             "max_results": count,
             "time_range": time_range,
             "site": site,
+            "lang": lang,
             "scrape_top": scrape_top,
             "max_chars_each": max_chars_each,
             "deep": deep,
@@ -336,7 +348,7 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
     ] = None,
     time_range: Annotated[TimeRange | None, typer.Option("--time", "--time-range")] = None,
     site: str | None = None,
-    lang: str | None = None,
+    lang: Lang = None,
     url: Annotated[
         list[str] | None,
         typer.Option("--url", help="Ask these pages instead of searching (up to five)"),
@@ -366,7 +378,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
     count: Annotated[int, typer.Option("-n", min=1, max=50)] = 10,
     time_range: Annotated[TimeRange | None, typer.Option("--time")] = None,
     site: str | None = None,
-    lang: str | None = None,
+    lang: Lang = None,
     categories: str | None = None,
     scrape_top: Annotated[int, typer.Option("--scrape", min=0, max=5)] = 0,
     max_chars_each: Annotated[

@@ -4,7 +4,7 @@ from hearth.evidence import render
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 
-QUESTION = "I-765 paper fee for an applicant with a pending I-485 filed on or after April 1, 2024"
+QUESTION = "N-565 paper fee for an applicant with a pending N-600 filed on or after April 1, 2024"
 URL = "https://www.example.gov/fees"
 
 
@@ -19,9 +19,9 @@ def fee_page(rows: int) -> str:
             "",
         ]
     lines += [
-        "## I-765",
+        "## N-565",
         "",
-        "Paper filing with a pending I-485 filed on or after April 1, 2024: $260.",
+        "Paper filing with a pending N-600 filed on or after April 1, 2024: $260.",
         "",
     ]
     return "\n".join(lines)

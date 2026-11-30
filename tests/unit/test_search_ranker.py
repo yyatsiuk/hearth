@@ -98,15 +98,30 @@ def test_page_evidence_reaches_the_model_and_an_unread_page_is_missing_not_dead(
     assert names(unread) == ["first", "second", "third"]
 
 
-def test_a_query_with_no_word_the_tokenizer_knows_keeps_the_formulas_order() -> None:
+def test_a_query_with_no_word_keeps_the_formulas_order_and_any_script_has_words() -> None:
     # Prefers whatever the formula put last, whatever the query is.
     reversing = model(stump(0, 0.4, left=1.0, right=0.0, missing_left=True), features=("today_rr",))
 
     assert names(rank("query", RESULTS, ENGINES, NONE, model=reversing))[0] == "third"
-    assert names(rank("検索 エンジン", RESULTS, ENGINES, NONE, model=reversing)) == [
+    assert names(rank("?? -- !!", RESULTS, ENGINES, NONE, model=reversing)) == [
         "first",
         "second",
         "third",
+    ]
+    # Until 2026-11-30 the tokenizer found no word in these, and the model never ran.
+    for query in ("検索 エンジン", "плівка для авто", "μουσακάς συνταγή"):
+        assert names(rank(query, RESULTS, ENGINES, NONE, model=reversing))[0] == "third"
+
+
+def test_a_title_in_the_querys_script_is_matched() -> None:
+    results = (
+        fused("first", {"yahoo": 1}, title="Weather in Los Angeles"),
+        fused("second", {"yandex": 1}, title="Антигравійна плівка для авто"),
+    )
+
+    assert names(rank("антигравійна плівка", results, ENGINES, NONE, model=TITLE_MODEL)) == [
+        "second",
+        "first",
     ]
 
 

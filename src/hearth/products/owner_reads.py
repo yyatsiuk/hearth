@@ -22,7 +22,7 @@ from hearth.products.product_page import refine
 from hearth.products.shops import Shop
 
 log = logging.getLogger(__name__)
-# Opening a tab, rendering and capturing took 11 s on the owner's Amazon page (2026-11-20).
+# Opening a tab, rendering and capturing took 11 s for one store's search page (2026-11-20).
 _ROOM_S = 12.0
 _TIMED_OUT = re.compile(r"deadline|timed out", re.I)
 

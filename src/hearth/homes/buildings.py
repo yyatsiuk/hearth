@@ -1,7 +1,8 @@
 """Buildings and their units across sites' address spellings.
 
-Seen live on 2026-11-26: Zillow wrote "100 Example St E" for the building Redfin wrote
-as "2852 Eastlake Ave E", and listed "100 Example St #461" beside the building "100 Example St".
+Seen live on 2026-11-26 (addresses here invented): Zillow wrote "2840-2852 Wexmoor Ave E" for
+the building Redfin wrote as "2852 Wexmoor Ave E", and listed "185 Tamsin St #461" beside the
+building "185 Tamsin St".
 A range joins one number inside it only when the building names also match; a unit is never
 merged into a building, it is only placed under the one building at its exact street number.
 """

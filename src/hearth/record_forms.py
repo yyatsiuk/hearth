@@ -1,11 +1,11 @@
 """Each asked form's own section of the USCIS fee schedule (Form G-1055), and nothing else.
 
 docs/DESIGN.md section 10, Publisher records named by the question. Asked for the fees of
-Forms I-140 and I-765, a reply showed a bare table row "Form I-140 ... Paper Filing: $2,965*"
-from the premium-processing schedule (Form I-907's section, a fee for another request) and the
-I-765 appendix's headings without rows; the I-140's own $715 was not in it, and a tester took
-$2,965 for the filing fee (installed build, 2026-11-26). Here each form's own section is found
-by its title line ("[private text removed] (uscis.gov/i-140)"): a table
+two forms, a reply showed a bare table row naming the first form from the premium-processing
+schedule (Form I-907's section, a fee for another request) and the second form's appendix
+headings without rows; the first form's own fee was not in it, and a tester took the premium
+fee for the filing fee (installed build, 2026-11-26). Here each form's own section is found
+by its title line ("N-400 Application for Naturalization (uscis.gov/n-400)"): a table
 row with its fee under the table's header, or the title with the fee lines around it, or, for a
 form whose row says "Varies", its appendix's first rows with a count of the rest. A row of
 another section that only mentions the form is never shown. A form whose own section cannot be

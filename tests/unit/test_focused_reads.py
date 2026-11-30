@@ -121,34 +121,35 @@ def _rental(name: str, street: str, amenities: str, beds: str, price: str) -> st
     return (
         f"{photos}\n\n-\n-\n-\n-\n\nRent special\n\n2h ago\n\n9.4\n\nExcellent\n\n"
         f"[{name}](https://example.com/b/{name.lower().replace(' ', '-')})\n\n"
-        f"{street}, San Francisco, CA 00000\n\n{amenities}\n\n{beds}\n\n"
+        f"{street}, Chicago, IL 60614\n\n{amenities}\n\n{beds}\n\n"
         f"1\u20132 baths\n\n{price}\n\n"
     )
 
 
 def test_cards_written_as_lines_are_selected_by_the_fields_a_question_names() -> None:
-    # zumper.com Example District rentals: the question named fields of the cards (beds,
+    # zumper.com neighbourhood rentals: the question named fields of the cards (beds,
     # laundry, price, address), not their titles, and got an average-rent table row.
     cards = (
-        _rental("Example Building", "100 Example St", "In-unit laundry | Pool", "Studio\u20132 beds", "$3,739")
-        + _rental("Example Building", "100 Example St", "In-unit laundry", "2 beds", "$7,300")
-        + _rental("Example Building", "100 Example St", "In-unit laundry", "1 bed", "$6,890")
-        + _rental("Example Building", "100 Example St", "In-unit laundry | Garage", "1\u20132 beds", "$5,268")
+        _rental("Wren", "1200 Zed St", "In-unit laundry | Pool", "Studio\u20132 beds", "$3,739")
+        + _rental("Quill 601", "601 Quill St", "In-unit laundry", "2 beds", "$7,300")
+        + _rental("Tamsin 185", "185 Tamsin St", "In-unit laundry", "1 bed", "$6,890")
+        + _rental("Ferncourt", "1201 Zed St", "In-unit laundry | Garage", "1\u20132 beds", "$5,268")
     )
     page = (
-        "# Apartments for rent in Example District\n\n25 rentals available\n\n"
-        f"{cards}## Average rent in Example District\n\n| Unit type | Average rent |\n| --- | --- |\n"
+        "# Apartments for rent in Fernbrook Yards\n\n25 rentals available\n\n"
+        f"{cards}## Average rent in Fernbrook Yards\n\n"
+        "| Unit type | Average rent |\n| --- | --- |\n"
         "| 1 bedroom | $4,100/mo |\n| 2 bedroom | $6,469/mo |\n\n"
-        + "Example District sits south of the ballpark along the bay. "
+        + "Fernbrook Yards sits south of the ballpark along the river. "
         * 30
     )
     excerpt = select(page, "2 bedroom in-unit laundry price sqft address", 30_000)
-    assert "Example Building](https://example.com/b/mb360)\n" in excerpt.text
-    assert "100 Example St, San Francisco, CA 00000 · In-unit laundry | Pool · Studio\u20132 beds" in (
+    assert "Wren](https://example.com/b/wren)\n" in excerpt.text
+    assert "1200 Zed St, Chicago, IL 60614 · In-unit laundry | Pool · Studio\u20132 beds" in (
         excerpt.text
     )
     assert "$7,300" in excerpt.text and "$5,268" in excerpt.text
-    assert "Example Building" not in excerpt.text
+    assert "Tamsin 185" not in excerpt.text
     assert "[Image:" not in excerpt.text and "ballpark" not in excerpt.text
 
 

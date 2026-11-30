@@ -69,9 +69,7 @@ def test_world_bank_page_size_preserves_only_the_shared_first_observation() -> N
         assert not cited_blocks(changed, ["worldbank.org"], trace)
 
 
-def test_expired_questions_do_not_silently_enter_noise_panel(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_expired_questions_do_not_silently_enter_noise_panel(tmp_path: Path) -> None:
     active = {
         "id": "a",
         "domain": "finance",
@@ -83,14 +81,11 @@ def test_expired_questions_do_not_silently_enter_noise_panel(
         "expires": "2026-03-01",
     }
     expired = {**active, "id": "b", "verified": "2026-02-28", "expires": "2026-02-28"}
-    path = tmp_path / "panel"
-    path.write_text("\n".join(map(json.dumps, [active, expired])))
-    (tmp_path / "noise-30.txt").write_text("a\nb")
-    monkeypatch.setattr(real_tasks, "PANEL", path)
-    monkeypatch.setattr(real_tasks, "HERE", tmp_path)
-    assert real_tasks.panel(date(2026, 3, 1), False) == [active]
-    with pytest.raises(ValueError, match="30 distinct active questions"):
-        real_tasks.panel(date(2026, 3, 1), True)
+    (tmp_path / "questions.jsonl").write_text("\n".join(map(json.dumps, [active, expired])))
+    (tmp_path / "noise-2.txt").write_text("a\nb")
+    assert real_tasks.panel(tmp_path, date(2026, 3, 1), False) == [active]
+    with pytest.raises(ValueError, match="2 distinct active questions"):
+        real_tasks.panel(tmp_path, date(2026, 3, 1), True)
 
 
 def test_diff_marks_changed_gold_unpaired(capsys: pytest.CaptureFixture[str]) -> None:
@@ -152,7 +147,6 @@ def test_noise_report_rejects_a_redefined_question_in_a_complete_subset(
     case = {"id": "case", "cause": "blocked site", "gold": "123"}
     panel_bytes = json.dumps(case).encode()
     (tmp_path / "questions.jsonl").write_bytes(panel_bytes)
-    monkeypatch.setattr(hard_tasks_report, "HARD", tmp_path)
     monkeypatch.setattr(hard_tasks_report, "panel", lambda *args, **kwargs: [case])
     row = {**case, "question_hash": real_tasks.digest(json.dumps(case, sort_keys=True).encode())}
     run = {
@@ -160,9 +154,10 @@ def test_noise_report_rejects_a_redefined_question_in_a_complete_subset(
         "panel_sha256": real_tasks.digest(panel_bytes),
         "rows": [row],
     }
-    hard_tasks_report.check_run(run, noise=True)
+    hard_tasks_report.check_run(run, noise=True, directory=tmp_path)
     with pytest.raises(ValueError, match="Changed question or cause for case"):
-        hard_tasks_report.check_run({**run, "rows": [{**row, "question_hash": "changed"}]}, True)
+        changed = {**run, "rows": [{**row, "question_hash": "changed"}]}
+        hard_tasks_report.check_run(changed, True, tmp_path)
 
 
 @pytest.mark.parametrize(

@@ -30,12 +30,14 @@ from hearth.search.parsing import (
     PLAIN_WORDS_NOTE,
     ConfigPayload,
     SearchPayload,
+    engine_language,
     engine_queries,
     engine_query,
     has_search_syntax,
     routed_options,
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
+from hearth.search.topic import OFF_TOPIC, off_topic_engines, topical_first
 from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
@@ -266,10 +268,16 @@ class SearxngClient:
                 if own is not None:
                     failed[outcome.engine] = own
                 lists.append(EngineList(outcome.engine, outcome.payload.results))
+        # An engine whose whole answer shares nothing with the query is not ok, and its
+        # pages follow the others (search/topic.py).
+        off_topic = off_topic_engines(query, lists)
         # An engine that answered a rewritten query says so; it is a note, not a failure.
         notes = {PLAIN_WORDS_ENGINE: PLAIN_WORDS_NOTE} if has_search_syntax(sent) else {}
+        reasons = failed | dict.fromkeys(off_topic, OFF_TOPIC)
         health = tuple(
-            EngineHealth(name=name, ok=name not in failed, reason=failed.get(name, notes.get(name)))
+            EngineHealth(
+                name=name, ok=name not in reasons, reason=reasons.get(name, notes.get(name))
+            )
             for name in requested
         )
         model = self._model()
@@ -279,8 +287,11 @@ class SearxngClient:
             lists.sort(key=lambda item: model.engines.index(item.engine))
         fused = fuse(lists, None, options.site)
         # The ranker sees the query as the engines did, with the site: prefix the site
-        # option adds: that is how a site-restricted query looked in training.
-        ordered, unread = await self._ordered(sent, fused, requested, frozenset(failed), options)
+        # option adds: that is how a site-restricted query looked in training. It ranks the
+        # off-topic engine's pages as it was trained to; they are then moved below the rest.
+        ordered, unread = await self._ordered(
+            sent, fused, requested, frozenset(failed), options, off_topic
+        )
         results, warnings = await self._scrape_top(
             ordered[: options.max_results], options.scrape_top, fallback=options.fallback
         )
@@ -295,10 +306,11 @@ class SearxngClient:
         requested: tuple[str, ...],
         failed: frozenset[str],
         options: SearchOptions,
+        off_topic: frozenset[str] = frozenset(),
     ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
         """Every result, best first; a deep search reads its first results to decide."""
         model = self._model()
-        ordered = rank(query, fused, requested, failed, model=model)
+        ordered = topical_first(rank(query, fused, requested, failed, model=model), off_topic)
         if not options.deep:
             return tuple(f.result for f in ordered), ()
         if self._engine is None:
@@ -313,7 +325,7 @@ class SearxngClient:
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
         ordered = rank(query, fused, requested, failed, pages=pages, model=model)
-        results = tuple(f.result for f in ordered)
+        results = tuple(f.result for f in topical_first(ordered, off_topic))
         return await asyncio.to_thread(annotate, results, reads, pages, query), warnings
 
     async def _refresh_cached_pages(
@@ -436,11 +448,12 @@ class SearxngClient:
         late. With fewer answers the search goes on waiting, one answer at a time.
         """
         queries = engine_queries(query, engines)
+        language = engine_language(query, options)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
         async with self._query_slots:
             await self._pace()
             tasks = [
-                asyncio.create_task(self._ask_engine(queries[engine], options, engine))
+                asyncio.create_task(self._ask_engine(queries[engine], language, options, engine))
                 for engine in engines
             ]
             if on_answer is not None:
@@ -519,10 +532,12 @@ class SearxngClient:
             return min(cutoff, max(began + _FAST_MAJORITY_MIN_S, now + _FAST_MAJORITY_GRACE_S))
         return cutoff
 
-    async def _ask_engine(self, query: str, options: SearchOptions, engine: str) -> EngineOutcome:
+    async def _ask_engine(
+        self, query: str, language: str | None, options: SearchOptions, engine: str
+    ) -> EngineOutcome:
         params = {"format": "json", "q": query, "pageno": "1", "engines": engine}
         # No categories: SearXNG adds every engine of a named category to an engines= list.
-        optional = {"language": options.lang, "time_range": options.time_range}
+        optional = {"language": language, "time_range": options.time_range}
         params.update({name: value for name, value in optional.items() if value is not None})
         try:
             response = await self._http.get("/search", params=params)

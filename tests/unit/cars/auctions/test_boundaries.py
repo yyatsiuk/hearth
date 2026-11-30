@@ -266,7 +266,7 @@ def test_archive_basic_information_retains_embedded_venue_and_date() -> None:
 
         | Basic Information | Basic Information |
         | --- | --- |
-        | Lot | iaai #45889082 |
+        | Lot | iaai #52176493 |
         | Auction Date | 2026/11/25, Wednesday |
         | VIN | **VINREMOVED0000000** |
         | Primary Damage | |
@@ -281,7 +281,7 @@ def test_archive_basic_information_retains_embedded_venue_and_date() -> None:
         CarQuery(kind="history", vin="VINREMOVED0000000"),
     )
     assert values(batch)["venue"] == "IAA"
-    assert values(batch)["lot_id"] == "45889082"
+    assert values(batch)["lot_id"] == "52176493"
     assert values(batch)["title_label"] == "Salvage"
     assert values(batch)["event_date"] == "2026-11-25"
     assert "primary_damage" not in values(batch)
