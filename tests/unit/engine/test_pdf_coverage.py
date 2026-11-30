@@ -95,22 +95,22 @@ def test_a_query_searches_past_the_page_window() -> None:
     answer = PDF_PAGE_CAP + 8
     pdf = PdfBuilder()
     for number in range(1, PDF_PAGE_CAP + 13):
-        line = "Route 280 pavement in Bay County is rehabilitated." if number == answer else ""
+        line = "Route 917 pavement in Bay County is rehabilitated." if number == answer else ""
         pdf.page().text(72, 72, line or f"Text on page {number}.")
     raw = resource(pdf.build())
-    query = "Bay County Route 280 rehabilitate pavement"
+    query = "Bay County Route 917 rehabilitate pavement"
     with focused(query, 30_000):
         doc = from_raw(raw)
     assert doc is not None and doc.status == "ok", doc and doc.error
     assert doc.stats.pages == PDF_PAGE_CAP + 12 and doc.meta == {"pdf_search": "true"}
     assert "pdf_partial" not in doc.diagnostics.warnings
     reply = render_document(doc, 30_000, query=query)
-    assert "Route 280 pavement in Bay County is rehabilitated." in reply
+    assert "Route 917 pavement in Bay County is rehabilitated." in reply
     assert "Partial PDF" not in reply
     # Without a query the read keeps its window and says where to continue.
     window = from_raw(raw)
     assert window is not None and window.meta["pdf_last_page"] == str(PDF_PAGE_CAP)
-    assert "Route 280" not in window.markdown
+    assert "Route 917" not in window.markdown
     assert f"Continue with first_page={PDF_PAGE_CAP + 1}." in render_document(window)
 
 

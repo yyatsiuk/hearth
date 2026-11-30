@@ -625,12 +625,13 @@ hung parse and the native library never shares a thread:
   before the end (`cache.py`). Measured 2026-11-30 on the California Transportation
   Commission's 480-page 2026 SHOPP (6.2 MB; 2 pages without a text layer, read by OCR):
   converting runs at about 105 pages a second (page 300 at 2.8 s, page 480 at 4.5 s, three
-  runs, load average 4.4). Asked "San Mateo County Route 280 rehabilitate pavement", the
-  read returned pages 1-300 (68,925 words, parsed in 4.45 s) with passages from page 280
-  and earlier, while every page naming both San Mateo and 280 lies on pages 305-312. Now it
-  searches all 480 pages (108,449 words, parsed in 5.8 s at load average 7.7; 10.7 s of
-  daemon time with the 6.2 MB download and 13.3 s for the command from a cold home, 0.85 s
-  for a repeat from the cache), and the passages come from pages 304-312 and 452. The 15 s
+  runs, load average 4.4). Asked for one county's pavement work on one route, the read
+  returned pages 1-300 (68,925 words, parsed in 4.45 s) with passages from page 280 and
+  earlier, while every page naming both that county and that route lies on pages
+  305-312. Now it searches all 480 pages (108,449 words, parsed in 5.8 s at load average
+  7.7; 10.7 s of daemon time with the 6.2 MB download and 13.3 s for the command from a
+  cold home, 0.85 s for a repeat from the cache), and the passages come from pages 304-312
+  and 452. The 15 s
   parse limit, the 50 MiB size cap and the OCR stop rule are unchanged; the 300-page cap
   still bounds a read without a query (set on 2026-11-17 in `fcffc2de` to fit the time
   limit, below). Bookmark positions are located only on the first 300 pages read, as in a
