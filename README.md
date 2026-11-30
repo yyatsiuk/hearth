@@ -113,9 +113,10 @@ Open a new agent session after registering. To update, run `uv tool upgrade hear
 Run `hearth setup --register` in a terminal to connect Claude Code, Codex, Cursor or
 Claude Desktop after setup. Approve each entry you want to add. Setup leaves existing
 entries in place. `hearth setup --dry-run` previews the local search plan and prints manual
-registration commands. An agent used only for web research can carry 7 tools instead of 15:
-add `--tools research` to the entry's arguments. `hearth doctor` shows the tool set of
-each user-level registration.
+registration commands. An entry lists the five `core` tools by default (about 3,000 input
+tokens a turn); add `--tools all` to its arguments for all fifteen, `offers` included (about
+6,100). `hearth doctor` shows the tool set of each user-level registration.
+[MCP tool sets](docs/CONFIGURATION.md#mcp-tool-sets)
 
 <details>
 <summary>Codex, Cursor and Claude Desktop</summary>
@@ -193,7 +194,8 @@ sources to trust and writing the answer stay with the agent.
 
 ## Tools
 
-An agent connected over MCP gets fifteen tools in the full set. Each tool's description is written for
+An agent connected over MCP gets the five `core` tools by default and fifteen in the full
+set (`all`). Each tool's description is written for
 the agent and is the only documentation it sees. Page content in every result sits between
 delimiters that mark it as untrusted.
 
@@ -215,10 +217,17 @@ delimiters that mark it as untrusted.
 | `library_sync` | Mirrors the docs of a project's direct dependencies at their locked versions (`uv.lock`, `requirements*.txt`, `package-lock.json`, `Cargo.lock`, `go.mod`). |
 | `library_list` | Lists the mirrors with their pages and size. |
 
-`hearth mcp --tools research` advertises `scrape`, `evidence`, `search`, `batch_search`,
-`batch_scrape`, `changes` and `offers`. Add `--tools research` to the MCP server's
-arguments and open a new agent session to use it. The default `all` includes all fifteen
-tools. `--tools small` also remains available for `evidence`, `scrape`, `changes` and `search`.
+| Set | Tools | Input tokens a turn |
+|---|---|---:|
+| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape` | 3,010 |
+| `small` | `evidence`, `scrape`, `search`, `changes` | 2,763 |
+| `research` | the `core` tools and `batch_search` | 3,349 |
+| `all` | all fifteen, `offers` included | 6,082 |
+
+Tokens a turn are measured with the set loaded and no tool called (Sonnet 5.5, Claude Code,
+2026-11-30; 620 with no server). To use `offers` over MCP, add `--tools all` to the MCP
+server's arguments, or set `[mcp] tools = "all"` in `config.toml`, and open a new agent
+session. `hearth offers` works from the command line with any set.
 
 ## Command line
 
