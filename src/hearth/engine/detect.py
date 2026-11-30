@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from hearth.engine.content import content_units
 from hearth.engine.unauthorized import REFUSAL, bare_401
@@ -29,6 +29,28 @@ _ERROR_TITLE_UNITS = 120
 _ERROR_TEXT_UNITS = 60
 _SUBSTANTIAL_UNITS = 350
 _LISTING_WARNING = "Redirected to a general page. The requested detail page was not returned."
+# A path segment that names an error page as a whole, once separators and a file extension
+# are dropped. Caltrans (Sitecore) sends a missing page to
+# /Configuration/Error-Pages/Error-404-Page?item=<the path> and answers it with 200 and the
+# title "Content Not Available" (2026-11-30). A status code or "not found" names a missing
+# page by itself; a bare "error" or "errors" segment needs the page's own words to agree.
+_CODE = r"(?:404|410)"
+_MISSING_SEGMENT = re.compile(
+    rf"(?:http|errors?)?{_CODE}(?:errors?|pages?|notfound)?"
+    rf"|(?:http)?errors?(?:pages?)?{_CODE}(?:pages?)?"
+    r"|(?:page|file|content|item|resource)?not(?:found|available)(?:pages?)?"
+)
+_ERROR_SEGMENT = re.compile(r"(?:http)?errors?(?:pages?)?")
+_PAGE_SUFFIX = re.compile(r"\.(?:aspx?|html?|php|jsp|cfm)$")
+_GONE_TITLE = re.compile(
+    r"(?:the\s+)?(?:content|page|item|resource|document|file|article)\s+(?:is\s+)?"
+    r"(?:(?:currently|temporarily)\s+)?(?:not|no\s+longer)\s+available"
+    r"|(?:content|page)\s+(?:is\s+)?unavailable"
+)
+# Words of an address too common to show that a page is about it.
+_ADDRESS_STOPWORDS = frozenset(
+    {"the", "and", "for", "with", "from", "page", "pages", "index", "default", "home", "www"}
+)
 # Content units a loading placeholder can hold ("please wait" is two).
 _NOT_RENDERED_UNITS = 3
 _NOT_FOUND_TEXT = re.compile(
@@ -217,6 +239,53 @@ def _listing_redirect(requested: str, final: str, heading: str) -> bool:
     )
 
 
+def _segments(path: str) -> list[str]:
+    names = (_PAGE_SUFFIX.sub("", part) for part in unquote(path).lower().split("/"))
+    return [re.sub(r"[\W_]+", "", name) for name in names if name]
+
+
+def _address_words(path: str) -> set[str]:
+    """The words of the address's last segment: what the requested page was about."""
+    leaf = _PAGE_SUFFIX.sub("", unquote(path).lower().rstrip("/").rpartition("/")[2])
+    return {
+        word
+        for word in re.findall(r"[^\W_]+", leaf)
+        if len(word) >= 3 and word not in _ADDRESS_STOPWORDS
+    }
+
+
+def error_landing(requested: str, final: str, heading: str, text: str, read: int) -> str | None:
+    """Why a redirected read landed on the site's error page, or None.
+
+    A short page on another path qualifies when that path names a missing page (404, "not
+    found"), or when it names a generic error page or is titled as missing content and its
+    text does not use a word of the requested address. Without a redirect a page titled "Not
+    available" is a page (tests/unit/engine/test_detect_direct.py).
+    """
+    start, end = urlsplit(requested), urlsplit(final)
+    if (
+        not start.hostname
+        or not end.hostname
+        or read >= _SUBSTANTIAL_UNITS
+        or start.path.rstrip("/").lower() == end.path.rstrip("/").lower()
+    ):
+        return None
+    asked, landed = _segments(start.path), _segments(end.path)
+    if any(_MISSING_SEGMENT.fullmatch(s) or _ERROR_SEGMENT.fullmatch(s) for s in asked):
+        return None  # the address itself names an error page; this is not a lost page
+    if any(_MISSING_SEGMENT.fullmatch(s) for s in landed):
+        return "the site's error page"
+    parts = [part.strip() for part in _TITLE_PARTS.split(heading) if part.strip()]
+    gone = next(
+        (p for p in parts if _GONE_TITLE.fullmatch(p) or _NOT_FOUND_TITLE.fullmatch(p)), None
+    )
+    if not gone and not any(_ERROR_SEGMENT.fullmatch(s) for s in landed):
+        return None
+    if any(re.search(rf"\b{re.escape(word)}\b", text) for word in _address_words(start.path)):
+        return None
+    return f'an error page titled "{gone}"' if gone else "the site's error page"
+
+
 def _request_notice(text: str, read: int) -> str | None:
     if read >= _ERROR_TEXT_UNITS:
         return None
@@ -234,10 +303,13 @@ def stale_page_verdict(document: Document) -> bool:
         return True
     if document.content_type != "html":
         return False
-    if (
-        document.url != document.final_url
-        and _LISTING_WARNING not in document.diagnostics.warnings
-        and _listing_redirect(document.url, document.final_url, (document.title or "").lower())
+    title = (document.title or "").lower()
+    if document.url != document.final_url and (
+        error_landing(document.url, document.final_url, title, document.markdown.lower(), read)
+        or (
+            _LISTING_WARNING not in document.diagnostics.warnings
+            and _listing_redirect(document.url, document.final_url, title)
+        )
     ):
         return True
     if read < _ERROR_TEXT_UNITS and "invalid" in document.markdown.lower():
@@ -430,6 +502,23 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
                 suggestion="Check the product or page link.",
             ),
         )
+    # A redirect that ends in a server error keeps the error below.
+    landed = (http_status is None or http_status < 400) and error_landing(
+        requested_url,
+        final_url,
+        heading,
+        content.lower() or text,
+        units if content_units_read is None else content_units_read,
+    )
+    if landed:
+        return Verdict(
+            "not_found",
+            BlockInfo(
+                kind="error_redirect",
+                evidence=f"The requested page redirected to {landed} ({final_url}).",
+                suggestion="Check the URL or use an archive.",
+            ),
+        )
     # A format/method refusal on the optional public HTTP probe still gets a browser read.
     # Its first check has only headers. Its HTML check has visible markup but no measured
     # extraction. Typed resources and finished rendered readings keep the actual status.
@@ -503,9 +592,24 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     return Verdict(warnings=warnings)
 
 
+# A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
+# of an http fallback answered "Check the URL and network connection").
+REFUSAL_STEPS = {
+    "browser_refused": (
+        "Chrome inside hearth refused this read; it is not the site's answer or a network "
+        "fault. Do not retry; tell the user, and open the address in the user's own browser."
+    ),
+    "policy_refused": (
+        "hearth's own host policy refused this address or the page it redirected to (see "
+        "Evidence); it is not a network fault. The policy in hearth's config.toml decides it."
+    ),
+}
+
+
 def network_kind(message: str) -> str:
     message = message.lower()
     for kind, signals in [
+        ("browser_refused", ("browser_refused", "err_blocked_by_client")),
         ("egress_unavailable", ("egress_unavailable",)),
         ("private_address", ("private_address", "private or non-public")),
         ("timeout", ("timeout", "timed out")),

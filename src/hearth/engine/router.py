@@ -49,7 +49,7 @@ from hearth.engine.browser_tables import capture_table_rows
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import archived_check, passable, with_unlock_hint
-from hearth.engine.detect import network_kind, stale_page_verdict
+from hearth.engine.detect import REFUSAL_STEPS, network_kind, stale_page_verdict
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
@@ -303,14 +303,20 @@ class Engine:
                         **exc.diagnostics,
                     }
                 )
-            else:
-                log.warning("Scrape failed: kind=%s", network_kind(message))
             trace = trace or RouteTrace(route, "")
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
                 error = self._refused(url, refusal, elapsed_ms)
             else:
-                error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
+                # A PermissionError without an OS error number is hearth's own refusal.
+                refused = isinstance(exc, PermissionError) and exc.errno is None
+                error = self._error(
+                    url, message, elapsed_ms=elapsed_ms, timing=budget.timing, refused=refused
+                )
+            if not isinstance(exc, EgressUnavailable):
+                # The kind the caller is told: a refusal inside hearth is not logged as network.
+                kind = error.block.kind if error.block else network_kind(message)
+                log.warning("Scrape failed: kind=%s", kind)
             self._remember(normalized, error, options, budget.timing)
             note_pacing(budget.timing.host.seconds)
             return ScrapeResult(trace.stamp(error))
@@ -1099,7 +1105,9 @@ class Engine:
         except Late:
             return await self._as_it_stands(page, reader, url, options, deadline, navigation_start)
         except Error as exc:
-            if failure := reader.failure or reader.connection_refusal(exc):
+            if failure := (
+                reader.failure or reader.connection_refusal(exc) or reader.client_block(exc)
+            ):
                 raise failure from exc
             if reader.raw is None:
                 raise
@@ -1318,10 +1326,17 @@ class Engine:
 
     @staticmethod
     def _error(
-        url: str, error: str, *, elapsed_ms: int = 0, timing: ReadTiming | None = None
+        url: str,
+        error: str,
+        *,
+        elapsed_ms: int = 0,
+        timing: ReadTiming | None = None,
+        refused: bool = False,
     ) -> Document:
         failure = table_failure(url, error) or size_failure(error)
         kind = failure.kind if failure else network_kind(error)
+        if refused and kind == "network":
+            kind = "policy_refused"
         return Document(
             url=url,
             final_url=url,
@@ -1340,7 +1355,7 @@ class Engine:
                     if kind == "timeout"
                     else unresolved_step(url)
                     if kind == "dns"
-                    else "Check the URL and network connection."
+                    else REFUSAL_STEPS.get(kind, "Check the URL and network connection.")
                 ),
             ),
         )

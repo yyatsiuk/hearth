@@ -90,6 +90,8 @@ def original_state(document: Document) -> str:
         return "is gone (the host name does not resolve)"
     if kind == "home_redirect":
         return "redirects to the site home page"
+    if kind == "error_redirect":
+        return "redirects to the site's error page"
     if kind.startswith("http_"):
         return f"is gone (HTTP {kind.removeprefix('http_')})"
     return "is gone (the site says the page was not found)"

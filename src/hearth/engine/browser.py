@@ -60,7 +60,16 @@ def hidden_launch_args(
         # Match Playwright's background-network suppression for the manually launched browser.
         "--disable-background-networking",
         # Playwright 1.65 also suppresses these independent search-engine startup requests.
-        "--disable-features=AimEnabled,PreconnectToSearch",
+        # Chrome tries a plain-http address over https first and falls back to http when that
+        # fails (HTTPS-Upgrades, kept). HTTPS-First balanced mode ("Always use secure
+        # connections", on by default in recent Chrome) instead stops the fallback with
+        # net::ERR_BLOCKED_BY_CLIENT to ask a person, and no one can answer in this hidden
+        # window: http://caltrans.ca.gov/..., a host without https that redirects to
+        # https://dot.ca.gov/..., failed so (2026-11-30, Chrome 158). Playwright's own launch
+        # disables the auto-enable switch for the same reason; the second name also covers
+        # balanced mode's heuristics. A second --disable-features would replace this one.
+        "--disable-features=AimEnabled,PreconnectToSearch,"
+        "HttpsFirstBalancedModeAutoEnable,HttpsFirstBalancedMode",
         "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
