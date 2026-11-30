@@ -25,7 +25,7 @@ from hearth.data_tree import (
 from hearth.json_terms import singular
 from hearth.keyed_rows import KeyGroups, alternate, missing, names
 from hearth.keyed_rows import parts as question_parts
-from hearth.search.features import tokens
+from hearth.search.words import tokens
 from hearth.text_cut import sentence_cut
 
 _GLOB = re.compile(r"[\w.-]*\*[\w.*?/-]+|[\w.-]+\*")

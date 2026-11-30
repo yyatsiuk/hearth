@@ -1,0 +1,19 @@
+# Multilingual search check (evals/tools/multilingual_search.py). Generic product, recipe and
+# how-to questions in eleven languages and seven scripts. `words` are two or three forms of the
+# question's subject: a result that contains none of them in its title, snippet or address is
+# off-topic. Forms are stems (inflections differ), with a spelling in a neighbouring language
+# or a Latin transliteration where pages or addresses use one. Matching ignores case and
+# accents (NFKD with the combining marks removed), so "creme" matches "crème".
+
+- {id: uk-waterproofing, lang: uk, script: Cyrillic, query: "гідроізоляція фундаменту рідка гума ціна", words: ["ізоляц", "изоляц", "izol"]}
+- {id: uk-car-battery, lang: uk, script: Cyrillic, query: "як вибрати акумулятор для автомобіля взимку", words: ["акумулятор", "аккумулятор", "kumul"]}
+- {id: ru-thermal-paste, lang: ru, script: Cyrillic, query: "как заменить термопасту на ноутбуке", words: ["термопаст", "termopast", "thermal paste"]}
+- {id: el-moussaka, lang: el, script: Greek, query: "παραδοσιακός μουσακάς συνταγή", words: ["μουσακ", "moussak", "mousak"]}
+- {id: ja-miso-soup, lang: ja, script: Han and Kana, query: "味噌汁 作り方 基本", words: ["味噌汁", "みそ汁", "miso"]}
+- {id: zh-bike-chain, lang: zh, script: Han, query: "自行车链条 更换 方法", words: ["链条", "鏈條", "chain"]}
+- {id: ko-kimchi-stew, lang: ko, script: Hangul, query: "김치찌개 맛있게 끓이는 법", words: ["김치찌개", "kimchi"]}
+- {id: ar-kunafa, lang: ar, script: Arabic, query: "طريقة عمل الكنافة بالجبن", words: ["كناف", "kunaf", "knaf"]}
+- {id: he-shakshuka, lang: he, script: Hebrew, query: "מתכון לשקשוקה", words: ["שקשוק", "shakshuk"]}
+- {id: de-heat-pump, lang: de, script: Latin (accented), query: "Wärmepumpe im Altbau Erfahrungen Kosten", words: ["wärmepumpe", "waermepumpe", "heat pump"]}
+- {id: fr-creme-brulee, lang: fr, script: Latin (accented), query: "recette crème brûlée facile", words: ["crème brûlée", "creme-brulee", "creme_brulee"]}
+- {id: pl-bike-chain, lang: pl, script: Latin (accented), query: "jak wymienić łańcuch w rowerze", words: ["łańcuch", "lancuch", "chain"]}

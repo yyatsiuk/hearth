@@ -90,8 +90,10 @@ def _base_rank(
     read: Mapping[str, PageText],
     model: TreeModel | None,
 ) -> tuple[FusedResult, ...]:
-    # A query the tokenizer finds no word in (another script) gives the model nothing to
-    # match on, and it was never trained on one.
+    # A query with no word at all gives the model nothing to match on. A query in another
+    # script has words since 2026-11-30 (search/words.py). The model was trained on English
+    # queries only; on recorded engine answers to 12 questions in 11 languages it put 71 of
+    # 72 first-six results on topic, the formula's order 53 (evals/search/multilingual.yaml).
     if model is None or not model_applies(model, requested, failed) or not query_terms(query):
         dead = {url for url, page in read.items() if not page.readable}
         alive = (f for f in fused if f.result.url not in dead)
