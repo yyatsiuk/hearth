@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from hearth.engine.content import word_count
 from hearth.passage_table_headers import cells, is_table_qualifier, table_caption, table_header_end
 from hearth.sections import fence_after_line, heading
 
@@ -142,9 +143,7 @@ def _heading_path(
     parents: tuple[Heading, ...], parsed: tuple[int, str], number: int, text: str, word_start: int
 ) -> tuple[Heading, ...]:
     level, title = parsed
-    current = Heading(
-        number, level, title, "#" * level + " " + title, word_start, len(text.split())
-    )
+    current = Heading(number, level, title, "#" * level + " " + title, word_start, word_count(text))
     if not parents or level <= parents[0].level:
         return (current,)
     return (*(h for h in parents if h.level < level), current)
@@ -154,7 +153,7 @@ def _split_prose(block: Block, limit: int, before_example: bool) -> Iterator[Blo
     parts = _parts(block.text, limit, before_example)
     last_end = source_word = 0
     for at, part in parts:
-        words = len(part.split())
+        words = word_count(part)
         joiner = block.text[last_end:at] if at else "\n\n"
         yield Block(
             part,
@@ -204,9 +203,8 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
             before_example = next_kind in ("code", "table") or (
                 not is_list_item(text) and is_list_item(lines[next_line])
             )
-        words = text.split()
-        source = " ".join(words) if kind == "prose" else text
-        block = Block(text, kind, start, word_start, len(words), path, source=source)
+        source = " ".join(text.split()) if kind == "prose" else text
+        block = Block(text, kind, start, word_start, word_count(text), path, source=source)
         if kind == "prose" and (before_example or len(text) > limit):
             result.extend(_split_prose(block, limit, before_example))
         else:
@@ -262,14 +260,14 @@ def table_rows(block: Block) -> Iterator[Block]:
     key = hashlib.blake2s(
         (context + "\n" + header).encode("utf-8", "surrogatepass"), digest_size=16
     ).hexdigest()
-    words = len(header.split())
+    words = word_count(header)
     heading = Heading(
         -1 - block.start, 7, lines[0].strip(), header.rstrip(), block.word_start, words, table=True
     )
     start, word_start = block.start + len(header), block.word_start + words
     for record in _records(lines[end:]):
         row = "".join(record).rstrip("\r\n")
-        words = len(row.split())
+        words = word_count(row)
         yield Block(
             row,
             "table",
@@ -355,6 +353,6 @@ def assemble(visible: Sequence[Block]) -> tuple[str, int]:
     previous = None
     for block in visible:
         parts.extend((prefix(previous, block), block.text))
-        words += block.words + sum(len(h.line.split()) for h in _new_headings(previous, block))
+        words += block.words + sum(word_count(h.line) for h in _new_headings(previous, block))
         previous = block
     return "".join(parts), words

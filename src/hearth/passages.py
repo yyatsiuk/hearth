@@ -6,11 +6,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from itertools import chain
 
+from hearth.engine.content import word_count
 from hearth.passage_addresses import nearby_addresses
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item
 from hearth.passage_budget import Budget as _Budget
+from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
 from hearth.passage_excerpt import Excerpt, Selection
+from hearth.passage_headed import headed_sections
 from hearth.passage_history import History, previously_shown
 from hearth.passage_hours import hours_lists, with_hours
 from hearth.passage_latest_rows import dated_pick, dated_question
@@ -303,7 +306,7 @@ def selection(
         # "latest", or "10/19/2026" printed as "10/19" in a "2026-Oct" row, is answered.
         absent = tuple(t for t in absent if t.casefold() not in pick.answered)
     values = absent_values(markdown, query)
-    words = len(markdown.split())
+    words = word_count(markdown)
     note = absent_line(absent, asked, query, words, values) if absent or values else ""
     if forms := other_forms(markdown, asked):
         # The page prints "Sun" for "Sunday": those passages are the match.
@@ -317,7 +320,7 @@ def selection(
         chosen = unmatched(
             markdown,
             blocks(markdown, max_chars),
-            len(markdown.split()),
+            word_count(markdown),
             max_chars,
             seen,
             whole=False,
@@ -399,8 +402,8 @@ def _posting_answer(
     chosen = _selection(own_part(rest), query, room, names=names, seen=seen) if room > 0 else None
     passages = chosen.excerpt.text if chosen and chosen.excerpt.matched else ""
     text = block + (f"\n\n{passages}" if passages else "")
-    shown = len(block.split()) + (chosen.excerpt.shown_words if passages and chosen else 0)
-    excerpt = Excerpt(text, True, shown, len(markdown.split()), ())
+    shown = word_count(block) + (chosen.excerpt.shown_words if passages and chosen else 0)
+    excerpt = Excerpt(text, True, shown, word_count(markdown), ())
     own = blocks(block, max(1, len(block)))  # the block is what the reply shows first
     return Selection(excerpt, own + (chosen.visible if passages and chosen else ()))
 
@@ -423,8 +426,8 @@ def _led(
     excerpt = replace(
         excerpt,
         text=text,
-        shown_words=excerpt.shown_words + len(block.split()),
-        total_words=len(markdown.split()),
+        shown_words=excerpt.shown_words + word_count(block),
+        total_words=word_count(markdown),
     )
     return replace(chosen, excerpt=excerpt)
 
@@ -443,7 +446,7 @@ def _selection(
     asked: Asked | None = None,
 ) -> Selection:
     original = _source_blocks(markdown, query, max_chars)
-    total = len(markdown.split())
+    total = word_count(markdown)
     if pick := dated_pick(original, query, max_chars):
         # The newest rows of a dated table, or the row a full date names
         # (passage_latest_rows.py); the rest of the page is one save_to away.
@@ -499,6 +502,7 @@ def _ranked(
         + subjects
         + records
         + named_parts(page, query, max_chars)
+        + headed_sections(page, query, max_chars)
     )
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
@@ -511,7 +515,7 @@ def _ranked(
     found = literal_selection(original, asked, total, max_chars) if not matched and asked else None
     if found:
         return found
-    if len(markdown) <= max_chars:
+    if reading_size(markdown) <= max_chars:
         return unseen_selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )

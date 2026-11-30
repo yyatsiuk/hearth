@@ -25,7 +25,7 @@ from hearth.engine import pdf_ocr
 from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
-from hearth.search.ranker import packaged_model
+from hearth.search.ranker import model_applies, packaged_model
 from hearth.setup_agents import pinned_set, registered_tool_sets
 from hearth.setup_files import docker_problem
 from hearth.stray_chrome import stray_pids
@@ -331,7 +331,7 @@ def _search_order(engines: tuple[str, ...]) -> Check:
     model = packaged_model()
     if model is None:
         detail = "Formula order; the ranking model is missing"
-    elif set(engines) == set(model.engines):
+    elif model_applies(model, engines, frozenset()):
         detail = f"Learned order (model trained {model.payload.trained})"
     else:
         detail = (

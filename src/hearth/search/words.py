@@ -30,6 +30,10 @@ _UNSPACED = (
 _MARKS = "\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0963\u0966-\u0dff"
 _WORD = re.compile(rf"([{_UNSPACED}]+)|([^\W_{_UNSPACED}](?:[^\W{_UNSPACED}]|[{_MARKS}.+#-])*)")
 _UNSPACED_TOKEN = re.compile(rf"[{_UNSPACED}]+")
+# A character class for word boundaries in other scripts: a word character or such a mark.
+WORD_OR_MARK = rf"[\w{_MARKS}]"
+_SCRIPT_WORD = re.compile(rf"([{_UNSPACED}]+)|([^\W_{_UNSPACED}](?:[^\W_{_UNSPACED}]|[{_MARKS}])*)")
+_PLAIN_WORD = re.compile(r"[^\W_]+")
 # Letters with no decomposition that pages and addresses still write without the mark.
 _BARE = {"ł": "l", "đ": "d", "ø": "o", "ß": "ss", "æ": "ae", "œ": "oe", "\u0131": "i", "þ": "th",
          "ð": "d", "ħ": "h"}  # fmt: skip
@@ -75,6 +79,25 @@ def tokens(text: str) -> list[str]:
         elif (word := word.rstrip(".-_")) not in STOP and len(word) > 1:
             words.append(word)
     return words
+
+
+def script_words(text: str, *, pairs: bool = False) -> list[str]:
+    """Runs of letters and digits with their marks, as `[^\\W_]+` finds them in ASCII.
+
+    `[^\\W_]+` cuts a Hindi word at each vowel sign and keeps a whole Chinese sentence as one
+    word. Here a word keeps its marks, and a run of a script without spaces is one word, or
+    with `pairs` its overlapping character pairs. Text without such scripts or marks gives
+    exactly what `[^\\W_]+` gives.
+    """
+    if text.isascii():
+        return _PLAIN_WORD.findall(text)
+    found: list[str] = []
+    for run, word in _SCRIPT_WORD.findall(text):
+        if run and pairs and len(run) > 1:
+            found.extend(run[i : i + 2] for i in range(len(run) - 1))
+        else:
+            found.append(run or word)
+    return found
 
 
 def unspaced(token: str) -> bool:
