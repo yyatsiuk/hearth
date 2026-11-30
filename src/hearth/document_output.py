@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from hearth.engine.adapters.official_view import RecordView, record_view
+from hearth.engine.content import has_cjk
 from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.paging import _slice
@@ -538,9 +539,11 @@ def _passage_lines(
         body = "\n\n".join([citation, *(p for p in paragraphs if p and p not in repeated)])
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
     counted, total = _counted(doc, shown, excerpt.total_words)
+    # Whitespace does not separate words in Chinese or Japanese: say what is counted.
+    unit = " (a Chinese, Japanese or Korean character counts as one)" if has_cjk(body) else ""
     lines = [
         f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-        f"showing {counted} of {total:,} words{scope}{copy}."
+        f"showing {counted} of {total:,} words{unit}{scope}{copy}."
     ]
     if excerpt.absent:
         # The same total as the status line for "the text read".

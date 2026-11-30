@@ -1,8 +1,24 @@
 """Disjoint source ranges inserted under a character budget, in page order."""
 
+import re
 from bisect import bisect_left
 
 from hearth.passage_blocks import Block, assemble, prefix
+
+# A Han or Kana character is one word, as the status line counts it (engine/content.py),
+# and a word of English prose is six characters with its space (docs/DESIGN.md prose:
+# 537,547 characters, 89,229 words). A Chinese page of 4,700 characters was taken for a
+# small page and returned whole for a question (bj.bendibao.com, 2026-11-30).
+_WORD_CHARS = 6
+_HAN_KANA = re.compile(
+    "[\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f"
+    "\U00020000-\U0003134f]"
+)
+
+
+def reading_size(text: str) -> int:
+    """The text's length in characters of English prose of the same number of words."""
+    return len(text) + (_WORD_CHARS - 1) * len(_HAN_KANA.findall(text))
 
 
 class Budget:

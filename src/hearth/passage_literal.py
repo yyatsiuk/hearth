@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from hearth.passage_blocks import Block
 from hearth.passage_table_headers import NUMBER_CELL, cells
+from hearth.search.words import unspaced
 
 _QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
@@ -127,6 +128,9 @@ def _word_forms(word: str) -> tuple[str, ...]:
 
 def found_form(text: str, term: str) -> str | None:
     """The form of the term the text holds: itself, a short or long form, a plural."""
+    if unspaced(term):
+        # Written without spaces, a word sits inside a run of letters ("料金" in "料金相場").
+        return term if term.casefold() in text else None
     words = _words(term).split()
     if not words:
         return None
@@ -140,6 +144,8 @@ def found_form(text: str, term: str) -> str | None:
 
 
 def _pattern(term: str) -> re.Pattern[str]:
+    if unspaced(term):
+        return re.compile(re.escape(term), re.I)
     parts = (re.escape(p) for p in _WORDS.findall(term))
     return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(parts) + r"(?![^\W_])", re.I)
 

@@ -2,9 +2,10 @@
 
 from dataclasses import replace
 
+from hearth.engine.content import word_count
 from hearth.paging import page_end
 from hearth.passage_blocks import Block, assemble, blocks
-from hearth.passage_budget import Budget
+from hearth.passage_budget import Budget, reading_size
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, previously_shown
 from hearth.passage_literal import Asked, literal_blocks
@@ -90,13 +91,13 @@ def unmatched(
     whole: bool = True,
 ) -> Selection:
     """A short map of the page, or its start when it has fewer than two headings."""
-    if whole and len(markdown) <= max_chars:
+    if whole and reading_size(markdown) <= max_chars:
         return unseen_selection(Excerpt(markdown, False, total, total, ()), original, {}, max_chars)
     limit = min(MAP_CHARS, max_chars)
     if outline := page_map(original, limit):
-        return Selection(Excerpt(outline, False, len(outline.split()), total, (), outline=True), ())
+        return Selection(Excerpt(outline, False, word_count(outline), total, (), outline=True), ())
     start, end = page_start(markdown, original, limit)
-    received = Excerpt(start, False, len(markdown[:end].split()), total, ())
+    received = Excerpt(start, False, word_count(markdown[:end]), total, ())
     prefix_blocks = _prefix_blocks(markdown, start, end, original, limit, seen)
     page, copies = previously_shown(prefix_blocks, seen)
     return unseen_selection(received, page, copies, limit)

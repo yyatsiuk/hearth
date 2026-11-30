@@ -15,7 +15,7 @@ from hearth.passage_field_values import stated
 from hearth.passage_units import Unit, passages, units
 from hearth.passage_value_runs import value_runs
 from hearth.search.features import quoted_phrases
-from hearth.search.words import tokens
+from hearth.search.words import WORD_OR_MARK, script_words, tokens, unspaced
 
 # Split camel case before folding case. Word boundaries already separate dots and dashes.
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")
@@ -77,10 +77,19 @@ def _pattern(query: str) -> re.Pattern[str]:
     # except a short number: "10" of "10-Q" matched milestone 10 in a filing's tables.
     parts = {w for w in tokens(re.sub(r"[.-]", " ", plain)) if not (w.isdecimal() and len(w) < 3)}
     terms = set(tokens(plain)) | parts
-    terms.update(w for w in re.findall(r"[^\W_]+", plain) if not w.isascii())
+    terms.update(w for w in script_words(plain) if not w.isascii())
     terms -= _QUERY_HELPERS
-    options = "|".join(map(re.escape, sorted(terms, key=lambda w: (-len(w), w))))
-    return re.compile(r"(?<!\w)(?:" + options + r")(?!\w)" if terms else r"(?!)")
+    if not terms:
+        return re.compile(r"(?!)")
+    ordered = sorted(terms, key=lambda w: (-len(w), w))
+    # A word of a script written without spaces sits inside a run of letters ("地址" in
+    # "大厅地址"): it needs no word boundary, which a spaced word does. A vowel sign is part
+    # of a Hindi word: "कर" is not a word of "करें".
+    bare = [re.escape(w) for w in ordered if unspaced(w)]
+    bounded = [re.escape(w) for w in ordered if not unspaced(w)]
+    edge = WORD_OR_MARK if not plain.isascii() else r"\w"
+    around = f"(?<!{edge})(?:" + "|".join(bounded) + f")(?!{edge})"
+    return re.compile("|".join(([around] if bounded else []) + bare))
 
 
 type Terms = frozenset[str]
