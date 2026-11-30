@@ -1,4 +1,7 @@
-from hearth.engine.job_board_line import board_line
+from datetime import UTC, datetime
+
+from hearth.engine.job_board_line import board_line, with_pointer
+from hearth.models import Document
 from hearth.passages import select
 
 ROWS = "\n".join(
@@ -9,11 +12,23 @@ LIST = f"# Open Roles\n\n## 512 jobs\n\n| Job |\n| --- |\n{ROWS}"
 
 def test_a_board_front_page_names_the_call_that_reads_it_in_full() -> None:
     line = board_line("https://job-boards.greenhouse.io/acme", LIST)
-    assert line == (
+    assert line == "This board lists 512 jobs and the text read holds 3 of them."
+    document = Document(
+        url="https://job-boards.greenhouse.io/acme",
+        final_url="https://job-boards.greenhouse.io/acme",
+        status="ok",
+        markdown=f"{line}\n\n{LIST}",
+        fetched_at=datetime.now(UTC),
+    )
+    # The daemon adds the call for each caller (daemon/documents.py, test_offers_seam.py).
+    named = with_pointer(document, tool=True)
+    assert named.markdown.split("\n")[0] == (
         "This board lists 512 jobs and the text read holds 3 of them. `offers` with kind "
         '`job` and employer `acme` reads the whole board (CLI: `hearth offers job "<role>" '
         "--employer acme`)."
     )
+    assert named.stats.chars == len(named.markdown)
+    assert with_pointer(named, tool=True) == named
     assert board_line("https://jobs.lever.co/acme", LIST.replace("512 jobs", "40 jobs"))
 
 

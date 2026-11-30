@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from hearth import registry
 from hearth.config import Settings, hearth_home
 from hearth.daemon.lifecycle import DaemonUnavailable, stop_daemon
 from hearth.doctor import diagnose, render_doctor
@@ -22,7 +23,8 @@ def _registration(emit: Callable[[str], None]) -> None:
     env = ["--env", f"HEARTH_HOME={hearth_home().resolve()}"] if "HEARTH_HOME" in os.environ else []
     emit(
         "Run the line for your agent. It lists the mcp.tools set (core, 5 tools, unless "
-        "config.toml pins another); append --tools all for all 15 tools, offers included."
+        "config.toml pins another); append --tools all for all "
+        + ("15 tools, offers included." if registry.present() else "14 tools.")
     )
     emit(shlex.join(["claude", "mcp", "add", "--scope", "user", "hearth", *env, *command]))
     emit(shlex.join(["codex", "mcp", "add", "hearth", *env, *command]))

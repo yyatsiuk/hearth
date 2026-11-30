@@ -3,11 +3,12 @@
 import asyncio
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Any, Self
+from typing import Self
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
+from hearth import registry
 from hearth.changes.models import ChangesReport
 from hearth.daemon.batch_protocol import (
     BATCH_MEDIA,
@@ -42,13 +43,6 @@ from hearth.tool_sets import ToolSet
 
 _DOCUMENTS = TypeAdapter(tuple[Document, ...])
 CATALOG_WAIT_S = 0.15
-
-
-def _problem_series(arguments: dict[str, Any]) -> bool:
-    """The paced model-year series: problems, or a record topic over a year range."""
-    topic, years = arguments.get("topic"), arguments.get("years")
-    ranged = isinstance(years, (list, tuple)) and len(years) == 2 and years[0] != years[1]
-    return topic == "problems" or (topic in {"complaints", "recalls", "investigations"} and ranged)
 
 
 class ServiceError(RuntimeError):
@@ -136,10 +130,11 @@ class ServiceClient:
             if endpoint.endswith(("/library_sync", "/cli_library_sync", "/cli_library_refresh"))
             else httpx.USE_CLIENT_DEFAULT
         )
+        # A registered tool's paced series of reads (registry.CallFacts.long_read).
         if (
-            endpoint.endswith(("/offers", "/cars"))
-            and isinstance(body, ReplyCall)
-            and _problem_series(body.arguments)
+            isinstance(body, ReplyCall)
+            and (long_read := registry.facts(endpoint.rsplit("/", 1)[-1]).long_read)
+            and long_read(body.arguments)
         ):
             timeout = httpx.Timeout(BATCH_REPLY_TIMEOUT_S, read=370)
         for attempt in range(2):

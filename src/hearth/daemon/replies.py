@@ -9,6 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from pydantic import ValidationError
 from starlette.responses import StreamingResponse
 
+from hearth import registry
 from hearth.daemon import tool_registry
 from hearth.daemon.evidence import _disconnected
 from hearth.daemon.jobs import JobFailed
@@ -16,7 +17,6 @@ from hearth.daemon.reads import Reads
 from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import ToolCall, current
-from hearth.offers import offer_family
 from hearth.output import OutputPathError
 from hearth.tool_errors import could_not_complete, output_refusal
 from hearth.tool_sets import ToolSet
@@ -24,33 +24,20 @@ from hearth.tool_sets import ToolSet
 log = logging.getLogger(__name__)
 _DISCONNECT_SENSITIVE = {
     "batch_scrape",
-    "cars",
-    "offers",
     "library_sync",
     "cli_library_sync",
     "cli_library_refresh",
 }
 
 
-async def _run(name: str, body: ReplyCall) -> ToolResult:  # noqa: PLR0911 - distinct error envelopes
+async def _run(name: str, body: ReplyCall) -> ToolResult:
     try:
         return await tool_registry.run(name, body)
     except ToolError as error:
         cause = error.__cause__
-        family = offer_family(name, body.arguments)
-        if family == "cars" and isinstance(cause, ValidationError):
-            from hearth.cars.reader import argument_error as car_argument_error  # noqa: PLC0415
-
-            return Reply(text=car_argument_error(cause), tool_error=True)
-        # The SDK validates the public arguments before the availability handler runs.
-        if (
-            family == "availability"
-            and isinstance(cause, ValidationError)
-            and not isinstance(error, UnexpectedToolError)
-        ):
-            from hearth.availability.arguments import argument_error  # noqa: PLC0415
-
-            return Reply(text=argument_error(cause, body.source), tool_error=True)
+        entry = registry.tool(name)
+        if entry is not None and (reply := entry.argument_error(name, body, error)) is not None:
+            return reply
         if not isinstance(error, UnexpectedToolError):
             return Reply(text=str(error), tool_error=True)
         if isinstance(cause, JobFailed):
@@ -88,8 +75,10 @@ async def _while_connected(name: str, body: ReplyCall, request: Request) -> Tool
 
 
 def register(app: FastAPI, reads: Reads) -> None:
-    # Build the catalog with the daemon's environment, after --home has been applied.
+    # Build the catalog with the daemon's environment, after --home has been applied. The
+    # offer kinds load here too, before the first read runs their page hooks.
     tool_registry.load_tools()
+    registry.loaded()
 
     @app.get("/v1/reply/catalog/{tool_set}")
     async def tool_catalog(tool_set: ToolSet) -> ToolCatalog:
@@ -101,7 +90,7 @@ def register(app: FastAPI, reads: Reads) -> None:
         try:
             reply = await (
                 _while_connected(name, body, request)
-                if name in _DISCONNECT_SENSITIVE
+                if name in _DISCONNECT_SENSITIVE or registry.facts(name).stop_on_disconnect
                 else _run(name, body)
             )
         finally:
