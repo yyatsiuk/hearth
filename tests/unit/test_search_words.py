@@ -1,11 +1,13 @@
 """Words in every script, and an English query read exactly as the ranker was trained."""
 
+import re
+
 import pytest
 
 from hearth.models import SearchResult
 from hearth.search.features import listing_features, tokenizer
 from hearth.search.fusion import FusedResult
-from hearth.search.words import ascii_tokens, tokens
+from hearth.search.words import ascii_tokens, script_words, tokens
 
 ENGINES = ("yahoo", "duckduckgo web", "swisscows", "yandex", "naver")
 
@@ -59,3 +61,12 @@ def test_an_ascii_query_is_ranked_on_the_words_the_model_was_trained_on() -> Non
 
 
 NONE: frozenset[str] = frozenset()
+
+
+def test_script_words_keep_vowel_signs_and_read_unspaced_runs() -> None:
+    # [^\W_]+ cut "पासपोर्ट" at its vowel signs; "प" alone then matched half the page.
+    assert script_words("पासपोर्ट नवीनीकरण") == ["पासपोर्ट", "नवीनीकरण"]
+    assert script_words("港澳通行证 续签") == ["港澳通行证", "续签"]
+    assert script_words("港澳通行证", pairs=True) == ["港澳", "澳通", "通行", "行证"]
+    text = "node.js C++ asyncio_run, crème"
+    assert script_words(text) == re.findall(r"[^\W_]+", text)

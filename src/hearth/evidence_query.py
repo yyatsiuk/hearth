@@ -4,6 +4,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from hearth.search.words import script_words
+
 _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?"
     r"|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -77,7 +79,9 @@ def _place_pattern(question: str) -> Callable[[str], bool] | None:
 
 
 def words(text: str) -> str:
-    return " ".join(re.findall(r"[^\W_]+", text.casefold()))
+    # A script without spaces is read in character pairs and a Hindi word keeps its vowel
+    # signs, so a quoted sentence or an echoed question is found in any script.
+    return " ".join(script_words(text.casefold(), pairs=True))
 
 
 VERSION = re.compile(r"\bv?\d+\.\d+(?:\.\d+)+(?:\b|[-+])", re.I)

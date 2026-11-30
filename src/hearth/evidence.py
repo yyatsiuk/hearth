@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 
 from hearth.document_output import _delimiters, _line
+from hearth.engine.content import word_count
 from hearth.engine.table_excerpt import excerpt as table_excerpt
 from hearth.evidence_bodies import fresher
 from hearth.evidence_checks import drop_unmatched
@@ -250,7 +251,7 @@ class _Pack:
             room += len(previous) if i in self.views else -len(item.header) - 3
             text = table_excerpt(item.lookup, room)
             if text and text != previous:
-                block = Block(text, "table", 0, 0, len(text.split()), ())
+                block = Block(text, "table", 0, 0, word_count(text), ())
                 self._put(i, replace(view, pieces=(block,)))
 
     def snippet(self, i: int, score: float, *, answer: bool = False) -> bool:
@@ -525,7 +526,7 @@ def _record_views(
         if size < 200:
             break
         text = record_text(response.results[i], items[i].whole, size, question)
-        block = Block(text, "prose", 0, 0, len(text.split()), ())
+        block = Block(text, "prose", 0, 0, word_count(text), ())
         views[i] = View((block,), answer=True, primary=True)
     return views
 

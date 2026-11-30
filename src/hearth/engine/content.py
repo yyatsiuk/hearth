@@ -23,6 +23,21 @@ def content_units(text: str) -> int:
     return characters + sum(any(char.isalnum() for char in word) for word in remainder.split())
 
 
+def word_count(text: str) -> int:
+    """Words as passages count them: `text.split()`, with each CJK character one word.
+
+    The unit of `content_units`, so a passage reply's counts agree with the status line;
+    text without CJK gives exactly `len(text.split())`.
+    """
+    remainder, characters = _CJK.subn(" ", text)
+    return characters + len(remainder.split()) if characters else len(text.split())
+
+
+def has_cjk(text: str) -> bool:
+    """Whether word counts of this text count characters (see `content_units`)."""
+    return _CJK.search(text) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class ContentNode:
     tag: str
