@@ -3712,10 +3712,56 @@ hearth's tools against about 5,500 with two built-in web tools, and the definiti
 most of the difference. So the listing drops what no caller needs (`tool_schema.py`): the
 `title` pydantic writes for every property and argument object, and `default: null` on
 optional arguments. Both are annotations; the schema a call is validated against is
-untouched, and `anyOf [..., null]` stays so a caller may still send an explicit null. The
-instructions for the signed-in browser are in `scrape`'s description only when
-`connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of descriptions
-and schemas across the fourteen tools (21% less).
+untouched. The instructions for the signed-in browser are in `scrape`'s description only
+when `connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of
+descriptions and schemas across the fourteen tools (21% less).
+
+A second round (2026-11-30) followed one rule: a schema keeps what a model needs to form a
+valid call and what a validator checks; a description sentence goes only when the same
+listing already says it, when the reply that needs it says it, or when local transcripts
+show it unused. For a tool built from an input model, every call the listed schema allows,
+the full schema allows too; `offers` lists the union of its kinds' arguments, and a call
+that does not fit its kind gets that kind's reply.
+
+- Schemas: an argument whose default is null is listed by its type instead of
+  `anyOf [type, null]` (leaving it out is the same call, and the daemon still accepts an
+  explicit null); `default: false` and `default: 0` go (an option off unless set); `type`
+  goes beside a string `enum`. Numeric and enum defaults, bounds, formats and types stay.
+  Measured with Claude Code's `/context`, one `{"type": "string"}` argument costs about 13
+  tokens, the `anyOf` with null about 12 more, a default about 7, and prose about one token
+  for every 2.2 characters.
+- Descriptions and instructions: what a reply says when it matters (the unlock steps,
+  `Read instead`, the next PDF window, the outline's next call and hidden levels, repeated
+  batch passages, primary-source marks, the library hit format, `changes` without
+  `since`, a crawl's job id), what another description or the instructions already say
+  (the `changes` cutoff advice, `fallback` and `deep` on the batch and search tools,
+  `scrape(url, query)` for a known URL, the routing line, `save_to`/`offset`, outline,
+  library_add), bounds the schema states (`1-10`, `up to five`, `1,500-30,000`), and the
+  two scrape options no recorded call used (`browser_recovery`, `screenshots`: none in
+  2,568 scrape calls across 272 local agent transcripts). The evidence sentence on the
+  owner's browser is listed only in any-site mode, as `scrape`'s signed-in text is.
+- `offers`: per-kind detail that a wrong call's reply returns (the car_check identity rule,
+  the car_compare count, hotel-only `distance_m`, what each topic covers) is left to the
+  reply. "Travel needs destination and start" and car_model's `topic` stay: without them a
+  car_rental call put the airport in `origin` and a car_model call left out the topic.
+
+Tokens a turn with no tool called (`fixed_cost.py`: Sonnet 5.5, Claude Code print mode,
+590 tokens with no server), and the listing's characters (descriptions, schemas and
+instructions):
+
+| Set | Before (`79ed4d5`) | After | Characters before | Characters after |
+|---|---:|---:|---:|---:|
+| `all` (15 tools) | 7,911 | 6,052 | 15,901 | 11,275 |
+| `research` (7) | 6,049 | 4,644 | 11,792 | 8,410 |
+| `small` (4) | 3,519 | 2,733 | 5,929 | 4,026 |
+
+The tool set's own share fell by a quarter in each set (7,321 to 5,462, 5,459 to 4,054,
+2,929 to 2,143). What remains is mostly what the rule keeps: `offers` is 1,200 to 1,300
+tokens for 38 typed arguments, its enums and the per-kind lines a first call needs, and the
+numeric and enum defaults cost about 7 tokens each (24 in `all`). `evals/tools/tool_calls.py` checks that a model still writes valid first
+calls from the listing: 34 synthetic prompts covering every tool and every offers kind,
+each call validated against the registered input models and never executed. Sonnet 5.5
+wrote 31 valid first calls to the expected tool from the old listing and 33 from the new.
 
 **Tool definitions across updates.** `tools/list` makes a read-only request for the
 selected tool set. It gives a listening daemon up to 150 ms to answer and falls back to
