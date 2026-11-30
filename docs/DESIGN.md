@@ -2236,9 +2236,14 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 - `wait_for` (a CSS selector) is honoured within the timeout when the caller supplies it.
 
 **Glance.** A read marked as a glance (`request_context.glance`; the pages a deep search
-reads to order its results) keeps the stability rule with both waits cut to 2 s, skips the
-scroll pass, and is not written to the page cache, so a later scrape reads the whole page.
-It can hold less than the page: what loads only on scrolling is missing.
+reads to order its results, and an `evidence` call's reads) keeps the stability rule with
+both waits cut to 2 s, skips the scroll pass, and its render is not written to the page
+cache, so a later scrape reads the whole page. It can hold less than the page: what loads
+only on scrolling is missing. What a glance reads whole by the route a scrape takes, a site
+API's answer, a PDF or data file, or a trusted host's plain reading, is cached as usual
+(section 10, Evidence for a question, Caching), unless the glance's short deadline cut an
+optional request of the read (an adapter's companion request that ran out of the time its
+deadline left it, `RequestBudget.lost_optional`).
 
 **Where the time goes** (2026-11-18, 74 HTML eval cases read live with per-sample
 tracing). Before the scroll pass, 42 pages had stable text but were not yet `complete`;
@@ -5883,8 +5888,9 @@ by its session and runs in a separate process so it survives the runner being ki
   policy, with the paid fallback refused and no archived or open copy taken (a copy is
   read after the deadline, and every blocked result of every deep search would be sent to
   the archive). Each read is a glance (section 5, Settle): the page as it stands once it
-  is still, without the scroll pass and without waiting out a challenge, and never written
-  to the page cache. All reads share one deadline,
+  is still, without the scroll pass and without waiting out a challenge; a render is never
+  written to the page cache, a site API's answer or a file read whole is (section 5,
+  Glance). All reads share one deadline,
   `search.deep_timeout_s` (default 10 s), and two searches read at a time. The same
   model then orders every result again, now with page evidence for the ones that were
   read: whether the page is readable, its length, how much of the query its text covers
@@ -6537,10 +6543,33 @@ says `plain HTTP` (`meta.html_source = "http_stand_in"`).
 
 Caching: a glance render and a plain reading standing in for one can hold less than the page
 (what loads on scrolling, what scripts draw), so neither is written to the page cache, for
-anyone: a later `scrape` reads the page itself. What an evidence call reads whole, a file, a
-site API's answer or a trusted host's plain reading, is the reading a scrape would get and
-is cached as usual. A stand-in leaves the host's HTTP-first record alone: a glance and a
-plain reading can both miss what loads on scrolling and agree for that reason.
+anyone: a later `scrape` reads the page itself. What an evidence call or a deep search reads
+whole, a file, a site API's answer or a trusted host's plain reading, is the reading a scrape
+would get and is cached as usual, unless the glance's deadline cut one of the read's optional
+requests short (section 5, Glance). A stand-in leaves the host's HTTP-first record alone: a
+glance and a plain reading can both miss what loads on scrolling and agree for that reason.
+
+Until 2026-11-30 a later `scrape` never found those cached readings. A glance (like a batch
+read) is taken without browser recovery, a scrape with it (the default since 2026-11-20), and
+the cache keeps the two apart so that a block remembered without recovery does not stop a
+recovery attempt (cache.py). An `ok` reading is the same either way, since recovery acts only
+on a block, so a scrape that misses under its own key now takes an `ok` reading cached
+without recovery that is the page itself: not a copy, not a paid, recovered or optional-HTTP
+reading (`browser_recovery.controller.same_with_recovery`). A deep search's readings were not
+cached at all before; its renders still are not. Measured live 2026-11-30, `hearth evidence
+"What is new in the PostgreSQL 18 release asynchronous I/O"` in a new home with
+`www.postgresql.org` marked trusted (the state of the installed home the defect was found
+in), then `hearth scrape --no-fallback` of each page read:
+
+| Page | Evidence read | Before: scrape | Now: scrape |
+|---|---|---|---|
+| postgresql.org news, PostgreSQL 18 released | trusted plain HTTP, cached | plain HTTP again, 1.11 s | cache, 8 ms |
+| postgresql.org docs, release 18 | trusted plain HTTP, cached | plain HTTP again, 0.95 s | cache, 6 ms |
+| neon.com (one page each run) | plain stand-in | browser, 1.75 s | browser, 1.73 s |
+| betterstack.com | plain stand-in | not asked | browser, 3.24 s |
+
+In a new home with no trusted host every page that call read was a stand-in (5 of 5 on
+main), so none is cached and each is read again: that is the rule, not a miss.
 
 *What a stand-in costs* (2026-11-19, the 59 `accept2` SimpleQA captures, each question's
 first five result pages read live in one engine with batch pacing, both readings run to
