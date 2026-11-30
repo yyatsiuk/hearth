@@ -100,12 +100,12 @@ def test_twins_that_do_not_ask_for_the_record_name_nothing(helper: object, quest
 def test_the_register_search_says_its_window_and_sends_or_as_the_registers_bar() -> None:
     (record,) = register(
         "Federal Register documents published in the last 14 days by the Department of "
-        "Homeland Security about H-1B: title, document type, publication date",
+        "Homeland Security about E-Verify: title, document type, publication date",
         TODAY,
     )
     asked = controls(record.url)
     assert asked["conditions[agencies][]"] == "homeland-security-department"
-    assert asked["conditions[term]"] == '"H-1B"'
+    assert asked["conditions[term]"] == '"E-Verify"'
     assert asked["conditions[publication_date][gte]"] == "2026-11-12"
     assert asked["conditions[publication_date][lte]"] == "2026-11-26"
     assert record.title.endswith("published 2026-11-12 to 2026-11-26")

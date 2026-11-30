@@ -369,7 +369,7 @@ def test_the_fomc_calendar_names_the_next_meeting_and_not_a_release_date() -> No
 def test_a_register_search_with_no_document_in_its_window_says_so() -> None:
     url = (
         "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bagencies%5D%5B%5D="
-        "homeland-security-department&conditions%5Bterm%5D=%22H-1B%22"
+        "homeland-security-department&conditions%5Bterm%5D=%22E-Verify%22"
         "&conditions%5Bpublication_date%5D%5Bgte%5D=2026-11-12"
         "&conditions%5Bpublication_date%5D%5Blte%5D=2026-11-26&order=newest&per_page=20"
     )
@@ -379,13 +379,13 @@ def test_a_register_search_with_no_document_in_its_window_says_so() -> None:
     row = {
         "publication_date": "2026-11-17",
         "type": "Proposed Rule",
-        "title": "Modernizing the PERM labor market test",
-        "document_number": "2026-23370",
-        "html_url": "https://www.federalregister.gov/d/2026-23370",
+        "title": "Updating E-Verify record retention",
+        "document_number": "2026-99990",
+        "html_url": "https://www.federalregister.gov/d/2026-99990",
     }
     text = record(url, {"count": 1, "results": [row]})
     assert (
-        "2026-11-17 · Proposed Rule · Modernizing the PERM labor market test · document 2026-23370"
+        "2026-11-17 · Proposed Rule · Updating E-Verify record retention · document 2026-99990"
         in text
     )
 
