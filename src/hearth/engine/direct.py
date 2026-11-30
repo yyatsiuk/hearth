@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Mapping
-from contextlib import nullcontext
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import aclosing, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from hearth import __version__
 from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.engine.detect import detect
+from hearth.engine.inflate import REFUSED, Inflate, body_encoding
 from hearth.engine.request_feedback import RequestFeedback
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.request_budget import current_budget, dispatch_trace, network_slot
@@ -30,6 +31,7 @@ TEXT_CAP = 5 * 1024 * 1024
 JSON_ERROR_CAP = 8 * 1024
 PUBLIC_HTML_ACCEPT = "text/html, application/xhtml+xml"
 PUBLIC_HTML_CAP = 512 * 1024
+_WIRE_HEADERS = frozenset({"content-encoding", "content-length"})
 # Block detection over a large body runs in a worker thread: on the 39 MB npm document for
 # vite it took 3.1 s (measured 2026-11-18), which stalled the daemon's event loop.
 DETECT_INLINE_BYTES = 1024 * 1024
@@ -140,6 +142,7 @@ def looks_direct(url: str) -> bool:
         ".xlsx",
         ".zip",
         ".csv.gz",
+        ".tsv",
         ".tsv.gz",
         ".txt.gz",
     )
@@ -169,7 +172,13 @@ def content_kind(body: bytes, content_type: str) -> ResourceKind:
         content_type.startswith("text/")
         or content_type.endswith("+csv")
         or content_type
-        in {"application/javascript", "application/x-yaml", "application/csv", "application/x-csv"}
+        in {
+            "application/javascript",
+            "application/yaml",
+            "application/x-yaml",
+            "application/csv",
+            "application/x-csv",
+        }
     ):
         return "text"
     return "binary"
@@ -336,7 +345,7 @@ class DirectClient:
                 url,
                 str(response.url),
                 response.status_code,
-                dict(response.headers),
+                decoded_headers(response.headers) if body else dict(response.headers),
                 body,
                 datetime.now(UTC),
                 render_reusable=self._public_html and _may_render_response(response, body),
@@ -391,34 +400,64 @@ async def _json_error_body(response: httpx.Response, max_bytes: int | None) -> b
         return b""
 
 
+async def decoded(response: httpx.Response, wire_cap: int) -> AsyncGenerator[bytes]:
+    """The body in pieces: as sent, or a gzip or deflate body decoded (engine/inflate.py).
+
+    The caller's cap stops a decoded body as it stops one sent whole; the bytes on the wire
+    may not pass `wire_cap` either. Any other encoding is refused before HTTPX can inflate
+    it, and so is an encoded body HTTPX has already read and inflated whole.
+    """
+    encoding = body_encoding(response.headers)
+    if encoding != "identity" and response.is_stream_consumed:
+        raise httpx.DecodingError(REFUSED)
+    if encoding == "identity":
+        stream = (
+            response.aiter_bytes(64 * 1024)
+            if response.is_stream_consumed
+            else response.aiter_raw(64 * 1024)
+        )
+        async for chunk in stream:
+            yield chunk
+        return
+    inflate, received = Inflate(encoding), 0
+    async for chunk in response.aiter_raw(64 * 1024):
+        received += len(chunk)
+        if received > wire_cap:
+            raise BodyTooLarge(f"Response exceeds size cap of {wire_cap} bytes")
+        for piece in inflate.pieces(chunk):
+            yield piece
+    inflate.finish()
+
+
+def decoded_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    """A decoded body's headers: its encoding and wire length no longer describe it."""
+    if headers.get("content-encoding", "identity").strip().lower() in {"", "identity"}:
+        return dict(headers)
+    return {k: v for k, v in headers.items() if k.lower() not in _WIRE_HEADERS}
+
+
 async def _read_body(
     response: httpx.Response, max_bytes: int | None, *, defer_mislabeled_html: bool = False
 ) -> bytes:
-    # Refuse encoding before HTTPX can inflate a compressed chunk beyond our cap.
-    if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
-        raise httpx.DecodingError("Encoded HTTP responses are refused")
     chunks = bytearray()
     content_type = response.headers.get("content-type", "")
     kind = content_kind(b"", content_type)
     cap = max_bytes or (PDF_CAP if kind == "pdf" else TEXT_CAP)
-    stream = (
-        response.aiter_bytes(64 * 1024)
-        if response.is_stream_consumed
-        else response.aiter_raw(64 * 1024)
-    )
-    async for chunk in stream:
-        if (
-            not chunks
-            and defer_mislabeled_html
-            and kind != "html"
-            and content_kind(chunk, content_type) == "html"
-        ):
-            raise UnusablePublicBody("HTML body was served with a non-HTML content type")
-        if not chunks and chunk.lstrip().startswith(b"%PDF-") and max_bytes is None:
-            cap = PDF_CAP
-        if len(chunks) + len(chunk) > cap:
-            raise BodyTooLarge(f"Response exceeds size cap of {cap} bytes")
-        chunks.extend(chunk)
+    # A compressed body may send no more bytes than the largest cap it could get.
+    async with aclosing(decoded(response, max_bytes or PDF_CAP)) as stream:
+        async for chunk in stream:
+            if (
+                not chunks
+                and defer_mislabeled_html
+                and kind != "html"
+                and content_kind(chunk, content_type) == "html"
+            ):
+                raise UnusablePublicBody("HTML body was served with a non-HTML content type")
+            if not chunks and chunk.lstrip().startswith(b"%PDF-") and max_bytes is None:
+                cap = PDF_CAP
+            if len(chunks) + len(chunk) > cap:
+                raise BodyTooLarge(f"Response exceeds size cap of {cap} bytes")
+            chunks.extend(chunk)
     return bytes(chunks)
 
 

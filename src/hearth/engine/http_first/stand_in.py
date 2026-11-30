@@ -32,12 +32,13 @@ def stood_in(document: Document) -> Document:
 
 
 def holds_less(document: Document) -> bool:
-    """Whether an evidence read's reading can hold less than the page.
+    """Whether a glance's reading (deep search, evidence) can hold less than the page.
 
     A glance render (no scroll pass, short settle) and a plain reading standing in for one
     can; such a reading is never written to the page cache, so `scrape` reads the page.
-    What an evidence call reads without rendering (a file, a site API, a trusted host's
-    plain HTTP reading) is the same reading a scrape would get.
+    What a glance reads without rendering (a file, a site API, a trusted host's plain HTTP
+    reading) is the same reading a scrape would get, unless the glance's deadline cut
+    optional work short (`RequestBudget.lost_optional`, checked by the router).
     """
     if document.meta.get("html_source") == SOURCE:
         return True

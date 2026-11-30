@@ -287,7 +287,15 @@ async def test_connected_application_origin_keeps_rendered_login_detection(
 
 @pytest.mark.parametrize(
     ("kind", "expected_chunks"),
-    [("declared-big", 0), ("streamed-big", 9), ("encoded", 0), ("mislabeled-html", 1)],
+    [
+        ("declared-big", 0),
+        ("streamed-big", 9),
+        # An encoding hearth has no bounded decoder for is refused before the body is read;
+        # a body labelled gzip that is not stops at its first chunk (engine/inflate.py).
+        ("encoded", 0),
+        ("corrupt-gzip", 1),
+        ("mislabeled-html", 1),
+    ],
 )
 async def test_unusable_html_body_returns_to_chrome_with_bounded_transfer(
     monkeypatch: pytest.MonkeyPatch, kind: str, expected_chunks: int
@@ -304,6 +312,8 @@ async def test_unusable_html_body_returns_to_chrome_with_bounded_transfer(
     if kind == "declared-big":
         headers["content-length"] = str(20 * 64 * 1024)
     elif kind == "encoded":
+        headers["content-encoding"] = "br"
+    elif kind == "corrupt-gzip":
         headers["content-encoding"] = "gzip"
     elif kind == "mislabeled-html":
         headers["content-type"] = "application/octet-stream"

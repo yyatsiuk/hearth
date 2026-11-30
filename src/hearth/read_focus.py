@@ -20,7 +20,7 @@ def table_url(url: str) -> bool:
         return (
             urlsplit(url)
             .path.lower()
-            .endswith((".csv", ".xlsx", ".zip", ".csv.gz", ".tsv.gz", ".txt.gz"))
+            .endswith((".csv", ".tsv", ".xlsx", ".zip", ".csv.gz", ".tsv.gz", ".txt.gz"))
         )
     except ValueError:
         return False

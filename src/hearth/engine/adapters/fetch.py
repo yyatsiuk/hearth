@@ -91,8 +91,13 @@ class FetchContext:
     def companion_budget(self, limit_s: float, *, reserve_s: float) -> RequestBudget:
         """Bound optional work and inherit the enclosing request's admission accounting."""
         parent = current_budget.get()
-        seconds = max(0.0, min(limit_s, self.deadline - time.monotonic() - reserve_s))
-        return RequestBudget(seconds, exclude_queue=bool(parent and parent.exclude_queue))
+        left = self.deadline - time.monotonic() - reserve_s
+        seconds = max(0.0, min(limit_s, left))
+        return RequestBudget(
+            seconds,
+            exclude_queue=bool(parent and parent.exclude_queue),
+            deadline_bound=left < limit_s,
+        )
 
     async def fetch(
         self,

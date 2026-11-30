@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from hearth.document_output import render_batch
+from hearth.batch_output import render_batch
 from hearth.models import Document
 from hearth.passage_blocks import blocks
 from hearth.passage_units import units

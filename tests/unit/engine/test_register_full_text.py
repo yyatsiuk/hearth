@@ -10,9 +10,10 @@ import httpx
 import pytest
 
 from hearth import __version__
+from hearth.batch_output import render_batch
 from hearth.cache import SQLiteCache
 from hearth.config import Settings
-from hearth.document_output import render_batch, render_document
+from hearth.document_output import render_document
 from hearth.engine import Engine
 from hearth.engine.direct import DirectClient
 from hearth.evidence import render as render_evidence

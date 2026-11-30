@@ -14,11 +14,11 @@ from pathlib import Path
 from typing import Literal, TextIO
 from urllib.parse import urlsplit
 
+from hearth.batch_output import render_batch
 from hearth.config import Settings, paths
 from hearth.document_output import (
     _delimiters,
     _line,
-    render_batch,
     render_document,
     render_header,
     render_outline_document,

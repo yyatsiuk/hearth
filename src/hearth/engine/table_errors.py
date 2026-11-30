@@ -2,6 +2,7 @@
 
 from hearth.engine import direct
 from hearth.engine.direct import BodyTooLarge
+from hearth.engine.inflate import REFUSED
 from hearth.engine.table_archive import size_text
 from hearth.models import BlockInfo
 from hearth.read_focus import current_focus, table_url
@@ -67,7 +68,7 @@ def table_failure(url: str, error: str) -> BlockInfo | None:
                 "exact column name in query."
             )
         return BlockInfo(kind="size_limit", evidence=error, suggestion=step)
-    if error == "Encoded HTTP responses are refused":
+    if error == REFUSED:
         return BlockInfo(
             kind="table_encoding",
             evidence=error,
