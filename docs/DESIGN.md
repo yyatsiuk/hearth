@@ -2854,6 +2854,26 @@ query or fragment that could identify an item is insufficient. The landing page 
 establish whether the item is available elsewhere. Stronger evidence of a visitor check
 or login still determines its own status.
 
+**A redirect to the site's own error page** is `not_found` (`error_redirect`), and the
+evidence names the address the read was sent to. On 2026-11-30 two Caltrans pages
+(`dot.ca.gov`, a Sitecore site) answered `302` to
+`/Configuration/Error-Pages/Error-404-Page?item=<the requested path>`, which answered 200
+with the title "Content Not Available" and 64 words (a notice and six links); the browser
+and plain HTTP both returned it as `ok`, so the caller was told a gone page had been read. The rule
+(`detect.error_landing`) applies when the final path differs from the requested one, the
+page is short (under 350 words), and the requested path does not itself name an error page
+(`/docs/http/404` is an article about the status). Then either a final path segment names
+a missing page as a whole (`404`, `410`, `notfound`, `pagenotfound.aspx`,
+`Error-404-Page`), or the final path names a generic error page (`error.aspx`,
+`errors`) or a title part says the content is missing ("Content Not Available", "Page not
+found"), and the page's text uses none of the words of the requested address's last
+segment (three letters or more). A page titled "Not available" that was not redirected
+stays a page, and so does a redirected one that talks about what was asked for. A cached
+`ok` copy that meets the rule is read again. Both Caltrans addresses now answer
+`Status: NOT_FOUND (error_redirect)` in 8.2-8.8 s from a cold home, of which 4.2-4.3 s is
+the look for an archived copy that every gone page gets (Copies, section 5); before, they
+answered `ok` in 6.5 s.
+
 On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
 returned full product pages as well as visitor checks. The Walmart milk's visible price
 was $3.62. Its original Markdown omitted that price while retaining prices for other
@@ -3245,7 +3265,7 @@ read returned the protected content.
 | `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `http_401`, `http_403`, `http_429` | The site requires a human-operated browser. Do not retry. Open it in the person's own browser. |
 | `login_wall` | — | The content needs an account: a short page with a sign-in title, a password field, or a 401 that shows one or names an authentication scheme (`WWW-Authenticate`). A 401 HTML page with none of these is the site's edge refusing the reader, `blocked` (`http_401`), and its next step says the page's full address, the one the site links to, may read. A service's JSON or text 401 still needs an account. |
 | `consent_wall` | — | Content is withheld until a consent choice is made. |
-| `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
+| `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | HTTP 404 or 410, a redirect to the site's home page or to its error page (both above, before Block detection), or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
