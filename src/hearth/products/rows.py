@@ -5,6 +5,7 @@ from decimal import Decimal
 from urllib.parse import urljoin
 
 from hearth.cars.contracts import ReadTarget, Ref
+from hearth.engine.own_place_words import OWN_STORE
 from hearth.products.contracts import Card, Listing, ProductPage
 from hearth.products.text import money
 from hearth.products.variants import condition
@@ -16,6 +17,8 @@ _STOCK = re.compile(
     re.I,
 )
 _LEFT = re.compile(r"^only \d+ left\b", re.I)
+# The store a stock line names: "Only 2 left at [the reader's own store is withheld]".
+_AT = re.compile(r"\s+at\s+(?:\[|[A-Z]).*$")
 _FREE = re.compile(r"\bfree (?:shipping|delivery)\b|^free$|^ships free\b", re.I)
 _MEMBER = re.compile(r"\bmembers? (?:only|price)\b|\bwith (?:circle|walmart\+)\b", re.I)
 _LIST = re.compile(r"\b(?:msrp|list price)\b", re.I)
@@ -53,16 +56,27 @@ def title(card: Card) -> str | None:
     return next((n for n in names if len(n.split()) >= 3), names[0] if names else None)
 
 
+def _stock_line(texts: tuple[str, ...]) -> tuple[int, str] | None:
+    return next(((i, t) for i, t in enumerate(texts) if _STOCK.match(t) or _LEFT.match(t)), None)
+
+
 def stock(texts: tuple[str, ...]) -> str | None:
-    return next((t for t in texts if _STOCK.match(t) or _LEFT.match(t)), None)
+    found = _stock_line(texts)
+    return _AT.sub("", found[1]) if found else None
 
 
 def stock_where(texts: tuple[str, ...]) -> str | None:
-    """The store a stock line names ("Only 2 left" / "at Tanforan"): the page's own choice."""
-    for index, text in enumerate(texts[:-1]):
-        if _LEFT.match(text) and texts[index + 1].startswith("at "):
-            return texts[index + 1].removeprefix("at ").strip() or None
-    return None
+    """That a stock line names a store ("Only 2 left" / "at Springfield Mall"), never which.
+
+    The page chose that store for the reader, from the network address or the account, so
+    the row says only that one was named (engine/own_place.py).
+    """
+    found = _stock_line(texts)
+    if found is None:
+        return None
+    index, text = found
+    named = _AT.search(text) or (index + 1 < len(texts) and texts[index + 1].startswith("at "))
+    return OWN_STORE if named else None
 
 
 def shipping(texts: tuple[str, ...]) -> str | None:

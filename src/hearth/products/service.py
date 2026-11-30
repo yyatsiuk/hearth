@@ -59,7 +59,8 @@ _NO_RESULTS = re.compile(
     r"\bno results for\b|\bdid not match any products\b",
     re.I,
 )
-_SHIP_TO = re.compile(r"\bShip to\s+(\d{5})\b")
+# The page's own "Ship to <ZIP>", withheld by the reader before it reaches here (own_place.py).
+_SHIP_TO = re.compile(r"\bShip to\s+(?:\d{5}\b|\\?\[the reader's own place is withheld)")
 # Walmart's page data: the location it picked ("intent":"SHIPPING","postalCode":"<ZIP>").
 _POSTAL = re.compile(r'"intent":"[A-Z]+","postalCode":"(\d{5})"')
 
@@ -206,8 +207,8 @@ def notes(
     coverage: tuple[Coverage, ...] = (),
 ) -> tuple[str, ...]:
     stores = sorted({chosen for t, d, _ in docs if (chosen := _chosen(t, d))})
-    picked = f" ({', '.join(stores)}; the ZIP is not shown)" if stores else ""
-    local = "Pickup and delivery dates are left out, and a stock line names its store"
+    picked = f" ({', '.join(stores)}; the store and ZIP are not shown)" if stores else ""
+    local = "Pickup and delivery dates are left out, and a stock line's store is withheld"
     found = [f"{local}: each page chose its own store or ZIP from the network location{picked}."]
     through = sorted({SHOPS[c.source].name for c in coverage if c.reason.startswith(READ)})
     if through:

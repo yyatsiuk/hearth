@@ -149,7 +149,14 @@ def test_features_dates_and_the_employer_board_rule() -> None:
         "greenhouse", "Staff Software Engineer", "Anthropic", "San Francisco, CA", own=True
     )
     stale = posting("indeed", "Staff Software Engineer, Old Team", "Anthropic", "San Francisco, CA")
-    junior = posting("greenhouse", "Software Engineer", "Anthropic", "San Francisco, CA", own=True)
+    junior = posting(
+        "greenhouse",
+        "Software Engineer",
+        "Anthropic",
+        "San Francisco, CA",
+        own=True,
+        described=True,
+    )
     jobs = check(q, join([board, stale, junior]), TODAY, board=True)
     assert [j.reason for j in jobs] == [None, "without staff", "not on the employer's board"]
     dated = query("software engineer", start=date(2026, 11, 1))

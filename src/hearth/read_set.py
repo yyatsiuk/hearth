@@ -37,6 +37,7 @@ from typing import Any, Literal
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import SOURCE
+from hearth.engine.sibling_refusals import HostRefusals, host_refusals
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
@@ -226,6 +227,7 @@ class ReadSet:
         self._later_s = enough.later_kept_s if enough and enough.later_kept_s else math.inf
         self.changed, self.needed = asyncio.Event(), asyncio.Event()
         self._unwinding: set[asyncio.Future[Any]] = set()
+        self._refusals = HostRefusals()
 
     def _set_order(self, urls: Sequence[str], *, primary: frozenset[str] = frozenset()) -> None:
         self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
@@ -504,6 +506,8 @@ class ReadSet:
         context.run(standing_in.set, page)
         context.run(host_place.set, page)
         context.run(timing_scope.set, page.timing)
+        # One host's certain refusal answers its other pages in this call (sibling_refusals.py).
+        context.run(host_refusals.set, self._refusals)
         if self._table_query and table_url(page.url):
             context.run(
                 current_focus.set, Focus(self._table_query, TABLE_RESULT_LIMIT, self.clock() + left)

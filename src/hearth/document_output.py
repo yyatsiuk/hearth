@@ -14,6 +14,7 @@ from hearth.paging import _slice
 from hearth.passage_excerpt import Selection
 from hearth.passage_history import History, remember
 from hearth.passages import selection
+from hearth.read_steps import time_line
 from hearth.saved_body import writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
@@ -59,6 +60,8 @@ _WARNING_NOTES = {
         "The page was still loading when it was read: content it had yet to show may be missing."
     ),
     "possible_paywall": "Likely subscription preview. Treat the visible text as an excerpt.",
+    # A closed posting must not pass for an open job (posting_facts.py).
+    "posting_expired": 'Posting expired: the page says "{posting_expired}"',
     "thin_content": (
         "Thin content: only {words:,} words were found. The page may be empty, an error "
         "page, or need a login or interaction."
@@ -131,6 +134,7 @@ def _note_fields(doc: Document) -> dict[str, object]:
         "words": doc.stats.words,
         "ocr_pages": _ocr_pages(meta),
         "error_screen": _line(meta.get("error_screen", "an error message")),
+        "posting_expired": _line(meta.get("posting_expired", "it has closed")),
         **_copy_fields(meta),
     }
     if "pdf_partial" not in doc.diagnostics.warnings or not all(
@@ -388,7 +392,13 @@ def _failure(doc: Document) -> list[str]:
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
-    if doc.cached and doc.meta.get("recent_failure"):
+    if doc.cached and doc.meta.get("host_refused"):
+        # Another address of this host was refused in the same call (sibling_refusals.py).
+        status += (
+            f" (the same host refused another address {cache_age(doc)} ago; fresh=true asks "
+            "this address)"
+        )
+    elif doc.cached and doc.meta.get("recent_failure"):
         # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
         status += (
             f" (remembered, {cache_age(doc)} old; fresh=true or a longer timeout asks the site "
@@ -420,6 +430,9 @@ def _failure(doc: Document) -> list[str]:
     # started (docs/DESIGN.md section 5, One budget).
     if skipped := [name for key, name in _NOT_TRIED.items() if key in doc.diagnostics.warnings]:
         result.append(f"Not tried in the time left: {', '.join(skipped)}.")
+    # A failure that took 10 s or more says which step took it (read_steps.py).
+    if doc.diagnostics.total_ms >= 10_000 and (spent := time_line(doc.meta)):
+        result.append(spent)
     result.append("Next step: " + _line(block.suggestion if block else steps[doc.status]))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")

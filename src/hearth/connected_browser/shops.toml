@@ -1,12 +1,16 @@
 # Only these exact origins can select the rules. The bare path is also accepted as input.
-# `identity`: account and saved-location widgets an owner-browser read withholds, as words
-# matched in ids, classes, data test ids and aria-labels (connected_browser/identity.py).
-# Target, Walmart and Home Depot: their signed-out pages, 2026-11-26. Amazon refused that read;
-# its location block is the one engine/shop_fulfillment.py parses. Best Buy refused too, so it
-# relies on the generic list in identity.toml.
+# `identity`: account widgets an owner-browser read withholds, as words matched in ids,
+# classes, data test ids and aria-labels (connected_browser/identity.py). `places`: the shop's
+# store and location widgets, withheld by that read and by the own-place pass on every route
+# (engine/own_place.py). Target, Walmart and Home Depot: their signed-out pages, 2026-11-26.
+# Amazon refused that read; its location block is the one engine/shop_fulfillment.py parses.
+# Best Buy's search page read on 2026-11-26 showed the ZIP in its "get it fast" filter.
+# `listings`: search and category paths beyond `search` whose pages state the reader's place;
+# they only scope the own-place pass and grant nothing (a path ending in "/" is a prefix).
 [amazon]
 hosts = ["www.amazon.com", "www.amazon.co.uk", "www.amazon.de", "www.amazon.ca"]
-identity = ["glow ingress", "contextual ingress", "account list"]
+identity = ["account list"]
+places = ["glow ingress", "contextual ingress"]
 [amazon.search]
 path = "/s"
 term = "k"
@@ -20,9 +24,9 @@ selectors = ["th=0", "th=1", "psc=0", "psc=1"]
 
 [walmart]
 hosts = ["www.walmart.com"]
-identity = [
-    "header sign in", "account flyout", "global intent center", "fulfillment banner",
-    "fulfillment address", "store selection header",
+identity = ["header sign in", "account flyout"]
+places = [
+    "global intent center", "fulfillment banner", "fulfillment address", "store selection header",
 ]
 [walmart.search]
 path = "/search"
@@ -36,7 +40,8 @@ selectors = ["classType=VARIANT"]
 
 [target]
 hosts = ["www.target.com"]
-identity = ["web account link", "zip code button", "web store name"]
+identity = ["web account link"]
+places = ["zip code button", "web store name"]
 [target.search]
 path = "/s"
 term = "searchTerm"
@@ -47,6 +52,8 @@ id = "[0-9]{8}"
 
 [bestbuy]
 hosts = ["www.bestbuy.com"]
+places = ["get it fast option list"]
+listings = ["/site/searchpage.jsp"]
 [[bestbuy.routes]]
 bare = "/site/{slug}/{id}.p"
 id = "[0-9]{7,8}"
@@ -58,12 +65,14 @@ id = "J[A-Z0-9]{9}"
 
 [ebay]
 hosts = ["www.ebay.com"]
+listings = ["/sch/"]
 [[ebay.routes]]
 bare = "/itm/{id}"
 id = "[0-9]{12}"
 
 [etsy]
 hosts = ["www.etsy.com"]
+listings = ["/search"]
 [[etsy.routes]]
 bare = "/listing/{id}"
 aliases = ["/listing/{id}/{slug}"]
@@ -71,7 +80,9 @@ id = "[0-9]{8,10}"
 
 [homedepot]
 hosts = ["www.homedepot.com"]
-identity = ["header my store", "delivery zip", "header button account"]
+identity = ["header button account"]
+places = ["header my store", "delivery zip"]
+listings = ["/s/", "/b/"]
 [[homedepot.routes]]
 bare = "/p/{id}"
 aliases = ["/p/{slug}/{id}"]
@@ -79,6 +90,7 @@ id = "[0-9]{9}"
 
 [costco]
 hosts = ["www.costco.com"]
+listings = ["/CatalogSearch"]
 [[costco.routes]]
 bare = "/p/-/{slug}/{id}"
 aliases = ["/{slug}.product.{id}.html"]
@@ -86,6 +98,7 @@ id = "[0-9]{9}"
 
 [newegg]
 hosts = ["www.newegg.com"]
+listings = ["/p/pl"]
 [[newegg.routes]]
 bare = "/p/{id}"
 aliases = ["/{slug}/p/{id}"]

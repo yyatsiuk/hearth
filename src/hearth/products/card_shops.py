@@ -1,8 +1,8 @@
 """Rows from result cards: Best Buy, Target, Newegg and B&H.
 
 Pickup and delivery dates are left out: each store answers them for a store or ZIP it picked
-itself. A stock line is kept as the page words it, with the store it names ("Only 2 left" at
-Tanforan, a store Target chose for a ZIP nobody asked for).
+itself. A stock line is kept as the page words it, and the store it names, which Target chose
+for a ZIP nobody asked for, is withheld ("Only 2 left" at the reader's own store).
 """
 
 import re

@@ -240,6 +240,11 @@ even when a nearby recommendation shows a cutoff. The account holder's name, e-m
 saved delivery address or ZIP, saved store, card label and member number are withheld
 before the page is read, and counted as `connected_browser_identity_omitted:N`; a delivery
 promise says `[the account's saved delivery location is withheld]` where its address was.
+On a shop's product, listing or search page a store a pickup or stock line names is the one
+the shop chose for the account: it becomes `[the reader's own store is withheld]` and the
+words around it stay ("Pickup at [the reader's own store is withheld]", "Only 2 left at
+..."), counted in the same warning. The public reader applies the same rule to the store and
+ZIP a shop picks from the network address (DESIGN.md, Product pages).
 Hearth never supplies a location as a request parameter. Connected replies bypass
 the cache.
 

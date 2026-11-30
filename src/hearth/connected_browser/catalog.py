@@ -55,8 +55,12 @@ class Layout(BaseModel):
     hosts: tuple[str, ...]
     routes: tuple[Route, ...]
     search: SearchRoute | None = None
-    # Account and saved-location widget markers withheld on owner-browser reads.
+    # Account widget markers withheld on owner-browser reads.
     identity: tuple[str, ...] = ()
+    # Store and location widget markers: the own-place pass on every route (own_place.py).
+    places: tuple[str, ...] = ()
+    # Search and category paths beyond `search` for the own-place pass; never a grant.
+    listings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -106,6 +110,10 @@ def shop_layout(origin: str) -> str | None:
 
 def identity_markers(layout: str) -> tuple[str, ...]:
     return _layouts()[layout].identity
+
+
+def place_markers(layout: str) -> tuple[str, ...]:
+    return _layouts()[layout].places
 
 
 @cache
@@ -180,3 +188,12 @@ def public_listing(url: str, layout: str) -> bool:
         return True
     category = {"walmart": "/browse", "target": "/c"}.get(layout)
     return bool(category and (path == category or path.startswith(category + "/")))
+
+
+def place_listing(url: str, layout: str) -> bool:
+    # Scopes the own-place pass only (engine/own_place.py); never a grant or a listing reading.
+    path = urlsplit(url).path
+    return any(
+        path.startswith(entry) if entry.endswith("/") else path.rstrip("/") == entry
+        for entry in _layouts()[layout].listings
+    )

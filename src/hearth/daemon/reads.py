@@ -32,6 +32,10 @@ from hearth.daemon.schemas import (
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, preflight_output, save_section
+from hearth.read_steps import decoded
+from hearth.runtime_reading import RuntimeReport
+from hearth.runtime_reading import read as read_runtime
+from hearth.runtime_releases import SPECS
 from hearth.search.budget import bound_batch_response
 from hearth.site_map import map_report
 
@@ -120,6 +124,16 @@ class Reads:
             "tier": "changes",
             "status": "error" if report.error else "ok",
             "cached": report.cached,
+        }
+        return report
+
+    async def runtime(self, key: str, request: Request) -> RuntimeReport:
+        """`changes go`: the project's own release data (runtime_reading.py)."""
+        report = await read_runtime(self.service.engine, key)
+        request.state.log_fields = {
+            "host": urlsplit(SPECS[key].data).hostname or "",
+            "tier": "changes",
+            "status": "error" if report.error else "ok",
         }
         return report
 
@@ -223,7 +237,7 @@ class Reads:
 
 
 def _document_fields(doc: Document) -> dict[str, object]:
-    return {
+    fields: dict[str, object] = {
         "host": urlsplit(doc.url).hostname or "",
         "tier": doc.tier,
         "status": doc.status,
@@ -232,6 +246,10 @@ def _document_fields(doc: Document) -> dict[str, object]:
         "cached": doc.cached,
         "connected_ip_version": doc.diagnostics.connected_ip_version,
     }
+    # Which step took the time, by step name in seconds (read_steps.py); a new key only.
+    if steps := decoded(doc.meta):
+        fields["steps"] = steps
+    return fields
 
 
 def batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, object]:
@@ -243,4 +261,5 @@ def batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, obj
         "pages": len(result),
         "pages_read": sum(d.ok for d in result),
         "connected_reads": sum(d.tier == "connected_browser" for d in result),
+        "page_steps": [decoded(d.meta) for d in result],
     }

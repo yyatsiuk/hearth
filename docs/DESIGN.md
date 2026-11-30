@@ -946,6 +946,93 @@ docs.python.org was slower on this round both times (by 0.34 and 0.60 s). The on
 200 page meets is one status comparison in block detection; the difference was not
 explained further.
 
+**Round 3** (2026-11-26, main at 00c55f6 in its own hearth home, `--no-fallback`). The
+installed build's log after round 1: 302 reads, 35 not `ok`, 410 of 1,975 s spent on reads
+that failed. What was left: a Cloudflare-challenged page cost the whole budget on a machine
+with the owner's browser (10 reads, median 26.7 s), two refused addresses of one host in one
+batch each paid their own wait (58.0 and 38.0 s), and no line said which step took the time.
+
+*Steps* (`read_steps.py`). Each read keeps the seconds of the steps it ran: plain HTTP (the
+HTTP-first, API-data or public-HTML attempt), render (Chrome without its settling),
+settling, recovery (the recovery browser), owner's browser, copy (the open and archived copy
+routes) and paid fallback, and the read's wait for the host's turn (pacing, which falls inside
+the others). A step that did nothing is not listed, and a render inside the copy routes counts
+as the copy's time. They travel in `meta.read_steps` (a JSON object, added after the cache
+write so a cached reply never carries an old read's steps), reach the daemon's log line as a
+new key, `steps` (`page_steps` for a batch, one object per page), and a reply that did not end
+`ok` and took 10 s or more states them in one line under the evidence. An `ok` read keeps them
+in its JSON and the log only. The Broadway Direct page in this home (no owner's browser):
+"Time: render 4.5 s, recovery 11.5 s, copy 4.0 s (of which waiting for the host's turn
+10.6 s)", and its log line `"steps": {"render": 4.5, "recovery": 11.5, "copy": 4.0,
+"pacing": 10.6}`.
+
+*The owner's browser does not wait out a check.* After a public refusal the read through the
+owner's browser was given all the time left (`connected_browser/after_check.py`), and a check
+its tab showed was watched until that time ended, since nothing presses a check. The daemon
+now gives up on a check 8 s after it reviewed the tab's capture (`checks.CHECK_CLEARS_S`, the
+recovery browser's bound since round 2): it cancels the read, waits for the tab to close and
+replies with the check, as before ("The user's own Chrome met a check"). A page that is not a
+check, or a check that clears into a page within the 8 s, keeps the read's full time. The caps,
+protected sites, identity withholding, when the route is used and its hourly count do not
+change. Shown on a fake extension that holds a check page open (`test_connected_check_wait.py`,
+the bound shortened to 0.3 s): the cancel came 0.3 s after the review and the reply was the
+check; a page that was not a check got no cancel; a check that cleared was read. Not run live
+here, since this machine's reader has no owner's browser: on the installed build the Broadway
+Direct page should take its public refusal (about 5 s), the owner's tab (opening, its settling
+of at most 4.5 s, then 8 s) and what time is left.
+
+*One host's refusal ends its siblings* (`engine/sibling_refusals.py`). Within one batch or one
+`evidence` call, once a read of a host ends in a certain refusal by a check (Certain refusals,
+less the rate limits, which the host pause scopes itself), or both readers met its check, the
+host's other addresses stop at their next step (before the render, the owner's browser and its
+queue in a batch, the recovery browser and the copy routes) and answer with that refusal and
+its age; a read not yet started answers at once. The status line says "(the same host refused
+another address 3 s ago; fresh=true asks this address)" and the evidence names the address.
+Another host is never affected; a bare 401 is not a host's refusal (a short address refused
+while the full one reads), and `fresh` still asks. A batch of the two Broadway Direct
+addresses and a docs page: 6.6 s in all; the first address answered from the second's refusal
+3 s later and the docs page read its 5,141 words as on main. (The tester's 58 s was on a machine
+with the owner's browser, where the second address queued behind the first's tab.)
+
+*Slow reads that succeed: measured, nothing changed.* The ten pages that took over 15 s in
+earlier live eval runs, read once with steps (seconds inside the daemon):
+
+| Page | Took | Navigation | Settling | Scroll pass | Snapshot and extraction | Words |
+|---|---:|---:|---:|---:|---:|---:|
+| discuss.python.org PEP 703 | 10.4 | 1.1 | 0.5 | 8.1 | 0.6 | 7,630 |
+| techcrunch.com, Kubernetes at four | 7.3 | 1.4 | 1.5 | 4.0 | 0.2 | 1,110 |
+| wandb.ai LayerNorm report | 6.6 | 0.3 | 6.0 | 0 | 0.1 | 788 |
+| apnews.com, Webb's first photos | 5.5 | 1.2 | 1.6 | 2.0 | 0.5 | 1,646 |
+| teamblind.com, design tips | 3.9 | 0.6 | 0.6 | 1.8 | 0.1 | 1,014 |
+| go.dev language spec | 3.7 | 0.5 | 0.6 | 0.4 | 0.7 | 35,883 |
+| wikipedia RDBMS comparison | 3.4 | 0.2 | 0.3 | 0.5 | 2.3 | 9,819 |
+| notion.com help guides | 2.6 | 0.5 | 0.4 | 1.5 | 0.1 | 151 |
+| wikipedia countries by population | 2.5 | 0.2 | 0.2 | 1.0 | 0.9 | 2,344 |
+| katex.org supported functions | 2.4 | 0.6 | 0.1 | 0.4 | 1.2 | 3,751 |
+
+None took 15 s on this build, and no wait dominates that could end sooner without losing
+text: Discourse's virtualized-thread scroll pass gathers the thread's posts (Settle), the
+W&B report's settling is the spinner rule waiting for the report to draw, and TechCrunch's
+scroll pass reaches its 4 s cap because scrolling loads the next stories. The ten slow `ok`
+reads in the installed log after round 1 name only their hosts; from now on their log lines
+carry their steps.
+
+Ten ordinary pages, main at 00c55f6 and this round, same method, wall seconds (the same reply
+on both for all ten):
+
+| Page | Main | This round |
+|---|---:|---:|
+| martinfowler.com microservices | 3.02 | 2.64 |
+| paulgraham.com startupideas | 4.23 | 4.46 |
+| docs.python.org asyncio-task | 1.95 | 2.06 |
+| postgresql.org transaction isolation | 2.08 | 2.29 |
+| raft.github.io raft.pdf | 2.26 | 2.43 |
+| githubnext.com copilot-workspace | 3.47 | 3.64 |
+| api.github.com cpython | 1.07 | 0.87 |
+| scrapeme.live Bulbasaur | 2.55 | 2.65 |
+| bbc.com AlphaGo | 3.36 | 2.73 |
+| en.wikipedia.org HTTP status codes | 1.79 | 1.95 |
+
 ### Optional HTTP reading
 
 For ordinary single-page HTML reads, `--browser-http`, MCP `browser_http=true`, or
@@ -1392,9 +1479,11 @@ member number are withheld (`connected_browser/identity.py`): widgets found by t
 in `identity.toml` and each shop's `identity` list in `shops.toml`, and whole short lines
 in such a widget's words ("Hello, Jordan", "Deliver to Jordan - Springfield 00000"); prose
 is left alone. A delivery promise keeps `[the account's saved delivery location is
-withheld]` where its address was, a store a stock line names stays, and the warnings count
-the pieces as `connected_browser_identity_omitted:N`. If that step fails, the read fails
-with no page. The extension compares rendered
+withheld]` where its address was. On a shop's product, listing or search page the same step
+then withholds the store or place the shop chose for the account, with the words around it
+kept ("Only 2 left at [the reader's own store is withheld]"; The reader's own place, under
+Product pages). The warnings count the pieces as `connected_browser_identity_omitted:N`. If
+that step fails, the read fails with no page. The extension compares rendered
 text in successive CDP snapshots 500 ms apart and sends the final sample through the
 native host. A heading-only shell or pending data gets a two-second grace. Past it, a data
 request still loading keeps the read waiting while it is under three seconds old, so a
@@ -1407,7 +1496,11 @@ connected read carries `meta.connected_read_trace`: which rule ended the wait, a
 origin, path, method, status and timings of up to 20 tracked content requests, never
 their query strings or bodies. The text reply leaves it out. The daemon reviews
 the settled snapshot using its ordinary detector. On a recognized visitor check, the
-tab watches for a page-initiated main-frame navigation until the read's capture deadline.
+tab watches for a page-initiated main-frame navigation for as long as checks have been seen
+to clear, 8 s from the review (`checks.CHECK_CLEARS_S`, the recovery browser's bound); then
+the daemon cancels the read and, once the tab has closed, the reply is the check it showed.
+Until 2026-11-26 the tab watched until the read's capture deadline, which after a public
+refusal was all the time left (Failing fast, Round 3). Any other page keeps its full time.
 Each new document is admitted and settled normally. The extension confirms tab closure
 before the daemon releases the last reviewed result. Older workers still send their
 single capture after closure. The extension selects the unique document with the
@@ -2527,10 +2620,11 @@ Only the product parser receives the separate copy containing the offers' JSON-L
 On catalog item pages the reader matches the purchase controls for Amazon, Walmart,
 Target, AliExpress and eBay. A visible delivery or pickup message belongs to its own labelled
 block. The reader preserves the page’s wording and keeps a conditional option separate.
-It quotes the displayed delivery area or store when available. An independently identified
-Amazon or Walmart item can coexist with customer-review markup. In that case the shop’s
-own item supplies the product identity.
-Public search pages can show the same location above their results, including filtered
+The displayed delivery area or store is the reader's own place and is withheld (below): the
+`Location` and `Store` facts say that the page chose one and show the marker. An
+independently identified Amazon or Walmart item can coexist with customer-review markup. In
+that case the shop’s own item supplies the product identity.
+Public search pages show the same withheld location above their results, including filtered
 searches, Walmart browse pages and Target category pages.
 
 Public shopping reads expire after at most 60 seconds, including older cache rows.
@@ -2538,7 +2632,86 @@ Two public Amazon reads 7 minutes 16 seconds apart on November 20 showed the sam
 buy-box cutoff decreasing from 2 hours 19 minutes to 2 hours 12 minutes. Connected
 results remain uncached. A Firecrawl result identifies the remote reader in the header.
 Shopping content from a remote reader or a dated copy also carries that attribution
-in the Markdown. When the page states a location, the note quotes it.
+in the Markdown. When the page states a location, the note quotes it: Firecrawl's or the
+archive's own place, not the reader's.
+
+#### The reader's own place
+
+A shop answers pickup, stock and delivery for a store or ZIP it chose for the reader: from
+the network address on the public route, from the account's saved place through the owner's
+browser. On 2026-11-26 a public Target product page said "Pickup at <store>" and "Ship to
+<ZIP>" in its facts, a Walmart product page's facts carried a `Location` of city, ZIP and
+store, and a Best Buy search page's filter showed a ZIP. A store's name or a ZIP near the
+reader says where the reader is, and a reply goes into an agent's context, its queries and
+its files. So on a catalog shop's product, listing or search page (a product route in
+`connected_browser/shops.toml`, the shop's `search` path, a Walmart browse or Target category
+path, or one of the shop's `listings` paths such as Best Buy's `/site/searchpage.jsp`) the
+place is replaced by a neutral marker before anything reads the page
+(`engine/own_place.py`), and the words around it stay:
+
+- `[the reader's own store is withheld]` for a store: "Pickup at [the reader's own store is
+  withheld]" then "Ready tomorrow", "Only 2 left at [...]", "Out of stock at [...]".
+- `[the reader's own place is withheld]` for a delivery or shipping ZIP or city: "Ship to
+  [the reader's own place is withheld]".
+- Through the owner's browser a delivery place keeps that read's `[the account's saved
+  delivery location is withheld]`.
+
+What decides it, in order:
+
+1. **Structure.** An element marked as a store or location widget in its id, class, data
+   test id or aria-label: `places` in `connected_browser/identity.toml` (store selector, my
+   store, store locator, ship to, location picker, ZIP code and the like) and each shop's
+   `places` in `shops.toml` (Target's ZIP and store buttons, Walmart's intent center,
+   fulfilment banner and address flyout, Home Depot's header store and ZIP buttons, Amazon's
+   location block, Best Buy's "get it fast" filter). Such a widget shows the place without a
+   lead, so a piece of its text that is a place (capitalised words and postal codes filling
+   the piece, up to a separator or a word such as "Open" or "Update") becomes the marker;
+   "How do you want your items?", "Your store" and "Select Store" stay.
+2. **Words.** A line (an element of inline content, up to 100 characters) in which a lead is
+   followed by a place: "Pickup at", "Pick up at", "Pickup from", "Ready ... at", "In stock
+   at", "Out of stock at", "Only 2 left at", "Available at", "Your store", "My store",
+   "Store:", "Check nearby stores", "Stores near", "Ship to", "Shipping to", "Deliver to",
+   "Delivering to", and a promise that ends in a postal address ("arrives tomorrow to
+   <city>, <ZIP>"). A place is a run of capitalised words and postal codes, with the numbers
+   and small words between them ("Mall of America"); an option ("Ship to Home", "Pick up at
+   Store"), a seller's domain ("Walmart.com"), a shop's or a country's name ("Shipping to
+   United States") and a run of labels are not places. A sentence is read whole, as the
+   identity pass reads it.
+3. **Labels.** An aria-label, title or alt that names the place ("Ship to location:
+   <ZIP>", "Store: <store>", "change <store> selected") is dropped.
+
+Behind it: the product facts' `Location` and `Store` (`engine/shop_fulfillment.py`) are the
+place by what they are, so one that still holds a place is replaced whole; a product call's
+row keeps "Only 2 left" and gives the store as the marker (`products/rows.py`), and its note
+names only the chain ("Target; the store and ZIP are not shown"); a shop's page gets no place
+facts block; the static article reader leaves shop pages to the snapshot readers.
+
+Where it runs: on the public routes in `from_snapshot` (the browser tier, HTTP first, the
+served-HTML, refusal, still-loading and recovery readings, and offline evals), before the
+detector, the distiller and the product and card parsers, so the reply, an `-o` file and the
+cache never hold the place; a product call applies the same pass to the snapshot its cards
+come from. On the owner-browser route, in the identity pass after the account's identity
+(`connected_browser/identity.py`). The public reply counts what it withheld as
+`own_place_withheld:N`, the owner-browser reply in `connected_browser_identity_omitted:N`; N
+counts places replaced and labels dropped.
+
+What stays: every page that is not a catalog shop's product, listing or search page, and on
+such a page a place named for another reason ("Made in <city>", a seller's domain). A store
+locator the caller asked for (a shop's `/sl/` page), an article naming a city, a restaurant's
+address and its place facts, a job's location, an event's venue and a listing's address are
+untouched. Tested each way on synthetic pages (`tests/unit/engine/test_own_place.py`,
+`test_connected_identity.py`) and live on 2026-11-26 on the public route: a Target product
+page's header ZIP and store buttons, its "Pickup at <store>" line and two labels became
+markers (5); a Walmart product page's intent center, banner and address flyout (city, ZIP,
+store and the store's street address), its two "Pickup from <store>" lines and their labels
+(13); a Target search page's header and every card's "Only N left at <store>" (24); a Best
+Buy search page's filter ZIP (1). A Walmart store page, a city's Wikipedia article, a
+restaurant's site (its place facts keep the address), a job posting, a conference page with
+its venue and a Redfin ZIP page read the same words with and without the pass (628, 12,075,
+112, 1,989, 357 and 5,816). Not withheld: the place in Firecrawl's or an archived copy's
+reading, which is theirs; the page's own scripts and data attributes, which stay in the
+snapshot but no reader renders; shops outside `shops.toml`; a place a page states only
+inside a long sentence.
 
 When a navigation from a non-home path lands at the same site's bare root, home or
 index page, Hearth ignores known tracking parameters. If the destination has no
@@ -2679,6 +2852,86 @@ shows results after a search is entered, that hearth entered nothing, that its q
 read stays successful with the warning `empty_search_app`. An address that already
 carries a typed search (`q`, `query`, `search`...) is left as it was, since its "no
 results" can be the answer, and a site-wide search box is not a field for a place.
+
+### Job posting pages
+
+A page that is one job posting starts with that posting's own facts, then its ordinary
+Markdown (`engine/posting_facts.py`, `posting_data.py`, `posting_panel.py`,
+`posting_text.py`). The block's first line is `**Job posting** <title>`, or `**Job posting,
+expired** <title>`; then a status line when the posting is closed, employer, place, remote
+or telework, employment type or work schedule, pay, pay scale and grade, posted, open and
+valid-through dates, and one closing line naming its sources ("*Posting facts from this
+page's own JSON-LD, Overview panel, text.*"). Every line is something the page states, in
+this order of sources: the page's `JobPosting` data (JSON-LD or microdata); a labelled
+overview panel; the head block under the posting's heading; the posting's own pay
+sentences. Each line says where it came from when sources differ, and nothing is merged,
+added up or estimated:
+
+- **Pay** from the data gives its currency, bounds and unit ("USD 250,000-280,000 a
+  year (the page's data; its head block agrees)" when the head block's "250K-280K
+  Annually" has the same bounds); an `estimatedSalary` is "the job site's estimate", and
+  so is a head-block amount the page marks as estimated. A panel's salary keeps its label
+  ("$169,279 - $197,200 per year (the page's Overview: Salary)"), even beside a data value
+  that states only its low end. Each sentence of the posting that states a range or a
+  ceiling with a pay word is its own quoted line, and so is a pay label over an amount
+  ("Annual Salary: $320,000 - $405,000 USD", Greenhouse): Expedia's page on SimplyHired
+  states "The total cash range for this position in Seattle is $184,500.00 to
+  $258,000.00." and, separately, "up to $295,000.00, which is the top of the range", while
+  its data and its job-site chip say 184,500-295,000; all three stand apart. At most four
+  sentences and a count.
+- **Dates**: `datePosted` and `validThrough` as dates; with no posted date in the data, a
+  head-block label ("Posted 6 Days Ago") becomes a date counted back from the read's own
+  capture time, shown with the label and the read date. A panel's "Open 11/24/2026 to
+  12/01/2026" gives the open and closing dates.
+- **Open or expired**: a posting whose page says it expired or closed ("The job you are
+  trying to view has expired.", "no longer accepting applications") in its first lines or
+  head block, or whose valid-through date is before the read, says so in the block's first
+  line and status line, and the read gains the warning `posting_expired` with a header note
+  quoting the page.
+
+The panel is the page's first drawn group of `<dl>` fields with at least two posting
+labels (salary, pay scale and grade, work schedule, location, remote, closing date);
+usajobs.gov writes each field as its own `<dl>` inside an "Overview" `<aside>`. The
+reading drops that column as a side rail outside the text column (Distill, step 3), so
+replies had no salary, grade or dates (2026-11-26); the panel is read from the snapshot
+for the block only, and the body text of this and every other page is unchanged. Only
+asked-about labels are kept: the panel's contact e-mail and a recruiter's name, phone or
+e-mail never enter the block. The head block is the lines under the posting's heading up
+to the first long paragraph; the posting's own part of the page ends at the first heading
+about other jobs ("Similar Jobs", "More jobs at", "Our Most Similar Jobs"), so builtin.com's
+three other jobs' "NNK-NNK Annually" lines never enter the block.
+
+**What decides a posting.** One of three things: the page's data holds exactly one
+`JobPosting` (the same one may be repeated in JSON-LD and microdata) whose title is the
+page's `<h1>` or title, and the data declares no article type; or the address is a
+posting on a board employers host their jobs on (Greenhouse `/<token>/jobs/<id>`, Lever
+and Ashby `/<token>/<uuid>`, SmartRecruiters, Workday `/job/`) and its text states pay or a
+closing; or the address names a job (`/job`, `/jobs`, `/careers`, `/positions`...) and the
+page says the posting expired or closed. Tested as postings (2026-11-26, live): Built In
+12401179, usajobs.gov 894055300 and 894157300, SimplyHired's expired RN posting and its
+Expedia posting, an Anthropic posting on job-boards.greenhouse.io. Tested as not postings,
+with no block: Anthropic's careers landing page (only `FAQPage` data), the Greenhouse
+board's front page (no `JobPosting`), the usajobs.gov and SimplyHired search result
+lists, the BLS Occupational Outlook page on software developers' pay, a recipe page
+(`Recipe` data), the stored news articles of the eval set and the stored Newegg and Walmart
+product pages; a synthetic page with two `JobPosting` items is a list and gets none.
+
+**A board's front page.** When a read lands on the front page of a board that `offers`
+with kind `job` and an employer reads in full (Greenhouse, Lever, SmartRecruiters:
+`boards.greenhouse.io/<token>`, `job-boards.greenhouse.io/<token>`, `jobs.lever.co/<token>`,
+`careers.smartrecruiters.com/<token>`) and the text read links to fewer postings than the
+page says it lists ("634 jobs"), its first content line says so and names the call: "This
+board lists 634 jobs and the text read holds 50 of them. `offers` with kind `job` and
+employer `anthropic` reads the whole board (CLI: `hearth offers job "<role>" --employer
+anthropic`)." The read gains the warning `board_list_not_read` (`engine/job_board_line.py`).
+The call spells an employer as a board token, so a token that is not plain lower-case
+letters and digits gets no line; Ashby is left out because a large Ashby feed passes the
+reader's cap.
+
+Measured on 526 stored snapshots (the eval captures, 181 archived articles, 93 product
+pages, 96 follow-up captures, the focused-read pages and the place and posting pages read
+for this work): only the six posting pages and the board's front page changed, each only
+by the block or the line in front of an identical body.
 
 ### Dates
 
@@ -2866,7 +3119,7 @@ read returned the protected content.
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 **An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
 `article-medium-airbnb` came back `error` (Medium's "500 Apologies, but something went
@@ -2900,9 +3153,12 @@ case's needles, no anti-needle, its heading and link checks passed. The page's t
 that reading is the served HTML's `<title>`, which Medium sets to "Medium".
 
 A cached reading belongs to the reader code that made it. The cache key holds a short hash of
-the reader's own source (`cache.reader_epoch`, every Python file under `engine/`, hashed once
-per process in about 17 ms), so an update that changes how pages are read does not answer
-from readings made by the old rules. On 2026-11-26, right after an update, a library page came
+the reader's own source (`cache.reader_epoch`, every Python file under `engine/` and the
+shop catalog and widget markers it reads, `connected_browser/catalog.py`,
+`identity_markers.py`, `identity.toml` and `shops.toml`, hashed once per process in about
+17 ms), so an update that changes how pages are read does not answer from readings made by
+the old rules: a shop page cached before the own-place rule, with the reader's store in it,
+is not served. On 2026-11-26, right after an update, a library page came
 back "Cached · 2 h old" without its new facts block and a store locator without its "search
 app" line; with `fresh` both read correctly. Entries made by other code are left to expire.
 
@@ -3448,7 +3704,7 @@ that site. A host with a port and no scheme is also left alone.
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
 | `crawl_status` | `job_id` | Progress or the final index, with the same scope line |
-| `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
+| `changes` | `target` (also `python`, `node`, `go`, `rust`, `postgresql`, `kubernetes`, `php`, `ruby`), `since`, `max_chars=6000` (1,500-30,000) | Without `since`: the current version and its date, the previous release and its date, the source and one line naming the call that gives the notes. With `since`: header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available. A runtime's name: its release record and where it writes its notes; see Package changes below |
 
 **Tool definitions are kept lean.** A session pays for every tool definition on every
 turn: on an agent run of 2026-11-19 a two-turn question cost about 16,800 input tokens with
@@ -3700,7 +3956,22 @@ viewed"), each as the page words it, without other items' cards, protection plan
 financing. When the record says in stock and the page says unavailable or not available, or
 the reverse, the reply says availability is stated two ways and quotes both. Before, a
 question about delivery fees on Lowe's and Home Depot grill pages skipped the price, the
-"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a place page (the reader
+"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a job posting page (the
+reader wrote posting facts for it) the reply opens with those facts; when the question
+asks for pay ("pay", "salary", "compensation", "range", "hourly", "how much"), dates
+("posted", "closing", "deadline", "still open") or place, and the facts hold it, the reply
+is the facts and then only the posting's own matching passages, within 1,000 characters,
+from before its first section about other jobs (`passage_posting_facts.py`): never a map,
+the page start, or another job's lines, and never a "Nothing matched" or "does not
+contain" line. builtin.com's Staff Backend Engineer posting asked "pay salary range" went
+from "Nothing matched the query. Showing the page start." and 1,633 of 1,647 words to 880
+characters holding "USD 250,000-280,000 a year"; a Greenhouse posting asked "salary range"
+to 1,050 characters with its "Annual Salary" line. Other questions read the page after the
+facts as usual. The reader's own first line about what a page is (an empty app, a board
+whose list is not in the text) stays at the head of a focused reply that would leave it
+out, when it fits. The pair measure below did not move (56.6% at 3,000, 67.9% at 6,000,
+76.6% on the 107 longer pages at 30,000, mean sizes unchanged): its stored pages carry no
+posting facts. On a place page (the reader
 wrote place facts for it) the reply opens with those facts whatever the question, and
 the passages come from the page after them; past half the budget only the first
 place's lines and the closing line are kept. A question that names hours, a day, open
@@ -4520,7 +4791,8 @@ ago, timed out), the first line says how many stores were read and names the oth
 ("4 of 6 stores read; Walmart and Target not asked: refused 6 minutes ago"), and the summary's
 lowest says "of the stores read". A page that answers HTTP 200 with a bot check ("Robot or
 human?", "Press & Hold") is a refusal. A failed read names its cause. A stock line keeps the
-page's words and the store it names ("Only 2 left" at Tanforan, which Target chose); when
+page's words and says the store it names, which Target chose, only as `[the reader's own
+store is withheld]` ("Only 2 left at [...]"); when
 Walmart's page data says in stock and its card text says otherwise, the row says both.
 
 A category question ("a 65-inch OLED TV at most $1,500") names no product. `CategoryQuery`
@@ -4817,8 +5089,16 @@ equals "IT specialist" with the feature 2210. A feature is found wherever a titl
 this loses nothing; a note names it a federal series only when the API lists postings in it.
 While fewer than `limit` postings match by title, a posting whose title holds every query word
 but one and whose card text or description holds that one, not negated within three words
-("no new grads"), is a close match: marked, and listed after the title matches. With no
-match, the reply names the five titles read closest to the query (query words held, then
+("no new grads"), is a close match: marked, and listed after the title matches. A level word
+(new grad, entry, intern, junior, senior, staff, principal, lead) must be in a matching title
+and is never the word a close match lacks; a kind word (part-time, seasonal, contract,
+temporary, full-time) may be in the title or the listing's job types; a new-graduate,
+entry-level or intern query takes no posting that asks for a year or more of experience (run 3
+gave "10 match (9 close)" for "new graduate registered nurse" in Austin, nine of them
+experienced contract roles; the same call now gives the one new-graduate posting). With no
+match, the reply names up to five titles read that hold the query's head noun, its last word
+that is neither a level nor a kind ("associate" in "Costco warehouse associate"), or says none
+does, closest first (query words held, then
 five-letter stems, then shared letter triples), each with its source, and the call still
 fails as before.
 
@@ -4873,6 +5153,57 @@ sources that gave no rows. `--json` gives every matching posting
 compactly, each page read named once with postings pointing at it by index. A recruiter's or
 hiring manager's name, e-mail or phone is never kept: descriptions are read only for words,
 cut to 1,500 characters, with e-mail addresses and phone numbers removed, and never shown.
+
+**Round 4 (2026-11-26): pay as stated, open postings, more rows.** Run 3 found every pay on
+a board hearth reads directly matching the company's page, and job sites' chips that did not:
+Microsoft's Redmond rows all said "$119,800 - $261,000 a year" where the posting states a U.S.
+range ($119,800 - $234,700) and a separate San Francisco Bay area and New York range
+($160,200 - $261,000); an Expedia chip's top, $295,000, is a performance ceiling over a
+$184,500 - $258,000 cash range; an electrician's chip said $30 - $60 an hour where the body
+says $38 - $70.
+
+- *Pay by place* (`jobs/pay_words.py`, `jobs/ranges.py`). Every pay statement in a posting's
+  words is read with its sentence. A ceiling ("up to", "top of the range", on-target earnings)
+  is its own value, shown beside the range and never its top. A posting city takes the
+  statement that names it or a place within 30 miles of it, else the one U.S. or national
+  statement; when that leaves more than one range, the row says "range spans several
+  locations" and shows each (Databricks' four zone ranges for a "Remote - California"
+  posting). A range whose own period follows it ("$38-$70/hr") is pay without a pay word;
+  "cash" is a pay word; per diem is a benefit. Board descriptions are read this way when the
+  board is parsed.
+- *A chip checked against the posting* (`jobs/posting_pay.py`, `jobs/posting_apply.py`). A
+  matching row priced by a SimplyHired or Built In chip has that site's posting page read;
+  its body is the text under "Full Job Description", above "Our Most Similar Jobs". One read
+  serves every matching row of the same employer and chip, each resolved for its own place:
+  on the Microsoft call one page priced 17 Redmond rows at $119,800 - $234,700 a year. The
+  row says "from the posting", or "from a posting with the same figures"; Indeed's pages
+  answer with a Cloudflare challenge and are not asked, so an Indeed row with no readable copy
+  keeps its chip. A page that says the posting expired leaves the row out ("closed when its
+  page was read"). Reads stay at 8 a call, two at a time.
+- *Figures*. The median and the middle half rest on rows whose range is for the row's place;
+  a range that spans several locations, a ceiling alone, one end of a range only, and a
+  contract or per diem rate (said apart with its range) are left out, and the header says how
+  many the figures rest on and why ("pay figures rest on 25 (3 range spans several
+  locations)").
+- *Open postings*. Every row has its posted date; a row older than 90 days says "N months
+  ago, may be closed" and sorts after current rows.
+- *Features* (`jobs/described.py`). Board rows carry their whole description, so a feature is
+  "without" only where the description was read; a job site's row whose listing does not show
+  it is "not known (description not read)". The posting reads left under the cap go to such
+  rows and settle them on the page's words. On the Microsoft sponsorship call: "descriptions
+  read for 8 of 53, the rest judged on listing text alone", 8 without sponsorship, 45 not
+  known (it was "22 without sponsorship" from listing text alone).
+- *Rows* (`jobs/rows.py`). Five rows in full, then one line each (title, place, pay, posted,
+  address) while the reply stays under 6,000 characters, then the count of the rest: on the
+  Anthropic board at `--limit 20`, 21 rows in 5,987 characters, where 20 rows were shown before.
+- *Destination*. "San Francisco, CA or remote" takes the city's area and remote postings; the
+  job sites are asked for the city and Remote OK for the remote ones. The tool's description
+  is unchanged (3,826 characters with its schema).
+- *Time*. `--employer Stripe --limit 8` took 47 s: 2.4 s for the board's data and 0.7 s to
+  parse it, job sites done at 11.2 s, then eight posting pages on stripe.com one after another,
+  35.4 s. The board rows' pages are now read as soon as the board is parsed, beside the job
+  sites, and as a glance (`request_context.glance`, no scroll pass): 39 s, the same pay on the
+  same rows. The three-second spacing per host is kept, and is now most of what is left.
 
 ### US housing listings
 
@@ -5056,7 +5387,24 @@ GitHub releases, never from third-party changelog sites.
 - **Targets.** `pypi:<name>`, `npm:<name>` (scoped names too), `github:<owner>/<repo>`, or
   the URL of a PyPI project page, an npm package page or a GitHub repository. A bare name
   is refused with the accepted forms: the same name exists in several registries, and
-  guessing would be a silent mistake.
+  guessing would be a silent mistake. The exception is a language, runtime or platform
+  named alone: `python`, `node` (`nodejs`, `node.js`), `go` (`golang`), `rust`,
+  `postgresql` (`postgres`), `kubernetes` (`k8s`), `php`, `ruby`. It gets the same release
+  record `evidence` lists (section 10, Publisher records named by the question, fifth
+  round), from the project's own data file, and a line naming where the project writes its
+  notes (`changes github:nodejs/node --since ...`, `go.dev/doc/devel/release`, ...).
+  `since` does not apply to it. The daemon reads it through `Reads.runtime`; the
+  `ChangesRequest` and `ChangesReport` models are unchanged.
+- **"What is the latest release" is answered briefly.** Without `since` (or with
+  `since=latest`) the reply is four lines: the current version and its date, the previous
+  release and its date, the source read, and "call changes again with since=<the previous
+  release's date> for each release since then with its notes". The read is the same as
+  before (twelve months back, GitHub notes included), so its ten-minute reuse is shared with
+  a later call; only the reply is short. Measured 2026-11-27 on the same reports: requests
+  4,003 characters before, 278 after; fastapi 5,955 and 278; httpx 645 and 266; react 5,955
+  and 273; express 5,967 and 276; lodash 4,455 and 275. With `since` the reply is as before.
+  Skipping the GitHub read when only the latest is asked would need the registry's version
+  list without the notes, which `engine/changes` does not expose; left as is.
 - **Where it runs.** A daemon endpoint, `POST /v1/changes`, with its own request and reply
   models (`ChangesRequest`, `ChangesReport`); no existing model or the health answer
   changed, so a session started before it keeps working. The engine reads through the
@@ -6701,6 +7049,7 @@ state named in full, whose box is that of its places padded by 0.3 degrees.
 | weather (`records_fresh.py`) | a forecast or the weather for a US place or point, with a day, tonight, tomorrow or the weekend | `api.weather.gov/points/<lat>,<lon>` |
 | quakes | earthquakes in a state or near a place, with a magnitude, a time span or a word asking for a list | the USGS event query: M2.5 and seven days unless asked, 100 km around a place, newest first, at most 50 |
 | rates | an exchange rate between two to four currencies the ECB publishes | the ECB's daily reference rates per euro, one record for all of them |
+| runtime (`records_runtime.py`) | the version, release or release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby, named (fifth round below) | the project's own release data file, read as one record (`runtime_releases.py`) |
 | releases (`records_releases.py`) | the current, latest or newest stable version or release of a package on PyPI or npm, or of a GitHub `owner/repo` | `pypi.org/pypi/<name>/json`, `registry.npmjs.org/<name>/latest`, `api.github.com/repos/<owner>/<repo>/releases/latest` |
 
 **Strictness.** A helper names a record only for a question that plainly asks for it. A
@@ -6939,6 +7288,137 @@ FOMC calendar with the table, as one record, and says: the range, the date it la
 labelled as the page's.
 
 On the 153 panel questions the helpers fire on the same ten as in the third round.
+
+**Fifth round: the latest release of a language, a runtime or a platform** (2026-11-26,
+developer task set on main be76f8b). "What is the current version and when was it
+released" cost the most for what `releases` does not cover: Python, Node.js LTS, Go and
+Rust took 6 calls and about 80,000 characters. `evidence "latest Go release"` led with the
+Microsoft build of Go, "current Node.js LTS version" with a download page holding no number,
+Rust's release page gave 1.97.0 first while its newest entry was 1.100.0, and
+kubernetes.io/releases said 1.37.2 while the project had shipped 1.37.3.
+
+*The data.* Each project publishes its releases as a file, public and without a key, and the
+record reads only that file (`runtime_releases.py`, pure parsers; `runtime_reading.py`, the
+reads). A field the file does not hold is left out, never guessed.
+
+| Project | File | What it holds |
+|---|---|---|
+| Python | `python.org/api/v2/downloads/release/?is_published=true&pre_release=false` | every release with its date; the latest is the 3.x release flagged `is_latest` (2.7.18 and the install manager are also flagged) |
+| Node.js | `nodejs.org/dist/index.json` | every release with its date and LTS codename; the first entries are pre-releases (`v27.0.0-alpha`), skipped; the newest codenamed line is the active LTS line |
+| Go | `golang/website` `internal/history/release.go` (raw.githubusercontent.com) | the table go.dev/doc/devel/release is built from: every stable release with its date, newest first (`Date: Date{2026, 11, 10}, Version: Version{1, 27, 4}`); before 1.21 a major is named without its patch number (go1.20) |
+| Rust | `static.rust-lang.org/dist/channel-rust-stable.toml` | the manifest's date (the release day) and `[pkg.rust]`'s version; about 900 KB, which the engine saves as a binary: only the two lines are read from it |
+| PostgreSQL | `postgresql.org/versions.json` | each major's latest minor and its date, `supported` and `current`; lines are the supported majors, an unsupported one is found when asked |
+| Kubernetes | `dl.k8s.io/release/stable.txt`, with the website's `data/releases/schedule.yaml` | the stable version, no date; the schedule's patches carry target dates (1.37.2: target 2026-10-13, GitHub release 2026-10-28), so they are labelled as targets |
+| PHP | `php.net/releases/active.php` | the active lines' newest releases with dates ("19 Nov 2026") |
+| Ruby | `ruby/www.ruby-lang.org` `_data/releases.yml` | every release with its date; previews and candidates (`4.1.0-preview1`) are skipped |
+
+The record: the latest stable version and its date; for Node.js the active LTS line (first
+when the question says LTS); a line the question names ("Python 3.13", "PostgreSQL 17",
+"Node 22": that line's newest release) or an exact version ("Python 3.13.1": its date); the
+newest release of each line, at most five; the files read and "as of" the reading's time.
+The files do not say which lines are supported (except PostgreSQL's and PHP's), so the
+record says "newest release of each line", not "supported" (Kubernetes: the three newest
+lines of its schedule). Measured on the live files, the record's block in an `evidence`
+reply, header and address included: Rust 282 characters, PostgreSQL 446, Go 458, Node.js
+482, Kubernetes 683.
+
+*The trigger.* The record fires only when the question asks for a version, a release or a
+release date of a project it names: the name (Python, CPython, Node.js, Node, Go, golang,
+Rust, PostgreSQL, Postgres, Kubernetes, k8s, PHP, Ruby) stands before a version word, after
+an optional line and qualifiers ("latest", "stable", "minor", "patch"), and that word is
+followed by nothing, punctuation, a date word, "and", "of", "is" or another word that keeps
+it a release ("release date", "LTS version is"); or "released" follows; or the name comes
+right after "latest", "current", "newest" or "most recent" ("latest stable Rust") and
+nothing but punctuation or "today"/"now" follows; or the name is in a list after "version(s)
+of", "release(s) of" or "release dates of". "stable" alone before a name is not enough;
+bare "node" does not count beside Kubernetes, cluster, graph, tree or Ranvier words; "Ruby"
+does not count beside "Rails". The twenty questions each way, from
+`tests/unit/test_records_runtime.py`:
+
+| Fires | Silent |
+|---|---|
+| latest Go release | python list sort stable |
+| current Node.js LTS version | go to the latest news |
+| latest stable Rust version | how to go about learning rust |
+| latest PostgreSQL 17 minor release | node of Ranvier |
+| latest Kubernetes release | latest news on Kubernetes security |
+| What is the latest Kubernetes release and its date? | is sort stable python |
+| latest stable Python version and release date | [private text removed] |
+| What are the current stable versions and release dates of Python, Node.js (LTS line), Go and Rust? | What new I/O subsystem does the PostgreSQL 18 release announcement credit? |
+| When was Ruby 3.4 released? | [private text removed] |
+| Go 1.23 release date | kubernetes node version skew policy |
+| Node 22 LTS | Go 1.23 release notes |
+| Which PHP version is current? | python version manager |
+| newest Ruby | latest version of python requests |
+| Python 3.13 latest | latest Ruby on Rails version |
+| LTS version of Node | latest rust removal spray |
+| current python? | Which Python versions Django supports |
+| most recent golang version | node version mismatch error |
+| k8s latest release | latest Python features |
+| Python 3.13.1 release date | [private text removed] |
+| latest version of PostgreSQL | official postgres:17-bookworm image size |
+
+The helper runs before `releases`, so "latest Python version" is the language's, not a
+repository search's. The four-project question names four records and the registry keeps
+three (`MOST`); Rust is left to the search. On the 153 panel questions the helpers still fire
+on the same ten.
+
+*Reading.* The record's address is the data file's, listed first and read early like any
+record. `EarlyReadSet._read_page` turns that file's reading into the record: Kubernetes'
+second file (its schedule, on another host) is read beside it in a fresh context, so it is
+not the page's stand-in and does not take the page's slot, and the question gives the named
+line and LTS. A cached copy of a release file serves for an hour (`max_age_s`, the same for
+all eight): the engine keeps a JSON or text file seven days, but one release makes "latest"
+stale; projects release a few times a month, so an hour shows a new release the same hour
+and still answers an agent's repeated questions from the cache, at 0.1-0.7 s a read. A file that fails to read or parses to no stable release becomes a failed
+reading with the reason, never a record built from part of it; that is this record's name
+check: the reading is built only from the named project's own file. The record is shown
+whole (`_STYLES`). A plain `scrape` of the same address still returns the file.
+
+*First reads.* Go's record first read go.dev/dl/?mode=json for the versions and
+go.dev/doc/devel/release for their dates. The engine chooses a reader by address: a path
+ending in a data suffix (`.json`, `.txt`, `.yaml`, ...) or a raw.githubusercontent.com file
+goes to plain HTTP (`engine/direct.py`, `looks_direct`); any other address of a host that
+has not earned HTTP-first trust (`engine/http_first/controller.py`) is read in Chrome, which
+is what the plain HTTP response of both Go addresses would not have needed (the JSON and the
+history lines are in it). Both Go reads went through Chrome on one host, one after the
+other: 6.8 s on the daemon for `changes go` on a first read, Chrome's start included. The
+record now reads the table the history page is built from, one 63 KB file on
+raw.githubusercontent.com, read over plain HTTP. Measured 2026-11-27, `changes <name>` on
+the daemon, cache empty, in this order (the first Chrome read pays for Chrome's start):
+
+| Record | Reader | Before | After |
+|---|---|---|---|
+| Node.js | plain HTTP | 207 ms | 146 ms |
+| PostgreSQL | plain HTTP | 305 ms | 534 ms |
+| Kubernetes | plain HTTP, two hosts side by side | 134 ms | 78 ms |
+| Ruby | plain HTTP | 241 ms | 176 ms |
+| Go | Chrome, two reads of go.dev; now plain HTTP, one file | 6,843 ms | 59 ms |
+| Python | Chrome (no data suffix) | 705 ms | 1,426 ms (now the first Chrome read) |
+| PHP | Chrome (no data suffix) | 448 ms | 268 ms |
+| Rust | Chrome (`.toml` is not a data suffix) | 272 ms | 275 ms |
+
+`evidence "latest Go release"` took 3.8 s with the record first, its search 2.2 s of it.
+Python, PHP and Rust are still read in Chrome by that engine rule; Python's file has a
+plain-HTTP twin at peps.python.org/api/python-releases.json (183 ms), but its dates are the
+release schedules' (3.15.2: 2026-10-26, against 2026-10-25 on python.org), so the record
+keeps python.org's own list.
+
+*Two official places that differ* are both stated, only where the record reads both:
+Kubernetes. "Two official places differ: dl.k8s.io stable.txt says 1.37.3 (no date);
+kubernetes.io's release schedule data lists 1.37.2 (target date 2026-10-13) as the newest
+patch released, 1.37.3 as next (target 2026-11-25). Newer: stable.txt." When they agree, the
+target date of the stable version is given instead. No read is added to look for a
+disagreement elsewhere.
+
+*A doubled line, left to the evidence renderer.* "**Release date:** Oct. 25, 2026" printed
+three times under python.org/downloads/latest/ is not a record: `evidence._Pack.take` adds
+each offer's blocks after `passage_history.previously_shown`, which keeps a short line (five
+words or fewer, one line, no final stop) as new every time so that a label shared by two
+pages stays on both; `_with_antecedent` attaches that line before each unit that follows it,
+so each take adds it again, and `sorted((*view.pieces, *fresh))` keeps every copy. The same
+page's own blocks are never checked against its view. Reported to the renderer's builder
+with a synthetic failing input (the one-page reply also says "-10 page words omitted").
 
 ### Installation
 

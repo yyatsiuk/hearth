@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -8,6 +9,10 @@ from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
 from tests.support.shop_page import reading
+
+# The store and ZIP the shop chose for the reader are withheld (engine/own_place.py).
+STORE = "\\[the reader's own store is withheld\\]"
+PLACE = "\\[the reader's own place is withheld\\]"
 
 AMAZON = """
 <div id="glow-ingress-block"><span id="glow-ingress-line1">Deliver to</span>
@@ -44,7 +49,7 @@ Arrives by Wed, Nov 25</div></div><div data-test="ratingFeedbackContainer">
                 AMAZON,
                 (
                     "**Delivery** Tomorrow",
-                    "**Location** Deliver to Test City 00000",
+                    f"**Location** Deliver to {PLACE}",
                     "**Rating** 4.2 out of 5 stars",
                     "**Reviews** 12",
                 ),
@@ -54,12 +59,19 @@ Arrives by Wed, Nov 25</div></div><div data-test="ratingFeedbackContainer">
         (
             "https://www.walmart.com/ip/123",
             WALMART,
-            ("**Pickup** Pickup as soon as tomorrow at Test Store", "Test City, 00000"),
+            (
+                f"**Pickup** Pickup as soon as tomorrow at {STORE}",
+                f"**Location** {PLACE} • {STORE}",
+            ),
         ),
         (
             "https://www.target.com/p/-/A-12345678",
             TARGET,
-            ("**Delivery** Arrives by Wed, Nov 25", "**Location** Ship to 00000", "**Reviews** 9"),
+            (
+                "**Delivery** Arrives by Wed, Nov 25",
+                f"**Location** Ship to {PLACE}",
+                "**Reviews** 9",
+            ),
         ),
     ],
 )
@@ -97,8 +109,9 @@ def test_visible_facts_belong_to_this_item(
         )
         doc = document_from_capture(cap, ScrapeOptions(), product_page=True)
         # The owner's browser shows the account's saved location; that read withholds it.
-        expected = tuple(line for line in expected if "00000" not in line)
+        expected = tuple(line for line in expected if "own place" not in line)
         assert " 00000" not in doc.model_dump_json()
+    assert not re.search(r"\b00000\b|Test City|Test Store", doc.model_dump_json())
     facts = doc.markdown.partition("*Product facts")[0]
     assert all(line in facts for line in expected), facts
     assert "OTHER OFFER" not in facts
@@ -120,11 +133,11 @@ def test_ebay_delivery_from_item_section_only() -> None:
 @pytest.mark.parametrize(
     ("url", "layout", "location"),
     [
-        ("https://www.walmart.com/search?q=lamp&sort=price_low", WALMART, "Test Store"),
+        ("https://www.walmart.com/search?q=lamp&sort=price_low", WALMART, f"{PLACE} • {STORE}"),
         (
             "https://www.target.com/c/lamps",
             '<button id="zip-code-id-btn">Ship to 00000</button>',
-            "Ship to 00000",
+            f"Ship to {PLACE}",
         ),
     ],
 )
