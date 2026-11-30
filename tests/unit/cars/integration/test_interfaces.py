@@ -68,7 +68,7 @@ def installed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_cli_json_and_mcp_agree(installed: None) -> None:
-    server.use_tools("research")
+    server.use_tools("all")
     try:
         assert "offers" in {tool.name for tool in await server.list_tools()}
         mcp = await server.call_tool("offers", {"kind": "facts", "vin": _QUERY.vin})
