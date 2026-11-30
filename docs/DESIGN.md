@@ -632,7 +632,10 @@ hung parse and the native library never shares a thread:
   13.3 s for the whole call from a cold home, 0.85 s for a repeat from the cache), and the
   passages come from pages 304-312 and 452. The 15 s parse limit, the 50 MiB size cap and
   the OCR stop rule are unchanged; the 300-page cap still bounds a read without a query
-  (set on 2026-11-17 in `fcffc2de` to fit the time limit, below).
+  (set on 2026-11-17 in `fcffc2de` to fit the time limit, below). Bookmark positions are
+  located only on the first 300 pages read, as in a window (each costs a page load: 13 s
+  for all of Django's 2,953-page manual, below); later pages place bookmarks by title
+  alone. On the SHOPP (22 bookmarks) the Markdown was identical either way.
 - **Why 300.** Parsing has 15 s (`PDF_TIMEOUT_S`) inside the 30 s scrape deadline. CPU
   time to page N, which is close to wall time on an idle machine, measured on 12 public
   PDFs of 181 to 2,953 pages on 2026-11-17: page 300 took 4.7-8.9 s on 9 of the 10 that

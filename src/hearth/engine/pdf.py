@@ -170,7 +170,11 @@ def _recognised(
 
 def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
     """Pages of the window in order, stopping early when the next page might miss stop_at."""
-    marks = bookmarks_by_page(pdf.outline(window), pdf.page_count)
+    # Bookmarks are placed by position only on the first PDF_PAGE_CAP pages, as in a window:
+    # locating them costs a page load each (pdf_source.outline). Later pages of a search
+    # match bookmark titles without a position.
+    located = range(window.start, min(window.stop, window.start + PDF_PAGE_CAP))
+    marks = bookmarks_by_page(pdf.outline(located), pdf.page_count)
     pages: list[str] = []
     links: list[str] = []
     ocr: list[int] = []

@@ -465,7 +465,8 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
                 suggestion="Check the product or page link.",
             ),
         )
-    landed = requested_url and error_landing(
+    # A redirect that ends in a server error keeps the error below.
+    landed = (http_status is None or http_status < 400) and error_landing(
         requested_url,
         final_url,
         heading,
@@ -558,8 +559,8 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
 # of an http fallback answered "Check the URL and network connection").
 REFUSAL_STEPS = {
     "browser_refused": (
-        "hearth's own browser refused this read; the site was not asked to refuse it. Do not "
-        "retry; tell the user, and open the address in the user's own browser."
+        "Chrome inside hearth refused this read; it is not the site's answer or a network "
+        "fault. Do not retry; tell the user, and open the address in the user's own browser."
     ),
     "policy_refused": (
         "hearth's own host policy refused this address or the page it redirected to (see "
