@@ -6,11 +6,15 @@ from hearth.document_output import _bounded, _delimiters, _line, aggregate_docum
 from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
 from hearth.passage_history import History
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE
+from hearth.search.topic import OFF_TOPIC
 from hearth.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
 
 
 def _health(engine: EngineHealth) -> str:
+    if engine.reason == OFF_TOPIC:
+        # It answered, with pages about something else (search/topic.py).
+        return f": {OFF_TOPIC}"
     if not engine.ok:
         return f": unresponsive ({_line(engine.reason or 'unknown')})"
     return f": ok ({_line(engine.reason)})" if engine.reason else ": ok"
