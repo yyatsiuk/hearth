@@ -24,10 +24,16 @@ class RequestBudget:
         exclude_queue: bool,
         ceiling_s: float | None = None,
         probe: bool = False,
+        deadline_bound: bool = False,
     ) -> None:
         self.exclude_queue = exclude_queue
         # A probe gives up after its own short limit, which says nothing about the site.
         self.probe = probe
+        # Optional work whose time the read's deadline cut below its own limit; when it
+        # runs out, the read lost part of what a longer read would have.
+        self._deadline_bound = deadline_bound
+        # Set on every enclosing budget when such work ran out (lost_to_deadline).
+        self.lost_optional = False
         self._timeout = asyncio.timeout(seconds)
         self._parent = current_budget.get()
         self.timing: ReadTiming = (
@@ -84,6 +90,8 @@ class RequestBudget:
     ) -> None:
         assert self._token is not None
         current_budget.reset(self._token)
+        if self._deadline_bound and self._timeout.expired():
+            lost_to_deadline(self._parent)
         await self._timeout.__aexit__(exc_type, exc, traceback)
 
     def extend_to(self, seconds: float) -> None:
@@ -131,6 +139,18 @@ class RequestBudget:
             self._queue_s += now - self._queue_start
             if self.exclude_queue:
                 self._timeout.reschedule(now + self._remaining)
+
+
+def lost_to_deadline(budget: RequestBudget | None = None) -> None:
+    """Optional work of the current read ran out of the time its deadline left it.
+
+    A read that lost it holds less than one with more time would: a glance read so is not
+    reused for a later scrape (engine/router.py).
+    """
+    budget = budget if budget is not None else current_budget.get()
+    while budget is not None:
+        budget.lost_optional = True
+        budget = budget._parent
 
 
 def request_deadline(fallback: float) -> float:

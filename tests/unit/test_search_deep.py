@@ -22,7 +22,7 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
-from hearth.output import render_search
+from hearth.output import render_batch_search, render_search
 from hearth.policy import PolicyGate
 from hearth.request_context import copies_allowed, current_job, glancing
 from hearth.search import SearxngClient
@@ -452,6 +452,42 @@ async def test_deep_search_uses_effective_dates_missing_from_the_listings() -> N
     assert [r.url for r in response.results] == [B, A]
     assert "Page dates: Effective: 2026-01-02" in response.results[0].snippet
     assert "Period ended before 2026" in response.results[1].snippet
+
+
+async def test_the_reply_prints_the_whole_passage_and_the_dates_beside_a_bounded_quote() -> None:
+    # Until 2026-11-30 the reply cut the whole snippet at 600 characters: the engine's quote
+    # took most of it, the passage was cut and the dates never reached the caller.
+    facts = " ".join(
+        f"Relay {n} carries {30 + n} tonnes of lunar shielding past the far-side station."
+        for n in range(40)
+    )
+    engine = ReadingEngine({A: document(A, text="Effective January 2, 2026\n" + facts)})
+    quote = "The lunar relay programme in brief. " * 25  # 900 characters
+
+    def listings(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"results": [{"url": A, "content": quote}]})
+
+    client = SearxngClient(engine=engine, transport=httpx.MockTransport(listings))
+    try:
+        deep = await client.search(
+            "lunar relay shielding tonnes", SearchOptions(engines="one", deep=True)
+        )
+        plain = await client.search("lunar relay shielding tonnes", SearchOptions(engines="one"))
+    finally:
+        await client.close()
+
+    for reply in (render_search(deep), render_batch_search((deep, deep))):
+        lines = reply.splitlines()
+        passage = next(line for line in lines if line.startswith("   Page passage: "))
+        assert 650 < len(passage) <= len("   Page passage: ") + 1200
+        assert not passage.endswith("(truncated)") and "carries 30 tonnes" in passage
+        assert "   Page dates: Effective: 2026-01-02" in lines
+        # The engine's quote keeps its own bound, on its own line.
+        assert lines[lines.index(passage) - 1].endswith("… (truncated)")
+    # A search without deep prints its listing exactly as before.
+    listing = plain.results[0]
+    expected = f"1. {listing.title}\n   {A}\n   {quote.strip()[:587].rstrip()}… (truncated)"
+    assert expected in render_search(plain) and "Page passage" not in render_search(plain)
 
 
 async def test_deep_search_reports_which_deadline_losses_were_in_its_host_queue() -> None:

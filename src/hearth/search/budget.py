@@ -2,6 +2,7 @@
 
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
 from hearth.output import _slice
+from hearth.snippet_parts import PASSAGE_CHARS, SnippetParts, joined, split
 
 QUERY_BUDGET_BYTES = 1_000_000
 DOCUMENT_EXCERPT_CHARS = 6000
@@ -45,6 +46,14 @@ def _excerpt(doc: Document) -> Document:
     )
 
 
+def _snippet(snippet: str) -> str:
+    """Each part of a deep search's snippet keeps its own bound (snippet_parts.py)."""
+    parts = split(snippet)
+    return joined(
+        SnippetParts(parts.quote[:1000], parts.passage[:PASSAGE_CHARS], parts.dates[:300])
+    )
+
+
 def _health(response: SearchResponse) -> tuple[EngineHealth, ...]:
     return tuple(
         EngineHealth(name=e.name[:100], ok=e.ok, reason=e.reason[:300] if e.reason else None)
@@ -60,7 +69,7 @@ def bound_batch_response(response: SearchResponse) -> SearchResponse:
         SearchResult(
             title=r.title[:500],
             url=r.url,
-            snippet=r.snippet[:1000],
+            snippet=_snippet(r.snippet),
             published=r.published[:100] if r.published else None,
             engines=tuple(engine[:100] for engine in r.engines[:20]),
             score=r.score,
