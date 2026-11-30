@@ -617,25 +617,26 @@ hung parse and the native library never shares a thread:
   not with `save_to` or `section`) the parser has no page cap, only the time limit below,
   from page 1 or `first_page` to the end (`pdf_search` in `meta`). `batch_scrape` and a
   search's `scrape_top` carry their query into the read only for data files, so they still
-  read a PDF's first window. When it cannot finish, the
-  line says which pages were searched: "Partial PDF: only pages 1-412 of 480 were searched
-  for the query; parsing stopped at the time limit. Continue with first_page=413." A read
-  without a query keeps its window and its line. The cache keeps the two apart: a
-  searched reading is stored under its own key, and a query never reuses a window that
-  stopped at the cap before the end (`cache.py`). Measured 2026-11-30 on the California
-  Transportation Commission's 480-page 2026 SHOPP (6.2 MB, a text layer on 478 pages, 2
-  pages by OCR): converting runs at about 105 pages a second (page 300 at 2.8 s, page 480 at
-  4.5 s, three runs, load average 4.4). Asked "San Mateo County Route 280 rehabilitate
-  pavement", the read returned pages 1-300 (68,925 words, parsed in 4.45 s) and passages from
-  pages 280 and earlier, while every page naming both San Mateo and 280 lies on pages
-  305-312. Now it searches all 480 pages (108,449 words, parsed in 5.8 s at load average 7.7;
-  13.3 s for the whole call from a cold home, 0.85 s for a repeat from the cache), and the
-  passages come from pages 304-312 and 452. The 15 s parse limit, the 50 MiB size cap and
-  the OCR stop rule are unchanged; the 300-page cap still bounds a read without a query
-  (set on 2026-11-17 in `fcffc2de` to fit the time limit, below). Bookmark positions are
-  located only on the first 300 pages read, as in a window (each costs a page load: 13 s
-  for all of Django's 2,953-page manual, below); later pages place bookmarks by title
-  alone. On the SHOPP (22 bookmarks) the Markdown was identical either way.
+  read a PDF's first window. When the time limit stops a search, the line says which pages
+  were searched, for example "Partial PDF: only pages 1-412 of 480 were searched for the
+  query; parsing stopped at the time limit. Continue with first_page=413." A read without a
+  query keeps its window and its line. The cache keeps the two apart: a searched reading is
+  stored under its own key, and a query never reuses a window that stopped at the cap
+  before the end (`cache.py`). Measured 2026-11-30 on the California Transportation
+  Commission's 480-page 2026 SHOPP (6.2 MB; 2 pages without a text layer, read by OCR):
+  converting runs at about 105 pages a second (page 300 at 2.8 s, page 480 at 4.5 s, three
+  runs, load average 4.4). Asked "San Mateo County Route 280 rehabilitate pavement", the
+  read returned pages 1-300 (68,925 words, parsed in 4.45 s) with passages from page 280
+  and earlier, while every page naming both San Mateo and 280 lies on pages 305-312. Now it
+  searches all 480 pages (108,449 words, parsed in 5.8 s at load average 7.7; 10.7 s of
+  daemon time with the 6.2 MB download and 13.3 s for the command from a cold home, 0.85 s
+  for a repeat from the cache), and the passages come from pages 304-312 and 452. The 15 s
+  parse limit, the 50 MiB size cap and the OCR stop rule are unchanged; the 300-page cap
+  still bounds a read without a query (set on 2026-11-17 in `fcffc2de` to fit the time
+  limit, below). Bookmark positions are located only on the first 300 pages read, as in a
+  window (each costs a page load: 13 s for all of Django's 2,953-page manual, below);
+  later pages place bookmarks by title alone. On the SHOPP (22 bookmarks) the Markdown was
+  identical either way.
 - **Why 300.** Parsing has 15 s (`PDF_TIMEOUT_S`) inside the 30 s scrape deadline. CPU
   time to page N, which is close to wall time on an idle machine, measured on 12 public
   PDFs of 181 to 2,953 pages on 2026-11-17: page 300 took 4.7-8.9 s on 9 of the 10 that
@@ -1847,7 +1848,8 @@ relay yet, and a pin must never fall back to direct.
   every request it was shown and failed none, so no line of hearth blocked it; the launch
   arguments lacked the switch Playwright's launch carries. With the switch, the same read
   upgraded, fell back to http, followed the site's `302` to `https://dot.ca.gov/<path>` and
-  returned the page (`ok`, 1,692 words, 7.7 s from a cold home). Chrome still tries https
+  returned the page (`ok`, 1,692 words, 6.1 s of daemon time and 7.7 s for the command
+  from a cold home; the failure had taken 2.4 s). Chrome still tries https
   first, and every hop still passes hearth's guard: host admission and the policy gate on
   each request, the private-address check on each redirect target and connected peer. The
   plain-HTTP reader already followed such a redirect with the same checks on each hop
@@ -2919,9 +2921,9 @@ found"), and the page's text uses none of the words of the requested address's l
 segment (three letters or more). A page titled "Not available" that was not redirected
 stays a page, and so does a redirected one that talks about what was asked for. A cached
 `ok` copy that meets the rule is read again. Both Caltrans addresses now answer
-`Status: NOT_FOUND (error_redirect)` in 8.2-8.8 s from a cold home, of which 4.2-4.3 s is
-the look for an archived copy that every gone page gets (Copies, section 5); before, they
-answered `ok` in 6.5 s.
+`Status: NOT_FOUND (error_redirect)` in 8.2-8.8 s of daemon time from a cold home (10.2-10.4
+s for the whole command), of which 4.2-4.3 s is the look for an archived copy that every
+gone page gets (Copies, section 5); before, the first answered `ok` in 4.4 s (6.5 s).
 
 On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
 returned full product pages as well as visitor checks. The Walmart milk's visible price
