@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 TABLE_RESULT_LIMIT = 2400
+# A scrape's row query may fill the max_chars its caller sets, up to this: 77 narrow rows
+# of a county fit 20,000 characters, and twelve were shown (Caltrans truck counts,
+# 2026-11-30). Without one it keeps TABLE_RESULT_LIMIT.
+TABLE_SCRAPE_LIMIT = 100_000
 
 
 def table_url(url: str) -> bool:
@@ -27,6 +31,28 @@ class Focus:
     query: str
     limit: int
     deadline: float | None = None
+    start: int = 0  # matched rows to skip: the caller's offset with a row query
+    rows: int | None = None  # a row reply's size when the caller set max_chars
+
+
+@dataclass(frozen=True, slots=True)
+class Export:
+    """A save of a data file: every row, or every row the query matches."""
+
+    query: str
+    format: str  # "csv" for a .csv path, else "text" (a Markdown table per sheet)
+
+
+table_export: ContextVar[Export | None] = ContextVar("hearth_table_export", default=None)
+
+
+@contextmanager
+def exporting(export: Export | None) -> Iterator[None]:
+    token = table_export.set(export)
+    try:
+        yield
+    finally:
+        table_export.reset(token)
 
 
 current_focus: ContextVar[Focus | None] = ContextVar("hearth_read_focus", default=None)
@@ -48,9 +74,16 @@ def previewing(enabled: bool) -> Iterator[None]:
 
 
 @contextmanager
-def focused(query: str | None, limit: int, *, deadline: float | None = None) -> Iterator[None]:
+def focused(
+    query: str | None,
+    limit: int,
+    *,
+    deadline: float | None = None,
+    start: int = 0,
+    rows: int | None = None,
+) -> Iterator[None]:
     token = current_focus.set(
-        Focus(query.strip(), limit, deadline) if query and query.strip() else None
+        Focus(query.strip(), limit, deadline, start, rows) if query and query.strip() else None
     )
     try:
         yield

@@ -301,7 +301,10 @@ def render_document(
             f"Section {part.number} of {len(outline)}" if record else _bounded(_line(where))
         )
     if saved_path:
-        if writes_body(doc, saved_path, section):
+        if summary := doc.meta.get("saved_summary"):
+            # A data file's rows: how many, of how many sheets, and whether all (table_export).
+            size = summary
+        elif writes_body(doc, saved_path, section):
             kind = doc.content_type.upper()
             size = f"{len(doc.markdown.encode()):,} bytes, the {kind} body as received"
         else:

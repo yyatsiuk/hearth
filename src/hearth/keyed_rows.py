@@ -26,6 +26,7 @@ class Group[Item]:
     rank: tuple[int, ...]
     count: int = 0
     rows: list[Item] = field(default_factory=list)
+    tail: bool = False  # the last row is the key's latest, not the next in order
 
 
 @dataclass
@@ -50,6 +51,7 @@ class KeyGroups[Item]:
             group.rows.append(item)
         else:
             group.rows[-1] = item
+            group.tail = True
 
     def kept(self, order: list[str], wanted: list[frozenset[str]]) -> list[Group[Item]]:
         """Keys no other key contains and that hold a part's names, in the question's order.
