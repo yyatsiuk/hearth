@@ -4147,7 +4147,8 @@ covered small pages at small budgets, where the asked line was still dropped:
   separator, "&" against "and". When only such a form is printed, its passages are ranked
   as the match (dmv.ca.gov "Nov.", urgentcarelocations.org "Sun" had been called absent).
   A question asking for a price or a clock time on a page that states none gets one line
-  saying so (msg.com's Jingle Ball page has its date and no price).
+  saying so (msg.com's Jingle Ball page has its date and no price); a table of plain
+  numbers under a title naming prices states a price (the fifth round, below).
 - **A booking app says so** (`engine/empty_app.py`): a page under 200 words with a control
   asking to select or choose a date, time, showtime, theater, location, seats or tickets,
   and no price or clock time, opens with a line saying it is a booking app and that
@@ -4155,6 +4156,65 @@ covered small pages at small budgets, where the asked line was still dropped:
   distinct stored snapshots raised it on that page alone. Fandango's showtimes page is not
   such an app: with `?date=` it lists theaters and their times, so a film it does not list
   is stated absent.
+
+The fifth round (2026-11-30, a twelve-task run on official statistics) covered a long
+dated table read for its newest value. EIA's weekly gasoline page
+(`LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_NUS_DPG&f=W`) is one table, oldest row first from
+1990, written one line per month ("2026-Nov 11/02 4.153 11/09 3.995 11/16 3.805 11/23
+3.642") and closed by "Release Date: 11/24/2026" and "Next Release Date: 12/1/2026".
+`scrape --no-fallback <url> --query "latest week regular gasoline price"` on main
+(`75fab5b`) returned "showing 4,381 of 4,381 words", the line "The text read (4,381 words)
+does not contain a price." and the page from its navigation links down (29,598
+characters, 7.2 s); the task agent's 3,500-character read held 1990, a query naming
+"2026-Nov 2026-Oct" matched those months in every year, and only `offset=27300` reached
+the answer (five calls). Now the same command returns 1,386 characters in one call (8.6 s,
+both in a fresh home with Chrome starting): the title and column lines, the newest six
+rows, the two release lines, "These are the newest 6 of 436 dated rows; the table runs
+oldest first." and "430 table rows omitted.", and no absent line.
+
+- **The newest rows of a dated table** (`passage_latest_rows.py`). A question asking for
+  the latest value ("latest", "most recent", "newest", "current", "last", "this week",
+  "this month", "this quarter", "this year") gets the six rows with the newest dates, at
+  whichever end the table keeps them, under the up to three short title and column lines
+  directly above the rows, with the page's own release or update lines ("Release Date",
+  "Next Release Date", "Current release", "Last updated", "Last modified"; the four
+  nearest the table) and one line saying these are the newest rows of N. At a small
+  budget older rows go first, then the release lines, then the title lines. A question
+  that names a year or a date is not a latest question (a named period wins, as in Dates),
+  nor are "current dollars", a current account, the Current Population Survey or a last
+  name. The answer is the reply, as a table row is; the rest of the page is one `save_to`
+  away.
+- **What a dated table is** (`passage_row_dates.py`). At least twelve rows in one place,
+  more than a short table that shows whole: the rows of one Markdown table (three
+  quarters of them, so a total row does not stop it) or consecutive one-line paragraphs
+  of at most 300 characters in one section, each opening with a date written so it cannot
+  be misread (an ISO date or month, "2026-Nov", "11/23/2026", "Nov 23, 2026", "November
+  2026", "Q3 2026", a bare year), all in date order, oldest or newest first. The table's
+  title and column lines and headings must share two of the question's other words (all
+  of them when it has fewer): a changelog under "Date | Change" does not answer "current
+  return policy". Not a dated table: a few dates in prose (not rows, not twelve in a run),
+  rows out of date order, a date in a row's last cell. Of the 442 development pairs, one
+  page holds such a table (Wikipedia's learning-to-rank algorithms by year), and none of
+  their 1,326 replies at three budgets changed; the 44 stored focused-read cases give the
+  same replies as on main (39 pass; the same five fail on main for reply size).
+- **A full date written another way.** "regular gasoline price in the week of
+  10/19/2026" on the same page returned the whole page and "does not contain "10/19/2026"
+  and a price." on main; it now returns the "2026-Oct ... 10/19 4.284 ..." row with the
+  title and column lines and "The row holding 10/19/2026, of 436 dated rows.", and the
+  date is not stated absent. It is not a latest question. A date the page prints as asked
+  stays with the row keys, which already find its row; a date no row prints is still
+  stated absent.
+- **A table of prices without a currency sign** (`passage_literal.py`). The line "does not
+  contain a price" checks for a currency amount, a worded price or "free", and was said of
+  that page of prices. It is no longer said when three consecutive lines hold a plain
+  number (a decimal, or a number cell of a Markdown table) under a title, column or
+  heading that names prices or money (price, cost, fee, fare, dollars, cents, USD, euros,
+  $, €, £, ¥). What it was built for stays: msg.com's page with a date and no number, a
+  rate table whose columns name no price, a ticket heading over a date.
+
+BLS's Employment Situation summary (`--query "unemployment rate"`) and BEA's GDP page
+(`--query "real GDP annual rate latest quarter"`: its quarter table has two rows) give the
+same replies as on main, from the same stored copy and from a live read.
 
 Filling a thin reply with the page's opening blocks, up to half the budget, raised the
 quote held on the public pairs from 56.6% to 57.2% at 3,000 characters and from 67.9% to
