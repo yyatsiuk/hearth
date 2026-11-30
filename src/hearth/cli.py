@@ -816,7 +816,10 @@ def mcp(
     tools: Annotated[
         ToolSet | None,
         typer.Option(
-            help="all (15 tools), research (7 web tools), or small (4 tools). Default: mcp.tools."
+            help=(
+                "core (5 tools), small (4), research (6), or all (15, with offers). "
+                "Default: mcp.tools (core)."
+            )
         ),
     ] = None,
 ) -> None:

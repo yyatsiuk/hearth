@@ -23,6 +23,14 @@ session using daemon-rendered replies picks up rendering changes on its next cal
 the upgrade. If hearth reports updated tool definitions, refresh the host's
 tool list or reconnect. Sessions from before daemon-rendered replies need one restart.
 
+`hearth mcp` lists the `core` set by default: `evidence`, `scrape`, `search`, `changes` and
+`batch_scrape`, about 3,000 input tokens a turn. `--tools small` leaves out `batch_scrape`
+(about 2,750), `--tools research` adds `batch_search` (about 3,350), and `--tools all` lists
+all fifteen tools, `offers` included (about 6,100). `[mcp] tools` in `config.toml` selects a
+set for every registration without `--tools`. Until 2026-11-30 the default was `all`; an
+install that wants every tool sets `[mcp] tools = "all"`.
+[MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
+
 ### Linux setup
 
 On minimal Debian 13, install Git, uv and these system packages. Run Playwright from
@@ -85,7 +93,9 @@ longer scan. Omit `-o` for a focused read because it requests the full document.
 
 ## Travel availability
 
-Use `hearth offers KIND` or the `offers` MCP tool in the `all` or `research` set. Dates are local ISO dates.
+Use `hearth offers KIND`, or the `offers` MCP tool, which only the `all` set lists: the
+default `core` set leaves it out, so start the server with `hearth mcp --tools all` or set
+`[mcp] tools = "all"` ([MCP tool sets](CONFIGURATION.md#mcp-tool-sets)). Dates are local ISO dates.
 The default shows the five lowest **readable, request-matched quotes** in USD (GBP for Eurostar). Use
 `--limit 12` for more (maximum 20) or `--sort site` to preserve the site's order.
 On a comparison, the row limit applies to each source. A jointly confirmed fare counts toward both limits.
