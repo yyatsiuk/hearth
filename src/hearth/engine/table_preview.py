@@ -55,7 +55,7 @@ def _sections(path: Path, encoding: str, member: str | None) -> Iterator[str]:
 def _sheets(path: Path) -> Iterator[str]:
     from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - workbooks only
 
-    for name, rows in sheets(path, Query.parse(""), lambda: 0, lambda: False):
+    for name, rows in sheets(path, Query.parse(""), lambda labels: False, lambda: False):
         yield _section(f"Sheet {name}", iter(rows))
 
 

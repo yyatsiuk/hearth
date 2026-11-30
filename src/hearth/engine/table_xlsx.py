@@ -19,7 +19,7 @@ _TYPED = etree.XPath("./s:c[@t and @t!='n']", namespaces={"s": _NS})
 
 
 def _rows(
-    sheet: Any, query: Query, best: Callable[[], int], expired: Callable[[], bool]
+    sheet: Any, query: Query, skip: Callable[[frozenset[str]], bool], expired: Callable[[], bool]
 ) -> Iterator[list[object]]:
     book = sheet.parent
     shared = {
@@ -46,12 +46,12 @@ def _rows(
             # Skipped rows never reach the caller, so the time limit is watched here too.
             if n % 256 == 0 and expired():
                 return
-            # Text labels rank before incidental numbers. Once a label has matched,
-            # skip decoding a wide numeric row if its text cells cannot tie that score. The
+            # Rows are kept by the question's words their labels hold. Skip decoding a row
+            # whose shared-string labels cannot be kept beside the keys already found. The
             # rows the header is chosen from are always decoded: a later sheet skipped its
             # header row after an earlier sheet's match (WPP2024's second sheet, 2026-11-30).
-            required = best() if n >= LOOKAHEAD and nonempty >= 2 else 0
-            if not required or _could_match(row, shared, required):
+            decoded = n < LOOKAHEAD or nonempty < 2
+            if decoded or (labels := _labels(row, shared)) is None or not skip(labels):
                 _, cells = parser.parse_row(row)
                 width = max((cell["column"] for cell in cells), default=0)
                 if width > MAX_WIDTH:
@@ -66,19 +66,23 @@ def _rows(
                 del row.getparent()[0]
 
 
-def _could_match(row: Any, shared: dict[str, str], required: int) -> bool:
-    labels = set()
+def _labels(row: Any, shared: dict[str, str]) -> frozenset[str] | None:
+    """The question's words a row's shared strings hold; None when other text must decode."""
+    labels: set[str] = set()
     for cell in _TYPED(row):
         # Inline and formula strings need the regular decoder, including rich text.
         if cell.get("t") in {"inlineStr", "str", "e"}:
-            return True
+            return None
         if cell.get("t") == "s" and (label := shared.get(cell.findtext(f"{{{_NS}}}v", ""))):
             labels.update(label.split())
-    return len(labels) >= required
+    return frozenset(labels)
 
 
 def sheets(
-    path: Path, query: Query, best: Callable[[], int], expired: Callable[[], bool]
+    path: Path,
+    query: Query,
+    skip: Callable[[frozenset[str]], bool],
+    expired: Callable[[], bool],
 ) -> Iterator[tuple[str, Iterator[list[object]]]]:
     with ZipFile(path) as archive:
         members = archive.infolist()
@@ -93,6 +97,6 @@ def sheets(
         book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
         try:
             for sheet in book.worksheets:
-                yield sheet.title, _rows(sheet, query, best, expired)
+                yield sheet.title, _rows(sheet, query, skip, expired)
         finally:
             book.close()

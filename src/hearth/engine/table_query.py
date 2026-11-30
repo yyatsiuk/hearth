@@ -16,6 +16,9 @@ _YEAR_COLUMN = re.compile(r"[A-Za-z]{0,2} ?((?:1[5-9]|2[0-2])\d\d)(?: ?\[[A-Za-z
 _UNIT = re.compile(r"(?:^|[_\W])units?(?:$|[_\W])")
 _TIME = re.compile(r"(?:year|date|time|period)$")
 _TIME_NAMES = {"time_period", "time period", "year", "date", "period", "time"}
+_FUNCTION = frozenset(
+    {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "per", "the", "to"}
+)
 # The measure of a long table when none is named: FAOSTAT's Value, SDMX-CSV's OBS_VALUE.
 _VALUE_NAMES = ("obs_value", "value", "observation value")
 
@@ -57,10 +60,17 @@ class Query:
             full = " ".join(parts)
             if full and full in phrases:
                 return full, True
-            # Labels, unlike paragraphs, can identify a row by a whole-word fragment.
+            # Labels, unlike paragraphs, can identify a row by a whole-word fragment, but not
+            # by a function word alone: "of" from "United States of America" made "Beer of
+            # barley" a row key of its own beside Wheat (FAOSTAT, 2026-11-30).
             if len(parts) <= 16:
                 for part in _spans(parts):
-                    if part in phrases and len(part) >= 2 and any(c.isalpha() for c in part):
+                    if (
+                        part in phrases
+                        and len(part) >= 2
+                        and any(c.isalpha() for c in part)
+                        and not _FUNCTION.issuperset(part.split())
+                    ):
                         return part, False
             return "", False
 

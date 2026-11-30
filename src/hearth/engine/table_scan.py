@@ -80,23 +80,39 @@ class Selection:
             self.timed_out = True
         return self.timed_out
 
-    def cannot_rank(self, row: Sequence[str]) -> bool:
-        """A text row that holds too few of the question's words to be kept.
+    def _names(self) -> list[frozenset[str]]:
+        """Each part's names, which a kept row must hold; none for a question in one part.
 
-        Every word of a matched label is in the row's text, so counting the question's
-        words found there bounds the row's label count; a question in parts keeps only rows
-        holding one part's names. Matching each cell cost 6 µs a row: FAOSTAT's 520 MiB
-        production file (4.2 million rows) took 28 s to scan, past a read's budget
-        (2026-11-30).
+        Without commas the capitalised words can be several names of one column, any of
+        which a row may hold: "Korea Mexico Germany 2023 hours" is three countries.
         """
-        if not self.best[0]:
+        if len(self.query.parts) <= 1:
+            return []
+        return names(self.query.parts, frozenset(self.columns))
+
+    def cannot_hold(self, present: frozenset[str]) -> bool:
+        """A row whose label words are among `present` cannot be kept.
+
+        Rows are kept by the question's words their labels hold: a row whose words are all
+        within another row's goes (keyed_rows.py). So a row that can hold no more than a
+        subset of a key already found is skipped before its cells are matched.
+        """
+        return any(present < key for key in self.keys.groups)
+
+    def cannot_rank(self, row: Sequence[str]) -> bool:
+        """A text row that cannot be kept, judged from the question's words in its text.
+
+        Every word of a matched label is in the row's text, so those words bound the row's
+        key. Matching each cell cost 6 µs a row: FAOSTAT's 520 MiB production file (4.2
+        million rows) took 28 s to scan, past a read's budget (2026-11-30).
+        """
+        if not self.keys.groups:
             return False
         text = "\x1f".join(row).casefold()
-        if len(self.query.parts) <= 1:
-            return sum(word in text for word in self.words) < self.best[0]
-        if self.wanted:
-            return not any(all(word in text for word in key) for key in self.wanted)
-        return not any(word in text for word in self.words)
+        # A question in parts keeps only rows holding one part's names.
+        if self.wanted and not any(all(w in text for w in key) for key in self.wanted):
+            return True
+        return self.cannot_hold(frozenset(word for word in self.words if word in text))
 
     def _candidates(
         self, rows: Iterator[Sequence[object]], text_rows: bool
@@ -120,7 +136,7 @@ class Selection:
         columns = Columns.infer(header, first, self.query)
         # The punctuation in "Total Population, as of 1 July" took "population" for a row name.
         self.columns.update(word for value in header for word in words(str(value)))
-        self.wanted = names(self.query.parts, frozenset(self.columns))
+        self.wanted = self._names()
         self.named_column |= bool(columns.selected)
         # A named column takes precedence over a row mentioning its name on another sheet.
         if self.column_only and not columns.only_header:
@@ -129,6 +145,7 @@ class Selection:
             self.column_only = True
             self.best, self.matches = (0, 0, 0), 0
             self.sample.clear()
+            self.keys = KeyGroups(MAX_ROWS)
         if not self.first_header or columns.selected:
             fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
             self.first_header = table([[header[i] for i in fields]])[: self.limit]
@@ -137,8 +154,11 @@ class Selection:
                 raise ValueError("Too many columns")
             found = _NO_MATCH if columns.only_header else columns.match(row, self.query)
             rank = found.rank
-            # A question in several parts ("Austin city, San Jose city") keeps each key's rows.
-            if len(self.query.parts) > 1 and any(rank):
+            # Rows are kept by key, the question's words their labels hold, so several names
+            # of one column ("India Russian Federation") are alternatives: a longer name no
+            # longer outranks a shorter one (FAOSTAT, 2026-11-30); "Austin city, San Jose
+            # city" kept each key's rows already.
+            if any(rank):
                 self.best = max(self.best, rank)
                 self.keys.add(found.words, rank, _item(name, header, row, columns, found))
                 continue
@@ -161,12 +181,12 @@ class Selection:
 
     def result(self) -> str:
         if self.keys.groups:
-            wanted = names(self.query.parts, frozenset(self.columns))
-            kept = self.keys.kept(self.query.whole.split(), wanted)
+            kept = self.keys.kept(self.query.whole.split(), self._names())
             self.sample = alternate(kept, MAX_ROWS)
             self.matches = sum(group.count for group in kept)
-            found = (item.found for group in kept for item in group.rows)
-            self.absent = missing(self.query.parts, found, frozenset(self.columns))
+            if len(self.query.parts) > 1:
+                found = (item.found for group in kept for item in group.rows)
+                self.absent = missing(self.query.parts, found, frozenset(self.columns))
         catalog = tuple(dict.fromkeys(name for item in self.sample for name in item.catalog))
         if catalog and (whole := self._whole()):
             return whole
@@ -355,7 +375,7 @@ def scan(
     from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
 
     selection = Selection(parsed, room, stop_at=stop_at)
-    for name, rows in sheets(path, parsed, lambda: selection.best[0], selection.expired):
+    for name, rows in sheets(path, parsed, selection.cannot_hold, selection.expired):
         selection.scan(name, iter(rows))
         if selection.partial or selection.timed_out:
             break
