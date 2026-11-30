@@ -38,7 +38,7 @@ def target(source: str, url: str) -> ReadTarget:
     return ReadTarget(source=source, url=url, role="inventory")
 
 
-def query(kind: str = "rent", destination: str = "00000", **fields: object) -> HomeQuery:
+def query(kind: str = "rent", destination: str = "60614", **fields: object) -> HomeQuery:
     return HomeQuery.model_validate(
         {"kind": kind, "place": parse_destination(destination), **fields}
     )

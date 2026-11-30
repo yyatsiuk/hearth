@@ -15,18 +15,18 @@ def test_a_range_address_joins_a_number_inside_it_when_the_building_name_matches
         listing(
             "zillow",
             "1",
-            address="100 Example St  E",
-            zip="98102",
-            building="Coronado and Valencia",
+            address="2840-2852 Wexmoor Ave  E",
+            zip="60614",
+            building="Alder and Quince",
             rent_usd=1323,
             price_basis="from",
         ),
         listing(
             "redfin",
             "2",
-            address="2852 Eastlake Ave E",
-            zip="98102",
-            building="Coronado & Valencia",
+            address="2852 Wexmoor Ave E",
+            zip="60614",
+            building="Alder & Quince",
             rent_usd=1323,
             price_basis="unit",
         ),
@@ -34,9 +34,9 @@ def test_a_range_address_joins_a_number_inside_it_when_the_building_name_matches
         listing(
             "trulia",
             "3",
-            address="100 Example St",
-            zip="98102",
-            building="Lakeview",
+            address="2846 Wexmoor Ave E",
+            zip="60614",
+            building="Hollis",
             rent_usd=1500,
             price_basis="unit",
         ),
@@ -44,9 +44,9 @@ def test_a_range_address_joins_a_number_inside_it_when_the_building_name_matches
         listing(
             "zumper",
             "4",
-            address="100 Example St",
-            zip="98102",
-            building="Coronado & Valencia",
+            address="2852 Brackett Ave E",
+            zip="60614",
+            building="Alder & Quince",
             rent_usd=1400,
             price_basis="unit",
         ),
@@ -59,18 +59,18 @@ def test_a_range_never_joins_a_unit() -> None:
         listing(
             "zillow",
             "1",
-            address="100 Example St E",
-            zip="98102",
-            building="Coronado",
+            address="2840-2852 Wexmoor Ave E",
+            zip="60614",
+            building="Alder",
             rent_usd=1323,
         ),
         listing(
             "redfin",
             "2",
-            address="2852 Eastlake Ave E",
+            address="2852 Wexmoor Ave E",
             unit="4",
-            zip="98102",
-            building="Coronado",
+            zip="60614",
+            building="Alder",
             rent_usd=1400,
         ),
     )
@@ -78,29 +78,29 @@ def test_a_range_never_joins_a_unit() -> None:
 
 
 def test_a_unit_is_placed_under_its_one_building_and_never_merged() -> None:
-    q = query(destination="00000")
+    q = query(destination="60614")
     rows = (
         listing(
             "zillow",
             "461",
-            address="100 Example St",
+            address="185 Tamsin St",
             unit="461",
-            zip="00000",
+            zip="60614",
             rent_usd=6462,
             price_basis="unit",
         ),
         listing(
             "rentcom",
             "b",
-            address="100 Example St",
-            zip="00000",
-            building="Example Building",
+            address="185 Tamsin St",
+            zip="60614",
+            building="The Tamsin",
             rent_usd=6462,
             price_basis="from",
         ),
         # The same street number elsewhere, and a building with no unit of ours.
-        listing("zumper", "x", address="100 Example St", unit="2", zip="00000", rent_usd=5000),
-        listing("trulia", "y", address="100 Example St", zip="00000", rent_usd=5759),
+        listing("zumper", "x", address="185 Tamsin St", unit="2", zip="60657", rent_usd=5000),
+        listing("trulia", "y", address="1200 Zed St", zip="60614", rent_usd=5759),
     )
     found = homes(q, rows)
     assert len(found) == 4  # the unit and its building stay two homes
@@ -109,11 +109,11 @@ def test_a_unit_is_placed_under_its_one_building_and_never_merged() -> None:
 
 
 def test_two_buildings_at_one_address_place_no_unit() -> None:
-    q = query(destination="00000")
+    q = query(destination="60614")
     rows = (
-        listing("zillow", "u", address="100 Example St", unit="461", zip="00000", rent_usd=1),
-        listing("rentcom", "b", address="100 Example St", zip="00000", rent_usd=1),
+        listing("zillow", "u", address="185 Tamsin St", unit="461", zip="60614", rent_usd=1),
+        listing("rentcom", "b", address="185 Tamsin St", zip="60614", rent_usd=1),
         # Not joined with the other building row (a different ZIP spelling is not shared).
-        listing("hotpads", "c", address="100 Example St", city="San Francisco", rent_usd=1),
+        listing("hotpads", "c", address="185 Tamsin St", city="Chicago", rent_usd=1),
     )
     assert buildings(homes(q, rows)) == {}

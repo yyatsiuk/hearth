@@ -18,10 +18,10 @@ def _units(count: int) -> dict[str, object]:
             "zpid": str(i),
             "statusType": "FOR_RENT",
             "detailUrl": f"https://www.zillow.com/homedetails/{i}_zpid/",
-            "addressStreet": f"{100 + i} King St Unit {i}",
-            "addressCity": "San Francisco",
-            "addressState": "CA",
-            "addressZipcode": "00000",
+            "addressStreet": f"{100 + i} Kip St Unit {i}",
+            "addressCity": "Chicago",
+            "addressState": "IL",
+            "addressZipcode": "60614",
             "unformattedPrice": 5000 + 150 * i,
             "beds": 2,
             "baths": 2,
@@ -47,7 +47,7 @@ def _reader(monkeypatch: pytest.MonkeyPatch, units: int, listing: tuple | None =
             return Document(
                 url=target.url, final_url=target.url, status="error", fetched_at=STAMP
             ), None
-        doc = page(target.url, "Rentals", title="Rental Listings in Example District San Francisco")
+        doc = page(target.url, "Rentals", title="Rental Listings in Fernbrook Yards Chicago")
         return doc, snapshot(target.url, next_data(_units(units)))
 
     monkeypatch.setattr(offer_homes, "read_page", fake)
@@ -59,7 +59,7 @@ async def test_check_by_attributes_gives_the_position(monkeypatch: pytest.Monkey
     _reader(monkeypatch, 10)
     arguments = {
         "kind": "home_check",
-        "destination": "Example District, San Francisco, CA",
+        "destination": "Fernbrook Yards, Chicago, IL",
         "beds": 2,
         "baths": 2,
         "sqft": 1050,
@@ -68,8 +68,7 @@ async def test_check_by_attributes_gives_the_position(monkeypatch: pytest.Monkey
     text = (await server.call_tool("offers", arguments)).content[0].text
     first, second = text.splitlines()[:2]
     assert (
-        first
-        == "Rent check · 2 bd · 2 ba · 1,050 sqft · $5,200/mo · Example District, San Francisco, CA"
+        first == "Rent check · 2 bd · 2 ba · 1,050 sqft · $5,200/mo · Fernbrook Yards, Chicago, IL"
     )
     assert second.startswith("Below the typical range: 10 comparable units · median $5,675")
     assert "Nearest comparables:" in text
@@ -85,7 +84,7 @@ async def test_a_refused_listing_page_is_named_and_the_check_goes_on(
     arguments = {
         "kind": "home_check",
         "urls": [url],
-        "destination": "Example District, San Francisco, CA",
+        "destination": "Fernbrook Yards, Chicago, IL",
         "beds": 2,
         "max_price": 5200,
     }
@@ -103,11 +102,11 @@ async def test_check_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
     installed_replies(monkeypatch)
     with pytest.raises(ToolError, match="home_check topics: rent, sale"):
         await server.call_tool(
-            "offers", {"kind": "home_check", "destination": "00000", "beds": 2, "topic": "sold"}
+            "offers", {"kind": "home_check", "destination": "60614", "beds": 2, "topic": "sold"}
         )
     with pytest.raises(ToolError, match="one listing address in urls, or destination and beds"):
         await server.call_tool("offers", {"kind": "home_check", "beds": 2})
     with pytest.raises(ToolError, match="does not take features"):
         await server.call_tool(
-            "offers", {"kind": "home_check", "destination": "00000", "features": ["x"]}
+            "offers", {"kind": "home_check", "destination": "60614", "features": ["x"]}
         )

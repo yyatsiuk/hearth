@@ -83,14 +83,14 @@ def test_titles_match_every_query_word_with_common_spellings() -> None:
 
 def test_features_are_whole_words_or_phrases() -> None:
     assert shows("AI", ("Senior AI Backend Engineer",))
-    assert not shows("AI", ("OpenAI Platform Engineer", "Shanghai office"))
+    assert not shows("AI", ("ClearAI Platform Engineer", "Shanghai office"))
     assert shows("new grad", ("Software Engineer, New Grad 2027",))
     assert shows("2210", ("series 2210",))
     assert not shows("staff", ("Senior Software Engineer",))
 
 
 def test_keys_fold_punctuation_suffixes_and_abbreviations() -> None:
-    assert employer_key("Anthropic, PBC") == employer_key("anthropic")
+    assert employer_key("Kestrel Analytics, PBC") == employer_key("kestrel analytics")
     assert employer_key("Gamma Inc.") == "gamma"
     assert title_key("Senior Software Engineer, Backend") == title_key(
         "Sr. Software Engineer - Backend"

@@ -290,7 +290,7 @@ class Columns:
         if self.bindings:
             bound_columns, bound_words, bound_labels, complete = self.bound(row)
             if not complete:
-                # The bindings it holds still count as held: CNTY SM beside RTE 999.
+                # The bindings it holds still count as held: CNTY QZ beside RTE 999.
                 return _EXCLUDED._replace(bound=bound_labels)
         indices: list[int] = list(bound_columns)
         labels: set[str] = set()

@@ -67,7 +67,7 @@ def test_plain_paper_questions_name_openalex_records(
 @pytest.mark.parametrize(
     "question",
     [
-        # evals/hard-tasks "bengio-h-index": Google Scholar's number is not OpenAlex's.
+        # A hard-task panel question: Google Scholar's number is not OpenAlex's.
         "On November 23, 2026, what h-index did Google Scholar display in the Since 2021 "
         "column of Yoshua Bengio's own statistics box?",
         "Semantic Scholar citation count for Attention Is All You Need",

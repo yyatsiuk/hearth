@@ -76,7 +76,7 @@ def test_a_drug_recall_question_names_the_reports_in_its_window(
 @pytest.mark.parametrize(
     "question",
     [
-        "[private text removed]",
+        "What hazard prompted the CPSC recall of Acme Trailhead camp stoves?",
         "What NHTSA campaign number identifies the recall covering the 2019 Honda CR-V for "
         "front seat belt buckle release buttons?",
         "How do FDA drug recalls work?",

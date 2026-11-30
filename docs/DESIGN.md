@@ -889,16 +889,16 @@ home, `--no-fallback`, wall seconds of the CLI call):
   (network)` from the browser's 5 MiB cap; it now gives Nigeria's 2000, 2010 and 2020
   `PopTotal` (126382.494, 166642.886, 213996.181) in 7.6 s. A size refusal on any address
   is `size_limit`, never `network`.
-- **A column named with its value** (`table_bind.py`, 2026-11-30, the owner's own use). A
-  column name followed by a value binds the value to that column: "RTE 101 CNTY SM
-  TOT_TRK_AADT" on Caltrans's truck counts is the rows whose RTE is 101 and CNTY is SM. It
-  returned six rows of other routes whose DESCRIPTION reads "JCT. RTE. 101", and no Route
-  101 row, because they held more of the question's words (main before round 1 did the
+- **A column named with its value** (`table_bind.py`, 2026-11-30, Caltrans's public truck
+  counts). A column name followed by a value binds the value to that column: "RTE 205 CNTY QZ
+  TOT_TRK_AADT" on Caltrans's truck counts is the rows whose RTE is 205 and CNTY is QZ. It
+  returned six rows of other routes whose DESCRIPTION reads "JCT. RTE. 205", and no Route
+  205 row, because they held more of the question's words (main before round 1 did the
   same). A value is the numbers that follow (alternatives: "Year 2000 2010 2020"; 84
   equals 084) or the words up to the next column name or number, of which a cell holds the
   longest leading part. Bindings on one column are alternatives, on different columns all
   must hold. A column's name is never a word inside a label fragment ("RTE" in "JCT. RTE.
-  101"), though a cell that is the whole phrase still matches ("Area harvested" beside an
+  205"), though a cell that is the whole phrase still matches ("Area harvested" beside an
   Area column). When no row holds a binding the scan runs again reading its words as row
   values ("TOT_TRK_AADT SM" is the county's rows), and says so when the value matched
   nothing: "No row has RTE 999." A column that names or describes a row (description,
@@ -2642,7 +2642,7 @@ Rules the emitter must satisfy (each has unit tests):
 - ATX headings; minimal escaping; at most one blank line between blocks.
 - Links as `[text](absolute-url)`; tracking parameters stripped; empty and `javascript:`
   links reduced to their text. A `tel:` link is reduced to its label too, so a label that
-  does not show the number gets the number after it ("Call Us (510) 575-3340"): a
+  does not show the number gets the number after it ("Call Us (510) 555-0134"): a
   plumber's only number on thumbsuprooter.com was in such a link and the reading said
   "Phone" with nothing after it (2026-11-26). An icon link with no label adds nothing.
 - Items of a flex or grid row are separate boxes. When the markup puts no space between
@@ -3972,7 +3972,7 @@ that site. A host with a port and no scheme is also left alone.
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index. The call fails (CLI exit 1) only when no URL was read; the reply names each URL that was not, with its reason (one blocked Yelp page made a batch exit 1 although the other page was read, 2026-11-26). The reply is bounded to 60,000 characters, as `batch_search`'s is (2026-11-30: 50 pages of 8,000 characters made 415,471). A batch that fits prints what it did before. One that does not opens with a line saying how many pages were shortened and that `out_dir` writes them whole, and gives the pages in order an equal part of the room still left, a page needing less keeping all of it: what one page leaves goes to the pages after it. A shortened page keeps the most text that fits its part, found by searching its text limit between one that fits and one that does not, since text is cut at paragraph and line ends and a page's length moves in steps; its paging line says where it stopped. The first version shrank the limit by the overshoot, at most eight times: on twelve docs.python.org library pages (`hearth batch-scrape --no-fallback` of asyncio, json, re, os, sys, pathlib, typing, logging, subprocess, sqlite3, datetime and collections, default 8,000 each) it stalled on such steps, and the reply was 43,837 characters, nine pages of 4,546 to 4,968, three (json, sys, collections) with no text and no note, and about 16,000 characters unused. The same command now gives 59,603 characters, every page 4,546 to 5,093 with its paging line; each of the twelve needs more than an equal part (asyncio, the shortest, 5,848), so all twelve are counted as shortened. A page whose part holds no text after its own lines may take the least text (200 characters) from the room of the pages after it while each of them keeps room for its address and status, so the caller's first pages get text first; a page left with no room keeps its address and status and the line "Its text was left out to fit this reply. Scrape this URL to read it." (100 pages of 30,000 characters: the first 74 with 729 to 735 characters, the last 26 left out, 59,581 in all). 50 pages of 8,000 characters make 59,998, each 1,168 to 1,209. With a query, the twelve pages at 30,000 each took 0.88 s to fit against 0.27 s for the unbounded reply (one rendering of os.html with a query takes 69 ms). The final reply of the streamed batch (`daemon/rendered_batch.py`) and one rebuilt by the client after a broken transfer (`batch_recovery.py`) use the same renderer. `max_chars_each` stops at 30,000, `scrape`'s default page size and the most `search` and `evidence` take |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. `lang` is SearXNG's language code (`uk`, `de-DE`, `all`), the same option as CLI `--lang` on `search`, `batch-search` and `evidence` (section 10, Language). Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. Supplied URLs whose readings fit the reply together are shown whole. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` and `fallback` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
@@ -6042,11 +6042,114 @@ by its session and runs in a separate process so it survives the runner being ki
 - The model orders only searches that asked exactly the engines it was trained on (the
   default general engines) and got an answer from at least two. Any other search (other
   categories, the CJK engines, an `engines=` list) keeps the formula's order, as does a
-  query with no word the tokenizer can match (another script) and a hearth whose model
-  file is missing. `hearth doctor --verbose` says which order default searches get, so a changed
+  query with no word at all and a hearth whose model file is missing. Until 2026-11-30
+  that included every query with no ASCII word (Cyrillic, Greek, CJK, Arabic, Hebrew):
+  the tokenizer read only `[a-z0-9]` (Words in every script, below). `hearth doctor --verbose` says which order default searches get, so a changed
   engine list does not switch the model off silently. The model sees the query as the
   engines did, with the `site:` prefix the `site` option adds, and the lists are fused
   in the model's engine order, both as in training.
+- **Language.** hearth sends SearXNG a `language` with every engine request: the caller's
+  `lang` when given; otherwise none for a query whose letters and digits are all ASCII,
+  and `all` for any other query (`search/parsing.py`). Without one SearXNG applies
+  `search.default_lang: "en"` from `searxng/settings.yml`. What the value does depends on
+  the engine (SearXNG 2026.11.14 engine code):
+
+  | Engine | What `language` does |
+  |---|---|
+  | yahoo | Yahoo's language filter, cookie `sB=...&fl=1&vl=lang_<code>`, for 31 codes (ar, bg, cs, da, de, el, en, es, et, fi, fr, he, hr, hu, it, ja, ko, lt, lv, nl, no, pl, pt, ro, ru, sk, sl, sv, th, tr, zh); any other code, `all` and `uk` included, is `lang_any`, no filter. A region (`de-DE`) picks one of 38 regional Yahoo hosts. Unset: `lang_en`, English pages only. |
+  | duckduckgo web | Nothing: the engine sends no locale or region. |
+  | yandex | `lang=<code>` for ru, en, be, fr, de, id, kk, tt, tr and uk; nothing for any other code. Unset: `lang=en`. |
+  | swisscows | `locale`: the code as given when it is bare or names one of its 39 regions, else a likely region for it; `all` is `en-US`. Unset: `en`. |
+  | naver | Nothing: the search URL in hearth's settings has no language. |
+
+  `lang` must look like what SearXNG accepts (`^[a-z]{2,3}(-[A-Za-z]{2})?$` or `auto`;
+  `UK` is read as `uk`). SearXNG answers anything else with HTTP 400, which failed every
+  engine of the search, so the tool now refuses it. It is one option under one name in
+  MCP (`search`, `batch_search`, `evidence`) and on the command line (`--lang` on
+  `search`, `batch-search` and `evidence`; `search` had none before 2026-11-30).
+- **Why a query in another script got unrelated results** (2026-11-30). `hearth search
+  "антигравійна плівка передня частина авто Львів ціна" -n 6` put yahoo's pages first and
+  between the others (adult sites in the owner's run, a New Hampshire business registry
+  page in the reproduction), with yahoo reported ok. hearth sent every engine the query
+  unchanged (no search syntax, so no rewrite) and no `language`. Built by SearXNG's own
+  engine code for that query, yahoo's request was
+  `https://search.yahoo.com/search?p=<the query, UTF-8 percent-encoded>&iscqry=` with the
+  cookie `sB=v=1&vm=p&fl=1&vl=lang_en&pn=10&rw=new&userset=1`; yandex's
+  `https://yandex.com/search/site/?text=<query>&lang=en&...`; swisscows'
+  `https://api.swisscows.com/v5/web/search?...&locale=en&...&query=<query>...`; duckduckgo
+  web's and naver's carried the query and no locale. Yahoo received the words intact:
+  for the queries probed its suggestions repeated them (`плівка поліетиленова` for
+  `плівка`, `погода киев gismeteo` for `погода Киев`). Under the English filter it answered 10 of the 12 questions of
+  `evals/search/multilingual.yaml` (two Ukrainian, Russian, Greek, Japanese, Korean,
+  Arabic, Hebrew, German, Polish) with ten pages none of which named the subject, the
+  Chinese one on topic and the French one with nothing. For the Russian and Polish ones
+  every page was about the query's first word alone (`как`, `jak`). The same day it also
+  answered 4 of 15 English questions with unrelated pages, three of them about one of the
+  question's words (`set`, `run`, `PG`). With `language=all` (`vl=lang_any`) Yahoo
+  answered single probes of the Korean, Greek, Hebrew and German questions on topic, and
+  in the second multilingual run below the six non-Latin questions it had answered
+  unrelated before on topic (9 or 10 of 10 pages each), before it began answering HTTP
+  errors. The reported Ukrainian query stayed unrelated with `all` in both probes (Stack
+  Overflow pages about caching, the same list it had given the Hebrew question, then
+  Speedtest pages), as in the owner's run with `lang: "uk"`, which yahoo also sends as
+  `lang_any`. With the question's own code (`de`, `ja`) it answered on topic. So the
+  cause is the English default applied to a question that is not in English, which
+  hearth now changes for queries with non-ASCII letters, and for some queries Yahoo
+  itself, which the off-topic rule below handles. The engine settings are unchanged: a different `default_lang` would change
+  every English search as well, and this fix needs no SearXNG restart.
+- **Words in every script** (`search/words.py`). A word is letters, digits and their
+  marks in any script, joined by the marks the ASCII pattern kept inside a word (`c++`,
+  `node.js`, `asyncio_run`). Han, Kana, Thai, Lao, Khmer and Myanmar, written without
+  spaces between words, give overlapping character pairs. Latin, Greek and Cyrillic
+  letters lose their accents and case (`ΜΟΥΣΑΚΆΣ` is `μουσακασ`, `Crème` is `creme`). On
+  ASCII text it returns exactly the ASCII pattern's words. It replaces that pattern
+  wherever it was used: the ranker's features, the requested-period check, passage
+  selection, the evidence checks and data rows. The ranker is not retrained, so a query
+  whose letters and digits are all ASCII keeps the ASCII pattern for itself and for every
+  title, snippet, address and page it is matched with: its features are the ones the model
+  was trained on, words of other scripts in a result stay invisible to it, and its order
+  does not change. Before, a query with no ASCII word had no terms and kept the formula's
+  order, and an accented query was read in fragments (`Wärmepumpe` as `rmepumpe`, `crème
+  brûlée` as `cr`, `me`, `br`). Now such a query is read in its own script and the model
+  orders it, although it was trained on English queries only.
+- **Off-topic engines** (`search/topic.py`). An engine none of whose results shares a word
+  with the query, while another engine's results do, is reported `off-topic for this
+  query` (not ok), and every page it listed goes below all the others; the model ranks
+  the whole list as it was trained to before that move. Only words that can name a topic
+  count: four or more characters, or a character pair of a script without spaces, so
+  `как`, `jak` or `für` on a page about something else do not make it relevant. A query
+  word matches a result's word with the same first five letters (`термопасту`,
+  `термопаста`), and an address word whose consonants agree with it, so an address spelled
+  in Latin letters for a Cyrillic or Greek word counts (`antigraviyni-plivki`,
+  `mousakas`). A page whose title is in another language than the query keeps its place:
+  the rule judges an engine only when all its results miss, and a title in a neighbouring
+  language (Russian for Ukrainian) or a transliterated address is a match. A page that
+  names the subject only in translation does not match. There is no list of sites and no
+  rule for a language.
+- **Measured** (2026-11-30) with the multilingual check (`evals/tools/multilingual_search.py`:
+  12 questions in 11 languages and 7 scripts; a result is on topic when its title,
+  snippet or address contains one of two or three forms of the subject), live and on the
+  recorded engine answers of each run replayed through both versions, so that the
+  engines' run-to-run changes do not count:
+
+  | First six results on topic | main `6f0d881` | This change |
+  |---|---:|---:|
+  | Live, one run each, an hour apart | 43 of 72 | 72 of 72 |
+  | Answers of the first run, replayed | 43 of 72 | 71 of 72 |
+  | Answers of the second run, replayed | 65 of 72 | 72 of 72 |
+
+  On the first run's answers the formula's order for every query with a non-ASCII letter
+  gives 53 of 72, the model with words in every script 71. Latin: on the recorded answers
+  to 15 English questions (the three below and 12 drawn with seed 20261130 from
+  `evals/ranking/queries.jsonl`), main and this change give the same first ten results
+  for all 15 and the same first twenty for 14; the one differs at place 18, where a yahoo
+  page went below the rest. Yahoo was off-topic for 4 of the 15. "PostgreSQL 18
+  asynchronous I/O", "Python 3.14 free-threaded build release notes" and "Federal Reserve
+  FOMC statement October 2026" gave the same first ten on both versions with both runs'
+  answers; live, five of the first six addresses were shared, because the engines
+  answered differently (yandex timed out in the first run and answered in the second, and
+  yahoo listed other pages). The stored ranking evaluation (`evals.ranking.score` over
+  `~/.hearth/ranking`) was not rerun for this change.
 - **Requested period.** After ranking, results with comparable dates and enough
   topic overlap can exchange positions when a query specifies a year, calendar
   date, current, latest, today or this week. The period in a title, URL or explicitly
@@ -6218,8 +6321,9 @@ by its session and runs in a separate process so it survives the runner being ki
   warning: the rewrite happens on 45% of real queries and nothing is wrong with the
   search. The site filter still applies to its results.
 - Each engine is reported ok or not from its own request: the exception type when the
-  request failed, or the reason in its own response's `unresponsive_engines`. One
-  engine's failure does not fail the search. Only when every request fails does the
+  request failed, the reason in its own response's `unresponsive_engines`, or
+  `off-topic for this query` (Off-topic engines, above). One engine's failure does not
+  fail the search. Only when every request fails does the
   response carry the backend warning (connection failed, or an invalid response).
 - Zero results is reported with the list of unresponsive engines and is never cached.
   Non-empty results are cached for 15 minutes on the full parameter set.

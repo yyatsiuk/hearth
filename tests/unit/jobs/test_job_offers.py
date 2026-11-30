@@ -55,7 +55,7 @@ async def _fake_read(
     if target.source == "greenhouse":
         assert target.url == "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true"
         jobs = [
-            _greenhouse_job(1, "Staff Software Engineer, Payments"),
+            _greenhouse_job(1, "Lead Software Engineer, Payments"),
             _greenhouse_job(2, "Recruiting Coordinator"),
         ]
         return _json(target.url, {"jobs": jobs, "meta": {"total": 2}}), None
@@ -70,16 +70,14 @@ async def test_job_goes_through_offers(monkeypatch: pytest.MonkeyPatch) -> None:
         "query": "software engineer",
         "employer": "Acme",
         "destination": "San Francisco, CA",
-        "features": ["staff"],
+        "features": ["lead"],
     }
     reply = await server.call_tool("offers", arguments)
     text = reply.content[0].text
     assert text.startswith(
-        "software engineer · at Acme · within 25 mi of San Francisco, CA · staff: 2 postings"
+        "software engineer · at Acme · within 25 mi of San Francisco, CA · lead: 2 postings"
     )
-    assert (
-        "1. Staff Software Engineer, Payments · Acme · San Francisco, CA · pay not stated" in text
-    )
+    assert "1. Lead Software Engineer, Payments · Acme · San Francisco, CA · pay not stated" in text
     assert "Greenhouse board 2 of 2 read, 1 matched" in text
     assert "Nothing from · Indeed (not found (http 404))" in text
     with pytest.raises(ToolError, match="job needs query"):

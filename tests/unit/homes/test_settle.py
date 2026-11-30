@@ -16,7 +16,7 @@ def test_settle_has_it_does_not_or_not_stated() -> None:
 
 
 def test_rent_listing_page_lines_stop_at_similar_homes() -> None:
-    url = "https://www.rent.com/apartment/azure-lc1"
+    url = "https://www.rent.com/apartment/juniper-lc1"
     text = (
         "#### Laundry\n\n- In-home washers and dryers\n- Does this property have in-unit laundry?\n"
         "\n#### Similar apartments\n\n- Washer & Dryer In Unit\n"
@@ -31,18 +31,18 @@ def test_rent_listing_page_lines_stop_at_similar_homes() -> None:
 
 
 def test_zumper_listing_page_gives_the_listing_facts() -> None:
-    url = "https://www.zumper.com/address/207-king-st"
+    url = "https://www.zumper.com/address/207-kip-st"
     data = {
         "detail": {
             "entity": {
                 "data": {
-                    "address": "207 King St #510",
+                    "address": "207 Kip St #510",
                     "price": 6295,
                     "bedrooms": 2,
                     "bathrooms": 1,
                     "square_feet": 1236,
                     "amenity_tags": ["In-Unit Laundry"],
-                    "phone": "(415) 555-0100",
+                    "phone": "(312) 555-0100",
                     "description": "Call A Person",
                     "listed_on": 1795514617,
                 }
@@ -53,10 +53,10 @@ def test_zumper_listing_page_gives_the_listing_facts() -> None:
         "@type": "SingleFamilyResidence",
         "floorSize": "1236 sqft",
         "address": {
-            "streetAddress": "207 King St #510",
-            "addressLocality": "San Francisco",
-            "addressRegion": "CA",
-            "postalCode": "00000",
+            "streetAddress": "207 Kip St #510",
+            "addressLocality": "Chicago",
+            "addressRegion": "IL",
+            "postalCode": "60657",
         },
     }
     snap = snapshot(
@@ -65,7 +65,7 @@ def test_zumper_listing_page_gives_the_listing_facts() -> None:
         ({"type": "application/ld+json"}, json.dumps(ld)),
     )
     found = facts("zumper", page(url, "Listing"), snap)
-    assert (found.price, found.beds, found.sqft, found.zip) == (6295, (2, 2), (1236, 1236), "00000")
+    assert (found.price, found.beds, found.sqft, found.zip) == (6295, (2, 2), (1236, 1236), "60657")
     assert found.labels == ("In-Unit Laundry",)
 
 

@@ -22,7 +22,7 @@ AD_URL = "https://autotrader.example.com/cars-for-sale/vehicle/794503438"
 INDEX_URL = (
     "https://truecar.example.com/used-cars/toyota/camry/?searchRadius=50&yearHigh=2022&yearLow=2019"
 )
-LOT_URL = "https://auction.example.com/lot/77988286"
+LOT_URL = "https://auction.example.com/lot/64217539"
 
 
 def _report(*rows: Row, coverage: tuple[Coverage, ...] = ()) -> Report:
@@ -92,7 +92,7 @@ def test_vin_join_keeps_observed_chassis_identity_separate() -> None:
     assert normalize_vin(mutated) == mutated
     assert join_vin(mutated) is None
     assert join_vin("VINREMOVED0000000") == "VINREMOVED0000000"
-    for masked in ("4T1B11HK5KU21****", "4T1B11HK5KU2XXXXX", "FJ40-12345", "4T1B11HK5KU21952Q"):
+    for masked in ("4T1B11HK1KU28****", "4T1B11HK1KU2XXXXX", "FJ40-12345", "4T1B11HK1KU28471Q"):
         assert normalize_vin(masked) is None
 
     ref = Ref(source="hemmings", url=AD_URL, read_at=AT, locator="classified")
@@ -214,9 +214,9 @@ def test_registry_skips_absence_and_surfaces_broken_families(
 
 
 def test_c11_zero_bid_estimate_and_unknown_mileage_remain_distinct() -> None:
-    ref = Ref(source="copart", url=LOT_URL, read_at=AT, locator="lot 77988286")
+    ref = Ref(source="copart", url=LOT_URL, read_at=AT, locator="lot 64217539")
     lot = Row(
-        key="copart/77988286",
+        key="copart/64217539",
         kind="lot",
         refs=(ref,),
         claims=(

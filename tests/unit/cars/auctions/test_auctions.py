@@ -270,7 +270,7 @@ def test_archived_iaa_blanks_stay_blank_and_events_survive_vin_join() -> None:
         # 2018 Tesla Model 3
         ## Basic Information
         | VIN | VINREMOVED0000000 |
-        | Lot # | 45889082 |
+        | Lot # | 52176493 |
         | Auction | IAA |
         | Auction Date | 11/25/2026 |
         | Title Brand | Salvage |

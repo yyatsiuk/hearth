@@ -1,9 +1,9 @@
 """Where the matching postings are and which teams list them: the five largest of each.
 
-The twelve-task check (K3) asked how many of Anthropic's 75 matching roles were in San
-Francisco and in which departments; the reply showed 20 rows and no count. A posting that
-names several cities counts once in each, so the place counts can add up to more than the
-matches.
+The twelve-task check (K3) asked how many of one employer's matching roles (say 40) were in
+one city (say Denver) and in which departments; the reply showed 20 rows and no count. A
+posting that names several cities counts once in each, so the place counts can add up to more
+than the matches.
 """
 
 from collections import Counter

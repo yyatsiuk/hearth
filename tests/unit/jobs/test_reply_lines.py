@@ -100,7 +100,7 @@ def test_ranges_starting_below_the_floor_say_so_and_come_last_with_the_sort_name
 
 
 def test_a_board_feed_over_five_megabytes_parses_and_the_larger_cap_is_bounded() -> None:
-    blurb = "Build things. " * 1100  # about 15 KB a posting, as the OpenAI board measured
+    blurb = "Build things. " * 1100  # about 15 KB a posting, as one large board measured
     jobs = [
         {
             "id": f"j{n}",
@@ -129,9 +129,9 @@ def test_past_the_first_rows_each_match_takes_one_line_under_the_size_cap() -> N
     found = [
         posting(
             "greenhouse",
-            f"Staff Software Engineer, Team {n}",
-            "Anthropic",
-            "San Francisco, CA | New York City, NY",
+            f"Lead Software Engineer, Team {n}",
+            "Kestrel Analytics",
+            "Denver, CO | Boston, MA",
             own=True,
             pay=pay(300000, 400000),
             posted=TODAY,
@@ -143,6 +143,6 @@ def test_past_the_first_rows_each_match_takes_one_line_under_the_size_cap() -> N
     numbered = [line for line in text.splitlines() if re.match(r"\d+\. ", line)]
     assert len(text) <= 6000 and len(numbered) > 20
     assert (
-        numbered[5].startswith("6. Staff Software Engineer, Team") and " · <https://" in numbered[5]
+        numbered[5].startswith("6. Lead Software Engineer, Team") and " · <https://" in numbered[5]
     )
     assert f"{97 - len(numbered)} more matching postings in the JSON reply." in text

@@ -19,7 +19,7 @@ MONTEREY = """# Used 2022 Toyota Camry XSE
 VIN: VINREMOVED0000000
 Stock #: M802
 Odometer: 79,922 miles
-Dealership: BMW of Monterey
+Dealership: Example Motors Monterey
 
 ## Price details
 Asking Price $24,991
@@ -79,14 +79,14 @@ def test_index_ignores_promotion_and_default_zip_while_preserving_source_total()
 2025 Volvo XC60 Plus
 $499 per month
 """
-    batch = read(LITHIA, INDEX, body, final_url=INDEX + "&geoZip=00000&geoRadius=0")
+    batch = read(LITHIA, INDEX, body, final_url=INDEX + "&geoZip=60601&geoRadius=0")
     (row,) = batch.rows
     fields = {c.field: c.value for c in row.claims}
     assert fields["listing_url"] == DETAIL
     assert fields["miles"] == 79922
     assert {"ask_usd", "selling_usd", "origin_zip"}.isdisjoint(fields)
     assert batch.coverage[0].source_total == 31
-    assert "00000" in batch.coverage[0].reason
+    assert "60601" in batch.coverage[0].reason
     assert batch.followups == (ReadTarget(source="lithia", url=DETAIL, role="detail"),)
 
 
@@ -164,8 +164,8 @@ def test_c18_compares_ledger_control_to_parsed_lithia_without_inventing_history(
         if line.startswith("|")
         if (cells := line.split("|"))
     }
-    assert "219528" in lines["VIN"][0]
-    assert "006835" in lines["VIN"][1]
+    assert "284716" in lines["VIN"][0]
+    assert "041927" in lines["VIN"][1]
     assert all(token in lines["Price"][0] for token in ("$22,807", "$200"))
     assert all(token in lines["Mileage"][0] for token in ("35,112 mi", "27,012 mi"))
     assert all(token in lines["Price"][1] for token in ("$24,991", "$25,172"))

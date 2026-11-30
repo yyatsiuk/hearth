@@ -166,12 +166,12 @@ def test_conditions_and_zip_columns_remain_bound_to_each_guide_row() -> None:
 | Year | Condition | ZIP Code | Private Party Value |
 | --- | --- | --- | --- |
 | Now | Fair | 02110 | $12,100 |
-| Now | Good | 00000 | $13,400 |
+| Now | Good | 60601 | $13,400 |
 """
     rows = _parse("kbb", KBB, page).rows
     assert [
         (_fields(r)["condition"], _fields(r)["zip"], _fields(r)["private_party_usd"]) for r in rows
-    ] == [("Fair", "02110", 12100), ("Good", "00000", 13400)]
+    ] == [("Fair", "02110", 12100), ("Good", "60601", 13400)]
     assert rows[0].key != rows[1].key
     assert len(_parse("kbb", KBB, page, Q.model_copy(update={"zip": "02110"})).rows) == 1
 
@@ -208,7 +208,7 @@ def test_comparison_heading_and_ambiguous_scopes_cannot_identify_a_quote() -> No
     ):
         assert not _parse("kbb", KBB, PAGE, title=title).rows
     page = PAGE.split("## Fair Purchase Price", maxsplit=1)[0].replace(
-        "National average.", "ZIP 02110 and ZIP 00000."
+        "National average.", "ZIP 02110 and ZIP 60601."
     )
     assert not _parse("kbb", KBB, page).rows
 
@@ -245,7 +245,7 @@ def test_zip_in_heading_filters_even_without_zip_in_table() -> None:
     )
     assert not any(
         _fields(row).get("trim")
-        for row in _parse("kbb", KBB, page, Q.model_copy(update={"zip": "00000"})).rows
+        for row in _parse("kbb", KBB, page, Q.model_copy(update={"zip": "60601"})).rows
     )
 
 

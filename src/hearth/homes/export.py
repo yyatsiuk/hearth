@@ -1,8 +1,8 @@
 """The `--json` reply for homes: the shown homes with every offer, each source listed once.
 
 Wave 1 dumped the report model, where every claim repeats its full source reference:
-617,861 characters for 46 homes on the saved Example District pages (13,400 a home). Every claim of
-one offer comes from the same page, so the page is listed once under a short key and each
+617,861 characters for 46 homes on one saved neighbourhood's pages (13,400 a home). Every claim
+of one offer comes from the same page, so the page is listed once under a short key and each
 offer carries that key, its id and its claims as plain fields; the locator is given only
 when it is not the site name and id, and fields every offer of a home states alike (street,
 unit, city, state, ZIP, building) are said once for the home. Units are implied by the field

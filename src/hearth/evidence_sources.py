@@ -32,7 +32,7 @@ from hearth.passages import focus_or_rank
 from hearth.policy import normalize_url
 from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.result_copies import page_key
-from hearth.search.features import tokens
+from hearth.search.words import tokens
 from hearth.search_output import _health
 from hearth.sections import fence_after_line
 from hearth.temporal import (

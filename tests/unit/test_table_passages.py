@@ -519,7 +519,7 @@ Service
 
 
 def test_pdf_fee_printed_before_its_form_label_stays_with_it() -> None:
-    # uscis.gov G-1055, 2026-11-26: the I-140 row's paper fee is printed on the line
+    # uscis.gov G-1055, 2026-11-26: one form's paper fee is printed on the line
     # above the form's name and the online fee two lines below it, and the reply showed
     # the name with "if applicable" and skipped both amounts.
     filler = "\n\n".join(f"Paragraph {n} on how to pay by card or by bank." for n in range(40))

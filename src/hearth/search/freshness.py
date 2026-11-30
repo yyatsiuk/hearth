@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import date
 
-from hearth.search.features import PageText, tokens, url_words
+from hearth.search.features import PageText, Tokenizer, tokenizer, url_words
 from hearth.search.fusion import FusedResult
 from hearth.temporal import RequestPeriod, StatedPeriod, listing_dates, requested_period
 
@@ -35,9 +35,9 @@ def _priority(request: RequestPeriod, period: StatedPeriod | None) -> tuple[int,
     return (int(relation == 0), date.min)
 
 
-def _terms(query: str) -> set[str]:
+def _terms(query: str, read: Tokenizer) -> set[str]:
     query = re.sub(r"(?<!\S)site:\S+", "", query, flags=re.I)
-    return {word for word in tokens(query) if word not in _QUERY_FILL and not word[:1].isdigit()}
+    return {word for word in read(query) if word not in _QUERY_FILL and not word[:1].isdigit()}
 
 
 def prefer_period(
@@ -46,7 +46,8 @@ def prefer_period(
     pages: Mapping[str, PageText],
 ) -> tuple[FusedResult, ...]:
     request = requested_period(query)
-    terms = _terms(query)
+    read = tokenizer(query)
+    terms = _terms(query, read)
     if request is None or len(terms) < 2:
         return tuple(ranked)
     positions, dated = [], []
@@ -65,8 +66,8 @@ def prefer_period(
         priority = _priority(request, stated)
         if priority is None:
             continue
-        title = set(tokens(result.title + " " + url_words(result.url)))
-        snippet = set(tokens(result.snippet))
+        title = set(read(result.title + " " + url_words(result.url)))
+        snippet = set(read(result.snippet))
         # A date match cannot rescue a page about something else. Keep undated and
         # weakly related results in their original positions, with stable ties.
         if len(title & terms) >= 2 and len((title | snippet) & terms) * 2 >= len(terms):

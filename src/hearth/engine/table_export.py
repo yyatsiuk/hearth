@@ -1,7 +1,7 @@
 """Write every row a save asks for: a whole workbook or CSV, or every row a query matched.
 
-Saving Caltrans's truck counts wrote the bounded reading, the first 200 rows of the sheet,
-and said nothing of it (2026-11-30, the owner's own use). A save now writes all rows of all
+Saving Caltrans's public truck-count workbook wrote the bounded reading, the first 200 rows of
+the sheet, and said nothing of it (2026-11-30). A save now writes all rows of all
 sheets, or every matched row with a query: CSV for a .csv path, otherwise one Markdown table
 per sheet under a "## Sheet:" heading. The reply says how many rows and sheets were written
 and why a save stopped short.

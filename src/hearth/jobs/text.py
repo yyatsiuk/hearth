@@ -4,7 +4,7 @@ Titles are compared word by word after folding common spellings ("Back-End", "Sr
 "Information Technology") and short forms, the same way on both sides, so "senior backend
 engineer" finds "Sr. Software Engineer, Back-End" and not "Backend Engineer", and "new grad
 registered nurse" finds "RN Residency Program". Features are whole words or phrases: "AI" is
-not found inside "OpenAI".
+not found inside "ClearAI".
 """
 
 import re

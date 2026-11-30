@@ -14,12 +14,8 @@
   absent: ["| 11 |"]
   max_reply: 4000
 
-- id: rental-cards-by-fields     # case 2: an average-rent table instead of the cards
-  pages: [zumper-mission-bay]
-  query: 2 bedroom in-unit laundry price sqft address
-  needles: ["100 Example St, San Francisco, CA 00000", "100 Example St", "$7,300", "In-unit laundry"]
-  absent: ["[Image:"]
-  max_reply: 4500
+# Case 2 (rental cards read by their fields) is covered by invented cards in
+# tests/unit/test_focused_reads.py; its stored page named one search's street addresses.
 
 - id: pdf-figure-numbers         # case 3: captions only, the numbers skipped
   pages: [nber-w34255]

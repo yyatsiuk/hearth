@@ -29,7 +29,7 @@ LIBRARY = {
     "@type": "Library",
     "name": "King Library",
     "url": URL,
-    "telephone": "+1-408-808-2000",
+    "telephone": "+1-408-555-0142",
     "address": {
         "@type": "PostalAddress",
         "streetAddress": "150  E San Fernando St",
@@ -53,7 +53,7 @@ def test_a_library_page_opens_with_its_own_facts_and_keeps_its_text() -> None:
     facts, end, body = doc.markdown.partition(FACTS_END)
     assert end and doc.markdown.startswith("**Place** King Library (Library)\n")
     assert "- **Address** 150 E San Fernando St, San Jose, California 95112, US" in facts
-    assert "- **Phone** +1-408-808-2000" in facts
+    assert "- **Phone** +1-408-555-0142" in facts
     assert "- **Hours** Mon-Thu 8:00-20:00 · Fri-Sat 8:00-18:00 · Sun 13:00-18:00" in facts
     assert "- **Coordinates** 37.3356906, -121.8852558" in facts
     # The weekday comes from the capture's own time, never from the clock.
