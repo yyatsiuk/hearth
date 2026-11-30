@@ -11,6 +11,7 @@ from hearth.cache import SQLiteCache, document_key
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.output import render_document, render_outline_document
+from hearth.read_focus import focused
 from tests.support.reply_service import installed_replies
 
 
@@ -69,6 +70,33 @@ async def test_time_limited_read_is_not_cached_but_a_page_window_is(tmp_path: Pa
     window = partial()
     await cache.put(window.url, options, window)
     assert await cache.get(window.url, options) is not None
+
+
+def test_a_search_stopped_by_time_says_which_pages_it_searched() -> None:
+    searched = partial("pdf_time_limit", last=412, total=480)
+    searched = searched.model_copy(update={"meta": {**searched.meta, "pdf_search": "true"}})
+    assert (
+        "Partial PDF: only pages 1-412 of 480 were searched for the query; parsing stopped at "
+        "the time limit. Continue with first_page=413." in _head(render_document(searched))
+    )
+
+
+async def test_a_query_never_reuses_a_cached_page_window(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 17, 1, tzinfo=UTC).timestamp()
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: now)
+    options = ScrapeOptions()
+    window = partial()
+    await cache.put(window.url, options, window)
+    with focused("cooling tower", 1000):
+        assert await cache.get(window.url, options) is None
+    whole = window.model_copy(
+        update={"meta": {"pdf_search": "true"}, "diagnostics": Diagnostics(), "markdown": "All."}
+    )
+    await cache.put(whole.url, options, whole)
+    with focused("cooling tower", 1000):
+        assert (found := await cache.get(whole.url, options)) and found.markdown == "All."
+    # A read without a query still gets its own window.
+    assert (found := await cache.get(window.url, options)) and found.meta == window.meta
 
 
 def test_first_page_is_part_of_the_cache_key_only_when_set() -> None:

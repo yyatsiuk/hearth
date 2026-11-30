@@ -612,6 +612,32 @@ hung parse and the native library never shares a thread:
   request. Continue with first_page=301." Page comments keep the PDF's own page numbers,
   and a heading level inherited from a bookmark before the window still nests the window's
   headings. A `first_page` past the end is `error` (`pdf_page_range`).
+- **A read with a query searches every page the time allows.** The window is for reading
+  in order; a question's answer can be anywhere. With `query` on `scrape` (MCP and CLI;
+  not with `save_to` or `section`) the parser has no page cap, only the time limit below,
+  from page 1 or `first_page` to the end (`pdf_search` in `meta`). `batch_scrape` and a
+  search's `scrape_top` carry their query into the read only for data files, so they still
+  read a PDF's first window. When the time limit stops a search, the line says which pages
+  were searched, for example "Partial PDF: only pages 1-412 of 480 were searched for the
+  query; parsing stopped at the time limit. Continue with first_page=413." A read without a
+  query keeps its window and its line. The cache keeps the two apart: a searched reading is
+  stored under its own key, and a query never reuses a window that stopped at the cap
+  before the end (`cache.py`). Measured 2026-11-30 on the California Transportation
+  Commission's 480-page 2026 SHOPP (6.2 MB; 2 pages without a text layer, read by OCR):
+  converting runs at about 105 pages a second (page 300 at 2.8 s, page 480 at 4.5 s, three
+  runs, load average 4.4). Asked for one county's pavement work on one route, the read
+  returned pages 1-300 (68,925 words, parsed in 4.45 s) with passages from page 280 and
+  earlier, while every page naming both that county and that route lies on pages
+  305-312. Now it searches all 480 pages (108,449 words, parsed in 5.8 s at load average
+  7.7; 10.7 s of daemon time with the 6.2 MB download and 13.3 s for the command from a
+  cold home, 0.85 s for a repeat from the cache), and the passages come from pages 304-312
+  and 452. The 15 s
+  parse limit, the 50 MiB size cap and the OCR stop rule are unchanged; the 300-page cap
+  still bounds a read without a query (set on 2026-11-17 in `fcffc2de` to fit the time
+  limit, below). Bookmark positions are located only on the first 300 pages read, as in a
+  window (each costs a page load: 13 s for all of Django's 2,953-page manual, below);
+  later pages place bookmarks by title alone. On the SHOPP (22 bookmarks) the Markdown was
+  identical either way.
 - **Why 300.** Parsing has 15 s (`PDF_TIMEOUT_S`) inside the 30 s scrape deadline. CPU
   time to page N, which is close to wall time on an idle machine, measured on 12 public
   PDFs of 181 to 2,953 pages on 2026-11-17: page 300 took 4.7-8.9 s on 9 of the 10 that
@@ -1876,6 +1902,32 @@ relay yet, and a pin must never fall back to direct.
   `DevToolsActivePort` and Playwright attaches with `connect_over_cdp`.
   `--use-mock-keychain` (Playwright's own default) encrypts the throwaway profile's
   cookies with a mock key instead of reading the person's "Chrome Safe Storage" secret.
+- **Plain-http addresses.** `--disable-features=...,HttpsFirstBalancedModeAutoEnable,
+  HttpsFirstBalancedMode` turns off Chrome's warn-before-http setting ("Always use secure
+  connections", on by default in recent Chrome), as Playwright's own launch does for the
+  first name. On 2026-11-30 (Chrome 158) `http://caltrans.ca.gov/<path>` answered
+  `Status: ERROR (network)`, "net::ERR_BLOCKED_BY_CLIENT", "Check the URL and network
+  connection". Traced through CDP: Chrome upgraded the address to
+  `https://caltrans.ca.gov/<path>` itself (an internal 307 with
+  `Non-Authoritative-Reason: HttpsUpgrades`, before hearth saw any request), that host
+  refuses https connections, and the balanced mode then cancelled the http fallback with
+  `ERR_BLOCKED_BY_CLIENT` to show a person a warning (Chromium's
+  `HttpsUpgradesNavigationThrottle::WillRedirectRequest`). hearth's request guard admitted
+  every request it was shown and failed none, so no line of hearth blocked it; the launch
+  arguments lacked the switch Playwright's launch carries. With the switch, the same read
+  upgraded, fell back to http, followed the site's `302` to `https://dot.ca.gov/<path>` and
+  returned the page (`ok`, 1,692 words, 6.1 s of daemon time and 7.7 s for the command
+  from a cold home; the failure had taken 2.4 s). Chrome still tries https
+  first, and every hop still passes hearth's guard: host admission and the policy gate on
+  each request, the private-address check on each redirect target and connected peer. The
+  plain-HTTP reader already followed such a redirect with the same checks on each hop
+  (`direct.py`, at most 10 redirects). A refusal inside hearth is no longer reported as
+  the user's network problem: Chrome's own block is `error` (`browser_refused`), naming the
+  https address Chrome tried or the redirect target, and a refusal by hearth's host policy
+  is `error` (`policy_refused`) with the policy's reason; in the browser the evidence also
+  names the redirect target it refused. Not covered by a fixture: Chrome does not upgrade
+  loopback addresses, so the local test pages cannot reproduce the upgrade; the unit tests
+  hold the launch switch, the refusal reports and both readers' redirect checks.
 - Never take focus. Playwright's `new_page` raises a foreground window, and on macOS that
   activates Chrome and pulls the person out of the app they are using. Each page is
   instead created with CDP `Target.createTarget {newWindow, background: true}` in its own
@@ -2928,6 +2980,26 @@ query or fragment that could identify an item is insufficient. The landing page 
 establish whether the item is available elsewhere. Stronger evidence of a visitor check
 or login still determines its own status.
 
+**A redirect to the site's own error page** is `not_found` (`error_redirect`), and the
+evidence names the address the read was sent to. On 2026-11-30 two Caltrans pages
+(`dot.ca.gov`, a Sitecore site) answered `302` to
+`/Configuration/Error-Pages/Error-404-Page?item=<the requested path>`, which answered 200
+with the title "Content Not Available" and 64 words (a notice and six links); the browser
+and plain HTTP both returned it as `ok`, so the caller was told a gone page had been read. The rule
+(`detect.error_landing`) applies when the final path differs from the requested one, the
+page is short (under 350 words), and the requested path does not itself name an error page
+(`/docs/http/404` is an article about the status). Then either a final path segment names
+a missing page as a whole (`404`, `410`, `notfound`, `pagenotfound.aspx`,
+`Error-404-Page`), or the final path names a generic error page (`error.aspx`,
+`errors`) or a title part says the content is missing ("Content Not Available", "Page not
+found"), and the page's text uses none of the words of the requested address's last
+segment (three letters or more). A page titled "Not available" that was not redirected
+stays a page, and so does a redirected one that talks about what was asked for. A cached
+`ok` copy that meets the rule is read again. Both Caltrans addresses now answer
+`Status: NOT_FOUND (error_redirect)` in 8.2-8.8 s of daemon time from a cold home (10.2-10.4
+s for the whole command), of which 4.2-4.3 s is the look for an archived copy that every
+gone page gets (Copies, section 5); before, the first answered `ok` in 4.4 s (6.5 s).
+
 On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
 returned full product pages as well as visitor checks. The Walmart milk's visible price
 was $3.62. Its original Markdown omitted that price while retaining prices for other
@@ -3123,10 +3195,15 @@ product pages; a synthetic page with two `JobPosting` items is a list and gets n
 with kind `job` and an employer reads in full (Greenhouse, Lever, SmartRecruiters:
 `boards.greenhouse.io/<token>`, `job-boards.greenhouse.io/<token>`, `jobs.lever.co/<token>`,
 `careers.smartrecruiters.com/<token>`) and the text read links to fewer postings than the
-page says it lists ("634 jobs"), its first content line says so and names the call: "This
-board lists 634 jobs and the text read holds 50 of them. `offers` with kind `job` and
-employer `anthropic` reads the whole board (CLI: `hearth offers job "<role>" --employer
-anthropic`)." The read gains the warning `board_list_not_read` (`engine/job_board_line.py`).
+page says it lists ("634 jobs"), its first content line says so: "This board lists 634
+jobs and the text read holds 50 of them." The read gains the warning `board_list_not_read`
+(`engine/job_board_line.py`). The cached reading stops there; the daemon adds the call that
+reads the whole board as the caller can make it (`daemon/documents.py`): for a session that
+lists `offers`, "`offers` with kind `job` and employer `anthropic` reads the whole board
+(CLI: `hearth offers job "<role>" --employer anthropic`)."; for any other caller,
+"`hearth offers job "<role>" --employer anthropic` reads the whole board."; nothing when
+the offer kinds are not installed. Until 2026-11-30 every caller was told to call `offers`,
+also under `core`, `small` and `research`, which do not list it.
 The call spells an employer as a board token, so a token that is not plain lower-case
 letters and digits gets no line; Ashby is left out because a large Ashby feed passes the
 reader's cap.
@@ -3319,10 +3396,10 @@ read returned the protected content.
 | `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `http_401`, `http_403`, `http_429` | The site requires a human-operated browser. Do not retry. Open it in the person's own browser. |
 | `login_wall` | — | The content needs an account: a short page with a sign-in title, a password field, or a 401 that shows one or names an authentication scheme (`WWW-Authenticate`). A 401 HTML page with none of these is the site's edge refusing the reader, `blocked` (`http_401`), and its next step says the page's full address, the one the site links to, may read. A service's JSON or text 401 still needs an account. |
 | `consent_wall` | — | Content is withheld until a consent choice is made. |
-| `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
+| `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | HTTP 404 or 410, a redirect to the site's home page or to its error page (both above, before Block detection), or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `browser_refused`, `policy_refused` | The underlying error in one line. `browser_refused` and `policy_refused` are refusals inside hearth (Chrome's own block, hearth's host policy; Browser tier), never called a network fault. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read (or, for a read with a query, searched) and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 **An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
 `article-medium-airbnb` came back `error` (Medium's "500 Apologies, but something went
@@ -4802,6 +4879,30 @@ system temp directories, `~/.hearth/out`, or roots added in config. `save_to` wi
 `section` writes only that section, and the reply gives the size written. A crawl, batch
 or library index longer than 30 pages comes back as counts by status, the failed pages and
 the first pages, with the path of the full `index.md`.
+
+### The offer kinds are optional
+
+The priced-offer kinds (`cars/`, `homes/`, `jobs/`, `products/`, `availability/`,
+`offers.py`, `availability_types.py`, `cli_cars.py`, `cli_offers.py` and
+`daemon/offer_*.py`; the map is `docs/OFFERS_BOUNDARY.md`) sit behind one seam, a
+maintainer decision of 2026-11-30. The rest of `src/hearth`, the core, imports none of
+them; `tests/unit/test_repo_rules.py` fails on such an import. `registry.py` imports one
+module by name, `hearth.offers`, and keeps what its `register()` returns: the `offers` tool
+(its definition, its dispatch, the argument-error reply of each family, and for each name
+a call may use whether it stops when the caller leaves, its usage-statistics category and
+the long read timeout of a paced series), the `hearth offers` group with the hidden
+`availability` and `cars` commands, and three page hooks of a browser read: wait before the
+snapshot, observe the browser session and add to the document, rewrite the document from
+its snapshot. A hook decides from the URL whether a page is its own. A
+`ModuleNotFoundError` naming that module or an offer package means the kinds are absent;
+any other error in their code propagates.
+
+Without them the core is whole: `all` lists fourteen tools, there is no `hearth offers`,
+an `offers` call answers "The priced-offer tools (offers) are not installed in this
+hearth.", travel pages read as ordinary pages, and `hearth doctor` says so in one line.
+With them, every listing, reply, command and daemon route is what it was, and an older
+client's `availability` and `cars` calls still work. The Census place table, which
+publisher records read too, moved from `cars/` into the core.
 
 ### Live offers
 
@@ -7636,7 +7737,7 @@ reply lists it under, `[Primary source] <publisher>'s own ...`. The daemon
 first and counts them in `pages`; the search still runs and the other sources follow; a
 `site` restriction gets none. Each helper is a pure function of the question and the day.
 Places come from the Census Gazetteer points already in the repository (`record_places.py`
-reads `cars/census_2025_points.tsv.gz`; no outside geocoder): "City, ST" or "City, State",
+reads `census_2025_points.tsv.gz`, which the car reader reads too; no outside geocoder): "City, ST" or "City, State",
 never a city alone (there are 30-odd Bostons), coordinates written in the question, or a
 state named in full, whose box is that of its places padded by 0.3 degrees.
 

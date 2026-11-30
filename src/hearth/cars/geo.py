@@ -4,6 +4,7 @@ import gzip
 import re
 import unicodedata
 from functools import cache, lru_cache
+from importlib.resources import files
 from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 
@@ -12,7 +13,8 @@ from pathlib import Path
 # https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_zcta_national.zip
 # Keep USPS, NAME (without the LSAD legal suffix) or GEOID (for ZCTAs), INTPTLAT and
 # INTPTLONG to five decimals. INTPT is a Census internal point, a proxy for the centre.
-_POINTS = Path(__file__).with_name("census_2025_points.tsv.gz")
+# The table sits in the core, whose publisher records read it too (record_places.py).
+_POINTS = Path(str(files("hearth") / "census_2025_points.tsv.gz"))
 _LOCATION = re.compile(r"([^,]+),\s*([A-Za-z]{2})(?:,\s*(?:US|USA))?", re.IGNORECASE)
 # The Gazetteer's place for listings that say Boise, ID is Boise City.
 _PLACE_ALIASES = {("ID", "boise"): ("ID", "boise city")}

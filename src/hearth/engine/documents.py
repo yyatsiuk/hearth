@@ -3,7 +3,6 @@
 import re
 from dataclasses import replace
 
-from hearth.availability.public_page import with_public_travel
 from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
@@ -29,6 +28,7 @@ from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.table_coverage import drawing_warnings
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
+from hearth.registry import rewrite
 
 
 def stats(markdown: str, links: tuple[str, ...] = ()) -> DocStats:
@@ -104,7 +104,7 @@ def from_snapshot(
     settle_ms: int | None = None,
     *,
     product_root: Node | None = None,
-    public_travel: bool = False,
+    page_hooks: bool = False,
     include_selections: bool = True,
 ) -> Document:
     # Before every reader below: a shop page's own choice of the reader's store or ZIP.
@@ -135,7 +135,7 @@ def from_snapshot(
         requested_url=snapshot.url,
         snapshot=snapshot,
     )
-    if verdict.block and verdict.block.kind == "home_redirect":
+    if verdict.block and verdict.block.kind in {"home_redirect", "error_redirect"}:
         return Document(
             url=snapshot.url,
             final_url=snapshot.final_url,
@@ -198,8 +198,9 @@ def from_snapshot(
     )
     if not document.ok:
         return document
-    if public_travel:
-        document = with_public_travel(document, snapshot)
+    if page_hooks:
+        # A registered page hook rewrites a page it owns (the priced-offer kinds' travel pages).
+        document = rewrite(document, snapshot)
     if product_root is not None:
         return with_empty_app(
             with_product_facts(document, replace(snapshot, root=product_root), known_product=True),

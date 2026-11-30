@@ -56,6 +56,9 @@ def exporting(export: Export | None) -> Iterator[None]:
 
 
 current_focus: ContextVar[Focus | None] = ContextVar("hearth_read_focus", default=None)
+# Meta of a PDF read for a query: every page the time allowed, not one window (pdf.py). The
+# cache keeps it apart from the window an ordinary read stores (cache.py).
+PDF_SEARCH = "pdf_search"
 # A whole read whose reply is shown, not saved: a data file over the inline cap then answers
 # with its columns and first rows instead of a size error (the scrape tool sets it).
 table_preview: ContextVar[bool] = ContextVar("hearth_table_preview", default=False)

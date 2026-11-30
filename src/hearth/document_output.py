@@ -14,6 +14,7 @@ from hearth.paging import _slice
 from hearth.passage_excerpt import Selection
 from hearth.passage_history import History, remember
 from hearth.passages import selection
+from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line
 from hearth.saved_body import writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
@@ -70,7 +71,7 @@ _WARNING_NOTES = {
         "The site's API did not answer (quota or outage); this is the rendered page instead."
     ),
     # A long PDF is read a window of pages at a time; the rest needs another request.
-    "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were read{why}",
+    "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were {read}{why}",
     # Recognised text misreads characters a text layer never would; say which pages it is.
     "pdf_ocr": (
         "OCR text: {ocr_pages} read had no usable text layer, so their text was recognised "
@@ -135,6 +136,8 @@ def _note_fields(doc: Document) -> dict[str, object]:
         "ocr_pages": _ocr_pages(meta),
         "error_screen": _line(meta.get("error_screen", "an error message")),
         "posting_expired": _line(meta.get("posting_expired", "it has closed")),
+        # A read with a query searched every page it reached (engine/pdf.py).
+        "read": "searched for the query" if meta.get(PDF_SEARCH) == "true" else "read",
         **_copy_fields(meta),
     }
     if "pdf_partial" not in doc.diagnostics.warnings or not all(

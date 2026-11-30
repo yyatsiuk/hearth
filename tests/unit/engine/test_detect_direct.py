@@ -3,10 +3,10 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from hearth.engine.detect import detect
+from hearth.engine.detect import detect, stale_page_verdict
 from hearth.engine.direct import DirectClient, RawResource, content_kind, looks_direct
 from hearth.engine.http_first.extract import read_plain
-from hearth.models import ScrapeOptions
+from hearth.models import DocStats, Document, ScrapeOptions
 from hearth.ports import Admission
 from tests.support.engine_defaults import SchemeGate
 
@@ -212,6 +212,79 @@ def test_redirect_target_is_a_home_document(path: str, landing: str, status: str
     assert doc.status == status
     if status == "not_found":
         assert not doc.markdown and doc.block and landing in doc.block.evidence
+
+
+_UNAVAILABLE = (
+    "<h1>Thank you for visiting</h1><p>We are updating this site. The content you asked for"
+    " may be unavailable or may have moved. These links may help:</p><ul>"
+    '<li><a href="/travel">Travel</a></li><li><a href="/contact">Contact us</a></li></ul>'
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "landing", "title", "body", "status"),
+    [
+        # A missing page sent to the site's 404 page, answered with 200 (Sitecore's pattern).
+        (
+            "/programs/census/truck-volumes",
+            "/Configuration/Error-Pages/Error-404-Page?item=%2fprograms%2fcensus%2ftruck-volumes",
+            "Content Not Available | Agency",
+            _UNAVAILABLE,
+            "not_found",
+        ),
+        ("/files/annual-report", "/pagenotfound.aspx", "Agency", _UNAVAILABLE, "not_found"),
+        # Titled as missing content on another path, with none of the address's words.
+        (
+            "/projects/district-4/bay-county-bridge",
+            "/notices",
+            "Content Not Available | Agency",
+            _UNAVAILABLE,
+            "not_found",
+        ),
+        ("/reports/annual-traffic", "/error.aspx", "Agency", _UNAVAILABLE, "not_found"),
+        # Not redirected: a page titled "Not available" is still a page.
+        (
+            "/status/parking",
+            "/status/parking",
+            "Content Not Available | City",
+            "<p>Parking permits are not sold on weekends. Call the office.</p>",
+            "ok",
+        ),
+        # Redirected and titled so, but about the page that was asked for.
+        (
+            "/permits/parking-renewal",
+            "/permits/renewals",
+            "Page Not Available | City",
+            "<p>Parking renewal is closed online this week. Call the office.</p>",
+            "ok",
+        ),
+        # The address itself names an error page.
+        ("/docs/http/404", "/docs/status/404", "The 404 status | Docs", _UNAVAILABLE, "ok"),
+    ],
+)
+def test_redirect_to_the_sites_error_page_is_not_found(
+    path: str, landing: str, title: str, body: str, status: str
+) -> None:
+    origin = "https://example-forum.com"
+    html = f"<title>{title}</title><main>{body}</main>".encode()
+    raw = RawResource(origin + path, origin + landing, 200, {}, html, datetime.now(UTC))
+    doc = read_plain(raw, ScrapeOptions())
+    assert doc.status == status
+    if status == "not_found":
+        assert doc.block and doc.block.kind == "error_redirect"
+        assert origin + landing in doc.block.evidence and not doc.markdown
+    # A copy cached as a page before this rule is read again (router cache reuse).
+    page = Document(
+        url=raw.url,
+        final_url=raw.final_url,
+        status="ok",
+        content_type="html",
+        title=title,
+        markdown=body,
+        stats=DocStats(words=30),
+        fetched_at=raw.fetched_at,
+    )
+    assert stale_page_verdict(page) is (status == "not_found")
 
 
 def test_full_home_page_at_server_error_cannot_satisfy_the_requested_product() -> None:
