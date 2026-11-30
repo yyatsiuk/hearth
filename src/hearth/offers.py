@@ -101,15 +101,14 @@ def offer_arguments(family: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def _compact(schema: dict[str, Any]) -> dict[str, Any]:
-    """Use type unions for nullable fields and items for homogeneous pairs."""
+    """Use type unions for nullable values inside a pair and items for homogeneous pairs."""
     if (
         "anyOf" in schema
         and len(schema["anyOf"]) == 2
         and schema["anyOf"][1] == {"type": "null"}
         and isinstance(schema["anyOf"][0].get("type"), str)
     ):
-        value = schema["anyOf"][0]
-        value = _compact(value)
+        value = _compact(schema["anyOf"][0])
         if "enum" in value:
             value = {**value, "enum": [*value["enum"], None]}
         return {
@@ -138,7 +137,6 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         **travel,
         **{key: val for key, val in cars.items() if key not in {"zip", "price_usd", "topic"}},
         "kind": {
-            "type": "string",
             "enum": [
                 *PUBLIC_KINDS["availability"],
                 *CAR_TOPICS,
@@ -148,19 +146,22 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
             ],
         },
         "destination": cars["zip"],
-        "min_price": {"type": ["integer", "null"]},
-        "beds": {"type": ["integer", "array", "null"]},
-        "baths": {"type": ["number", "null"]},
-        "features": {"type": ["array", "null"], "items": {"type": "string"}},
-        "query": {"type": ["string", "null"]},
-        "employer": {"type": ["string", "null"]},
-        "sqft": {"type": ["integer", "null"]},
+        "min_price": {"type": "integer"},
+        "beds": {"type": ["integer", "array"]},
+        "baths": {"type": "number"},
+        "features": {"type": "array", "items": {"type": "string"}},
+        "query": {"type": "string"},
+        "employer": {"type": "string"},
+        "sqft": {"type": "integer"},
     }
     props = {key: _compact(value) for key, value in fields.items()}
+    # What a first call needs; a wrong call's reply has the rest: the car_check identity
+    # rule, the car_compare count, distance_m for hotels only, what each topic covers.
+    # Without "Travel needs destination and start." a car_rental call put the airport in
+    # origin, and without "topic" a car_model call left it out (evals/tool-calls, 2026-11-30).
     props["kind"]["description"] = (
-        "Travel needs destination and start. car_sale finds cars; car_check checks one; "
-        "car_compare checks 2-5; car_model needs make and model; product needs model, "
-        "or query for a kind of product; job needs query."
+        "Travel needs destination and start. car_check checks one car; car_model needs make, "
+        "model and topic; product needs model, or query for a kind of product; job needs query."
     )
     props["destination"]["description"] = (
         "City or airport; hotel: landmark, city also; car ZIP or City, ST; home: Area, City, ST; "
@@ -168,33 +169,25 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
     )
     props["end"]["description"] = "Calendar: at most 31 days from start."
     props["compare"]["description"] = "Hotel comparison needs property_name."
-    props["distance_m"]["description"] = "Hotel only, metres."
-    props["radius_mi"]["description"] = "Car/home radius, whole miles."
-    props["limit"]["description"] = "At most 20; cars cap a larger value."
-    props["trim"]["description"] = "Auctions: words in the lot title."
+    props["limit"]["description"] = "At most 20."
     props["max_price"]["description"] = (
         "Travel fare/night/rental total (train GBP); car/home whole USD."
     )
-    props["adults"]["description"] = "Flight/train: 1; car_rental: seats."
-    props["sort"]["enum"].insert(1, "site")
-    props["sort"]["enum"][-1:-1] = ["newest", "price_per_sqft", "pay"]
+    props["adults"]["description"] = "car_rental: seats."
+    first, *rest = props["sort"]["enum"]
+    props["sort"]["enum"] = [first, "site", *rest, "newest", "price_per_sqft", "pay"]
     props["beds"]["description"] = "n or [low, high]; 0 studio."
     props["baths"]["description"] = "At least."
     props["features"]["description"] = "Words each listing must show."
     props["topic"] = {
-        "type": ["string", "null"],
+        "type": "string",
         "description": "car_check (omit for all): "
         + ", ".join(CAR_TOPICS["car_check"])
         + ". car_model: "
         + ", ".join(CAR_TOPICS["car_model"])
-        + ". Specs covers decode, safety, economy. Model value covers guide and asking median."
-        " home_check: rent or sale.",
+        + ". home_check: rent or sale.",
     }
     props["urls"]["description"] = "car_check, home_check: one listing; car_compare: 2-5."
-    props["vin"]["description"] = (
-        "VIN, URL, or make/model + one year/mileage + ask in max_price; optional trim."
-    )
-    props["vins"]["description"] = "car_compare: 2-5 VINs."
     return Tool(
         name="offers",
         description=DESCRIPTION,

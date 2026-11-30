@@ -97,6 +97,13 @@ _CONNECTED_BROWSER = (
     if _SETTINGS and _SETTINGS.connected_mcp
     else "browser='connected' (a signed-in session) is switched off in this install."
 )
+# Evidence reads named pages in the owner's browser only in any-site mode
+# (daemon/evidence.py); other installs are not told about it on every turn.
+_EVIDENCE_BROWSER = (
+    " Named pages can use the owner's browser when any-site mode is enabled."
+    if _SETTINGS and _SETTINGS.connected_any_site.enabled
+    else ""
+)
 
 
 @tool(description="Public travel lookup.")
@@ -204,16 +211,13 @@ async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
 
 @tool(
     description=(
-        "Read a URL (HTTPS assumed if omitted). query selects passages, JSON/XML fields or a "
+        "Read a URL. query selects passages, JSON/XML fields or a "
         "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name. "
         "Use section for a heading, offset without "
-        "query for paging, or save_to for the full text. Long PDFs: first_page starts the next "
-        "window. Video reads include timestamped transcripts. fresh=true bypasses cache. "
-        "mode='full' includes surrounding page content. images=true lists links; "
-        "screenshots=true saves PNGs. 'Read instead' identifies copies. "
-        "fallback=false disables paid Firecrawl. browser_recovery overrides challenge retry; "
-        "browser_http=false forces rendering for HTML. timeout_s caps the read. "
-        "When told to use hearth unlock, ask the user before retrying. " + _CONNECTED_BROWSER
+        "query for paging, or save_to for the full text. Video reads include timestamped "
+        "transcripts. fresh=true bypasses cache. mode='full' includes surrounding page content. "
+        "images=true lists links. fallback=false disables paid Firecrawl. "
+        "browser_http=false forces rendering for HTML. " + _CONNECTED_BROWSER
     ),
 )
 async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -271,11 +275,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
 @tool(
     description=(
         "Map a long page before reading it: numbered headings with token sizes, in a few "
-        "hundred tokens. Then call scrape with section set to a number or title to read only "
-        "that part. A document with more than 80 sections lists its upper levels; pass "
-        "section here to list one section's subsections. Works on documentation, PDFs "
-        "(bookmarks become sections; first_page=N maps a long PDF's window starting at "
-        "page N) and video transcripts (chapters)."
+        "hundred tokens. Works on PDFs and video chapters."
     ),
 )
 async def outline(
@@ -303,8 +303,7 @@ async def outline(
     description=(
         "Read public URLs; a blocked page may get one read in the user's Chrome. "
         "Pass query for matching passages or CSV/XLSX rows within "
-        "max_chars_each per page. Repeated passages refer to the earlier URL. Keeps "
-        "completed pages on timeout. Use out_dir to save the full pages."
+        "max_chars_each per page. Use out_dir to save the full pages."
     ),
 )
 async def batch_scrape(
@@ -338,11 +337,9 @@ async def batch_scrape(
 
 @tool(
     description=(
-        "Find public URLs and snippets. Matched publisher records are marked Primary source. "
-        "Use evidence for a question, or scrape(url, query) "
-        "when you have the right URL. deep=true reads top pages for ranking, dates and short "
-        "passages. scrape_top adds passages or matching CSV/XLSX rows (max_chars_each per page); "
-        "fallback=false disables paid Firecrawl for those reads."
+        "Find public URLs and snippets. Use evidence for a question. deep=true reads top "
+        "pages for ranking, dates and short passages. scrape_top adds passages or matching "
+        "CSV/XLSX rows (max_chars_each per page)."
     ),
 )
 async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -378,15 +375,15 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
 
 @tool(
     description=(
-        "Find citable passages for a question. Searches then reads up to five pages. Pass "
-        "urls to compare up to five known sources without searching; for one known URL use "
+        "Find citable passages for a question: searches, then reads the top pages. Pass "
+        "urls to compare known sources without searching; for one known URL use "
         "scrape(url, query) for a focused read. For CSV/XLSX include row values and the exact "
         "column name in question. Keep the named publisher, date and field in "
         "question. Snippets can differ from page contents; check source dates. wait_s "
         "(default 6) runs after the search (with urls: after the request arrives). Left "
         "unset, the reply may wait up to 6 s more for a top-three result still being read, "
         "and every named url is asked despite hearth's own pacing; a set wait_s is a hard "
-        "limit. Named pages can use the owner's browser when any-site mode is enabled."
+        "limit." + _EVIDENCE_BROWSER
     ),
 )
 async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -430,10 +427,8 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
 
 @tool(
     description=(
-        "Search 1-10 queries concurrently with individual engine health. deep=true reads "
-        "the first results of each query before ordering them (slower; see search). "
-        "scrape_top shows passages for each search query within max_chars_each "
-        "characters; fallback=false disables paid Firecrawl for those reads."
+        "Run several searches concurrently; deep, scrape_top and fallback work as in "
+        "search, for each query."
     ),
 )
 async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -473,11 +468,9 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
 @tool(
     name="map",
     description=(
-        "List same-site URLs from sitemaps (robots.txt, indexes, gzip, text, the path's own "
-        "sitemap) and the start page; no recursive page crawl. URLs under the asked path come "
-        "first. More than 100 URLs come back as a summary by section with a sample, and every "
-        "URL is written to a file (one per line). save_to accepts a new, non-hidden document "
-        "path ending in .md, .markdown, .txt or .json."
+        "List same-site URLs from sitemaps and the start page. "
+        "More than 100 URLs come back as a summary with every URL written to a file. "
+        "save_to takes a new .md, .markdown, .txt or .json path."
     ),
 )
 async def site_map(
@@ -515,8 +508,8 @@ async def site_map(
 @tool(
     description=(
         "Crawl a public site into Markdown files, respecting robots.txt. Without include it "
-        "stays in the start URL's folder (after redirects); include globs match paths, "
-        '["/*"] is the whole site. Long runs return a job id.'
+        "stays in the start URL's folder; include globs match paths, "
+        '["/*"] is the whole site.'
     ),
 )
 async def crawl(
@@ -560,14 +553,10 @@ async def crawl_status(job_id: str) -> Reply:
 
 @tool(
     description=(
-        "Releases of a library since a date, newest first, with the project's own release "
-        "notes from its package registry and GitHub releases. Call it before using or "
-        "upgrading a library, with since set to your training cutoff, to learn what changed "
-        "after it: new versions, breaking changes, removals and deprecations. target is "
-        "pypi:<name>, npm:<name>, github:<owner>/<repo> or a PyPI, npm or GitHub project URL, "
-        "or python, node, go, rust, postgresql, kubernetes, php or ruby for its latest release "
-        "from the project's own release data; since is YYYY-MM-DD (without it: the current "
-        "and previous release only); max_chars (1,500-30,000) bounds the whole reply."
+        "Releases of a library since a date, newest first, with their release notes. "
+        "target is pypi:<name>, npm:<name>, github:<owner>/<repo> "
+        "or a PyPI, npm or GitHub project URL, or python, node, go, rust, postgresql, "
+        "kubernetes, php or ruby for its latest release; since is YYYY-MM-DD."
     ),
 )
 async def changes(

@@ -87,8 +87,7 @@ async def sync_library(folder: Path, limit: int, depth: int, *, dry_run: bool) -
 @tool(
     description=(
         "Mirror a documentation subtree as local Markdown files (the URL's folder and below), "
-        "so later questions are answered from library_search instead of the web. Refreshing "
-        "writes a new generation; the old one stays until the new crawl completes."
+        "so later questions are answered from library_search instead of the web."
     ),
 )
 async def library_add(
@@ -100,10 +99,7 @@ async def library_add(
 
 
 @tool(
-    description=(
-        "Search mirrored documentation. Returns ranked sections as file paths with line "
-        "ranges and the source URL; read only those lines (or scrape the URL with section)."
-    ),
+    description="Search mirrored documentation.",
 )
 async def library_search(
     query: str, site: str | None = None, limit: Annotated[int, Field(ge=1, le=50)] = 10

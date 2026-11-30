@@ -10,7 +10,8 @@ from hearth.tool_schema import lean_schema
 from tests.support.reply_service import installed_replies
 
 
-def test_annotations_go_and_what_a_validator_checks_stays() -> None:
+def test_annotations_and_restatements_go_and_what_a_validator_checks_stays() -> None:
+    bound = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
     schema = {
         "title": "scrapeArguments",
         "type": "object",
@@ -26,11 +27,23 @@ def test_annotations_go_and_what_a_validator_checks_stays() -> None:
             },
             "mode": {"default": "main", "enum": ["main", "full"], "title": "Mode"},
             "fresh": {"default": False, "title": "Fresh", "type": "boolean"},
+            "top": {"default": 0, "maximum": 5, "minimum": 0, "type": "integer"},
             "urls": {
                 "anyOf": [
                     {"items": {"title": "Item", "type": "string"}, "maxItems": 5, "type": "array"},
                     {"type": "null"},
                 ],
+                "default": None,
+            },
+            "time_range": {
+                "anyOf": [{"enum": ["day", "week"], "type": "string"}, {"type": "null"}],
+                "default": None,
+            },
+            # null is not "left out" here: the default is 6, so the pair stays.
+            "wait": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": 6},
+            # Only an argument's own pair goes; a null inside a value is part of the value.
+            "years": {
+                "anyOf": [{"prefixItems": [bound, bound], "type": "array"}, {"type": "null"}],
                 "default": None,
             },
         },
@@ -43,15 +56,14 @@ def test_annotations_go_and_what_a_validator_checks_stays() -> None:
         "properties": {
             "url": {"type": "string"},
             "title": {"type": "string", "default": "x"},
-            "default": {"anyOf": [{"minimum": 0, "type": "integer"}, {"type": "null"}]},
+            "default": {"minimum": 0, "type": "integer"},
             "mode": {"default": "main", "enum": ["main", "full"]},
-            "fresh": {"default": False, "type": "boolean"},
-            "urls": {
-                "anyOf": [
-                    {"items": {"type": "string"}, "maxItems": 5, "type": "array"},
-                    {"type": "null"},
-                ]
-            },
+            "fresh": {"type": "boolean"},
+            "top": {"maximum": 5, "minimum": 0, "type": "integer"},
+            "urls": {"items": {"type": "string"}, "maxItems": 5, "type": "array"},
+            "time_range": {"enum": ["day", "week"]},
+            "wait": {"anyOf": [{"type": "number"}, {"type": "null"}], "default": 6},
+            "years": {"prefixItems": [bound, bound], "type": "array"},
         },
     }
     assert schema == before
@@ -72,10 +84,13 @@ async def test_listed_tools_are_lean_and_calls_still_validate_against_the_full_s
     scrape = next(tool for tool in listed if tool.name == "scrape")
     assert scrape.input_schema["required"] == ["url"]
     assert scrape.input_schema["properties"]["max_chars"]["default"] > 0
-    assert {"type": "null"} in scrape.input_schema["properties"]["save_to"]["anyOf"]
-    # The schema a call is checked against is the one pydantic wrote, untouched.
-    with pytest.raises(ToolError, match="max_chars"):
-        await mcp_server.server.call_tool("scrape", {"url": "https://example.com", "max_chars": 0})
+    assert scrape.input_schema["properties"]["save_to"] == {"type": "string"}
+    # The schema a call is checked against is the one pydantic wrote, untouched: it still
+    # takes an explicit null, and still refuses what the full schema refuses.
+    arguments = {"url": "https://example.com", "max_chars": 0, "save_to": None, "offset": None}
+    with pytest.raises(ToolError, match="max_chars") as refused:
+        await mcp_server.server.call_tool("scrape", arguments)
+    assert "save_to" not in str(refused.value) and "offset" not in str(refused.value)
 
 
 def test_the_signed_in_browser_is_described_only_where_it_is_switched_on() -> None:

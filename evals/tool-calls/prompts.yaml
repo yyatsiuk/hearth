@@ -1,0 +1,197 @@
+# First calls from the tool listing: synthetic tasks, one per line of work an agent does.
+#
+# A model sees one hearth tool listing and writes its first call for each prompt; the call
+# is never executed (evals/tools/tool_calls.py). `expected` is the tool a reader of the
+# listing should pick, `kind` the offers kind, `needs` the arguments the call must carry.
+# Every tool of the full set is here, and every offers kind. Places are public cities and
+# airports; listings, VINs and job ids are made up; no person, street address or ZIP.
+
+- id: evidence-question
+  expected: evidence
+  prompt: In which year did the James Webb Space Telescope launch, and on which rocket?
+
+- id: evidence-urls
+  expected: evidence
+  needs: [urls]
+  prompt: >-
+    Compare what these two pages say about the default request timeout:
+    https://docs.example.org/client/timeouts and https://docs.example.net/http/timeouts
+
+- id: scrape-url
+  expected: scrape
+  prompt: Read https://docs.example.org/guide/install and tell me the first install command.
+
+- id: scrape-query
+  expected: scrape
+  needs: [query]
+  prompt: >-
+    The page https://docs.python.org/3/library/asyncio-task.html is long. What exception
+    does asyncio.timeout raise when the deadline passes?
+
+- id: scrape-pdf-window
+  expected: scrape
+  prompt: >-
+    Read pages 40 onwards of the long PDF https://reports.example.org/annual-2025.pdf and
+    give me the heading of the first section there.
+
+- id: outline-page
+  expected: outline
+  prompt: >-
+    Before reading it, show me the headings of the long page
+    https://docs.example.org/reference/configuration with their sizes.
+
+- id: batch-scrape
+  expected: batch_scrape
+  prompt: >-
+    Read all four of these pages and tell me which mentions rate limits:
+    https://docs.example.org/a, https://docs.example.org/b, https://docs.example.org/c,
+    https://docs.example.org/d
+
+- id: search-site
+  expected: search
+  needs: [site]
+  prompt: >-
+    Find URLs of pages on docs.djangoproject.com about database routers. I only want the
+    links, not answers.
+
+- id: search-urls
+  expected: search
+  prompt: List ten URLs of public pages that compare SQLite and DuckDB. Links only.
+
+- id: batch-search
+  expected: batch_search
+  prompt: >-
+    Run these three web searches at once and give me the top link of each:
+    "rust async runtime comparison", "tokio vs smol", "embassy embedded async".
+
+- id: map-site
+  expected: map
+  prompt: List the URLs that https://docs.example.org publishes in its sitemap.
+
+- id: crawl-site
+  expected: crawl
+  prompt: >-
+    Crawl the guide at https://docs.example.org/guide/ into the folder ./guide-mirror as
+    Markdown files, up to 50 pages.
+
+- id: crawl-status
+  expected: crawl_status
+  prompt: How far along is crawl job 3f9a1c0e5b7d42e8a6c1f0b2d4e6a8c0?
+
+- id: changes-since
+  expected: changes
+  needs: [since]
+  prompt: >-
+    My knowledge stops at 2025-01-01. What changed in the pydantic package on PyPI since
+    then, including breaking changes?
+
+- id: changes-latest
+  expected: changes
+  prompt: What is the latest released version of Node.js?
+
+- id: library-add
+  expected: library_add
+  prompt: >-
+    I will consult https://docs.example.org/sdk/ many times this week. Mirror it into the
+    local docs library.
+
+- id: library-search
+  expected: library_search
+  prompt: Search my mirrored documentation for "connection pool timeout".
+
+- id: library-sync
+  expected: library_sync
+  prompt: >-
+    Show what mirroring the docs for this project's dependencies would do, without
+    mirroring anything yet.
+
+- id: library-list
+  expected: library_list
+  prompt: Which documentation sites do I already have mirrored locally?
+
+- id: offers-flight
+  expected: offers
+  kind: flight
+  prompt: Find one-way flights from Boston to Lisbon on 2027-02-11 for one adult, nonstop if possible.
+
+- id: offers-calendar
+  expected: offers
+  kind: calendar
+  prompt: >-
+    Which days between 2027-02-01 and 2027-02-20 have the cheapest one-way fares from
+    Chicago to Denver?
+
+- id: offers-hotel
+  expected: offers
+  kind: hotel
+  prompt: >-
+    Hotels in Lisbon near Praça do Comércio from 2027-02-11 to 2027-02-14 under 200 a night
+    with free cancellation.
+
+- id: offers-rental
+  expected: offers
+  kind: rental
+  prompt: Vacation home rentals in Asheville, NC from 2027-03-04 to 2027-03-08 for four adults.
+
+- id: offers-car-rental
+  expected: offers
+  kind: car_rental
+  prompt: >-
+    Price an SUV rental car picked up at Denver airport on 2027-02-18 and returned on
+    2027-02-22.
+
+- id: offers-train
+  expected: offers
+  kind: train
+  prompt: Train fares from London to Paris on 2027-02-20 for one adult.
+
+- id: offers-car-sale
+  expected: offers
+  kind: car_sale
+  prompt: >-
+    Used Toyota RAV4, model years 2021 to 2023, under 30,000 USD and under 40,000 miles,
+    for sale near Austin, TX.
+
+- id: offers-car-check
+  expected: offers
+  kind: car_check
+  prompt: Is this car fairly priced, and what is its history? VIN 1FTEW1EP5MKD00042.
+
+- id: offers-car-compare
+  expected: offers
+  kind: car_compare
+  prompt: >-
+    Compare these two used-car listings side by side:
+    https://cars.example.com/listing/1001 and https://cars.example.com/listing/1002
+
+- id: offers-car-model
+  expected: offers
+  kind: car_model
+  prompt: What are the known problems of the 2019 Honda Odyssey?
+
+- id: offers-home-rent
+  expected: offers
+  kind: home_rent
+  prompt: Two-bedroom apartments for rent in Capitol Hill, Seattle, WA under 3,000 USD a month.
+
+- id: offers-home-sale
+  expected: offers
+  kind: home_sale
+  prompt: Houses for sale in Boise, ID with at least three bedrooms under 500,000 USD.
+
+- id: offers-home-check
+  expected: offers
+  kind: home_check
+  prompt: >-
+    Is this rental listing fairly priced for its area?
+    https://homes.example.com/rentals/listing/77
+
+- id: offers-product
+  expected: offers
+  kind: product
+  prompt: What do stores charge right now for the Sony WH-1000XM6 headphones?
+
+- id: offers-job
+  expected: offers
+  kind: job
+  prompt: Remote senior Python engineer job postings paying at least 180,000 USD a year.
