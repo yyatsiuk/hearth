@@ -7439,7 +7439,7 @@ reply lists it under, `[Primary source] <publisher>'s own ...`. The daemon
 first and counts them in `pages`; the search still runs and the other sources follow; a
 `site` restriction gets none. Each helper is a pure function of the question and the day.
 Places come from the Census Gazetteer points already in the repository (`record_places.py`
-reads `cars/census_2025_points.tsv.gz`; no outside geocoder): "City, ST" or "City, State",
+reads `census_2025_points.tsv.gz`, which the car reader reads too; no outside geocoder): "City, ST" or "City, State",
 never a city alone (there are 30-odd Bostons), coordinates written in the question, or a
 state named in full, whose box is that of its places padded by 0.3 degrees.
 
