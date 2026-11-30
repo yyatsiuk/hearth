@@ -119,7 +119,9 @@ What a site operator may care about, with the default of each:
   [Connected browser](docs/CONNECTED_BROWSER.md)
 - **A paid reading service (off).** You can configure Firecrawl, with a monthly credit
   cap, to read pages hearth could not.
-- **A Chrome-like TLS transport for file URLs (off).** It needs an optional extra install.
+- **An HTTP client with Chrome's network signature (off).** For public HTML and files,
+  hearth can use an HTTP client that presents Chrome's TLS and header signature instead of
+  opening the browser. It needs an optional extra install.
   [Browser-like HTTP](docs/BROWSER_HTTP.md)
 - **Video captions.** Platforms withhold captions from automated browsers, so hearth fetches
   captions and metadata with [yt-dlp](https://github.com/yt-dlp/yt-dlp). It never downloads
@@ -135,6 +137,6 @@ What a site operator may care about, with the default of each:
 ## Licence
 
 [Apache-2.0](LICENSE); keep the licence and [NOTICE](NOTICE) files when you redistribute
-hearth. Every Python package it installs is under a permissive licence, and a test fails if
-a known copyleft package is declared, locked or imported. Search runs SearXNG (AGPL-3.0) as
-its unmodified official container, a separate service hearth talks to over HTTP.
+hearth. Its Python dependencies are permissively licensed, and a test enforces it. Search
+runs SearXNG (AGPL-3.0) as its unmodified official container, a separate service hearth
+talks to over HTTP.
