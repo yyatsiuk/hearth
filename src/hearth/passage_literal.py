@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from hearth.passage_blocks import Block
+from hearth.passage_table_headers import NUMBER_CELL, cells
 
 _QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
@@ -180,14 +181,59 @@ def absent_values(markdown: str, query: str) -> tuple[str, ...]:
 
     msg.com's Jingle Ball page states its date and no time or price; asked for "show time
     doors price", the reply showed "Mobile Tickets" and said nothing of the rest
-    (2026-11-26).
+    (2026-11-26). A table of plain numbers under a title that names prices or money states
+    prices without a currency sign (`priced_numbers`).
     """
     text = text_read(markdown)
     return tuple(
         kind
         for kind, asks in _VALUE_ASKS.items()
-        if asks.search(query) and not _VALUE_SEEN[kind].search(text)
+        if asks.search(query)
+        and not _VALUE_SEEN[kind].search(text)
+        and not (kind == "a price" and priced_numbers(text))
     )
+
+
+# A title, column or heading line that says its numbers are prices or money.
+_PRICE_TITLE = re.compile(
+    r"\b(?:prices?|costs?|fees?|fares?|dollars?|cents?|usd|euros?|eur|gbp|yen)\b|[$€£¥]", re.I
+)
+_DECIMAL = re.compile(r"(?<![\w.,/:-])\d[\d,]*\.\d+(?![\w/:]|\.\d)")
+_TABLE_RULE = re.compile(r"\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*")
+_YEAR_CELL = re.compile(r"(?:19|20)\d{2}")
+_NUMBER_LINES = 3  # consecutive lines holding a plain number: a table, not a stray figure
+_TITLE_LINES = 3  # lines above them that can name what the numbers are
+_ROW_CHARS = 200
+
+
+def _plain_number(line: str) -> bool:
+    if len(line) > _ROW_CHARS or line.startswith("#"):
+        return False
+    if line.startswith("|"):
+        values = cells(line)[1:]
+        return any(NUMBER_CELL.fullmatch(v) and not _YEAR_CELL.fullmatch(v) for v in values)
+    return bool(_DECIMAL.search(line))
+
+
+def priced_numbers(text: str) -> bool:
+    """A run of lines holding plain numbers under a title, column or heading naming prices.
+
+    EIA's weekly gasoline table prints "11/23 3.642" under "Weekly U.S. Regular All
+    Formulations Retail Gasoline Prices (Dollars per Gallon)"; the reply said the page did
+    not contain a price (2026-11-30).
+    """
+    lines = [
+        s for line in text.splitlines() if (s := line.strip()) and not _TABLE_RULE.fullmatch(s)
+    ]
+    run, heading = 0, ""
+    for i, line in enumerate(lines):
+        heading = line if line.startswith("#") else heading
+        run = run + 1 if _plain_number(line) else 0
+        start = i - run + 1
+        titles = (*lines[max(0, start - _TITLE_LINES) : start], heading)
+        if run == _NUMBER_LINES and any(_PRICE_TITLE.search(s) for s in titles):
+            return True
+    return False
 
 
 def other_forms(markdown: str, asked: Asked) -> tuple[str, ...]:
