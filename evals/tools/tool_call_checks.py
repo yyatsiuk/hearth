@@ -13,7 +13,7 @@ from typing import Any
 
 from hearth.availability.query import Lookup
 from hearth.changes.target import parse_since, parse_target
-from hearth.daemon import tool_registry
+from hearth.daemon import offer_tools, tool_registry
 from hearth.daemon.client import _job_path
 from hearth.daemon.offer_car_plan import plan
 from hearth.daemon.offer_home_check import check_ask
@@ -40,7 +40,7 @@ def _offer_problem(arguments: dict[str, Any]) -> str:
     elif family == "cars" and arguments["kind"] in CAR_TOPICS:
         plan(arguments)
     else:
-        registered = tool_registry._tools.get_tool(family)
+        registered = offer_tools._family.get_tool(family)  # the older availability and cars
         assert registered is not None
         values = registered.fn_metadata.validate_arguments(offer_arguments(family, arguments))
         if family == "availability" and (issue := Lookup.model_validate(values).unsupported):

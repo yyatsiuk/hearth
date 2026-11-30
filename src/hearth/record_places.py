@@ -1,10 +1,11 @@
 """US places a question names, as coordinates from the Census table already in the repository.
 
-The car reader ships the 2025 Census Gazetteer internal points of every US place
-(`cars/census_2025_points.tsv.gz`, public domain). Publisher records that take a point
-(an NWS forecast, a trials search by distance, an earthquake query) read it here; nothing
-is sent to an outside geocoder. A place is named as "City, ST" or "City, State" so that
-one of the 30-odd Bostons is not guessed; a state alone gives the box around its places.
+The core ships the 2025 Census Gazetteer internal points of every US place
+(`census_2025_points.tsv.gz`, public domain), which the car reader reads too. Publisher
+records that take a point (an NWS forecast, a trials search by distance, an earthquake
+query) read it here; nothing is sent to an outside geocoder. A place is named as "City, ST"
+or "City, State" so that one of the 30-odd Bostons is not guessed; a state alone gives the
+box around its places.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 
-_TABLE = files("hearth.cars") / "census_2025_points.tsv.gz"
+_TABLE = files("hearth") / "census_2025_points.tsv.gz"
 STATES = {
     "alabama": "AL",
     "alaska": "AK",
