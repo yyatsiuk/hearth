@@ -13,7 +13,7 @@ ASKED = Subject(beds=2, price=Decimal(5200), baths=Decimal(2), sqft=1050)
 def _unit(ident: str, rent: int, **fields: object) -> object:
     base = {
         "address": f"{ident} A St",
-        "zip": "00000",
+        "zip": "60614",
         "rent_usd": rent,
         "price_basis": "unit",
         "beds": 2,
@@ -33,9 +33,9 @@ def test_only_comparable_units_count() -> None:
         _unit("big", 4000, sqft=1400),  # more than 25% larger
         _unit("nosize", 6000, sqft=None),  # size not stated still compares
         _unit("three", 4000, beds=3),  # other bedrooms are outside the search
-        _unit("away", 4000, zip="94110"),  # outside the place
+        _unit("away", 4000, zip="60622"),  # outside the place
     )
-    found = standing(ASKED, homes(query(destination="00000", beds=(2, 2)), rows))
+    found = standing(ASKED, homes(query(destination="60614", beds=(2, 2)), rows))
     assert len(found.comparables) == 9 and not found.rough
     assert found.left_out == {
         "building starting prices": 1,
@@ -51,7 +51,7 @@ def test_only_comparable_units_count() -> None:
 
 def test_few_comparables_are_rough_and_the_position_is_still_given() -> None:
     rows = tuple(_unit(str(i), rent) for i, rent in enumerate((5000, 5200, 5400)))
-    found = standing(ASKED, homes(query(destination="00000", beds=(2, 2)), rows))
+    found = standing(ASKED, homes(query(destination="60614", beds=(2, 2)), rows))
     assert found.rough and found.position == "within the typical range"
 
 
@@ -59,7 +59,7 @@ def test_the_subject_is_not_its_own_comparable() -> None:
     rows = (_unit("me", 5200), _unit("other", 5600))
     found = standing(
         Subject(beds=2, price=Decimal(5200), key="zillow/me"),
-        homes(query(destination="00000", beds=(2, 2)), rows),
+        homes(query(destination="60614", beds=(2, 2)), rows),
     )
     assert [r.key for r in found.comparables] == ["zillow/other"]
     assert found.position == "below the typical range"

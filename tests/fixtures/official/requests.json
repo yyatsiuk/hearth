@@ -64,10 +64,10 @@
     "fact": "4.1"
   },
   {
-    "page": "[private text removed]",
+    "page": "https://www.cpsc.gov/Recalls/2026/Acme-Outdoor-Recalls-Trailhead-Camp-Stoves-Due-to-Burn-Hazard",
     "requests": [
       [
-        "https://www.saferproducts.gov/RestWebServices/Recall?format=json&RecallURL=https%3A%2F%2Fwww.cpsc.gov%2FRecalls%2F2026%2FJoolz-Recalls-Aer2-Car-Seat-Adapters-for-Strollers-Due-to-Risk-of-Serious-Injury-from-Fall-Hazard",
+        "https://www.saferproducts.gov/RestWebServices/Recall?format=json&RecallURL=https%3A%2F%2Fwww.cpsc.gov%2FRecalls%2F2026%2FAcme-Outdoor-Recalls-Trailhead-Camp-Stoves-Due-to-Burn-Hazard",
         "product.json"
       ]
     ],

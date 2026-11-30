@@ -50,7 +50,7 @@ CASES = [
     (minimum_wage, "Compare the 2026 state minimum wage in California, Washington and Texas, "
                    "each with the effective date and the state agency page that states it.",
      ["https://www.dol.gov/agencies/whd/minimum-wage/state"]),
-    (uscis_fees, "What are the current USCIS filing fees for Form I-140 and Form I-765, and when "
+    (uscis_fees, "What are the current USCIS filing fees for Form N-400 and Form N-600, and when "
                  "did the fee schedule take effect?",
      ["https://www.uscis.gov/sites/default/files/document/forms/g-1055.pdf"]),
 ]  # fmt: skip
@@ -77,15 +77,15 @@ TWINS = [
              "2026?"),
     (scores, "How many NFL games are played each season?"),
     (gas, "What is the lowest regular gasoline price per gallon currently displayed on "
-          "GasBuddy's San Mateo city list?"),
+          "GasBuddy's Tucson city list?"),
     (gas, "Natural gas prices at the Henry Hub in Texas this week"),
     (minimum_wage, "What is the federal minimum wage in Texas?"),
     (scotus, "Which justice recorded that she would deny the application for a stay in the "
              "November 2026 Supreme Court per curiam?"),
     (minimum_wage, "What general statewide minimum hourly wage did California announce for "
                    "January 1, 2027?"),
-    (minimum_wage, "[private text removed]"),
-    (uscis_fees, "How long does USCIS take to process Form I-765?"),
+    (minimum_wage, "What minimum hourly wage did the City of Tucson set for January 1, 2027?"),
+    (uscis_fees, "How long does USCIS take to process Form N-400?"),
     (register, "When did the FTC's final action restoring its pre-2024 Negative Option Rule "
                "text take effect?"),
 ]  # fmt: skip

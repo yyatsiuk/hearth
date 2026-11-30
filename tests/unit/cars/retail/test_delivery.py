@@ -70,7 +70,7 @@ def test_delivered_inventory_ignores_stock_radius_but_keeps_mileage_and_card_fee
         (("Pickup at CarMax Renton", "$599 shipping"), False, set()),
         (("Home delivery to 98101", "Transfer fee: $599"), True, set()),
         (("Home delivery to 98101", "Delivery fee: $150"), True, {150}),
-        (("Home delivery to 00000", "Delivery fee: $150"), False, set()),
+        (("Home delivery to 60601", "Delivery fee: $150"), False, set()),
     ],
 )
 def test_carmax_store_transfer_is_separate_from_home_delivery(

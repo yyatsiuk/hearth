@@ -1,13 +1,13 @@
 [
   {
-    "URL": "[private text removed]",
-    "Title": "Joolz Recalls Aer2 Car Seat Adapters for Strollers Due to Risk of Serious Injury from Fall Hazard",
-    "RecallNumber": "26568",
+    "URL": "https://www.cpsc.gov/Recalls/2026/Acme-Outdoor-Recalls-Trailhead-Camp-Stoves-Due-to-Burn-Hazard",
+    "Title": "Acme Outdoor Recalls Trailhead Camp Stoves Due to Burn Hazard",
+    "RecallNumber": "26901",
     "RecallDate": "2026-06-18T00:00:00",
     "LastPublishDate": "2026-06-18T00:00:00",
     "Products": [
       {
-        "Name": "Joolz Aer2 Car Seat Adapters for Joolz Aer 2 Stroller",
+        "Name": "Acme Outdoor Trailhead Camp Stoves",
         "Description": "",
         "Model": "",
         "Type": "",
@@ -17,19 +17,19 @@
     ],
     "Hazards": [
       {
-        "Name": "The recalled car seat [private text removed], posing a risk of serious injury from a fall hazard.",
+        "Name": "The recalled camp stoves can leak fuel at the valve, which may ignite, posing a burn hazard.",
         "HazardType": "",
         "HazardTypeID": ""
       }
     ],
     "Injuries": [
       {
-        "Name": "The firm has received one report of the car seat adapters detaching from the strollers. No injuries have been reported."
+        "Name": "The firm has received one report of a stove leaking fuel at the valve. No injuries have been reported."
       }
     ],
     "Remedies": [
       {
-        "Name": "Consumers should stop using the Joolz Aer2 Car Seat Adapters immediately, detach them from the stroller and go to http://joolzcarseatadapter.expertinquiry.com to register for a full refund. The firm will provide a video on how to remove the Joolz Aer2 Car Seat Adapters from the stroller. Consumers must return the recalled adapter sets using the prepaid shipping label to receive a refund. Full refunds will be reimbursed via an electronic payment method or a virtual prepaid gift card to use anywhere."
+        "Name": "Consumers should stop using the recalled camp stoves immediately and contact Acme Outdoor for a full refund. Consumers must return the recalled stoves using the prepaid shipping label to receive a refund."
       }
     ]
   }

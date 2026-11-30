@@ -187,7 +187,7 @@ def test_usajobs_announcements_give_the_range_series_and_closed_status() -> None
 def test_greenhouse_board_counts_every_posting_against_the_stated_total() -> None:
     job = {
         "id": 5,
-        "title": "Staff Software Engineer, Inference",
+        "title": "Lead Software Engineer, Billing",
         "absolute_url": "https://job-boards.greenhouse.io/acme/jobs/5",
         "location": {"name": "San Francisco, CA | New York City, NY"},
         "first_published": "2026-11-13T10:00:00-05:00",

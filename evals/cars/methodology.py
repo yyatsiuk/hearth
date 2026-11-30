@@ -213,7 +213,7 @@ def _median_case(case: Case, probes: dict[str, Probe]) -> Variation:
         ),
         fixture.row(
             "everett",
-            synthetic_vin(203443),
+            synthetic_vin(258307),
             18199,
             extra=trim
             | {
@@ -223,7 +223,7 @@ def _median_case(case: Case, probes: dict[str, Probe]) -> Variation:
         ),
         fixture.row(
             "florida",
-            synthetic_vin(753932),
+            synthetic_vin(768214),
             15200,
             extra=trim
             | {
