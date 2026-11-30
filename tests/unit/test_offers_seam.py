@@ -24,8 +24,8 @@ from hearth.tool_sets import ToolSet
 ROOT = Path(__file__).resolve().parents[2]
 URL = "https://job-boards.greenhouse.io/acme"
 ROWS = "\n".join(f"| [Engineer {n}]({URL}/jobs/{5000 + n}) |" for n in range(3))
-BOARD = f"# Open Roles\n\n## 634 jobs\n\n| Job |\n| --- |\n{ROWS}"
-COUNTED = "This board lists 634 jobs and the text read holds 3 of them."
+BOARD = f"# Open Roles\n\n## 512 jobs\n\n| Job |\n| --- |\n{ROWS}"
+COUNTED = "This board lists 512 jobs and the text read holds 3 of them."
 COMMAND = '`hearth offers job "<role>" --employer acme`'
 
 # Everything a caller sees, observed in a process whose imports refuse every offer module.
