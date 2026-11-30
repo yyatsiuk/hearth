@@ -37,6 +37,7 @@ from hearth.search.parsing import (
     routed_options,
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
+from hearth.search.same_page import merge_same_pages
 from hearth.search.topic import OFF_TOPIC, off_topic_engines, topical_first
 from hearth.search.trees import TreeModel
 
@@ -310,7 +311,7 @@ class SearxngClient:
     ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
         """Every result, best first; a deep search reads its first results to decide."""
         model = self._model()
-        ordered = topical_first(rank(query, fused, requested, failed, model=model), off_topic)
+        ordered = _first_once(rank(query, fused, requested, failed, model=model), off_topic)
         if not options.deep:
             return tuple(f.result for f in ordered), ()
         if self._engine is None:
@@ -325,7 +326,7 @@ class SearxngClient:
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
         ordered = rank(query, fused, requested, failed, pages=pages, model=model)
-        results = tuple(f.result for f in topical_first(ordered, off_topic))
+        results = tuple(f.result for f in _first_once(ordered, off_topic))
         return await asyncio.to_thread(annotate, results, reads, pages, query), warnings
 
     async def _refresh_cached_pages(
@@ -545,6 +546,13 @@ class SearxngClient:
             return EngineOutcome(engine, SearchPayload.model_validate(response.json()))
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
             return _failure(engine, exc)
+
+
+def _first_once(
+    ordered: tuple[FusedResult, ...], off_topic: frozenset[str]
+) -> tuple[FusedResult, ...]:
+    """Off-topic engines' pages last, and a page listed under two addresses once."""
+    return merge_same_pages(topical_first(ordered, off_topic))
 
 
 def _answered(tasks: list[asyncio.Task[EngineOutcome]]) -> tuple[EngineList, ...]:
