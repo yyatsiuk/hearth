@@ -1,0 +1,71 @@
+# Troubleshooting
+
+Start with `hearth doctor`. It checks Chrome, the daemon, search and each agent
+registration, and prints a repair step for what fails. `hearth doctor --verbose` tests each
+search engine; `hearth doctor --quick` skips the live search queries.
+
+## Install and setup
+
+- **Your shell cannot find `hearth`.** Run `uv tool update-shell`, open a new shell, then
+  run `hearth setup`.
+- **Chrome is somewhere else.** hearth looks in `/Applications` and `~/Applications`. Set
+  `[browser] chrome_app` in `~/.hearth/config.toml` to the absolute path of the `.app` or the
+  executable.
+- **Docker is missing or stopped.** Open Docker Desktop, wait for it to start, then run
+  `hearth setup` again. On Linux, start Docker Engine with Compose. The reader works without
+  Docker; for search without local Docker, point hearth at a SearXNG server you already run.
+  [Search configuration](CONFIGURATION.md#search)
+- **Port 8081 is taken.** A fresh setup picks a free port and saves it. For an existing
+  setup, see [Search configuration](CONFIGURATION.md#search).
+- **The agent does not list hearth's tools.** Open a new agent session after registering.
+  A host that caches tool definitions needs its tool list refreshed or a reconnect after an
+  update.
+
+## Search
+
+- **Search is degraded.** Some engines refuse some networks, and `hearth doctor` shows which.
+  General search needs at least two working engines; hearth enables five. Google is not
+  among them: it refuses automated searches.
+- **A search returns nothing.** Every search reply ends with the health of each engine, so
+  an empty result with failing engines means the engines failed, not that nothing exists.
+
+## Pages
+
+- **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
+  it and pass the check in the window it opens; the next read uses the pass. A bare 403 can
+  also mean the site refused access. After a detected bot check hearth has already retried
+  once in its recovery browser, which can add up to about 40 seconds before a blocked reply;
+  `--no-browser-recovery` (MCP `browser_recovery=false`) or `[browser_recovery] enabled =
+  false` turns that retry off. A `browser_recovery_failed` warning means the public reader's
+  block still stands. [Browser recovery](BROWSER_RECOVERY.md)
+- **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
+  Internet Archive's copy or an open-access copy of the paper. The note gives an archive
+  capture's date; archived prices and availability carry that date. When the live page has a
+  check a person can pass, the reply also gives its unlock command.
+  [Copies of blocked and gone pages](CONFIGURATION.md#copies-of-blocked-and-gone-pages)
+- **A Reddit page is `blocked`.** Reddit refuses anonymous clients; add your own app
+  credentials under `[adapters.reddit]`. [Settings](CONFIGURATION.md#settings)
+
+## Daemon
+
+- **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
+  daemon with the new settings.
+- **A hearth Chrome is still running.** `hearth doctor --quick` lists abandoned hearth
+  browser processes it can identify, with the command to stop them.
+- **Logs.** `hearth daemon logs --lines 50`, or the files in `~/.hearth/logs/`.
+  [Daemon and logs](CONFIGURATION.md#daemon-and-logs)
+
+## Linux
+
+macOS is the supported platform. On Debian, the reader installs and runs with headless
+Chromium; hidden-window Chrome, scanned-PDF OCR and the `hearth unlock` window need macOS.
+Windows is not supported.
+
+- **Chromium is missing or fails to start on minimal Debian.** Install `procps` and
+  `libatomic1`, then run
+  `"$(uv tool dir)/hearth/bin/python" -m playwright install --with-deps chromium` as the
+  user that runs hearth. Installing system packages needs administrator access.
+  [Linux setup](USAGE.md#linux-setup)
+- **`No usable sandbox` in a container.** Chromium needs a working sandbox: run as a
+  non-root user with enough shared memory and Playwright's published seccomp profile.
+  [Linux setup](USAGE.md#linux-setup)
