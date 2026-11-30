@@ -277,9 +277,9 @@ four sets. A connection selects its set when it starts, and a `config.toml` that
 read at that moment gives the session every tool.
 
 Hearth code from before 2026-11-30 accepts only `all` and `small` in `[mcp] tools`, and its
-default is `all`. A session it started keeps working after an update whatever the file
-says. An older checkout started on a home whose file says `core` or `research` cannot read
-the file and its calls fail. While older checkouts share a home, select those two sets with
+default is `all`. A session it started keeps working after an update, also once the file
+says `core` or `research`. An older checkout started on a home whose file says `core` or
+`research` cannot read the file: it lists every tool and its calls fail. While older checkouts share a home, select those two sets with
 `--tools` or `HEARTH_MCP__TOOLS`; `core` needs no setting.
 
 The installed daemon supplies tool definitions and rendered replies. MCP discovery uses
