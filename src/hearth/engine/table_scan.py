@@ -14,7 +14,7 @@ from itertools import chain
 from pathlib import Path
 from typing import IO
 
-from hearth.engine.office import table
+from hearth.engine.office import cell, table
 from hearth.engine.table_archive import file_note, layout, member_stream
 from hearth.engine.table_header import split_header
 from hearth.engine.table_query import Columns, Query, RowMatch, year_column
@@ -37,7 +37,7 @@ class Match:
     header: tuple[object, ...]
     cells: tuple[object, ...]
     catalog: tuple[str, ...]
-    # Every column of a row no wider than MAX_COLUMNS, and the question's words it holds.
+    # Every column of the row, and the question's words it holds.
     whole: tuple[tuple[object, ...], tuple[object, ...]] | None = None
     found: frozenset[str] = frozenset()
     more: tuple[tuple[object, ...], ...] = ()  # a wide row's further asked years
@@ -217,12 +217,34 @@ class Selection:
         """A few matched rows with every column, when no column was named and they fit."""
         if not 0 < self.matches <= FEW_ROWS or not all(item.whole for item in self.sample):
             return ""
+        if any(len(item.whole[0]) > MAX_COLUMNS for item in self.sample if item.whole):
+            return self._records()
         lines, previous = [self.counts(len(self.sample))], ""
         for heading, body in (item.lines(whole=True) for item in self.sample):
             if previous != heading:
                 lines.append(heading)
             lines.append(body)
             previous = heading
+        text = "\n".join(lines)
+        return text if len(text) <= self.limit else ""
+
+    def _records(self) -> str:
+        """Rows too wide for a table as `column: value` lines, their empty cells left out.
+
+        A county's childcare row matched alone and came back with its five key columns and
+        "No measure column named": the 14-column table was over the 12 a table shows, and
+        the panel agent spent its remaining turns (2026-11-30 hard-task panel).
+        """
+        lines = [self.counts(len(self.sample))]
+        for number, item in enumerate(self.sample, 1):
+            assert item.whole is not None
+            header, cells = item.whole
+            lines.append(f"Row {number}" + (f", {item.sheet}" if item.sheet else "") + ":")
+            lines.extend(
+                f"{cell(name)}: {cell(value)}"
+                for name, value in zip(header, cells, strict=False)
+                if cell(value)
+            )
         text = "\n".join(lines)
         return text if len(text) <= self.limit else ""
 
@@ -268,7 +290,7 @@ def _item(
         tuple(header[i] for i in chosen),
         tuple(cells[i] for i in chosen),
         columns.catalog,
-        (tuple(header), cells) if len(header) <= MAX_COLUMNS else None,
+        (tuple(header), cells),
         found.found,
     )
 

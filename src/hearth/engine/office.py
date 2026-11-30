@@ -52,6 +52,11 @@ def _cell(value: object) -> str:
     return " ".join(text.split()).replace("|", "\\|")
 
 
+def cell(value: object) -> str:
+    """One cell's text as a table shows it: dates without midnight, whitespace collapsed."""
+    return _cell(value)
+
+
 def table(rows: Sequence[Sequence[object]]) -> str:
     """A GitHub table; the first row is the header."""
     width = max((len(row) for row in rows), default=0)

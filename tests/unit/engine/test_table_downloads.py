@@ -1,7 +1,8 @@
-"""Data files under generic media types and refused plain requests."""
+"""Data files under generic media types, refused plain requests and few wide matched rows."""
 
 import io
 import zipfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from hearth.config import Settings
 from hearth.engine.direct import BodyTooLarge, DirectClient
 from hearth.engine.router import Engine
+from hearth.engine.table_scan import scan
 from hearth.models import ScrapeOptions
 from hearth.read_focus import focused
 from tests.support.engine_defaults import SchemeGate
@@ -124,3 +126,35 @@ async def test_a_refused_plain_request_and_a_file_too_large_for_the_browser_say_
     assert "the file is 87.4 MiB" in evidence and "HTTP 403" in evidence
     assert "plain HTTP request" in evidence and "the browser route carries 5.0 MiB" in evidence
     assert "network connection" not in doc.block.suggestion
+
+
+def _wide(tmp_path: Path, rows: int) -> Path:
+    path = tmp_path / "care.csv"
+    header = "fips,state,state_abbr,county,year," + ",".join(f"m{n}_weekly" for n in range(9))
+    lines = [header]
+    for n in range(rows):
+        values = ",".join(f"{500 + n}.{m}" for m in range(9))
+        lines.append(f"0608{n},California,CA,San Mateo County,2022,{values}")
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def test_one_matched_wide_row_shows_its_values(tmp_path: Path) -> None:
+    path = _wide(tmp_path, 1)
+    path.write_text(path.read_text() + "06085,California,CA,Santa Clara County,2022" + ",1" * 9)
+    text = scan(path, "06080 San Mateo County 2022", 4000)
+    assert "Rows: 1 matched" in text and "No measure column named" not in text
+    assert "county: San Mateo County" in text and "m0_weekly: 500.0" in text
+    assert "m8_weekly: 500.8" in text and "Santa Clara" not in text
+
+
+def test_many_matched_wide_rows_keep_the_short_form(tmp_path: Path) -> None:
+    text = scan(_wide(tmp_path, 9), "San Mateo County 2022", 4000)
+    assert "Rows: 9 matched" in text and "No measure column named" in text
+    assert "m0_weekly:" not in text
+
+
+def test_a_matched_row_too_wide_for_the_reply_keeps_the_note(tmp_path: Path) -> None:
+    path = _wide(tmp_path, 1)
+    text = scan(path, "San Mateo County 2022", 200)
+    assert "Rows: 1 matched" in text and "No measure column named" in text
