@@ -1,6 +1,7 @@
 """Scan a disk-backed table in a killable worker, retaining only the best matching rows."""
 
 import csv
+import gzip
 import io
 import json
 import math
@@ -12,10 +13,10 @@ from dataclasses import dataclass, field
 from functools import cached_property, partial
 from itertools import chain
 from pathlib import Path
-from typing import IO
+from typing import IO, cast
 
 from hearth.engine.office import cell, table
-from hearth.engine.table_archive import file_note, layout, member_stream
+from hearth.engine.table_archive import file_note, gzipped, layout, member_stream
 from hearth.engine.table_header import split_header
 from hearth.engine.table_names import kept_keys, part_names, unheld
 from hearth.engine.table_query import Columns, Query, RowMatch
@@ -340,6 +341,9 @@ def _delimited[T](read: Callable[[str], T], encoding: str) -> T:
 def _opener(path: Path, member: str | None) -> Opener:
     if member:
         return partial(member_stream, path, member)
+    if gzipped(path):
+        # A GzipFile reads like any binary file; typeshed types it apart from IO[bytes].
+        return lambda: cast(AbstractContextManager[IO[bytes]], gzip.open(path, "rb"))
     return lambda: path.open("rb")
 
 

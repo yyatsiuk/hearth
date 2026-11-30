@@ -11,8 +11,13 @@ TABLE_RESULT_LIMIT = 2400
 
 def table_url(url: str) -> bool:
     try:
-        # A .zip is read as a table when it holds a workbook or a CSV (FAOSTAT's bulk files).
-        return urlsplit(url).path.lower().endswith((".csv", ".xlsx", ".zip"))
+        # A .zip is read as a table when it holds a workbook or a CSV (FAOSTAT's bulk files);
+        # the UN publishes its WPP2024 CSV files gzipped.
+        return (
+            urlsplit(url)
+            .path.lower()
+            .endswith((".csv", ".xlsx", ".zip", ".csv.gz", ".tsv.gz", ".txt.gz"))
+        )
     except ValueError:
         return False
 

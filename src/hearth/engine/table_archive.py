@@ -10,6 +10,7 @@ from zipfile import ZipFile, ZipInfo, is_zipfile
 from hearth.engine import direct
 
 _DATA = (".csv", ".tsv", ".txt")
+GZIP_MAGIC = b"\x1f\x8b"
 MAX_MEMBERS = 4096
 # Side files listed by name before the rest are counted.
 _LISTED = 8
@@ -53,12 +54,22 @@ def member_stream(path: Path, name: str) -> Iterator[IO[bytes]]:
         yield stream
 
 
+def gzipped(path: Path) -> bool:
+    with path.open("rb") as stream:
+        return stream.read(2) == GZIP_MAGIC
+
+
 def file_note(path: Path, archive: Archive | None, room: int) -> str:
     """The file's size, and for an archive which member was read and what else it holds.
 
-    Said for an archive and for a file over the inline cap, which a query read in full.
+    Said for an archive, a gzipped file and a file over the inline cap, which a query read
+    in full.
     """
     size = path.stat().st_size
+    if archive is None and gzipped(path):
+        # No unpacked size: the gzip trailer counts only its last member, and the UN's
+        # file has several (it said 230.7 KiB of a far larger CSV).
+        return f"File: {size_text(size)} GZIP ({size:,} bytes)."
     if archive is None:
         return f"File: {size_text(size)} ({size:,} bytes)." if size > direct.TEXT_CAP else ""
     member = archive.member

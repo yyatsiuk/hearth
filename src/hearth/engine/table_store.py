@@ -23,8 +23,9 @@ from hearth.policy import normalize_url
 from hearth.ports import Gatekeeper
 
 log = logging.getLogger(__name__)
-# "zip" is a zipped data file: a CSV with its side files (FAOSTAT's bulk downloads).
-type TableKind = Literal["office", "text", "other_office", "zip"]
+# "zip" is a zipped data file: a CSV with its side files (FAOSTAT's bulk downloads);
+# "gzip" a gzipped CSV (the UN's WPP2024 CSV files).
+type TableKind = Literal["office", "text", "other_office", "zip", "gzip"]
 
 
 class TableSource(BaseModel):

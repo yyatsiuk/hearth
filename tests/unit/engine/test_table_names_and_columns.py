@@ -1,10 +1,18 @@
-"""Names with some commas, every asked column, function words and unheld names."""
+"""Names with some commas, every asked column, function words, gzipped files, unheld names."""
 
+import gzip
 from pathlib import Path
 
+import httpx
 import pytest
 
+from hearth.config import Settings
+from hearth.engine.direct import DirectClient
+from hearth.engine.router import Engine
 from hearth.engine.table_scan import scan
+from hearth.models import ScrapeOptions
+from hearth.read_focus import focused
+from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_table_alternatives import _INDIA, _RUSSIA, _USA, _values, table
 
 __all__ = ["table"]  # the CSV and workbook fixture of the alternatives tests
@@ -136,3 +144,32 @@ def test_rows_matched_in_different_columns_share_one_heading(tmp_path: Path) -> 
     rows = [line for line in lines if line.startswith("| ") and line not in headings]
     assert len(headings) == 1 and len(rows) == 2
     assert all(row.count(" | ") == headings[0].count(" | ") for row in rows)
+
+
+async def test_a_gzipped_csv_is_read_like_a_zipped_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 1024)
+    url = "https://population.example/CSV_FILES/TotalPopulationBySex.csv.gz"
+    rows = ["LocID,Location,Variant,Time,PopTotal"]
+    rows += [f"{n},Place {n},Medium,{y},{n}.{y}" for n in range(60) for y in (2000, 2010)]
+    rows += [f"566,Nigeria,Medium,{y},{y}.494" for y in (1999, 2000, 2010, 2020)]
+    body = gzip.compress("\n".join(rows).encode())
+    response = httpx.Response(200, content=body, headers={"content-type": "application/x-gzip"})
+    engine = Engine(Settings(), gate=SchemeGate())
+    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(lambda r: response))
+    try:
+        with focused("Nigeria 2000 2010 2020 PopTotal", 2400):
+            doc = await engine.scrape(url, ScrapeOptions(fallback=False))
+    finally:
+        await engine.close()
+    assert doc.ok and "GZIP" in doc.markdown and "Rows: 3 matched" in doc.markdown
+    assert all(f"| {y} | {y}.494 |" in doc.markdown for y in (2000, 2010, 2020))
+
+
+def test_a_size_refusal_is_never_called_network() -> None:
+    error = "Browser response exceeds size cap of 5242880 bytes: the file is 16.2 MiB"
+    refused = Engine._error("https://population.example/files/data.bin", error)
+    assert refused.block is not None and refused.block.kind == "size_limit"
+    assert "network" not in refused.block.suggestion
+    # A failure that is about the network keeps its name.
+    reset = Engine._error("https://population.example/files/data.bin", "Connection reset")
+    assert reset.block is not None and reset.block.kind == "refused"
