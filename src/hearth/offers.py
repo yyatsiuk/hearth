@@ -1,5 +1,7 @@
-"""Shared offers vocabulary and the adapter to the existing request contracts."""
+"""Shared offers vocabulary, the adapter to the existing request contracts, and `register`,
+the one function through which the core learns what the offer kinds add (hearth/registry.py)."""
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, get_args
 
 from hearth.availability_types import Kind as TravelKind
@@ -7,7 +9,15 @@ from hearth.cars.contracts import Kind as CarKind
 from hearth.tool_schema import lean_schema
 
 if TYPE_CHECKING:
+    from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import Tool
+    from playwright.async_api import CDPSession, Page
+    from starlette.responses import StreamingResponse
+
+    from hearth.daemon.reply_protocol import Reply, ReplyCall
+    from hearth.engine.snapshot import PageSnapshot
+    from hearth.models import Document
+    from hearth.registry import Registry, SessionReading
 
 FAMILY_KINDS: dict[str, tuple[str, ...]] = {
     "availability": get_args(TravelKind),
@@ -193,3 +203,75 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         description=DESCRIPTION,
         input_schema={"type": "object", "properties": props, "required": ["kind"]},
     )
+
+
+def problem_series(arguments: Mapping[str, Any]) -> bool:
+    """The paced model-year series: problems, or a record topic over a year range."""
+    topic, years = arguments.get("topic"), arguments.get("years")
+    ranged = isinstance(years, (list, tuple)) and len(years) == 2 and years[0] != years[1]
+    return topic == "problems" or (topic in {"complaints", "recalls", "investigations"} and ranged)
+
+
+def _definition() -> "Tool":
+    from hearth.daemon.offer_tools import definition  # noqa: PLC0415 - catalog construction
+
+    return definition()
+
+
+async def _dispatch(name: str, body: "ReplyCall") -> "Reply | StreamingResponse":
+    from hearth.daemon.offer_tools import dispatch  # noqa: PLC0415 - tool execution only
+
+    return await dispatch(name, body)
+
+
+def _argument_error(name: str, body: "ReplyCall", error: "ToolError") -> "Reply | None":
+    from hearth.daemon.offer_tools import argument_error  # noqa: PLC0415 - tool execution only
+
+    return argument_error(name, body, error)
+
+
+async def _wait_for_results(page: "Page", url: str, deadline: float, *, public: bool) -> None:
+    from hearth.availability.ready import wait_for_results  # noqa: PLC0415 - browser reads only
+
+    await wait_for_results(page, url, deadline, public=public)
+
+
+def _observe(session: "CDPSession | None", url: str) -> "SessionReading | None":
+    from hearth.availability.responses import OfferResponses  # noqa: PLC0415
+
+    return OfferResponses.observe(session, url)
+
+
+def _with_public_travel(document: "Document", snapshot: "PageSnapshot") -> "Document":
+    from hearth.availability.public_page import with_public_travel  # noqa: PLC0415
+
+    return with_public_travel(document, snapshot)
+
+
+def register() -> "Registry":
+    """What the offer kinds add to the core; `hearth.registry.loaded()` calls it once.
+
+    The tool and the page hooks import their modules when first used, so a command-line
+    start pays only for the commands.
+    """
+    from hearth.cli_offers import COMMANDS, GROUPS  # noqa: PLC0415
+    from hearth.registry import CallFacts, PageHooks, RegisteredTool, Registry  # noqa: PLC0415
+
+    offers = RegisteredTool(
+        name="offers",
+        calls={
+            "offers": CallFacts(stop_on_disconnect=True, stats="scrape", long_read=problem_series),
+            # The two older tools `offers` is built from, still called by older clients.
+            "availability": CallFacts(stats="scrape"),
+            "cars": CallFacts(stop_on_disconnect=True, long_read=problem_series),
+        },
+        definition=_definition,
+        dispatch=_dispatch,
+        argument_error=_argument_error,
+    )
+    hooks = PageHooks(
+        before_snapshot=(_wait_for_results,),
+        observe_session=(_observe,),
+        rewrite=(_with_public_travel,),
+    )
+    return Registry(tools=(offers,), commands=COMMANDS, groups=GROUPS, hooks=hooks)

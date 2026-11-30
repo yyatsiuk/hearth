@@ -6,7 +6,6 @@ import sqlite3
 from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
-from functools import partial, update_wrapper
 from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import unquote, urlsplit
@@ -14,11 +13,9 @@ from urllib.parse import unquote, urlsplit
 import typer
 from pydantic import ValidationError
 
-from hearth.availability_types import KIND_HELP, CarClass, Kind, Order
+from hearth import registry
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
-from hearth.cars.contracts import Kind as CarKind
-from hearth.cars.contracts import ListingSort, Market, SaleState
 from hearth.changes.target import (
     DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
 )
@@ -26,7 +23,6 @@ from hearth.changes.target import (
     MAX_MAX_CHARS,
     MIN_MAX_CHARS,
 )
-from hearth.cli_cars import with_selector_help
 from hearth.cli_unlock import register as register_unlock
 from hearth.config import Settings, paths
 from hearth.daemon.client import ServiceError, reply_once
@@ -41,8 +37,6 @@ from hearth.models import (
     Document,
     TimeRange,
 )
-from hearth.offers import CAR_TOPICS, FAMILY_KINDS, PUBLIC_KINDS
-from hearth.offers import DESCRIPTION as OFFERS_DESCRIPTION
 from hearth.output import (
     allowed_roots,
     render_document,
@@ -57,7 +51,6 @@ app = typer.Typer(
 daemon_app = typer.Typer(no_args_is_help=True)
 cache_app = typer.Typer(no_args_is_help=True)
 recovery_app = typer.Typer(no_args_is_help=True)
-offers_app = typer.Typer(no_args_is_help=True, help=OFFERS_DESCRIPTION)
 library_app = typer.Typer(
     no_args_is_help=True, help="Docs mirrored as local Markdown files that agents search first."
 )
@@ -66,7 +59,11 @@ app.add_typer(library_app, name="library")
 app.add_typer(cache_app, name="cache")
 app.add_typer(browser_app, name="browser")
 app.add_typer(recovery_app, name="recovery")
-app.add_typer(offers_app, name="offers")
+# The priced-offer kinds' commands and group, when they are installed (hearth/registry.py).
+for added_group in registry.loaded().groups:
+    app.add_typer(added_group.app, name=added_group.name)
+for added in registry.loaded().commands:
+    app.command(added.name, hidden=added.hidden, help=added.help)(added.callback)
 
 
 def _guard[T](action: Callable[[], T]) -> T:
@@ -256,238 +253,6 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         )
     if not document.ok:
         raise typer.Exit(1)
-
-
-@app.command(
-    hidden=True, help=KIND_HELP + " Use --end for checkout or return and --max-stops 0 for nonstop."
-)
-def availability(  # noqa: PLR0913, PLR0917 - public lookup options
-    kind: Kind,
-    destination: str,
-    start: Annotated[str, typer.Option()],
-    end: str | None = None,
-    origin: str | None = None,
-    adults: int = 1,
-    compare: bool = False,
-    sort: Order = "price",
-    limit: int = 5,
-    max_stops: int | None = None,
-    max_price: Annotated[
-        float | None,
-        typer.Option(help="Per fare, vehicle total or average night. Train GBP, others USD."),
-    ] = None,
-    free_cancellation: bool = False,
-    min_rating: float | None = None,
-    breakfast: bool = False,
-    property_name: str | None = None,
-    distance_m: int | None = None,
-    pickup_hour: int = 12,
-    dropoff_hour: int = 12,
-    car_class: Annotated[CarClass | None, typer.Option(case_sensitive=False)] = None,
-) -> None:
-    _reply("offers", locals())
-
-
-def _car_range(value: str | None, flag: str) -> tuple[int | None, int | None] | None:
-    if value is None:
-        return None
-    low, sep, high = value.partition(":")
-    try:
-        if not sep:
-            number = int(low)
-            return number, number
-        return int(low) if low else None, int(high) if high else None
-    except ValueError:
-        raise typer.BadParameter(
-            "Use an integer or an inclusive LOW:HIGH range.", param_hint=flag
-        ) from None
-
-
-@app.command(hidden=True)
-def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
-    kind: CarKind,
-    make: str | None = None,
-    model: str | None = None,
-    trim: str | None = None,
-    years: Annotated[str | None, typer.Option(help="A year or inclusive LOW:HIGH.")] = None,
-    price_usd: Annotated[str | None, typer.Option(help="Cash USD bounds, e.g. :25000.")] = None,
-    miles: Annotated[str | None, typer.Option(help="Inclusive mileage bounds.")] = None,
-    zip: Annotated[
-        str | None, typer.Option("--destination", "--zip", help="US ZIP code or City, ST.")
-    ] = None,
-    radius_mi: int | None = None,
-    market: Market | None = None,
-    state: SaleState | None = None,
-    vin: Annotated[list[str] | None, typer.Option("--vin", help="Repeat for compare.")] = None,
-    urls: Annotated[
-        list[str] | None, typer.Option("--url", help="Repeat for multiple sources.")
-    ] = None,
-    topic: str | None = None,
-    sort: ListingSort | None = None,
-    limit: Annotated[
-        int | None,
-        typer.Option(help="Defaults to 10 for listings, 5 otherwise. At most 20; more is capped."),
-    ] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
-    min_price: Annotated[int | None, typer.Option(help="Minimum cash price in USD.")] = None,
-    max_price: Annotated[
-        int | None, typer.Option(help="Maximum cash USD, or the ask for an attribute-only check.")
-    ] = None,
-    distance_m: Annotated[int | None, typer.Option(hidden=True)] = None,
-) -> None:
-    """Research US cars for sale, prices, history and model facts."""
-    arguments = locals().copy()
-    arguments.pop("json_output")
-    arguments["vin"] = vin[0] if vin and len(vin) == 1 else None
-    if vin and len(vin) > 1:
-        arguments["vins"] = vin
-    for name, value in (("years", years), ("price_usd", price_usd), ("miles", miles)):
-        arguments[name] = _car_range(value, "--" + name.replace("_", "-"))
-    arguments["destination"] = arguments.pop("zip")
-    _reply("offers", arguments, json_output=json_output)
-
-
-def homes(  # noqa: PLR0913, PLR0917 - public home query selectors
-    kind: str,
-    destination: Annotated[str, typer.Option(help="ZIP, City, ST or Neighbourhood, City, ST.")],
-    radius_mi: Annotated[int | None, typer.Option(help="Miles around a ZIP.")] = None,
-    beds: Annotated[
-        str | None, typer.Option(help="Bedrooms: 2, or LOW:HIGH such as 3: (0 is a studio).")
-    ] = None,
-    baths: Annotated[float | None, typer.Option(help="At least this many baths.")] = None,
-    features: Annotated[
-        list[str] | None, typer.Option("--features", help="Words every listing must show.")
-    ] = None,
-    min_price: Annotated[int | None, typer.Option(help="USD; monthly for rent.")] = None,
-    max_price: Annotated[int | None, typer.Option(help="USD; monthly for rent.")] = None,
-    state: Annotated[SaleState | None, typer.Option(help="home_sale: active or sold.")] = None,
-    sort: Annotated[str | None, typer.Option(help="price, newest or price_per_sqft.")] = None,
-    limit: Annotated[int | None, typer.Option(help="Rows shown; at most 20.")] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
-) -> None:
-    """Find US homes for rent or for sale across several listing sites."""
-    arguments = locals().copy()
-    arguments.pop("json_output")
-    arguments["beds"] = _car_range(beds, "--beds")
-    _reply("offers", arguments, json_output=json_output)
-
-
-def home_check(  # noqa: PLR0913, PLR0917 - public home check selectors
-    kind: str,
-    url: Annotated[str | None, typer.Option("--url", help="One listing address.")] = None,
-    destination: Annotated[
-        str | None, typer.Option(help="ZIP, City, ST or Neighbourhood, City, ST.")
-    ] = None,
-    radius_mi: Annotated[int | None, typer.Option(help="Miles around a ZIP.")] = None,
-    beds: Annotated[int | None, typer.Option(help="Bedrooms (0 is a studio).")] = None,
-    baths: float | None = None,
-    sqft: Annotated[int | None, typer.Option(help="Square feet.")] = None,
-    max_price: Annotated[
-        int | None, typer.Option(help="The asked rent (monthly) or price.")
-    ] = None,
-    topic: Annotated[str | None, typer.Option(help="rent (default) or sale.")] = None,
-    limit: Annotated[int | None, typer.Option(help="Comparables shown; 5 by default.")] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
-) -> None:
-    """Check one home's asked rent or price against comparable listings."""
-    arguments = locals().copy()
-    arguments.pop("json_output")
-    arguments["urls"] = [arguments.pop("url")] if url else None
-    _reply("offers", arguments, json_output=json_output)
-
-
-def product(  # noqa: PLR0913, PLR0917 - public product query selectors
-    kind: str,
-    name: Annotated[str | None, typer.Argument(help='The product, e.g. "Sony WH-1000XM6".')] = None,
-    model: Annotated[str | None, typer.Option(help="The product, if not given first.")] = None,
-    query: Annotated[
-        str | None,
-        typer.Option(help='A kind of product instead of one, e.g. "65 inch OLED TV".'),
-    ] = None,
-    make: Annotated[str | None, typer.Option(help="Brand, if the name lacks it.")] = None,
-    features: Annotated[
-        list[str] | None, typer.Option("--feature", "--features", help="Words every offer shows.")
-    ] = None,
-    market: Annotated[str | None, typer.Option(help="new, or used with refurbished.")] = None,
-    min_price: Annotated[int | None, typer.Option(help="USD.")] = None,
-    max_price: Annotated[int | None, typer.Option(help="USD.")] = None,
-    limit: Annotated[int | None, typer.Option(help="Rows shown; at most 20.")] = None,
-    destination: Annotated[
-        str | None,
-        typer.Option(help="US ZIP; stock for a ZIP is not available (the stores take none)."),
-    ] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
-) -> None:
-    """The current offers for one product across several stores."""
-    arguments = locals().copy()
-    arguments.pop("json_output")
-    arguments["model"] = arguments.pop("name") or model
-    _reply("offers", arguments, json_output=json_output)
-
-
-def job(  # noqa: PLR0913, PLR0917 - public job query selectors
-    kind: str,
-    text: Annotated[
-        str | None, typer.Argument(help='Title or keywords, e.g. "data engineer".')
-    ] = None,
-    query: Annotated[
-        str | None, typer.Option(help="Title or keywords, if not given first.")
-    ] = None,
-    employer: Annotated[str | None, typer.Option(help="One company; its own board first.")] = None,
-    destination: Annotated[str | None, typer.Option(help="City, ST, a state or remote.")] = None,
-    radius_mi: Annotated[int | None, typer.Option(help="Miles around the city.")] = None,
-    min_price: Annotated[int | None, typer.Option(help="Minimum yearly pay in USD.")] = None,
-    start: Annotated[str | None, typer.Option(help="Posted on or after (YYYY-MM-DD).")] = None,
-    features: Annotated[
-        list[str] | None, typer.Option("--features", "--feature", help="Words each posting shows.")
-    ] = None,
-    sort: Annotated[str | None, typer.Option(help="newest (default) or pay.")] = None,
-    limit: Annotated[int | None, typer.Option(help="Rows shown; at most 20.")] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
-) -> None:
-    """Job postings across job sites and an employer's own board."""
-    arguments = locals().copy()
-    arguments.pop("json_output")
-    arguments["query"] = arguments.pop("text") or query
-    _reply("offers", arguments, json_output=json_output)
-
-
-def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., None]:
-    # Typer needs the annotations. inspect.signature then shows the unbound arguments.
-    callback = update_wrapper(partial(command, kind), command)
-    callback.__dict__.pop("__wrapped__")
-    return with_selector_help(kind, callback)
-
-
-_OFFER_HELP = {
-    "car_rental": "Find airport rental cars.",
-    "car_sale": "Find US cars for sale.",
-    "car_check": (
-        "Check one car by VIN, listing, or make, model, one year and mileage plus --max-price."
-        " Topics: " + ", ".join(CAR_TOPICS["car_check"])
-    ),
-    "car_compare": "Compare two to five cars by listing or VIN.",
-    "car_model": "Check a model. Topics: " + ", ".join(CAR_TOPICS["car_model"]),
-    "home_rent": "Find US homes and apartments for rent.",
-    "home_sale": "Find US homes for sale; --state sold for recent sales.",
-    "home_check": "Check one home's rent (or --topic sale price) against comparable listings.",
-    "product": "Compare one product's current offers across stores.",
-    "job": "Find job postings across job sites and an employer's own board.",
-}
-for offer_kind in PUBLIC_KINDS["homes"]:
-    home_command = home_check if offer_kind == "home_check" else homes
-    offers_app.command(offer_kind, help=_OFFER_HELP[offer_kind])(
-        _offer_command(offer_kind, home_command)
-    )
-offers_app.command("product", help=_OFFER_HELP["product"])(_offer_command("product", product))
-offers_app.command("job", help=_OFFER_HELP["job"])(_offer_command("job", job))
-for offer_family, offer_command in (("availability", availability), ("cars", cars)):
-    for offer_kind in PUBLIC_KINDS[offer_family]:
-        offers_app.command(offer_kind, help=_OFFER_HELP.get(offer_kind))(
-            _offer_command(offer_kind, offer_command)
-        )
-    for offer_kind in set(FAMILY_KINDS[offer_family]) - set(PUBLIC_KINDS[offer_family]):
-        offers_app.command(offer_kind, hidden=True)(_offer_command(offer_kind, offer_command))
 
 
 @app.command()
@@ -817,8 +582,9 @@ def mcp(
         ToolSet | None,
         typer.Option(
             help=(
-                "core (5 tools), small (4), research (6), or all (15, with offers). "
-                "Default: mcp.tools (core)."
+                "core (5 tools), small (4), research (6), or "
+                + ("all (15, with offers)" if registry.present() else "all (14)")
+                + ". Default: mcp.tools (core)."
             )
         ),
     ] = None,

@@ -11,7 +11,7 @@ from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
-from hearth import __version__
+from hearth import __version__, registry
 from hearth.cache import SQLiteCache
 from hearth.config import Settings, paths
 from hearth.connected_browser.routes import register as register_browser
@@ -54,8 +54,6 @@ from hearth.stats import UsageStats, collect_stats
 # Keep usage rows from these tools under the existing stats categories.
 _READ_LOG_NAMES = {
     "outline": "scrape",
-    "availability": "scrape",
-    "offers": "scrape",
     "batch_scrape": "batch",
     "library_add": "crawl",
     "cli_library_add": "crawl",
@@ -196,7 +194,11 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
             )
             if request.url.path.startswith("/v1/reply/tools/"):
                 name = request.url.path.rsplit("/", 1)[-1]
-                operation = _READ_LOG_NAMES.get(name, name.replace("_", "-"))
+                operation = (
+                    _READ_LOG_NAMES.get(name)
+                    or registry.facts(name).stats
+                    or name.replace("_", "-")
+                )
             fields = {"status": status, **getattr(request.state, "log_fields", {})}
             if not native and not getattr(request.state, "batch_stream", False):
                 log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
