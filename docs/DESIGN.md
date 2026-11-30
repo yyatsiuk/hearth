@@ -3123,10 +3123,15 @@ product pages; a synthetic page with two `JobPosting` items is a list and gets n
 with kind `job` and an employer reads in full (Greenhouse, Lever, SmartRecruiters:
 `boards.greenhouse.io/<token>`, `job-boards.greenhouse.io/<token>`, `jobs.lever.co/<token>`,
 `careers.smartrecruiters.com/<token>`) and the text read links to fewer postings than the
-page says it lists ("634 jobs"), its first content line says so and names the call: "This
-board lists 634 jobs and the text read holds 50 of them. `offers` with kind `job` and
-employer `anthropic` reads the whole board (CLI: `hearth offers job "<role>" --employer
-anthropic`)." The read gains the warning `board_list_not_read` (`engine/job_board_line.py`).
+page says it lists ("634 jobs"), its first content line says so: "This board lists 634
+jobs and the text read holds 50 of them." The read gains the warning `board_list_not_read`
+(`engine/job_board_line.py`). The cached reading stops there; the daemon adds the call that
+reads the whole board as the caller can make it (`daemon/documents.py`): for a session that
+lists `offers`, "`offers` with kind `job` and employer `anthropic` reads the whole board
+(CLI: `hearth offers job "<role>" --employer anthropic`)."; for any other caller,
+"`hearth offers job "<role>" --employer anthropic` reads the whole board."; nothing when
+the offer kinds are not installed. Until 2026-11-30 every caller was told to call `offers`,
+also under `core`, `small` and `research`, which do not list it.
 The call spells an employer as a board token, so a token that is not plain lower-case
 letters and digits gets no line; Ashby is left out because a large Ashby feed passes the
 reader's cap.

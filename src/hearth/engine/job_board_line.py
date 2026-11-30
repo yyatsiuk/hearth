@@ -10,6 +10,8 @@ left out: a large Ashby feed passes the reader's cap and cannot be read whole.
 import re
 from urllib.parse import urlsplit
 
+from hearth.models import Document
+
 WARNING = "board_list_not_read"
 _BOARDS = frozenset(
     {
@@ -29,7 +31,8 @@ _OPENING_CHARS = 3000
 
 
 def board_line(url: str, markdown: str) -> str:
-    """One line naming `offers` for a board's front page that lists more than it shows."""
+    """One line for a board's front page that lists more than it shows; the daemon adds the
+    call that reads it all for each caller (`with_pointer`), so the cached reading holds none."""
     parts = urlsplit(url)
     token = _TOKEN.match(parts.path)
     if (parts.hostname or "").lower() not in _BOARDS or not token or parts.query:
@@ -42,9 +45,27 @@ def board_line(url: str, markdown: str) -> str:
     shown = len(set(links))
     if shown >= total:
         return ""
+    return f"This board lists {total:,} jobs and the text read holds {shown:,} of them."
+
+
+_COUNTED = re.compile(r"This board lists \d[\d,]* jobs and the text read holds \d[\d,]* of them\.")
+
+
+def with_pointer(document: Document, *, tool: bool) -> Document:
+    """The board line naming the call that reads the whole board: the `offers` tool for a
+    session that lists it (tool), the `hearth offers job` command otherwise."""
+    counted = _COUNTED.match(document.markdown)
+    token = _TOKEN.match(urlsplit(document.final_url).path)
+    if not counted or not token or document.markdown[counted.end() :][:1] not in {"", "\n"}:
+        return document
     employer = token[1]
-    return (
-        f"This board lists {total:,} jobs and the text read holds {shown:,} of them. `offers` "
-        f"with kind `job` and employer `{employer}` reads the whole board (CLI: `hearth offers "
-        f'job "<role>" --employer {employer}`).'
+    command = f'`hearth offers job "<role>" --employer {employer}`'
+    pointer = (
+        f"`offers` with kind `job` and employer `{employer}` reads the whole board "
+        f"(CLI: {command})."
+        if tool
+        else f"{command} reads the whole board."
     )
+    markdown = f"{counted[0]} {pointer}{document.markdown[counted.end() :]}"
+    stats = document.stats.model_copy(update={"chars": len(markdown)})
+    return document.model_copy(update={"markdown": markdown, "stats": stats})
