@@ -4460,6 +4460,67 @@ BLS's Employment Situation summary (`--query "unemployment rate"`) and BEA's GDP
 (`--query "real GDP annual rate latest quarter"`: its quarter table has two rows) give the
 same replies as on main, from the same stored copy and from a live read.
 
+The sixth round (2026-11-30, a sweep of forty calls in eleven languages) covered questions
+written in a script without spaces between words. `scrape --no-fallback
+"https://bj.bendibao.com/zffw/201944/258719.shtm" --query "办理地点 地址 自助机"` returned
+"showing 4,594 of 4,594 words" and the page from its navigation links down, and the
+Japanese `--query "価格、在庫、送料、ペン先"` on pen-house.net's fountain-pen list (6,068
+words, 33,526 characters; 価格 is on it 200 times, 送料 once, ペン先 three times, 在庫 not
+at all) said "Nothing matched the query". Two causes, both measured on stored readings:
+every query term needed a word boundary, so "地址" in "大厅地址" or "料金" in "料金相場" did
+not match and only words standing alone between punctuation did; and the Chinese page,
+4,712 Han characters and 13,080 of link addresses and other ASCII (17,830 characters),
+fitted the 30,000-character budget, so it was returned whole.
+
+- **Words inside a run of letters** (`passage_ranking.py`, `passage_literal.py`). A word
+  of a script written without spaces matches without a word boundary, a word of a spaced
+  script keeps its boundary, and a vowel sign is part of a Hindi word ("कर" is not a word
+  of "करें"; `[^\W_]+` had cut "पासपोर्ट" at its vowel signs). Character pairs that are
+  everywhere on a page weigh little, as a common English word does.
+- **How long a page is** (`passage_budget.reading_size`). Whether a page fits the budget
+  counts a Han or Kana character as one word, the status line's unit
+  (`engine/content.py`), at six characters, the length of an English word with its space
+  (this document's prose: 537,547 characters, 89,229 words). The budget itself stays in
+  characters.
+- **A heading that names the question** (`passage_headed.py`). A word of such a question
+  that is a heading's, and is on at most a quarter of the page's blocks, keeps the text
+  directly under that heading, up to 1,200 characters and half the budget: the text of a
+  section rarely repeats its heading there ("## 办理地点" over the two offices). In
+  English a section's own sentences carry the question's words, so this applies to words
+  of scripts without spaces only.
+- **Word counts** (`engine/content.word_count`) count a Chinese, Japanese or Korean
+  character as one word, as the status line does, so a reply's "showing about N of M
+  words" and "[… N words skipped …]" agree with it, and the "Passages for" line says so.
+  Text without those characters gives exactly `len(text.split())`.
+
+Measured with the reader on this branch: the Chinese command returns 3,198 characters
+("showing about 858 of 4,593 words"), with the section under "## 办理地点" and its offices,
+and no navigation link before it. The Japanese aircon page (`--query "ガス補充 料金 円"`,
+910 words, under the budget) still shows whole, with the row "冷媒ガス補充（R32） |
+20,000円〜". pen-house.net's question now matches: 12,164 characters, 98 products with
+their list and sale prices, after the page's header row and the category links that
+contain "ペン". Japanese Wikipedia's 東京スカイツリー (196,284 characters, `--query
+"高さ 634 メートル"`) and Korean Wikipedia's 서울특별시 (323,844 characters, `--query
+"서울 면적 제곱킬로미터"`) narrow to about 30,000 characters each, with "| 高さ | 634ｍ |"
+and "| 면적 | 605.25 |" among the first rows. English Wikipedia's Heat pump (115,701
+characters, no CJK character, `--query "coefficient of performance heat pump
+efficiency"`) gives a reply identical to main's from one stored reading; an English page
+quoting Japanese names (Tokyo Skytree) selects the same passages and counts its Japanese
+characters as words.
+
+Questions to `evidence` read words the same way (`evidence_query.words`: vowel signs
+kept, a script without spaces in character pairs), and a page's word total uses the
+passage unit, so a Chinese page no longer reported a negative count of omitted words.
+On the sweep's three questions, from one set of search results and page readings rendered
+by both versions: "東京 エアコン 修理 料金 相場" now quotes yen amounts ("基本料金8,800円〜",
+"19,000円", "20,000円"; main quoted none); "दिल्ली में पासपोर्ट नवीनीकरण कैसे करें" leads
+with passportquery.com ("# पासपोर्ट ऑनलाइन नवीकरण कैसे करें ?") instead of the wikiHow
+page on United States passports, but live, where that page was not read in time, the
+wikiHow page still leads, and the official passport service was not among the ten
+results, which no rule here could change without guessing a country; "北京 港澳通行证 续签
+办理流程" leads with the conditions list of m.bj.bendibao.com instead of a bare "办理流程"
+line of bj.bendibao.com.
+
 Filling a thin reply with the page's opening blocks, up to half the budget, raised the
 quote held on the public pairs from 56.6% to 57.2% at 3,000 characters and from 67.9% to
 71.0% at 6,000, and to three quarters 59.5% and 73.8%. It was not adopted: the gain came
@@ -5938,7 +5999,8 @@ by its session and runs in a separate process so it survives the runner being ki
   once, so the default is 2.5 s: the wait is for the bad minutes, and should cost the
   good ones nothing.
 - An early cutoff for the packaged engine mix (2026-11-20). When the engines asked are
-  exactly the packaged five (duckduckgo web, yandex, yahoo, swisscows, naver) and the
+  exactly the packaged four (duckduckgo web, yandex, yahoo, naver; or these and swisscows
+  on a SearXNG not restarted since swisscows left the list) and the
   search has no site restriction, explicit engine list, `deep` or search syntax, the wait
   ends 0.2 s after four engines including duckduckgo web and yandex have answered with
   results, or, with only duckduckgo web, yandex and yahoo, at the later of 1.35 s after the
@@ -5968,8 +6030,10 @@ by its session and runs in a separate process so it survives the runner being ki
   search); the kind of site (documentation, Q&A, code host, paper, forum, blog host,
   video, social), the URL's depth and length, how many results share the host; and the
   shape of the query (search syntax, code-like, versioned, a question).
-- The model orders only searches that asked exactly the engines it was trained on (the
-  default general engines) and got an answer from at least two. Any other search (other
+- The model orders only searches that asked the engines it was trained on (the default
+  general engines), or all but one of them, and got an answer from at least two. An
+  engine taken off the list since training is ranked as one that failed (Swisscows,
+  below). Any other search (other
   categories, the CJK engines, an `engines=` list) keeps the formula's order, as does a
   query with no word at all and a hearth whose model file is missing. Until 2026-11-30
   that included every query with no ASCII word (Cyrillic, Greek, CJK, Arabic, Hebrew):
@@ -6239,6 +6303,14 @@ by its session and runs in a separate process so it survives the runner being ki
   start of a snippet ("4 days ago · ...") is removed: it reads as the page's date (a 2023
   paper was "4 days ago") and is stale once cached. An absolute date there is the engine's
   claim about the page and is passed on.
+- One page under two addresses is one result (`search/same_page.py`, 2026-11-30): after
+  ranking, two results with the same host, path and title, one address's query
+  parameters including all of the other's, are merged at the better place, under the
+  shorter address, with both engines. `hearth search "jak odnowić dowód osobisty Kraków
+  wniosek" -n 6` listed `bip.krakow.pl/?dok_id=66764` first and the same page with
+  `&lid=1000188164&vReg=2` fifth; replayed from the same engine answers, main listed the
+  copy fourth and this change lists the page once. Another value of a parameter
+  (`?dok_id=70000`), another title or another path keeps two results apart.
 - SearXNG's `duckduckgo web` engine fails ("parsing error") on every query with search
   syntax: a quoted phrase or a `word:` form such as `site:github.com` or `RuntimeError:`.
   Measured 2026-11-17: 0 of 75 such queries answered, all 49 answers were to plain
@@ -6249,6 +6321,27 @@ by its session and runs in a separate process so it survives the runner being ki
   Its health line then reads `ok (asked for the plain words)`. That is a note, not a
   warning: the rewrite happens on 45% of real queries and nothing is wrong with the
   search. The site filter still applies to its results.
+- **Swisscows left the engine list** (2026-11-30). It answered no search from this
+  machine: "access denied", HTTP 402 from api.swisscows.com, on every search of two
+  sweeps that day (20 of 20, 15 of 15). Measured as `AGENTS.md` asks, on a throwaway
+  SearXNG with this branch's settings and engine suspension off, so that every query asked
+  it: 20 known-item cases of `evals/search/cases.yaml`, three seconds apart, each asked
+  with and without it, in two sittings an hour apart (13:28 and 14:29).
+
+  | Sitting | Swisscows answered | Found in the first five, with it | Without it |
+  |---|---:|---:|---:|
+  | 13:28 | 0 of 20 (HTTP 402) | 20 of 20 | 20 of 20 |
+  | 14:29 | 0 of 20 (HTTP 402) | 20 of 20 | 20 of 20 |
+
+  The ranking model was trained with it as an engine and a feature (`rr:swisscows`,
+  `fail:swisscows`). A search that did not ask it is ranked as one where it failed
+  (`ranker.unasked`), which is what the model saw on every search before; replayed from 63
+  recorded searches of the two rounds (the twelve multilingual questions three times, 18
+  English searches, 9 others), the first
+  ten results without it equal those with it failing, except one search whose two copies
+  of a page this change merges (One page under two addresses). Two engines missing would
+  be a mix the model has not seen, so that keeps the formula. The shared SearXNG keeps
+  asking it until it is restarted with these settings.
 - Each engine is reported ok or not from its own request: the exception type when the
   request failed, the reason in its own response's `unresponsive_engines`, or
   `off-topic for this query` (Off-topic engines, above). One engine's failure does not
