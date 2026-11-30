@@ -142,6 +142,7 @@ def looks_direct(url: str) -> bool:
         ".xlsx",
         ".zip",
         ".csv.gz",
+        ".tsv",
         ".tsv.gz",
         ".txt.gz",
     )
@@ -171,7 +172,13 @@ def content_kind(body: bytes, content_type: str) -> ResourceKind:
         content_type.startswith("text/")
         or content_type.endswith("+csv")
         or content_type
-        in {"application/javascript", "application/x-yaml", "application/csv", "application/x-csv"}
+        in {
+            "application/javascript",
+            "application/yaml",
+            "application/x-yaml",
+            "application/csv",
+            "application/x-csv",
+        }
     ):
         return "text"
     return "binary"

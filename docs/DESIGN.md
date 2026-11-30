@@ -864,6 +864,11 @@ home, `--no-fallback`, wall seconds of the CLI call):
   (network)` from the browser's 5 MiB cap; it now gives Nigeria's 2000, 2010 and 2020
   `PopTotal` (126382.494, 166642.886, 213996.181) in 7.6 s. A size refusal on any address
   is `size_limit`, never `network`.
+- **Plain `.tsv` and YAML** (2026-11-30). A `.tsv` address is a table file like `.csv`, as
+  `.tsv.gz` already was: it is read directly, with the table download's caps, and a query
+  selects its rows. On a local fixture a row query took Chrome 1.43 s before and plain
+  HTTP 0.48 s now, with the same row. A body served as `application/yaml` is text, as
+  `text/yaml` and `application/x-yaml` already were; it was saved as unsupported binary.
 
 Batch reads use the same query for every table. One scan can match several rows and columns.
 A batch output directory requests whole files, like a single-page save. Evidence uses its
@@ -2615,7 +2620,9 @@ Rules the emitter must satisfy (each has unit tests):
   of the remaining deadline. Folders older than 7 days, then the oldest beyond 500 MB, are
   removed before each capture. A read with screenshots skips the document cache, since its
   files are per read.
-- Images: `images=true` (CLI `--images`) emits content images as `![alt](url)`; otherwise
+- Images: `images=true` (CLI `--images`) emits content images as `![alt](url)`, and an
+  image with empty or missing alt text as `![](url)` (it was dropped before 2026-11-30, so a
+  caller who asked for images lost every undescribed one); a 1-pixel image stays out. Otherwise
   images with descriptive alt text (three or more words) appear as `[Image: alt]`, and so
   does a figure-sized image (200×100 px or more) that is not a link, whatever its alt:
   a section whose whole body is one chart must not read as empty. Linked images of that
