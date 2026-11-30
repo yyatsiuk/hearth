@@ -75,6 +75,47 @@ def test_fifty_pages_of_eight_thousand_characters_share_the_bound() -> None:
     assert longest > BATCH_CHARS // 50  # they got the short pages' unused share
 
 
+def sections(reply: str) -> list[str]:
+    return re.split(r"\n\n(?=## \d+\n)", reply)[1:]
+
+
+def reference_page(n: int, seed: int) -> Document:
+    """A long reference page: paragraphs of 80 to 1,480 characters, as a library page has."""
+    paragraphs: list[str] = []
+    while sum(map(len, paragraphs)) < 40_000:
+        seed = (seed * 1103515245 + 12345) % 2**31
+        paragraphs.append(" ".join(f"w{n}x{i}" for i in range((80 + seed % 1400) // 6)))
+    return page(n, "\n\n".join(paragraphs))
+
+
+def test_every_page_cut_at_its_paragraphs_still_gets_its_share_of_text() -> None:
+    # Text is cut at paragraph ends, so a page's length moves in steps as its limit falls.
+    # Shrinking the limit by the overshoot stalled on such steps: twelve docs.python.org
+    # pages came back with three holding no text and 16,000 characters unused (2026-11-30).
+    docs = [reference_page(n, 700 + n) for n in range(1, 13)]
+    reply = render_batch(docs, 8000)
+    assert 58_000 < len(reply) <= BATCH_CHARS
+    assert reply.splitlines()[0].startswith("Shortened to fit 60,000 characters: 12 of 12 pages.")
+    for n, part in enumerate(sections(reply), 1):
+        assert f"w{n}x0" in part and "Continue with offset=" in part, part[:300]
+
+
+def test_pages_with_no_room_for_text_come_last_and_say_their_text_was_left_out() -> None:
+    # 100 pages of 30,000 characters: an equal share (about 600) holds no text after the
+    # page's own lines, so the first pages take the least text while the rest keep room for
+    # their status lines.
+    docs = [page(n, long_text(n, 30_000)) for n in range(1, 101)]
+    reply = render_batch(docs, 30_000)
+    assert BATCH_CHARS - 800 < len(reply) <= BATCH_CHARS
+    assert "100 of 100 pages" in reply.splitlines()[0]
+    parts = sections(reply)
+    read = [n for n, part in enumerate(parts, 1) if "Continue with offset=" in part]
+    assert read == list(range(1, len(read) + 1)) and 0 < len(read) < 100
+    for part in parts[len(read) :]:
+        assert "URL: " in part and "Status: ok" in part
+        assert part.endswith("Its text was left out to fit this reply. Scrape this URL to read it.")
+
+
 async def test_max_chars_each_has_an_upper_bound(monkeypatch: pytest.MonkeyPatch) -> None:
     installed_replies(monkeypatch)  # No fixture operation can perform a read.
     arguments = {"urls": ["https://example-forum.com/"], "max_chars_each": 30_001}
