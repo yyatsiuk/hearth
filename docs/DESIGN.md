@@ -725,7 +725,20 @@ and the first row of each key comes before a second of any. A part with a capita
 that found no row is said so: "No row names: Fresno." Before, the Census places
 file asked for "Austin city" and "San Jose city" returned San Jose twice and Austin never,
 because a name matching more of the question's words won alone (2026-11-26 civic re-run).
-A question in one part ranks as before. When no measure column is named and at most five
+A question in one part is grouped the same way, so names of one column given without commas
+are alternatives and names of different columns must all hold: on FAOSTAT's production
+file "India Russian Federation Wheat Production 2022" returned only the Russian Federation
+row and, with "United States of America" added, only that row, because the longer name held
+more of the question's words; the same question with commas returned 63 rows, since "of"
+from "United States of America" made "Beer of barley, malted" a key beside Wheat (main
+`75fab5b` did the same, 2026-11-30). A label fragment made only of function words ("of",
+"the", "and") no longer matches. In a question in one part the capitalised words are not
+taken as one name every row must hold, as "Korea Mexico Germany" is three countries; the
+parts' names and "No row names" apply to a question in parts. A row whose possible words
+are a subset of a key already found is skipped before its cells are decoded (the CSV
+pre-filter and the workbook's shared-string test below), which is what makes the grouping
+safe to skip by. The three countries' wheat rows came in 12.4 s on the 520 MiB file, with
+commas 13.3 s. When no measure column is named and at most five
 rows match, they come with every column if the row is no wider than 12 columns and the
 reply fits; otherwise the reply lists source column names within the budget and asks for
 one. DOR's Seattle row came without its three rates until a second call named them. A
@@ -791,13 +804,13 @@ home, `--no-fallback`, wall seconds of the CLI call):
   download (section 5, Failing fast).
 - **Scan speed.** Matching each cell cost about 6 µs a row: the 520 MiB file took 28 s to
   scan (inflate 0.2 s, CSV parsing 3.7 s) and the first live read stopped at the time limit
-  with three rows. Once a row has matched, a CSV row whose text holds fewer of the
-  question's words than the best row's labels is skipped before its cells are matched, and
-  in a question in parts a row without one part's names. Measured on the same files: the
-  Americas query 3.2 s to 0.5 s; "Brazil Coffee green Production 2020" on the 520 MiB file
-  6.9 s; "Brazil Coffee, green Production 2020 2021 2022" 19.9 s, because the second part's
-  "Production" is in a third of the rows. Live, that read now ends complete ("3 matched ·
-  0 omitted") 21.2 s into the daemon's read, download included.
+  with three rows. Once a row has matched, a CSV row is skipped before its cells are
+  matched when the question's words in its text are a subset of a key already found, or,
+  in a question in parts, when it lacks every part's names. Measured on the same files:
+  the Americas query 3.2 s to 0.5 s; "India Wheat Production 2022" on the 520 MiB file
+  8.5 s; "Brazil Coffee, green Production 2020 2021 2022" 9.5 s (19.9 s with the first
+  pre-filter, which counted words). Live, that read ended complete ("3 matched · 0
+  omitted") 21.2 s into the daemon's read with the first pre-filter, download included.
 - **A whole read over the inline cap** (`table_preview.py`). The scrape tool's read of a
   table address without a query, a section or `save_to` downloads it as a query would and
   answers `ok` with its size, why offset cannot page it, how to query it, each sheet's
