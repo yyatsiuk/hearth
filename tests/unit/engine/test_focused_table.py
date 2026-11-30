@@ -19,7 +19,7 @@ from hearth.engine.table_read import fetch_table
 from hearth.engine.table_scan import scan
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission
-from hearth.read_focus import Focus, current_focus, focused
+from hearth.read_focus import Focus, focused
 from hearth.request_budget import RequestBudget
 from tests.support.engine_defaults import SchemeGate
 from tests.support.reply_service import installed_replies
@@ -229,37 +229,6 @@ async def test_overlapping_questions_share_download_and_fresh_refetches(
         assert calls == 1
         assert (await read("Second amount")).ok and calls == 1
         assert (await read("First amount", True)).ok and calls == 2
-    finally:
-        await engine.close()
-
-
-async def test_oversized_full_save_with_query_names_the_option_to_drop(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    url = "https://data.example/results.csv"
-    body = b"site,price\n" + b"Birch,12\n" * 20
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 64)
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == url
-        return httpx.Response(200, content=body, headers={"content-type": "text/csv"})
-
-    engine = Engine(Settings(), gate=SchemeGate())
-    await engine.direct.close()
-    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
-
-    async def scrape(request: ScrapeRequest) -> Document:
-        assert request.save_to and current_focus.get() is None
-        return await engine.scrape(request.url, request.options)
-
-    try:
-        installed_replies(monkeypatch, scrape=scrape)
-        reply = await mcp_server.server.call_tool(
-            "scrape", {"url": url, "query": "Birch price", "save_to": str(tmp_path / "saved.md")}
-        )
-        assert isinstance(reply, CallToolResult) and reply.content[0].type == "text"
-        assert "size cap" in reply.content[0].text and "omit save_to" in reply.content[0].text
-        assert not (tmp_path / "saved.md").exists()
     finally:
         await engine.close()
 

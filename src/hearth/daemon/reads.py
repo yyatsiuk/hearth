@@ -31,7 +31,7 @@ from hearth.daemon.schemas import (
 )
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
-from hearth.output import allowed_roots, preflight_output, save_section
+from hearth.output import allowed_roots, copy_confined, preflight_output, save_section
 from hearth.read_steps import decoded
 from hearth.runtime_reading import RuntimeReport
 from hearth.runtime_reading import read as read_runtime
@@ -80,7 +80,18 @@ class Reads:
             )
         if body.browser == "connected" or document.tier == "connected_browser":
             recent_checks(self.service.gate).clear_on_success(document)
-        if target and document.ok:
+        if target and document.ok and (rows := document.meta.get("table_export")):
+            # A data file's rows were written by its scan; they are copied, not re-rendered.
+            source = Path(rows)
+            saved: str | None
+            try:
+                saved = await asyncio.to_thread(
+                    copy_confined, target, source, roots, overwrite=body.overwrite
+                )
+            finally:
+                await asyncio.to_thread(source.unlink, missing_ok=True)
+            document = document.model_copy(update={"saved_path": saved})
+        elif target and document.ok:
             # Preserve the source document for section breadcrumbs and saved-size reporting.
             # An unknown section writes nothing.
             saved = await asyncio.to_thread(

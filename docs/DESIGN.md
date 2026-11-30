@@ -864,6 +864,41 @@ home, `--no-fallback`, wall seconds of the CLI call):
   (network)` from the browser's 5 MiB cap; it now gives Nigeria's 2000, 2010 and 2020
   `PopTotal` (126382.494, 166642.886, 213996.181) in 7.6 s. A size refusal on any address
   is `size_limit`, never `network`.
+- **A column named with its value** (`table_bind.py`, 2026-11-30, the owner's own use). A
+  column name followed by a value binds the value to that column: "RTE 101 CNTY SM
+  TOT_TRK_AADT" on Caltrans's truck counts is the rows whose RTE is 101 and CNTY is SM. It
+  returned six rows of other routes whose DESCRIPTION reads "JCT. RTE. 101", and no Route
+  101 row, because they held more of the question's words (main before round 1 did the
+  same). A value is the numbers that follow (alternatives: "Year 2000 2010 2020"; 84
+  equals 084) or the words up to the next column name or number, of which a cell holds the
+  longest leading part. Bindings on one column are alternatives, on different columns all
+  must hold. A column's name is never a word inside a label fragment ("RTE" in "JCT. RTE.
+  101"), though a cell that is the whole phrase still matches ("Area harvested" beside an
+  Area column). When no row holds a binding the scan runs again reading its words as row
+  values ("TOT_TRK_AADT SM" is the county's rows), and says so when the value matched
+  nothing: "No row has RTE 999." A column that names or describes a row (description,
+  name, location, place) is shown when the table has room, so each of the nine Route 101
+  counts carries its place. Measured on the 0.7 MiB workbook: Route 101's nine rows in San
+  Mateo County in 4.4 s (first read), Route 280's fifteen in 1.1 s from the cache.
+- **Every matched row can be reached.** The rows a reply shows grow with the `max_chars`
+  the caller sets (about 60 characters a row, up to 1,000 rows); without one a row reply
+  keeps its 2,400 characters. "SM TOT_TRK_AADT" showed twelve of 77 rows at any size; it
+  shows all 77 at 20,000 characters, 40 at 2,400 with "Next rows: offset=39 with the same
+  query, or a larger max_chars; save_to (CLI -o) with this query writes every matched
+  row". `offset` with a row query continues the matched rows ("rows 40-77 shown"); a key's
+  latest row that stands last on a full page is not counted, so no row is skipped.
+- **A save of a data file is whole** (`table_export.py`, `table_saved.py`). `save_to` of a
+  CSV, XLSX, zipped or gzipped data address writes all rows of all sheets, or with a query
+  every matched row (up to 20,000), from the header under any title block down: CSV for a
+  `.csv` path (a leading `Sheet` column when more than one sheet has rows), otherwise one
+  Markdown table per sheet under `## Sheet: <name>`. The scan worker writes the file and
+  the daemon copies it into the allowed root; the reply names the rows, sheets, size and
+  format, and "PARTIAL" with the reason when a save stopped at the time limit, the row
+  limit or the 1 GiB file cap. Before, a save wrote the bounded reading, the first 200 rows
+  by 30 columns, and said nothing: 30,411 characters of the truck workbook. Now "3,463
+  rows of 1 sheet, 510.7 KiB, Markdown tables" (its data rows; the workbook's "Preface"
+  sheet is empty) in 1.2 s, the volumes workbook "7,258 rows of 1 sheet" in 2.1 s, and
+  "SM TOT_TRK_AADT" to `rows.csv` 77 rows and the header.
 - **Plain `.tsv` and YAML** (2026-11-30). A `.tsv` address is a table file like `.csv`, as
   `.tsv.gz` already was: it is read directly, with the table download's caps, and a query
   selects its rows. On a local fixture a row query took Chrome 1.43 s before and plain
@@ -3854,7 +3889,7 @@ that site. A host with a port and no scheme is also left alone.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown, a JSON record list as one line per record (paged by record with `offset`), a large JSON object as fields by path, or an XML preview (section 8, JSON records). `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `save_to` with a `.json` path writes a JSON answer's exact body. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown, a JSON record list as one line per record (paged by record with `offset`), a large JSON object as fields by path, or an XML preview (section 8, JSON records). `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads; with a row query `offset` continues the matched rows. `save_to` with a `.json` path writes a JSON answer's exact body; `save_to` of a CSV, XLSX, zipped or gzipped data address writes all its rows, or with `query` every matched row (CSV for a `.csv` path, which MCP accepts for scrape). `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, US homes for rent, for sale and recently sold, one product's store prices or the products of a kind, and job postings. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools core\|small\|research\|all` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `core` (Tool sets below). |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
