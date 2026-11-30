@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from hearth.document_output import render_document
 from hearth.models import Document
 from hearth.passage_blocks import blocks
+from hearth.passage_literal import absent_values
 from hearth.passage_ranking import rank
 from hearth.passages import select
 
@@ -115,3 +116,24 @@ def test_a_kind_of_value_the_page_never_states_is_said_once() -> None:
     excerpt = select(page, "[private text removed]", 1500)
     assert excerpt.absent.endswith("does not contain a price or a clock time.")
     assert select(page + "\n\nDoors open at 7:00pm.", "doors time", 1500).absent == ""
+
+
+def test_plain_numbers_under_a_price_title_state_a_price() -> None:
+    # eia.gov, 2026-11-30: "does not contain a price" of a table of prices printed as
+    # "3.642" under "Weekly U.S. Regular ... Gasoline Prices (Dollars per Gallon)".
+    weekly = (
+        "Weekly Regular Retail Gasoline Prices (Dollars per Gallon)\n\n"
+        "Year-Month Week 1 Week 2\n\nEnd Date Value End Date Value\n\n"
+        "2026-Sep 09/07 4.157 09/14 4.319\n\n2026-Oct 10/05 4.354 10/12 4.331\n\n"
+        "2026-Nov 11/02 4.153 11/09 3.995\n"
+    )
+    assert absent_values(weekly, "latest week regular gasoline price") == ()
+    assert select(f"# Fuel\n\n{weekly}", "regular gasoline price", 1500).absent == ""
+    table = "| Grade | Price |\n| --- | --- |\n| Regular | 3.64 |\n| Midgrade | 4.10 |\n"
+    assert absent_values(f"# Fuel\n\n{table}| Premium | 4.49 |\n", "gas price") == ()
+    # What the line was built for stays: no number under a price title, or numbers that
+    # are not said to be prices.
+    rates = "| Week | Rate (%) |\n| --- | --- |\n| 1 | 6.21 |\n| 2 | 6.18 |\n| 3 | 6.30 |\n"
+    assert absent_values(f"# Rates\n\n{rates}", "price") == ("a price",)
+    tickets = "# Ticket prices\n\nOn sale Friday, December 11.\n"
+    assert absent_values(tickets, "price") == ("a price",)

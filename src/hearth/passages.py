@@ -13,6 +13,7 @@ from hearth.passage_column_runs import column_tables
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, previously_shown
 from hearth.passage_hours import hours_lists, with_hours
+from hearth.passage_latest_rows import dated_pick, dated_question
 from hearth.passage_literal import (
     Asked,
     absent_line,
@@ -297,6 +298,10 @@ def selection(
         raise ValueError("max_chars must be positive")
     asked = asked_terms(query)
     absent = absent_terms(markdown, asked)
+    page = _source_blocks(markdown, query, max_chars) if absent and dated_question(query) else ()
+    if page and (pick := dated_pick(page, query, max_chars)):
+        # "latest", or "10/19/2026" printed as "10/19" in a "2026-Oct" row, is answered.
+        absent = tuple(t for t in absent if t.casefold() not in pick.answered)
     values = absent_values(markdown, query)
     words = len(markdown.split())
     note = absent_line(absent, asked, query, words, values) if absent or values else ""
@@ -424,6 +429,10 @@ def _led(
     return replace(chosen, excerpt=excerpt)
 
 
+def _source_blocks(markdown: str, query: str, max_chars: int) -> tuple[Block, ...]:
+    return column_tables(product_price_history(blocks(markdown, max_chars), query))
+
+
 def _selection(
     markdown: str,
     query: str,
@@ -433,8 +442,15 @@ def _selection(
     seen: History | None,
     asked: Asked | None = None,
 ) -> Selection:
-    original = column_tables(product_price_history(blocks(markdown, max_chars), query))
+    original = _source_blocks(markdown, query, max_chars)
     total = len(markdown.split())
+    if pick := dated_pick(original, query, max_chars):
+        # The newest rows of a dated table, or the row a full date names
+        # (passage_latest_rows.py); the rest of the page is one save_to away.
+        chosen = _focused_selection(pick.blocks, seen, total)
+        if not _bare(chosen.excerpt):
+            excerpt = replace(chosen.excerpt, note=pick.note, omitted_rows=pick.omitted)
+            return replace(chosen, excerpt=excerpt)
     expanded, required = prepare_preformatted(original, query, max_chars)
     focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
     if focused and (required is None or required.search(assemble(focused)[0])):
