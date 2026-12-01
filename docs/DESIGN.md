@@ -305,15 +305,15 @@ builds lines and blocks from positioned characters. Bookmarks and printed headin
 require matching header and data positions; ambiguous tables keep their rows with an alignment note. A read
 converts at most 300 pages (`PDF_PAGE_CAP`) from `first_page` and says where to continue; a
 read with a `query` has no page cap, only the time limit, since an answer can be on any page.
-Parsing gets 15 s of the 30 s deadline and stops when twice its slowest page would pass it
+Parsing and OCR use the time left in the call. The early-stop estimate uses the slowest page’s parsing time, excluding OCR
 (`pdf_time_limit`, not cached). Files stop at 50 MiB, other direct reads at 5 MiB. Reading a
 large PDF's tail by range was tried and not built: pages in the gap lose words silently.
 
 **Scanned pages (OCR).** On macOS a page with no text layer, or under 20 words over a large
 image, is rendered at 200 dpi and read by Apple's Vision framework in the same subprocess
 (`engine/pdf_ocr.py`), with the warning `pdf_ocr` and a header line saying the text may
-misread characters. A first recognition is sometimes very slow for an unknown reason, so each
-gets only the time left and a detached warm-up process loads the engine. Pages turned 90
+misread characters. An OCR timeout reports how many pages yielded text and where to resume.
+A detached warm-up process loads the engine after a timeout. Pages turned 90
 degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
 
 **Office files** are recognised by content type or by the parts inside the ZIP: Word through
@@ -354,8 +354,8 @@ timeout that says whether the site sent anything.
 A timeout after reaching the site, or a reset connection, is remembered per address for two
 minutes per daemon (`engine/recent_failures.py`, 512 addresses); a repeat answers at once
 with its age unless `fresh` or a longer `timeout_s`. In one batch or `evidence` call, a
-certain refusal by a check stops the host's other addresses with that refusal
-(`engine/sibling_refusals.py`); rate limits and bare 401s do not count.
+certain refusal by a check wakes the host’s pending reads with that refusal; rate limits and bare 401s do not count.
+A blocked batch page’s retries and queue waits end at its original wall-clock limit. A one-address batch observes an explicit timeout from the start.
 
 #### Wording
 
@@ -514,14 +514,14 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
 6. Remove publisher controls outside the Open Graph headline's story.
 7. On an article naming its body, remove what follows it (`engine/article_tail.py`).
-8. Warn below a quarter of visible text retained. An empty article behind a loading screen is `not_rendered`.
+8. Warn below a quarter of visible text retained. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
 
 ### Markdown
 
 ATX headings, absolute links without tracking parameters, code with its whitespace and no
-gutters, GFM tables with one copy of each cell, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
+gutters, GFM tables with their captions and cell boundaries, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
 SVGs, `[Image: alt]` lines for described images. Spaces go between touching inline items
-(`engine/inline_text.py`). `screenshots=true` and `images=true` are opt-in.
+(`engine/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
 
 ### Repository homepages
 
@@ -570,7 +570,7 @@ jobs than were read says so (`board_list_not_read`).
 | `consent_wall` | — | Needs a consent choice |
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `browser_refused`, `policy_refused` | The error in one line |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content, warning on top |
 
 A wall's body is empty. A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
@@ -626,7 +626,7 @@ inside links or headings go when images are off. No visible word is lost.
 **A registry's API address reads as its page.** `pypi.org/pypi/<name>/json` and
 `registry.npmjs.org/<name>` (and `/latest`) return the adapter's reading with `Latest
 version:` on its first lines, because read as a file the version sat far past the first
-output window. One version's metadata is unchanged. PyPI's endpoint is read under a 32 MiB
+output window. Single and batch queries can read fields from the underlying version record, including cached reads. PyPI's endpoint is read under a 32 MiB
 cap (`PYPI_MAX_BYTES`): a project document lists every file of every release.
 
 **Hugging Face.** The card's licence and paper tags sit in buttons the reader drops, so the
@@ -722,7 +722,7 @@ defaults.
 requests for single reads; crawl and batch use the adaptive scheduler (section 4, Crawl
 scheduling), and explicit defaults and host rules are hard caps on it. Pacing state lives in
 the daemon, so it holds across sessions. Single reads wait inside the page deadline,
-`evidence` inside the call's wall time, batch pages until the batch deadline, crawl pages in
+`evidence` inside the call's wall time, batch pages until the batch deadline or a confirmed block’s page limit, crawl pages in
 their own budget. A request marked urgent (an `evidence` call's plain request beside a
 render) goes first in its host's queue; concurrency and spacing still apply.
 
@@ -898,7 +898,7 @@ times in time-named fields are shown as ISO UTC and the header says which. Field
 most records win the room; fields empty everywhere or left out are named, nothing is dropped
 silently. A question naming fields leads each line with them; a question that picks records
 (an identifier, a quoted value, a glob, a date window, `newest`, a `$` path such as
-`$.results[0]`) gets the selection reply with zero-based source paths. One large object is
+`$.results[0]`) gets the selection reply. A resolved path such as `info.requires_dist` returns its value before sibling arrays are considered. One large object is
 shown as labelled leaves by path within 3,000 characters. An empty list is said in words
 ("The source answered with an empty list ($.results): no record matched this request.").
 XML lists (Atom entries, RSS items) use the same rows. **SDMX-JSON** data messages

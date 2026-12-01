@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading
-from hearth.passage_table_headers import table_caption
+from hearth.passage_table_headers import explicit_caption, table_caption
 
 _WORD = re.compile(r"[^\W_]+")
 _YEAR = re.compile(r"(?:19|20)\d{2}")
@@ -65,6 +65,9 @@ def _subject(page: Sequence[Block], i: int, owner: Heading) -> frozenset[str]:
     A "Periodic fees" table under "Calibration intervals" does not answer a question about
     calibration intervals.
     """
+    for heading in reversed(page[i].path):
+        if heading.caption and explicit_caption(heading.title):
+            return _words(heading.title)
     caption = " ".join(b.text for b in table_caption(page, i) if not _AS_OF.search(b.text))
     return _words(caption or owner.title)
 

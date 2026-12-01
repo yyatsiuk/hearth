@@ -84,7 +84,8 @@ async def test_waits_for_a_named_live_list_and_marks_one_that_stays_empty(
         empty = await engine.scrape(fixture_server + "/app-shell", options)
     assert loaded.ok and "- [Bay Lodge]" in loaded.markdown and "$110" in loaded.markdown
     assert not any(w.startswith("incomplete:") for w in loaded.diagnostics.warnings)
-    assert empty.ok and empty.diagnostics.warnings[0] == "incomplete: the list has not loaded"
+    assert empty.status == "error" and empty.block and empty.block.kind == "not_rendered"
+    assert empty.diagnostics.warnings[0] == "incomplete: the list has not loaded"
 
 
 async def test_browser_reports_direct_relay_refusal_and_preserves_origin_http_status(

@@ -4,12 +4,15 @@ A tester's `batch-scrape` of two Broadway Direct pages took 58 s and one of two 
 38 s (2026-11-26): each address of a refusing host paid its own wait, the second queued
 behind the first for the owner's browser. Within one batch or one `evidence` call, once a
 read of a host ends in a certain refusal by a check (refusal_exit.CERTAIN_KINDS less the
-rate limits), or both readers met its check, the other addresses of that host stop at their
-next step and answer with that refusal and its age. A different host is never affected, and
+rate limits), or both readers met its check, pending reads of that host wake and answer
+with that refusal and its age. A different host is never affected, and
 `fresh` still asks.
 """
 
+import asyncio
 import time
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -36,6 +39,7 @@ class HostRefusals:
 
     def __init__(self) -> None:
         self._hosts: dict[str, _Refusal] = {}
+        self._waiting: dict[str, dict[asyncio.Timeout, str]] = {}
 
     def record(self, document: Document) -> None:
         """Keep the first certain refusal of a host; anything else is not a host's refusal."""
@@ -48,7 +52,34 @@ class HostRefusals:
             or block.kind not in KINDS
         ):
             return
-        self._hosts.setdefault(_host(document.url), _Refusal(document, time.monotonic()))
+        host = _host(document.url)
+        if host in self._hosts:
+            return
+        self._hosts[host] = _Refusal(document, time.monotonic())
+        for limit, url in self._waiting.get(host, {}).items():
+            if url != document.url:
+                limit.reschedule(0)
+
+    @asynccontextmanager
+    async def watching(self, url: str, options: ScrapeOptions) -> AsyncIterator[None]:
+        """Wake a pending read at the refusal, even inside a host or browser queue."""
+        if answer := self.answer(url, options):
+            raise SiblingRefused(answer)
+        host = _host(url)
+        waiting = self._waiting.setdefault(host, {})
+        limit = asyncio.timeout(None)
+        try:
+            async with limit:
+                waiting[limit] = url
+                yield
+        except TimeoutError:
+            if limit.expired() and (answer := self.answer(url, options)):
+                raise SiblingRefused(answer) from None
+            raise
+        finally:
+            del waiting[limit]
+            if not waiting:
+                del self._waiting[host]
 
     def answer(self, url: str, options: ScrapeOptions) -> Document | None:
         """Another address's refusal of this host, for `url`; None to read `url` itself."""
@@ -79,7 +110,17 @@ class HostRefusals:
         )
 
 
+class SiblingRefused(Exception):
+    def __init__(self, answer: Document) -> None:
+        self.answer = answer
+
+
 host_refusals: ContextVar[HostRefusals | None] = ContextVar("hearth_host_refusals", default=None)
+
+
+def watching(url: str, options: ScrapeOptions) -> AbstractAsyncContextManager[None]:
+    scope = host_refusals.get()
+    return scope.watching(url, options) if scope and not options.fresh else nullcontext()
 
 
 def sibling_answer(url: str, options: ScrapeOptions) -> Document | None:

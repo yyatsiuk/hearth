@@ -28,7 +28,7 @@ from hearth.sections import locate, render_outline, section_names, section_view,
 from hearth.shopping import remote_shop_note
 from hearth.table_hints import next_row, row_hints
 from hearth.temporal import document_dates, document_period, requested_period
-from hearth.warning_text import ABSTRACT_PREVIEW, explanation
+from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation
 
 
 def _line(value: str) -> str:
@@ -173,6 +173,8 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
     )
     if "pdf_time_limit" in doc.diagnostics.warnings:
         why = "; parsing timed out." if embedded else "; parsing stopped at the time limit."
+        if meta.get("pdf_ocr_pages") == "0":
+            why += " OCR returned text for 0 pages."
     elif last < total:
         count = last - first + 1
         why = (
@@ -276,12 +278,20 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
         route += "; also " + ", ".join(_line(name) for name in routes)
     lines.append(route)
     if not doc.ok:
-        return [_bounded(line) for line in (*lines, *_failure(doc, outline=outline))]
+        lines.extend(_failure(doc, outline=outline))
+        if doc.block and doc.block.kind == "not_rendered":
+            # A heading can already be on screen while an empty content slot waits for data.
+            lines.extend(w for w in doc.diagnostics.warnings if w.startswith("incomplete: "))
+            lines.extend(
+                explanation(w) for w in doc.diagnostics.warnings if w.startswith("content_images:")
+            )
+        return [*(_bounded(line) for line in lines), *_image_references(doc)]
     fetched = doc.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
     when = archive_label(doc) or f"fetched {fetched}"
-    status = f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
+    label = "INCOMPLETE" if UNFILLED_VALUES in doc.diagnostics.warnings else "ok"
+    status = f"Status: {label} · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
     lines.append(status + _status_routes(doc))
     dates = document_dates(doc, header=not sizing())
     if dates:
@@ -302,7 +312,14 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
         lines.extend(_warning_notes(doc, outline=outline))
     if "archived_copy" in doc.diagnostics.warnings and (unlock := doc.meta.get("live_unlock")):
         lines.append(_bounded(f"To read the live page, ask the user to run `{_line(unlock)}`."))
-    return lines
+    return [*lines, *_image_references(doc)]
+
+
+def _image_references(doc: Document) -> list[str]:
+    if not (refs := doc.meta.get("image_references")):
+        return []
+    opening, closing = _delimiters("image references")
+    return [opening, refs, closing]
 
 
 def render_header(doc: Document) -> str:
@@ -507,12 +524,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     embedded = not outline and command() not in {"scrape", "outline"}
     if doc.cached and doc.meta.get("host_refused"):
         # Another address of this host was refused in the same call (sibling_refusals.py).
-        status += (
-            f" (host refused another URL {cache_age(doc)} ago; try {fresh})"
-            if embedded
-            else f" (the same host refused another address {cache_age(doc)} ago; "
-            f"{fresh} asks this address)"
-        )
+        status += f" (the same host refused another address {cache_age(doc)} ago)"
     elif doc.cached and doc.meta.get("recent_failure"):
         # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
         status += (
@@ -529,7 +541,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
         age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
         refresh = (
             ""
-            if doc.meta.get("host_pause_until")
+            if doc.meta.get("host_pause_until") or doc.status == "blocked"
             else f"; {fresh}"
             if embedded
             else f"; {fresh} asks the site again"

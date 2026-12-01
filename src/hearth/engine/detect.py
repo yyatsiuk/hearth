@@ -347,23 +347,55 @@ def _not_rendered(text: str, content: str, read: int) -> Verdict | None:
     )
 
 
-def rendered_nothing(visible_text: str, markdown: str) -> Verdict | None:
-    """A rendered HTML page that showed no text at all and gave the reading nothing else.
+# A one-line service bulletin can itself be the answer, even when marked as its H1.
+_STATUS_BULLETIN = re.compile(
+    r"(?i)\b(?:operational|degraded|out of service|closed|suspended|cancelled|delayed)"
+    r"(?: (?:today|until further notice))?[.!]?$"
+)
 
-    A shop's product page showed an empty body and was reported `ok` with 0 words
-    (2026-11-30). An image the caller asked for is in `markdown`, so such a page stays `ok`;
-    a page of a few words is thin, not empty.
-    """
-    if _READABLE.search(visible_text) or _READABLE.search(markdown):
-        return None
-    return Verdict(
-        "error",
-        BlockInfo(
-            kind="not_rendered",
-            evidence="The page rendered no text: nothing readable was on screen when reading"
-            " stopped.",
-            suggestion=_NOT_RENDERED_STEP,
-        ),
+
+# A prompt is a complete instruction even when a form's button is omitted from the text.
+_ACTION_PROMPT = re.compile(r"^#{1,6} (?:press|click|tap|select|choose|enter)\b.+[.!]$", re.I)
+
+
+def unreadable_body(document: Document, visible: str, retained: str) -> BlockInfo | None:
+    """The delivered reading contains only a title or no textual body (L9)."""
+    body = document.markdown.strip()
+    if "[Image: " in body and "[Image: " not in retained:
+        # Ignore only generated alt labels. Literal examples in prose or code are retained
+        # text. A linked group of image labels leaves an empty Markdown link behind.
+        body = re.sub(r"\[Image: (?:\\.|[^\]\n])*\]", "", body)
+        body = re.sub(r"\[\]\([^()\n]*\)", "", body).strip()
+    if not _READABLE.search(body):
+        if not _READABLE.search(visible) and not _READABLE.search(document.markdown):
+            return BlockInfo(
+                kind="not_rendered",
+                evidence="The page rendered no text: nothing readable was on screen when reading"
+                " stopped.",
+                suggestion=_NOT_RENDERED_STEP,
+            )
+        gap = "No body text was read from the page."
+    else:
+        # An authored code sample may contain "# Heading", and a sole linked item can
+        # itself give the reader a value. Respect its fence or link when testing the title.
+        lines = (line.strip() for line in body.splitlines() if line.strip() not in {"", "---"})
+        heading = next(lines, "")
+        if not (
+            re.match(r"^#{1,6} ", heading)
+            or (document.title and heading.casefold() == document.title.strip().casefold())
+        ) or any(_READABLE.search(line) for line in lines):
+            return None
+        if _ACTION_PROMPT.fullmatch(heading) or re.search(r"(?<!\\)\[[^\]]+\]\(https?://", heading):
+            return None
+        if _STATUS_BULLETIN.search(heading) and not any(
+            warning.startswith("incomplete:") for warning in document.diagnostics.warnings
+        ):
+            return None
+        gap = "Only the page title was read. No body text was available."
+    return BlockInfo(
+        kind="not_rendered",
+        evidence=gap,
+        suggestion="Open the page in a browser to inspect its contents.",
     )
 
 
@@ -605,6 +637,10 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
 # A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
 # of an http fallback answered "Check the URL and network connection").
 REFUSAL_STEPS = {
+    "script_error": (
+        "A script failed while hearth was reading the page. Open it in your browser "
+        "or use another source."
+    ),
     "browser_refused": (
         "Chrome inside hearth refused this read; it is not the site's answer or a network "
         "fault. Do not retry; tell the user, and open the address in the user's own browser."
@@ -617,6 +653,13 @@ REFUSAL_STEPS = {
 
 
 def network_kind(message: str) -> str:
+    # Playwright prefixes an exception from evaluated JavaScript with the operation.
+    if re.match(
+        r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "
+        r"(?:[A-Za-z]*Error|DOMException):",
+        message,
+    ):
+        return "script_error"
     message = message.lower()
     for kind, signals in [
         ("browser_refused", ("browser_refused", "err_blocked_by_client")),

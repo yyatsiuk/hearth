@@ -7,11 +7,16 @@ https://pypi.org/pypi/torch/json, which was rendered as raw JSON; the first 30,0
 
 import json
 import time
+from pathlib import Path
 
 import httpx
 import pytest
 
+from hearth.cache import SQLiteCache
 from hearth.config import Settings
+from hearth.daemon.batch import batch_scrape
+from hearth.daemon.schemas import BatchRowRequest
+from hearth.engine import Engine
 from hearth.engine.adapters import registries
 from hearth.engine.adapters.fetch import FetchContext, fetch
 from hearth.engine.direct import DirectClient, RawResource
@@ -95,3 +100,53 @@ async def test_a_pypi_document_larger_than_the_page_cap_is_still_read() -> None:
     assert captured is not None
     document = captured.parse(ScrapeOptions())
     assert document.status == "ok" and "Latest version: 3.14.5" in document.markdown
+
+
+@pytest.mark.parametrize("name", ["demo", "@scope/demo"])
+async def test_batch_query_reads_registry_manifest_fresh_and_from_cache(
+    tmp_path: Path, name: str
+) -> None:
+    url = f"https://registry.npmjs.org/{name}/latest"
+    downloads = []
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"/{name}/latest":
+            downloads.append(url)
+            return httpx.Response(
+                200,
+                json={
+                    "name": name,
+                    "version": "2.0.0",
+                    "peerDependencies": {"widget": "^7"},
+                    "engines": {"node": ">=20"},
+                },
+            )
+        assert request.url.path in {"/-/v1/search", f"/downloads/point/last-week/{name}"}
+        return httpx.Response(404)
+
+    settings = Settings()
+    request = BatchRowRequest(
+        cwd=str(tmp_path),
+        urls=(url,),
+        query="peerDependencies engines",
+        max_chars_each=2000,
+        options=ScrapeOptions(fallback=False),
+    )
+    cache = SQLiteCache(tmp_path / "cache.db")
+    async with Engine(cache=cache, gate=SchemeGate()) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(transport))
+        for cached in (False, True):
+            (doc,) = await batch_scrape(engine, request, settings)
+            assert doc.ok and doc.cached is cached
+            assert '"widget":"^7"' in doc.markdown and '"node":">=20"' in doc.markdown
+        assert downloads == [url]
+        # Older cache rows held only the formatted release card.
+        summary = await cache.get(url, request.options)
+        assert summary
+        await cache.put(url, request.options, summary.model_copy(update={"meta": {}}))
+        (upgraded,) = await batch_scrape(engine, request, settings)
+        assert '"widget":"^7"' in upgraded.markdown and downloads == [url, url]
+        mixed = request.model_copy(update={"urls": (url, "https://[broken")})
+        good, failed = await batch_scrape(engine, mixed, settings)
+        assert good.ok and failed.status == "error"

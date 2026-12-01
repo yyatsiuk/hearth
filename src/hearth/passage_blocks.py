@@ -13,6 +13,7 @@ from hearth.passage_sentences import prose_parts
 from hearth.passage_table_headers import (
     NUMBERED_CAPTION,
     cells,
+    explicit_caption,
     is_table_qualifier,
     table_caption,
     table_header_end,
@@ -260,7 +261,9 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
             ) or (not is_list_item(text) and is_list_item(lines[next_line]))
         source = " ".join(text.split()) if kind == "prose" else text
         block = Block(text, kind, start, word_start, word_count(text), path, source=source)
-        if kind == "prose" and (before_example or len(text) > limit):
+        if kind == "prose" and (
+            (before_example and not explicit_caption(text)) or len(text) > limit
+        ):
             result.extend(_split_prose(block, limit, before_example))
         else:
             result.append(block)

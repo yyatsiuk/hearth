@@ -22,7 +22,13 @@ from hearth.config import Settings, paths
 from hearth.connected_browser.after_check import MET_CHECK, BulkAfterCheck
 from hearth.connected_browser.recent_checks import RecentChecks, recent_checks
 from hearth.egress.bridge import ProxyBridge
-from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
+from hearth.egress.context import (
+    RouteTrace,
+    current_trace,
+    route_partition,
+    route_scope,
+    routing_active,
+)
 from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
 from hearth.egress.selection import selected_route_name
 from hearth.engine import api_data, video
@@ -68,7 +74,7 @@ from hearth.engine.resources import from_raw
 from hearth.engine.served_html import read_served
 from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
-from hearth.engine.sibling_refusals import record_refusal, sibling_answer
+from hearth.engine.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
@@ -90,7 +96,7 @@ from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import PDF_SEARCH, current_focus
 from hearth.read_steps import META as STEPS_META
 from hearth.read_steps import encoded, note_pacing, read_steps, timed
-from hearth.read_timing import ReadTiming, timeout_step
+from hearth.read_timing import ReadTiming, timeout_step, timing_scope
 from hearth.registry import before_snapshot, observe_session
 from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 from hearth.request_context import (
@@ -357,7 +363,7 @@ class Engine:
             return
         self._failures.remember(url, document, options.budget_s)
 
-    async def _read_admitted(  # noqa: PLR0911 - each memory and step can answer
+    async def _read_admitted(
         self,
         url: str,
         options: ScrapeOptions,
@@ -373,8 +379,21 @@ class Engine:
         if (remembered := self._failures.answer(url, options)) is not None:
             # This address timed out or reset moments ago: do not pay again.
             return ScrapeResult(self._stamped(trace, remembered, started))
-        if (sibling := self._sibling(url, options, admission.retry_on_block)) is not None:
-            return ScrapeResult(self._stamped(trace, sibling.document, started))
+        try:
+            return await self._read_cached_or_live(url, options, budget, started, admission, trace)
+        except SiblingRefused as stopped:
+            answer = self._hint(stopped.answer, url, admission.retry_on_block)
+            return ScrapeResult(self._stamped(trace, answer, started))
+
+    async def _read_cached_or_live(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        budget: RequestBudget,
+        started: float,
+        admission: Admission,
+        trace: RouteTrace,
+    ) -> ScrapeResult:
         retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
@@ -461,14 +480,16 @@ class Engine:
                 return ScrapeResult(pause.describe(reused.document))
             # A remembered block keeps the site from being asked again; the person's own
             # browser (a site he listed) and a copy ask elsewhere.
-            recovered = (
-                reused
-                if cached.tier == "fallback"
-                or (cached.block and cached.block.kind == "verification_widget")
-                else await self._signed_in_or_copy(
-                    url, options, budget.deadline, reused, retry_on_block
+            self._retain_batch_refusal(reused.document, url, retry_on_block)
+            async with watching(url, options) if not reused.document.ok else nullcontext():
+                recovered = (
+                    reused
+                    if cached.tier == "fallback"
+                    or (cached.block and cached.block.kind == "verification_widget")
+                    else await self._signed_in_or_copy(
+                        url, options, budget.deadline, reused, retry_on_block
+                    )
                 )
-            )
             if recovered.document is reused.document:
                 # Neither answered: the remembered result stands, with the unlock step where
                 # one applies.
@@ -479,13 +500,18 @@ class Engine:
             result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
         document = reddit.explain_block(result.document)
         if not result.stop_recovery and not refused_public_http(document):
-            document = await timed(
-                "fallback",
-                self._fallback.recover(
-                    document, options, budget.deadline, requested=requested_fallback
-                ),
-            )
+            async with watching(url, options) if document.status == "blocked" else nullcontext():
+                document = await timed(
+                    "fallback",
+                    self._fallback.recover(
+                        document, options, budget.deadline, requested=requested_fallback
+                    ),
+                )
         document = mark_remote_shopping(self._stamped(trace, document, started))
+        if document.ok and budget.timing.retained_document is not None:
+            # Recovery produced a reading. If the deadline interrupts its cache write,
+            # the batch returns that reading in place of the earlier refusal.
+            budget.timing.retained_document = self._hint(document, url, retry_on_block)
         self._checks.clear_on_success(document)
         # A glance can hold less than the page; the next scrape must read the page itself.
         # What a glance reads whole, by the route a scrape takes, is cached: a site API, a
@@ -552,14 +578,15 @@ class Engine:
             raise ValueError("The public recall adapter returned no response")
         return await self._browser_scrape(url, options, deadline)
 
-    async def _page_or_copy(  # noqa: PLR0911 - each step can end the read
+    async def _page_or_copy(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         """The ladder, then an open or archived copy when the page is blocked or gone."""
         try:
-            with reader_phase("ordinary"):
-                result = await self._ladder(url, options, deadline, retry_on_block)
-        except (HostCooldown, EgressUnavailable, asyncio.CancelledError):
+            async with watching(url, options):
+                with reader_phase("ordinary"):
+                    result = await self._ladder(url, options, deadline, retry_on_block)
+        except (HostCooldown, EgressUnavailable, SiblingRefused, asyncio.CancelledError):
             raise
         except Exception as exc:
             # A host that no longer resolves is a gone page; other failures stay errors.
@@ -578,30 +605,36 @@ class Engine:
             if recovered is failed:
                 raise
             return recovered
+        self._retain_batch_refusal(result.document, url, retry_on_block)
         # An interactive puzzle is a terminal observation. Leave every control untouched.
         if result.document.block and result.document.block.kind == "verification_widget":
             return replace(result, stop_recovery=True)
+        async with watching(url, options) if not result.document.ok else nullcontext():
+            return await self._after_public(url, options, deadline, result, retry_on_block)
+
+    async def _after_public(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        result: ScrapeResult,
+        retry_on_block: bool,
+    ) -> ScrapeResult:
         # A site the person listed for his own browser goes there first. Recovery needs no
         # person, but he listed the site because the public readers fail on it, and trying
         # recovery first cost about 7 s of each Amazon read before the connected read began
         # (2026-11-20). An unlisted site, or a profile that is not connected, goes on as before.
-        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
-            return sibling
         result = await timed(
             "owner", self._signed_in(url, options, deadline, result, retry_on_block)
         )
-        if result.replaced is not None:
+        if result.replaced is not None or result.document.ok:
             return result
         # A public HTTP refusal ends the public reader's reads of the origin. An independent
         # copy can still answer.
         if not refused_public_http(result.document):
-            if (sibling := self._sibling(url, options, retry_on_block)) is not None:
-                return sibling
             result = await timed("recovery", self._recover_browser(result, options, deadline))
-            if result.stop_recovery:
+            if result.stop_recovery or result.document.ok:
                 return result
-        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
-            return sibling
         copied = await timed("copy", self._recover(url, options, deadline, result))
         return result if copied is result else replace(copied, note=result.note)
 
@@ -703,14 +736,6 @@ class Engine:
         if recovered.retained_original:
             return replace(result, document=recovered.document)
         return ScrapeResult(recovered.document, snapshot=recovered.snapshot)
-
-    def _sibling(
-        self, url: str, options: ScrapeOptions, retry_on_block: bool
-    ) -> ScrapeResult | None:
-        """Another address of this host refused in this call: stop here (sibling_refusals.py)."""
-        if (answer := sibling_answer(url, options)) is None:
-            return None
-        return ScrapeResult(self._hint(answer, url, retry_on_block))
 
     def _copy_time(self, failed: Document) -> float:
         """The time a copy route needs after the recovery browser, when one can follow.
@@ -922,8 +947,6 @@ class Engine:
                     return ScrapeResult(public.document, raw=public.raw)
                 if public.raw.render_reusable:
                     prefetched = public.raw
-        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
-            return sibling
         try:
             return await self._rendered(
                 url, options, deadline, retry_on_block, prefetched, warnings
@@ -1359,6 +1382,13 @@ class Engine:
                 )
             }
         )
+
+    def _retain_batch_refusal(self, document: Document, url: str, retry_on_block: bool) -> None:
+        timing = timing_scope.get()
+        if document.status == "blocked" and timing and timing.retain_refusal:
+            if trace := current_trace.get():
+                document = trace.stamp(document)
+            timing.retain_refusal(self._hint(document, url, retry_on_block))
 
     def _hint(self, document: Document, url: str, retry_on_block: bool) -> Document:
         # Added at read time, never cached: host policy can forbid unlock after a block.

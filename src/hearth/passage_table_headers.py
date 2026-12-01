@@ -81,8 +81,13 @@ def table_header_end(rows: Sequence[tuple[str, ...]]) -> int:
     return count
 
 
+def explicit_caption(text: str) -> bool:
+    """The Markdown emitter writes HTML captions as Pandoc table captions."""
+    return text.lstrip().startswith("Table: ")
+
+
 def is_table_qualifier(text: str) -> bool:
-    return bool(_UNIT.search(text) or QUALIFIER.match(text.strip("*_()")))
+    return bool(explicit_caption(text) or _UNIT.search(text) or QUALIFIER.match(text.strip("*_()")))
 
 
 def table_caption(page: Sequence["Block"], i: int) -> tuple["Block", ...]:
@@ -93,6 +98,9 @@ def table_caption(page: Sequence["Block"], i: int) -> tuple["Block", ...]:
             break
         if _RULE.fullmatch(text) and not parts:
             continue
+        if explicit_caption(text):
+            parts.append(previous)
+            break
         qualifier = is_table_qualifier(text)
         # A caption can be split for size; its sentences share one source paragraph.
         source = previous.source or text

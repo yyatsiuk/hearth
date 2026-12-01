@@ -118,6 +118,7 @@ def test_ocr_out_of_time_on_the_first_page_is_a_timeout_not_a_missing_text_layer
 ) -> None:
     warm_ups = _fake_engine(monkeypatch, [None])
     doc = pdf_module._parse_pdf(resource(scanned(decision(2))))
+    assert doc.block and "0 pages" in doc.block.evidence and "page 1" in doc.block.suggestion
     assert warm_ups == ["started"]
     assert doc.status == "error" and doc.block is not None
     assert doc.block.kind == "timeout"
@@ -245,3 +246,37 @@ def test_long_scan_stops_at_the_time_limit_with_what_was_read() -> None:
 @needs_ocr
 def test_ocr_description_names_the_engine() -> None:
     assert pdf_ocr.describe().startswith("Apple Vision (PyObjC ")
+
+
+def test_explicit_pdf_deadline_supersedes_the_default_worker_budget(monkeypatch) -> None:
+    monkeypatch.setattr(pdf_module, "PDF_TIMEOUT_S", 0)
+    doc = read_pdf(resource(decision()), deadline=time.monotonic() + 5)
+    assert doc.ok and "Part 1" in doc.markdown
+
+
+def test_slow_first_recognition_leaves_the_rest_of_the_budget_for_later_pages(monkeypatch) -> None:
+    clock = [0.0]
+    received = []
+    page = (OcrLine("Read from page image.", (40, 60, 250, 70), 1.0),)
+    _fake_engine(monkeypatch, [])
+    monkeypatch.setattr(pdf_module.time, "monotonic", lambda: clock[0])
+
+    def recognise(raster, timeout_s):
+        received.append(timeout_s)
+        clock[0] += 35 if len(received) == 1 else 1
+        return page
+
+    monkeypatch.setattr(pdf_ocr, "recognise", recognise)
+    doc = pdf_module._parse_pdf(resource(scanned(decision(2))), budget_s=55.5)
+    assert received == [55, 20]
+    assert doc.meta["pdf_ocr_pages"] == "2"
+
+
+def test_ocr_timeout_after_a_text_page_names_zero_recognised_and_where_to_continue(
+    monkeypatch,
+) -> None:
+    _fake_engine(monkeypatch, [None])
+    doc = pdf_module._parse_pdf(resource(scanned(decision(2), pages={1})))
+    head = render_document(doc).split("--- page content", maxsplit=1)[0]
+    assert "Part 1" in doc.markdown
+    assert "OCR returned text for 0 pages." in head and "first_page=2" in head

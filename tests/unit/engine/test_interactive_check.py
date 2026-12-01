@@ -20,7 +20,6 @@ def test_one_button_check_gets_the_human_next_step() -> None:
         "<title>Cookie preferences</title>"
         + PROMPT
         + FORM.replace("/visitor/challenge", "/consent"),
-        "<h1>Welcome to the shop</h1>" + FORM,
         PROMPT + FORM.replace("<form ", "<form hidden "),
         PROMPT + FORM.replace('type="hidden"', 'type="text"'),
         "<article><h1>How to recognize a security check</h1><p>A sample form follows.</p>"
@@ -34,6 +33,11 @@ def test_one_button_check_gets_the_human_next_step() -> None:
 )
 def test_a_short_page_with_a_button_can_be_read(body: str) -> None:
     assert reading(body).ok
+
+
+def test_a_welcome_heading_alone_is_not_a_visitor_check() -> None:
+    doc = reading("<h1>Welcome to the shop</h1>" + FORM)
+    assert doc.status == "error" and doc.block and doc.block.kind == "not_rendered"
 
 
 def test_http_rate_limit_with_check_controls_still_means_wait() -> None:

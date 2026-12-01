@@ -19,7 +19,13 @@ from hearth.crawl import page_filename
 from hearth.daemon.batch_protocol import BATCH_LIMIT_S
 from hearth.daemon.documents import failed_document, save_page, scrape_page
 from hearth.daemon.schemas import BatchRequest, BatchRowRequest
-from hearth.engine.sibling_refusals import HostRefusals, host_refusals, sibling_answer
+from hearth.engine.adapters.registries import record_address
+from hearth.engine.sibling_refusals import (
+    HostRefusals,
+    host_refusals,
+    record_refusal,
+    sibling_answer,
+)
 from hearth.engine.signed_in import SignedIn, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOptions
@@ -166,11 +172,28 @@ async def _read(
     deadline = timing.call_deadline
     assert deadline is not None
     check = BulkAfterCheck(partial(connected.before_copy, i, url)) if connected else None
+    page_deadline = timing.started_at + request.options.budget_s
+    # A one-address batch has no siblings to queue behind. Its explicit timeout
+    # bounds the whole call, even before the site has answered.
+    if len(request.urls) == 1 and request.options.timeout_s is not None:
+        timing.call_deadline = deadline = min(deadline, page_deadline)
+    limit = asyncio.timeout_at(deadline)
+
+    def retain(public: Document) -> None:
+        # Once a block is known, queueing and optional retries share a single read's
+        # wall-clock budget. Return the observed refusal if its recovery runs out of time.
+        timing.retained_document = public
+        if page_deadline < deadline:
+            limit.reschedule(page_deadline)
+
+    timing.retain_refusal = retain
     token = timing_scope.set(timing)
     try:
         with signed_in_scope(check):
-            async with asyncio.timeout_at(deadline):
+            async with limit:
                 doc = await _read_public(engine, request, url, deadline)
+                if doc.status == "blocked" and timing.retained_document is None:
+                    retain(doc)
                 if connected and check and not check.in_ladder:
                     doc = await connected.after_public(i, url, request.options, doc)
         if asyncio.get_running_loop().time() <= deadline:
@@ -178,7 +201,11 @@ async def _read(
     except TimeoutError:
         pass
     finally:
+        timing.retain_refusal = None
         timing_scope.reset(token)
+    if timing.retained_document is not None and page_deadline < deadline:
+        record_refusal(timing.retained_document)
+        return timing.retained_document
     return (connected.public.get(i) if connected else None) or _expired(
         url, timing, started=True, batch=request.urls
     )
@@ -187,14 +214,14 @@ async def _read(
 async def _read_public(
     engine: ScrapeEngine, request: BatchRequest, url: str, deadline: float
 ) -> Document:
-    if isinstance(request, BatchRowRequest) and table_url(url):
+    if isinstance(request, BatchRowRequest) and (table_url(url) or record_address(url)):
         with focused(
             request.query if not request.out_dir else None,
             request.max_chars_each,
             deadline=deadline,
         ):
             doc = await scrape_page(engine, url, request.options)
-        if request.out_dir and doc.block and doc.block.kind == "size_limit":
+        if request.out_dir and table_url(url) and doc.block and doc.block.kind == "size_limit":
             step = "For matching rows, omit out_dir" + (
                 "."
                 if request.query
@@ -223,6 +250,8 @@ async def _save(output: BatchOutput | None, doc: Document, i: int, *, overwrite:
 def _expired(
     url: str, timing: ReadTiming, *, started: bool, batch: tuple[str, ...] = ()
 ) -> Document:
+    if timing.retained_document is not None:
+        return timing.retained_document
     queued = timing.reader.started or timing.host.started
     not_started = not started or (queued and not timing.site.started)
     evidence = timing.describe(
@@ -403,7 +432,9 @@ def _skip_note(reason: str) -> SignedIn:
     # A single read meets the same hourly limit; only the deadline and the batch cap are the
     # batch's own.
     step = "Retry after that hour has passed." if "hourly" in reason else "Read this address alone."
-    message = f"Skipped the retry through your Chrome due to {reason}. {step}"
+    message = f"Skipped the retry through your Chrome due to {reason}."
+    if reason != _SAME_HOST:
+        message += " " + step
     return SignedIn(warning=message, step=message)
 
 

@@ -15,6 +15,7 @@ import psutil
 
 from hearth.config import CacheSettings, hearth_home
 from hearth.engine import direct
+from hearth.engine.adapters.registries import record_address
 from hearth.engine.detect import detect
 from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, content_kind
 from hearth.engine.documents import stats
@@ -378,7 +379,11 @@ async def needs_source(
         document.ok
         and focus is not None
         and document.content_type == "adapter"
-        and bool(document.meta.get("native_record") or urlsplit(url).path.lower().endswith(".json"))
+        and bool(
+            document.meta.get("native_record")
+            or record_address(url)
+            or urlsplit(url).path.lower().endswith(".json")
+        )
     )
 
 
