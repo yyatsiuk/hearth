@@ -11,6 +11,7 @@ from playwright.async_api import BrowserContext
 
 from hearth.cache import SQLiteCache
 from hearth.engine import Engine
+from hearth.engine.checks import with_unlock_hint
 from hearth.engine.pass_use import PassUse
 from hearth.engine.router import ScrapeResult
 from hearth.evalkit import runner
@@ -99,6 +100,7 @@ async def test_an_ok_read_refreshes_and_a_returning_check_removes_the_pass(
     used = await use.apply(context(FakeContext()), URL)
     stale = await use.settle(context(fake), used, URL, doc("blocked", "cloudflare_challenge"))
     assert store.list() == ()
+    stale = with_unlock_hint(stale, URL)
     assert stale.block is not None
     assert "pass for www.example.com expired" in stale.block.suggestion
     assert f"hearth unlock {URL}" in stale.block.suggestion

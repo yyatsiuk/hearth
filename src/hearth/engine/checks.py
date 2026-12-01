@@ -11,6 +11,8 @@ from hearth.models import BlockInfo, Document
 # (waiting is the answer), a login wall (an account, not a check) or an Akamai reference
 # page (a firewall refusal with nothing to pass).
 PASSABLE_KINDS = frozenset({"cloudflare_challenge", "datadome", "perimeterx", "waf_generic"})
+# A person can also solve a puzzle in the unlock window. The connected browser cannot.
+_UNLOCK_KINDS = PASSABLE_KINDS | {"verification_widget"}
 # How long a check that clears on its own is waited for: by the recovery browser instead of
 # the ordinary 15 s, and by the owner's browser, which otherwise watched a check until its
 # read's time ran out. On 2026-11-26 checks cleared 1.8-2.0 s (FlightAware twice, wikidocs),
@@ -25,7 +27,7 @@ def passable(document: Document) -> bool:
         return False
     if document.status == "consent_wall":
         return True
-    return document.status == "blocked" and document.block.kind in PASSABLE_KINDS
+    return document.status == "blocked" and document.block.kind in _UNLOCK_KINDS
 
 
 def archived_check(document: Document) -> bool:
@@ -50,7 +52,16 @@ def with_unlock_hint(document: Document, url: str) -> Document:
         return document
     current = document.block.suggestion
     if "hearth unlock" in current:
-        return document  # already says so (a stale pass)
+        return document
+    if site := document.meta.get("stale_pass_site"):
+        outcome = (
+            "did not get through" if document.block.kind == "verification_widget" else "expired"
+        )
+        suggestion = (
+            f"The pass for {site} {outcome} and was removed. Ask the user to run "
+            f"`{unlock_command(url)}` again, then retry once."
+        )
+        return _with_block(document, document.block.model_copy(update={"suggestion": suggestion}))
     hint = (
         "person can pass this check once in a Chrome window hearth opens: ask the user to "
         f"run `{unlock_command(url)}`, then retry once. Do not retry before that."
@@ -61,18 +72,18 @@ def with_unlock_hint(document: Document, url: str) -> Document:
     return _with_block(document, document.block.model_copy(update={"suggestion": suggestion}))
 
 
-def stale_pass(document: Document, url: str, site: str) -> Document:
-    """A read that used a pass met the check again: the pass is gone, say so."""
+def stale_pass(document: Document, site: str) -> Document:
+    """Cache the failed pass as evidence. Today's policy decides whether to offer another."""
     assert document.block is not None
-    block = BlockInfo(
-        kind=document.block.kind,
-        evidence=f"{document.block.evidence}; the stored pass for {site} no longer passes it",
-        suggestion=(
-            f"The pass for {site} expired and was removed. Ask the user to run "
-            f"`{unlock_command(url)}` again, then retry once."
-        ),
+    evidence = document.block.evidence.removesuffix(".")
+    return document.model_copy(
+        update={
+            "block": document.block.model_copy(
+                update={"evidence": f"{evidence}; the stored pass for {site} no longer passes it"}
+            ),
+            "meta": {**document.meta, "stale_pass_site": site},
+        }
     )
-    return _with_block(document, block)
 
 
 def _with_block(document: Document, block: BlockInfo) -> Document:

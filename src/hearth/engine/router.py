@@ -431,6 +431,7 @@ class Engine:
             return ScrapeResult(mark_remote_shopping(recent.answer(url, copy)))
         if (
             cached
+            and retry_on_block
             and (passable(cached) or archived_check(cached))
             and await self.passes.newer_than(url, cached.fetched_at)
         ):

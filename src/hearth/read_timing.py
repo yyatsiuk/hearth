@@ -160,6 +160,10 @@ def timeout_hint(*, outline: bool = False) -> str:
 
 def render_step(suggestion: str, *, outline: bool) -> str:
     # These are hearth's generated BlockInfo suggestions, also found in older cache entries.
+    lead, unlock, rest = suggestion.partition("`hearth unlock ")
+    if unlock:
+        cli = lead.replace("ask the user to run ", "run ").replace("Ask the user to run ", "Run ")
+        suggestion = words(lead, cli) + unlock + rest
     if suggestion.startswith("For matching rows, "):
         if command() == "batch_scrape" and "save_to" in suggestion:
             return (
