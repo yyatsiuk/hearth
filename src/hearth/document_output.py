@@ -16,7 +16,8 @@ from hearth.passage_history import History, remember
 from hearth.passages import selection
 from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line
-from hearth.saved_body import writes_body
+from hearth.read_timing import outline_timeout_step
+from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
@@ -192,9 +193,14 @@ def _cached_line(doc: Document, query: str | None) -> str:
     return line
 
 
-def _head(doc: Document, query: str | None = None) -> list[str]:
+def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> list[str]:
     lines = [_cached_line(doc, query)] if doc.ok and doc.cached else []
     lines.append(f"URL: {_line(doc.url)}")
+    if html_at_pdf_address(doc):
+        lines.append(f"Final URL: {_line(doc.final_url)}")
+        lines.append(
+            "The .pdf address led to an HTML page. This reading contains that page's text."
+        )
     if doc.title and record_view(doc) is None:
         lines.append(f"Title: {_bounded(_line(doc.title), 320)}")
     if doc.ok and (instead := doc.meta.get("read_instead")):
@@ -213,7 +219,7 @@ def _head(doc: Document, query: str | None = None) -> list[str]:
         route += "; also " + ", ".join(_line(name) for name in routes)
     lines.append(route)
     if not doc.ok:
-        return [_bounded(line) for line in (*lines, *_failure(doc))]
+        return [_bounded(line) for line in (*lines, *_failure(doc, outline=outline))]
     fetched = doc.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
@@ -249,7 +255,7 @@ def render_header(doc: Document) -> str:
 
 def render_outline_document(doc: Document, section: str | None = None) -> str:
     """Numbered headings with token sizes, so an agent reads only the section it needs."""
-    lines = _head(doc)
+    lines = _head(doc, outline=True)
     if not doc.ok:
         return "\n".join(lines)
     try:
@@ -390,7 +396,7 @@ def _status_routes(doc: Document) -> str:
     return " · route: " + names if names else ""
 
 
-def _failure(doc: Document) -> list[str]:
+def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     block = reported_pause(doc, datetime.now(UTC)) or doc.block
     status = f"Status: {doc.status.upper()}"
     if block:
@@ -439,7 +445,10 @@ def _failure(doc: Document) -> list[str]:
     # A failure that took 10 s or more says which step took it (read_steps.py).
     if doc.diagnostics.total_ms >= 10_000 and (spent := time_line(doc.meta)):
         result.append(spent)
-    result.append("Next step: " + _line(block.suggestion if block else steps[doc.status]))
+    suggestion = block.suggestion if block else steps[doc.status]
+    if outline and block and block.kind == "timeout":
+        suggestion = outline_timeout_step(suggestion)
+    result.append("Next step: " + _line(suggestion))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")
     return result

@@ -25,7 +25,7 @@ from hearth.document_output import (
 )
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport
 from hearth.paging import _slice
-from hearth.saved_body import writes_body
+from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.search_output import render_batch_search, render_search
 from hearth.sections import section_document
 
@@ -367,6 +367,11 @@ def save_document(
         f"{key}: {json.dumps(value, ensure_ascii=False)}"
         for key, value in (
             ("url", doc.url),
+            *(
+                (("final_url", doc.final_url), ("content_type", doc.content_type))
+                if html_at_pdf_address(doc)
+                else ()
+            ),
             ("title", doc.title),
             ("fetched_at", doc.fetched_at.isoformat()),
             ("warnings", list(doc.diagnostics.warnings)),
