@@ -59,3 +59,28 @@ def test_a_record_and_page_text_that_disagree_on_stock_are_both_shown() -> None:
     assert "Availability is stated two ways" in text
     calm = select(_page(_BUY_BOX.replace("THIS ITEM IS OUT OF STOCK", "In stock")), "price", 4000)
     assert "stated two ways" not in calm.text
+
+
+def test_questions_read_the_products_fields_or_its_own_answer() -> None:
+    detail = (
+        "## Specifications\n\n- Model number: J9\n- Place of origin: Estonia\n"
+        "- Finish: Brushed\n\n## Frequently asked\n\nWhat is the minimum order quantity?\n\n"
+        "Our minimum is 120 pieces.\n\nWhat is the production lead time?\n\n"
+        "Allow thirty days for assembly.\n\n## Other recommendations\n\n"
+        "- [Miniature set](https://example.org/mini)\n\nMOQ: 3 pieces"
+    )
+    page = _PREFIX + detail
+    for query, needles in (
+        ("model number place of origin", ("Model number: J9", "Place of origin: Estonia")),
+        ("minimum order quantity", ("What is the minimum order quantity?", "120 pieces")),
+        ("lead time", ("What is the production lead time?", "thirty days")),
+    ):
+        answer = select(page, query, 30_000)
+        assert all(needle in answer.text for needle in needles)
+        assert "MOQ: 3 pieces" not in answer.text
+        assert not answer.absent
+
+    table = "## Lead time\n\n| Lots | Days |\n| --- | --- |\n| 1-4 | 12 |\n\n"
+    answer = select(_PREFIX + table + detail, "lead time", 30_000)
+    assert "| 1-4 | 12 |" in answer.text and "MOQ: 3 pieces" not in answer.text
+    assert not answer.absent

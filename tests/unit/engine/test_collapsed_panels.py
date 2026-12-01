@@ -180,3 +180,88 @@ def test_a_control_with_a_layout_box_but_hidden_by_css_cannot_disclose_a_body() 
         aria-controls="extra" aria-expanded="false">Invisible button</button></h2>
         <div id="extra" hidden><p>Hidden auxiliary prose.</p></div></main>""")
     assert "Hidden auxiliary prose" not in doc.markdown
+
+
+def test_more_than_three_missing_panels_names_first_three_and_drops_empty_headings() -> None:
+    doc = read("""
+        <main><h1>Insulated Bottle</h1><p>Double-wall stainless steel bottle.</p>
+        <h2><button aria-expanded="false" aria-controls="p1">Lead time</button></h2>
+        <div id="p1" hidden></div>
+        <h2><button aria-expanded="false" aria-controls="p2">Shipping</button></h2>
+        <div id="p2" hidden></div>
+        <h2><button aria-expanded="false" aria-controls="p3">Warranty</button></h2>
+        <div id="p3" hidden></div>
+        <h2><button aria-expanded="false" aria-controls="p4">Compliance</button></h2>
+        <div id="p4" hidden></div>
+        </main>""")
+    (message,) = (w for w in doc.diagnostics.warnings if "collapsed" in w)
+    assert "4 collapsed sections had no text in the captured page" in message
+    assert "“Lead time”, “Shipping”, “Warranty”, and 1 more" in message
+    for heading in ("Lead time", "Shipping", "Warranty", "Compliance"):
+        assert heading not in doc.markdown
+
+
+def test_headed_accordions_without_aria_controls_report_missing_but_keep_loaded_siblings() -> None:
+    doc = read("""
+        <main><h1>Handheld Console</h1><p>Portable console with detachable controllers.</p>
+        <section><button aria-expanded="false"><h2>Specs</h2></button></section>
+        <section><button aria-expanded="false"><h2>Warranty</h2></button></section>
+        <section>
+          <div class="hdr"><button aria-expanded="false"><h2>Overview</h2></button></div>
+          <div class="body"><p>Includes dock and HDMI cable.</p></div>
+        </section></main>""")
+    (message,) = (w for w in doc.diagnostics.warnings if "collapsed" in w)
+    assert "2 collapsed sections" in message
+    assert "“Specs”" in message and "“Warranty”" in message
+    assert "Overview" not in message
+    assert "## Specs" not in doc.markdown and "## Warranty" not in doc.markdown
+    assert "## Overview" in doc.markdown and "Includes dock and HDMI cable." in doc.markdown
+
+
+def test_missing_panel_falls_back_to_title_or_image_alt_for_its_name() -> None:
+    doc = read("""
+        <main><h1>Pump</h1><p>Electric pump specs.</p>
+        <h2><button aria-expanded="false" aria-controls="a" title="Packaging"></button></h2>
+        <div id="a" hidden></div>
+        <h2><button aria-expanded="false" aria-controls="b">
+          <img alt="Dimensions" src="/d.png"></button></h2>
+        <div id="b" hidden></div></main>""")
+    (message,) = (w for w in doc.diagnostics.warnings if "collapsed" in w)
+    assert "“Packaging”" in message and "“Dimensions”" in message
+
+
+def test_empty_target_preserves_heading_for_body_in_following_sibling() -> None:
+    doc = read("""
+        <main><h1>Reeds</h1>
+        <section><div><h2><button aria-expanded="false"
+          aria-controls="drawer">Sizes</button></h2></div>
+          <div id="drawer" hidden></div>
+          <section><h3>Small</h3><p>For stems below 4 mm.</p></section>
+        </section></main>""")
+    assert "## Sizes\n\n### Small" in doc.markdown
+
+
+def test_heading_and_button_are_distinct_when_target_is_missing() -> None:
+    doc = read("""
+        <main><h1>Reeds</h1>
+        <h2>Adjustments <button aria-controls="footnotes"
+          aria-expanded="false">Footnotes</button></h2>
+        <div>Loosen the bracket before raising the reed.</div></main>""")
+    assert "## Adjustments" in doc.markdown
+    assert any("Footnotes" in w for w in doc.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_explicit_hidden_option_group_supplies_its_buttons_inert_names(wrapped: bool) -> None:
+    choices = '<button aria-label="Blue"></button><button aria-label="Red"></button>'
+    target = (
+        f'<div hidden id="colors"><div role="radiogroup" aria-label="Color">{choices}</div></div>'
+        if wrapped
+        else f'<div hidden id="colors" role="radiogroup">{choices}</div>'
+    )
+    doc = read(f"""
+        <main><h1>Fabric</h1>
+        <h2><button aria-controls="colors" aria-expanded="false">Color</button></h2>
+        {target}<h2>Shipping</h2><p>One crate.</p></main>""")
+    assert "Color: Blue, Red" in doc.markdown
+    assert not any("collapsed" in warning for warning in doc.diagnostics.warnings)

@@ -27,14 +27,20 @@ from hearth.engine.drawn_tables import (
     filtered_checkbox_row,
     is_cell,
     is_table,
+    normalize_div_table,
     normalize_grid,
     tooltip_label,
 )
+from hearth.engine.duplicate_blocks import deduplicate_blocks
 from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
+from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
+from hearth.engine.option_values import explicit_option_group, with_option_groups
+from hearth.engine.product_grids import product_identity, reorder_and_cap_product_grids
 from hearth.engine.product_price import without_duplicate_prices
+from hearth.engine.product_sections import prune_empty_product_sections
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.schedule_rows import weekday_rows
 from hearth.engine.selected_state import with_selected_state
@@ -345,6 +351,9 @@ class _VisibleContext:
     in_cell: bool = False
     in_code: bool = False
     in_form: bool = False
+    in_feedback_form: bool = False
+    product: bool = False
+    include_images: bool = False
 
 
 def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
@@ -405,8 +414,18 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         return None, 1
     if not hidden and (value := display_value(node, schedule, in_link=ctx.in_link)):
         return value, 0
+    skip_options = ctx.in_link or ctx.in_feedback_form
+    if not (hidden or skip_options) and (
+        options := explicit_option_group(node, include_images=ctx.include_images)
+    ):
+        return options, 0
+    feedback_form = ctx.in_feedback_form or (
+        node.tag == "form" and any(c.tag == "textarea" for c in walk(node))
+    )
     children, removed = _visible_children(
-        node,
+        with_option_groups(node, include_images=ctx.include_images)
+        if ctx.product and not (skip_options or feedback_form or hidden)
+        else node,
         _VisibleContext(
             panels=ctx.panels,
             reveal=reveal or semantic,
@@ -416,6 +435,9 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
             in_cell=ctx.in_cell or is_cell(node),
             in_code=ctx.in_code or node.tag == "pre" or code_editable or is_editor_ancestor(node),
             in_form=ctx.in_form or is_ordinary_form(node),
+            in_feedback_form=feedback_form,
+            product=ctx.product,
+            include_images=ctx.include_images,
         ),
         in_link=ctx.in_link,
     )
@@ -426,7 +448,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         return promote_contenteditable(result), removed
     if is_table(result):
         return (None, removed + 1) if empty_table(result) else (normalize_grid(result), removed)
-    return result, removed
+    return normalize_div_table(result), removed
 
 
 def _visible_children(
@@ -620,8 +642,12 @@ def distill(
     base = _base(snapshot.root, snapshot.final_url)
     links = _links(snapshot.root, base)
     # Choose content only after hidden and noncontent subtrees have been removed.
-    panels = reading_panels(snapshot.root)
-    root, removed = _visible_tree(snapshot.root, _VisibleContext(panels=panels))
+    product = product_identity(snapshot)
+    panels = reading_panels(snapshot.root, include_images=include_images)
+    root, removed = _visible_tree(
+        snapshot.root,
+        _VisibleContext(panels=panels, product=product is not None, include_images=include_images),
+    )
     root = root or Node("body")
     summary = citation_summary(root) if mode == "main" else None
     root = bind_result_cards(root, base, include_images)
@@ -639,6 +665,7 @@ def distill(
         root, count = prune_side_lists(root, snapshot, base)
         removed += count
     selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
+    empty_sections: tuple[str, ...] = ()
     if mode == "main":
         selected, count = prune_article_chrome(selected, snapshot, base)
         removed += count
@@ -646,6 +673,11 @@ def distill(
         removed += count
         selected, count = prune_article_tail(selected, snapshot)
         removed += count
+        if product:
+            selected, empty_sections = prune_empty_product_sections(selected)
+            selected, count = deduplicate_blocks(selected)
+            removed += count
+            selected = reorder_and_cap_product_grids(selected, base, declared=product == "metadata")
         if summary is not None and citation_summary(selected) is None:
             selected = replace(selected, children=(*selected.children, summary))
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
@@ -653,11 +685,12 @@ def distill(
     warnings: tuple[str, ...] = (
         ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
     )
-    if notice := panels.warning():
+    if notice := panels.warning(empty_sections):
         warnings += (notice,)
     if include_selections:
         selected = with_selected_state(snapshot, selected)
     selected = normalize_code_blocks(selected)
+    selected = normalize_key_value_rows(selected)
     return DistillResult(
         ContentTree(_content(spaced(selected), base), base, snapshot.diagrams),
         confidence,

@@ -868,9 +868,9 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
   run of letters, including Hangul compounds. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
-- **Pages with facts.** A product, place or job posting page whose facts the reader wrote
-  (section 5) opens a focused reply with those facts; hours lists, closure notices and an
-  address run travel with an hours question (`passage_hours.py`).
+- **Pages with facts.** Product reads within budget can return the requested fields, table or FAQ answer.
+  Longer product reads and focused place or job reads lead with the page's facts (section 5).
+  Hours questions keep the hours, closure notices and address together (`passage_hours.py`).
 - **Absent means absent.** The reply names missing terms after checking ordinary forms
   (abbreviations, plurals, grouped or decimal numbers), printed identifiers, version components, and the same script and compound matches used in selection. On fitting pages,
   a heading holding most named terms (or question words if fewer than two are named) matches. When

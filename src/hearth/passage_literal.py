@@ -260,7 +260,9 @@ QUANTITY_FIELD = re.compile(
 )
 _VALUE_ASKS = {
     "a price": re.compile(r"\b(?:prices?|costs?|fees?|cheapest|how much)\b", re.I),
-    "a clock time": re.compile(r"\b(?:times?|doors|kick-?off|starts? at|showtimes?)\b", re.I),
+    "a clock time": re.compile(
+        r"\b(?:(?<!lead )times?|doors|kick-?off|starts? at|showtimes?)\b", re.I
+    ),
 }
 _VALUE_SEEN = {
     "a price": re.compile(r"[$€£]\s?\d|\bfree\b|\d\s*(?:dollars?|usd|euros?|eur)\b", re.I),
