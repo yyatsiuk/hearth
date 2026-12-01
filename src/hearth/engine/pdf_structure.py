@@ -34,7 +34,14 @@ class Line(_Value):
 
     @property
     def text(self) -> str:
-        return "".join(span.text for span in self.spans).strip()
+        text = "".join(span.text for span in self.spans).strip()
+        # Some symbol fonts expose their character code instead of the painted arrow.
+        # Only a separate leading Wingdings marker followed by text starts a list item.
+        if text.startswith("¾ ") and self.spans[0].text.strip() == "¾":
+            face = self.spans[0].font.split("+")[-1].partition("-")[0].casefold()
+            if face == "wingdings":
+                return "•" + text[1:]
+        return text
 
 
 class TextBlock(_Value):
@@ -109,6 +116,17 @@ def numbered_heading(block: TextBlock, body: float) -> bool:
         and abs(block.lines[0].bbox[1] - block.lines[1].bbox[1]) <= body * 0.4
         and all(_strong(line, body) for line in block.lines)
     )
+
+
+def heading_level(block: TextBlock, body: float) -> int:
+    # Only short text substantially larger than the body font is a heading.
+    text = block.text
+    if numbered_heading(block, body):
+        return 2
+    prose = re.search(r"[^\W\d_]{3,}", text) and not re.search(r"[=∑∫≤≥]", text)
+    if not block.code and prose and len(text.split()) <= 25 and block.size >= body * 1.3:
+        return 1 if block.size >= body * 1.7 else 2
+    return 0
 
 
 def clean_text(text: str) -> str:

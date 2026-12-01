@@ -67,6 +67,42 @@ def test_bookmark_section_reads_only_its_own_text() -> None:
     assert "15. Status Codes > 15.3. Successful 2xx > 15.3.1. 200 OK" in where
 
 
+def test_bookmark_matches_a_long_wrapped_heading_without_repeating_it() -> None:
+    pdf = PdfBuilder().page()
+    pdf.text(72, 72, "1. Sites", font="hebo", size=15)
+    pdf.text(72, 100, "The first section describes the stations under study.", size=10)
+    pdf.bookmark(1, "1. Sites", 1, 65)
+    lines = ["2. Changes in", "river flow", "during the", "winter and", "spring seasons"]
+    title = " ".join(lines)
+    pdf.text(72, 160, "\n".join(lines), font="hebo", size=15)
+    pdf.text(72, 270, "Measurements were taken monthly.", size=10)
+    pdf.bookmark(1, title, 1, 149)
+    doc = read_pdf(resource(pdf.build()))
+    assert [s.title for s in sections(doc.markdown)] == ["1. Sites", title]
+    assert doc.markdown.count("2. Changes in") == 1
+    assert f"# {title}\n\nMeasurements were taken monthly." in doc.markdown
+
+
+def test_similar_multiline_paragraph_remains_text_at_an_unmatched_bookmark() -> None:
+    pdf = PdfBuilder().page()
+    title = "Measurements of winter flow in the upper catchment"
+    pdf.bookmark(1, title, 1, 55)
+    pdf.text(72, 80, "Measurements of\nwinter flow in\nthe upper\ncatchment vary.", size=11)
+    doc = read_pdf(resource(pdf.build()))
+    assert [s.title for s in sections(doc.markdown)] == [title]
+    assert "Measurements of winter flow in the upper catchment vary." in doc.markdown
+
+
+def test_number_in_prose_does_not_attach_a_distant_bookmark_to_four_lines() -> None:
+    pdf = PdfBuilder().page()
+    pdf.text(72, 90, "See 2024\noperating\nincome\nfigures.", size=11)
+    pdf.text(72, 230, "These are the figures for the current reporting period.", size=11)
+    pdf.bookmark(1, "Operating income figures", 1, 218)
+    doc = read_pdf(resource(pdf.build()))
+    assert "See 2024 operating income figures.\n\n# Operating income figures" in doc.markdown
+    assert "# Operating income figures\n\nThese are the figures" in doc.markdown
+
+
 def test_pdf_without_bookmarks_keeps_heading_heuristics() -> None:
     pdf = PdfBuilder().page()
     pdf.text(72, 72, "A Large Title", size=24)

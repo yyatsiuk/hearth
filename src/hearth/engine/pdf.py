@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from hearth.engine.content import content_units
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.engine.markdown import fence
+from hearth.engine.pdf_columns import ordered as _ordered
+from hearth.engine.pdf_heading_series import HeadingSeries, cover_year_line, join_display_lines
 from hearth.engine.pdf_ocr_layout import ocr_blocks
 from hearth.engine.pdf_outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
 from hearth.engine.pdf_source import PageContent, PdfSource, Rejected, opened
@@ -26,10 +29,11 @@ from hearth.engine.pdf_structure import TextBlock as _TextBlock
 from hearth.engine.pdf_structure import body_size as _body_size
 from hearth.engine.pdf_structure import (
     combine_table_blocks,
-    numbered_heading,
+    heading_level,
     split_headings,
     structured_text,
 )
+from hearth.engine.pdf_table_continuation import PageTables, join_continuations, page_edges
 from hearth.engine.pdf_table_text import PdfTable
 from hearth.engine.pdf_tables import page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
@@ -42,55 +46,8 @@ from hearth.read_focus import PDF_SEARCH
 PDF_PAGE_CAP = 300
 PDF_TIMEOUT_S = 15.0
 _STOP_MARGIN_S = 0.5  # Parse time kept back to assemble and write a document stopped early.
-_ROW = 0.25  # Body sizes within which block tops count as one row.
 logger = logging.getLogger(__name__)
 _SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)+\.?\s+[^\W\d_]")
-
-
-def _heading(block: _TextBlock, body: float) -> int:
-    # Only short text substantially larger than the body font is a heading.
-    text = block.text
-    if numbered_heading(block, body):
-        return 2
-    prose = re.search(r"[^\W\d_]{3,}", text) and not re.search(r"[=∑∫≤≥]", text)
-    if not block.code and prose and len(text.split()) <= 25 and block.size >= body * 1.3:
-        return 1 if block.size >= body * 1.7 else 2
-    return 0
-
-
-def _top_down(blocks: list[_TextBlock], body: float) -> list[_TextBlock]:
-    """Blocks top to bottom; blocks whose tops share a row read left to right."""
-    rows: list[list[_TextBlock]] = []
-    for block in sorted(blocks, key=lambda b: (b.bbox[1], b.bbox[0])):
-        # Fonts differ in ascent, so a bullet's top can sit below its item's (RFC 9110 13.2.2).
-        if rows and block.bbox[1] - rows[-1][0].bbox[1] < body * _ROW:
-            rows[-1].append(block)
-        else:
-            rows.append([block])
-    return [block for row in rows for block in sorted(row, key=lambda b: b.bbox[0])]
-
-
-def _ordered(blocks: tuple[_TextBlock, ...], width: float, body: float) -> tuple[_TextBlock, ...]:
-    # Split reading bands at full-width text/headings, then read each column top to bottom.
-    middle = width / 2
-    right = [b for b in blocks if b.bbox[0] >= middle * 0.95]
-    left = [b for b in blocks if b.bbox[2] < middle * 1.05 and not _heading(b, body)]
-    if not right or not left:
-        return tuple(_top_down(list(blocks), body))
-    dividers = sorted(
-        (b for b in blocks if b.bbox[0] < middle < b.bbox[2]),
-        key=lambda b: b.bbox[1],
-    )
-    remaining = [b for b in blocks if b not in dividers]
-    result: list[_TextBlock] = []
-    for divider in [*dividers, None]:
-        band = [b for b in remaining if divider is None or b.bbox[1] < divider.bbox[1]]
-        result.extend(_top_down([b for b in band if b.bbox[0] < middle * 0.95], body))
-        result.extend(_top_down([b for b in band if b.bbox[0] >= middle * 0.95], body))
-        remaining = [b for b in remaining if b not in band]
-        if divider:
-            result.append(divider)
-    return tuple(result)
 
 
 def _page_items(page: PageContent, marks: tuple[Bookmark, ...]) -> tuple[tuple[Item, ...], float]:
@@ -115,15 +72,25 @@ def _nested(level: int, text: str, floor: int) -> int:
 
 
 def _page_markdown(
-    page: PageContent, marks: tuple[Bookmark, ...], floor: int
-) -> tuple[str, int, int]:
+    page: PageContent,
+    marks: tuple[Bookmark, ...],
+    floor: int,
+    *,
+    series: HeadingSeries,
+    page_index: int,
+    cover: bool,
+    title: str,
+) -> tuple[str, int, int, PageTables | None]:
     """Page Markdown, its word count, and the level of the last bookmarked heading so far."""
     items, body = _page_items(page, marks)
     result = []
     words = 0
-    for item in items:
+    offset = 0
+    displayed = join_display_lines(items, body, title)
+    for index, item in enumerate(displayed):
+        level = 0
         if isinstance(item, Heading):
-            floor = item.level
+            floor = level = item.level
             text = "#" * item.level + " " + item.text
         elif isinstance(item, PdfTable):
             text = item.markdown()
@@ -131,13 +98,18 @@ def _page_markdown(
             text = fence(item.text)
         else:
             text = structured_text(item, body)
-            level = _nested(_heading(item, body), text, floor)
+            level = _nested(heading_level(item, body), text, floor)
+            if level and cover and index == 1 and cover_year_line(displayed[0], item, body):
+                level = 0
             if text and level:
                 text = "#" * level + " " + text
         if text:
+            following = displayed[index + 1] if index + 1 < len(displayed) else None
+            series.observe(page_index, offset, item, text, body, level, following)
+            offset += len(text) + 2
             words += content_units(text)
             result.append(text)
-    return "\n\n".join(result), words, floor
+    return "\n\n".join(result), words, floor, page_edges(items, page.height)
 
 
 def _floor_before(marks: dict[int, tuple[Bookmark, ...]], first: int) -> int:
@@ -166,7 +138,13 @@ def _recognised(
         pdf_ocr.start_warm_up()
         return None
     blocks = ocr_blocks(lines)
-    return PageContent(raster.width / raster.scale, blocks, (), page.links) if blocks else page
+    return (
+        PageContent(
+            raster.width / raster.scale, blocks, (), page.links, height=raster.height / raster.scale
+        )
+        if blocks
+        else page
+    )
 
 
 def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
@@ -177,9 +155,12 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
     located = range(window.start, min(window.stop, window.start + PDF_PAGE_CAP))
     marks = bookmarks_by_page(pdf.outline(located), pdf.page_count)
     pages: list[str] = []
+    table_edges: list[PageTables | None] = []
     links: list[str] = []
     ocr: list[int] = []
     words = 0
+    series = HeadingSeries(bookmarked=bool(marks))
+    title = " ".join((pdf.title or "").casefold().split())
     floor = _floor_before(marks, window.start)
     slowest = 0.0
     wanted = False
@@ -200,13 +181,23 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
                 if recognised is not page:
                     ocr.append(number)
                 page = recognised
-        markdown, count, floor = _page_markdown(page, marks.get(number, ()), floor)
+        markdown, count, floor, edges = _page_markdown(
+            page,
+            marks.get(number, ()),
+            floor,
+            series=series,
+            page_index=len(pages),
+            cover=number == 0,
+            title=title,
+        )
+        table_edges.append(edges)
         pages.append(markdown)
         links.extend(page.links)
         words += count
         slowest = max(slowest, time.monotonic() - started)
+    pages = series.apply(pages)
     return _Read(
-        tuple(pages),
+        tuple(join_continuations(pages, table_edges, window.start + 1)),
         words,
         tuple(dict.fromkeys(links)),
         ocr=tuple(ocr),
@@ -411,6 +402,10 @@ def read_pdf(
                 process.kill()
                 process.wait()
                 return _failure(base, "timeout", "PDF parsing timed out")
+        # A successful parse can still have fallen back to PDFium's original glyphs.
+        notice = directory / "font-warning.txt"
+        if notice.is_file():
+            logger.warning("%s", notice.read_text(encoding="utf-8").rstrip())
         output = directory / "document.json"
         if process.returncode or not output.is_file():
             kind, reason = _exit_reason(process.returncode, directory / "stderr.txt")
@@ -421,7 +416,18 @@ def read_pdf(
 
 def _worker(directory: Path, stop: float, first_page: int, *, searching: bool) -> None:
     raw = RawResource.load(directory / "input")
-    document = _parse_pdf(raw, first_page, stop - time.time(), searching=searching)
+    # Carry only the reader's own diagnostic across the process boundary. Native stderr
+    # can contain arbitrary messages from the PDF and is reserved for process failures.
+    source_log = logging.getLogger(PdfSource.__module__)
+    with closing(
+        logging.FileHandler(directory / "font-warning.txt", encoding="utf-8", delay=True)
+    ) as notice:
+        notice.setLevel(logging.WARNING)
+        source_log.addHandler(notice)
+        try:
+            document = _parse_pdf(raw, first_page, stop - time.time(), searching=searching)
+        finally:
+            source_log.removeHandler(notice)
     (directory / "document.json").write_text(document.model_dump_json())
 
 

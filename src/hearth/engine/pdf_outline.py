@@ -10,7 +10,7 @@ from hearth.engine.pdf_structure import TextBlock
 from hearth.engine.pdf_table_text import PdfTable
 
 _MAX_LEVEL = 6  # Markdown has six heading levels.
-_HEADING_LINES = 3  # A bookmarked heading longer than this is not a heading line.
+_SHORT_LINES = 3  # Only short runs may differ from the normalized bookmark title.
 _NUMBER_SLACK = 12  # Visible headings may prefix the bookmark title with "Chapter 3" or "1.2.".
 _FUZZY = 0.9  # Similarity at which a heading with a lost glyph or two still matches.
 _FUZZY_MIN = 8  # Short titles must match exactly; one wrong letter changes a short word.
@@ -40,6 +40,7 @@ class Heading:
     level: int
     text: str
     top: float
+    source: TextBlock | None = None
 
 
 Item = TextBlock | Heading | PdfTable
@@ -80,7 +81,10 @@ def _close(text: str, title: str) -> bool:
 def _heading_lines(block: TextBlock, title: str, *, fuzzy: bool) -> int:
     """How many leading lines of the block spell the bookmark title, or 0."""
     joined = ""
-    for count, line in enumerate(block.lines[:_HEADING_LINES], 1):
+    # An exact bookmark can wrap over many lines in a narrow column (IRS Pub. 15).
+    # Its own length bounds the search. A longer block with extra text may be prose.
+    lines = block.lines[:_SHORT_LINES] if fuzzy else block.lines
+    for count, line in enumerate(lines, 1):
         joined += _key(line.text)
         if len(joined) > len(title) + _NUMBER_SLACK:
             break
@@ -88,8 +92,10 @@ def _heading_lines(block: TextBlock, title: str, *, fuzzy: bool) -> int:
             return 0  # A list item that repeats a section title is not the heading.
         if fuzzy and _close(joined, title):
             return count
-        if not fuzzy and joined.endswith(title) and _numbering(joined[: -len(title)]):
-            return count
+        if not fuzzy and joined.endswith(title):
+            prefix = joined[: -len(title)]
+            if joined == title or (count <= _SHORT_LINES and _numbering(prefix)):
+                return count
     return 0
 
 
@@ -97,7 +103,7 @@ def _numbered(item: Item) -> bool:
     return isinstance(item, TextBlock) and bool(item.lines) and item.lines[0].text[:1].isdigit()
 
 
-def _split(block: TextBlock, count: int) -> tuple[TextBlock, ...]:
+def split_block(block: TextBlock, count: int) -> tuple[TextBlock, ...]:
     if count >= len(block.lines):
         return (block,)
     parts = (block.lines[:count], block.lines[count:])
@@ -143,9 +149,9 @@ def _place(items: list[Item], mark: Bookmark, start: int) -> tuple[list[Item], i
         index, count, fuzzy = match
         block = items[index]
         assert isinstance(block, TextBlock)
-        head, *rest = _split(block, count)
+        head, *rest = split_block(block, count)
         text = mark.title if fuzzy else " ".join(head.text.split())
-        heading = Heading(mark.level, text, head.bbox[1])
+        heading = Heading(mark.level, text, head.bbox[1], head)
         return [*items[:index], heading, *rest, *items[index + 1 :]], index + 1
     # No visible text matches: open the section where the destination points (or page top).
     y = mark.y if mark.y is not None else float("-inf")

@@ -122,7 +122,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the image, listing engines explicitly and reporting engine health on every search. |
 | 11 | Output budgets with loud truncation and `save_to` | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a cut result says so at the top and bottom and gives the next `offset`. |
 | 12 | A throwaway browser context per read, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. A throwaway context forgets a passed check, so the cookies a site sets after a person passes its check (`hearth unlock`) are kept as a pass and added to that site's fresh contexts. Nothing else persists. Evals never use passes. |
-| 13 | PDFium (pypdfium2) for PDFs | PyMuPDF, pypdf, pdfminer.six | Permissive licence and fast. PyMuPDF is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and blocks itself (`engine/pdf_layout.py`) with thresholds measured against MuPDF's output; the PDF eval cases kept their recall and word counts across the move. |
+| 13 | PDFium (pypdfium2) for PDFs, with pypdf for inspecting conflicting font encodings | PyMuPDF, pure-Python page extraction | Permissive licence and fast. PyMuPDF is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and blocks itself (`engine/pdf_layout.py`) with thresholds measured against MuPDF's output; the PDF eval cases kept their recall and word counts across the move. |
 | 14 | Eval captures outside the repository (`~/.hearth/evals`) | Committing snapshots | Snapshots are third-party content and tens of megabytes. Cases (URL plus short verbatim passages) are committed; captures are reproducible with one command. |
 | 15 | Bounded parallel breadth-first crawl and one shared adaptive host scheduler | Serial crawls or a limiter per job | Workers overlap slow pages while host limits and cooldowns hold across jobs and sessions. Discovery order, page limits and numbered output stay deterministic. |
 | 16 | Optional Firecrawl handoff after an eligible block | Escalating on every failure | Some public pages are walled for every automated browser; a paid provider can still read them. Status, host policy, public-address checks and a durable budget constrain every call. |
@@ -301,7 +301,7 @@ shown with its status and up to 300 characters of its message; one that names an
 column gets a next step that lists the columns (`engine/column_errors.py`).
 
 **PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `pdf_layout.py`
-builds lines and blocks from PDFium's characters; bookmarks become nested headings; tables
+builds lines and blocks from positioned characters. Bookmarks and printed heading series supply the outline. Tables
 require matching header and data positions; ambiguous tables keep their rows with an alignment note. A read
 converts at most 300 pages (`PDF_PAGE_CAP`) from `first_page` and says where to continue; a
 read with a `query` has no page cap, only the time limit, since an answer can be on any page.
