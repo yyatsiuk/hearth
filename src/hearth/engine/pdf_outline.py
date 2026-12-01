@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from hearth.engine.pdf_structure import TextBlock
-from hearth.engine.pdf_tables import PdfTable
+from hearth.engine.pdf_table_text import PdfTable
 
 _MAX_LEVEL = 6  # Markdown has six heading levels.
 _HEADING_LINES = 3  # A bookmarked heading longer than this is not a heading line.

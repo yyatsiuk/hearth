@@ -302,7 +302,7 @@ column gets a next step that lists the columns (`engine/column_errors.py`).
 
 **PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `pdf_layout.py`
 builds lines and blocks from PDFium's characters; bookmarks become nested headings; tables
-come from drawn borders or recurring columns, and an ambiguous layout keeps its text. A read
+require matching header and data positions; ambiguous tables keep their rows with an alignment note. A read
 converts at most 300 pages (`PDF_PAGE_CAP`) from `first_page` and says where to continue; a
 read with a `query` has no page cap, only the time limit, since an answer can be on any page.
 Parsing gets 15 s of the 30 s deadline and stops when twice its slowest page would pass it

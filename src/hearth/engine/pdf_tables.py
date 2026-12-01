@@ -11,37 +11,23 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
+from hearth.engine.pdf_caption_grid import TABLE_LABEL, caption_grid
 from hearth.engine.pdf_frame import Bbox
-from hearth.engine.pdf_open_tables import divided_header, open_grid
+from hearth.engine.pdf_measured_rows import measured_tables
+from hearth.engine.pdf_open_tables import divided_header, open_grid, positioned_rows
 from hearth.engine.pdf_shapes import Shape
 from hearth.engine.pdf_statements import statements
 from hearth.engine.pdf_structure import Line, TextBlock, clean_text
 from hearth.engine.pdf_table_regions import caption_kind, captions, text_regions
+from hearth.engine.pdf_table_text import PdfTable
 
 _THIN = 3.0  # A filled rectangle at most this thick is a drawn rule.
 _SNAP = 2.0  # Rule ends and breaks within this distance are the same position.
 _MIN_RULE = 12.0  # Shorter strokes are glyph decoration, not table rules.
 _MAX_ROW_BODIES = 12  # A row taller than this many body sizes is a framed passage, not a row.
 
+_AMOUNT = re.compile(r"[$£€(+-]?[\d,]+(?:\.\d+)?%?\)?|[\u2013\u2014-]")
 _WORD = re.compile(r"[^\W\d_]{2,}")
-
-
-@dataclass(frozen=True, slots=True)
-class PdfTable:
-    bbox: Bbox
-    rows: tuple[tuple[str, ...], ...]
-
-    @property
-    def top(self) -> float:
-        return self.bbox[1]
-
-    def markdown(self) -> str:
-        def row(cells: tuple[str, ...]) -> str:
-            return "| " + " | ".join(cell.replace("|", r"\|") for cell in cells) + " |"
-
-        header, *body = self.rows
-        divider = "| " + " | ".join("---" for _ in header) + " |"
-        return "\n".join([row(header), divider, *(row(cells) for cells in body)])
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +127,27 @@ def _stacks(rules: list[_Rule], body: float) -> list[list[_Rule]]:
     return [stack for stack in stacks if len(stack) >= 3]
 
 
+def _frames(rules: list[_Rule], verticals: list[_Vertical], size: float) -> Iterable[list[_Rule]]:
+    for stack in _stacks(rules, size):
+        sides = [v for v in verticals if abs(v.x - stack[0].x0) <= _SNAP]
+        start = 0
+        for i, (top, bottom) in enumerate(pairwise(stack)):
+            if bottom.y - top.y <= size * 3:
+                continue
+            # A closed box above and another below can share the same width
+            # (Cambridge instruction diagrams). Text between them belongs to neither.
+            if (
+                any(abs(v.y1 - top.y) <= _SNAP for v in sides)
+                and any(abs(v.y0 - bottom.y) <= _SNAP for v in sides)
+                and not any(v.y0 < (top.y + bottom.y) / 2 < v.y1 for v in sides)
+            ):
+                if i + 1 - start >= 3:
+                    yield stack[start : i + 1]
+                start = i + 1
+        if len(stack) - start >= 3:
+            yield stack[start:]
+
+
 def _columns(stack: list[_Rule], verticals: list[_Vertical]) -> tuple[float, ...]:
     x0, x1 = stack[0].x0, stack[0].x1
     shortest = min(b.y - a.y for a, b in pairwise(stack))
@@ -164,6 +171,23 @@ def _columns(stack: list[_Rule], verticals: list[_Vertical]) -> tuple[float, ...
     return tuple(sum(c) / len(c) for c in clusters if len(c) >= 2)
 
 
+def _parts(line: Line, edges: tuple[float, ...]) -> Iterable[tuple[float, float, str]]:
+    # Adjacent bit numbers or amounts can share a span across a rule. PDFium's
+    # word positions can separate them without estimating character widths.
+    if (
+        line.figure_words
+        and any(
+            span.bbox[0] + _SNAP < x < span.bbox[2] - _SNAP for x in edges for span in line.spans
+        )
+        and not any(
+            left + _SNAP < x < right - _SNAP for left, right, _ in line.figure_words for x in edges
+        )
+    ):
+        yield from ((left, right, word + " ") for left, right, word in line.figure_words)
+    else:
+        yield from ((s.bbox[0], s.bbox[2], s.text) for s in line.spans)
+
+
 def _cells(
     lines: list[Line], stack: list[_Rule], edges: tuple[float, ...]
 ) -> tuple[tuple[str, ...], ...]:
@@ -174,9 +198,9 @@ def _cells(
         middle = (line.bbox[1] + line.bbox[3]) / 2
         row = next(i for i in range(len(stack) - 1) if middle < stack[i + 1].y)
         parts: dict[int, str] = {}
-        for span in line.spans:
-            column = sum(span.bbox[0] + 1 > edge for edge in edges)
-            parts[column] = parts.get(column, "") + span.text
+        for left, _, text in _parts(line, edges):
+            column = sum(left + 1 > edge for edge in edges)
+            parts[column] = parts.get(column, "") + text
         for column, text in parts.items():
             grid[row][column].append(text)
     return tuple(
@@ -199,6 +223,55 @@ def _plausible(rows: tuple[tuple[str, ...], ...]) -> bool:
     # Chart gridlines enclose only axis numbers (pdf-mapreduce); a table carries words.
     worded = any(_WORD.search(cell) for row in rows for cell in row)
     return filled and worded
+
+
+def _labelled_amounts(row: list[Line], edges: tuple[float, ...]) -> bool:
+    return (
+        len(row) >= 3
+        and row[0].bbox[2] <= edges[0] + _SNAP
+        and bool(_WORD.search(row[0].text) or row[0].text.startswith(("£", "$", "€")))
+        and len(
+            {
+                sum(line.bbox[0] > edge for edge in edges)
+                for line in row[1:]
+                if line.bbox[0] >= edges[0] - _SNAP and _AMOUNT.fullmatch(line.text)
+            }
+        )
+        >= 2
+    )
+
+
+def _ambiguous_frame(
+    lines: list[Line], stack: list[_Rule], edges: tuple[float, ...], size: float
+) -> bool:
+    """Reject group borders that fuse fields, or a data record promoted to the header."""
+    if divided_header(lines, edges, stack[1].y, size):
+        return True
+    previous = -1
+    for row in positioned_rows(lines, size):
+        mid = (row[0].bbox[1] + row[0].bbox[3]) / 2
+        band = next((i for i, rule in enumerate(stack[1:]) if mid < rule.y), len(stack) - 1)
+        # Repeated labelled records between the same rules (Canadian budget).
+        if (
+            len(row) >= 3
+            and row[0].bbox[0] < edges[0]
+            and _WORD.search(row[0].text)
+            and sum(_AMOUNT.fullmatch(line.text) is not None for line in row[1:]) >= 2
+        ):
+            if previous == band:
+                return True
+            previous = band
+        # A line may already have one span per cell (AES matrices). Check the ink
+        # _cells actually assigns, not the rectangle surrounding the entire line.
+        if any(
+            left + _SNAP < edge < right - _SNAP
+            for line in row
+            for left, right, text in _parts(line, edges)
+            if text.strip()
+            for edge in edges
+        ):
+            return True
+    return False
 
 
 def _inside(line: Line, box: Bbox) -> bool:
@@ -274,6 +347,18 @@ def _unruled(
         if rows:
             claimed.append(box)
             yield PdfTable(box, rows)
+        elif caption == "table":
+            physical = positioned_rows(lines, body)
+            if (
+                len(physical) >= 3
+                and all(len(row) >= 2 for row in physical)
+                and any(
+                    len(row) == len(physical[0]) and any(line.text[:1].isdigit() for line in row)
+                    for row in physical[1:]
+                )
+            ):
+                claimed.append(box)
+                yield PdfTable(box, tuple(tuple(line.text for line in row) for row in physical), 1)
 
 
 def _horizontal_grid(
@@ -302,25 +387,175 @@ def _horizontal_grid(
     return open_grid(lines, body, divider=divider, rules=bars, captioned=caption == "table")
 
 
-def page_tables(
-    drawings: Sequence[Shape], blocks: tuple[TextBlock, ...], body: float
-) -> tuple[tuple[PdfTable, ...], tuple[TextBlock, ...]]:
-    """Tables found on the page, and the page's text blocks with the table text removed."""
+def _captioned_frame(
+    stack: list[_Rule], rules: list[_Rule], blocks: tuple[TextBlock, ...], body: float
+) -> PdfTable | None:
+    first, second, *_ = stack
+    caption_box = (first.x0, first.y, first.x1, second.y)
+    if not any(
+        TABLE_LABEL.fullmatch(line.text)
+        for block in blocks
+        if _overlaps(caption_box, block.bbox)
+        for line in block.lines
+        if _inside(line, caption_box)
+    ):
+        return None
+    bounds = [r.y for r in stack[1:]]
+    # Some reports draw only the caption, header and bottom edge. The first matching
+    # rule below the header bounds the body even across a tall multi-line record.
+    if len(bounds) == 2:
+        end = next(
+            (
+                r
+                for r in rules
+                if r.y > bounds[-1]
+                and abs(r.x0 - first.x0) <= _SNAP
+                and abs(r.x1 - first.x1) <= _SNAP
+            ),
+            None,
+        )
+        if end:
+            bounds.append(end.y)
+    box = (first.x0, bounds[0], first.x1, bounds[-1])
+    lines = [
+        line
+        for block in blocks
+        if _overlaps(box, block.bbox)
+        for line in block.lines
+        if _inside(line, box)
+    ]
+    # A tall captioned record can wrap inside each column (BIS Main use case).
+    continuations = {
+        id(b)
+        for block in blocks
+        if _overlaps(box, block.bbox)
+        for a, b in pairwise(block.lines)
+        if a.bbox[0] < b.bbox[2] and b.bbox[0] < a.bbox[2] and a.bbox[1] < b.bbox[1]
+    }
+    if len(stack) == 3:
+        physical = positioned_rows(lines, body)
+        if any(
+            b[0].bbox[1] - max(line.bbox[3] for line in a) > 4 * body for a, b in pairwise(physical)
+        ) or any(TABLE_LABEL.fullmatch(line.text) for line in lines):
+            return None  # A later table can have the same width.
+    rows, aligned = caption_grid(lines, bounds, body, continuations)
+    return PdfTable(box, rows, None if aligned else 1) if rows else None
+
+
+def _cuts_records(blocks: tuple[TextBlock, ...], box: Bbox, size: float) -> bool:
+    # In instruction diagrams each boxed bit field continues with its mnemonic
+    # just outside the border, on the same baseline in the same PDF text block.
+    crossings = [
+        right
+        for block in blocks
+        if block.bbox[0] < box[2] < block.bbox[2] and _overlaps(box, block.bbox)
+        for left, right in pairwise(block.lines)
+        if _inside(left, box)
+        and box[2] <= right.bbox[0] <= box[2] + size
+        and abs(left.bbox[1] - right.bbox[1]) < size * 0.5
+    ]
+    return len(positioned_rows(crossings, size)) >= 2
+
+
+def _external_header(row: list[Line], edges: tuple[float, ...]) -> bool:
+    # A header outside the frame must still label every value column in order.
+    columns = [sum(line.bbox[0] + 1 > x for x in edges) for line in row]
+    return (
+        columns in (list(range(len(edges) + 1)), list(range(1, len(edges) + 1)))
+        and all(
+            not (line.bbox[0] + _SNAP < x < line.bbox[2] - _SNAP) for x in edges for line in row
+        )
+        and all(
+            _WORD.search(line.text) or re.fullmatch(r"(?:19|20)\d{2}", line.text) for line in row
+        )
+    )
+
+
+def _ruled_table(
+    box: Bbox,
+    lines: list[Line],
+    blocks: tuple[TextBlock, ...],
+    stack: list[_Rule],
+    edges: tuple[float, ...],
+    caption: str,
+    size: float,
+) -> PdfTable | None:
+    rows = _cells(lines, stack, edges)
+    if not _plausible(rows) or _cuts_records(blocks, box, size):
+        return None
+    above = (box[0], box[1] - 2 * size, box[2], box[1])
+    above_lines = [
+        line
+        for block in blocks
+        if _overlaps(block.bbox, above)
+        for line in block.lines
+        if _inside(line, above)
+    ]
+    physical = positioned_rows(lines, size)
+    divider = next(
+        (
+            i
+            for i, row in enumerate(physical)
+            if (row[0].bbox[1] + row[0].bbox[3]) / 2 >= stack[1].y
+        ),
+        len(physical),
+    )
+    # BoE draws rules between amounts, sometimes after the first record. A labelled
+    # record distinguishes this from a row of bit positions above a technical diagram.
+    preceding = positioned_rows(above_lines, size)
+    leading = any(_labelled_amounts(row, edges) for row in preceding)
+    first_data = next(
+        (i for i, row in enumerate(physical[:divider]) if _labelled_amounts(row, edges)), divider
+    )
+    if first_data == 0 and preceding and _external_header(preceding[-1], edges):
+        outside = preceding[-1]
+        top = min(line.bbox[1] for line in outside)
+        box = (box[0], top, box[2], box[3])
+        stack = [_Rule(box[0], box[2], top), *stack]
+        lines = [*outside, *lines]
+        rows = _cells(lines, stack, edges)
+        physical = [outside, *physical]
+        divider = first_data = 1
+        leading = False
+    if not leading and first_data == divider:
+        if not _ambiguous_frame(lines, stack, edges, size):
+            return PdfTable(box, rows)
+        aligned = open_grid(lines, size, divider=stack[1].y, captioned=caption == "table")
+        if aligned:
+            return PdfTable(box, aligned)
+    if not 0 < divider < len(physical):
+        return None
+    if leading:
+        physical = [*preceding, *physical]
+        box = (box[0], min(line.bbox[1] for row in preceding for line in row), box[2], box[3])
+        first_data = next(i for i, row in enumerate(preceding) if _labelled_amounts(row, edges))
+    return PdfTable(box, tuple(tuple(line.text for line in row) for row in physical), first_data)
+
+
+def _drawn_tables(
+    drawings: Sequence[Shape],
+    blocks: tuple[TextBlock, ...],
+    body: float,
+    financial_boxes: list[Bbox],
+) -> tuple[list[PdfTable], list[PdfTable], list[_Rule]]:
     flat, verticals = _segments(drawings)
     labels = captions(blocks)
-    financial = tuple(
-        statement
-        for statement in statements(blocks, body)
-        if not caption_kind(statement.bbox, labels, body).startswith("fig")
-    )
-    tables: list[PdfTable] = []
     rules = _rules(flat)
+    tables: list[PdfTable] = []
     occupied = [s.bbox for s in drawings if s.bbox[3] - s.bbox[1] > _THIN]
-    occupied.extend(statement.bbox for statement in financial)
-    for stack in _stacks(rules, body):
+    occupied.extend(financial_boxes)
+    uncertain: list[PdfTable] = []
+    for stack in _frames(rules, verticals, body):
         edges = _columns(stack, verticals)
         box = (stack[0].x0, stack[0].y, stack[0].x1, stack[-1].y)
-        if any(_overlaps(box, statement.bbox) for statement in financial):
+        if any(_overlaps(box, rect) for rect in financial_boxes) or any(
+            _overlaps(box, t.bbox) for t in tables
+        ):
+            continue
+        captioned = _captioned_frame(stack, rules, blocks, body)
+        if captioned:
+            tables.append(captioned)
+            occupied.append(captioned.bbox)
             continue
         lines = [line for block in blocks for line in block.lines if _inside(line, box)]
         if not edges:
@@ -330,19 +565,50 @@ def page_tables(
             if sum(_inside(line, above) for block in blocks for line in block.lines) >= 2:
                 continue
         occupied.append(box)
+        caption = caption_kind(box, labels, body)
         if edges:
-            # Borders may divide whole groups. If independent fields recur inside one, abstain.
-            if divided_header(lines, edges, stack[1].y, body):
-                continue
-            rows = _cells(lines, stack, edges)
+            table = _ruled_table(box, lines, blocks, stack, edges, caption, body)
+            if table:
+                (uncertain if table.unaligned_header_rows is not None else tables).append(table)
         else:
-            caption = caption_kind(box, labels, body)
             rows = _horizontal_grid(lines, box, drawings, rules, stack[1].y, caption, body)
-        if _plausible(rows):
-            tables.append(PdfTable(box, rows))
-    tables.extend(_unruled(blocks, occupied, rules, labels, body))
+            if _plausible(rows):
+                tables.append(PdfTable(box, rows))
+    for table in _unruled(blocks, occupied, rules, labels, body):
+        if table.unaligned_header_rows is not None:
+            uncertain.append(table)
+        else:
+            tables.append(table)
+    return tables, uncertain, rules
+
+
+def page_tables(
+    drawings: Sequence[Shape], blocks: tuple[TextBlock, ...], body: float
+) -> tuple[tuple[PdfTable, ...], tuple[TextBlock, ...]]:
+    """Tables found on the page, and the page's text blocks with the table text removed."""
+    labels = captions(blocks)
+    financial = tuple(
+        statement
+        for statement in statements(blocks, body)
+        if not caption_kind(statement.bbox, labels, body).startswith("fig")
+    )
+    financial_boxes = [statement.bbox for statement in financial]
+    tables, uncertain, rules = _drawn_tables(drawings, blocks, body, financial_boxes)
     boxes = [table.bbox for table in tables]
+    measured = [
+        m
+        for m in measured_tables(blocks, body, [(r.x0, r.x1, r.y) for r in rules])
+        if not any(_overlaps(m.bbox, rect) for rect in financial_boxes + boxes)
+        and not caption_kind(m.bbox, labels, body).startswith("fig")
+    ]
+    measured_boxes = [m.bbox for m in measured]
+    for pending in uncertain:
+        if not any(_overlaps(pending.bbox, rect) for rect in measured_boxes + boxes):
+            tables.append(pending)
+            boxes.append(pending.bbox)
+    tables.extend(PdfTable(m.bbox, m.rows, m.unaligned_header_rows) for m in measured)
     claimed = {id(line) for statement in financial for line in statement.lines}
+    claimed.update(id(line) for m in measured for line in m.lines)
     kept = tuple(part for block in blocks if (part := _without(block, boxes, claimed)) is not None)
     # Captions and units can share the date baseline. Order the table at its first body row.
     tables.extend(
