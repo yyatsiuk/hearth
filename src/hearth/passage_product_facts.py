@@ -39,6 +39,7 @@ _ELSEWHERE = re.compile(
     re.I,
 )
 # Add-ons sold with the item are not its price: protection plans, financing, accessories.
+_OTHER_ITEMS = re.compile(r"\b(?:recommendations?|recommended|similar|related|sponsored)\b", re.I)
 _ADD_ONS = re.compile(r"protection|\bplans?\b|financ|warrant|accessor|add-?ons?", re.I)
 _INSTALMENT = re.compile(r"/mo\b|per month|payments?\b|\bAPR\b|\d-Year\b", re.I)
 _MONEY = re.compile(r"[$€£¥]\s?\d")
@@ -185,19 +186,26 @@ def product_detail(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
     terms = _field_words(query)
     if len(terms) < 2:
         return ()
+
+    # Secondary cards can repeat the very same field names with other products' values.
+    def own(block: Block) -> bool:
+        return not any(_OTHER_ITEMS.search(h.title) for h in block.path) and not (
+            block.path and re.search(r"\breviews?\b", block.path[-1].title, re.I) is not None
+        )
+
     tables = [
-        b for b in page if b.kind == "table" and b.path and _field_words(b.path[-1].title) == terms
+        b
+        for b in page
+        if b.kind == "table" and b.path and own(b) and _field_words(b.path[-1].title) == terms
     ]
-    if tables and all(b.path == tables[0].path for b in tables):
-        return tuple(tables)
 
     # Only fields from a single section may collectively answer a compound question.
     sections: dict[tuple[Heading, ...], list[tuple[Block, tuple[str, ...]]]] = {}
     answers: list[tuple[Block, ...]] = []
     for i, block in enumerate(page):
-        if block.kind != "prose" or "](" in block.text:
+        if block.kind != "prose" or "](" in block.text or not own(block):
             continue
-        if match := re.fullmatch(r"- ([^:\n]+):\s+\S[^\n]*", block.text):
+        if match := re.fullmatch(r"(?:- )?([^:\n]{1,64}):\s+\S[^\n]*", block.text):
             label = _field_words(match[1])
             if label and any(terms[j : j + len(label)] == label for j in range(len(terms))):
                 sections.setdefault(block.path, []).append((block, label))
@@ -214,7 +222,14 @@ def product_detail(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
                 and "](" not in following.text
             ):
                 answers.append((block, following))
+    field_answers: list[Block] = []
     for fields in sections.values():
         if {w for _, label in fields for w in label} == set(terms):
-            answers.append(tuple(b for b, _ in fields))
-    return answers[0] if len(answers) == 1 else ()
+            field_answers.extend(b for b, _ in fields)
+    if field_answers:
+        answers.append(tuple(field_answers))
+    direct = answers[0] if len(answers) == 1 else ()
+    if tables and all(b.path == tables[0].path for b in tables):
+        # A tier table and the supplier's printed answer can qualify each other.
+        return tuple(sorted((*tables, *direct), key=lambda b: b.start))
+    return direct

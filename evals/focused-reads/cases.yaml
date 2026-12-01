@@ -716,3 +716,17 @@
   needles: ["Key attributes", "Model Number", "HJT-001", "Place of Origin", "Zhejiang, China"]
   absent: ["Other recommendations", "MOQ: 50 pieces"]
   max_reply: 1600
+
+- id: wholesale-bottle-lead-tiers
+  pages: [wholesale-vacuum-bottle]
+  query: lead time
+  needles: ["Quantity (pieces)", "501 - 10,000", "Lead time (days) | 30 | 45 | To be negotiated", "30 days for orders meeting the MOQ."]
+  absent: ["Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
+
+- id: wholesale-bottle-options-and-attributes
+  pages: [wholesale-vacuum-bottle]
+  query: color capacity
+  needles: ["Color: Customised color", "Capacity: 17 oz", "Color: Customized Color", "Capacity: 40oz"]
+  absent: ["Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
