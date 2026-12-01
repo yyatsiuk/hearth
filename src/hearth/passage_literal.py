@@ -170,6 +170,21 @@ def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
     )
 
 
+def heading_matches(page: Sequence[Block], query: str, asked: Asked) -> bool:
+    """A heading that holds most of the question's named terms, or its ordinary words."""
+    terms = (
+        asked.terms
+        if len(asked.terms) >= 2
+        else tuple(dict.fromkeys(_content(_TOKEN.findall(query))))
+    )
+    titles = {h.title for block in page for h in block.path if not h.table and not h.caption}
+    for title in titles:
+        text = _words(text_read(title))
+        if 2 * sum(found_form(text, term) is not None for term in terms) > len(terms):
+            return True
+    return False
+
+
 _VALUE_ASKS = {
     "a price": re.compile(r"\b(?:prices?|costs?|fees?|cheapest|how much)\b", re.I),
     "a clock time": re.compile(r"\b(?:times?|doors|kick-?off|starts? at|showtimes?)\b", re.I),
