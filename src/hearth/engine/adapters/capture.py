@@ -23,6 +23,7 @@ from hearth.engine.adapters import (
     official_register,
     reddit,
     registries,
+    rxiv,
     stackexchange,
 )
 from hearth.engine.adapters.official_view import SUMMARY_CHARS, record_view
@@ -193,6 +194,7 @@ class AdapterCapture:
             "pypi_record": registries.pypi_record,
             "npm": registries.parse_npm,
             "arxiv": arxiv.parse,
+            "rxiv": rxiv.parse,
             "huggingface": huggingface.parse,
         }
         if parser := parsers.get(self.name):

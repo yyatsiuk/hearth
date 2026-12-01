@@ -26,6 +26,7 @@ from hearth.engine.adapters import (
     package_stats,
     reddit,
     registries,
+    rxiv,
     stackexchange,
 )
 from hearth.engine.adapters.capture import AdapterCapture
@@ -317,6 +318,15 @@ async def _npm_readme(ctx: FetchContext, raw: RawResource) -> None:
         raise ValueError("npm README endpoint did not return readable Markdown")
 
 
+async def _optional_record(ctx: FetchContext, endpoint: str) -> RawResource | None:
+    try:
+        async with ctx.companion_budget(5.0, reserve_s=0.5):
+            return await ctx.fetch(endpoint)
+    except (ValueError, OSError, httpx.HTTPError) as exc:
+        logging.getLogger(__name__).info("Preprint companion unavailable: %s", type(exc).__name__)
+        return None
+
+
 async def _arxiv(ctx: FetchContext, item: arxiv.Paper) -> str:
     await ctx.fetch(item.metadata_url)
     try:
@@ -326,14 +336,13 @@ async def _arxiv(ctx: FetchContext, item: arxiv.Paper) -> str:
             raise
         # Papers without a LaTeX source have no HTML edition; read the PDF instead.
         await ctx.fetch(item.pdf_url)
-    # Citations are an addition: an unavailable index must not fail the paper.
-    try:
-        work = await ctx.fetch(item.work_url)
-        work_id = str(json.loads(work.body).get("id", "")).rsplit("/", 1)[-1]
-        if work_id:
-            await ctx.fetch(arxiv.citing_url(work_id))
-    except (AdapterEndpointError, ValueError):
-        pass
+    if item.version:
+        # A pinned Atom entry reports that version's date, not how many came after it.
+        await _optional_record(ctx, arxiv.Paper(item.identifier).metadata_url)
+    # An unavailable journal/citation index must not cost the paper its own record.
+    work = arxiv.index_object(await _optional_record(ctx, item.work_url))
+    if work and (work_id := re.fullmatch(r"https://openalex.org/(W[0-9]+)", str(work.get("id")))):
+        await _optional_record(ctx, arxiv.citing_url(work_id[1]))
     return "arxiv"
 
 
@@ -394,6 +403,10 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
         name = await _github(ctx, target)
     elif item := arxiv.paper(ctx.url):
         name = await _arxiv(ctx, item)
+    elif options.mode == "main" and not options.screenshots and (preprint := rxiv.record(ctx.url)):
+        await ctx.fetch(ctx.url)
+        await _optional_record(ctx, preprint.endpoint)
+        name = "rxiv"
     elif card := huggingface.target(ctx.url):
         if not await _huggingface(ctx, card):
             return None

@@ -12,19 +12,23 @@ https://info.arxiv.org/about/accessible_HTML.html, https://docs.openalex.org/.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import xml.etree.ElementTree as ET  # element types only; parsing goes through defusedxml
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from defusedxml.ElementTree import fromstring
 
 from hearth.engine.adapters.arxiv_subjects import SUBJECTS
 from hearth.engine.adapters.common import document, html_markdown
+from hearth.engine.adapters.preprint_publication import doi_name, indexed_publication
 from hearth.engine.direct import RawResource
 from hearth.models import Document, ScrapeOptions
+
+log = logging.getLogger(__name__)
 
 _HOSTS = frozenset({"arxiv.org", "www.arxiv.org", "export.arxiv.org"})
 _PATH = re.compile(
@@ -47,7 +51,9 @@ class Paper:
 
     @property
     def metadata_url(self) -> str:
-        return f"https://export.arxiv.org/api/query?id_list={self.identifier}{self.version}"
+        return "https://export.arxiv.org/api/query?" + urlencode(
+            {"id_list": self.identifier + self.version}
+        )
 
     @property
     def html_url(self) -> str:
@@ -68,7 +74,7 @@ class Paper:
 
     @property
     def work_url(self) -> str:
-        return f"{_OPENALEX}/doi:{self.doi}?select=id,cited_by_count"
+        return f"{_OPENALEX}/doi:{self.doi}?select=id,cited_by_count,doi,locations,biblio"
 
 
 def citing_url(work_id: str) -> str:
@@ -100,30 +106,99 @@ def _subjects(entry: ET.Element) -> str:
     return "; ".join(f"{SUBJECTS[t]} ({t})" if t in SUBJECTS else t for t in unique)
 
 
-def _header(item: Paper, entry: ET.Element) -> tuple[str, list[str]]:
+def _entry(raw: RawResource, item: Paper) -> ET.Element:
+    root: ET.Element = fromstring(raw.body)
+    entry = root.find("a:entry", _ATOM)
+    if entry is None or not _text(entry, "a:title"):
+        raise ValueError(f"arXiv has no paper {item.identifier}")
+    if identifier := _text(entry, "a:id"):
+        actual = paper(identifier)
+        if (
+            not actual
+            or actual.identifier != item.identifier
+            or (item.version and item.version != actual.version)
+        ):
+            raise ValueError("arXiv returned a different paper version")
+    return entry
+
+
+def _version(entry: ET.Element) -> str:
+    actual = paper(_text(entry, "a:id"))
+    return actual.version if actual else ""
+
+
+def _version_text(version: str, total: str, date: str) -> str:
+    if not version:
+        return ""
+    return version + (f" of {total[1:]}" if total else "") + (f" ({date})" if date else "")
+
+
+def _atom_publication(entry: ET.Element, item: Paper) -> tuple[str, str]:
+    doi = doi_name(_text(entry, "arxiv:doi"))
+    return _text(entry, "arxiv:journal_ref"), doi if doi.casefold() != item.doi.casefold() else ""
+
+
+def _publication_fields(
+    item: Paper, entry: ET.Element, latest: ET.Element | None, work: dict[str, Any] | None
+) -> tuple[tuple[str, str], ...]:
+    candidates = [("", *_atom_publication(entry, item))]
+    if latest is not None and latest is not entry and (version := _version(latest)):
+        candidates.append((f" (arXiv {version})", *_atom_publication(latest, item)))
+    if work:
+        candidates.append((" (OpenAlex)", *indexed_publication(work, item.doi)))
+    # Prefer the version read, then the latest arXiv record. Don't pair a citation with a
+    # different publication's DOI when the sources disagree.
+    doi_source, doi = next(((src, d) for src, _, d in candidates if d), ("", ""))
+    journal_source, journal = next(
+        ((src, j) for src, j, d in candidates if j and (not d or d.casefold() == doi.casefold())),
+        ("", ""),
+    )
+    return (
+        ("Journal reference" + journal_source, journal),
+        ("Published DOI" + doi_source, f"[{doi}](https://doi.org/{doi})" if doi else ""),
+    )
+
+
+def _header(
+    item: Paper,
+    entry: ET.Element,
+    latest: ET.Element | None,
+    work: dict[str, Any] | None,
+    *,
+    has_html: bool,
+) -> tuple[str, list[str]]:
     title = _text(entry, "a:title") or f"arXiv:{item.identifier}"
-    authors = [_text(author, "a:name") for author in entry.findall("a:author", _ATOM)]
-    published, updated = _text(entry, "a:published")[:10], _text(entry, "a:updated")[:10]
-    doi = _text(entry, "arxiv:doi")
-    facts = [
-        ", ".join(authors[:12]) + (" et al." if len(authors) > 12 else ""),
-        f"arXiv:{item.identifier}{item.version}",
-        published + (f" (updated {updated})" if updated and updated != published else ""),
-    ]
+    names = [_text(author, "a:name") for author in entry.findall("a:author", _ATOM)]
+    authors = ", ".join(names[:10]) + (f" (+{len(names) - 10} more)" if len(names) > 10 else "")
+    version = _version(entry) or item.version
+    revised = _text(entry, "a:updated")[:10]
     details = [
-        ("Subjects", _subjects(entry)),
-        ("Comments", _text(entry, "arxiv:comment")),
-        ("Journal reference", _text(entry, "arxiv:journal_ref")),
+        ("Authors", authors),
+        ("Submitted", _text(entry, "a:published")[:10]),
+        (
+            "Version",
+            _version_text(version, _version(latest) if latest is not None else "", revised),
+        ),
+        ("Updated", revised if not version else ""),
+        *_publication_fields(item, entry, latest, work),
     ]
+    # One paragraph keeps the version, dates and authors with the DOI in a focused reading.
+    facts = " · ".join(
+        [f"arXiv:{item.identifier}{version}", *(f"{k}: {v}" for k, v in details if v)]
+    )
     links = [
         f"[Abstract](https://arxiv.org/abs/{item.identifier}{item.version})",
         f"[PDF]({item.pdf_url})",
-        f"[HTML]({item.html_url})",
+        *([f"[HTML]({item.html_url})"] if has_html else []),
         f"[arXiv DOI](https://doi.org/{item.doi})",
-        *([f"[DOI](https://doi.org/{doi})"] if doi else []),
     ]
-    lines = [f"# {title}", "", " · ".join(f for f in facts if f)]
-    lines += [line for name, value in details if value for line in ("", f"{name}: {value}")]
+    lines = [f"# {title}", "", facts]
+    for name, value in (
+        ("Subjects", _subjects(entry)),
+        ("Comments", _text(entry, "arxiv:comment")),
+    ):
+        if value:
+            lines.extend(("", f"{name}: {value}"))
     return title, [*lines, "", " · ".join(links)]
 
 
@@ -207,33 +282,55 @@ def _cited_by(work: dict[str, Any] | None, citing: dict[str, Any] | None) -> lis
     return lines
 
 
-def _citations(resources: Sequence[RawResource]) -> list[str]:
+def index_object(raw: RawResource | None) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    try:
+        obj = json.loads(raw.body)
+    except ValueError:
+        log.info("Could not parse optional OpenAlex response")
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _index_data(
+    resources: Sequence[RawResource], item: Paper
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     # Stored URLs are re-encoded when key parameters are stripped; match on the path.
-    work = next((r for r in resources if "/works/doi:" in urlsplit(r.url).path), None)
+    work = next(
+        (r for r in resources if urlsplit(r.url).path == urlsplit(item.work_url).path), None
+    )
     citing = next(
         (r for r in resources if urlsplit(r.url).path == "/works" and "cites" in r.url), None
     )
-    return _cited_by(
-        json.loads(work.body) if work else None, json.loads(citing.body) if citing else None
-    )
+    return index_object(work), index_object(citing)
 
 
 def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) -> Document:
     item = paper(url)
     assert item is not None
     by_url = {resource.url: resource for resource in resources}
-    feed = fromstring(by_url[item.metadata_url].body)
-    entry = feed.find("a:entry", _ATOM)
-    if entry is None or not _text(entry, "a:title"):
-        raise ValueError(f"arXiv has no paper {item.identifier}")
-    title, lines = _header(item, entry)
+    entry = _entry(by_url[item.metadata_url], item)
+    unversioned = Paper(item.identifier)
+    latest = entry if not item.version else None
+    if item.version and unversioned.metadata_url in by_url:
+        try:
+            candidate = _entry(by_url[unversioned.metadata_url], unversioned)
+            # A stale latest feed can lag the explicitly requested version.
+            if int(_version(candidate)[1:]) < int(item.version[1:]):
+                raise ValueError("Older latest-version record")
+            latest = candidate
+        except (ValueError, ET.ParseError):
+            log.info("arXiv latest-version record unavailable for %s", item.identifier)
+    work, citing = _index_data(resources, item)
+    title, lines = _header(item, entry, latest, work, has_html=item.html_url in by_url)
     # A PDF link reads the PDF even when an HTML edition exists (pdf-arxiv-attention).
     html = None if item.pdf else by_url.get(item.html_url)
     text = html.body.decode("utf-8", "replace") if html else ""
     lines += _author_notes(text, item.html_url + "/") + _abstract(entry)
     # Citations go right after the abstract: a paper's full text is longer than one page of
     # tool output, and an agent should see the paper's impact without paging to the end.
-    lines += _citations(resources)
+    lines += _cited_by(work, citing)
     warnings: tuple[str, ...] = ()
     meta: dict[str, str] = {}
     if html:
