@@ -198,3 +198,18 @@ async def test_a_save_of_a_page_keeps_its_markdown(
     text = await _tool(url=url, save_to=str(tmp_path / "notes.md"))
     assert "characters)" in text and "rows of" not in text
     assert "published each spring" in (tmp_path / "notes.md").read_text()
+
+
+async def test_paging_uses_the_downloaded_type(daemon_with: dict[str, tuple[bytes, str]]) -> None:
+    url = "http://127.0.0.1:8000/generator.txt"
+    data = "station,group,rate\n" + "".join(f"S{i},blue,{i}\n" for i in range(40))
+    daemon_with[url] = (data.encode(), "text/csv")
+    first = await _tool(url=url, query="blue rate", max_chars=350)
+    hint = re.search(r"Next rows: offset=(\d+)", first)
+    assert hint
+    start = int(hint[1])
+    page = await _tool(url=url, query="blue rate", max_chars=350, offset=start)
+    assert f"rows {start + 1}-" in page and f"| S{start} | blue | {start} |" in page
+    plain = url + "?plain"
+    daemon_with[plain] = (b"The blue station opens soon.", "text/plain")
+    assert "offset and query cannot" in await _tool(url=plain, query="blue", offset=1)

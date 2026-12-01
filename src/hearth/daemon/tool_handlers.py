@@ -136,9 +136,9 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     query: str | None = None,
 ) -> Reply:
     call = current.get()
-    # With a row query on a data file, offset continues its matched rows (table_selection.py).
-    rows_from = offset if query is not None and offset is not None and table_url(url) else None
-    if rows_from is None:
+    # A CSV can arrive at a URL without a file suffix. Its reader decides whether
+    # the offset counted rows. A section or save never runs that focused reader.
+    if save_to or section is not None:
         validate_offset(query, offset)
     if "max_chars" not in call.body.arguments:
         max_chars = call.reads.service.gate.settings.output.default_max_chars
@@ -178,7 +178,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         focused(
             query if not (save_to or section) else None,
             max_chars,
-            start=rows_from or 0,
+            start=offset or 0,
             rows=rows_limit,
         ),
         previewing(not (query or save_to or section)),
@@ -186,7 +186,9 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     ):
         doc = await call.scrape(request)
     preview = doc.meta.get("table_preview") == "true"
-    paged = None if preview or rows_from is not None else offset
+    row_page = query is not None and doc.meta.get("table_lookup") == "true"
+    paged = None if preview or row_page else offset
+    validate_offset(query, paged)
     return await call.model_reply(
         doc,
         lambda: render_document(doc, max_chars, paged, section, query=query),
