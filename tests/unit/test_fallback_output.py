@@ -7,7 +7,8 @@ import pytest
 
 from hearth.cache import SQLiteCache
 from hearth.config import CacheSettings
-from hearth.models import Diagnostics, Document, ScrapeOptions
+from hearth.evidence import render
+from hearth.models import Diagnostics, Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.output import render_document
 from hearth.shopping import mark_remote_shopping
 
@@ -76,3 +77,35 @@ def test_remote_shop_facts_carry_source_and_stated_location_in_header_and_body(s
     assert "Page location: Ships toTest City, 00000" in rendered.split("Status: ok")[0]
     if source == "fallback":
         assert "Read instead: Firecrawl" in rendered
+
+
+def test_archive_capture_time_in_scrape_and_evidence_headings() -> None:
+    doc = recovered(
+        tier="browser",
+        meta={
+            "archived_at": "2026-11-30",
+            "read_instead": "https://web.archive.org/web/20261130152048/https://example.org/board",
+        },
+        diagnostics=Diagnostics(warnings=("archived_copy", "connected_check_fallback_met_check")),
+    )
+    header = render_document(doc)
+    status = next(line for line in header.splitlines() if line.startswith("Status:"))
+    assert "archived copy of 2026-11-30 15:20 UTC" in status
+    assert "connected browser also met a visitor check or a refusal" in header
+    result = SearchResponse(query="board", results=(SearchResult(title="Board", url=doc.url),))
+    heading = next(
+        line for line in render(result, [doc], "board", 4000).splitlines() if line.startswith("[1]")
+    )
+    assert "archived copy of 2026-11-30 15:20 UTC" in heading
+    listed = SearchResponse(
+        query="board",
+        results=(
+            SearchResult(title="Board", url=doc.meta["read_instead"], snippet="Board update"),
+        ),
+    )
+    snippet = render(listed, [], "board", 4000)
+    assert "archived copy of 2026-11-30 15:20 UTC · snippet only" in snippet
+    live = recovered(meta={}, tier="browser")
+    assert "archived copy" not in render_document(live) and "fetched 1970-01-01" in render_document(
+        live
+    )

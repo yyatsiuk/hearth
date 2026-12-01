@@ -1,0 +1,16 @@
+# Website content languages, W3Techs, 2026-12-01 (top ten, in order).
+# https://w3techs.com/technologies/overview/content_language
+# Seed: the existing detector's "verify you are human". The following are
+# authored translations/variants of that instruction, not vendor fingerprints.
+en|verify you are human|verify that you are human|complete the puzzle to verify you are human
+es|verifica que eres humano|verifique que es humano|confirma que eres humano
+de|bestätigen sie, dass sie ein mensch sind|bestätige, dass du ein mensch bist
+ja|人間であることを確認してください|人間であることを確認します
+fr|vérifiez que vous êtes humain|confirmez que vous êtes un humain
+pt|verifique se você é humano|confirme que você é humano
+ru|подтвердите, что вы человек|подтвердите, что вы не робот
+it|verifica di essere umano|conferma di essere umano
+nl|bevestig dat je een mens bent|controleer of u een mens bent
+pl|potwierdź, że jesteś człowiekiem|sprawdź, czy jesteś człowiekiem
+# Chinese is additional. The puzzle heading is from the recorded X2 reply.
+zh|请完成拼图验证|请验证您是真人|请完成验证
