@@ -17,6 +17,7 @@ def test_headingless_read_points_only_to_reading_text() -> None:
     assert "0 sections" in text and "no headings" in text
     assert "offset" in text and "query" in text
     assert "Read one" not in text and 'section="' not in text
+    assert "No section matches '3'" in render_outline_document(doc, section="3")
 
 
 def test_later_pdf_window_keeps_the_first_headings_and_the_window_in_its_hints() -> None:

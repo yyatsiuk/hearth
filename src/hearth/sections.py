@@ -173,6 +173,13 @@ def render_outline(
     later = first.isascii() and first.isdecimal() and 0 < len(first) <= 12 and int(first) > 1
     mcp_page = f", first_page={first}" if later else ""
     cli_page = f" --first-page {first}" if later else ""
+    scope = document_sections
+    if within is not None:
+        parent = find(document_sections, within)
+        if parent is None:
+            raise _missing(document_sections, within)
+        scope = tuple(s for s in document_sections if parent.start <= s.start < parent.end)
+        lines.append(f"Inside section {parent.number}: " + " > ".join(parent.path))
     if not document_sections:
         lines.append(
             "The page has no headings. Read it with scrape and offset, "
@@ -181,13 +188,6 @@ def render_outline(
         if later:
             lines.append(f"For this page window, keep first_page={first} (CLI:{cli_page}).")
         return "\n".join(lines)
-    scope = document_sections
-    if within is not None:
-        parent = find(document_sections, within)
-        if parent is None:
-            raise _missing(document_sections, within)
-        scope = tuple(s for s in document_sections if parent.start <= s.start < parent.end)
-        lines.append(f"Inside section {parent.number}: " + " > ".join(parent.path))
     read = f'Read one with scrape(url, section="<number or title>"{mcp_page})'
     if later:
         read += f' (CLI: hearth scrape URL --section "<number or title>"{cli_page})'
