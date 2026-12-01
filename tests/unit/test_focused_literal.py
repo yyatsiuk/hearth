@@ -274,3 +274,9 @@ def test_quoted_fence_preserves_tags_and_formatted_power_keeps_numeric_boundary(
     assert not select("1[details](https://example.org/)", "1details", 1200).matched
     for term in ("Kzz", "107.5"):
         assert not select(page, term, 1200).matched
+
+
+def test_operator_after_script_is_part_of_the_searchable_expression() -> None:
+    source = "The sum is x<sup>n+1</sup>+m."
+    excerpt = select(_listing(source), '"xn+1+m"', 1200)
+    assert excerpt.matched and not excerpt.absent and source in excerpt.text

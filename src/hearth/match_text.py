@@ -45,7 +45,8 @@ def _script_spelling(mark: re.Match[str]) -> str:
     text = mark.string
     left = text[mark.start() - 1 : mark.start()]
     right = text[mark.end() : mark.end() + 1]
-    if left.isdecimal() and (right.isdecimal() or right in {".", "+", "-", "\u2212"}):
+    starts_signed_power = mark[0][1] != "/" and right in {".", "+", "-", "\u2212"}
+    if left.isdecimal() and (right.isdecimal() or starts_signed_power):
         return " "
     return ""
 
