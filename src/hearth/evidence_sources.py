@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from datetime import date as Day
 from urllib.parse import urlsplit
 
-from hearth.document_output import _line, _source, cache_age
+from hearth.document_output import _line, _source, archive_label, cache_age
 from hearth.engine.adapters.official_view import record_view
 from hearth.engine.content import word_count
 from hearth.engine.empty_app import WARNING as EMPTY_APP
@@ -69,6 +69,12 @@ def _method(doc: Document | None) -> str:
         age = f"cached {cache_age(doc)}"
         return age if method == "cache" else age + " · " + method
     return method
+
+
+def _archive_marks(marks: str, doc: Document | None, url: str) -> str:
+    # For an unread search result, only a dated capture URL can supply a capture time.
+    label = archive_label(doc if doc and doc.ok else None, url)
+    return marks.replace(" · archived copy", "") + " · " + label if label else marks
 
 
 # Match code spans first so a link written as an example stays literal. An API
@@ -301,7 +307,8 @@ def sources(
             markdown=markdown,
             today=today,
         )
-        head = f"[{i + 1}] {title}{date}{stand.marks} · {_method(doc)}\n{_line(item.url)}"
+        marks = _archive_marks(stand.marks, doc, item.url)
+        head = f"[{i + 1}] {title}{date}{marks} · {_method(doc)}\n{_line(item.url)}"
         record = record_view(doc) if doc and doc.ok else None
         partial_record = record is not None and not record.body
         if record:

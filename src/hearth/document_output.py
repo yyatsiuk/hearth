@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.content import has_cjk
+from hearth.engine.recovery.wayback import snapshot_of
 from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.page_downloads import downloads_line
@@ -22,6 +23,7 @@ from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
+from hearth.warning_text import explanation
 
 
 def _line(value: str) -> str:
@@ -161,12 +163,27 @@ def _note_fields(doc: Document) -> dict[str, object]:
     return fields | {"first": first, "last": last, "total": total, "why": why}
 
 
+def archive_label(doc: Document | None, listed_url: str = "") -> str:
+    """Use the landed capture, including its clock time on older cached readings."""
+    address = (doc.meta.get("read_instead") or doc.final_url) if doc else listed_url
+    if capture := snapshot_of(address):
+        return "archived copy of " + capture.captured.strftime("%Y-%m-%d %H:%M UTC")
+    if doc and ("archived_copy" in doc.diagnostics.warnings or doc.meta.get("archived_at")):
+        stamp = _line(doc.meta.get("archived_at", ""))
+        return f"archived copy of {stamp}" if stamp else "archived copy (capture date unknown)"
+    return ""
+
+
 def _warning_notes(doc: Document) -> list[str]:
     notes = set(doc.diagnostics.warnings)
     if "connected_subscription_preview" in notes:
         notes.discard("possible_paywall")
     fields = _note_fields(doc)
-    return [note.format(**fields) for warning, note in _WARNING_NOTES.items() if warning in notes]
+    lines = [note.format(**fields) for warning, note in _WARNING_NOTES.items() if warning in notes]
+    for warning in dict.fromkeys(doc.diagnostics.warnings):
+        if warning not in _WARNING_NOTES and (line := explanation(warning)):
+            lines.append(_line(line))
+    return lines
 
 
 def cache_age(doc: Document) -> str:
@@ -224,9 +241,8 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
     fetched = doc.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
-    status = (
-        f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · fetched {fetched}"
-    )
+    when = archive_label(doc) or f"fetched {fetched}"
+    status = f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
     lines.append(status + _status_routes(doc))
     dates = document_dates(doc)
     if dates:
@@ -438,7 +454,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     if evidence:
         result.append(f"Evidence: {_line(evidence)}")
     if "browser_recovery_failed" in doc.diagnostics.warnings:
-        result.append("Warnings: browser_recovery_failed")
+        result.extend(("Warnings: browser_recovery_failed", explanation("browser_recovery_failed")))
     # Each recovery runs inside the read's deadline; one that could not finish is not
     # started (docs/DESIGN.md section 5, One budget).
     if skipped := [name for key, name in _NOT_TRIED.items() if key in doc.diagnostics.warnings]:
