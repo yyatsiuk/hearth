@@ -14,7 +14,7 @@ Removing what follows an article's named body, leaving out image lines that repe
 | Trafilatura 2.0.0 | 95.75% | 93.83% | 97.75% | 29.28% |
 | html-text 0.7.0, whole-page text baseline | 66.49% | 49.95% | 99.42% | 0.00% |
 
-The story-list change alone (a build of 2026-11-17) reached 86.99% F1 and 77.91% precision. The story-list and SVG run differed from that version on one article, where the SVG fix removed icon labels. This public corpus was also used to develop the story-list rule. [Story-list fix](https://github.com/yyatsiuk/hearth/pull/24) · [SVG fix](https://github.com/yyatsiuk/hearth/pull/23)
+The story-list change alone (dropping lists of other stories and unmarked site menus around an article; a build of 2026-11-17) reached 86.99% F1 and 77.91% precision. The story-list and SVG run differed from that version on one article, where ignoring definition-only SVG icon sprites removed icon labels. This public corpus was also used to develop the story-list rule.
 
 Hearth's separate offline regression suite gave the same scores on all 129 cases before and after both fixes. Eleven Markdown outputs changed. The same 104 of 108 expected-readable pages passed every check. Both revisions had the same two failures against the older accepted record, a timeout on Blind and missing passages on TechCrunch.
 
@@ -182,4 +182,4 @@ Re-run on a later build of 2026-11-19 with the commands above, passing Google Ch
 
 ## SVG change in isolation
 
-The archived RT article included the names of 47 icons defined in an inline SVG. On the SVG-fix build of 2026-11-17, ignoring definition-only SVGs shortened that extraction from 804 to 647 whitespace-delimited words. Four-word precision on that article rose from 29.00% to 34.82%. Recall held at 98.54%. The other 180 article bodies and all 129 Markdown outputs from the same Hearth offline captures were byte-identical to the original baseline. [SVG fix](https://github.com/yyatsiuk/hearth/pull/23)
+The archived RT article included the names of 47 icons defined in an inline SVG. On the SVG-fix build of 2026-11-17, recognizing definition-only SVG icon sprites (including sprites containing markup comments) shortened that extraction from 804 to 647 whitespace-delimited words. Four-word precision on that article rose from 29.00% to 34.82%. Recall held at 98.54%. The other 180 article bodies and all 129 Markdown outputs from the same Hearth offline captures were byte-identical to the original baseline.
