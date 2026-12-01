@@ -79,12 +79,7 @@ def _normalize(node: ContentNode) -> ContentNode | None:
     classes = _classes(node)
     if classes & _CHROME:
         return None
-    children = tuple(
-        part
-        for child in node.children
-        if (clean := _normalize(child)) is not None
-        for part in _with_caption(clean)
-    )
+    children = tuple(clean for child in node.children if (clean := _normalize(child)) is not None)
     tag = node.tag
     if re.fullmatch(r"h[1-5]", tag):
         # The citation title is the document's H1.
@@ -99,16 +94,6 @@ def _normalize(node: ContentNode) -> ContentNode | None:
         or len(children) != len(node.children)
         or any(a is not b for a, b in zip(children, node.children, strict=True))
         else node
-    )
-
-
-def _with_caption(node: ContentNode) -> tuple[ContentNode, ...]:
-    if node.tag != "table":
-        return (node,)
-    # The shared GFM emitter writes rows and column headers. A caption goes above them.
-    return (
-        *(replace(child, tag="p") for child in node.children if child.tag == "caption"),
-        node,
     )
 
 
