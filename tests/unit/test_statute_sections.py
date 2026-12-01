@@ -142,3 +142,17 @@ def test_unnumbered_prose_and_navigation_within_a_provision() -> None:
     page = f"## Section 9 versions\n\nChoose a date.\n\n{body}\n\n# Contact\n\nFooter."
     for query in ("9", "Section 9"):
         assert select(page, query, 1000).text == body
+
+
+def test_regulation_number_printed_in_first_clause_below_its_caption() -> None:
+    body = (
+        "# Crossing Regulations\n\n### Opening hours\n\n"
+        + r"19\.—(1) Open at dawn."
+        + "\n\n(2) Gates close at sunset."
+    )
+    page = body + "\n\n## Edition notes\n\nConsult the earlier edition."
+    assert select(page, "Regulation 19", 2000).text == body
+    assert provision(page, "Regulation 1", 2000) is None
+    assert (
+        provision(page.replace("Crossing Regulations", "Quotations"), "Regulation 19", 2000) is None
+    )
