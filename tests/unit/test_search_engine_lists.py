@@ -84,7 +84,10 @@ async def test_plain_query_goes_unchanged_to_every_engine_and_is_fused() -> None
 async def test_search_syntax_reaches_duckduckgo_as_plain_words_and_health_says_so() -> None:
     backend = EngineBackend(
         {
-            PLAIN_WORDS_ENGINE: ["https://github.com/x/issues/memory", "https://other.org/off-site"],
+            PLAIN_WORDS_ENGINE: [
+                "https://github.com/x/issues/memory",
+                "https://other.org/off-site",
+            ],
             "yahoo": ["https://github.com/x/issues/memory"],
         }
     )
