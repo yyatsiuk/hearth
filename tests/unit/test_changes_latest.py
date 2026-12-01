@@ -89,6 +89,7 @@ async def test_without_since_the_tool_reads_as_before_and_replies_briefly(
     full = _text(
         await mcp_server.server.call_tool("changes", {"target": "pypi:demo", "since": "2026-01-01"})
     )
+    assert not seen[0].changelogs and seen[1].changelogs
     assert seen[1].since == date(2026, 1, 1) and "A change described at length" in full
     go = _text(await mcp_server.server.call_tool("changes", {"target": "Go"}))
     assert asked == ["go"] and len(seen) == 2

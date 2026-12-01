@@ -209,7 +209,7 @@ class Engine:
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         return (await self.scrape_with_artifact(url, options)).document
 
-    async def changes(self, target: Target, since: date) -> ChangesReport:
+    async def changes(self, target: Target, since: date, changelogs: bool = True) -> ChangesReport:
         """Releases since a date from the registry and GitHub, with the adapters' cool-down."""
         context = FetchContext(
             target.label,
@@ -220,7 +220,7 @@ class Engine:
             time.monotonic() + CHANGES_BUDGET_S,
             self.endpoints,
         )
-        return await self.changes_reader.read(context, target, since)
+        return await self.changes_reader.read(context, target, since, changelogs)
 
     async def scrape_with_artifact(
         self, url: str, options: ScrapeOptions | None = None

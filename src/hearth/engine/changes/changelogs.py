@@ -104,17 +104,16 @@ async def expand(report: ChangesReport, read: ReadSections) -> tuple[ChangesRepo
         return report, True
     files = _Files(read)
     newest, majors, minors, patches, pre = release_groups(kinds)
-    for group in ([newest, *majors], [*minors, *patches, *pre]):
-        for i in group:
-            if link := links.get(i):
-                releases[i] = await files.resolve(releases[i], link, tags[link.path])
-        for i in group:
-            link = links.get(i)
-            if (
-                link
-                and kinds[i] == "major"
-                and link.ref == releases[i].tag
-                and len(tags[link.path]) > 1
-            ):
-                releases[i] = await files.consolidated(releases[i], link)
+    for i in (newest, *majors, *minors, *patches, *pre):
+        if link := links.get(i):
+            releases[i] = await files.resolve(releases[i], link, tags[link.path])
+    for i in (newest, *majors):
+        link = links.get(i)
+        if (
+            link
+            and kinds[i] == "major"
+            and link.ref == releases[i].tag
+            and len(tags[link.path]) > 1
+        ):
+            releases[i] = await files.consolidated(releases[i], link)
     return report.model_copy(update={"releases": tuple(releases)}), files.cacheable

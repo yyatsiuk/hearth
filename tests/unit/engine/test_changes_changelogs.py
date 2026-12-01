@@ -1,0 +1,141 @@
+"""Bounded changelog expansion through the real engine with synthetic HTTP responses."""
+
+import json
+
+import httpx
+import pytest
+
+from hearth.changes.models import Target
+from hearth.changes.render import render_changes
+from hearth.engine.changes import read
+from tests.unit.engine.test_changes_sources import RELEASES, SINCE, Api, _engine, _json, _release
+
+
+async def test_three_tagged_pointers_share_one_versioned_changelog_and_report_cache() -> None:
+    versions = ("8.0.0", "7.0.0", "6.0.0")
+    home = "https://github.com/demo-org/demo-lib"
+    releases = [
+        _release(
+            f"v{v}",
+            "2026-03-01T00:00:00Z",
+            f"Please refer to [CHANGELOG.md]({home}/blob/v{v}/pkg/CHANGELOG.md) for details.",
+        )
+        for v in versions
+    ]
+    raw = "https://raw.githubusercontent.com/demo-org/demo-lib/v8.0.0/pkg/CHANGELOG.md"
+    changelog = "\n".join(
+        f"## [{v}](https://example.org/compare)\n### Breaking changes\n* use API {v}"
+        for v in versions
+    )
+    api = Api(
+        {
+            RELEASES: _json(json.dumps(releases).encode()),
+            raw: lambda: httpx.Response(200, text=changelog),
+        }
+    )
+    target = Target(ecosystem="github", name="demo-org/demo-lib")
+    async with await _engine(api) as engine:
+        report = await engine.changes(target, SINCE)
+        cached = await engine.changes(target, SINCE)
+    assert cached.cached
+    assert api.requests == {RELEASES: 1, raw: 1}
+    assert [r.notes for r in report.releases] == [
+        f"### Breaking changes\n* use API {v}" for v in versions
+    ]
+
+
+async def test_file_budget_counts_failures_in_release_priority_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(read, "FILE_CAP", 256)
+    raw = "https://raw.githubusercontent.com/demo-org/demo-lib/main/"
+    # The recent patch between the newest release and two majors is fourth in priority.
+    versions = ["4.2.1", "3.2.1", "4.0.0", "3.0.0"]
+    release_notes = [
+        f"See [changelog](https://github.com/demo-org/demo-lib/blob/main/pkg{i}/CHANGELOG.md)."
+        for i in range(4)
+    ]
+    page = [
+        _release(f"v{v}", f"2026-04-0{4 - i}T00:00:00Z", release_notes[i])
+        for i, v in enumerate(versions)
+    ]
+    api = Api(
+        {
+            RELEASES: _json(json.dumps(page).encode()),
+            raw + "pkg0/CHANGELOG.md": lambda: httpx.Response(404),
+            raw + "pkg2/CHANGELOG.md": lambda: httpx.Response(200, text="## 4.0.0\n" + "X" * 256),
+            raw + "pkg3/CHANGELOG.md": lambda: httpx.Response(
+                200, text="## 3.0.0-beta.1\n* preview"
+            ),
+        }
+    )
+    target = Target(ecosystem="github", name="demo-org/demo-lib")
+    async with await _engine(api) as engine:
+        report = await engine.changes(target, SINCE)
+    assert list(api.requests) == [RELEASES, *(raw + f"pkg{i}/CHANGELOG.md" for i in (0, 2, 3))]
+    reasons = ("HTTP 404", "three-file read limit", "256-byte limit", "no section for v3.0.0")
+    for r, original, reason in zip(report.releases, release_notes, reasons, strict=True):
+        assert r.notes and r.notes.splitlines()[0] == original
+        assert len(r.notes.splitlines()) == 2 and reason in r.notes.splitlines()[1]
+
+
+async def test_major_gets_later_published_breaking_section_only_with_spare_file_budget() -> None:
+    raw = "https://raw.githubusercontent.com/demo-org/demo-lib/"
+    blob = "https://github.com/demo-org/demo-lib/blob/"
+    target = Target(ecosystem="github", name="demo-org/demo-lib")
+    tags = ("v2.0.0", "v1.0.0")
+    listing = [
+        _release(tag, "2026-04-01T00:00:00Z", f"See [Changelog]({blob}{tag}/NEWS.md).")
+        for tag in tags
+    ]
+    pinned = "## 2.0.0\n* final fix\n## 1.0.0\n### Breaking changes\n* keep this stable text"
+    current = (
+        "## 2.0.0\n### Migration\n#### Runtime\n* set the new option\n"
+        + "\n".join(f"* Background detail number {i}." for i in range(100))
+        + "\n## 1.0.0\n* unrelated later edit"
+    )
+    api = Api(
+        {
+            RELEASES: _json(json.dumps(listing).encode()),
+            raw + "v2.0.0/NEWS.md": lambda: httpx.Response(200, text=pinned),
+            raw + "HEAD/NEWS.md": lambda: httpx.Response(200, text=current),
+        }
+    )
+    async with await _engine(api) as engine:
+        brief = await engine.changes(target, SINCE, changelogs=False)
+        assert "See [Changelog]" in (brief.releases[0].notes or "")
+        assert list(api.requests) == [RELEASES]
+        report = await engine.changes(target, SINCE)
+    assert [r.changelog_url for r in report.releases] == [
+        blob + "HEAD/NEWS.md",
+        blob + "v2.0.0/NEWS.md",
+    ]
+    for caller in ("cli", "mcp"):
+        text = render_changes(report, 1500, source=caller)
+        assert len(text) <= 1500
+        assert "### Migration\n#### Runtime\n* set the new option" in text
+        assert f"From changelog: {blob}HEAD/NEWS.md" in text
+        assert f"chars left out; full notes: {blob}HEAD/NEWS.md]" in text
+        assert "* keep this stable text" in text and "unrelated later edit" not in text
+        assert ("larger --max-chars" if caller == "cli" else "larger max_chars") in text
+
+
+async def test_three_separate_tag_snapshots_all_get_their_linked_files() -> None:
+    target = Target(ecosystem="github", name="demo-org/demo-lib")
+    versions = ("3.0.0", "2.0.0", "1.1.0")
+    page = [_release("v" + v, "2026-03-01T00:00:00Z", "See [CHANGES](CHANGES).") for v in versions]
+    api = Api(
+        {
+            RELEASES: _json(json.dumps(page).encode()),
+            **{
+                f"https://raw.githubusercontent.com/demo-org/demo-lib/v{v}/CHANGES": _json(
+                    f"## {v}\n* the {v} fix".encode()
+                )
+                for v in versions
+            },
+        }
+    )
+    async with await _engine(api) as engine:
+        report = await engine.changes(target, SINCE)
+    assert [r.notes for r in report.releases] == [f"* the {v} fix" for v in versions]
+    assert sum(api.requests.values()) == 4
