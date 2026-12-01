@@ -14,6 +14,7 @@ from hearth.engine.content import word_count
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.evidence_bodies import standing
 from hearth.evidence_official import PRIMARY_MARK, publisher
+from hearth.evidence_section import section_quote
 from hearth.evidence_subjects import Witness
 from hearth.evidence_values import (
     Amount,
@@ -26,6 +27,7 @@ from hearth.evidence_values import (
 from hearth.host_pause import pause_receipt
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
+from hearth.passage_definitions import with_terms
 from hearth.passage_facts import plan_cards
 from hearth.passage_preformatted import preformatted_parts
 from hearth.passage_ranking import answering_rows
@@ -222,6 +224,7 @@ class Source:
     own: bool = False  # the publishing body's own page (evidence_bodies.py)
     government: bool = False  # a government page for a government figure, not named
     later: str = ""  # after fresher pages: "archived", "past" or "old" (evidence_bodies.py)
+    section_quote: bool = False
 
     @property
     def missing_primary(self) -> str:
@@ -323,6 +326,12 @@ def sources(
             focused = _focused_figures(focused, figure)
         if wanted and focused and not has_amount(wanted, assemble(focused)[0]):
             focused = ()
+        # A selected column or row is more precise than the whole table under its heading.
+        section = (
+            section_quote(original, question, max_chars, exact=bool(focused))
+            if not (figure or wanted)
+            else ()
+        )
         primary = item.title.startswith(PRIMARY_MARK) or stand.own
         if primary and doc and doc.ok:
             primary = publisher(page_key(doc.final_url)[0]) == publisher(page_key(item.url)[0])
@@ -335,8 +344,9 @@ def sources(
         result.append(
             Source(
                 head,
-                subject,
-                focused or page,
+                # A heading supplies the matched words when only the body supplies the fact.
+                subject + (" " + " ".join(h.title for h in section[0].path) if section else ""),
+                section or focused or with_terms(page, question),
                 _line(item.snippet),
                 word_count(markdown),
                 bool(doc and doc.ok),
@@ -345,7 +355,7 @@ def sources(
                 partial_record,
                 lookup,
                 unrequested,
-                bool(focused),
+                bool(section or focused),
                 primary,
                 unread,
                 page_date,
@@ -354,6 +364,7 @@ def sources(
                 own=stand.own,
                 government=stand.government,
                 later=stand.later,
+                section_quote=bool(section),
             )
         )
     return _bodies_without_amounts(result, docs, question, limit, max_chars, amount)

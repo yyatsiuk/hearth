@@ -35,13 +35,15 @@ from hearth.evidence_values import (
     Citation,
     Target,
     amount_request,
-    citations,
     difference,
     has_amount,
+    quoted_citations,
     target,
 )
 from hearth.models import Document, SearchResponse
+from hearth.passage_announced import first_item, list_quote, tail_marker
 from hearth.passage_blocks import Block, assemble, blocks
+from hearth.passage_budget import opening
 from hearth.passage_history import History, previously_shown, remember
 from hearth.passage_ranking import Terms, choose
 from hearth.passages import focus_or_rank, select
@@ -92,6 +94,25 @@ def _with_antecedent(page: Sequence[Block], indices: tuple[int, ...]) -> tuple[i
     return (first - 1, *indices)
 
 
+def _new_pieces(
+    page: Sequence[Block], indices: tuple[int, ...], shown: set[Block]
+) -> tuple[Block, ...]:
+    """Keep source positions once, including a repeated prose line in the same section."""
+    lines = {(b.path, b.text) for b in shown if b.kind == "prose" and b.text}
+    fresh = []
+    for j in indices:
+        b = page[j]
+        if b in shown:
+            continue
+        if b.kind == "prose" and b.text:
+            key = (b.path, b.text)
+            if key in lines:
+                continue
+            lines.add(key)
+        fresh.append(b)
+    return tuple(fresh)
+
+
 @dataclass(frozen=True)
 class View:
     pieces: tuple[Block, ...] = ()
@@ -100,10 +121,12 @@ class View:
     score: float = 0.0
     answer: bool = False
     primary: bool = False
+    list_end: int = 0
 
     @cached_property
     def page(self) -> tuple[str, int]:
-        return assemble(self.pieces)
+        text, words = assemble(self.pieces)
+        return text + tail_marker(self.list_end, self.pieces), words
 
     @cached_property
     def plain(self) -> str:
@@ -293,12 +316,11 @@ class _Pack:
             if view.pieces:
                 return frozenset()
             return frozenset(c.terms) if self.snippet(i, c.score, answer=c.answer) else frozenset()
-        options = (c.unit.indices, *c.unit.alternatives)
-        if extended := _with_antecedent(self.items[i].page, c.unit.indices):
-            # Without room for both, the unit is tried alone as before.
-            options = (extended, *options)
-        for indices in options:
-            blocks = tuple(self.items[i].page[j] for j in indices)
+        # History lets short labels repeat on different pages. Extending this same quote
+        # must still emit each source position just once.
+        already = set(view.pieces)
+        for indices in self._options(c, view):
+            blocks = _new_pieces(self.items[i].page, indices, already)
             parts, copies = previously_shown(blocks, self.seen)
             fresh = tuple(b for j, b in enumerate(parts) if j not in copies)
             if (
@@ -310,6 +332,12 @@ class _Pack:
                 continue
             also = view.also.union(int(owner) for owner in copies.values()) - {i}
             if not fresh and also == view.also:
+                if (
+                    len(c.unit.indices) == 1
+                    and c.hits[c.unit.indices[0]]
+                    and self.items[i].page[c.unit.indices[0]] in already
+                ):
+                    self._keep_list(i, c.unit.indices[0], view)
                 continue
             pieces = tuple(sorted((*view.pieces, *fresh), key=lambda b: b.start))
             trial = View(
@@ -319,13 +347,44 @@ class _Pack:
                 c.score if fresh and view.snippet else max(view.score, c.score),
                 view.answer or (bool(fresh) and c.answer),
                 view.primary or (bool(fresh) and c.primary),
+                view.list_end,
             )
             if self._put(i, trial):
                 remember(self.seen, fresh, str(i))
+                if fresh and len(c.unit.indices) == 1 and c.hits[c.unit.indices[0]]:
+                    self._keep_list(i, c.unit.indices[0], trial)
                 if fresh and c.primary:
                     self.primary_figures.update((v.field, v.value) for v in c.figures)
                 return frozenset().union(*(c.hits[j] for j in indices)) if fresh else frozenset()
         return frozenset()
+
+    def _options(self, c: Offer, view: View) -> tuple[tuple[int, ...], ...]:
+        i = c.source
+        if c.unit.list_continuation and self.items[i].page[c.unit.indices[0]] not in view.pieces:
+            first = first_item(self.items[i].page, c.unit.indices[0])
+            return (first,) if first else ()
+        options = (c.unit.indices, *c.unit.alternatives)
+        if self.items[i].section_quote:
+            # Reconsider the opening already shown when another source leaves room unused.
+            room = self.room - len(self.body)
+            if i in self.views:
+                room += len(view.page[0])
+            else:
+                room -= len(self.items[i].header) + 1 + (2 if self.body else 0)
+            quote = opening(self.items[i].page, room)
+            if 0 < len(quote) < len(c.unit.indices):
+                options = (*options, c.unit.indices[: len(quote)])
+        if extended := _with_antecedent(self.items[i].page, c.unit.indices):
+            # Without room for both, the unit is tried alone as before.
+            options = (extended, *options)
+        return options
+
+    def _keep_list(self, i: int, intro: int, view: View) -> None:
+        room = self.room - len(self.body) + len(view.page[0])
+        pieces, end = list_quote(self.items[i].page, intro, view.pieces, room, self.seen)
+        if end and self._put(i, replace(view, pieces=pieces, list_end=max(view.list_end, end))):
+            shown = set(view.pieces)
+            remember(self.seen, tuple(b for b in pieces if b not in shown), str(i))
 
     def follow_up(self, ranked: Sequence[Offer]) -> None:
         # A compound question's second clause can have different vocabulary from its first.
@@ -361,13 +420,17 @@ class _Pack:
         pages = [
             claim
             for i, view in sorted(self.views.items())
-            for claim in citations(attr, i, self.items[i].url, view.page[0])
+            for claim in quoted_citations(
+                attr, i, self.items[i].url, view.page[0], self.items[i].title
+            )
         ]
         snippets = [
             claim
             for i, owner in sorted(owners.items())
             if owner is None
-            for claim in citations(attr, i, self.items[i].url, self.views[i].snippet, snippet=True)
+            for claim in quoted_citations(
+                attr, i, self.items[i].url, self.views[i].snippet, self.items[i].title, snippet=True
+            )
         ]
         return pages + snippets
 
@@ -382,7 +445,7 @@ class _Pack:
         listed = [
             c
             for i, item in enumerate(self.items)
-            for c in citations(attr, i, item.url, item.snippet, snippet=True)
+            for c in quoted_citations(attr, i, item.url, item.snippet, item.title, snippet=True)
         ]
         if not self.differ((*visible, *listed)):
             return ()
@@ -556,6 +619,9 @@ def _focus_page(
 ) -> View | None:
     if len(items) != 1 or not docs or not docs[0].ok or items[0].snippet or items[0].lookup:
         return None
+    if items[0].section_quote:
+        quote = opening(items[0].page, room - len(items[0].header) - 1)
+        return View(quote) if quote else None
     # An explicitly supplied source can use the same compact selection as scrape.
     page = blocks(docs[0].markdown, limit)
     visible, _ = focus_or_rank(
@@ -667,10 +733,19 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
                     pack.pinned.add(witness.source)
             else:
                 pack.take(witness)
+        # A matched section's fair share goes to its opening before question echoes spend it.
+        sections = [o for o in ranked if items[o.source].section_quote and not o.snippet]
+        share = room // max(1, sum(s.read for s in items))
+        for offer in sections:
+            pack.room = min(room, len(pack.body) + share)
+            answered |= pack.take(offer)
+        pack.room = room
         choose(ranked, weights, pack.take, novelty=0.45, answered=answered)
         pack.complete(ranked)
         # A source without a passage leaves room to show more complete rows.
         pack.tables(fair_share=False)
+        for offer in sections:
+            pack.take(offer)
         return pack
 
     pack = select_passages(room)

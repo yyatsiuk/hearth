@@ -855,15 +855,15 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 
 - **Compact answers first.** A table row the question identifies by its label, columns or
   caption (a code or number in the label wins), with its headers, units and continuation
-  rows; the newest rows of a long dated table for a "latest" question
+  rows. Tied labels keep a fitting table. Current questions keep the state and up to three newest entries per matching log, with a count and retrieval hint for older updates, or the newest rows of a dated table
   (`passage_latest_rows.py`, `passage_row_dates.py`); a row keyed by a name, code or number
   unique in its column (`passage_row_keys.py`); a table named by its subject
   (`passage_subjects.py`); a list question's first rows; card grids as compact records;
   list items with their values (`passage_value_items.py`); a value with the line that dates
   it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
-- **Ranking otherwise.** Passages are ranked by the question's words and quoted phrases in
-  their bodies, words common on the page weighing less, a nearby heading adding a little, an
-  early position a bounded bonus. The next passage earns most from terms still missing, a new
+- **Ranking otherwise.** A named section can lead even on a fitting page. English how-to questions can name a gerund heading. A partial match yields to prose covering more of the question than the section opening.
+  Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
+  heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
   section is preferred, and related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
@@ -872,14 +872,14 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (section 5) opens a focused reply with those facts; hours lists, closure notices and an
   address run travel with an hours question (`passage_hours.py`).
 - **Absent means absent.** The reply names missing terms after checking ordinary forms
-  (abbreviations, plurals, separators). On a page that fits, a heading holding most of the
-  question's named terms (or its words if fewer than two are named) counts as a match. When
+  (abbreviations, plurals, separators), printed identifiers, version components and substrings in unspaced scripts. On fitting pages,
+  a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
   and shows a page map or the page start within 1,500 characters (`passage_literal.py`).
-- **The reply** shows passages in page order with headings, skipped-word counts and the number of
-  words shown within `max_chars`, a section the page repeats only once (`passage_repeats.py`),
+- **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
+  The reply includes skip counts and word counts within `max_chars`, shows repeated sections once (`passage_repeats.py`),
   names up to four omitted matching sections and points to `save_to`. A page that fits the budget
-  comes back whole when no compact answer takes precedence: cutting it to matching passages lost
+  comes back whole when no compact answer or named section takes precedence: cutting it to matching passages lost
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question
   on a copy over a day old names `fresh=true`. `offset` conflicts with `query`; `section` narrows
   before ranking. `evals/tools/focused_reads.py` checks stored replies offline.
@@ -1078,9 +1078,9 @@ exists in several registries. A runtime named alone (`python`, `node`, `go`, `ru
 records named by the question). Without `since` the reply is four lines: the current version
 and date, the previous release and date, the source, and the call that gives the notes.
 Versions and dates come from the registry, notes from GitHub releases whose tag names the
-version; pre-releases and yanked versions are counted and left out. Fitting `max_chars` keeps
-every version and adds breaking, removal and deprecation blocks first. Only `pypi.org`,
-`registry.npmjs.org` and `api.github.com` are asked, through `FetchContext` and its cool-down.
+version; pre-releases and yanked versions are left out. Fitting `max_chars` ranks newest,
+major, minor and patch releases, keeps breaking/migration sections under parent headings, and
+collapses left-out runs. Only `pypi.org`, `registry.npmjs.org` and `api.github.com` are asked.
 
 ## 9. Daemon
 
@@ -1245,14 +1245,14 @@ primary listings first, then search order, with one deadline in the same daemon 
 (`/v1/evidence`, `read_set.py`). With `urls` there is no search and the given order is the
 rank. The reply spends one character limit across all sources, the receipt included:
 
-- Each reading gets the focused selector (section 8, Passages for a question); across sources, a
-  question term weighs more the fewer blocks contain it, and a new term is worth more than a
+- Readings prioritize a named section or an accepted or top answer to the page's question (section 8).
+  Across sources a term weighs more the fewer blocks contain it, and a new term is worth more than a
   repeated one. Search rank and a site API's reading raise a passage's standing. A bare label or
   breadcrumb ranks below a section headed by an unspaced question word (`evidence_headed.py`).
 - A source marked `[Primary source]`, or whose publisher the question names, goes first when
   it has a matching passage. A question asking for an amount needs the amount in the passage
   itself, but a reply never leaves out every page it read for want of one (`evidence.py`). A
-  paragraph that opens by referring back is offered with the one before it.
+  paragraph that refers back is offered with its antecedent. A matching list introduction keeps its items in order as space allows.
 - **The publishing body's own page first** (`evidence_bodies.py`, `evidence_subjects.py`):
   decided from the result alone, never from a list of sites, by the question naming the
   domain, an acronym equal to the site's name, or the page's own site name. It says
@@ -1262,7 +1262,7 @@ rank. The reply spends one character limit across all sources, the receipt inclu
   one; for a "next" question a page that opens with a past date says so.
 - **Disagreement** is one line inside the evidence naming the competing values and their
   source numbers, the body's own value first, each with its page's date. Values are compared
-  only about the same subject, so two companies' dates in one question never "differ".
+  only about the same subject and requested release. Historical release dates do not contradict a current date.
 - A version question is about one package: a lookalike PyPI or npm name (`stable_pydantic`
   for pydantic) weighs a tenth (`evidence_names.py`).
 - Pages the caller names that fit the reply together are shown whole (`evidence._whole`). A
@@ -1466,7 +1466,7 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup` installs from Git.
+`uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth && hearth setup` installs from Git.
 The wheel carries the Compose inputs; setup copies them to `$HEARTH_HOME/search`, writes a
 private secret once, uses a Compose project derived from that directory, and labels the
 service with the digest of the engine settings so a settings change recreates the container.

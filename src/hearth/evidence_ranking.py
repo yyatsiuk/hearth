@@ -21,7 +21,7 @@ from hearth.evidence_values import (
     has_amount,
 )
 from hearth.passage_blocks import Block, assemble
-from hearth.passage_ranking import Candidate, Evidence, Terms, rank_collection
+from hearth.passage_ranking import Candidate, Evidence, Terms, list_introductions, rank_collection
 from hearth.passage_tables import Question as TableQuestion
 from hearth.passage_tables import row_priority
 from hearth.passage_units import Unit
@@ -180,18 +180,23 @@ def _examples(page: Page, ranked: Sequence[Candidate]) -> Iterator[Candidate]:
 
 def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
     if page.source.focused:
-        terms = tuple(sorted(frozenset().union(*page.evidence.body)))
+        matches = frozenset().union(*page.evidence.body)
+        terms = tuple(sorted(matches | page.subject if page.source.section_quote else matches))
         if not terms:
             return []
         # The shared selector has already compared the rows with competing page passages.
         # Quote the result as a unit, including any facts earned by the requested fields.
         score = _coverage(terms, page.weights) * 1.8
         unit = Unit(tuple(range(len(page.source.page))))
-        return [page.offer(unit, terms, page.prior * score)]
+        offer = page.offer(unit, terms, page.prior * score)
+        if page.source.section_quote:
+            offer = replace(offer, hits=(offer.hits[0] | page.subject, *offer.hits[1:]))
+        return [offer]
     choices = []
     q = page.question
     table_query = TableQuestion.parse(q.asked)
     quote = _shingles(page.source.snippet) - _shingles(q.asked)
+    ranked = list_introductions(page.source.page, ranked, page.evidence)
     for c in _examples(page, ranked):
         blocks = [page.source.page[k] for k in c.unit.indices]
         text = " ".join(b.text for b in blocks)
@@ -259,7 +264,8 @@ def _listing(page: Page, snippet: Ranking, title: Ranking) -> list[Offer]:
     # An unread release listing can be newer than the readable release history.
     if q.release and VERSION.search(page.source.snippet) and _CURRENT.search(page.source.snippet):
         score *= 2
-    quoted = _quoted(page, c.terms, score)
+    # Never replace the opening of an identified answer with an isolated matching sentence.
+    quoted = None if page.source.section_quote else _quoted(page, c.terms, score)
     snippet_score = score * (0.75 if any(page.evidence.body) else 1.0)
     listing = Offer(
         c.unit,

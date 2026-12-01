@@ -8,10 +8,12 @@ from itertools import chain
 
 from hearth.engine.content import word_count
 from hearth.passage_addresses import nearby_addresses
+from hearth.passage_announced import add_prefix, announced, first_item
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item
 from hearth.passage_budget import Budget as _Budget
 from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
+from hearth.passage_definitions import with_terms
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_headed import headed_sections
 from hearth.passage_history import History, previously_shown
@@ -28,11 +30,13 @@ from hearth.passage_literal import (
     terms_pattern,
 )
 from hearth.passage_named_parts import named_parts
+from hearth.passage_named_section import named_section
 from hearth.passage_page_map import asks_for_images, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.passage_preformatted import prepare_preformatted
 from hearth.passage_product_facts import facts_block, product_facts
+from hearth.passage_quantity_item import quantity_item
 from hearth.passage_ranking import (
     Candidate,
     Evidence,
@@ -40,6 +44,7 @@ from hearth.passage_ranking import (
     answering_rows,
     choose,
     competing_passages,
+    list_introductions,
     rank,
     supporting_facts,
 )
@@ -111,7 +116,7 @@ def _choose(
     topic: _Topic | None = None,
     *,
     pinned: tuple[tuple[int, ...], ...] = (),
-) -> tuple[list[int], set[int], tuple[str, ...]]:
+) -> tuple[tuple[Block, ...], set[int], tuple[str, ...]]:
     budget = _Budget(page, limit, repeated(page))
     omitted: set[int] = set()
     for group in pinned:
@@ -120,17 +125,39 @@ def _choose(
     reserved = set(budget.chosen)
     pinned_indices = {i for group in pinned for i in group}
 
+    def add(indices: tuple[int, ...], *, singleton: bool) -> bool:
+        if not budget.add(*indices):
+            return False
+        if not singleton:
+            return True
+        for j in announced(page, indices[0]):
+            if j in copies or not add_prefix(budget, (j,)):
+                break
+        return True
+
     def taker(evidence: Evidence, omitted: set[int]) -> Callable[[Candidate], Terms]:
         def take(candidate: Candidate) -> Terms:
             unit = candidate.unit
-            if not copies and reserved.isdisjoint(unit.indices) and budget.add(*unit.indices):
+            if unit.list_continuation and unit.indices[0] not in budget.chosen:
+                first = first_item(page, unit.indices[0])
+                if (
+                    not first
+                    or not copies.keys().isdisjoint(first)
+                    or not add_prefix(budget, first)
+                ):
+                    return frozenset()
+            if (
+                not copies
+                and reserved.isdisjoint(unit.indices)
+                and add(unit.indices, singleton=len(unit.indices) == 1)
+            ):
                 return frozenset(candidate.terms)
             partial = bool(copies) or not reserved.isdisjoint(unit.indices)
             options = (unit.indices, *unit.alternatives) if partial else unit.alternatives
             for piece in options:
                 option = tuple(i for i in piece if i not in copies and i not in reserved)
                 terms: Terms = frozenset().union(*(evidence.body[i] for i in option))
-                if terms and budget.add(*option):
+                if terms and add(option, singleton=len(unit.indices) == 1):
                     if any(
                         evidence.body[i]
                         for i in set(unit.indices).difference(option, copies, reserved)
@@ -148,6 +175,7 @@ def _choose(
     answered = frozenset().union(
         *(evidence.body[i] for i in reserved | (copies.keys() & pinned_indices))
     )
+    ranked = list_introductions(page, ranked, evidence)
     choose(ranked, evidence.weights, taker(evidence, omitted), answered=answered)
     if topic and budget.chosen:
         # The lines that hold the reference come first. The room left goes to the rest of
@@ -164,7 +192,7 @@ def _choose(
     for group in nearby_addresses(page, budget.chosen):
         budget.add(*group)
     earlier = _add_neighbors(budget, evidence, copies)
-    return budget.chosen, omitted, earlier
+    return tuple(budget.page[i] for i in budget.chosen), omitted, earlier
 
 
 def _topic(
@@ -278,9 +306,19 @@ def _bare(excerpt: Excerpt) -> bool:
     )
 
 
-def _focused_selection(focused: tuple[Block, ...], seen: History | None, total: int) -> Selection:
+def _focused_selection(
+    focused: tuple[Block, ...], seen: History | None, total: int, *, limit: int | None = None
+) -> Selection:
     visible, copies = previously_shown(focused, seen)
     fresh = tuple(block for i, block in enumerate(visible) if i not in copies)
+    if limit is not None:
+        # Removing a previously quoted paragraph can introduce a longer gap marker.
+        # Charge the exact displayed blocks, including the new gaps and their headers.
+        budget = _Budget(fresh, limit)
+        for i in range(len(fresh)):
+            if not budget.add(i):
+                break
+        fresh = fresh[: len(budget.chosen)]
     text, shown = assemble(fresh)
     rows = sum(b.omitted_records for b in fresh if b.kind == "table")
     items = sum(b.omitted_records for b in fresh if b.kind == "prose")
@@ -452,14 +490,22 @@ def _selection(
     if pick := dated_pick(original, query, max_chars):
         # The newest rows of a dated table, or the row a full date names
         # (passage_latest_rows.py); the rest of the page is one save_to away.
-        chosen = _focused_selection(pick.blocks, seen, total)
+        chosen = _focused_selection(
+            pick.blocks, seen, total, limit=max_chars if pick.updates and seen else None
+        )
+        if pick.updates:
+            return pick.updates.describe(chosen, max_chars)
         if not _bare(chosen.excerpt):
             excerpt = replace(chosen.excerpt, note=pick.note, omitted_rows=pick.omitted)
             return replace(chosen, excerpt=excerpt)
     expanded, required = prepare_preformatted(original, query, max_chars)
     focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
     if focused and (required is None or required.search(assemble(focused)[0])):
-        chosen = _focused_selection(focused, seen, total)
+        # Asking for the section by its title includes its prose as well as its table.
+        entire = named_section(original, query, max_chars, exact=True) if required is None else ()
+        chosen = _focused_selection(
+            entire or focused, seen, total, limit=max_chars if entire else None
+        )
         if not _bare(chosen.excerpt):
             return chosen
         # Never a few labels, or nothing, of a page that was read (flightaware.com,
@@ -471,7 +517,18 @@ def _selection(
         return replace(ranked, excerpt=replace(ranked.excerpt, note=note))
     asked = asked or asked_terms(query)
     matches = _Page(markdown, original, page, total)
-    return _ranked(matches, query, max_chars, names, seen, required, asked)
+    chosen = _ranked(matches, query, max_chars, names, seen, required, asked)
+    # Preserve a reading that already quotes the value for this subject.
+    if (
+        reading_size(markdown) > max_chars
+        and (fact := quantity_item(original, query))
+        and fact[-1] not in chosen.visible
+        and len(assemble(fact)[0]) <= max_chars
+    ):
+        answer = _focused_selection(fact, seen, total, limit=max_chars)
+        if fact[-1] in answer.visible:
+            return answer
+    return chosen
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,7 +551,12 @@ def _ranked(
     markdown, original, total = source.markdown, source.original, source.total
     # A table larger than the budget can never be shown whole. Its rows compete one by
     # one, each under the table's column headings.
-    page = answering_rows(source.candidates, query, max_chars)
+    candidates = (
+        with_terms(source.candidates, query)
+        if reading_size(markdown) > max_chars
+        else source.candidates
+    )
+    page = answering_rows(candidates, query, max_chars)
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
     page, records = value_items(page, query, max_chars)
@@ -506,6 +568,12 @@ def _ranked(
         + named_parts(page, query, max_chars)
         + headed_sections(page, query, max_chars)
     )
+    if required is None:
+        section = named_section(original, query, max_chars, exact=bool(pinned))
+        if section:
+            named = _focused_selection(section, seen, total, limit=max_chars)
+            if not _bare(named.excerpt):
+                return named
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
     if required is not None and not ranked:
@@ -531,7 +599,7 @@ def _ranked(
         )
     if not matched:
         return unmatched(markdown, original, total, max_chars, seen, whole=False)
-    chosen, omitted, neighbors_seen = _choose(
+    visible, omitted, neighbors_seen = _choose(
         page,
         ranked,
         evidence,
@@ -544,7 +612,6 @@ def _ranked(
     ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
     reserved_copies = (copies[i] for group in pinned for i in group if i in copies)
     earlier = tuple(dict.fromkeys(chain(ranked_copies, reserved_copies, neighbors_seen)))
-    visible = tuple(page[i] for i in chosen)
     text, shown = assemble(visible)
     left = sum(b.omitted_records for b in visible if b.kind == "prose")
     return Selection(Excerpt(text, True, shown, total, more, omitted_items=left), visible, earlier)

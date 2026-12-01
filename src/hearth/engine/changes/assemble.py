@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 
 from hearth.changes.models import ChangesReport, NotesStatus, Release, Target
-from hearth.changes.versions import numbers, same_version, split_tag, tag_version
+from hearth.changes.versions import drop_superseded, numbers, same_version, split_tag, tag_version
 from hearth.engine.changes.registry import Package, Published
 from hearth.engine.changes.releases import GitHubRelease
 
@@ -57,11 +57,15 @@ def registry_report(
     current = next((p for p in package.versions if p.version == package.current), None)
     include_pre = current is not None and current.prerelease
     recent = [p for p in package.versions if p.published >= start_of(since)]
-    kept = sorted(
-        (p for p in recent if not p.yanked and (include_pre or not p.prerelease)),
-        key=lambda p: newest_first(p.published, p.version),
-        reverse=True,
-    )
+    installable = [p for p in recent if not p.yanked]
+    if include_pre:
+        selected, skipped_pre = drop_superseded(
+            installable, lambda p: p.version, lambda p: p.prerelease
+        )
+    else:
+        selected = [p for p in installable if not p.prerelease]
+        skipped_pre = len(installable) - len(selected)
+    kept = sorted(selected, key=lambda p: newest_first(p.published, p.version), reverse=True)
     return ChangesReport(
         target=target,
         since=since,
@@ -70,8 +74,7 @@ def registry_report(
         current_published=current.published if current else None,
         releases=tuple(_release(p, target.name, notes.releases) for p in kept),
         prereleases_included=include_pre,
-        skipped_prereleases=sum(1 for p in recent if p.prerelease and not p.yanked)
-        * (not include_pre),
+        skipped_prereleases=skipped_pre,
         skipped_yanked=sum(1 for p in recent if p.yanked),
         sources=sources,
         repository=repository,
@@ -116,7 +119,11 @@ def github_report(
         key=lambda r: newest_first(r.published, r.tag),
         reverse=True,
     )
-    kept = [r for r in recent if include_pre or not r.prerelease]
+    if include_pre:
+        kept, skipped_pre = drop_superseded(recent, lambda r: r.tag, lambda r: r.prerelease)
+    else:
+        kept = [r for r in recent if not r.prerelease]
+        skipped_pre = len(recent) - len(kept)
     return ChangesReport(
         target=target,
         since=since,
@@ -135,7 +142,7 @@ def github_report(
             for r in kept
         ),
         prereleases_included=include_pre,
-        skipped_prereleases=0 if include_pre else len(recent) - len(kept),
+        skipped_prereleases=skipped_pre,
         sources=sources,
         repository=f"https://github.com/{target.name}",
         notes_status=notes.status,

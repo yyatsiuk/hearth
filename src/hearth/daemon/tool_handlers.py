@@ -493,22 +493,31 @@ async def changes(
     max_chars: Annotated[int, Field(ge=MIN_MAX_CHARS, le=MAX_MAX_CHARS)] = CHANGES_MAX_CHARS,
 ) -> Reply:
     call = current.get()
+    surface = call.body.source
+    explicit_max = max_chars if "max_chars" in call.body.arguments else None
+    brief = since is None or since.strip().casefold() in {"", "latest"}
     if (key := runtime_name(target)) is not None:
+        ignored_since = None if brief else parse_since(since, date.today()).isoformat()
         found = await call.reads.runtime(key, call.request)
         return await call.model_reply(
-            found, lambda: render_runtime(found), failed=bool(found.error)
+            found,
+            lambda: render_runtime(
+                found, since=ignored_since, max_chars=explicit_max, source=surface
+            ),
+            failed=bool(found.error),
         )
     # Without since, the latest release only: the notes come with a since (latest.py).
-    brief = since is None or since.strip().casefold() in {"", "latest"}
     request = ChangesRequest(
         cwd=call.body.cwd,
-        source=call.body.source,
+        source=surface,
         target=parse_target(target),
         since=parse_since(None if brief else since, date.today()),
     )
     report = await call.reads.changes(request, call.request)
     return await call.model_reply(
         report,
-        (lambda: render_latest(report)) if brief else (lambda: render_changes(report, max_chars)),
+        (lambda: render_latest(report, max_chars=explicit_max, source=surface))
+        if brief
+        else (lambda: render_changes(report, max_chars, source=surface)),
         failed=bool(report.error),
     )

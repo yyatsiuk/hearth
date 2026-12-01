@@ -2,6 +2,7 @@
 
 import re
 from bisect import bisect_left
+from collections.abc import Sequence
 
 from hearth.passage_blocks import Block, assemble, prefix
 
@@ -20,6 +21,23 @@ _HAN_KANA = re.compile(
 def reading_size(text: str) -> int:
     """The text's length in characters of English prose of the same number of words."""
     return len(text) + (_WORD_CHARS - 1) * len(_HAN_KANA.findall(text))
+
+
+def opening(group: Sequence[Block], room: int) -> tuple[Block, ...]:
+    """Keep a continuous prefix with its heading paths, stopping at the exact display cost."""
+    result: list[Block] = []
+    for block in group:
+        if not block.text:
+            continue
+        previous = result[-1] if result else None
+        room -= len(prefix(previous, block)) + len(block.text)
+        if room < 0:
+            # An introduction ending in a colon needs the example or list that follows it.
+            if previous and previous.text.rstrip().endswith(":"):
+                result.pop()
+            break
+        result.append(block)
+    return tuple(result)
 
 
 class Budget:

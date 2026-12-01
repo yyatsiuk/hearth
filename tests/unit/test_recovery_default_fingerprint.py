@@ -13,7 +13,7 @@ import pytest
 from hearth.config import Settings, paths
 from hearth.policy_files import policy_token
 
-# The section exactly as the code before the change (9d79c65) dumps it with nothing set.
+# The section exactly as the code before browser recovery defaulted to on dumps it with nothing set.
 OLD_DEFAULTS: dict[str, Any] = {"enabled": False, "timeout_s": 40.0, "profile": "fresh"}
 
 

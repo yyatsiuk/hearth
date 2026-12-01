@@ -1,25 +1,41 @@
 # Car research panel
 
-Once the source branches are present, run from the Hearth repository root.
+Run from the Hearth repository root with your own panel file and probe ledger.
 
 ```sh
-uv run python evals/cars/run.py --offline --panel ~/.hearth/research/cars-plan/questions.yaml
-uv run python evals/cars/run.py --offline --offers
-uv run python evals/cars/run.py --offline --captures /path/to/authorized-captures --only C32
-uv run python evals/cars/run.py --live --only C01
+uv run python evals/cars/run.py --offline --panel <your panel file>
+uv run python evals/cars/run.py --offline --panel <your panel file> --offers
+uv run python evals/cars/run.py --offline --panel <your panel file> --captures /path/to/authorized-captures --only C32
+uv run python evals/cars/run.py --live --panel <your panel file> --only C01
 uv run pytest -q tests/unit/cars/analysis
 uv run mypy src evals/cars/*.py
 ./scripts/check.sh
 ```
 
-The panel and ledger are read in place. The default paths are the supplied `questions.yaml` and
-its sibling `probes.tsv`. Use `--probes` with a separately located ledger. The originally proposed
-`plans/cars/questions.yaml` command also resolves to the supplied plan directory on this worktree.
-Repeat `--only` to select multiple cases. Use `--json` for field-level and named-check results.
+The panel and ledger are read in place. Pass `--panel <your panel file>` for the YAML panel; by
+default the runner reads a sibling `probes.tsv` in the same directory, or pass `--probes` for a
+separately located ledger. Repeat `--only` to select multiple cases. Use `--json` for
+field-level and named-check results.
 With `--offers`, the panel uses the public kind planner and executes the matching part when
 it preserves the exact dated selectors. Cases such as raw sale history, package pricing
 without a selected vehicle, and the deferred ownership-cost topic retain their legacy
 selector so the original gold assertions can still run. Each case names the route it used.
+
+## Panel and ledger format
+
+The schema is enforced by `evals/cars/panel.py` (`Panel`, `Case`, `Gold`, `Probe`):
+
+- **Panel YAML (`--panel`)**: top-level keys `version` (`1`), `read_date_pacific` (ISO date
+  string), `scope` (string), `check_definitions` (mapping of check name to description), and
+  `questions` (nonempty list of cases with unique IDs). Each case has `id` (`Cnn`), `question`,
+  `mode` (`live`, `snapshot`, or `stable`), `inputs` (fields accepted by `CarQuery`), optional
+  `input_url_refs` (keys into `sources`), `sources` (mapping of probe ID to URL), `check`
+  (tuple of check names defined in `check_definitions`), and optional `gold` entries (`probe`,
+  `locator`, and `expect` mapping field names to scalar or list expectations).
+- **Probe ledger (`probes.tsv` or `--probes`)**: tab-separated file with header columns `id`,
+  `requested_url`, `landed_url`, `fetched_at_utc` (ISO timestamp), `hearth_status`, `usability`,
+  and `http_status` (integer or blank). Every source URL referenced in the panel must match the
+  corresponding probe's `requested_url` or `landed_url`.
 
 Synthetic replay feeds authored Markdown, JSON, XML, and a small generated ZIP into the installed
 providers. The fixture prices recreate the specified dated observations. The text, neighboring
@@ -36,12 +52,12 @@ An authorized capture directory contains `<probe-id>.json` files in the full
 `hearth.models.Document` format. The original URL, landed URL and UTC read time must match the
 ledger. For the NHTSA archive, include the original binary response metadata in `inv_data.json`
 and its matching file as `inv_data.zip`. The evaluator copies that single bounded file into
-worktree-local scratch space and invokes the official ZIP preparer. Capture metadata never
+local scratch space under `.venv` and invokes the official ZIP preparer. Capture metadata never
 selects an arbitrary local file. A missing capture is reported separately. Dated synthetic and
 capture scores each have their own mode label.
 
-Before brief 08, the offline runner uses `replay.replay_research(q, read, *, families)`.
-When available it calls `hearth.cars.service.research` with the same injected reader.
+The offline runner calls `hearth.cars.service.research` when available and otherwise falls back
+to `replay.replay_research(q, read, *, families)` with the same injected reader.
 The analysis API is `hearth.cars.analysis.analyze(q, batches)`. The fixture-backed parity
 helpers in `interfaces.py` exercise `hearth offers` and `server.call_tool("offers", …)`
 through a supplied daemon reply adapter. The live entry point expects the integrated constrained reader as
@@ -54,13 +70,11 @@ a nonzero result even when a downstream exception handler catches the denial. An
 panel, absent fixture, wrong claim, or failed gate also exits nonzero. A source that supplied
 usable observations yet failed to establish the answer may legitimately score partial.
 
-## Verification in the analysis worktree
+## Recorded verification (2026-11-25)
 
-All ten provider families were loaded from committed sibling sources into worktree-local
-scratch space. Their revisions were marketplaces and classifieds `ec17f58`, dealers and retailers
-`6914046`, enthusiast and salvage `4e83077`, official and history `6bc0ffb`, and guides and
-manufacturers `3e9ee27`. The branch has only the shared core and analysis, so running the
-panel here without that overlay reports the absent providers as unavailable.
+The scores below were recorded on the builds of 2026-11-25 across all ten provider families
+(marketplaces and classifieds, dealers and retailers, enthusiast and salvage, official and
+history, and guides and manufacturers).
 
 The standalone replay scored **39 answered, 1 partial, 0 unavailable, 0 wrong**. All **140/140**
 dated gold assertions passed. C03's partial reflects the unverified pickup radius and passed its
@@ -68,7 +82,7 @@ row exclusion checks. Five injected methodology variations passed separately. No
 requests ran. Capture-format smoke tests for C26 and C32 used synthetic files serialized as full
 Documents. The real MCP facade passed C05, C15, C17, C30 and C38 with a fixture-backed socket
 adapter. Real CLI and daemon parity, current live observations for all 40 cases, and replay of any
-authorized real captures remain pending integration.
+authorized real captures were not part of that standalone replay.
 
 | Case | Outcome | Gold passed / evaluated | Subject |
 | --- | --- | ---: | --- |
@@ -162,7 +176,7 @@ qualifier failed the mileage gold. Adding a synthetic phone in the normalized qu
 privacy. All unmodified baselines passed again. The focused suite also proves the offline audit
 denies both DNS and TCP connect at the boundary.
 
-The plan provides the full VIN for 284716 and only suffixes for the other two C16 cars.
+The recorded panel provides the full VIN for 284716 and only suffixes for the other two C16 cars.
 Their synthetic VINs preserve the suffixes and pass the checksum. The unrelated fixture IDs,
 mileages, dates outside the gold and locations where unspecified are synthetic. Some provider
 targets emit query pairs in a different order from the ledger. Replay matches equivalent query
@@ -176,7 +190,6 @@ Salvage history is represented as a record in the provider and stays a separate 
 The shared report has no separate collection for excluded observations. When eligible median
 rows exist, conflicting quotes are separately labelled with the excluded VIN. A conflict-only
 sample reports its price-basis exclusions without counting an analysis row as a comparable.
-The CLI registration, live reader export and final service scheduling are owned by brief 08.
 
 The following ledger probe IDs have no synthetic Document. The panel does not require those
 reads in its ordinary routing.

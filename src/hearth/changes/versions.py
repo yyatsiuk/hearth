@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 from packaging.version import InvalidVersion, Version
 
+ReleaseKind = Literal["major", "minor", "patch", "prerelease"]
+
 # A tag is a version after a boundary: `1.2.3`, `v1.2.3`, `vite@1.2.3`, `pkg-v1.2.3`.
 _TAG = re.compile(r"(?:^|[@/_\s-])[vV]?(\d[\w.+-]*)$")
+_PLAIN_NUMERIC = re.compile(r"([vV]?)(\d+(?:\.\d+)+)")
 _PRE_WORDS = re.compile(
     r"(?:^|[.\-+_])(?:a|b|c|rc|alpha|beta|pre|preview|dev|canary|next|nightly|insiders?|"
     r"experimental|snapshot)(?:[.\-_]?\d+)?(?=$|[.\-+_])",
@@ -68,6 +73,61 @@ def numbers(version: str) -> tuple[int, ...]:
     text = split[1] if split else version
     match = re.match(r"\d+(?:\.\d+)*", text)
     return tuple(int(part) for part in match[0].split(".")) if match else ()
+
+
+def base_numbers(version: str) -> tuple[int, ...]:
+    """Numeric core with trailing zeros stripped: `2.0.0-rc.1` and `2.0` both give `(2,)`."""
+    parts = list(numbers(version))
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def is_prerelease(version: str, flag: bool = False) -> bool:
+    return flag or looks_prerelease(version)
+
+
+def release_kind(version: str, prerelease: bool = False) -> ReleaseKind:
+    """Major (`X.0.0`), minor (`X.Y.0`), patch (`X.Y.Z`), or pre-release."""
+    if is_prerelease(version, prerelease):
+        return "prerelease"
+    parts = numbers(version)
+    if not parts:
+        return "patch"
+    if parts[0] > 0 and all(n == 0 for n in parts[1:]):
+        return "major"
+    if len(parts) >= 2 and all(n == 0 for n in parts[2:]):
+        return "minor"
+    return "patch"
+
+
+def parse_numeric(version: str) -> tuple[str, tuple[int, ...]] | None:
+    """(prefix, dotted numbers) for a plain numeric release (`v1.2.3`, `8.3.1`), else None."""
+    match = _PLAIN_NUMERIC.fullmatch(version.strip())
+    if match is None:
+        return None
+    return match[1], tuple(int(part) for part in match[2].split("."))
+
+
+def drop_superseded[T](
+    items: Sequence[T], version_of: Callable[[T], str], pre_of: Callable[[T], bool]
+) -> tuple[list[T], int]:
+    """Drop pre-releases whose final release is in the same range; return (kept, dropped)."""
+    finals = {
+        base
+        for item in items
+        if not is_prerelease(version_of(item), pre_of(item))
+        and (base := base_numbers(version_of(item)))
+    }
+    kept = [
+        item
+        for item in items
+        if not (
+            is_prerelease(version_of(item), pre_of(item))
+            and base_numbers(version_of(item)) in finals
+        )
+    ]
+    return kept, len(items) - len(kept)
 
 
 def is_patch(version: str) -> bool:

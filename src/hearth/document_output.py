@@ -12,7 +12,7 @@ from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.page_downloads import downloads_line
 from hearth.paging import _slice
-from hearth.passage_excerpt import Selection
+from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, remember
 from hearth.passages import selection
 from hearth.read_focus import PDF_SEARCH
@@ -590,14 +590,35 @@ def _passage_lines(
         lines.append(_bounded(downloads))
     if excerpt.note:
         lines.append(excerpt.note)
-    opening, closing = _delimiters("page content")
-    lines.extend(("", opening, body, closing))
+    lines.extend(_quoted_passage(body, chosen.outside_gaps))
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more:
         selectors = ", ".join("section=" + json.dumps(s, ensure_ascii=False) for s in excerpt.more)
         lines.extend(
             _record_content(_bounded("More matching sections: " + selectors + "."), record)
+        )
+    lines.append(_passage_footer(excerpt))
+    return lines
+
+
+def _quoted_passage(body: str, gaps: tuple[str, str]) -> list[str]:
+    opening, closing = _delimiters("page content")
+    before, after = gaps
+    lines = [""]
+    if before:
+        lines.append(before)
+    lines.extend((opening, body, closing))
+    if after:
+        lines.append(after)
+    return lines
+
+
+def _passage_footer(excerpt: Excerpt) -> str:
+    if excerpt.update_omission:
+        return (
+            f"{excerpt.update_omission} Use save_to without section or query "
+            "(CLI: -o FILE) to write every update."
         )
     omitted = [
         f"{count:,} {label}{'s' if count != 1 else ''} omitted."
@@ -607,7 +628,9 @@ def _passage_lines(
         )
         if count
     ]
-    lines.append(
-        " ".join([*omitted, "Use save_to without section (CLI: -o) to write the whole page."])
+    next_step = (
+        "Use save_to without section or query (CLI: -o FILE) to write every row."
+        if excerpt.omitted_rows
+        else "Use save_to without section (CLI: -o) to write the whole page."
     )
-    return lines
+    return " ".join([*omitted, next_step])

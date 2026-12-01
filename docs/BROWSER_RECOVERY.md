@@ -113,7 +113,7 @@ ten-gain threshold was missed, so no held-out confirmation or default-on promoti
 followed. This supersedes the earlier 24-page exploratory panel.
 
 The [November 20 comparison](evals/browser-recovery-2026-11-20.md) met the frozen rule
-on both halves, and the maintainer then made recovery the default. The audit credited
+on both halves, so browser recovery became the default. The audit credited
 23 gains on 11 hosts with one kind of check. Both
 ordinary reads of one paper returned an archived PDF. The candidate returned only
 page numbers, which the revised text gate rejects.

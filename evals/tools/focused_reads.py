@@ -10,7 +10,8 @@ the reply, no `absent` string is, and the reply is at most `max_reply` character
 pages are third-party content: they live in ~/.hearth/evals/focused-reads, written with
 `hearth scrape <url> --no-fallback --json > <page>.json`, and are never committed. A page
 with a rendered snapshot beside it (`<page>.json.zst`) is read again from the snapshot.
-Exits 1 when a case fails or a page is missing.
+For evidence with search snippets, `search` names a stored SearchResponse JSON file beside
+the pages. Exits 1 when a case fails or a capture is missing.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ class Case:
     absent: tuple[str, ...] = ()
     kind: str = "scrape"
     max_chars: int = 30_000
+    search: str | None = None
 
 
 def load_cases(path: Path = CASES) -> list[Case]:
@@ -59,6 +61,7 @@ def load_cases(path: Path = CASES) -> list[Case]:
             absent=tuple(item.get("absent", ())),
             kind=item.get("kind", "scrape"),
             max_chars=int(item.get("max_chars", 30_000)),
+            search=item.get("search"),
         )
         for item in raw
     ]
@@ -77,8 +80,12 @@ def _document(pages: Path, name: str) -> Document:
 def reply(case: Case, pages: Path) -> str:
     docs = tuple(_document(pages, name) for name in case.pages)
     if case.kind == "evidence":
-        results = tuple(SearchResult(url=d.url, title=d.title or d.url) for d in docs)
-        response = SearchResponse(query=case.query, results=results)
+        if case.search:
+            # Search snippets participate in disagreement checks even without a page read.
+            response = SearchResponse.model_validate_json((pages / case.search).read_bytes())
+        else:
+            results = tuple(SearchResult(url=d.url, title=d.title or d.url) for d in docs)
+            response = SearchResponse(query=case.query, results=results)
         return render_evidence(response, docs, case.query, case.max_chars)
     if case.kind == "batch":
         return render_batch(docs, case.max_chars, case.query)
@@ -105,8 +112,10 @@ def main() -> int:
         if wanted and case.id not in wanted:
             continue
         missing = [p for p in case.pages if not (args.pages / f"{p}.json").exists()]
+        if case.search and not (args.pages / case.search).is_file():
+            missing.append(case.search)
         if missing:
-            print(f"MISSING {case.id}: no stored page {', '.join(missing)} in {args.pages}")
+            print(f"MISSING {case.id}: no stored capture {', '.join(missing)} in {args.pages}")
             failed += 1
             continue
         text = reply(case, args.pages)

@@ -134,7 +134,7 @@ live p90 is unknown.
 ## Offline reproduction
 
 With `D` set to the study's `recovery-larger-2026-11-20` directory, run the frozen
-scorer from this worktree. These commands only read stored rows and manifests.
+scorer from the repository checkout. These commands only read stored rows and manifests.
 
 ```sh
 for split in dev holdout; do

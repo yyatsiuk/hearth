@@ -1,4 +1,4 @@
-"""Prepare the official binary route using a bounded worktree-local scratch copy."""
+"""Prepare the official binary route using a bounded local scratch copy."""
 
 from collections.abc import Callable
 from importlib import import_module

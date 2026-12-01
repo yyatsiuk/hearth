@@ -27,7 +27,8 @@ from tests.support.fake_engine import page
 ORIGIN = "https://example-forum.com"
 OTHER = "https://other.example-forum.com"
 URL = ORIGIN + "/products/lamp"
-# main at 09e7229 with an empty machine policy and home config (tests/conftest.py).
+# Baseline fingerprint before connected_check_fallback was added, with an empty machine policy
+# and home config (tests/conftest.py).
 MAIN_POLICY_HASH = "7c6c84276c4994c8de8f03eac19c87eed2f7137cf287cb76ec9fb8512c829cf4"
 
 

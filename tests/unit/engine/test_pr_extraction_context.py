@@ -1,4 +1,4 @@
-"""Generic aside contexts observed during the PR #2 stored-snapshot replay."""
+"""Regressions for inline vs rail/widget aside classification and narrow format panels."""
 
 from dataclasses import replace
 
