@@ -393,8 +393,9 @@
 - id: current-incident-update
   pages: [aws-status]
   query: current incidents open events status
-  needles: ["Severity", "Disrupted", "Sep 15 3:27 AM PDT", "unable to restore access"]
-  max_reply: 31000
+  needles: ["Severity", "Disrupted", "Sep 15 3:27 AM PDT", "unable to restore access", "Apr 30 12:25 AM PDT", "Mar 03 8:14 AM PST", "Sep 15 3:22 AM PDT", "Apr 30 12:07 AM PDT", "Mar 03 8:40 AM PST", "32 older updates omitted."]
+  absent: ["Mar 03 4:58 AM PST", "Mar 03 6:02 AM PST"]
+  max_reply: 7750
 
 - id: daily-exchange-dollar
   pages: [canada-exchange]
