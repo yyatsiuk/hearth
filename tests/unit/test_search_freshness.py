@@ -72,3 +72,21 @@ def test_an_undated_or_irrelevant_listing_keeps_its_position() -> None:
         ("engine",),
         frozenset(),
     ) == (undated, current, irrelevant, older)
+
+
+def test_only_a_listing_date_cannot_move_a_current_value_page() -> None:
+    def item(url: str, title: str, snippet: str = "", date: str | None = None) -> FusedResult:
+        return FusedResult(
+            SearchResult(
+                url="https://rates.example/" + url, title=title, snippet=snippet, published=date
+            ),
+            (("one", 1),),
+        )
+
+    first = item("rate", "Reserve bank interest rate", "Jul 30, 2025 · Our current decision")
+    also = item("table", "Reserve bank interest rate table", date="2025-12-10")
+    old = item("old", "Reserve bank interest rate 2024")
+    newer = item("new", "Reserve bank interest rate 2025")
+    assert rank(
+        "latest reserve bank interest rate", (first, old, also, newer), ("one",), frozenset()
+    ) == (first, newer, also, old)
