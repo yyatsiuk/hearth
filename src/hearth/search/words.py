@@ -105,6 +105,11 @@ def unspaced(token: str) -> bool:
     return _UNSPACED_TOKEN.fullmatch(token) is not None
 
 
+def has_unspaced(text: str) -> bool:
+    """Whether text includes a character from one of the unspaced script ranges."""
+    return _UNSPACED_TOKEN.search(text) is not None
+
+
 def ascii_words(text: str) -> bool:
     """Every letter and digit is ASCII: the ASCII pattern reads each word of it whole."""
     return all(c.isascii() for c in text if c.isalnum())

@@ -8,12 +8,13 @@ such a word was on the page: "Wicked" on a 201,848-character Fandango listing ca
 """
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from hearth.passage_blocks import Block
 from hearth.passage_table_headers import NUMBER_CELL, cells
-from hearth.search.words import unspaced
+from hearth.search.words import has_unspaced
 
 _QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
@@ -66,9 +67,20 @@ def distinctive(word: str) -> bool:
     return len(word) >= 3 and word[0].isupper() and any(c.islower() for c in word[1:])
 
 
+def _asked_words(query: str) -> list[str]:
+    if not has_unspaced(query):
+        return _ASKED_TOKEN.findall(query)
+    # Python's word class splits vowel signs off their letters. Find the spans with
+    # those signs counted as letters, then take the original spelling for the notice.
+    letters = "".join(
+        "x" if unicodedata.category(c).startswith("M") and has_unspaced(c) else c for c in query
+    )
+    return [query[m.start() : m.end()] for m in _ASKED_TOKEN.finditer(letters)]
+
+
 def asked_terms(query: str) -> Asked:
     quoted = tuple(p for m in _QUOTED.finditer(query) if (p := (m[1] or m[2]).strip()))
-    words = _content(_ASKED_TOKEN.findall(_QUOTED.sub(" ", query)))
+    words = _content(_asked_words(_QUOTED.sub(" ", query)))
     if not quoted and 0 < len(words) <= _SHORT_WORDS:
         return Asked(tuple(dict.fromkeys(words)), True)
     keys = [w for w in words if distinctive(w) or _technical_pattern(w)]
@@ -151,11 +163,11 @@ def _technical_pattern(term: str) -> re.Pattern[str] | None:
 
 def _found_form(read: str, text: str, term: str) -> str | None:
     """Use printed punctuation for code; ordinary words can have short and plural forms."""
+    if has_unspaced(term):
+        # Mixed dates and vowel marks belong to the printed run, too.
+        return term if _pattern(term).search(read) else None
     if pattern := _technical_pattern(term):
         return term if pattern.search(read) else None
-    if unspaced(term):
-        # Written without spaces, a word sits inside a run of letters ("料金" in "料金相場").
-        return term if term.casefold() in text else None
     words = _words(term).split()
     if not words:
         return None
@@ -169,10 +181,10 @@ def _found_form(read: str, text: str, term: str) -> str | None:
 
 
 def _pattern(term: str) -> re.Pattern[str]:
+    if has_unspaced(term):
+        return re.compile(re.escape(term), re.I)
     if technical := _technical_pattern(term):
         return technical
-    if unspaced(term):
-        return re.compile(re.escape(term), re.I)
     parts = (re.escape(p) for p in _WORDS.findall(term))
     return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(parts) + r"(?![^\W_])", re.I)
 
@@ -202,7 +214,7 @@ def heading_matches(page: Sequence[Block], query: str, asked: Asked) -> bool:
     terms = (
         asked.terms
         if len(asked.terms) >= 2
-        else tuple(dict.fromkeys(_content(_ASKED_TOKEN.findall(query))))
+        else tuple(dict.fromkeys(_content(_asked_words(query))))
     )
     titles = {h.title for block in page for h in block.path if not h.table and not h.caption}
     for title in titles:
