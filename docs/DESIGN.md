@@ -722,7 +722,7 @@ defaults.
 requests for single reads; crawl and batch use the adaptive scheduler (section 4, Crawl
 scheduling), and explicit defaults and host rules are hard caps on it. Pacing state lives in
 the daemon, so it holds across sessions. Single reads wait inside the page deadline,
-`evidence` inside the call's wall time, batch pages until the batch deadline or explicit page timeout, crawl pages in
+`evidence` inside the call's wall time, batch pages until the batch deadline or a confirmed block’s page limit, crawl pages in
 their own budget. A request marked urgent (an `evidence` call's plain request beside a
 render) goes first in its host's queue; concurrency and spacing still apply.
 

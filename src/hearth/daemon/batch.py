@@ -173,15 +173,13 @@ async def _read(
     assert deadline is not None
     check = BulkAfterCheck(partial(connected.before_copy, i, url)) if connected else None
     page_deadline = timing.started_at + request.options.budget_s
-    # An explicit caller deadline includes even the wait for the first response.
-    ends = min(page_deadline, deadline) if request.options.timeout_s else deadline
-    limit = asyncio.timeout_at(ends)
+    limit = asyncio.timeout_at(deadline)
 
     def retain(public: Document) -> None:
         # Once a block is known, queueing and optional retries share a single read's
         # wall-clock budget. Return the observed refusal if its recovery runs out of time.
         timing.retained_document = public
-        if page_deadline < ends:
+        if page_deadline < deadline:
             limit.reschedule(page_deadline)
 
     timing.retain_refusal = retain
@@ -201,8 +199,6 @@ async def _read(
     finally:
         timing.retain_refusal = None
         timing_scope.reset(token)
-    if timing.retained_document is None and ends < deadline:
-        return _expired(url, timing, started=True, batch=request.urls, page_limit=True)
     if timing.retained_document is not None and page_deadline < deadline:
         record_refusal(timing.retained_document)
         return timing.retained_document
@@ -248,20 +244,14 @@ async def _save(output: BatchOutput | None, doc: Document, i: int, *, overwrite:
 
 
 def _expired(
-    url: str,
-    timing: ReadTiming,
-    *,
-    started: bool,
-    batch: tuple[str, ...] = (),
-    page_limit: bool = False,
+    url: str, timing: ReadTiming, *, started: bool, batch: tuple[str, ...] = ()
 ) -> Document:
     if timing.retained_document is not None:
         return timing.retained_document
     queued = timing.reader.started or timing.host.started
     not_started = not started or (queued and not timing.site.started)
-    limit_name = "page deadline" if page_limit else "batch deadline"
     evidence = timing.describe(
-        f"Read did not start before the {limit_name}" if not_started else "Read timed out"
+        "Read did not start before the batch deadline" if not_started else "Read timed out"
     )
     return Document(
         url=url,
