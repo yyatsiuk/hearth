@@ -127,8 +127,14 @@ class Panels:
         phrase = (
             f"{count} collapsed {what}{'s' if count != 1 else ''} had no text in the captured page"
         )
-        labels = [f"“{name}”" for name in self.missing if name]
-        names = f" ({', '.join(labels)})" if count <= 3 and labels else ""
+        unique = list(dict.fromkeys(name for name in self.missing if name))
+        shown = [f"“{name}”" for name in unique[:3]]
+        if not shown:
+            names = ""
+        elif len(shown) == count:
+            names = f" ({', '.join(shown)})"
+        else:
+            names = f" ({', '.join(shown)}, and {count - len(shown)} more)"
         return INCOMPLETE + phrase + names + "."
 
 
@@ -162,9 +168,11 @@ def _tab_group(
     for child, heading in group:
         panel = _clean(child, root=True, heading=heading)
         if panel and heading:
-            bodies[id(child)] = panel
             if not _loaded(panel, heading):
+                bodies[id(child)] = None
                 missing[id(child)] = _label(heading)
+            else:
+                bodies[id(child)] = panel
     if selector:
         bodies[id(selector)] = None
 
@@ -193,8 +201,18 @@ def _toggle(node: Node, in_heading: bool) -> bool:
 def _label(node: Node | None) -> str:
     if node is None:
         return ""
-    raw = " ".join(c.text for c in walk(node) if c.tag == "#text").strip() or node.attrs.get(
-        "aria-label", ""
+    raw = (
+        " ".join(c.text for c in walk(node) if c.tag == "#text").strip()
+        or node.attrs.get("aria-label", "").strip()
+        or node.attrs.get("title", "").strip()
+        or next(
+            (
+                (c.attrs.get("alt") or c.attrs.get("title", "")).strip()
+                for c in walk(node)
+                if c.tag == "img" and (c.attrs.get("alt") or c.attrs.get("title"))
+            ),
+            "",
+        )
     )
     return " ".join("".join(ch for ch in raw if ch.isprintable() or ch.isspace()).split())[:80]
 
@@ -259,7 +277,7 @@ def _body(
     bodies: dict[int, Node | None],
     missing: dict[int | str, str],
 ) -> None:
-    label = _label(control.node)
+    label = _label(control.node) or _label(control.caption)
     existing = (
         target.attrs.get("role") == "tabpanel"
         or "accordion" in target.attrs.get("class", "").lower()
@@ -280,7 +298,9 @@ def _body(
     if panel is None:
         return
     if not _loaded(panel, _leading_heading(panel)):
-        bodies[id(target)] = panel
+        bodies[id(target)] = None
+        if control.caption.tag in _HEADINGS or _label(control.caption) == label:
+            bodies[id(control.caption)] = None
         missing[id(target)] = label
         return
     if not existing and _link_menu(panel):
@@ -301,16 +321,133 @@ def _body(
         bodies[id(target)] = panel
 
 
-def _empty_disclosure(node: Node, missing: dict[int | str, str]) -> None:
+def _empty_disclosure(
+    node: Node, bodies: dict[int, Node | None], missing: dict[int | str, str]
+) -> None:
     if node.tag == "details" and "open" not in node.attrs and node.rect:
         caption = next((c for c in node.children if c.tag == "summary"), None)
         if caption and not _loaded(node, caption):
             missing[id(node)] = _label(caption)
+            bodies[id(node)] = None
     if node.attrs.get("role") == "tabpanel" and not node.rect:
         caption = _leading_heading(node)
         name = node.attrs.get("aria-label") or _label(caption)
         if name and not _loaded(node, caption):
             missing[id(node)] = " ".join(name.split())[:80]
+            bodies[id(node)] = None
+
+
+_AccordionSummary = tuple[tuple[Node, ...], tuple[Node, ...], bool, str]
+
+
+def _accordion_summaries(
+    root: Node, bodies: dict[int, Node | None]
+) -> tuple[dict[int, Node], dict[int, _AccordionSummary], list[Node]]:
+    stack: list[tuple[Node, bool]] = [(root, False)]
+    parent_of: dict[int, Node] = {}
+    summary: dict[int, _AccordionSummary] = {}
+    toggles_found: list[Node] = []
+    while stack:
+        node, expanded = stack.pop()
+        if not expanded:
+            if _chrome(node) or node.frame_url or id(node) in bodies:
+                summary[id(node)] = ((), (), False, "")
+                continue
+            stack.append((node, True))
+            for child in reversed(node.children):
+                parent_of[id(child)] = node
+                stack.append((child, False))
+            continue
+        toggles: list[Node] = []
+        headings: list[Node] = []
+        has_media = node.tag in _MEDIA or node.attrs.get("role") == "img"
+        parts: list[str] = [node.text] if node.tag == "#text" and node.text else []
+        if (
+            node.attrs.get("aria-expanded") == "false"
+            and not node.attrs.get("aria-controls")
+            and node.attrs.get("aria-haspopup", "false") == "false"
+            and (node.tag in {"a", "button"} or node.attrs.get("role") == "button")
+            and visible(node)
+        ):
+            toggles.append(node)
+            toggles_found.append(node)
+        if node.tag in _HEADINGS - {"h1"} and visible(node):
+            headings.append(node)
+        for child in node.children:
+            c_toggles, c_headings, c_media, c_text = summary.get(id(child), ((), (), False, ""))
+            toggles.extend(c_toggles)
+            headings.extend(c_headings)
+            has_media = has_media or c_media
+            if c_text:
+                parts.append(c_text)
+        summary[id(node)] = (
+            tuple(toggles),
+            tuple(headings),
+            has_media,
+            " ".join(" ".join(parts).split()),
+        )
+    return parent_of, summary, toggles_found
+
+
+def _has_sibling_body(
+    box: Node, parent_of: dict[int, Node], summary: dict[int, _AccordionSummary]
+) -> bool:
+    """True if an immediately following sibling holds body content for this header wrapper."""
+    cur: Node | None = box
+    while cur is not None:
+        parent = parent_of.get(id(cur))
+        if parent is None:
+            return False
+        siblings = parent.children
+        idx = next((i for i, c in enumerate(siblings) if c is cur), -1)
+        for sib in siblings[idx + 1 :]:
+            s_toggles, s_headings, s_media, s_text = summary.get(id(sib), ((), (), False, ""))
+            if s_text or s_media or s_toggles or s_headings:
+                return not (s_toggles or s_headings)
+        if parent.tag not in {"section", "div", "article", "li"}:
+            return False
+        p_toggles, p_headings, _, _ = summary.get(id(parent), ((), (), False, ""))
+        if len(p_toggles) != 1 or len(p_headings) != 1:
+            return False
+        cur = parent
+    return False
+
+
+def _empty_headed_accordions(
+    root: Node, bodies: dict[int, Node | None], missing: dict[int | str, str]
+) -> None:
+    """Headed expand/collapse sections without `aria-controls` whose body is absent from the DOM."""
+    parent_of, summary, toggles_found = _accordion_summaries(root, bodies)
+    for toggle in toggles_found:
+        cur: Node | None = toggle
+        box: Node | None = None
+        while cur is not None:
+            t_list, h_list, _, _ = summary.get(id(cur), ((), (), False, ""))
+            if len(t_list) > 1 or len(h_list) > 1:
+                break
+            if (
+                cur.tag in {"section", "div", "article", "li"}
+                and len(t_list) == 1
+                and len(h_list) == 1
+            ):
+                box = cur
+                break
+            cur = parent_of.get(id(cur))
+        if box is None or id(box) in bodies:
+            continue
+        _, h_list, has_media, all_text = summary[id(box)]
+        heading = h_list[0]
+        heading_text = " ".join(text_content(heading).split())
+        if (
+            not heading_text
+            or has_media
+            or all_text != heading_text
+            or _has_sibling_body(box, parent_of, summary)
+        ):
+            continue
+        if label := _label(heading) or _label(toggle):
+            missing[id(box)] = label
+            bodies[id(box)] = None
 
 
 def reading_panels(root: Node) -> Panels:
@@ -342,7 +479,7 @@ def reading_panels(root: Node) -> Panels:
         if _toggle(node, heading is not None):
             for target_id in node.attrs["aria-controls"].split():
                 controls[target_id] = _Control(node, heading or node, order)
-        _empty_disclosure(node, missing)
+        _empty_disclosure(node, bodies, missing)
         if (
             node.tag in {"div", "section"}
             and (node.rect or parent_shown)
@@ -359,11 +496,17 @@ def reading_panels(root: Node) -> Panels:
     absent = controls.keys() - targets.keys()
     if absent:
         absent -= {n.attrs.get("id", "") for n in walk(root)}
-        missing.update((ident, _label(controls[ident].node)) for ident in sorted(absent))
+        for ident in sorted(absent):
+            ctl = controls[ident]
+            name = _label(ctl.node) or _label(ctl.caption)
+            missing[ident] = name
+            if ctl.caption.tag in _HEADINGS or _label(ctl.caption) == name:
+                bodies[id(ctl.caption)] = None
     pairs = [(ctl, match) for ident, ctl in controls.items() if (match := targets.get(ident))]
     events = sorted({pos for ctl, (_, pos) in pairs} | {ctl.order for ctl in controls.values()})
     for ctl, (target, pos) in pairs:
         if not target.rect:
             adjacent = bisect_left(events, pos) == bisect_left(events, ctl.order) + 1
             _body(target, ctl, adjacent, bodies, missing)
+    _empty_headed_accordions(root, bodies, missing)
     return Panels(bodies, tuple(missing.values()))

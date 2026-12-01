@@ -155,6 +155,147 @@ def empty_table(table: Node) -> bool:
     )
 
 
+_DIV_TABLE_COMPLEX = frozenset(
+    {
+        "table",
+        "pre",
+        "code",
+        "ul",
+        "ol",
+        "dl",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "img",
+    }
+)
+_CELL_BLOCK = frozenset({"div", "p", "section", "span", "td", "th", "li", "dt", "dd"})
+_MEASUREMENT = re.compile(r"\d|^(?:yes|no|n/a|tbd|to be negotiated|applicable|free|none)$", re.I)
+
+
+def _div_table_cells(row: Node, *, css_table: bool) -> tuple[Node, ...] | None:
+    cells = tuple(
+        c for c in row.children if c.tag != "#comment" and (c.tag != "#text" or c.text.strip())
+    )
+    if not cells or any(c.tag not in _CELL_BLOCK for c in cells):
+        return None
+    if css_table and not all(c.styles.get("display") == "table-cell" for c in cells):
+        return None
+    for cell in cells:
+        if any(n.tag in _DIV_TABLE_COMPLEX for n in walk(cell)):
+            return None
+        if len(" ".join(text_content(cell).split())) > 100:
+            return None
+    return cells
+
+
+def _css_table_rows(node: Node) -> tuple[Node, ...] | None:
+    if node.styles.get("display") not in {"table", "inline-table"}:
+        return None
+    rows: list[Node] = []
+    for child in node.children:
+        if child.tag == "#comment" or (child.tag == "#text" and not child.text.strip()):
+            continue
+        disp = child.styles.get("display", "")
+        if disp == "table-row":
+            rows.append(child)
+        elif disp in {"table-header-group", "table-row-group", "table-footer-group"}:
+            group_rows = [
+                r
+                for r in child.children
+                if r.tag != "#comment" and (r.tag != "#text" or r.text.strip())
+            ]
+            if not group_rows or not all(
+                r.styles.get("display") == "table-row" for r in group_rows
+            ):
+                return None
+            rows.extend(group_rows)
+        else:
+            return None
+    return tuple(rows) if len(rows) >= 2 else None
+
+
+def _aligned_columns(grid: list[tuple[Node, ...]]) -> bool:
+    """When layout boxes exist, require horizontal rows and aligned column starts."""
+    if not all(c.rect is not None for row in grid for c in row):
+        return True
+    for row in grid:
+        boxes = [c.rect for c in row if c.rect is not None]
+        if any(boxes[i].x + boxes[i].width > boxes[i + 1].x + 4 for i in range(len(boxes) - 1)):
+            return False
+        top = min(b.y for b in boxes)
+        tall = max(b.height for b in boxes)
+        if any(b.y - top > max(tall, 24.0) for b in boxes):
+            return False
+    for col in range(len(grid[0])):
+        xs = [row[col].rect.x for row in grid if row[col].rect is not None]  # type: ignore[union-attr]
+        if max(xs) - min(xs) > 32.0:
+            return False
+    return True
+
+
+def _link_only(cell: Node) -> bool:
+    text = " ".join(text_content(cell).split())
+    if not text:
+        return False
+    linked = sum(len(" ".join(text_content(a).split())) for a in walk(cell) if a.tag == "a")
+    return linked >= len(text)
+
+
+def _as_table(node: Node, rows: tuple[Node, ...], grid: list[tuple[Node, ...]]) -> Node:
+    return replace(
+        node,
+        tag="table",
+        children=tuple(
+            replace(row, tag="tr", children=tuple(replace(c, tag="td") for c in cells))
+            for row, cells in zip(rows, grid, strict=True)
+        ),
+    )
+
+
+def _flex_div_table(node: Node) -> tuple[tuple[Node, ...], list[tuple[Node, ...]]] | None:
+    rows = tuple(
+        c for c in node.children if c.tag != "#comment" and (c.tag != "#text" or c.text.strip())
+    )
+    if len(rows) < 2 or len({r.tag for r in rows}) != 1 or rows[0].tag not in {"div", "li"}:
+        return None
+    grid = [cells for row in rows if (cells := _div_table_cells(row, css_table=False))]
+    if len(grid) != len(rows) or len({len(r) for r in grid}) != 1:
+        return None
+    if not (3 <= len(grid[0]) <= 12) or not _used_text(node, rows) or not _aligned_columns(grid):
+        return None
+    all_cells = [c for row in grid for c in row]
+    if sum(_link_only(c) for c in all_cells) * 2 >= len(all_cells):
+        return None
+    data_cells = [c for row in grid for c in row[1:]]
+    measured = sum(bool(_MEASUREMENT.search(text_content(c).strip())) for c in data_cells)
+    if not data_cells or measured * 4 < len(data_cells):
+        return None
+    return rows, grid
+
+
+def normalize_div_table(node: Node) -> Node:
+    """Promote a `div`-built table (CSS table or uniform >=3-column data grid) to `<table>`."""
+    if node.tag not in {"div", "section", "ul"} or is_table(node):
+        return node
+    if (css_rows := _css_table_rows(node)) is not None:
+        grid = [cells for row in css_rows if (cells := _div_table_cells(row, css_table=True))]
+        if (
+            len(grid) == len(css_rows)
+            and len({len(r) for r in grid}) == 1
+            and 2 <= len(grid[0]) <= 12
+            and _used_text(node, css_rows)
+        ):
+            return _as_table(node, css_rows, grid)
+    if (flex := _flex_div_table(node)) is not None:
+        return _as_table(node, *flex)
+    return node
+
+
 def citation_summary(root: Node) -> Node | None:
     """A compact, numeric citation summary can live in a navigation rail."""
     for table in walk(root):

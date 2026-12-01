@@ -258,3 +258,94 @@ def test_two_paged_lists_get_one_pager_hint_without_merging_their_counts() -> No
     reply = read(el("main", el("h1", "Listings"), results("One"), results("Two", "Three")))
     assert reply.count("use the source pager") == 1
     assert "3 items captured" not in reply
+
+
+def test_css_and_horizontal_div_tables_emit_markdown_tables() -> None:
+    def styled(tag: str, display: str, *children: Node | str, rect: Rect = BOX) -> Node:
+        return Node(
+            tag,
+            rect=rect,
+            styles={"display": display},
+            children=tuple(
+                Node("#text", text=c, rect=rect) if isinstance(c, str) else c for c in children
+            ),
+        )
+
+    css_table = styled(
+        "div",
+        "table",
+        styled(
+            "div",
+            "table-row",
+            styled("div", "table-cell", "Quantity (pieces)"),
+            styled("div", "table-cell", "1 - 500"),
+            styled("div", "table-cell", "> 500"),
+        ),
+        styled(
+            "div",
+            "table-row",
+            styled("div", "table-cell", "Lead time (days)"),
+            styled("div", "table-cell", "15"),
+            styled("div", "table-cell", "To be negotiated"),
+        ),
+    )
+    reply = read(el("main", el("h1", "Bottle"), el("h2", "Lead time"), css_table))
+    assert "| Quantity (pieces) | 1 - 500 | \\> 500 |" in reply
+    assert "| Lead time (days) | 15 | To be negotiated |" in reply
+
+    def row(y: float, *values: str) -> Node:
+        cells = tuple(
+            Node(
+                "div",
+                rect=Rect(100 + i * 160, y, 150, 32),
+                children=(Node("#text", text=v, rect=Rect(100 + i * 160, y, 150, 32)),),
+            )
+            for i, v in enumerate(values)
+        )
+        return Node("div", rect=Rect(100, y, 640, 32), children=cells)
+
+    flex_table = Node(
+        "div",
+        rect=Rect(100, 200, 640, 64),
+        children=(
+            row(200, "Quantity (pieces)", "1 - 100", "101 - 500", "> 500"),
+            row(236, "Lead time (days)", "7", "15", "25"),
+        ),
+    )
+    reply2 = read(el("main", el("h1", "Bottle"), el("h2", "Lead time"), flex_table))
+    assert "| Quantity (pieces) | 1 - 100 | 101 - 500 | \\> 500 |" in reply2
+    assert "| Lead time (days) | 7 | 15 | 25 |" in reply2
+
+
+def test_link_grid_and_prose_divs_do_not_turn_into_div_tables() -> None:
+    def link_row(y: float, items: tuple[tuple[str, str], ...]) -> Node:
+        return Node(
+            "div",
+            rect=Rect(100, y, 600, 32),
+            children=tuple(
+                Node(
+                    "div",
+                    rect=Rect(100 + i * 180, y, 160, 32),
+                    children=(
+                        Node(
+                            "a",
+                            attrs={"href": href},
+                            rect=Rect(100 + i * 180, y, 160, 32),
+                            children=(Node("#text", text=label),),
+                        ),
+                    ),
+                )
+                for i, (label, href) in enumerate(items)
+            ),
+        )
+
+    grid = Node(
+        "div",
+        rect=Rect(100, 200, 600, 72),
+        children=(
+            link_row(200, (("Item 1", "/1"), ("Item 2", "/2"), ("Item 3", "/3"))),
+            link_row(236, (("Item 4", "/4"), ("Item 5", "/5"), ("Item 6", "/6"))),
+        ),
+    )
+    reply = read(el("main", el("h1", "Catalogue"), grid))
+    assert "| --- |" not in reply

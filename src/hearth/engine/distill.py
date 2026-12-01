@@ -27,6 +27,7 @@ from hearth.engine.drawn_tables import (
     filtered_checkbox_row,
     is_cell,
     is_table,
+    normalize_div_table,
     normalize_grid,
     tooltip_label,
 )
@@ -34,6 +35,7 @@ from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
 from hearth.engine.main_table import table_landmark
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
+from hearth.engine.option_values import promote_option_groups, with_option_groups
 from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.schedule_rows import weekday_rows
@@ -345,6 +347,7 @@ class _VisibleContext:
     in_cell: bool = False
     in_code: bool = False
     in_form: bool = False
+    in_feedback_form: bool = False
 
 
 def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
@@ -405,8 +408,14 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         return None, 1
     if not hidden and (value := display_value(node, schedule, in_link=ctx.in_link)):
         return value, 0
+    skip_options = ctx.in_link or ctx.in_feedback_form
+    if not hidden and (options := promote_option_groups(node, in_link=skip_options)):
+        return options, 0
+    feedback_form = ctx.in_feedback_form or (
+        node.tag == "form" and any(c.tag == "textarea" for c in walk(node))
+    )
     children, removed = _visible_children(
-        node,
+        with_option_groups(node, in_link=skip_options or feedback_form) if not hidden else node,
         _VisibleContext(
             panels=ctx.panels,
             reveal=reveal or semantic,
@@ -416,6 +425,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
             in_cell=ctx.in_cell or is_cell(node),
             in_code=ctx.in_code or node.tag == "pre" or code_editable or is_editor_ancestor(node),
             in_form=ctx.in_form or is_ordinary_form(node),
+            in_feedback_form=feedback_form,
         ),
         in_link=ctx.in_link,
     )
@@ -426,7 +436,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         return promote_contenteditable(result), removed
     if is_table(result):
         return (None, removed + 1) if empty_table(result) else (normalize_grid(result), removed)
-    return result, removed
+    return normalize_div_table(result), removed
 
 
 def _visible_children(
@@ -610,6 +620,95 @@ def _links(root: Node, base: str) -> tuple[str, ...]:
     return tuple(result)
 
 
+_COUNT_HEADING = re.compile(
+    r"\b(?:showing|found|total)\s+[\d,]+|\b[\d,]+\s+(?:events?|results?|matches|items?)\b",
+    re.I,
+)
+
+
+_HEADING_KEEP_ANCESTOR = frozenset({"li", "td", "th", "dt", "dd", "summary", "a"})
+
+
+def _heading_events(root: Node, *, include_images: bool) -> list[tuple[str, int, int, str, bool]]:
+    events: list[tuple[str, int, int, str, bool]] = []
+
+    def collect(node: Node, *, protected: bool = False) -> None:
+        if node.tag == "#text":
+            if node.text.strip():
+                events.append(("content", 0, 0, "", False))
+            return
+        if _HEADING_TAG.fullmatch(node.tag):
+            title = " ".join(text_content(node).split())
+            if protected and title:
+                events.append(("content", 0, 0, "", False))
+            else:
+                events.append(("heading", int(node.tag[1]), id(node), title, protected))
+            return
+        if node.tag in {"pre", "table", "math", "input"}:
+            events.append(("content", 0, 0, "", False))
+            return
+        if node.tag == "img":
+            alt = node.attrs.get("alt", "").strip()
+            if (
+                include_images
+                or len(alt.split()) >= 3
+                or (alt and node.rect and node.rect.width >= 200 and node.rect.height >= 100)
+            ):
+                events.append(("content", 0, 0, "", False))
+            return
+        if node.tag == "hr":
+            return
+        keep = protected or node.tag in _HEADING_KEEP_ANCESTOR
+        for child in node.children:
+            collect(child, protected=keep)
+
+    collect(root)
+    return events
+
+
+def _prune_empty_headings(root: Node, *, include_images: bool) -> Node:
+    """Drop section headings (h2-h6) with no content beneath them before the next peer heading."""
+    events = _heading_events(root, include_images=include_images)
+    dropped: set[int] = set()
+    changed = True
+    while changed:
+        changed = False
+        active = [ev for ev in events if ev[0] != "heading" or ev[2] not in dropped]
+        for i, (kind, level, ident, title, protected) in enumerate(active):
+            if kind != "heading":
+                continue
+            if not title:
+                dropped.add(ident)
+                changed = True
+                continue
+            if level < 2 or protected or _COUNT_HEADING.search(title):
+                continue
+            has_content = False
+            kicker = False
+            for n_kind, n_level, _, _, _ in active[i + 1 :]:
+                if n_kind == "content":
+                    has_content = True
+                    break
+                if n_level == 1:
+                    kicker = True
+                    break
+                if n_level <= level:
+                    break
+            if not has_content and not kicker:
+                dropped.add(ident)
+                changed = True
+    if not dropped:
+        return root
+
+    def strip(node: Node) -> Node | None:
+        if id(node) in dropped:
+            return None
+        children = tuple(c for child in node.children if (c := strip(child)) is not None)
+        return _with_children(node, children)
+
+    return strip(root) or root
+
+
 def distill(
     snapshot: PageSnapshot,
     mode: Mode = "main",
@@ -658,6 +757,7 @@ def distill(
     if include_selections:
         selected = with_selected_state(snapshot, selected)
     selected = normalize_code_blocks(selected)
+    selected = _prune_empty_headings(selected, include_images=include_images)
     return DistillResult(
         ContentTree(_content(spaced(selected), base), base, snapshot.diagrams),
         confidence,

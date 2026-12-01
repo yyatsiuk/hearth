@@ -272,8 +272,8 @@ class _Emitter:
             if is_code_heading(node) and (signature := code_heading_text(node)):
                 # Code headings carry signatures literally; backticks avoid unnecessary escapes.
                 return "\n\n" + "#" * int(tag[1]) + " " + _inline_code_span(signature) + "\n\n"
-            text = self.children(_inline_code_blocks(node))
-            return "\n\n" + "#" * int(tag[1]) + " " + " ".join(text.split()) + "\n\n"
+            text = " ".join(self.children(_inline_code_blocks(node)).split())
+            return ("\n\n" + "#" * int(tag[1]) + " " + text + "\n\n") if text else ""
         text = self.children(node)
         if tag == "button":
             # A disclosure button's label is one line, a block of its own when it holds blocks.
