@@ -190,3 +190,8 @@ def test_previous_version_on_current_line_and_concurrent_release() -> None:
 def test_npm_current_can_be_lower_than_a_published_stable_version() -> None:
     report = _report(_release("2.1.9", 250), _release("3.0.1", 300), _release("2.1.8", 200))
     assert "Previous release: 2.1.8," in render_latest(report)
+
+
+def test_no_predecessor_in_the_window_names_the_missing_line() -> None:
+    report = _report(_release("2.1.9", 300), _release("2.0.58", 297))
+    assert "Previous release: none on the 2.1 line since" in render_latest(report)

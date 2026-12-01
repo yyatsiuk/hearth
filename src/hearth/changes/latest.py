@@ -56,6 +56,13 @@ def render_latest(
         if previous
         else f"Previous release: none since {report.since}"
     )
+    if (
+        previous is None
+        and (key := ordered_version(report.current))
+        and any(not r.prerelease and r.version != report.current for r in report.releases)
+    ):
+        line = f"{key[1].major}.{key[1].minor}"
+        before = f"Previous release: none on the {line} line since {report.since}"
     since = _day(previous.published) if previous else "YYYY-MM-DD"
     read = report.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     source_url = _line(report.sources[0]) if report.sources else "none"
@@ -79,10 +86,13 @@ def render_latest(
 def _previous(report: ChangesReport) -> tuple[Release | None, str]:
     current = ordered_version(report.current or "")
     if current is None:
-        return None, ""
+        # Opaque GitHub release names have no numeric line; keep the repository's listing.
+        return next(
+            (r for r in report.releases if r.version != report.current and not r.prerelease), None
+        ), ""
     prefix, version = current
-    starts_line = not any(version.release[2:]) and not version.is_postrelease
-    lower = []
+    same_line_lower = []
+    earlier_lines = []
     concurrent = []
     for release in report.releases:
         key = ordered_version(release.version)
@@ -96,15 +106,21 @@ def _previous(report: ChangesReport) -> tuple[Release | None, str]:
         )
         if not same_line and _day(release.published) == _day(report.current_published):
             concurrent.append(_line(release.version)[:80])
-        if candidate < version and (
-            same_line
-            or (
-                starts_line
-                and report.current_published
-                and release.published < report.current_published
-            )
+        if candidate >= version:
+            continue
+        if same_line:
+            same_line_lower.append((candidate, release))
+        elif (
+            report.current_published and release.published.date() < report.current_published.date()
         ):
-            lower.append((candidate, release))
+            earlier_lines.append((candidate, release))
+    # A line debut can follow another line. A concurrent backport is reported separately.
+    # A literal publication date (e.g. certifi 2026.11.20) does not start a branch each month.
+    dated = (
+        report.current_published and version.release == report.current_published.utctimetuple()[:3]
+    )
+    debut = not any(version.release[2:]) and not version.is_postrelease
+    lower = same_line_lower or (earlier_lines if (debut or dated) and not concurrent else [])
     previous = max(lower, key=lambda pair: pair[0])[1] if lower else None
     also = ", ".join(concurrent[:5])
     if len(concurrent) > 5:
