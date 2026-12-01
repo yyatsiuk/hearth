@@ -2,10 +2,15 @@
 
 import re
 from collections.abc import Iterator
-from itertools import pairwise
 
-from hearth.engine.code_lines import number_gutter
-from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
+from hearth.engine.code_diff import (
+    code_heading_text,
+    code_inline_text,
+    extract_code,
+    is_code_heading,
+    is_section_list,
+)
+from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.image_alts import repeated_descriptions
 from hearth.engine.markdown_math import equation_blocks, inline_math, is_equation_table, tex
 from hearth.engine.markdown_tables import table
@@ -50,7 +55,6 @@ _FORMATTED = _CONTAINERS | {
     "input",
     "hr",
 }
-_GUTTERS = re.compile(r"(?:^|\s)(?:line-numbers?|linenos?|gutter|hljs-ln-numbers)(?:\s|$)")
 # Rendered width and height from which an image is a figure; the size a diagram needs too.
 _FIGURE_MIN = (200.0, 100.0)
 
@@ -61,41 +65,10 @@ def _walk(node: ContentNode) -> Iterator[ContentNode]:
         yield from _walk(child)
 
 
-def _number_list(node: ContentNode) -> bool:
-    items = [child for child in node.children if plain(child).strip()]
-    return all(item.tag == "li" for item in items) and number_gutter(
-        node.tag, [plain(item) for item in items]
-    )
-
-
-def _code_text(node: ContentNode) -> str:
-    classes = node.attrs.get("class", "")
-    # Highlighters also use camel-cased gutter names (article-stripe-idempotency).
-    if (
-        _GUTTERS.search(classes)
-        or "linenumbers" in classes.lower()
-        or _number_list(node)
-        or ("data-slate-zero-width" in node.attrs and node.attrs.get("data-slate-length") == "0")
-    ):
-        return ""
-    return node.text + "".join(_code_text(c) for c in node.children)
-
-
-def _pre_code_text(node: ContentNode) -> str:
-    # Slate renders each source line as a block, without newline text (spa-wandb-layernorm).
-    if (
-        node.children
-        and not node.text
-        and all(
-            child.tag == "div" and child.attrs.get("data-slate-node") == "element"
-            for child in node.children
-        )
-    ):
-        lines = [_code_text(child) for child in node.children]
-        return lines[0] + "".join(
-            ("" if previous.endswith("\n") else "\n") + line for previous, line in pairwise(lines)
-        )
-    return _code_text(node)
+def _inline_code_span(value: str) -> str:
+    ticks = "`" * (max((len(m) for m in re.findall(r"`+", value)), default=0) + 1)
+    pad = " " if value.startswith("`") or value.endswith("`") else ""
+    return ticks + pad + value + pad + ticks
 
 
 def _inline_code_blocks(node: ContentNode) -> ContentNode:
@@ -105,7 +78,8 @@ def _inline_code_blocks(node: ContentNode) -> ContentNode:
     """
     if node.tag == "pre":
         # A block stands apart from the words beside it; spaces keep it so on one line.
-        code = Inline("code", text=" ".join(_pre_code_text(node).split()))
+        text, _ = extract_code(node)
+        code = Inline("code", text=" ".join(text.split()))
         return Inline("span", children=(Inline("#text", " "), code, Inline("#text", " ")))
     children = tuple(_inline_code_blocks(child) for child in node.children)
     if all(new is old for new, old in zip(children, node.children, strict=True)):
@@ -198,6 +172,15 @@ class _Emitter:
         return node.tag not in _FORMATTED
 
     def _list(self, node: ContentNode) -> str:
+        # Structural section collections (e.g. Javadoc details/member lists) hold full
+        # <section>/<article> entries; indenting them as nested bullets breaks headings and fences.
+        if is_section_list(node):
+            parts = [
+                part
+                for child in node.children
+                if child.tag == "li" and (part := _tidy(self.children(child)).strip())
+            ]
+            return "\n\n".join(parts)
         try:
             start = int(node.attrs.get("start", "1"))
         except ValueError:
@@ -211,9 +194,8 @@ class _Emitter:
         return "\n".join(lines)
 
     def _code(self, node: ContentNode) -> str:
-        classes = " ".join(c.attrs.get("class", "") for c in _walk(node))
-        match = re.search(r"(?:language|lang)-([\w+.-]+)", classes)
-        return fence(_pre_code_text(node), match[1] if match else "")
+        text, language = extract_code(node)
+        return fence(text, language)
 
     def _image(self, node: ContentNode) -> str:
         url = clean_url(node.attrs.get("src", ""), self.base)
@@ -289,6 +271,9 @@ class _Emitter:
             return special
         tag = node.tag
         if re.fullmatch(r"h[1-6]", tag):
+            if is_code_heading(node) and (signature := code_heading_text(node)):
+                # Code headings carry signatures literally; backticks avoid unnecessary escapes.
+                return "\n\n" + "#" * int(tag[1]) + " " + _inline_code_span(signature) + "\n\n"
             text = self.children(_inline_code_blocks(node))
             return "\n\n" + "#" * int(tag[1]) + " " + " ".join(text.split()) + "\n\n"
         text = self.children(node)
@@ -311,10 +296,7 @@ class _Emitter:
             # Some syntax highlighters put <pre> inside <code> (article-stripe-idempotency).
             if any(c.tag == "pre" for c in _walk(node)):
                 return text
-            value = _code_text(node)
-            ticks = "`" * (max((len(m) for m in re.findall(r"`+", value)), default=0) + 1)
-            pad = " " if value.startswith("`") or value.endswith("`") else ""
-            return ticks + pad + value + pad + ticks
+            return _inline_code_span(code_inline_text(node))
         if tag == "blockquote":
             return "\n\n" + "\n".join("> " + line for line in _tidy(text).splitlines()) + "\n\n"
         if tag == "summary":

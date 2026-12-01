@@ -6,45 +6,31 @@ block, but the text alone runs every line together (pydantic.dev's documentation
 copy of the page's text in a browser keeps the breaks, so the reader keeps them too.
 """
 
-import re
-from collections.abc import Sequence
 from dataclasses import replace
 
+from hearth.engine.code_blocks import CODE_LINE_CLASSES, is_code_chrome, is_code_gutter
 from hearth.engine.snapshot import Node, Rect, _with_children, text_content
 
 # Displays that start a new line box; "inline-block" and "contents" stay on the line.
 _LINE_DISPLAYS = {"block", "flex", "grid", "list-item", "table", "table-row", "flow-root"}
-# Line-number gutters print no code, so they do not open a line (the emitter drops them).
-_GUTTER = re.compile(r"gutter|line-?numbers?|linenos?", re.IGNORECASE)
-
-
-def number_gutter(tag: str, items: Sequence[str]) -> bool:
-    """A list whose items are the line numbers 1, 2, 3...: a gutter whatever its class.
-
-    CSDN draws its line numbers as `<ul class="pre-numbering">` beside the code.
-    """
-    numbers = [str(number) for number in range(1, len(items) + 1)]
-    return tag in {"ul", "ol"} and bool(items) and [item.strip() for item in items] == numbers
-
-
-def _gutter(node: Node) -> bool:
-    if _GUTTER.search(node.attrs.get("class", "")):
-        return True
-    items = [child for child in node.children if text_content(child).strip()]
-    return all(item.tag == "li" for item in items) and number_gutter(
-        node.tag, [text_content(item) for item in items]
-    )
+# Tags that naturally draw one line per element even on layout-free plain-HTTP snapshots.
+_PLAIN_LINE_TAGS = {"div", "pre", "p", "tr"}
 
 
 def _is_line(node: Node) -> bool:
     # A ::before box (Stripe's code frame) is decoration, not a line of the code.
-    return (
-        node.tag != "#text"
-        and not node.tag.startswith("::")
-        and node.styles.get("display") in _LINE_DISPLAYS
-        and node.styles.get("position") not in {"absolute", "fixed"}
-        and not _gutter(node)
-    )
+    if node.tag == "#text" or node.tag.startswith("::") or is_code_chrome(node):
+        return False
+    if node.styles.get("position") in {"absolute", "fixed"}:
+        return False
+    display = node.styles.get("display", "")
+    if display in _LINE_DISPLAYS:
+        return True
+    if not display:
+        # Layout-free plain-HTTP snapshots lack computed styles; recognize block line wrappers.
+        tokens = {token.lower() for token in node.attrs.get("class", "").split() if token}
+        return node.tag in _PLAIN_LINE_TAGS or bool(tokens & CODE_LINE_CLASSES)
+    return False
 
 
 # Marks the newline that stands for a <br>, which a browser ignores at the end of a line.
@@ -95,9 +81,9 @@ def code_lines(node: Node) -> Node:
         line = _is_line(original)
         child = _without_final_break(original) if line else original
         text = text_content(child)
-        gutter = _gutter(child)
-        # An empty inline (Astro leaves "" between lines) neither opens nor ends a line.
-        if not line and (not text or gutter):
+        chrome = is_code_chrome(child) or is_code_gutter(child)
+        # An empty inline (Astro leaves "" between lines) or dropped chrome opens no line.
+        if not line and (not text or chrome):
             result.append(child)
             continue
         if (line or previous_line) and unbroken and not text.startswith("\n"):

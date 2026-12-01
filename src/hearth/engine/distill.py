@@ -8,6 +8,16 @@ from urllib.parse import urlsplit
 from hearth.engine.appended_pages import prune_appended_pages
 from hearth.engine.article_chrome import prune_article_chrome
 from hearth.engine.article_tail import prune_article_tail
+from hearth.engine.code_blocks import normalize_code_blocks
+from hearth.engine.code_fields import (
+    is_code_contenteditable,
+    is_code_textarea,
+    is_editor_ancestor,
+    is_form_contenteditable,
+    is_ordinary_form,
+    promote_contenteditable,
+    promote_textarea,
+)
 from hearth.engine.code_lines import code_lines
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.drawn_tables import (
@@ -102,6 +112,16 @@ def _revealable(node: Node) -> bool:
         node.tag == "details"
         or node.attrs.get("role") == "tabpanel"
         or "accordion" in node.attrs.get("class", "").lower()
+    )
+
+
+def _details_rendered(node: Node, *, deferred_layout: bool) -> bool:
+    # A closed <details> still lays out its <summary>; no box on itself or any child
+    # means the element (or an ancestor) is display:none (pkg.go.dev notAtLatest badge).
+    return (
+        node.rect is not None
+        or deferred_layout
+        or any(child.rect is not None for child in node.children)
     )
 
 
@@ -313,33 +333,36 @@ def _disclosure(node: Node, heading: bool) -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _VisibleContext:
+    reveal: bool = False
+    deferred_layout: bool = False
+    heading: bool = False
+    in_link: bool = False
+    in_cell: bool = False
+    in_code: bool = False
+    in_form: bool = False
+
+
 def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
-    node: Node,
-    reveal: bool = False,
-    deferred_layout: bool = False,
-    heading: bool = False,
-    in_link: bool = False,
-    in_cell: bool = False,
+    node: Node, ctx: _VisibleContext = _VisibleContext()
 ) -> tuple[Node | None, int]:
-    reveal = reveal or _revealable(node)
+    reveal = ctx.reveal or (
+        _details_rendered(node, deferred_layout=ctx.deferred_layout)
+        if node.tag == "details"
+        else _revealable(node)
+    )
     if (opened := weekday_rows(node)) is not None:
         # A week of hours showing only today's row keeps every day (schedule_rows.py).
         node, reveal = opened, True
     # Offscreen content-visibility:auto descendants have no boxes until Chrome paints them.
-    deferred_layout = deferred_layout or node.styles.get("content-visibility") == "auto"
-    heading = heading or re.fullmatch(r"h[1-6]", node.tag) is not None
+    deferred_layout = ctx.deferred_layout or node.styles.get("content-visibility") == "auto"
+    heading = ctx.heading or re.fullmatch(r"h[1-6]", node.tag) is not None
     if node.tag == "svg":
         return _diagram(node), 1
-    if in_cell and tooltip_label(node):
+    if ctx.in_cell and tooltip_label(node):
         node = replace(node, tag="span")
-    schedule = schedule_label(node, in_link)
-    dropped = node.tag in _DROP and not (_disclosure(node, heading) or schedule)
-    if (
-        dropped
-        or filtered_checkbox_row(node)
-        or (node.tag == "input" and node.attrs.get("type") != "checkbox")
-    ):
-        return None, 1
+    schedule = schedule_label(node, ctx.in_link)
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}
     hidden = (
@@ -347,39 +370,69 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         or node.styles.get("display") == "none"
         or (node.styles.get("opacity") == "0" and not node.was_visible)
     )
-    if hidden and not reveal and not semantic:
+    if node.tag == "textarea":
+        laid_out = node.rect is not None or reveal or deferred_layout
+        if (
+            not (hidden and not reveal)
+            and laid_out
+            and is_code_textarea(node, in_form=ctx.in_form, in_code=ctx.in_code)
+        ):
+            return promote_textarea(node), 0
         return None, 1
-    if not hidden and (value := display_value(node, schedule, in_link=in_link)):
+    code_editable = is_code_contenteditable(node, in_form=ctx.in_form, in_code=ctx.in_code)
+    if not code_editable and is_form_contenteditable(node, in_form=ctx.in_form):
+        return None, 1
+    keep_button = (not ctx.in_code and _disclosure(node, heading)) or schedule
+    if (
+        (node.tag in _DROP and not keep_button)
+        or filtered_checkbox_row(node)
+        or (node.tag == "input" and node.attrs.get("type") != "checkbox")
+        or (hidden and not reveal and not semantic)
+    ):
+        return None, 1
+    if not hidden and (value := display_value(node, schedule, in_link=ctx.in_link)):
         return value, 0
+    children, removed = _visible_children(
+        node,
+        _VisibleContext(
+            reveal=reveal or semantic,
+            deferred_layout=deferred_layout,
+            heading=heading,
+            in_link=ctx.in_link or node.tag == "a",
+            in_cell=ctx.in_cell or is_cell(node),
+            in_code=ctx.in_code or node.tag == "pre" or code_editable or is_editor_ancestor(node),
+            in_form=ctx.in_form or is_ordinary_form(node),
+        ),
+        in_link=ctx.in_link,
+    )
+    if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
+        return None, removed + 1
+    result = _with_children(node, children)
+    if code_editable:
+        return promote_contenteditable(result), removed
+    if is_table(result):
+        return (None, removed + 1) if empty_table(result) else (normalize_grid(result), removed)
+    return result, removed
+
+
+def _visible_children(
+    node: Node, child_ctx: _VisibleContext, *, in_link: bool
+) -> tuple[tuple[Node, ...], int]:
     children: list[Node] = []
     removed = 0
-    in_cell = in_cell or is_cell(node)
     # Open times written as a group of buttons are reading material (open_times.py, Resy).
     groups = open_time_groups(node, in_link)
     for child in node.children:
         if id(child) in groups:
             children.extend(time_items(groups[id(child)], child))
             continue
-        kept, count = _visible_tree(
-            child,
-            reveal or semantic,
-            deferred_layout,
-            heading,
-            in_link or node.tag == "a",
-            in_cell,
-        )
+        kept, count = _visible_tree(child, child_ctx)
         removed += count
         if kept:
             children.append(kept)
-    if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
-        return None, removed + 1
     children = as_lists(node, children)
     unique = without_duplicate_prices(children)
-    removed += len(children) - len(unique)
-    result = _with_children(node, tuple(unique))
-    if is_table(result):
-        return (None, removed + 1) if empty_table(result) else (normalize_grid(result), removed)
-    return result, removed
+    return tuple(unique), removed + len(children) - len(unique)
 
 
 @dataclass(frozen=True, slots=True)
@@ -584,6 +637,7 @@ def distill(
     warnings = ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
     if include_selections:
         selected = with_selected_state(snapshot, selected)
+    selected = normalize_code_blocks(selected)
     return DistillResult(
         ContentTree(_content(spaced(selected), base), base, snapshot.diagrams),
         confidence,
