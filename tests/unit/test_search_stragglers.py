@@ -31,7 +31,14 @@ class TimedBackend:
         results: list[dict[str, Any]] = (
             []
             if engine in self.empty
-            else [{"url": f"https://example.com/{engine}", "title": engine, "engines": [engine]}]
+            else [
+                {
+                    "url": f"https://example.com/{engine}",
+                    "title": engine,
+                    "content": request.url.params["q"],
+                    "engines": [engine],
+                }
+            ]
         )
         return httpx.Response(200, json={"results": results, "unresponsive_engines": []})
 

@@ -111,7 +111,7 @@ async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None
                         "title": "Red Green Blue",
                         "publishedDate": "2010-01-01",
                     },
-                    {"url": f"https://example.org/{item}", "title": item},
+                    {"url": f"https://example.org/{item}", "title": item, "content": q},
                 ]
             },
         )

@@ -162,8 +162,8 @@ def backend(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"engines": listed})
     engine = request.url.params["engines"]
     urls = {"yahoo": [A, B, C, D], "yandex": [A, B]}[engine]
-    results = [{"url": u, "title": u, "engines": [engine], "positions": [rank]}
-               for rank, u in enumerate(urls, start=1)]  # fmt: skip
+    results = [{"url": u, "title": u, "content": request.url.params["q"], "engines": [engine],
+                "positions": [rank]} for rank, u in enumerate(urls, start=1)]  # fmt: skip
     return httpx.Response(200, json={"results": results, "unresponsive_engines": []})
 
 
@@ -291,7 +291,13 @@ async def test_formula_ties_follow_the_models_engine_order_not_the_backends() ->
             return httpx.Response(200, json={"engines": listed})
         engine = request.url.params["engines"]
         url = {"yahoo": A, "yandex": B}[engine]
-        result = {"url": url, "title": url, "engines": [engine], "positions": [1]}
+        result = {
+            "url": url,
+            "title": url,
+            "content": request.url.params["q"],
+            "engines": [engine],
+            "positions": [1],
+        }
         return httpx.Response(200, json={"results": [result], "unresponsive_engines": []})
 
     searcher = SearxngClient(
@@ -409,7 +415,12 @@ async def test_deep_listing_keeps_engine_quote_and_adds_evidence_and_its_publica
         assert request.url.params["q"] == "lunar relay shielding"
         return httpx.Response(
             200,
-            json={"results": [{"url": A, "content": "The engine's original quote."}, {"url": B}]},
+            json={
+                "results": [
+                    {"url": A, "title": "Lunar relay", "content": "The engine's original quote."},
+                    {"url": B},
+                ]
+            },
         )
 
     client = SearxngClient(engine=engine, transport=httpx.MockTransport(listings))

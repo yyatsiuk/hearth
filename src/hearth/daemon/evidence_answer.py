@@ -38,6 +38,7 @@ from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import site_content_words, site_filter, site_word_match
+from hearth.search.topic import off_topic_engines
 
 # The results offered to the reads, as `evidence_client.CANDIDATES`.
 CANDIDATES = 10
@@ -133,7 +134,10 @@ async def _answer(
     scoped = site_filter(body.query, body.options.site)
 
     def agree(lists: tuple[EngineList, ...]) -> None:
-        for url in agreed(lists, top=early.top, engines=early.engines, site=scoped):
+        # Do not begin speculative reads on pages agreed only by off-topic engines.
+        off_topic = off_topic_engines(body.query, lists)
+        topical = tuple(item for item in lists if item.engine not in off_topic)
+        for url in agreed(topical, top=early.top, engines=early.engines, site=scoped):
             # A scan needs the final read deadline to return its partial count in time.
             if not table_url(url):
                 reads.begin(url)
