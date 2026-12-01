@@ -41,6 +41,7 @@ from hearth.engine.option_values import explicit_option_group, with_option_group
 from hearth.engine.product_grids import product_identity, reorder_and_cap_product_grids
 from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.product_sections import prune_empty_product_sections
+from hearth.engine.product_summaries import place_product_summaries
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.schedule_rows import weekday_rows
 from hearth.engine.selected_state import with_selected_state
@@ -643,7 +644,7 @@ def distill(
     links = _links(snapshot.root, base)
     # Choose content only after hidden and noncontent subtrees have been removed.
     product = product_identity(snapshot)
-    panels = reading_panels(snapshot.root, include_images=include_images)
+    panels = reading_panels(snapshot.root, include_images=include_images, product=bool(product))
     root, removed = _visible_tree(
         snapshot.root,
         _VisibleContext(panels=panels, product=product is not None, include_images=include_images),
@@ -676,6 +677,7 @@ def distill(
         if product:
             selected, empty_sections = prune_empty_product_sections(selected)
             selected, count = deduplicate_blocks(selected)
+            selected = place_product_summaries(selected)
             removed += count
             selected = reorder_and_cap_product_grids(selected, base, declared=product == "metadata")
         if summary is not None and citation_summary(selected) is None:
@@ -690,7 +692,7 @@ def distill(
     if include_selections:
         selected = with_selected_state(snapshot, selected)
     selected = normalize_code_blocks(selected)
-    selected = normalize_key_value_rows(selected)
+    selected = normalize_key_value_rows(selected, product=bool(product) and mode == "main")
     return DistillResult(
         ContentTree(_content(spaced(selected), base), base, snapshot.diagrams),
         confidence,

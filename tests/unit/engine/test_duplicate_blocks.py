@@ -2,6 +2,8 @@
 
 from datetime import UTC, datetime
 
+import pytest
+
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
@@ -138,3 +140,22 @@ def test_two_variants_keep_their_identical_prices_in_their_own_sections() -> Non
         f"<section><h2>Large</h2>{offers}</section></main>"
     )
     assert doc.markdown.count("More than ten pieces") == 2
+
+
+@pytest.mark.parametrize("sticky_first", [False, True])
+def test_only_a_matching_sticky_purchase_summary_is_dropped(sticky_first: bool) -> None:
+    tiers = "<div><p>$40.00</p><p>Five pieces</p><p>$30.00</p><p>Twenty pieces</p></div>"
+    field = "<p>Finish: glazed</p>"
+
+    def markup(extra: str) -> str:
+        main = f"<div><h1>Clay pot</h1><p>$40.00</p>{tiers}{field}<p>Dishwasher safe.</p></div>"
+        side = (
+            f'<div style="position:sticky">{tiers}<a href="#">Edit selections</a>'
+            f"{field}{extra}</div>"
+        )
+        return "<main>" + (side + main if sticky_first else main + side) + "</main>"
+
+    doc = read(markup(""))
+    assert doc.markdown.count("Finish: glazed") == 1
+    assert "Edit selections" not in doc.markdown
+    assert "Collection is free" in read(markup("<p>Collection is free</p>")).markdown

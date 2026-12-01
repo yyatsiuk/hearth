@@ -360,7 +360,13 @@ def _labeled_children(
             _, seen = _merged_options(label, vals)
             is_heading = child.tag in _HEADINGS or any(c.tag in _HEADINGS for c in walk(child))
             bare_colon = label.endswith((":", _FULLWIDTH_COLON)) or is_heading
-            enough = len(seen) >= 2 or (len(seen) == 1 and has_control and bare_colon)
+            # A single explicitly selected value is also a choice beside a plain caption.
+            selected = len(seen) == 1 and any(
+                n.attrs.get("aria-pressed") in {"true", "false"}
+                for _, group in significant[idx + 1 : run_end]
+                for n in walk(group)
+            )
+            enough = len(seen) >= 2 or (len(seen) == 1 and has_control and (bare_colon or selected))
             if enough and not (is_heading and _heading_has_body_after(significant, run_end)):
                 text = _format_options(label, vals)
                 options = tuple(c for _, c in significant[idx + 1 : run_end])

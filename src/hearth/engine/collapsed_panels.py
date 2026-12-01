@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from hearth.engine.content import HIDDEN_STYLE
 from hearth.engine.option_values import explicit_option_group
 from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.product_disclosures import collapsed_product_table, visible_tab_section
 from hearth.engine.selection_controls import visible
 from hearth.engine.snapshot import Node, _with_children, text_content, walk
 
@@ -404,7 +405,7 @@ def _drop_empty_controls(
     bodies.update(dict.fromkeys(remove))
 
 
-def reading_panels(root: Node, *, include_images: bool = False) -> Panels:
+def reading_panels(root: Node, *, include_images: bool = False, product: bool = False) -> Panels:
     bodies: dict[int, Node | None] = {}
     controls: dict[str, _Control] = {}
     empty: list[_Control] = []
@@ -444,6 +445,9 @@ def reading_panels(root: Node, *, include_images: bool = False) -> Panels:
             and (heading or any(c.tag in _HEADINGS for c in node.children))
         ):
             empty.append(_Control(node, heading or node, order))
+        if product and (pair := collapsed_product_table(node)):
+            slot, table = pair
+            bodies[id(slot)] = table
         _empty_disclosure(node, bodies, missing)
         if (
             node.tag in {"div", "section"}
@@ -457,16 +461,7 @@ def reading_panels(root: Node, *, include_images: bool = False) -> Panels:
             pending.extend((c, context, node.rect is not None) for c in reversed(node.children))
     for group in tab_groups:
         _tab_group(group, bodies, missing, scripts)
-    # Controls can point into a menu or dialog. Count an absent ID only after checking
-    # the whole document, including the excluded furniture.
-    absent = controls.keys() - targets.keys()
-    if absent:
-        absent -= {n.attrs.get("id", "") for n in walk(root)}
-        for ident in sorted(absent):
-            ctl = controls[ident]
-            name = _label(ctl.node) or _label(ctl.caption)
-            missing[ident] = name
-            empty.append(ctl)
+    _missing_targets(root, controls, targets, parents, missing, empty, product)
     pairs = [(ctl, match) for ident, ctl in controls.items() if (match := targets.get(ident))]
     events = sorted({pos for ctl, (_, pos) in pairs} | {ctl.order for ctl in controls.values()})
     for ctl, (target, pos) in pairs:
@@ -475,3 +470,26 @@ def reading_panels(root: Node, *, include_images: bool = False) -> Panels:
             _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
     _drop_empty_controls(empty, parents, bodies, missing)
     return Panels(bodies, tuple(missing.values()))
+
+
+def _missing_targets(
+    root: Node,
+    controls: dict[str, _Control],
+    targets: dict[str, tuple[Node, int] | None],
+    parents: dict[int, Node],
+    missing: dict[int | str, str],
+    empty: list[_Control],
+    product: bool,
+) -> None:
+    # Controls can point into a menu or dialog. Count an absent ID only after checking
+    # the whole document, including the excluded furniture.
+    absent = controls.keys() - targets.keys()
+    if absent:
+        absent -= {n.attrs.get("id", "") for n in walk(root)}
+        for ident in sorted(absent):
+            ctl = controls[ident]
+            if product and visible_tab_section(ctl.node, ident, parents):
+                continue
+            name = _label(ctl.node) or _label(ctl.caption)
+            missing[ident] = name
+            empty.append(ctl)

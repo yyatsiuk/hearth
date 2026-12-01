@@ -124,7 +124,7 @@ def _shape(cells: tuple[Node, ...]) -> tuple[tuple[str, str], ...]:
     return tuple((c.tag, c.attrs.get("class", "")) for c in cells)
 
 
-def normalize_key_value_rows(node: Node) -> Node:
+def normalize_key_value_rows(node: Node, *, product: bool = False) -> Node:
     if not node.children or node.tag in _SKIP or CARD_LIST in node.attrs or CARD_ITEM in node.attrs:
         return node
     cells = _children(node)
@@ -140,7 +140,7 @@ def normalize_key_value_rows(node: Node) -> Node:
         cells = _row(child)
         first = _pairs(cells) if cells else ()
         if not first:
-            result.append(normalize_key_value_rows(child))
+            result.append(normalize_key_value_rows(child, product=product))
             start += 1
             continue
         end = start + 1
@@ -161,8 +161,16 @@ def normalize_key_value_rows(node: Node) -> Node:
             items.extend(pairs)
             next_row += 1
             end = next_row
-        if len(items) == len(first):
-            result.append(normalize_key_value_rows(child))
+        # A lone packaging field needs no peer when each cell independently names
+        # its own displayed text and the two boxes actually share a row.
+        named = (
+            product
+            and len(cells) == 2
+            and _aligned(cells)
+            and all(c.attrs.get("title", "").strip() == text_content(c).strip() for c in cells)
+        )
+        if len(items) == len(first) and not named:
+            result.append(normalize_key_value_rows(child, product=product))
             start += 1
         else:
             if node.tag in {"ol", "ul"} and child.tag == "li":

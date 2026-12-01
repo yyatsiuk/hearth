@@ -1,6 +1,7 @@
 """Keep the fuller copy of a product's repeated purchase panels in the main read."""
 
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from hearth.engine.product_price import money
@@ -97,6 +98,10 @@ def _panel_roots(root: Node, blocks: list[_Block]) -> tuple[int, int] | None:
                         for branch in branches
                         for n in walk(branch)
                     ):
+                        if any(n.tag == "h1" for n in walk(nodes[right])) and not any(
+                            n.tag == "h1" for n in walk(nodes[left])
+                        ):
+                            return right, left
                         return left, right
                     break
     return None
@@ -113,6 +118,47 @@ def _repeats(short: _Block, full: _Block) -> bool:
     return all(part in remaining for part in short.parts)
 
 
+def _purchase_parts(node: Node) -> Iterator[str]:
+    # A placeholder selection link is a control, not an additional specification.
+    if (
+        node.tag == "a"
+        and node.attrs.get("href") == "#"
+        and " ".join(n.text.strip() for n in walk(node) if n.text.strip()).casefold()
+        in {"edit selections", "edit options"}
+    ):
+        return
+    if node.tag in {"a", "img"}:
+        yield repr(
+            (
+                node.tag,
+                *(node.attrs.get(k, "") for k in ("href", "src", "alt", "title", "aria-label")),
+            )
+        )
+    elif node.tag in {"input", "iframe", "video", "audio"}:
+        yield repr((node.tag, tuple(sorted(node.attrs.items()))))
+    if text := " ".join(node.text.split()):
+        yield text
+    for child in node.children:
+        yield from _purchase_parts(child)
+
+
+def _sticky_copies(root: Node, main: int, side: int) -> set[int]:
+    # The same complete price tiers already identify these two purchase areas.
+    # A floating copy can omit paragraphs in several places; preserve any unique value.
+    branches = {id(n): n for n in walk(root) if id(n) in {main, side}}
+    primary = tuple(_purchase_parts(branches[main]))
+    removed = set()
+    for node in walk(branches[side]):
+        if node.styles.get("position") not in {"sticky", "fixed"}:
+            continue
+        parts = tuple(_purchase_parts(node))
+        if sum(money(part) is not None for part in parts) >= 2:
+            remaining = iter(primary)
+            if all(p in remaining for p in parts):
+                removed.add(id(node))
+    return removed
+
+
 def deduplicate_blocks(root: Node) -> tuple[Node, int]:
     blocks = _blocks(root)
     if not (panels := _panel_roots(root, blocks)):
@@ -121,8 +167,8 @@ def deduplicate_blocks(root: Node) -> tuple[Node, int]:
     # Longest first keeps the fuller block; preorder breaks ties in favour of the first copy.
     order = {id(n): i for i, n in enumerate(walk(root))}
     by_start: dict[tuple[bool, str], list[_Block]] = defaultdict(list)
-    removed: set[int] = set()
-    for block in sorted(blocks, key=lambda b: (-b.size, order[b.path[-1]])):
+    removed = _sticky_copies(root, main, side)
+    for block in sorted(blocks, key=lambda b: (-b.size, side in b.path, order[b.path[-1]])):
         if (main not in block.path and side not in block.path) or removed.intersection(block.path):
             continue
         key = block.parts[0]
