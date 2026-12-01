@@ -16,6 +16,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.policy import PolicyGate
 from hearth.read_set import ReadSet
+from hearth.request_budget import current_budget
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import page
 
@@ -151,3 +152,127 @@ async def test_an_evidence_calls_pages_share_one_memory_of_refusals() -> None:
     assert all(scope is not None for scope in seen)
     assert first_call[0] is first_call[1] and second_call[0] is second_call[1]
     assert first_call[0] is not second_call[0]  # one call's refusals end with the call
+
+
+@pytest.mark.parametrize("cached", [False, True])
+async def test_queued_batch_row_ends_when_another_address_is_refused(
+    tmp_path: Path, cached: bool
+) -> None:
+    queued = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    class Cache(NullCache):
+        async def get(self, url: str, options: ScrapeOptions) -> Document | None:
+            return refused(url) if cached and url == SECOND else None
+
+    async def wait_for_host() -> None:
+        queued.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    class Queued(Refusing):
+        async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+            if url == FIRST:
+                await queued.wait()
+                return ScrapeResult(refused(url))
+            assert not cached
+            await wait_for_host()
+
+        async def _recover(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
+            if url == SECOND:
+                assert cached
+                await wait_for_host()
+            return failed
+
+    settings = Settings(http_first={"enabled": False})
+    async with Queued(settings, cache=Cache(), gate=SchemeGate(), passes=None) as engine:
+        async with asyncio.timeout(2):
+            first, second = await batch_scrape(
+                engine, BatchRequest(urls=(FIRST, SECOND), cwd=str(tmp_path)), settings
+            )
+    assert first.status == "blocked" and second.meta[SIBLING] == FIRST
+    assert cancelled.is_set()
+    assert "fresh" not in render_document(second).split("Next step:")[0]
+
+
+@pytest.mark.parametrize("batch_limit", [0.15, 120.0])
+async def test_blocked_batch_page_keeps_its_refusal_at_the_single_read_limit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    batch_limit: float,
+) -> None:
+    settings = Settings(http_first={"enabled": False})
+
+    monkeypatch.setattr("hearth.daemon.batch.BATCH_LIMIT_S", batch_limit)
+
+    class SlowCopy(Refusing):
+        async def _recover(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
+            await asyncio.sleep(1)
+            return failed
+
+    async with SlowCopy(settings, cache=NullCache(), gate=SchemeGate(), passes=None) as engine:
+        started = time.monotonic()
+        (result,) = await batch_scrape(
+            engine,
+            BatchRequest(urls=(FIRST,), cwd=str(tmp_path), options=ScrapeOptions(timeout_s=0.2)),
+            settings,
+        )
+    assert (
+        result.status == "blocked" and result.block and result.block.kind == "cloudflare_challenge"
+    )
+    assert time.monotonic() - started < 0.6
+
+
+async def test_refusal_during_cache_write_preserves_the_siblings_reading(tmp_path: Path) -> None:
+    saving = asyncio.Event()
+    refused_first = asyncio.Event()
+
+    class Cache(NullCache):
+        async def put(self, url: str, options: ScrapeOptions, document: Document) -> None:
+            if url == SECOND:
+                saving.set()
+                await refused_first.wait()
+
+    class Mixed(Refusing):
+        async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+            if url == FIRST:
+                await saving.wait()
+                return ScrapeResult(refused(url))
+            return ScrapeResult(page(url, text="This address returned its article."))
+
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            result = await super().scrape(url, options)
+            if url == FIRST:
+                refused_first.set()
+            return result
+
+    settings = Settings(http_first={"enabled": False})
+    async with Mixed(settings, cache=Cache(), gate=SchemeGate(), passes=None) as engine:
+        async with asyncio.timeout(2):
+            first, second = await batch_scrape(
+                engine, BatchRequest(urls=(FIRST, SECOND), cwd=str(tmp_path)), settings
+            )
+    assert first.status == "blocked" and second.ok
+    assert "This address returned its article." in second.markdown
+
+
+async def test_only_batch_row_uses_its_explicit_timeout_before_a_refusal(tmp_path: Path) -> None:
+    class Waiting(Refusing):
+        async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+            budget = current_budget.get()
+            assert budget
+            with budget.queued():
+                await asyncio.sleep(0.6)
+            return ScrapeResult(refused(url))
+
+    settings = Settings(http_first={"enabled": False})
+    options = ScrapeOptions(timeout_s=0.1)
+    async with Waiting(settings, cache=NullCache(), gate=SchemeGate(), passes=None) as engine:
+        started = time.monotonic()
+        (result,) = await batch_scrape(
+            engine, BatchRequest(urls=(FIRST,), cwd=str(tmp_path), options=options), settings
+        )
+    assert result.status == "error" and result.block and result.block.kind == "timeout"
+    assert time.monotonic() - started < 0.5

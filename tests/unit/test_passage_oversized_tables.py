@@ -78,3 +78,25 @@ def test_a_continuation_row_stays_with_the_row_that_labels_it() -> None:
     assert label + "\n|  | 37 combined mpg | $1,500 |" in reply
     # A values row may never appear without the vehicle it belongs to.
     assert "40 combined mpg" not in reply and len(reply) <= 500
+
+
+def test_a_row_shared_by_tables_retains_its_own_price_basis_and_periods() -> None:
+    def series(basis: str, amount: str) -> str:
+        title = f"Table: Annual output. {basis} prices in coins¹."
+        header = "| Region | 2031 | 2032 |\n| --- | --- | --- |"
+        rows = [f"| District {i} | 2 300 | 5 600 |" for i in range(30)]
+        rows.append(f"| North district, all outlets | {amount} | 89 |")
+        return "\n\n".join(
+            ("- Annual output", "  Download options", "  " + title, header + "\n" + "\n".join(rows))
+        )
+
+    summary = "| Region | 2031 | 2032 |\n| --- | --- | --- |\n| North district | 3.5% | 5% |"
+    source = "\n\n".join([summary, series("Historic", "2 399"), series("Current", "1 234 567")])
+    reply = select(source, "Current prices coins North district 2031", 450).text
+
+    assert "Table: Annual output. Current prices in coins¹." in reply
+    assert (
+        "| Region | 2031 | 2032 |" in reply
+        and "| North district, all outlets | 1 234 567 | 89 |" in reply
+    )
+    assert "2 399" not in reply and "3.5%" not in reply and len(reply) <= 450

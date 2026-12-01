@@ -176,3 +176,17 @@ def test_repeated_descriptions_ignore_layout_but_keep_the_authored_row_attribute
     output = read(el("table", first, row(40), row(41), row(41, id="separate-record")))
     assert output.count(advice) == 2
     assert output.count("(Repeated in 2 source rows.)") == 1
+
+
+def test_full_width_notes_preserve_the_columns_of_a_grouped_number_table() -> None:
+    body = "<tr><th>Region</th><th>2031</th><th>2032</th></tr>"
+    body += "<tr><td>West</td><td>1 234 567</td><td>89</td></tr>" * 4
+    body += '<tr><td colspan="999">Provisional.</td></tr>'
+    source = f"<table><caption>Annual totals at list prices.</caption>{body}</table>"
+
+    output = html_markdown(source, "")
+
+    assert "Annual totals at list prices." in output
+    assert "| Region | 2031 | 2032 |\n| --- | --- | --- |" in output
+    assert "| West | 1 234 567 | 89 |" in output
+    assert output.count("Provisional.") == 1

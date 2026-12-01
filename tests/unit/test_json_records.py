@@ -364,3 +364,18 @@ def test_fields_that_locate_a_record_outrank_bookkeeping_dates() -> None:
         assert f"permit_number: 2026-15384{i} BP" in row and "issue_date: 2026-11-2" in row
     left = next(line for line in reply.splitlines() if line.startswith("Fields left out"))
     assert "statusdate" in left and "expiresdate" in left
+
+
+def test_bare_path_selects_value_before_sibling_records_or_empty_list() -> None:
+    for files in ([{"label": "unrelated wheel " * 20}] * 40, []):
+        doc = _doc({"info": {"requires_dist": ["one", "two"]}, "results": files})
+        reply = render_document(doc, 900, query="info.requires_dist")
+        assert '$.info.requires_dist ["one","two"]' in reply
+        assert "unrelated wheel" not in reply
+
+
+def test_top_level_keys_take_precedence_over_empty_records_and_dotted_paths() -> None:
+    doc = _doc({"results": [], "foo": 123, "literal.key": 456, "literal": {"key": 789}})
+    assert "$.foo 123" in render_document(doc, 1000, query="foo")
+    assert '$["literal.key"] 456' in render_document(doc, 1000, query="literal.key")
+    assert "$.literal.key 789" in render_document(doc, 1000, query="$.literal.key")
