@@ -124,6 +124,16 @@ def _pen(glyph: Glyph) -> tuple[float, float]:
     return glyph.ox + advance * glyph.dx, glyph.oy + advance * glyph.dy
 
 
+def _stacked_scripts(line: list[Glyph], glyph: Glyph) -> bool:
+    """A raised and a lowered index can start at the same position after one base."""
+    index = len(line) - (2 if line[-1].text.isspace() else 1)
+    if index < 1:
+        return False
+    base, first = line[index - 1], line[index]
+    along = (glyph.ox - first.ox) * glyph.dx + (glyph.oy - first.oy) * glyph.dy
+    return abs(along) <= _INDENT and _script_offset(first, base) * _script_offset(glyph, base) < 0
+
+
 def group(glyphs: Iterable[Glyph]) -> list[list[list[Glyph]]]:
     """Blocks of lines of glyphs, with word spaces inserted where the gaps imply them."""
     blocks: list[list[list[Glyph]]] = []
@@ -132,7 +142,11 @@ def group(glyphs: Iterable[Glyph]) -> list[list[list[Glyph]]]:
     for glyph in glyphs:
         step = _Step.BLOCK if last is None else _step(pen, last, glyph)
         if step is _Step.BELOW:
-            step = _Step.BLOCK if _indented(blocks[-1][-1][0], glyph) else _Step.LINE
+            line = blocks[-1][-1]
+            if _stacked_scripts(line, glyph):
+                step = _Step.SAME
+            else:
+                step = _Step.BLOCK if _indented(line[0], glyph) else _Step.LINE
         if step is _Step.BLOCK:
             blocks.append([[glyph]])
         elif step is _Step.LINE:

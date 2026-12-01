@@ -154,3 +154,15 @@ def test_rotated_page_maps_to_upright_top_left_coordinates() -> None:
     assert frame.point(0, 0) == (0, 0)  # The unrotated bottom-left becomes the top-left.
     assert frame.box(100, 700, 200, 710) == (700, 100, 710, 200)
     assert frame.vector(1, 0) == (0, 1)  # Unrotated left-to-right text now runs downward.
+
+
+def test_subscript_under_superscript_stays_with_the_same_base() -> None:
+    glyphs = (
+        run("b", 100, 100, size=12)
+        + run("2 ", 106, 96, size=8)
+        + run("i", 106, 103, size=8)
+        + run("= x", 113, 100, size=12)
+    )
+    (block,) = text_blocks(glyphs, STYLES)
+    assert len(block.lines) == 1
+    assert "b² <sub>i</sub>" in block.text
