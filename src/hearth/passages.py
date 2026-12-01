@@ -23,6 +23,7 @@ from hearth.passage_literal import (
     absent_terms,
     absent_values,
     asked_terms,
+    heading_matches,
     other_forms,
     terms_pattern,
 )
@@ -522,6 +523,9 @@ def _ranked(
     if found:
         return found
     if reading_size(markdown) <= max_chars:
+        # The whole page includes its headings. A timetable can name the station only
+        # there and give just clock times in the body, leaving no passage to rank.
+        matched = matched or heading_matches(original, query, asked or asked_terms(query))
         return unseen_selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )

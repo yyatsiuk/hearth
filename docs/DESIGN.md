@@ -871,11 +871,11 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 - **Pages with facts.** A product, place or job posting page whose facts the reader wrote
   (section 5) opens a focused reply with those facts; hours lists, closure notices and an
   address run travel with an hours question (`passage_hours.py`).
-- **Absent means absent.** A short question's word the text lacks, after its ordinary forms
-  (abbreviations, plurals, separators) are tried, gets one line: "Nothing matched the query:
-  the text read (3,837 words) does not contain "X"." and a map of the page within 1,500
-  characters (each heading with its first line) with the next step, never the whole page
-  (`passage_literal.py`).
+- **Absent means absent.** The reply names missing terms after checking ordinary forms
+  (abbreviations, plurals, separators). On a page that fits, a heading holding most of the
+  question's named terms (or its words if fewer than two are named) counts as a match. When
+  every term of a short question is absent, the reply says "Nothing matched the query"
+  and shows a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** shows passages in page order with headings, skipped-word counts and the number of
   words shown within `max_chars`, a section the page repeats only once (`passage_repeats.py`),
   names up to four omitted matching sections and points to `save_to`. A page that fits the budget
