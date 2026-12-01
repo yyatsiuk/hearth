@@ -1205,10 +1205,10 @@ alternates the lists (`search/comparison.py`).
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.
 - **Off-topic engines** (`search/topic.py`). An engine none of whose results shares a topic word
-  with the query, while another engine's do, is reported `off-topic for this query` and its
-  pages go below the others. Topic words are four characters or more, or a character pair; a
-  five-letter prefix or a transliterated address counts. There is no list of sites or
-  languages. `evals/tools/multilingual_search.py` measures it (12 questions, 11 languages).
+  with the query is `off-topic for this query`; pages only such engines listed are left out
+  (shared pages stay), with a count and a next step when under three remain. Topic words are four
+  NFD base letters or more, or a character pair; a five-letter prefix or a transliterated address
+  counts. No list of sites or languages; `evals/tools/multilingual_search.py` measures it.
 
 ### Deep search
 
