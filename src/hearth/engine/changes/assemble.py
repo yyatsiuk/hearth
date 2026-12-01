@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 
 from hearth.changes.models import ChangesReport, NotesStatus, Release, Target
-from hearth.changes.versions import drop_superseded, numbers, same_version, split_tag, tag_version
+from hearth.changes.versions import (
+    drop_superseded,
+    numbers,
+    order_within_lines,
+    same_version,
+    split_tag,
+    tag_version,
+)
 from hearth.engine.changes.registry import Package, Published
 from hearth.engine.changes.releases import GitHubRelease
 
@@ -72,7 +79,10 @@ def registry_report(
         fetched_at=fetched_at,
         current=package.current,
         current_published=current.published if current else None,
-        releases=tuple(_release(p, target.name, notes.releases) for p in kept),
+        releases=tuple(
+            _release(p, target.name, notes.releases)
+            for p in order_within_lines(kept, lambda p: p.version)
+        ),
         prereleases_included=include_pre,
         skipped_prereleases=skipped_pre,
         skipped_yanked=sum(1 for p in recent if p.yanked),
@@ -139,7 +149,7 @@ def github_report(
                 url=r.url,
                 prerelease=r.prerelease,
             )
-            for r in kept
+            for r in order_within_lines(kept, lambda r: r.tag)
         ),
         prereleases_included=include_pre,
         skipped_prereleases=skipped_pre,

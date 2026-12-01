@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict, deque
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
@@ -51,6 +52,43 @@ def tag_version(tag: str, package: str | None) -> str | None:
         return version
     names = {_normal(package), _normal(package.rsplit("/", 1)[-1])}
     return version if _normal(prefix) in names else None
+
+
+def ordered_version(tag: str) -> tuple[str, Version] | None:
+    """Keep a monorepo tag's namespace when comparing its numeric versions."""
+    prefix, text = split_tag(tag) or ("", tag)
+    try:
+        return prefix, Version(text)
+    except InvalidVersion:
+        # npm permits arbitrary prerelease labels. For a stable predecessor, every
+        # prerelease of X.Y.Z is below X.Y.Z and above the previous numeric release.
+        if "-" in text:
+            try:
+                return prefix, Version(text.partition("-")[0] + ".dev0")
+            except InvalidVersion:
+                pass
+        return None
+
+
+def order_within_lines[T](items: Sequence[T], version_of: Callable[[T], str]) -> list[T]:
+    """Keep the timeline's slots for each line, ordering stable releases within its slots."""
+    keys = [ordered_version(version_of(item)) for item in items]
+    groups: dict[tuple[str, int, int, int], list[tuple[Version, T]]] = defaultdict(list)
+    lines = []
+    for item, key in zip(items, keys, strict=True):
+        line = None
+        if key and not key[1].is_prerelease:
+            prefix, version = key
+            line = (prefix, version.epoch, version.major, version.minor)
+            groups[line].append((version, item))
+        lines.append(line)
+    ordered = {
+        line: deque(item for _, item in sorted(group, key=lambda pair: pair[0], reverse=True))
+        for line, group in groups.items()
+    }
+    return [
+        ordered[line].popleft() if line else item for item, line in zip(items, lines, strict=True)
+    ]
 
 
 def _normal(name: str) -> str:

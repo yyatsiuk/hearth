@@ -172,3 +172,21 @@ async def test_mcp_tool_notes_ignored_since_on_language_and_ignored_max_chars_wi
     # Package without since and without max_chars -> unchanged, no note.
     brief_plain = _text(await mcp_server.server.call_tool("changes", {"target": "pypi:demo"}))
     assert "Note:" not in brief_plain
+
+
+def test_previous_version_on_current_line_and_concurrent_release() -> None:
+    report = _report(
+        _release("2.1.9", 300),
+        _release("2.0.58", 300),
+        _release("2.1.3", 298),
+        _release("2.1.8", 270),
+    )
+    text = render_latest(report, source="cli")
+    assert "Previous release: 2.1.8, released 2026-09-28" in text
+    assert "Also released on 2026-10-28: 2.0.58" in text
+    assert "--since 2026-09-28" in text
+
+
+def test_npm_current_can_be_lower_than_a_published_stable_version() -> None:
+    report = _report(_release("2.1.9", 250), _release("3.0.1", 300), _release("2.1.8", 200))
+    assert "Previous release: 2.1.8," in render_latest(report)
