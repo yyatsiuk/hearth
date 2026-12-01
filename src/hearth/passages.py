@@ -473,11 +473,7 @@ def _selection(
     focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
     if focused and (required is None or required.search(assemble(focused)[0])):
         # Asking for the section by its title includes its prose as well as its table.
-        entire = (
-            named_section(original, query, max_chars, exact=True)
-            if required is None and reading_size(markdown) > max_chars
-            else ()
-        )
+        entire = named_section(original, query, max_chars, exact=True) if required is None else ()
         chosen = _focused_selection(
             entire or focused, seen, total, limit=max_chars if entire else None
         )
@@ -543,7 +539,7 @@ def _ranked(
         + named_parts(page, query, max_chars)
         + headed_sections(page, query, max_chars)
     )
-    if required is None and reading_size(markdown) > max_chars:
+    if required is None:
         section = named_section(original, query, max_chars, exact=bool(pinned))
         if section:
             named = _focused_selection(section, seen, total, limit=max_chars)
