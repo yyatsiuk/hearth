@@ -1,6 +1,10 @@
 """HTML table geometry survives projection into a smaller Markdown table."""
 
+from dataclasses import replace
+
 from hearth.engine.adapters.common import html_markdown
+from hearth.engine.snapshot import Node
+from tests.unit.engine.test_drawn_tables import BOX, el, read
 
 
 def render(*rows: str) -> list[str]:
@@ -112,3 +116,63 @@ def test_a_section_line_across_the_whole_table_carries_no_column_range() -> None
         "<td>Cash</td><td>5</td><td>4</td>",
     )
     assert rows[2:] == ["| Assets: |  |  |", "| Cash | 5 | 4 |"]
+
+
+def test_source_repeats_a_description_within_one_merged_label() -> None:
+    advice = "Store the paper copy in a cool and dry place until the annual review is complete."
+    instruction = f"<td><strong>Printed copies:</strong><br>{advice}</td>"
+    rows = render(
+        '<td rowspan="4">Storage</td><td>Keep electronic copies on the shared drive.</td>',
+        instruction,
+        instruction,
+        f"<td><em>Originals:</em><br>{advice}</td>",
+        f"<td>Storage</td>{instruction}",
+    )
+    assert len(rows) == 5
+    assert rows[2] == f"| Storage | **Printed copies:**<br>{advice} (Repeated in 2 source rows.) |"
+    assert rows[3].startswith("| Storage | *Originals:*") and "Repeated" not in rows[4]
+
+
+def test_source_row_count_preserves_independent_records_and_link_destinations() -> None:
+    note = "Store the printed copy in the location specified in the instructions for the file."
+    rows = render(
+        f'<td rowspan="6">Group</td><td><a href="/a">{note}</a></td>',
+        f'<td><a href="/b">{note}</a></td>',
+        f"<td><em>{note}</em></td>",
+        f"<td>{note}</td>",
+        "<td>23</td>",
+        "<td>23</td>",
+        f"<td>Separate observation</td><td>{note}</td>",
+        f"<td>Separate observation</td><td>{note}</td>",
+    )
+    assert len(rows) == 9 and sum("23" in row for row in rows) == 2
+    assert rows[-1] == rows[-2] and all("Repeated" not in row for row in rows)
+
+
+def test_three_distinct_descriptions_under_a_single_label_keep_source_order() -> None:
+    instructions = [
+        f"Store the {copy} copy in the designated cabinet until the archive is open."
+        for copy in ("signed", "original", "stamped")
+    ]
+    first, second, third = instructions
+    rows = render(
+        f'<td rowspan="3">Instructions</td><td>{first}</td>',
+        f"<td>{second}</td>",
+        f"<td>{third}</td>",
+    )
+    assert [rows[0], *rows[2:]] == [f"| Instructions | {entry} |" for entry in instructions]
+
+
+def test_repeated_descriptions_ignore_layout_but_keep_the_authored_row_attributes() -> None:
+    advice = "Store the printed copy in the designated cabinet until the archive is open."
+
+    def row(height: int, **attrs: str) -> Node:
+        box = replace(BOX, height=height)
+        bold = replace(el("strong", advice), rect=box)
+        cell = replace(el("td", bold), rect=box)
+        return replace(el("tr", cell, **attrs), rect=box)
+
+    first = el("tr", el("td", "Storage", rowspan="4"), el("td", "Keep electronic copies."))
+    output = read(el("table", first, row(40), row(41), row(41, id="separate-record")))
+    assert output.count(advice) == 2
+    assert output.count("(Repeated in 2 source rows.)") == 1

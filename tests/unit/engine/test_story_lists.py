@@ -229,3 +229,14 @@ def test_a_row_of_topic_tags_is_kept() -> None:
 def test_further_reading_that_points_away_from_the_site_is_kept() -> None:
     # A menu points into the site (article-fowler-microservices).
     assert read(article(), menu(9, "https://elsewhere.example.org")).count("Section number") == 9
+
+
+def test_document_attachments_in_an_article_are_kept_beside_a_separate_story_list() -> None:
+    attachments = [
+        n("article", "", n("a", f"Download permit form {i}", href=f"/files/{i}", **attrs))
+        for i, attrs in enumerate([{"type": "application/pdf"}] * 3 + [{"download": ""}])
+    ]
+    downloads = n("section", "", n("h2", "Permit attachments"), *attachments)
+    output = read(article(downloads), *more_stories())
+    assert "## Permit attachments" in output and output.count("[Download permit form") == 4
+    assert "Council approves" not in output

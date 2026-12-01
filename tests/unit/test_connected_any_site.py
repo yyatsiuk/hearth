@@ -374,3 +374,16 @@ async def test_publisher_cutoff_retries_once_and_preserves_preview_label(
     header = render_header(after.document)
     assert "The signed-in browser also sees only the preview" in header
     assert "Paywall likely" not in header
+
+
+async def test_an_access_limited_public_abstract_is_returned_without_an_account_read() -> None:
+    public = page(SITE, text="An abstract.").model_copy(update={"http_status": 200})
+    diagnostics = public.diagnostics.model_copy(
+        update={"warnings": ("possible_paywall", "abstract_access_required")}
+    )
+    public = public.model_copy(update={"diagnostics": diagnostics})
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    outcome = await AfterCheck(browser)(
+        SITE, ScrapeOptions(), public, asyncio.get_running_loop().time() + 5
+    )
+    assert outcome is None and browser._commands.empty()

@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
+from hearth.engine.abstract_preview import abstract_warnings
 from hearth.engine.adapters.common import _Fragment
 from hearth.engine.article_preview import subscription_preview
 from hearth.engine.content import ContentNode, ContentTree, content_units, plain
@@ -347,6 +348,7 @@ def _document(
         links=links,
         meta=meta,
         stats=stats(markdown, links),
+        diagnostics=Diagnostics(warnings=abstract_warnings(markdown)),
         fetched_at=raw.fetched_at,
     )
     return (

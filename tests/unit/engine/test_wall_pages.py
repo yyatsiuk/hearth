@@ -250,3 +250,53 @@ def test_a_long_article_with_that_title_stays_readable() -> None:
     )
     doc = read("<title>Verify you are human | Explainer</title>", body)
     assert doc.status == "ok" and doc.markdown
+
+
+def test_abstract_with_access_instructions_keeps_the_excerpt_and_names_the_limit() -> None:
+    abstract = f"<article><h2>Abstract</h2>{OPEN}"
+    gate = (
+        "<h2>Access the full article</h2>"
+        "<p>View all access options to continue reading this article.</p>"
+    )
+    link = '<a href="/private.pdf">Download the full paper</a>'
+    doc = read("", abstract + gate + link + "</article>")
+    header = render_document(doc, query="wombats").partition("--- page content")[0]
+    assert "possible_paywall" in doc.diagnostics.warnings
+    assert "abstract is shown" in header.lower() and "requires access" in header.lower()
+    assert "reopen the bridge" in doc.markdown
+    assert "/private.pdf" not in header
+
+    free = read("", abstract + "<blockquote>" + gate + "</blockquote></article>")
+    assert "possible_paywall" not in free.diagnostics.warnings
+
+
+@pytest.mark.parametrize(
+    ("abstract", "notice", "warns"),
+    [
+        (
+            OPEN,
+            '<a href="/access">View all access options</a> to continue reading this article.',
+            True,
+        ),
+        ("", "View all access options to continue reading this article.", False),
+        (
+            '<p><a href="/access">View access options</a></p>',
+            "View all access options to continue reading this article.",
+            False,
+        ),
+        (
+            "<h3>Related story</h3>" + OPEN,
+            "View all access options to continue reading this article.",
+            False,
+        ),
+    ],
+)
+def test_an_abstract_needs_prose_of_its_own_and_a_visible_access_notice(
+    abstract: str, notice: str, warns: bool
+) -> None:
+    doc = read(
+        "",
+        f"<article><h2>Abstract</h2>{abstract}<h2>Access the full article</h2>"
+        f"<p>{notice}</p></article>",
+    )
+    assert ("abstract_access_required" in doc.diagnostics.warnings) is warns

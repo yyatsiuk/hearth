@@ -2,9 +2,10 @@
 
 import re
 from collections.abc import Callable, Iterator
-from itertools import takewhile
+from dataclasses import replace
+from itertools import groupby, takewhile
 
-from hearth.engine.content import ContentNode
+from hearth.engine.content import ContentNode, content_units, plain
 from hearth.engine.table_columns import Cell, project
 
 # Bound both sparse storage and the rectangular output, including duplicated long cells.
@@ -95,6 +96,62 @@ def _grid(
     return [[grid.get((y, x)) for x in range(width)] for y in range(len(rows))]
 
 
+def _source_attrs(node: ContentNode) -> dict[str, str]:
+    # Distillation adds these two measurements to every laid-out node.
+    return {
+        key: val
+        for key, val in node.attrs.items()
+        if key not in {"rendered-width", "rendered-height"}
+    }
+
+
+def _source_markup(node: ContentNode) -> ContentNode:
+    return replace(
+        node, attrs=_source_attrs(node), children=tuple(map(_source_markup, node.children))
+    )
+
+
+def _count_repeated_descriptions(
+    rows: list[ContentNode], grid: list[list[Cell | None]]
+) -> list[list[Cell | None]]:
+    """Count a repeated paragraph authored under one merged label (USPSTF Clinician Summary).
+
+    Equal measurements are still separate observations. Require a prose sentence and the
+    same source markup (including links), as well as identity of the spanning label.
+    """
+    if not grid or len(grid[0]) != 2:
+        return grid
+
+    def description(y: int) -> int | tuple[Cell, str, ContentNode, dict[str, str]]:
+        label, value = grid[y]
+        if (
+            not label
+            or label.bottom - label.top < 2
+            or not any(c.isalpha() for c in label.text)
+            or not value
+            or value.heading
+            or (value.top, value.bottom) != (y, y + 1)
+        ):
+            return y
+        cell = next(c for c in reversed(rows[y].children) if c.tag in {"td", "th"})
+        text = plain(cell)
+        if content_units(text) < 12 or not re.search(r"[.!?。\uff01\uff1f]", text):
+            return y
+        return label, value.text, _source_markup(cell), _source_attrs(rows[y])
+
+    counted = grid.copy()
+    for _, group in groupby(range(len(rows)), key=description):
+        first, *repeats = group
+        if repeats:
+            label, value = grid[first]
+            assert value is not None
+            note = f" (Repeated in {len(repeats) + 1} source rows.)"
+            counted[first] = [label, replace(value, text=value.text + note)]
+            for y in repeats:
+                counted[y] = [None, None]
+    return counted
+
+
 def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
     groups = list(_row_groups(node))
     rows = [row for group in groups for row in group]
@@ -108,7 +165,7 @@ def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
     grid = _grid(rows, remaining, render)
     if grid is None:
         return _text_rows(rows, render)
-    view = project(grid)
+    view = project(_count_repeated_descriptions(rows, grid))
     if not view.once:
         return ""
     depth = _header_depth(node, rows, view.once)
