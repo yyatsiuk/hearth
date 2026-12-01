@@ -192,7 +192,7 @@ def _screen_lines(root: Node, skip: Node | None = None) -> Iterator[str]:
 
 
 def _furniture(line: str) -> bool:
-    return _label(line) == "feedback" or bool(
+    return _label(line) in {"feedback", "click to feedback"} or bool(
         re.fullmatch(
             r"(?:©|copyright)\s*(?:©\s*)?\d{4}(?:\s*[-\u2013]\s*\d{4})?"
             r"(?:\s+[^.!?\n]{1,50})?\.?|(?:©|copyright)\s*.{0,75}\ball rights reserved\.?",

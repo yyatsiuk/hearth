@@ -206,6 +206,13 @@ def test_linked_incident_title_is_content_behind_a_consent_dialog() -> None:
     [
         ("Captcha Interception", "<div>© 1999-2026 Example. All rights reserved.</div>"),
         (
+            "Captcha Interception",
+            "<div>Sorry, we have detected unusual traffic from your network.</div>"
+            "<a href='/feedback'>Click to feedback &gt;</a>"
+            "<div>© 1999-2026 Example. All rights reserved.</div>",
+        ),
+        ("", "<div>Sorry, we have detected unusual traffic from your network.</div>"),
+        (
             "",
             "<p>Please drag the slider to verify</p><p>Verify to ensure normal access</p>"
             "<a href='/feedback'>Feedback</a><footer>© Example</footer>",
@@ -236,6 +243,10 @@ def test_verification_screen_needs_no_exposed_control(title: str, body: str) -> 
         "<input type='range'><span role='timer'>60</span></aside>",
         "<main><p>Please drag the slider to verify is an example of an instruction.</p></main>",
         "<h2>Drag the slider to verify</h2><table><tr><td>Cost</td><td>$3</td></tr></table>",
+        "<main><p>Sorry, we have detected unusual traffic from your network.</p>"
+        "<p>Order 4417 ships on Tuesday.</p></main>",
+        "<main><p>Sites that say we have detected unusual traffic from your network "
+        "usually ask for a puzzle next.</p></main>",
     ],
 )
 def test_check_label_with_independent_content_stays_readable(body: str) -> None:
