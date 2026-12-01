@@ -63,6 +63,9 @@ def prefer_period(
             or (page.dated if page else None)
             or published
         )
+        # An engine can keep an old dateline on a page that always shows today's rate.
+        if stated is not None and stated.kind == "Date":
+            continue
         priority = _priority(request, stated)
         if priority is None:
             continue
