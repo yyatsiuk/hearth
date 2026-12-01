@@ -86,6 +86,44 @@ def test_space_between_two_styles_is_a_span_of_its_own() -> None:
     assert spans == ["key", " ", "value"]
 
 
+def test_later_painted_words_and_citation_fit_the_gaps_on_their_baselines() -> None:
+    # The painter emits two lines of body text, then their emphasized words and citation.
+    glyphs = (
+        run("A reader ", 50, 100)
+        + run(" retry.", 115, 100)
+        + run("See (", 50, 112)
+        + run(").", 95, 112)
+        + run("NEVER", 95, 100, size=8, style=1)
+        + run("[D1]", 75, 112)
+    )
+    (block,) = text_blocks(glyphs, STYLES)
+    assert [line.text for line in block.lines] == ["A reader NEVER retry.", "See ([D1])."]
+
+
+def test_separate_columns_with_matching_baselines_keep_their_reading_order() -> None:
+    # Even a narrow gutter does not make the second column a late addition to the first.
+    glyphs = (
+        run("A reader ", 50, 100)
+        + run(" retry.", 115, 100)
+        + run("Next line", 50, 112)
+        + run("NEVER", 95, 100, size=8, style=1)
+        + run("South", 153, 100)
+        + run("rate", 153, 112)
+    )
+    actual = [line.text for block in text_blocks(glyphs, STYLES) for line in block.lines]
+    assert actual == ["A reader NEVER retry.", "Next line", "South", "rate"]
+
+
+def test_later_painted_word_at_the_end_of_a_wrapping_line() -> None:
+    glyphs = (
+        run("The reader ", 50, 100)
+        + run("retry.", 50, 112)
+        + run("MAY", 105, 100, size=8, style=1)
+    )
+    (block,) = text_blocks(glyphs, STYLES)
+    assert [line.text for line in block.lines] == ["The reader MAY", "retry."]
+
+
 def _block(x: float, y: float, text: str, height: float = 13.6) -> TextBlock:
     span = Span(bbox=(x, y, x + 50, y + height), text=text, size=10)
     line = Line(bbox=span.bbox, spans=(span,))

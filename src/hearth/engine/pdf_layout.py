@@ -9,10 +9,12 @@ sizes starts a new line in the same block unless that line starts right of the l
 """
 
 import re
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from html import escape
+from itertools import pairwise
 from typing import NamedTuple
 
 from hearth.engine.pdf_structure import Line, Span, TextBlock
@@ -142,6 +144,90 @@ def group(glyphs: Iterable[Glyph]) -> list[list[list[Glyph]]]:
         pen = _pen(glyph)
         last = glyph
     return blocks
+
+
+def _column_start(lines: list[list[Glyph]], index: int) -> bool:
+    if index + 1 >= len(lines):
+        return False
+    start, below = lines[index][0], lines[index + 1][0]
+    return (
+        abs(below.ox - start.ox) <= _INDENT
+        and start.size * _BASELINE < below.oy - start.oy <= start.size * _PARAGRAPH
+    )
+
+
+def _inline_runs(lines: list[list[Glyph]], row: list[int]) -> Iterable[list[int]]:
+    """Groups of physically adjoining line fragments, in reading order on one baseline."""
+    run: list[int] = []
+    for index in sorted(row, key=lambda i: lines[i][0].ox):
+        start = lines[index][0]
+        if run:
+            end = lines[run[-1]][-1]
+            gap = start.ox - end.x1
+            size = min(start.size, end.size)
+            # An overhang or word space can join. A new aligned column can have a tiny gutter.
+            if not -size * 0.1 <= gap <= size * 0.4 or _column_start(lines, index):
+                yield run
+                run = []
+        run.append(index)
+    yield run
+
+
+def _late_text(lines: list[list[Glyph]], run: list[int]) -> bool:
+    if len(run) < 2 or run == list(range(run[0], run[0] + len(run))):
+        return False
+    parts = ["".join(g.text for g in lines[i]).strip() for i in run]
+    if not all(parts) or not any(ch.isalpha() for text in parts for ch in text):
+        return False  # Standalone spaces and matrix delimiters are not interposed words.
+    places = {index: place for place, index in enumerate(run)}
+    if any(places.get(index + 1, -1) > place + 1 for index, place in places.items()):
+        return True  # A later text run fills a hole between consecutive pieces of the body.
+    # At a line's edge there is no second piece enclosing the hole. Require a wrapping
+    # line across the join, or a printed boundary that touches the adjoining run.
+    for left, right in pairwise(run):
+        first = min(left, right)
+        end, start = lines[left][-1], lines[right][0]
+        if abs(start.ox - end.x1) <= min(start.size, end.size) * 0.1:
+            spaced = end.text.isspace() or start.text.isspace()
+            bracket = end.text == "]" or start.text == "["
+            if (spaced and end.style != start.style) or bracket:
+                return True  # A printed space flush with another face, or a citation.
+        seam = (end.x1 + start.ox) / 2
+        base = lines[first][0]
+        if first + 1 < len(lines):
+            after = lines[first + 1]
+            step = after[0].oy - base.oy
+            margin = base.size * 0.5
+            if (
+                base.size * _BASELINE < step <= base.size * _PARAGRAPH
+                and after[0].ox + margin < seam < after[-1].x1 - margin
+            ):
+                return True
+    return False
+
+
+def _inline_order(blocks: list[list[list[Glyph]]]) -> list[list[list[Glyph]]]:
+    """Put words painted in a later pass back into their lines (RFC 9110 requirements and
+    citations). Sorting the whole page by position would interleave neighboring columns."""
+    lines = [line for block in blocks for line in block]
+    rows: defaultdict[float, list[int]] = defaultdict(list)
+    for i, line in enumerate(lines):
+        first, last = line[0], line[-1]
+        if first.dx >= _PARALLEL and last.dx >= _PARALLEL and abs(first.oy - last.oy) < _SAME_SPOT:
+            rows[round(first.oy, 2)].append(i)
+    replacements: dict[int, list[Glyph]] = {}
+    for row in rows.values():
+        if len(row) < 2:
+            continue
+        for run in _inline_runs(lines, row):
+            if _late_text(lines, run):
+                for i in run:
+                    replacements[i] = []
+                replacements[min(run)] = [glyph for i in run for glyph in lines[i]]
+    if not replacements:
+        return blocks
+    # Rebuild paragraphs now that each piece of the line is back in place.
+    return group(glyph for i, line in enumerate(lines) for glyph in replacements.get(i, line))
 
 
 def _bbox(glyphs: Sequence[Glyph]) -> tuple[float, float, float, float]:
@@ -315,7 +401,7 @@ def _union(boxes: Iterable[tuple[float, float, float, float]]) -> tuple[float, f
 
 def text_blocks(glyphs: Iterable[Glyph], styles: Sequence[Style]) -> tuple[TextBlock, ...]:
     result = []
-    for block in group(glyphs):
+    for block in _inline_order(group(glyphs)):
         lines = tuple(_line(line, styles) for line in block)
         # Values built here are well-formed by construction; validation would only cost time.
         result.append(
