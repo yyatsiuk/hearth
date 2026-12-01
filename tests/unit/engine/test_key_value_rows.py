@@ -22,19 +22,21 @@ def test_two_part_div_rows_and_four_cell_two_pair_rows_emit_bullet_pairs() -> No
         <main><h1>Vacuum Bottle</h1>
         <h2>Key attributes</h2>
         <div class="attrs">
-          <div><div>Model Number</div><div>HJT-001</div></div>
-          <div><div>Place of Origin</div><div>Zhejiang, China</div></div>
-          <div><div>Material:</div><div><a href="/steel">304 Stainless Steel</a></div></div>
+          <div style="display:flex"><div class="term">Model Number</div><div>HJT-001</div></div>
+          <div style="display:flex"><div class="term">Place of Origin</div>
+            <div>Zhejiang, China</div></div>
+          <div style="display:flex"><div class="term">Material:</div>
+            <div><a href="/steel">304 Stainless Steel</a></div></div>
         </div>
         <h2>Dimensions</h2>
         <div class="grid">
-          <div>
-            <div>Capacity</div><div>500ml</div>
-            <div>Weight</div><div>320g</div>
+          <div style="display:grid">
+            <div class="term">Capacity</div><div>500ml</div>
+            <div class="term">Weight</div><div>320g</div>
           </div>
-          <div>
-            <div>Height</div><div>22 cm</div>
-            <div>Diameter</div><div>7 cm</div>
+          <div style="display:grid">
+            <div class="term">Height</div><div>22 cm</div>
+            <div class="term">Diameter</div><div>7 cm</div>
           </div>
         </div>
         </main>""")
@@ -72,6 +74,20 @@ def test_dl_and_geometry_aligned_two_column_grid_emit_bullet_pairs() -> None:
             cell("24 x 8 x 8 cm", 220, 136),
         ),
     )
+    # Horizontal anonymous cells also count when flex wraps them in explicit rows.
+    flex_rows = Node(
+        "section",
+        rect=grid.rect,
+        children=tuple(
+            Node(
+                "div",
+                rect=grid.rect,
+                styles={"display": "flex"},
+                children=(cell(label, 0, y), cell(value, 220, y)),
+            )
+            for label, value, y in (("Height", "80 cm", 260), ("Width", "60 cm", 320))
+        ),
+    )
     body = Node(
         "body",
         rect=Rect(0, 0, 1000, 600),
@@ -86,6 +102,7 @@ def test_dl_and_geometry_aligned_two_column_grid_emit_bullet_pairs() -> None:
                         children=(Node("#text", text="Bottle", rect=Rect(0, 0, 500, 40)),),
                     ),
                     grid,
+                    flex_rows,
                 ),
             ),
         ),
@@ -94,6 +111,7 @@ def test_dl_and_geometry_aligned_two_column_grid_emit_bullet_pairs() -> None:
     doc = from_snapshot(snap, ScrapeOptions(mode="main"))
     assert "- Selling units: Single item" in doc.markdown
     assert "- Single package size: 24 x 8 x 8 cm" in doc.markdown
+    assert "- Height: 80 cm" in doc.markdown and "- Width: 60 cm" in doc.markdown
 
 
 def test_non_attribute_pairs_and_existing_tables_stay_unchanged() -> None:
@@ -121,3 +139,37 @@ def test_non_attribute_pairs_and_existing_tables_stay_unchanged() -> None:
     assert "- $10.00:" not in doc.markdown
     assert "Reviewer name: Alice: Top Reviewer" not in doc.markdown
     assert "| Code | Meaning |" in doc.markdown
+
+
+def test_two_line_prose_and_inline_spacing_beside_attribute_rows() -> None:
+    doc = read("""
+        <main><h1>Journey</h1>
+        <section>
+        <div><p>By the river</p><p>I waited for a boat.</p></div>
+        <div><p>At the crossing</p><p>The ferryman waved.</p></div>
+        </section>
+        <section>
+        <div><div>Beyond the hill</div><div>my story continues</div></div>
+        <div><div>Across the stream</div><div>a new chapter begins</div></div>
+        </section>
+        <section>
+        <span>A</span> <span>B</span>
+        <div style="display:flex"><div class="term">Width</div><div>2 m</div></div>
+        <div style="display:flex"><div class="term">Length</div><div>6 m</div></div>
+        </section></main>""")
+    assert "By the river\n\nI waited" in doc.markdown
+    assert "At the crossing\n\nThe ferryman" in doc.markdown
+    assert "A B" in doc.markdown
+    assert "Beyond the hill\n\nmy story continues" in doc.markdown
+    assert "- Width: 2 m" in doc.markdown
+
+
+def test_vertical_flex_and_single_column_grid_are_still_paragraphs() -> None:
+    for layout in ("display:flex;flex-direction:column", "display:grid;grid-template-columns:1fr"):
+        doc = read(f"""
+            <main><h1>Field notes</h1>
+              <div style="{layout}"><div>The rain had stopped</div><div>We walked home</div></div>
+              <div style="{layout}"><div>The gate was open</div><div>We went inside</div></div>
+            </main>""")
+        assert "The rain had stopped\n\nWe walked home" in doc.markdown
+        assert "The gate was open\n\nWe went inside" in doc.markdown

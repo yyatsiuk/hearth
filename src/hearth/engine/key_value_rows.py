@@ -1,311 +1,173 @@
-"""Repeated two-part label/value rows emitted as `- Label: value` list items.
+"""Read repeated label and value cells as list items, without flattening surrounding prose."""
 
-Specification and product pages often lay out attribute grids as repeated two-child `div`
-rows, four-child two-pair rows, or flat two-column `<dl>` / CSS grids. Without grouping,
-block-level label and value cells emit as alternating paragraphs separated by blank lines.
-"""
-
-from __future__ import annotations
-
-import re
 from dataclasses import replace
 
 from hearth.engine.result_cards import CARD_ITEM, CARD_LIST
-from hearth.engine.snapshot import Node, Rect, text_content, walk
+from hearth.engine.snapshot import Node, _with_children, text_content
 
-_SKIP_TAGS = frozenset(
-    {
-        "table",
-        "pre",
-        "code",
-        "blockquote",
-        "nav",
-        "header",
-        "footer",
-        "form",
-        "a",
-        CARD_LIST,
-        CARD_ITEM,
-    }
-)
-_ROW_TAGS = frozenset({"div", "li", "p", "section", "article"})
-_BLOCK_TAGS = frozenset(
-    {"div", "p", "dt", "dd", "section", "article", "header", "footer", "aside", "li", "main"}
-)
-_COMPLEX_TAGS = frozenset(
-    {
-        "table",
-        "pre",
-        "code",
-        "ul",
-        "ol",
-        "dl",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "blockquote",
-        "details",
-        "img",
-        "svg",
-        "figure",
-        "form",
-        "input",
-        "textarea",
-        "select",
-    }
-)
-_IGNORED_CHILDREN = frozenset(
-    {"#comment", "script", "style", "template", "noscript", "link", "meta"}
-)
-_MAX_LABEL_CHARS = 80
-_MAX_LABEL_WORDS = 10
-_MAX_VALUE_CHARS = 300
-_FULLWIDTH_COLON = "\uff1a"
-_ALPHA_WORD = re.compile(r"[A-Za-z\u00C0-\u024F\u0400-\u04FF\u4E00-\u9FFF]{2,}")
-_CURRENCY_OR_METRIC = re.compile(
-    r"(?:[$€£¥₹]|(?:^|\s)(?:USD|EUR|GBP|CAD|AUD)\b|[%‰]|"
-    r"^[<>≤≥±~≈]\s*\d|^\d+(?:\.\d+)?\s*/\s*\d+|"
-    r"\b\d{1,2}:\d{2}\s*(?:am|pm)?\b)",
-    re.I,
-)
-_DATE_LABEL = re.compile(
-    r"^(?:(?:mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
-    r"|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b",
-    re.I,
-)
+_SKIP = {"a", "table", "pre", "code", "blockquote", "nav", "form"}
+_INLINE = {"#text", "span", "a", "b", "strong", "i", "em", "sub", "sup", "s", "del", "small"}
+_CELLS = {"div", "span", "dt", "dd"}
 
 
-def _significant(children: tuple[Node, ...]) -> list[tuple[int, Node]]:
-    return [
-        (i, c)
-        for i, c in enumerate(children)
-        if c.tag not in _IGNORED_CHILDREN and (c.tag != "#text" or c.text.strip())
-    ]
+def _children(node: Node) -> tuple[Node, ...]:
+    return tuple(n for n in node.children if n.tag != "#text" or n.text.strip())
 
 
-def _has_complex(node: Node) -> bool:
-    return any(c.tag in _COMPLEX_TAGS for c in walk(node))
+def _inline(node: Node) -> bool:
+    return node.tag in _INLINE and all(_inline(c) for c in node.children)
 
 
-def _has_block(node: Node) -> bool:
-    return node.tag in _BLOCK_TAGS or any(c.tag in _BLOCK_TAGS for c in walk(node))
-
-
-def _collapsed(node: Node) -> str:
-    return " ".join(text_content(node).split())
-
-
-def _link_chars(node: Node) -> int:
-    return sum(len(_collapsed(c)) for c in walk(node) if c.tag == "a")
-
-
-def _valid_pair(label_node: Node, value_node: Node) -> tuple[str, Node] | None:
-    """Validate one `(label, value)` pair that would otherwise break across paragraphs."""
-    if _has_complex(label_node) or _has_complex(value_node):
+def _cell(node: Node) -> Node | None:
+    """Only unwrap single-child div shells. Separate paragraphs retain their boundaries."""
+    if node.tag not in _CELLS:
         return None
-    if not (_has_block(label_node) or _has_block(value_node)):
+    while len(kids := _children(node)) == 1 and kids[0].tag == "div":
+        node = kids[0]
+    if not kids or not all(_inline(c) for c in kids):
         return None
-    label = _collapsed(label_node)
-    value = _collapsed(value_node)
-    if (
-        not label
-        or not value
-        or len(label) > _MAX_LABEL_CHARS
-        or len(label.split()) > _MAX_LABEL_WORDS
-        or len(value) > _MAX_VALUE_CHARS
-        or label.endswith((".", "?", "!"))
-        or not _ALPHA_WORD.search(label)
-        or _CURRENCY_OR_METRIC.search(label)
-        or _DATE_LABEL.match(label)
-        or _link_chars(label_node) * 2 >= len(label)
-    ):
+    # Remove cell-edge whitespace only. Spaces between inline children still separate words.
+    first = node.children.index(kids[0])
+    last = len(node.children) - 1 - tuple(reversed(node.children)).index(kids[-1])
+    children = list(node.children[first : last + 1])
+    if children[0].tag == "#text":
+        children[0] = replace(children[0], text=children[0].text.lstrip())
+    if children[-1].tag == "#text":
+        children[-1] = replace(children[-1], text=children[-1].text.rstrip())
+    return replace(node, tag="span", children=tuple(children))
+
+
+def _item(left: Node, right: Node) -> Node | None:
+    label, value = _cell(left), _cell(right)
+    if label is None or value is None:
         return None
-    clean_label = label.rstrip(f": {_FULLWIDTH_COLON}").strip()
-    if (
-        not clean_label
-        or ":" in clean_label
-        or _FULLWIDTH_COLON in clean_label
-        or clean_label.casefold() == value.casefold()
-    ):
+    key = text_content(label).strip()
+    val = text_content(value).strip()
+    # Short text cells distinguish specifications from prose definitions and price tiers.
+    if not (0 < len(key) <= 64 and 0 < len(val) <= 120):
         return None
-    return clean_label, value_node
-
-
-def _unwrap_single(node: Node) -> list[Node]:
-    """Return direct significant children of `node`, unwrapping one anonymous wrapper if needed."""
-    cur = node
-    for _ in range(2):
-        kids = [c for _, c in _significant(cur.children)]
-        if len(kids) == 1 and kids[0].tag in {"div", "span"}:
-            cur = kids[0]
-            continue
-        return kids
-    return [c for _, c in _significant(cur.children)]
-
-
-def _row_pairs(row: Node) -> list[tuple[str, Node, Rect | None]] | None:
-    """Extract 1 pair `(L, V)` or 2 pairs `(L1, V1, L2, V2)` from one row container."""
-    if row.tag not in _ROW_TAGS or _has_complex(row):
+    if key.endswith((".", "!", "?")) or ":" in key.rstrip(":") or val.endswith((".", "?", "!")):
         return None
-    kids = _unwrap_single(row)
-    if len(kids) == 2:
-        pair = _valid_pair(kids[0], kids[1])
-        return [(pair[0], pair[1], row.rect)] if pair else None
-    if len(kids) == 4:
-        first = _valid_pair(kids[0], kids[1])
-        second = _valid_pair(kids[2], kids[3])
-        if first and second:
-            return [(first[0], first[1], row.rect), (second[0], second[1], row.rect)]
-    return None
+    if not key[0].isalpha() or key.casefold() == val.casefold():
+        return None
+    separator = " " if key.endswith((":", "\uff1a")) else ": "
+    return Node(
+        "li", rect=left.rect, children=(label, Node("#text", text=separator, rect=left.rect), value)
+    )
 
 
-def _inline_children(node: Node) -> tuple[Node, ...]:
-    """Flatten block wrappers inside a value cell into inline nodes, preserving links/emphasis."""
-    if node.tag == "#text":
-        return (node,)
-    if node.tag == "br":
-        return (Node("#text", text=" ", rect=node.rect),)
-    if node.tag in {"a", "strong", "b", "em", "i", "del", "s", "sub", "sup"}:
-        kids = _join_inline(node.children)
-        return (replace(node, children=kids),)
-    return _join_inline(node.children)
-
-
-def _join_inline(children: tuple[Node, ...]) -> tuple[Node, ...]:
-    out: list[Node] = []
-    for child in children:
-        if child.tag in _IGNORED_CHILDREN:
-            continue
-        parts = _inline_children(child)
-        if not parts:
-            continue
-        if out and child.tag in _BLOCK_TAGS:
-            prev_text = _collapsed(out[-1])
-            next_text = "".join(_collapsed(p) for p in parts)
-            if prev_text and next_text:
-                out.append(Node("#text", text=" ", rect=child.rect))
-        out.extend(parts)
-    return tuple(out)
-
-
-def _trim_inline(nodes: tuple[Node, ...]) -> tuple[Node, ...]:
-    items = list(nodes)
-    while items and items[0].tag == "#text":
-        stripped = items[0].text.lstrip()
-        if stripped:
-            items[0] = replace(items[0], text=stripped)
-            break
-        items.pop(0)
-    while items and items[-1].tag == "#text":
-        stripped = items[-1].text.rstrip()
-        if stripped:
-            items[-1] = replace(items[-1], text=stripped)
-            break
-        items.pop()
+def _pairs(cells: tuple[Node, ...]) -> tuple[Node, ...]:
+    items = []
+    for left, right in zip(cells[::2], cells[1::2], strict=True):
+        item = _item(left, right)
+        if item is None:
+            return ()
+        items.append(item)
     return tuple(items)
 
 
-def _pair_item(label: str, value_node: Node, rect: Rect | None) -> Node:
-    prefix = Node("#text", text=f"{label}: ", rect=rect)
-    val_parts = _trim_inline(_inline_children(value_node))
-    return Node("li", rect=rect, children=(prefix, *val_parts))
-
-
-def _aligned_pairs(kids: list[Node]) -> bool:
-    """True when even-length children lie on side-by-side rows stacking vertically."""
-    if not all(c.rect is not None for c in kids):
+def _aligned(cells: tuple[Node, ...]) -> bool:
+    """Require actual side-by-side cells, with the same columns on subsequent rows."""
+    boxes = [n.rect for n in cells if n.rect is not None]
+    if len(boxes) != len(cells):
         return False
-    for i in range(0, len(kids), 2):
-        left, right = kids[i].rect, kids[i + 1].rect
-        assert left is not None and right is not None
+    prev_y = None
+    for left, right in zip(boxes[::2], boxes[1::2], strict=True):
         if (
-            abs(left.y - right.y) > max(left.height, right.height, 24.0)
-            or left.x + left.width > right.x + 8.0
+            min(left.width, right.width, left.height, right.height) <= 0
+            or min(left.y + left.height, right.y + right.height) <= max(left.y, right.y)
+            or left.x + left.width > right.x + 2
+            or abs(left.x - boxes[0].x) > 8
+            or abs(right.x - boxes[1].x) > 8
+            or (prev_y is not None and left.y <= prev_y)
         ):
             return False
-        if i >= 2:
-            prev_left = kids[i - 2].rect
-            assert prev_left is not None
-            if left.y < prev_left.y + 4.0:
-                return False
+        prev_y = left.y
     return True
 
 
-def _flat_grid_pairs(node: Node) -> list[tuple[str, Node, Rect | None]] | None:
-    """Match `<dl>` alternating `<dt>/<dd>` pairs or geometry-aligned 2-column CSS grids."""
-    if node.tag not in {"dl", "div", "section"}:
-        return None
-    kids = [c for _, c in _significant(node.children)]
-    if len(kids) < 4 or len(kids) % 2 != 0:
-        return None
-    is_dl = node.tag == "dl" and all(
-        kids[i].tag == "dt" and kids[i + 1].tag == "dd" for i in range(0, len(kids), 2)
-    )
-    if not is_dl and not _aligned_pairs(kids):
-        return None
-    pairs: list[tuple[str, Node, Rect | None]] = []
-    for i in range(0, len(kids), 2):
-        pair = _valid_pair(kids[i], kids[i + 1])
-        if pair is None:
-            return None
-        pairs.append((pair[0], pair[1], kids[i].rect or kids[i + 1].rect))
-    return pairs if len({lbl.casefold() for lbl, _, _ in pairs}) >= 2 else None
+def _flat(node: Node, cells: tuple[Node, ...]) -> tuple[Node, ...]:
+    if len(cells) < 4 or len(cells) % 2:
+        return ()
+    if node.tag == "dl":
+        if any(c.tag != ("dt" if i % 2 == 0 else "dd") for i, c in enumerate(cells)):
+            return ()
+    elif node.tag != "div" or not _aligned(cells):
+        return ()
+    return _pairs(cells)
 
 
-def _convert_runs(node: Node) -> Node:
-    """Convert contiguous runs of >=2 same-tag label/value rows inside `node`."""
-    sig = _significant(node.children)
-    if len(sig) < 2:
+def _row(node: Node) -> tuple[Node, ...]:
+    if node.tag not in {"div", "li"} or CARD_ITEM in node.attrs or CARD_LIST in node.attrs:
+        return ()
+    cells = _children(node)
+    while len(cells) == 1 and cells[0].tag == "div":
+        node = cells[0]
+        cells = _children(node)
+    if len(cells) not in {2, 4} or not any(c.tag == "div" for c in cells):
+        return ()
+    # Two divs stacked in an ordinary prose column are just two paragraphs. Require
+    # a row layout or distinct label/value cell templates repeated by the sibling rows.
+    # A flex container can be vertical and a grid can have a single column: only
+    # table-row establishes the cell relationship without consulting the boxes.
+    if node.styles.get("display") == "table-row":
+        return cells
+    if all(_aligned((left, right)) for left, right in zip(cells[::2], cells[1::2], strict=True)):
+        return cells
+    signature = _shape(cells)
+    if all(left != right for left, right in zip(signature[::2], signature[1::2], strict=True)):
+        return cells
+    return ()
+
+
+def _shape(cells: tuple[Node, ...]) -> tuple[tuple[str, str], ...]:
+    return tuple((c.tag, c.attrs.get("class", "")) for c in cells)
+
+
+def normalize_key_value_rows(node: Node) -> Node:
+    if not node.children or node.tag in _SKIP or CARD_LIST in node.attrs or CARD_ITEM in node.attrs:
         return node
-    out: list[Node] = []
-    replaced = False
-    i = 0
-    while i < len(sig):
-        _, child = sig[i]
-        first_pairs = _row_pairs(child)
-        if first_pairs is None:
-            out.append(child)
-            i += 1
+    cells = _children(node)
+    if node.tag in {"dl", "div"} and (flat := _flat(node, cells)):
+        return replace(node, tag="ul", children=flat)
+    # Keep original whitespace around runs. On a mixed-content parent a space between
+    # two unrelated inline siblings separates real words.
+    result = []
+    start = 0
+    children = node.children
+    while start < len(children):
+        child = children[start]
+        cells = _row(child)
+        first = _pairs(cells) if cells else ()
+        if not first:
+            result.append(normalize_key_value_rows(child))
+            start += 1
             continue
-        run_tag = child.tag
-        run_pairs = list(first_pairs)
-        j = i + 1
-        while j < len(sig) and sig[j][1].tag == run_tag:
-            more = _row_pairs(sig[j][1])
-            if more is None:
+        end = start + 1
+        items = list(first)
+        next_row = end
+        while next_row < len(children):
+            peer = children[next_row]
+            if peer.tag == "#text" and not peer.text.strip():
+                next_row += 1
+                continue
+            more = _row(peer)
+            if (
+                peer.tag != child.tag
+                or _shape(more) != _shape(cells)
+                or not (pairs := _pairs(more))
+            ):
                 break
-            run_pairs.extend(more)
-            j += 1
-        distinct = len({lbl.casefold() for lbl, _, _ in run_pairs})
-        if j - i >= 2 and distinct >= 2:
-            items = tuple(_pair_item(lbl, val, rect) for lbl, val, rect in run_pairs)
-            if node.tag in {"ul", "ol"} and run_tag == "li":
-                out.extend(items)
+            items.extend(pairs)
+            next_row += 1
+            end = next_row
+        if len(items) == len(first):
+            result.append(normalize_key_value_rows(child))
+            start += 1
+        else:
+            if node.tag in {"ol", "ul"} and child.tag == "li":
+                result.extend(items)
             else:
-                out.append(Node("ul", rect=child.rect, children=items))
-            replaced = True
-            i = j
-            continue
-        for k in range(i, j):
-            out.append(sig[k][1])
-        i = j
-    return replace(node, children=tuple(out)) if replaced else node
-
-
-def normalize_key_value_rows(root: Node) -> Node:
-    """Rewrite groups of repeated two-part label/value rows into `- Label: value` lists."""
-    if root.tag in _SKIP_TAGS or not root.children:
-        return root
-    if (flat := _flat_grid_pairs(root)) is not None:
-        items = tuple(_pair_item(lbl, val, rect) for lbl, val, rect in flat)
-        return Node("ul", rect=root.rect, children=items)
-    children = tuple(normalize_key_value_rows(c) for c in root.children)
-    node = (
-        root
-        if all(a is b for a, b in zip(children, root.children, strict=True))
-        else replace(root, children=children)
-    )
-    return _convert_runs(node)
+                result.append(Node("ul", rect=child.rect, children=tuple(items)))
+            start = end
+    return _with_children(node, tuple(result))
