@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from decimal import Decimal
 
 from hearth.engine.snapshot import Node
 
@@ -30,10 +31,14 @@ _BEFORE = rf"(?:R\$|[ACHNSU]{{1,2}}\$|[$€£¥₴₽₹₩₺]|zł|\b(?:{_ISO})
 _AFTER = rf"(?:[$€£¥₴₽₹₩₺円元]|zł|Kč|kr\b|грн\.?|руб\.?|lei\b|Ft\b|\b(?:{_ISO})\b)"  # noqa: RUF001
 # Thousands grouped by a space, a dot, a comma or an apostrophe; decimals by a dot or comma.
 _NUMBER = r"\d{1,3}(?:[ \u00a0\u202f.,']\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?"
-_UNIT = r"(?:\s?/\s?[^\s,;()]{1,12}|\s(?:per|pro|je|za|за|par|por)\s[^\s,;()]{1,12}|\s?[〜~])?"
+# A unit may carry its quantity: "/пог.м", "/ 100 g", "per 100g".
+_PER = r"(?:\d+\s?)?[^\s\d,;()][^\s,;()]{0,11}"
+_UNIT = rf"(?:\s?/\s?{_PER}|\s(?:per|pro|je|za|за|par|por)\s{_PER}|\s?[〜~])?"
 _MONEY = re.compile(
-    rf"(?<![\w.,])(?:{_BEFORE}\s?(?P<a>{_NUMBER})|(?P<b>{_NUMBER})\s?{_AFTER}){_UNIT}"
+    rf"(?<![\w.,])(?:{_BEFORE}\s?(?P<a>{_NUMBER})|(?P<b>{_NUMBER})\s?{_AFTER})(?P<unit>{_UNIT})"
 )
+# A word before the amount that makes it a lowest price, as the page writes it.
+_FROM = re.compile(r"(?:from|starting at|ab|à partir de|dès|desde|vanaf|od|від|от)", re.I)
 # Text this short is the price's own element ("ab 12,90 €", "3 235 грн/м"); it is printed
 # whole, so its qualifier stays in whatever language it is written.
 _OWN_TEXT = 40
@@ -183,3 +188,40 @@ def item_price(root: Node, heading: Node | None) -> str | None:
         for amount in amounts(text):
             found.setdefault(amount.key, amount.shown)
     return next(iter(found.values())) if len(found) == 1 else None
+
+
+def _value(number: str) -> Decimal | None:
+    """The amount's value: "3 235" is 3235, "12,90" is 12.90, "1.299,00" is 1299.00."""
+    cents = re.search(r"[.,](\d{1,2})$", number)
+    digits = re.sub(r"\D", "", number[: cents.start()] if cents else number)
+    if not digits:
+        return None
+    return Decimal(f"{digits}.{cents[1]}" if cents else digits)
+
+
+def declared_unit(root: Node, heading: Node | None, number: Decimal) -> tuple[str, str] | None:
+    """The word before and the unit after the declared amount in the item's own block.
+
+    Only text adjacent to the same amount: ("", "/пог.м") for "3 235 грн/пог.м", ("ab", "")
+    for "ab 12,90 €". None when the block shows the amount bare, or with two different
+    qualifiers, or not at all.
+    """
+    if heading is None:
+        return None
+    found: set[tuple[str, str]] = set()
+    read = 0
+    for piece in _pieces(root, heading):
+        text = " ".join(piece.split())
+        if not text:
+            continue
+        read += len(text)
+        if read > _BLOCK_CHARS:
+            break
+        if _SHIPPING.search(text):
+            continue
+        for match in _MONEY.finditer(text):
+            if _value(match["a"] or match["b"]) != number:
+                continue
+            before = text[: match.start()].strip()
+            found.add((before if _FROM.fullmatch(before) else "", match["unit"].strip()))
+    return found.pop() if len(found) == 1 and found != {("", "")} else None
