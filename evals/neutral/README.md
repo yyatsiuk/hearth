@@ -48,13 +48,12 @@ The default endpoint is `http://127.0.0.1:8081`. The runner keeps a separate rea
 The free toolset needs `uvx` and network access to its two packages. Tavily needs Node's
 `npx` and a key with credits. [Search setup](../../docs/CONFIGURATION.md#search)
 
-To test the protocol build, install it in a separate checkout and point the runner at its
-executable. Omitting `NEUTRAL_HEARTH` tests the current checkout's `.venv/bin/hearth`.
+The published runs used the builds of 2026-11-29 (the protocol run) and 2026-11-30, from
+history that predates this repository's first public commit, so those exact builds cannot
+be checked out here. A run tests the current checkout's `.venv/bin/hearth`; to test another
+build, install it in a separate checkout and set `NEUTRAL_HEARTH` to its executable.
 
 ```sh
-git worktree add --detach "$HEARTH_EVALS_DIR/reader-79ed4d5" 79ed4d5
-uv sync --frozen --project "$HEARTH_EVALS_DIR/reader-79ed4d5"
-export NEUTRAL_HEARTH="$HEARTH_EVALS_DIR/reader-79ed4d5/.venv/bin/hearth"
 uv run --frozen python evals/neutral/neutral_eval.py --help
 uv run --frozen python evals/neutral/neutral_eval.py --dry-run --limit-arm tavily=50 --limit-arm firecrawl=50
 ```
@@ -87,8 +86,8 @@ the same model, executable and settings. `--grade-only` grades pending predictio
 the checkpoint. The public CSV contains only ID, set, arm, verdict, tool-call count, input
 tokens and elapsed seconds. Blank measurements mean the answering call failed.
 
-To repeat the later full run, use the hearth executable built at `75fab5b` and a new
-output, then compare it with the earlier run.
+To repeat the later full run (the build of 2026-11-30), use a new output, then compare
+it with the earlier run.
 
 ```sh
 uv run --frozen python "$kit/neutral_eval.py" --hearth /path/to/later/hearth --arms hearth --out "$run/later.csv"
@@ -138,9 +137,9 @@ all five lists with one baseline, give `--sets core small research all tavily` a
 path together. No benchmark question is used. The command asks for OK, checks that Claude
 loaded the list and made no tool call, then sums input, cache-creation and cache-read tokens.
 
-To compare the historical tool definitions, use the morning hearth build `75fab5b` for
-`small` and `all`. For the afternoon five-tool default and six-tool research list, use
-the definitions merged at `0ec9019b`. Select builds with `--hearth` or `NEUTRAL_HEARTH`.
+The recorded totals come from two builds of 2026-11-30: the morning build for `small` and
+`all`, and the afternoon build that added the five-tool default and the six-tool research
+list. Select a build with `--hearth` or `NEUTRAL_HEARTH`.
 Subtract each session's own baseline first. The benchmark puts the resulting shares on
 the morning run's 590-token basis. Claude Code's version, prompt overhead and the loaded
 definitions can all affect a fresh measurement.

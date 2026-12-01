@@ -92,7 +92,7 @@ uv run --frozen python evals/neutral/neutral_eval.py --dry-run --limit-arm tavil
 
 A live run needs an authenticated Claude Code CLI, Docker running SearXNG for hearth search,
 and `uvx` for the free toolset. The optional Tavily arm also needs `npx` and a key supplied
-by file path. Set `NEUTRAL_HEARTH` to the executable built at `79ed4d5` for the protocol run.
+by file path. A run tests the current build; the protocol run's build predates this repository.
 Run the core first, then resume with the four unrestricted arms. To run just those four,
 use the second command with a fresh output.
 

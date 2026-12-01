@@ -21,7 +21,7 @@ canary string: the questions stay out of the repository and out of any published
 
 | Arm | Tools | Limit |
 |---|---|---|
-| hearth | every tool of the hearth MCP server at main `79ed4d5`, public reads only, a home with no credentials (no paid fallback, no owner browser) | none |
+| hearth | every tool of the hearth MCP server (the build of 2026-11-29), public reads only, a home with no credentials (no paid fallback, no signed-in browser) | none |
 | builtin | Claude Code's WebSearch and WebFetch | none |
 | oss | `mcp-server-fetch` and `duckduckgo-mcp-server` | none |
 | firecrawl | the hosted Firecrawl server without a key: `firecrawl_search` and `firecrawl_scrape` | its keyless allowance; stops when refused |
