@@ -57,8 +57,9 @@ Reddit token request goes straight to the token endpoint and is not covered.
   the page itself (`engine/github_repo.py`): a header of the About facts, the README, the
   top-level names. Folder pages (`/tree/<ref>/<path>`) are read the same way
   (`engine/github_tree.py`): the folder's names and its README. PR `/files` and `/commits` views also use the browser. Pagination stays on the HTTPS API origin.
-  Optional `[adapters.github] token_env` names an environment variable containing a token;
-  the token is sent only to the GitHub API and is never part of a capture or config file.
+  Optional `[adapters.github] credentials` names a Keychain item or the GitHub CLI.
+  A nonempty variable named by `token_env` takes precedence. Only the HTTPS API origin
+  receives the token. See [configuration](../../../../docs/CONFIGURATION.md).
   [Contents](https://docs.github.com/en/rest/repos/contents) and
   [comments](https://docs.github.com/en/rest/issues/comments) documentation.
 - Hugging Face: model and dataset cards from the Hub API (`api/models/<id>`,

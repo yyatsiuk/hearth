@@ -305,15 +305,15 @@ builds lines and blocks from positioned characters. Bookmarks and printed headin
 require matching header and data positions; ambiguous tables keep their rows with an alignment note. A read
 converts at most 300 pages (`PDF_PAGE_CAP`) from `first_page` and says where to continue; a
 read with a `query` has no page cap, only the time limit, since an answer can be on any page.
-Parsing gets 15 s of the 30 s deadline and stops when twice its slowest page would pass it
+Parsing and OCR use the time left in the call. The early-stop estimate uses the slowest page’s parsing time, excluding OCR
 (`pdf_time_limit`, not cached). Files stop at 50 MiB, other direct reads at 5 MiB. Reading a
 large PDF's tail by range was tried and not built: pages in the gap lose words silently.
 
 **Scanned pages (OCR).** On macOS a page with no text layer, or under 20 words over a large
 image, is rendered at 200 dpi and read by Apple's Vision framework in the same subprocess
 (`engine/pdf_ocr.py`), with the warning `pdf_ocr` and a header line saying the text may
-misread characters. A first recognition is sometimes very slow for an unknown reason, so each
-gets only the time left and a detached warm-up process loads the engine. Pages turned 90
+misread characters. An OCR timeout reports how many pages yielded text and where to resume.
+A detached warm-up process loads the engine after a timeout. Pages turned 90
 degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
 
 **Office files** are recognised by content type or by the parts inside the ZIP: Word through
@@ -354,8 +354,8 @@ timeout that says whether the site sent anything.
 A timeout after reaching the site, or a reset connection, is remembered per address for two
 minutes per daemon (`engine/recent_failures.py`, 512 addresses); a repeat answers at once
 with its age unless `fresh` or a longer `timeout_s`. In one batch or `evidence` call, a
-certain refusal by a check stops the host's other addresses with that refusal
-(`engine/sibling_refusals.py`); rate limits and bare 401s do not count.
+certain refusal by a check wakes the host’s pending reads with that refusal; rate limits and bare 401s do not count.
+A blocked batch page’s retries and queue waits end at its original wall-clock limit. A one-address batch observes an explicit timeout from the start.
 
 #### Wording
 
@@ -514,14 +514,14 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
 6. Remove publisher controls outside the Open Graph headline's story.
 7. On an article naming its body, remove what follows it (`engine/article_tail.py`).
-8. Warn below a quarter of visible text retained. An empty article behind a loading screen is `not_rendered`.
+8. Warn below a quarter of visible text retained. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
 
 ### Markdown
 
 ATX headings, absolute links without tracking parameters, code with its whitespace and no
-gutters, GFM tables with one copy of each cell, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
+gutters, GFM tables with their captions and cell boundaries, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
 SVGs, `[Image: alt]` lines for described images. Spaces go between touching inline items
-(`engine/inline_text.py`). `screenshots=true` and `images=true` are opt-in.
+(`engine/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
 
 ### Repository homepages
 
@@ -570,7 +570,7 @@ jobs than were read says so (`board_list_not_read`).
 | `consent_wall` | — | Needs a consent choice |
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `browser_refused`, `policy_refused` | The error in one line |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content, warning on top |
 
 A wall's body is empty. A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
@@ -604,7 +604,7 @@ route, field and limit.
 page (any status but 404 or 410, a timeout, a network error, an unparsable payload), the
 router continues down the ladder within what is left of the deadline, and an `ok` page is
 returned with `site_api_unavailable`. Any other outcome returns the adapter's own failure,
-because it is the more accurate report: an exhausted anonymous quota says when to retry. A
+because it is the more accurate report: a GitHub quota refusal names the credential setting and any failed lookup. A
 404 or 410 from the endpoint is the site's answer: `not_found`, no second read.
 
 **Cool-down.** An endpoint that says it is out of quota is not asked again for a while
@@ -626,7 +626,7 @@ inside links or headings go when images are off. No visible word is lost.
 **A registry's API address reads as its page.** `pypi.org/pypi/<name>/json` and
 `registry.npmjs.org/<name>` (and `/latest`) return the adapter's reading with `Latest
 version:` on its first lines, because read as a file the version sat far past the first
-output window. One version's metadata is unchanged. PyPI's endpoint is read under a 32 MiB
+output window. Single and batch queries can read fields from the underlying version record, including cached reads. PyPI's endpoint is read under a 32 MiB
 cap (`PYPI_MAX_BYTES`): a project document lists every file of every release.
 
 **Hugging Face.** The card's licence and paper tags sit in buttons the reader drops, so the
@@ -722,7 +722,7 @@ defaults.
 requests for single reads; crawl and batch use the adaptive scheduler (section 4, Crawl
 scheduling), and explicit defaults and host rules are hard caps on it. Pacing state lives in
 the daemon, so it holds across sessions. Single reads wait inside the page deadline,
-`evidence` inside the call's wall time, batch pages until the batch deadline, crawl pages in
+`evidence` inside the call's wall time, batch pages until the batch deadline or a confirmed block’s page limit, crawl pages in
 their own budget. A request marked urgent (an `evidence` call's plain request beside a
 render) goes first in its host's queue; concurrency and spacing still apply.
 
@@ -861,23 +861,23 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (`passage_subjects.py`); a list question's first rows; card grids as compact records;
   list items with their values (`passage_value_items.py`); a value with the line that dates
   it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
-- **Ranking otherwise.** A named section can lead even on a fitting page. English how-to questions can name a gerund heading. A partial match yields to prose covering more of the question than the section opening.
+- **Ranking otherwise.** A named entry wins among siblings with shared fields, even on a fitting page. Document link labels can identify a downloads section. English how-to questions can name a gerund heading. A partial match yields to prose covering more of the question than the section opening.
   Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
   heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
   section is preferred, and related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
-  run of letters (`passage_ranking.py`).
+  run of letters, including Hangul compounds. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
 - **Pages with facts.** Product reads within budget can return the requested fields, table or FAQ answer.
   Longer product reads and focused place or job reads lead with the page's facts (section 5).
   Hours questions keep the hours, closure notices and address together (`passage_hours.py`).
 - **Absent means absent.** The reply names missing terms after checking ordinary forms
-  (abbreviations, plurals, separators), printed identifiers, version components and substrings in unspaced scripts. On fitting pages,
+  (abbreviations, plurals, grouped or decimal numbers), printed identifiers, version components, and the same script and compound matches used in selection. On fitting pages,
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
   and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
-  The reply includes skip counts and word counts within `max_chars`, shows repeated sections once (`passage_repeats.py`),
+  A whole page uses the status word count on both sides. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
   names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget
   comes back whole when no compact answer or named section takes precedence: cutting it to matching passages lost
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question
@@ -898,7 +898,7 @@ times in time-named fields are shown as ISO UTC and the header says which. Field
 most records win the room; fields empty everywhere or left out are named, nothing is dropped
 silently. A question naming fields leads each line with them; a question that picks records
 (an identifier, a quoted value, a glob, a date window, `newest`, a `$` path such as
-`$.results[0]`) gets the selection reply with zero-based source paths. One large object is
+`$.results[0]`) gets the selection reply. A resolved path such as `info.requires_dist` returns its value before sibling arrays are considered. One large object is
 shown as labelled leaves by path within 3,000 characters. An empty list is said in words
 ("The source answered with an empty list ($.results): no record matched this request.").
 XML lists (Atom entries, RSS items) use the same rows. **SDMX-JSON** data messages
@@ -1205,10 +1205,10 @@ alternates the lists (`search/comparison.py`).
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.
 - **Off-topic engines** (`search/topic.py`). An engine none of whose results shares a topic word
-  with the query, while another engine's do, is reported `off-topic for this query` and its
-  pages go below the others. Topic words are four characters or more, or a character pair; a
-  five-letter prefix or a transliterated address counts. There is no list of sites or
-  languages. `evals/tools/multilingual_search.py` measures it (12 questions, 11 languages).
+  with the query, while another engine's do, is `off-topic for this query`; pages only such engines listed are left out
+  (shared pages stay), with a count and a next step when under three remain. Topic words are four
+  NFD base letters or more, or a character pair; a five-letter prefix or a transliterated address
+  counts. No list of sites or languages; `evals/tools/multilingual_search.py` measures it.
 
 ### Deep search
 

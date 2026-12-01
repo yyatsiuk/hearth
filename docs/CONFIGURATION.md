@@ -210,7 +210,9 @@ log_backups = 3
 # client_id = "..."
 # client_secret = "..."       # or HEARTH_ADAPTERS__REDDIT__CLIENT_SECRET
 [adapters.github]
-# token_env = "GITHUB_TOKEN"  # the name of an environment variable holding a token
+# credentials = "gh-cli"                  # GitHub CLI for github.com
+# credentials = "keychain:hearth-github"  # alternative macOS Keychain service
+# token_env = "GITHUB_TOKEN"              # takes precedence if nonempty in the daemon
 [adapters.stackexchange]
 # api_key = "..."
 
@@ -238,6 +240,21 @@ min_time_s = 5                # least time left in the read's deadline to look f
 # egress = "direct"             # optional fixed route; machine pins take precedence
 # note = "Use the dedicated tool for this site."
 ```
+
+To use a token for `hearth changes` and GitHub README, issue and pull request reads,
+uncomment one `credentials` line above. For Keychain, enter the token at the prompt.
+
+```sh
+/usr/bin/security add-generic-password -a "$USER" -s hearth-github -U -w
+```
+
+With `gh-cli`, hearth runs `gh auth token --hostname github.com`. It looks for an
+executable `gh` in the absolute directories on the daemon’s `PATH` in order, then
+`/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. The token is loaded on first
+use and kept in the daemon’s memory. An HTTP 401 from the GitHub API triggers one new
+lookup and retry for a request that sent a token. A nonempty `token_env` in the daemon takes
+precedence. Run `hearth doctor` to see the source the daemon uses or recheck a failed
+lookup after correcting it. The credential check makes no GitHub request.
 
 Chrome is found in `/Applications` or `~/Applications` on macOS. For another location set
 `[browser] chrome_app` to an absolute `.app` or executable path. An invalid explicit path

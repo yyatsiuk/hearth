@@ -6,12 +6,12 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, TypeAdapter
 
 from hearth.changes.versions import looks_prerelease
 from hearth.engine.changes.registry import when
+from hearth.github_auth import api_origin
 
 PER_PAGE = 100
 
@@ -76,9 +76,8 @@ def next_page(headers: Mapping[str, str]) -> str | None:
     match = re.search(r'<([^>]+)>;\s*rel="next"', headers.get("link", ""))
     if not match:
         return None
-    parts = urlsplit(match[1])
     # Paging must stay on the API origin; any other host is refused, not followed.
-    if parts.scheme != "https" or parts.hostname != "api.github.com":
+    if not api_origin(match[1]):
         raise ValueError("GitHub pagination left its API host")
     return match[1]
 

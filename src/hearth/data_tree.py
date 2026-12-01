@@ -83,6 +83,20 @@ def resolve_path(value: Data, path: Path) -> tuple[Data] | None:
     return (value,)
 
 
+def requested_path(value: Data, query: str) -> Path | None:
+    """Literal keys win. An unrooted path must resolve; a dotted search term may be prose."""
+    text = query.strip()
+    if isinstance(value, dict) and text in value:
+        return (text,)
+    if rooted := exact_path(text):
+        return rooted
+    text = text.removeprefix("`").removesuffix("`")
+    if not text or not isinstance(value, dict):
+        return None
+    path = exact_path("$." + text)
+    return path if path and len(path) > 1 and resolve_path(value, path) is not None else None
+
+
 def _xml(node: Element, depth: int = 0) -> Data:
     if depth > 48:
         raise ValueError("XML nesting too deep for a preview")

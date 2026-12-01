@@ -6,7 +6,7 @@ import pytest
 from mcp.types import CallToolResult
 
 from hearth import mcp_server
-from hearth.models import CrawlPage, CrawlResult, SearchResponse, SearchResult
+from hearth.models import CrawlPage, CrawlResult, DocStats, SearchResponse, SearchResult
 from hearth.output import render_crawl, render_document, render_search
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
@@ -56,6 +56,7 @@ def test_an_adapter_read_names_its_source_once() -> None:
 
 def _response() -> SearchResponse:
     doc = page("https://example.com/a", text=" ".join(f"word w{i}" for i in range(2000)))
+    doc = doc.model_copy(update={"stats": DocStats(words=4000)})
     result = SearchResult(title="A", url="https://example.com/a", document=doc)
     # The query matches the page: an unmatched query gets a short page map instead.
     return SearchResponse(query="word", results=(result,))
@@ -77,4 +78,4 @@ async def test_mcp_search_passes_the_per_page_cap(monkeypatch: pytest.MonkeyPatc
     )
     assert isinstance(result, CallToolResult) and not result.is_error
     text = "\n".join(item.text for item in result.content if item.type == "text")
-    assert len(text) < 2500 and "showing 222 of 4,000 words" in text
+    assert len(text) < 2500 and "showing about 222 of 4,000 words" in text

@@ -2,7 +2,9 @@
 
 import re
 
+from hearth.models import DocStats
 from hearth.output import render_document
+from hearth.passage_counts import visible_words
 from tests.support.fake_engine import page
 
 URL = "https://example.com/guide"
@@ -45,8 +47,84 @@ def test_a_section_cut_short_counts_its_own_total() -> None:
     assert 880 <= total <= 960
 
 
-def test_a_page_reply_keeps_its_reader_scaled_count() -> None:
-    doc = page(URL, text=guide(500, 900))
-    doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 1000})})
-    text = render_document(doc, 1500, query="flash size")
-    assert "of 1,000 words" in text
+def test_a_clipped_page_counts_visible_words_and_keeps_the_status_total() -> None:
+    text = '## Usage\n\n1. [**Read** guide](https://example.com/target "link title")\n2. 東京'
+    doc = page(URL, text=text + "\n\n## Other\n\n" + "extra " * 100)
+    for total, expected in ((434, 5), (3, 3), (0, 0)):
+        reply = render_document(
+            doc.model_copy(update={"stats": DocStats(words=total)}), 180, query="Usage"
+        )
+        assert f"showing about {expected} of {total} words" in reply
+        assert f" · {total} words · " in reply
+
+
+def test_only_the_requested_sections_visible_words_contribute() -> None:
+    markdown = '## Usage\n\n1. [Open form](guide "extra hidden title")\n\n## Other\n\nOther words'
+    doc = page(URL, text=markdown).model_copy(update={"stats": DocStats(words=734)})
+    reply = render_document(doc, query="form", section="Usage")
+    assert " · 734 words · " in reply and "showing 3 of 3 words" in reply
+
+
+def test_shown_count_comes_from_the_quoted_body_after_image_filtering() -> None:
+    markdown = "## 안내\n\n[[Image: 지도 미리보기]](https://example.com/map)\n\n- 주소: 광장 앞"
+    doc = page(URL, text=markdown).model_copy(update={"stats": DocStats(words=434)})
+    reply = render_document(doc, query="주소")
+    body = BODY.search(reply)
+    assert body and "광장 앞" in body[2] and "Image:" not in body[2]
+    assert "showing about 7 of 434 words" in reply
+
+
+def test_complete_cjk_table_uses_the_exact_status_even_when_markdown_count_differs() -> None:
+    markdown = "# Rates\n\n| City | Cost |\n| --- | --- |\n| 北京 | $21 |"
+    doc = page(URL, text=markdown).model_copy(update={"stats": DocStats(words=17)})
+    reply = render_document(doc, 3000, query="Cost for 北京")
+    assert markdown in reply and "showing 17 of 17 words." in reply
+
+
+def test_a_whole_received_fragment_is_still_only_part_of_the_page() -> None:
+    doc = page(URL, text="Read the guide.")
+    doc = doc.model_copy(
+        update={
+            "stats": DocStats(words=100),
+            "diagnostics": doc.diagnostics.model_copy(
+                update={"warnings": ("Document truncated at character 15",)}
+            ),
+        }
+    )
+    reply = render_document(doc, query="guide")
+    assert "showing about 3 of 100 words in the received part" in reply
+
+
+def test_table_header_repeated_across_a_gap_cannot_borrow_words_from_omitted_rows() -> None:
+    rows = "\n".join(f"| k{i} | line omitted |" for i in range(16))
+    markdown = (
+        "## Values\n\n| Key | Value |\n| --- | --- |\n| alpha | singular first |\n"
+        f"{rows}\n| omega | singular final |\n\n## Other\n\nWords Key Value Values and so on."
+    )
+    doc = page(URL, text=markdown).model_copy(update={"stats": DocStats(words=90)})
+    reply = render_document(doc, 200, query="singular")
+    assert reply.count("| Key | Value |") == 2
+    assert "showing about 9 of 90 words." in reply
+
+
+def test_visible_count_preserves_inline_words_and_reads_cell_boundaries() -> None:
+    markdown = (
+        "| Item | Cost |\n|---|---|\n|[pre**fix**][page]|four<br>five|\n\n"
+        "1. `literal code` plus A<sup>2</sup>.\n\n"
+        '[page]: https://example.com/path "hidden title words"'
+    )
+    assert visible_words(markdown) == 9
+    assert visible_words("Read this\x0bline") == 3
+    assert visible_words("<!DOCTYPE html>") == 0
+    assert visible_words('Read <span style="display: none">extra words here</span> this.') == 2
+
+
+def test_record_header_counts_the_assembled_citation_once() -> None:
+    summary = "# Permit\n\nPublic register\n\nPublished today"
+    markdown = summary + "\n\n## Details\n\nPublic register\n\nCovered lakes and rivers."
+    doc = page(URL, text=markdown).model_copy(
+        update={"meta": {"record_summary_chars": str(len(summary))}, "stats": DocStats(words=12)}
+    )
+    reply = render_document(doc, query="rivers")
+    assert reply.count("Public register") == 1
+    assert "showing about 10 of 12 words." in reply

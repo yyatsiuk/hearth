@@ -117,6 +117,20 @@ def target(url: str) -> tuple[str, str] | None:
     return None
 
 
+def record_address(url: str) -> str | None:
+    """The manifest URL only when the caller requested that record, including a scoped alias."""
+    try:
+        registry = target(url)
+    except ValueError:
+        # The batch reader classifies malformed addresses individually.
+        return None
+    if registry is None:
+        return None
+    name, endpoint = registry
+    record = endpoint + "/latest" if name == "npm" else endpoint
+    return record if unquote(url.rstrip("/")) == unquote(record) else None
+
+
 def rst_markdown(source: str) -> str:
     """Preserve prose and literal blocks in common PyPI RST descriptions (requests eval)."""
     lines = source.splitlines()

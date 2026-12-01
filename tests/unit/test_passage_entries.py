@@ -1,0 +1,96 @@
+from hearth.passages import select
+
+
+def test_named_offices_keep_their_fields_on_both_sides_of_the_page_budget() -> None:
+    page = (
+        "# Directory\n\n### The Address Hall\n\n- Counter\n\nPhone: 77\n\n"
+        "### Larch\n\n- Counter\n\nPhone: 18\n\n[Directions](https://example.org/18)\n\n"
+        "### Elm\n\n- Counter\n\nPhone: 30"
+    )
+    for limit in (125, 500):
+        text = select(page, "Larch address phone 12345", limit).text
+        assert "### Larch" in text and "[Directions](https://example.org/18)" in text
+        assert "The Address Hall" not in text and "### Elm" not in text
+    text = select(page, "Larch and Elm phone", 500).text
+    assert "### Larch" in text and "### Elm" in text and "The Address Hall" not in text
+
+
+def test_entry_labels_can_name_short_values_and_hyphenated_line_names() -> None:
+    page = "# Routes\n\n**Line 2-Green**\n\nFirst: 07:00\n\n**Line 1-Blue**\n\nFirst: 05:30"
+    text = select(page, "Line 1 Blue first departure", 300).text
+    assert "Line 1-Blue" in text and "05:30" in text and "07:00" not in text
+
+
+def test_month_names_under_different_years_keep_the_requested_year() -> None:
+    page = (
+        "# Public meetings\n\n## 2025 calendar\n\n**November**\n\nRoom: Annex\n\n"
+        "**December**\n\nRoom: Annex\n\nDays 9-10\n\n## 2026 calendar\n\n"
+        "**November**\n\nDates pending\n\n**December**\n\nDays 8-9"
+    )
+    for limit in (125, 500):
+        text = select(page, "December 8-9 2026", limit).text
+        assert "## 2026 calendar" in text and "Days 8-9" in text
+        assert "2025 calendar" not in text and "November" not in text and "9-10" not in text
+
+
+def test_ordinary_chapter_named_incidentally_does_not_hide_an_answer() -> None:
+    page = (
+        "# Workshop\n\n## Rope\n\nSoft twine is sold by length.\n\n[Learn more](https://example.org/rope)\n\n"
+        "## Fixtures\n\nFit the rope to the spindle with a clamp.\n\n[Learn more](https://example.org/fixtures)"
+    )
+    assert "with a clamp" in select(page, "how to fit the rope to the spindle", 300).text
+
+
+def test_incidental_heading_elsewhere_does_not_hide_a_named_office() -> None:
+    page = (
+        "# Directory\n\n## Larch\n\nPhone: 101\n\n## Elm\n\nPhone: 202\n\n"
+        "## Questions\n\n### Address\n\nWhy is my address required?\n\n"
+        "### Status\n\nWhen does my order ship?"
+    )
+    text = select(page, "Larch address phone", 500).text
+    assert "Phone: 101" in text and "Phone: 202" not in text and "Questions" not in text
+
+
+def test_document_links_beat_an_introduction_and_keep_their_addresses() -> None:
+    page = (
+        "# Plate A-7\n\n## Download instructions\n\nDownload a PDF viewer for plate A-7.\n\n"
+        "## Plates and downloads\n\n"
+        "[Plate A-7 (PDF)](https://example.org/plate.pdf)\n\n"
+        "[Instructions for plate A-7 (PDF)](https://example.org/notes.pdf)\n\n"
+        "## Dates\n\nNew this year."
+    )
+    text = select(page, "Plate A-7 PDF download instructions", 450).text
+    assert text.startswith("# Plate A-7\n\n## Plates and downloads")
+    assert "plate.pdf)" in text and "notes.pdf)" in text and "PDF viewer" not in text
+    # Only the URL names the requested document.
+    other = page.replace("Plate A-7 (PDF)", "News").replace(
+        "Instructions for plate A-7 (PDF)", "Fees"
+    )
+    assert "PDF viewer" in select(other, "Plate A-7 PDF download instructions", 450).text
+
+
+def test_a_named_price_can_be_the_first_row_in_a_table_without_column_labels() -> None:
+    page = (
+        "# Park\n\n## Tickets\n\n| Day admission | 18 €† |\n| --- | --- |\n"
+        "| Night admission | 12 € |\n\n† Includes trail access.\n\n"
+        "## Questions\n\nBuy a day admission ticket online."
+    )
+    result = select(page, "ticket price day admission", 800)
+    assert not result.absent and "† Includes trail access." in result.text
+    text = result.text
+    assert "## Tickets" in text and "| Day admission | 18 €† |" in text
+    assert "Questions" not in text and "Night admission" not in text
+
+
+def test_link_match_fits_even_after_a_long_section_introduction() -> None:
+    docs = "## Forms and downloads\n\n"
+    links = "[Form B-8 (PDF)](/form.pdf)\n\n[Instructions for form B-8 (PDF)](/notes.pdf)"
+    page = (
+        "# Handbook\n\n"
+        + docs
+        + ("A copy can be printed before the meeting. " * 10)
+        + "\n\n"
+        + links
+    )
+    text = select(page, "form B-8 PDF download instructions", 145).text
+    assert len(text) <= 145 and "/notes.pdf)" in text and "/form.pdf)" in text

@@ -8,7 +8,7 @@ import pytest
 
 from hearth.config import Settings
 from hearth.engine.adapters.capture import AdapterCapture
-from hearth.engine.adapters.fetch import FetchContext, _github_headers
+from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.direct import DirectClient, RawResource
 from tests.support.engine_defaults import SchemeGate
 
@@ -51,6 +51,6 @@ async def test_github_uses_only_named_token_and_does_not_save_request_headers(
 
     async with DirectClient(SchemeGate(), transport=httpx.MockTransport(handle)) as direct:
         ctx = context(direct, settings)
-        resource = await ctx.fetch("https://api.github.com/repos/o/r", headers=_github_headers(ctx))
+        resource = await ctx.github_api("https://api.github.com/repos/o/r")
     assert "synthetic-token" not in settings.model_dump_json()
     assert "authorization" not in resource.headers

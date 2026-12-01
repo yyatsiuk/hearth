@@ -20,10 +20,12 @@ from hearth.passage_blocks import (
     without_captions,
 )
 from hearth.passage_field_values import stated
+from hearth.passage_literal import asked_words
+from hearth.passage_spelling import grouped_digits, substring_word
 from hearth.passage_units import Unit, passages, units
 from hearth.passage_value_runs import value_runs
 from hearth.search.features import quoted_phrases
-from hearth.search.words import WORD_OR_MARK, script_words, tokens, unspaced
+from hearth.search.words import WORD_OR_MARK, script_words, tokens
 
 # Split camel case before folding case. Word boundaries already separate dots and dashes.
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")
@@ -82,20 +84,26 @@ def _plain(text: str) -> str:
 
 def _pattern(query: str) -> re.Pattern[str]:
     plain = _plain(query)
+    runs: list[str] = []
+    if substring_word(plain):
+        words = asked_words(plain)
+        runs = [w for w in words if substring_word(w)]
+        plain = " ".join(w for w in words if not substring_word(w))
     # The shared tokenizer preserves C++ and dotted names. Also search the component words,
     # except a short number: "10" of "10-Q" matched milestone 10 in a filing's tables.
     parts = {w for w in tokens(re.sub(r"[.-]", " ", plain)) if not (w.isdecimal() and len(w) < 3)}
     terms = set(tokens(plain)) | parts
     terms.update(w for w in script_words(plain) if not w.isascii())
     terms -= _QUERY_HELPERS
-    if not terms:
+    if not terms and not runs:
         return re.compile(r"(?!)")
     ordered = sorted(terms, key=lambda w: (-len(w), w))
     # A word of a script written without spaces sits inside a run of letters ("地址" in
     # "大厅地址"): it needs no word boundary, which a spaced word does. A vowel sign is part
     # of a Hindi word: "कर" is not a word of "करें".
-    bare = [re.escape(w) for w in ordered if unspaced(w)]
-    bounded = [re.escape(w) for w in ordered if not unspaced(w)]
+    # Match each printed run as a contiguous substring, never as scattered bigrams.
+    bare = [re.escape(w) for w in sorted(set(runs), key=lambda w: (-len(w), w))]
+    bounded = [re.escape(w) for w in ordered if not substring_word(w)]
     edge = WORD_OR_MARK if not plain.isascii() else r"\w"
     around = f"(?<!{edge})(?:" + "|".join(bounded) + f")(?!{edge})"
     return re.compile("|".join(([around] if bounded else []) + bare))
@@ -118,7 +126,8 @@ def _matcher(
     query: str, required: re.Pattern[str] | None = None, printed: Sequence[str] = ()
 ) -> Callable[[str], Hit]:
     query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
-    words = query
+    words = grouped_digits(query)
+    numbers = any(c.isdecimal() for c in words)
     for phrase in printed:
         words = words.replace(phrase, " ")
     pattern = _pattern(words)
@@ -133,7 +142,7 @@ def _matcher(
     query_pairs = set(pairwise(pattern.findall(_plain(words))))
     # "401(k)" names a plan; "$401" in a table is an amount. A number the question does
     # not write as money does not match money (irs.gov Publication 15-T, 2026-11-26).
-    money = {m[1] for m in _MONEY.finditer(_plain(query))}
+    money = {m[1] for m in _MONEY.finditer(grouped_digits(_plain(query)))}
 
     def counted(text: str, m: re.Match[str]) -> bool:
         return not (
@@ -152,6 +161,8 @@ def _matcher(
         # A photo caption repeats the product name once per photo. It is never the answer,
         # and it outranked a listing's own price lines (cars.com results, 2026-11-25).
         plain = _plain(without_captions(text))
+        if numbers:
+            plain = grouped_digits(plain)
         found = [m for m in pattern.finditer(plain) if counted(plain, m)]
         quoted = tuple(p for p, regex in phrases.items() if regex.search(plain))
         if not found and not references and not quoted:
@@ -319,6 +330,11 @@ class Evidence:
 
 
 def _hit(block: Block, match: Callable[[str], Hit]) -> Hit:
+    if block.path and block.text:
+        heading = block.path[-1]
+        if heading.list_heading and block.word_start == heading.word_start + heading.words:
+            # A list-wrapped heading identifies the first value, even when it is just a number.
+            return match(heading.title + " " + block.text)
     hit = match(block.text)
     if hit.terms or not block.path or not block.path[-1].table:
         return hit

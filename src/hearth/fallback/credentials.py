@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import re
+import shutil
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, SecretStr
@@ -11,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 logger = logging.getLogger(__name__)
 _FILE_LIMIT = 64 * 1024
 _KEY_LIMIT = 4096
-_KEYCHAIN_TIMEOUT_S = 5
+_COMMAND_TIMEOUT_S = 5
 
 
 class _CliCredentials(BaseModel):
@@ -19,7 +20,7 @@ class _CliCredentials(BaseModel):
     apiKey: SecretStr
 
 
-def _validated(value: str) -> SecretStr:
+def validated_key(value: str) -> SecretStr:
     value = value.strip()
     if not value or len(value) > _KEY_LIMIT or any(not 33 <= ord(char) <= 126 for char in value):
         raise ValueError("Invalid provider credential")
@@ -32,22 +33,30 @@ def _cli_key() -> SecretStr:
         payload = source.read(_FILE_LIMIT + 1)
     if len(payload) > _FILE_LIMIT:
         raise ValueError("Credential file exceeds size limit")
-    return _validated(_CliCredentials.model_validate_json(payload).apiKey.get_secret_value())
+    return validated_key(_CliCredentials.model_validate_json(payload).apiKey.get_secret_value())
 
 
-async def _keychain_key(service: str) -> SecretStr:
+def _gh_executable() -> str:
+    # Desktop daemons often lack Homebrew on PATH. Never search a relative PATH entry.
+    directories = [p for p in os.get_exec_path() if Path(p).is_absolute()]
+    for directory in dict.fromkeys(
+        [*directories, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+    ):
+        if executable := shutil.which(str(Path(directory) / "gh")):
+            return executable
+    raise ValueError("GitHub CLI unavailable")
+
+
+async def _command_key(*command: str) -> SecretStr:
     process = await asyncio.create_subprocess_exec(
-        "/usr/bin/security",
-        "find-generic-password",
-        "-s",
-        service,
-        "-w",
+        *command,
+        stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
     try:
         assert process.stdout is not None
-        async with asyncio.timeout(_KEYCHAIN_TIMEOUT_S):
+        async with asyncio.timeout(_COMMAND_TIMEOUT_S):
             try:
                 await process.stdout.readexactly(_KEY_LIMIT + 2)
             except asyncio.IncompleteReadError as exc:
@@ -56,7 +65,7 @@ async def _keychain_key(service: str) -> SecretStr:
                 raise ValueError("Credential output exceeds size limit")
             if await process.wait() != 0:
                 raise ValueError("Credential lookup failed")
-        return _validated(payload.decode("utf-8"))
+        return validated_key(payload.decode("utf-8"))
     finally:
         if process.returncode is None:
             process.kill()
@@ -67,18 +76,22 @@ async def load_api_key(reference: str) -> SecretStr | None:
     try:
         if reference == "firecrawl-cli":
             return await asyncio.to_thread(_cli_key)
+        if reference == "gh-cli":
+            return await _command_key(_gh_executable(), "auth", "token", "--hostname", "github.com")
         kind, separator, name = reference.partition(":")
         if kind == "env" and separator and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-            return _validated(os.environ.get(name, ""))
+            return validated_key(os.environ.get(name, ""))
         if (
             kind == "keychain"
             and separator
             and 0 < len(name) <= 256
             and not any(ord(char) < 32 or ord(char) == 127 for char in name)
         ):
-            return await _keychain_key(name)
+            return await _command_key(
+                "/usr/bin/security", "find-generic-password", "-s", name, "-w"
+            )
         raise ValueError("Invalid credential reference")
     except (OSError, ValueError, TimeoutError):
         # Exception text may contain credential JSON, reference values, or subprocess output.
-        logger.warning("Fallback provider credential unavailable")
+        logger.warning("Provider credential unavailable")
         return None

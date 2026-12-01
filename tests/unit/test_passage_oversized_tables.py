@@ -1,5 +1,6 @@
 """A table larger than the budget still answers a question about one of its rows."""
 
+from hearth.engine.adapters.common import html_markdown
 from hearth.passage_blocks import blocks
 from hearth.passage_ranking import answering_rows
 from hearth.passages import select
@@ -78,3 +79,46 @@ def test_a_continuation_row_stays_with_the_row_that_labels_it() -> None:
     assert label + "\n|  | 37 combined mpg | $1,500 |" in reply
     # A values row may never appear without the vehicle it belongs to.
     assert "40 combined mpg" not in reply and len(reply) <= 500
+
+
+def test_a_row_shared_by_tables_retains_its_own_price_basis_and_periods() -> None:
+    def series(basis: str, amount: str) -> str:
+        title = f"Table: Annual output. {basis} prices in coins¹."
+        header = "| Region | 2031 | 2032 |\n| --- | --- | --- |"
+        rows = [f"| District {i} | 2 300 | 5 600 |" for i in range(30)]
+        rows.append(f"| North district, all outlets | {amount} | 89 |")
+        return "\n\n".join(
+            ("- Annual output", "  Download options", "  " + title, header + "\n" + "\n".join(rows))
+        )
+
+    summary = "| Region | 2031 | 2032 |\n| --- | --- | --- |\n| North district | 3.5% | 5% |"
+    source = "\n\n".join([summary, series("Historic", "2 399"), series("Current", "1 234 567")])
+    reply = select(source, "Current prices coins North district 2031", 450).text
+
+    assert "Table: Annual output. Current prices in coins¹." in reply
+    assert (
+        "| Region | 2031 | 2032 |" in reply
+        and "| North district, all outlets | 1 234 567 | 89 |" in reply
+    )
+    assert "2 399" not in reply and "3.5%" not in reply and len(reply) <= 450
+
+
+def test_a_heading_inside_a_caption_identifies_the_table_for_a_row_query() -> None:
+    header = "<tr><th>Region</th><th>2031</th><th>2032</th></tr>"
+    summary = f"<table>{header}<tr><td>North district</td><td>3.5%</td><td>5%</td></tr></table>"
+
+    def series(basis: str, amount: str) -> str:
+        caption = f"<caption><h5>Annual output. {basis} prices in coins¹.</h5></caption>"
+        rows = "".join(
+            f"<tr><td>District {i}</td><td>2 300</td><td>89</td></tr>" for i in range(30)
+        )
+        north = f"<tr><td>North district, all outlets</td><td>{amount}</td><td>89</td></tr>"
+        return f"<table>{caption}{header}{rows}{north}</table>"
+
+    page = html_markdown(summary + series("Historic", "2 399") + series("Current", "1 234 567"), "")
+    reply = select(page, "Current prices coins North district 2031", 450).text
+
+    assert "##### Annual output. Current prices in coins¹." in reply
+    assert "| Region | 2031 | 2032 |" in reply
+    assert "| North district, all outlets | 1 234 567 | 89 |" in reply
+    assert "Historic" not in reply and "3.5%" not in reply

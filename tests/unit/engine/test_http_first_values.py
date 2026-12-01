@@ -50,6 +50,7 @@ def article(markup: str) -> str:
         ("<h2><strong>NaN</strong> APY</h2>", True),
         ("<p>Your quote is {{ }} today.</p>", True),
         ("<p>Balance: {{ }}</p>", True),
+        ("<p>Balance:</p><p>{{total}}</p>", True),
         ("<h2>{{ rate }}% APY</h2>", True),
         ("<p>Amount: ${}</p>", True),
         (

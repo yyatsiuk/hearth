@@ -150,7 +150,7 @@ async def test_document_passages_navigation_and_full_save(tmp_path: Path) -> Non
     assert publisher.calls == gate.admitted == [API, HTML, API, HTML]
     assert "Publisher tooltip" not in doc.markdown and "printed page ornament" not in doc.markdown
     assert "Printed header" in doc.markdown
-    assert "Periodic fees" in doc.markdown and "| Standard | $42 |" in doc.markdown
+    assert doc.markdown.count("Periodic fees") == 1 and "| Standard | $42 |" in doc.markdown
     assert "A separately issued replacement" in doc.markdown
     assert "Back to citation" not in doc.markdown
 

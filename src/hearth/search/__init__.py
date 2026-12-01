@@ -4,7 +4,7 @@ optional page reads through the engine (to order a deep search, or to return pag
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -42,7 +42,7 @@ from hearth.search.parsing import (
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
-from hearth.search.topic import OFF_TOPIC, off_topic_engines, topical_first
+from hearth.search.topic import OFF_TOPIC, keep_on_topic, off_topic_engines
 from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
@@ -225,7 +225,7 @@ class SearxngClient:
         self, query: str, options: SearchOptions, reports: list[SearchResponse]
     ) -> SearchResponse:
         groups = [r.results for r in reports]
-        warnings = [w for r in reports for w in r.warnings]
+        warnings = list(dict.fromkeys(w for r in reports for w in r.warnings))
         warnings += [
             f"Comparison query returned no results: {r.query}" for r in reports if not r.results
         ]
@@ -288,8 +288,8 @@ class SearxngClient:
                 if own is not None:
                     failed[outcome.engine] = own
                 lists.append(EngineList(outcome.engine, outcome.payload.results))
-        # An engine whose whole answer shares nothing with the query is not ok, and its
-        # pages follow the others (search/topic.py).
+        # An engine whose whole answer shares nothing with the query is not ok, and pages
+        # returned only by off-topic engines are left out (search/topic.py).
         off_topic = off_topic_engines(query, lists)
         # An engine that answered a rewritten query says so; it is a note, not a failure.
         notes = {PLAIN_WORDS_ENGINE: PLAIN_WORDS_NOTE} if has_search_syntax(sent) else {}
@@ -318,8 +318,9 @@ class SearxngClient:
             fused, dropped = all_fused, 0
         # The ranker sees the query as the engines did, with the site: prefix the site
         # option adds: that is how a site-restricted query looked in training. It ranks the
-        # off-topic engine's pages as it was trained to; they are then moved below the rest.
-        ordered, unread = await self._ordered(
+        # off-topic engine's pages as it was trained to; pages only off-topic engines listed
+        # are then left out while shared pages keep their place.
+        ordered, omitted, unread = await self._ordered(
             sent, fused, requested, frozenset(failed), options, off_topic
         )
         # Date the combined comparison once, after interleaving distinct URLs (and any
@@ -329,6 +330,7 @@ class SearxngClient:
         )
         ordered, constraints = restrict_listings(query, filters, ordered, active_site)
         shown = ordered if comparison_candidates else ordered[: options.max_results]
+        off_topic_notes = _off_topic_notes(omitted, requested, len(ordered), options)
         dropped_note = (
             _dropped_site_note(dropped, active_site)
             if dropped and len(shown) < options.max_results
@@ -341,7 +343,7 @@ class SearxngClient:
             query=query,
             results=results,
             engines=health,
-            warnings=(*dropped_note, *constraints, *unread, *warnings),
+            warnings=(*off_topic_notes, *dropped_note, *constraints, *unread, *warnings),
         )
 
     async def _ordered(
@@ -352,28 +354,35 @@ class SearxngClient:
         failed: frozenset[str],
         options: SearchOptions,
         off_topic: frozenset[str] = frozenset(),
-    ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
-        """Every result, best first; a deep search reads its first results to decide."""
+    ) -> tuple[tuple[SearchResult, ...], tuple[FusedResult, ...], tuple[str, ...]]:
+        """Every kept result, best first; a deep search reads its first results to decide."""
         model = self._model()
-        ordered = _first_once(rank(query, fused, requested, failed, model=model), off_topic)
+        ordered, omitted = keep_on_topic(
+            rank(query, fused, requested, failed, model=model), off_topic
+        )
         if not options.deep:
-            return tuple(f.listing() for f in ordered), ()
+            return tuple(f.listing() for f in ordered), omitted, ()
         if self._engine is None:
-            return tuple(f.listing() for f in ordered), (
-                "deep requires a configured scrape engine.",
+            return (
+                tuple(f.listing() for f in ordered),
+                omitted,
+                ("deep requires a configured scrape engine.",),
             )
         first = [
             f.result.url
             for f in ordered[: self.settings.deep_results]
             if not (options.scrape_top and table_url(f.result.url))
         ]
+        if not first:
+            return tuple(f.listing() for f in ordered), omitted, ()
         async with self._deep_slots:
             reads = await read_pages(self._engine, first, self.settings.deep_timeout_s)
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
-        ordered = rank(query, fused, requested, failed, pages=pages, model=model)
-        results = tuple(f.listing() for f in _first_once(ordered, off_topic))
-        return await asyncio.to_thread(annotate, results, reads, pages, query), warnings
+        reranked = rank(query, fused, requested, failed, pages=pages, model=model)
+        kept, omitted = keep_on_topic(reranked, off_topic)
+        results = tuple(f.listing() for f in kept)
+        return await asyncio.to_thread(annotate, results, reads, pages, query), omitted, warnings
 
     async def _refresh_cached_pages(
         self, response: SearchResponse, count: int, *, fallback: bool | None
@@ -605,11 +614,40 @@ def _dropped_site_note(dropped: int, active_site: SiteFilter) -> tuple[str, ...]
     return (f"{noun} dropped for {target}.",)
 
 
-def _first_once(
-    ordered: tuple[FusedResult, ...], off_topic: frozenset[str]
-) -> tuple[FusedResult, ...]:
-    """Off-topic engines' pages last, and a page listed under two addresses once."""
-    return merge_same_pages(topical_first(ordered, off_topic))
+def _join_names(names: Sequence[str]) -> str:
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def _off_topic_notes(
+    omitted: Sequence[FusedResult],
+    requested: Sequence[str],
+    remaining: int,
+    options: SearchOptions,
+) -> tuple[str, ...]:
+    """Explain left-out off-topic pages, and name a next step when fewer than three remain."""
+    if not omitted:
+        return ()
+    seen = {engine for item in omitted for engine, _ in item.ranks}
+    engines = [name for name in requested if name in seen]
+    count = len(omitted)
+    noun = "1 result" if count == 1 else f"{count} results"
+    verb = "was" if count == 1 else "were"
+    source = f" from {_join_names(engines)}" if engines else ""
+    notes = [f"{noun}{source} {verb} left out: none shared a topic word with the query."]
+    if remaining < 3:
+        step = (
+            "Try a different lang value, or fewer or different words."
+            if options.lang
+            else "Try a lang value, or fewer or different words."
+        )
+        if remaining == 0:
+            notes.append(f"No on-topic results remained. {step}")
+        else:
+            left = "1 result" if remaining == 1 else f"{remaining} results"
+            notes.append(f"Only {left} remained. {step}")
+    return tuple(notes)
 
 
 def _answered(tasks: list[asyncio.Task[EngineOutcome]]) -> tuple[EngineList, ...]:

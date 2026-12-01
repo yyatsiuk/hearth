@@ -417,6 +417,10 @@ class RedditSettings(_Section):
 
 
 class GithubSettings(_Section):
+    # Adapter settings are daemon-only and are outside policy_inputs(), even when set.
+    credentials: str | None = Field(
+        default=None, pattern=r"^(gh-cli|keychain:[^\x00-\x1f\x7f]{1,256})$"
+    )
     token_env: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 

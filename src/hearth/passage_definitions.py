@@ -7,6 +7,7 @@ from itertools import groupby
 
 from hearth.passage_blocks import Block, Heading, is_list_item
 from hearth.passage_literal import text_read
+from hearth.passage_spelling import substring_word
 from hearth.search.words import tokens
 
 # The Markdown emitter writes <dt> as a standalone strong paragraph. Its first code
@@ -20,6 +21,8 @@ def _description(term: str, block: Block) -> bool:
     if block.kind != "prose" or is_list_item(block.text) or term.endswith(("?", "!", ".")):
         return False
     words = text_read(block.text).strip()
+    if substring_word(term) and words.endswith(("\u3002", "\uff01", "\uff1f")):
+        return True
     return bool(_FIELD.match(term) or (len(words.split()) >= 4 and words.endswith((".", "!", "?"))))
 
 
@@ -56,7 +59,12 @@ def with_terms(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
     query = text_read(query).casefold()
     for _, group in groupby(definitions(page), key=lambda entry: page[entry[1]].path):
         entries = list(group)
-        if not any(_names(query, label, page[start]) for label, start, _ in entries):
+        # Within an unspaced-script outline, an exact word in the explanation
+        # can identify its entry even when the label phrases it differently.
+        if not any(
+            _names(query, label, page[start]) or (substring_word(query) and substring_word(label))
+            for label, start, _ in entries
+        ):
             continue
         if not result:
             result = list(page)

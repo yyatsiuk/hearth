@@ -32,13 +32,18 @@ async def test_breadcrumb_shell_still_obeys_maximum_wait() -> None:
 
 @pytest.mark.parametrize(
     ("path", "needle"),
-    [("static-heading-only", "Readme"), ("static-unicode-prose", "具体的な手順を説明します。")],
+    [("static-heading-only", None), ("static-unicode-prose", "具体的な手順を説明します。")],
 )
-async def test_readable_static_main_keeps_short_fast_path(path: str, needle: str) -> None:
+async def test_static_main_keeps_short_fast_path(path: str, needle: str | None) -> None:
     with fixture_site() as root:
         async with Engine() as engine:
             document = await engine.scrape(root + path)
-    assert document.ok, document.error
-    assert needle in document.markdown
+    if needle is None:
+        assert (
+            document.status == "error" and document.block and document.block.kind == "not_rendered"
+        )
+        assert "Only the page title" in document.block.evidence
+    else:
+        assert document.ok and needle in document.markdown
     assert document.diagnostics.settle_ms is not None
     assert document.diagnostics.settle_ms < 500, document.diagnostics

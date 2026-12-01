@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from hearth.document_output import render_document
 from hearth.engine.detect import detect
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
@@ -100,3 +101,11 @@ def test_a_page_with_anything_the_caller_asked_for_stays_ok(
 
 def test_an_image_the_caller_did_not_ask_for_is_not_text() -> None:
     assert read('<img src="/photo.jpg">').status == "error"
+
+
+def test_requested_image_links_do_not_add_words_to_an_empty_text_reading() -> None:
+    doc = read('<img src="/photo.jpg">', ScrapeOptions(include_images=True))
+    reply = render_document(doc, query="photo")
+    assert doc.ok and doc.stats.words == 0
+    assert "showing 0 of 0 words" in reply and "the text read (0 words)" in reply
+    assert "![](https://shop.example-forum.com/photo.jpg)" in reply

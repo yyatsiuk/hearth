@@ -15,6 +15,7 @@ from hearth.passage_budget import Budget as _Budget
 from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
 from hearth.passage_definitions import with_terms
+from hearth.passage_entries import entry_answer
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_headed import headed_sections, numbered_script_heading
 from hearth.passage_history import History, previously_shown
@@ -51,6 +52,7 @@ from hearth.passage_ranking import (
 )
 from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_repeats import repeated
+from hearth.passage_spelling import substring_word
 from hearth.passage_statute import provision
 from hearth.passage_subjects import subject_tables
 from hearth.passage_tables import Question, focus
@@ -312,7 +314,7 @@ def _focused_selection(
     focused: tuple[Block, ...], seen: History | None, total: int, *, limit: int | None = None
 ) -> Selection:
     visible, copies = previously_shown(focused, seen)
-    fresh = tuple(block for i, block in enumerate(visible) if i not in copies)
+    fresh = tuple(block for i, block in enumerate(visible) if i not in copies and block.text)
     if limit is not None:
         # Removing a previously quoted paragraph can introduce a longer gap marker.
         # Charge the exact displayed blocks, including the new gaps and their headers.
@@ -354,7 +356,10 @@ def selection(
     values = absent_values(markdown, query)
     words = word_count(markdown)
     note = absent_line(absent, asked, original_query, words, values) if absent or values else ""
-    if forms := other_forms(markdown, asked):
+    forms, compounds = other_forms(markdown, asked)
+    if compounds:
+        asked = replace(asked, compounds=compounds)
+    if forms:
         # The page prints "Sun" for "Sunday": those passages are the match.
         query = " ".join((query, *forms))
     posting = posting_facts(markdown)
@@ -530,10 +535,16 @@ def _selection(
             excerpt = replace(chosen.excerpt, note=pick.note, omitted_rows=pick.omitted)
             return replace(chosen, excerpt=excerpt)
     expanded, required = prepare_preformatted(original, query, max_chars)
-    focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
+    entire = entry_answer(original, query, max_chars) if required is None else ()
+    focused, page = (
+        (entire, expanded)
+        if entire
+        else focus_or_rank(original, query, max_chars, ranked_page=expanded)
+    )
     if focused and (required is None or required.search(compatible(assemble(focused)[0]))):
         # Asking for the section by its title includes its prose as well as its table.
-        entire = named_section(original, query, max_chars, exact=True) if required is None else ()
+        if required is None and not entire:
+            entire = named_section(original, query, max_chars, exact=True)
         chosen = _focused_selection(
             entire or focused, seen, total, limit=max_chars if entire else None
         )
@@ -605,6 +616,9 @@ def _ranked(
             named = _focused_selection(section, seen, total, limit=max_chars)
             if not _bare(named.excerpt):
                 return named
+    if asked and asked.compounds:
+        # A printed alternative can rank a passage but adds no requested word to its title.
+        query = " ".join((query, *asked.compounds))
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
     if required is not None and not ranked:
@@ -621,7 +635,13 @@ def _ranked(
     found = literal_selection(original, asked, total, max_chars) if not matched and asked else None
     if found:
         return found
-    if reading_size(markdown) <= max_chars:
+    if reading_size(markdown) <= max_chars and not (
+        ranked
+        and asked
+        and (asked.compounds or substring_word(query))
+        and absent_terms(markdown, asked)
+    ):
+        # A partial match inside a printed run (시간표 in 열차시간표) identifies its passage.
         # The whole page includes its headings. A timetable can name the station only
         # there and give just clock times in the body, leaving no passage to rank.
         matched = matched or heading_matches(original, query, asked or asked_terms(query))

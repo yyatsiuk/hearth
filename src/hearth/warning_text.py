@@ -2,9 +2,14 @@
 
 import re
 
+UNFILLED_VALUES = "incomplete: unfilled values"
 ABSTRACT_PREVIEW = "abstract_access_required"
 
 _NOTES = {
+    UNFILLED_VALUES: (
+        "Some displayed fields contain placeholders. Check the source data or open the page "
+        "in a browser to verify those values."
+    ),
     ABSTRACT_PREVIEW: "The abstract is shown. The full article requires access.",
     "distill_low_confidence": "Content selection kept less than a quarter of the visible text.",
     "virtualized_content_limit": "Some items loaded during scrolling could not be retained.",
@@ -53,15 +58,17 @@ def explanation(warning: str) -> str:
     if status := _HTTP.fullmatch(warning):
         return f"The server returned HTTP {status[1]} with readable page content."
     key, _, value = warning.partition(":")
+    if key == "content_images" and value.isdecimal():
+        images = "image holds" if value == "1" else "images hold"
+        return f"{value} {images} content that was not read as text. Inspect the pictures."
     if key in _COUNTS:
         return f"{_COUNTS[key]}: {value.strip()}."
     if key == "product_data_unused":
         return "Some declared product data was left out (" + value.replace("_", " ") + ")."
     # Some diagnostics already carry their explanation after the identifier. Older
     # caches and newer daemon versions can also supply codes this client has not seen.
-    if _TOKEN.fullmatch(key):
-        return (value.strip() or key.replace("_", " ")).capitalize().rstrip(".") + "."
-    return ""
+    fallback = (value.strip() or key.replace("_", " ")).capitalize().rstrip(".") + "."
+    return fallback if _TOKEN.fullmatch(key) else ""
 
 
 def compact_warning(warning: str) -> str:

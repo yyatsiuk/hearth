@@ -2,12 +2,16 @@
 
 import time
 from asyncio import CancelledError, get_running_loop
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hearth.caller import arg, command, scrape_step, sizing, words
+
+if TYPE_CHECKING:
+    from hearth.models import Document
 
 HOST_QUEUE = "host_queue"
 READER_QUEUE = "reader_queue"
@@ -68,6 +72,8 @@ class Span:
 class ReadTiming:
     def __init__(self, *, call_deadline: float | None = None) -> None:
         self.call_deadline = call_deadline
+        self.retained_document: Document | None = None
+        self.retain_refusal: Callable[[Document], None] | None = None
         self.started_at = time.monotonic()
         # Time in hearth's own queues: a reader, host admission, a host's or an API's pacing.
         self.queue = Span()

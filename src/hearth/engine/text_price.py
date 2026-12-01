@@ -20,8 +20,10 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from hearth.engine.snapshot import Node
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
 
 _ISO = (
     r"EUR|USD|GBP|PLN|UAH|JPY|CHF|CZK|SEK|NOK|DKK|HUF|RON|BGN|BRL|CAD|AUD|NZD|CNY|HKD|SGD"

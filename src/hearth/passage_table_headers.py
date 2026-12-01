@@ -22,7 +22,7 @@ _UNIT = re.compile(
 _RULE = re.compile(r"(?:-{3,}|_{3,}|\*{3,})")
 # "Table 3: General top 5 ranks for Topic and Intent." names the table below it, period or not.
 NUMBERED_CAPTION = re.compile(
-    r"^\**(?:Table|Exhibit|Schedule)\s+[A-Z]?\d+[A-Za-z]?\**\s*[.:]", re.I
+    r"^\**(?:Table|(?:Table|Exhibit|Schedule)\s+[A-Z]?\d+[A-Za-z]?)\**\s*[.:]", re.I
 )
 _MAX_HEADER_LINES = 8
 
@@ -81,8 +81,13 @@ def table_header_end(rows: Sequence[tuple[str, ...]]) -> int:
     return count
 
 
+def explicit_caption(text: str) -> bool:
+    """The Markdown emitter writes HTML captions as Pandoc table captions."""
+    return text.lstrip().startswith("Table: ")
+
+
 def is_table_qualifier(text: str) -> bool:
-    return bool(_UNIT.search(text) or QUALIFIER.match(text.strip("*_()")))
+    return bool(explicit_caption(text) or _UNIT.search(text) or QUALIFIER.match(text.strip("*_()")))
 
 
 def table_caption(page: Sequence["Block"], i: int) -> tuple["Block", ...]:
@@ -93,6 +98,9 @@ def table_caption(page: Sequence["Block"], i: int) -> tuple["Block", ...]:
             break
         if _RULE.fullmatch(text) and not parts:
             continue
+        if explicit_caption(text):
+            parts.append(previous)
+            break
         qualifier = is_table_qualifier(text)
         # A caption can be split for size; its sentences share one source paragraph.
         source = previous.source or text

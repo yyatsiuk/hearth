@@ -7,8 +7,8 @@ from datetime import datetime
 from hearth import sdmx_json
 from hearth.caller import arg, command, data_body, scrape_step, sizing, words
 from hearth.data_output import Question, matching_reply
-from hearth.data_shape import MAX_ROWS, PREVIEW_CHARS, preview
-from hearth.data_tree import Data, exact_path, parse
+from hearth.data_shape import MAX_ROWS, PREVIEW_CHARS, at_path, preview
+from hearth.data_tree import Data, exact_path, parse, requested_path
 from hearth.json_cells import dotted
 from hearth.json_object import names_a_field as object_names_a_field
 from hearth.json_object import object_view
@@ -57,9 +57,6 @@ def render_data(
     if (parsed := parse(text, kind)) is None:
         return None
     (value,) = parsed
-    if not (query and exact_path(query)) and (table := sdmx_json.read(value)) is not None:
-        # An SDMX-JSON data message reads as labelled rows, one per observation.
-        return DataReply(*sdmx_json.render(table, query, limit, offset or 0))
     try:
         return _json(value, text, query, limit, fetched_at, offset)
     except (ValueError, RecursionError):
@@ -102,11 +99,17 @@ def _typed(text: str, kind: str, query: str | None, limit: int, at: datetime) ->
         return None
 
 
-def _json(
+def _json(  # noqa: PLR0911 - ordered projections of JSON data
     value: Data, text: str, query: str | None, limit: int, at: datetime, offset: int | None
 ) -> DataReply | None:
+    if query and (path := requested_path(value, query)):
+        room = min(limit, PREVIEW_CHARS) if path == (query.strip(),) else limit
+        return DataReply(*at_path(value, path, room))
+    if (table := sdmx_json.read(value)) is not None:
+        # An SDMX-JSON data message reads as labelled rows, one per observation.
+        return DataReply(*sdmx_json.render(table, query, limit, offset or 0))
     found = find_records(value)
-    if isinstance(found, NoRecords) and not (query and exact_path(query)):
+    if isinstance(found, NoRecords):
         return _empty(value, found)
     if query:
         return _asked(value, found, query, limit, at)
