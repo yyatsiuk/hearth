@@ -1146,11 +1146,11 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   never cut.
 - Fusion: a page's rank in one engine is its 1-based place after that engine's own
   duplicates; `score = len(ranks) * sum(1 / rank)`; ties break on the best rank, then engine
-  order, then URL. Every result is kept, with its per-engine ranks, for the ranker.
+  order, then URL.
 - Results are normalised and de-duplicated by canonical URL. A result attributed to an engine
   that was not asked is dropped (SearXNG answers an unknown engine name with its defaults). An
   engine's crawl-age prefix and recorded trailing “more” markers are removed from its snippet.
-  Leading `www.` and added parameters can denote one page (`search/same_page.py`). A site restriction
+  Matching listings and publisher aliases identified from host labels share a slot. A site restriction
   requires a host and content-word match; a time window excludes printed `Date:` periods wholly outside its inclusive UTC bounds.
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
@@ -1187,7 +1187,7 @@ titles and snippets did worse than the formula, and a small language model readi
 added almost nothing at tens of seconds a query, so no model runs at search time.
 
 After ranking, dated results can exchange places when a query names a year, a date or
-"latest"; undated results keep theirs. "Compare A, B and C ..." runs one search per item and
+"latest"; results with only an engine dateline or no date keep theirs. "Compare A, B and C ..." runs one search per item and
 alternates the lists (`search/comparison.py`).
 
 ### Language and scripts

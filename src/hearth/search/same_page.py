@@ -1,33 +1,14 @@
-"""One page listed twice under two addresses: merged into one result. Pure functions.
-
-Two rules, both keeping the better-placed row and merging engines, ranks and date:
-
-1. Added query parameters: `hearth search "jak odnowić dowód osobisty Kraków wniosek" -n 6`
-   listed `https://www.bip.krakow.pl/?dok_id=66764` first and the same page as
-   `?dok_id=66764&lid=1000188164&vReg=2` fifth (2026-11-30). Two results with the same host,
-   port, path and title where one address's query parameters include all of the other's merge
-   under the shorter address. Different parameter values, titles or paths stay apart.
-2. Leading `www.` (L15): `Canada Budget 2024 full report pdf site:budget.canada.ca` listed
-   `https://www.budget.canada.ca/2024/report-rapport/budget-2024.pdf` first and
-   `https://budget.canada.ca/2024/report-rapport/budget-2024.pdf` second (2026-11-30) with
-   different titles. Two HTTP(S) results whose addresses differ only by a leading `www.` on
-   the host (scheme-insensitive, same port, path and query) merge under the better-placed
-   row's address. No other subdomain and no different path or query is merged.
-"""
+"""Keep the best-ranked listing of a page and combine the engines that listed it."""
 
 from collections.abc import Sequence
 from dataclasses import replace
 from urllib.parse import parse_qsl, urlsplit
 
 from hearth.search.fusion import FusedResult
+from hearth.search.page_alias import Alias, bare_host, selectors
 
 type _AddressKey = tuple[str, int | None, str, str]
 type _QueryKey = tuple[str, int | None, str, str]
-
-
-def _bare_host(host: str) -> str:
-    """Strip one leading `www.` when at least two domain labels remain."""
-    return host.removeprefix("www.") if host.startswith("www.") and "." in host[4:] else host
 
 
 def _url_parts(url: str) -> tuple[str, int | None, str, str] | None:
@@ -61,43 +42,70 @@ def _merged(kept: FusedResult, other: FusedResult, url: str) -> FusedResult:
     return replace(kept, result=result, ranks=ranks, snippet_engine=snippet_engine)
 
 
+class _Groups:
+    """Matching a third address can establish that two earlier slots are one page."""
+
+    def __init__(self, count: int) -> None:
+        self.parent = list(range(count))
+
+    def first(self, index: int) -> int:
+        while self.parent[index] != index:
+            self.parent[index] = self.parent[self.parent[index]]
+            index = self.parent[index]
+        return index
+
+    def join(self, a: int, b: int) -> None:
+        left, right = self.first(a), self.first(b)
+        self.parent[max(left, right)] = min(left, right)
+
+
 def merge_same_pages(ordered: Sequence[FusedResult]) -> tuple[FusedResult, ...]:
-    """The same order, each page once: at the better place, merging engines."""
-    kept: list[FusedResult] = []
-    by_address: dict[_AddressKey, int] = {}
-    by_query: dict[_QueryKey, list[tuple[int, frozenset[tuple[str, str]]]]] = {}
-    for item in ordered:
-        parsed = _url_parts(item.result.url)
-        if parsed is None:
-            kept.append(item)
+    """Keep the best slot. Retain each address as evidence until all listings are seen."""
+    groups = _Groups(len(ordered))
+    addresses: dict[_AddressKey, int] = {}
+    queries: dict[_QueryKey, list[tuple[int, frozenset[tuple[str, str]]]]] = {}
+    aliases: dict[tuple[int | None, str], list[tuple[Alias, int]]] = {}
+    shorter: dict[int, tuple[int, str]] = {}
+    for index, item in enumerate(ordered):
+        parts = _url_parts(item.result.url)
+        if not parts:
             continue
-        host, port, path, query = parsed
-        address = (_bare_host(host), port, path, query)
-        if (index := by_address.get(address)) is not None:
-            kept[index] = _merged(kept[index], item, kept[index].result.url)
+        host, port, path, query = parts
+        address = (bare_host(host), port, path, query)
+        groups.join(index, addresses.setdefault(address, index))
+        alias = Alias.of(parts, item.result)
+        if not alias.title:
             continue
-        title = " ".join(item.result.title.casefold().split())
-        if not title:
-            by_address[address] = len(kept)
-            kept.append(item)
-            continue
-        qkey = (host, port, path, title)
         params = frozenset(parse_qsl(query, keep_blank_values=True))
-        for slot, (index, other) in enumerate(by_query.get(qkey, ())):
-            if params <= other or other <= params:
-                # Strictly fewer parameters takes the shorter URL; equal sets keep the better row.
-                fewer, shorter = (
-                    (params, item.result.url)
-                    if len(params) < len(other)
-                    else (other, kept[index].result.url)
-                )
-                kept[index] = _merged(kept[index], item, shorter)
-                by_query[qkey][slot] = (index, fewer)
-                by_address[address] = index
-                break
+        others = queries.setdefault((host, port, path, alias.title), [])
+        for previous, other in others:
+            if (params <= other or other <= params) and selectors(params) == selectors(other):
+                groups.join(previous, index)
+                if params < other:
+                    shorter[previous] = min(
+                        shorter.get(previous, (len(other), ordered[previous].result.url)),
+                        (len(params), item.result.url),
+                    )
+        others.append((index, params))
+        # Only a common title or snippet could establish one of the additional aliases.
+        for value in {alias.title, alias.snippet} - {""}:
+            matches = aliases.setdefault((port, value), [])
+            for previous_alias, previous in matches:
+                if groups.first(previous) != groups.first(index) and alias.same_page(
+                    previous_alias
+                ):
+                    groups.join(previous, index)
+            matches.append((alias, index))
+    kept: dict[int, FusedResult] = {}
+    for index, item in enumerate(ordered):
+        root = groups.first(index)
+        if root == index:
+            url = shorter.get(index, (0, item.result.url))[1]
+            kept[root] = (
+                item
+                if url == item.result.url
+                else replace(item, result=item.result.model_copy(update={"url": url}))
+            )
         else:
-            index = len(kept)
-            by_address[address] = index
-            by_query.setdefault(qkey, []).append((index, params))
-            kept.append(item)
-    return tuple(kept)
+            kept[root] = _merged(kept[root], item, kept[root].result.url)
+    return tuple(kept.values())
