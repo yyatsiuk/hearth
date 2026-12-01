@@ -876,13 +876,13 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   the text read (3,837 words) does not contain "X"." and a map of the page within 1,500
   characters (each heading with its first line) with the next step, never the whole page
   (`passage_literal.py`).
-- **The reply** shows passages in page order with headings, skipped-word counts and the number
-  of words shown, names up to four omitted matching sections and points to `save_to`. A page
-  that fits the budget comes back whole when no compact answer takes precedence: cutting it to
-  matching passages lost answers a lexical match does not reach. A cached copy states its age,
-  and a "latest" question on a copy over a day old names `fresh=true`. `offset` conflicts with
-  `query`; `section` narrows before ranking. `evals/tools/focused_reads.py` checks stored
-  replies offline.
+- **The reply** shows passages in page order with headings, skipped-word counts and the number of
+  words shown within `max_chars`, a section the page repeats only once (`passage_repeats.py`),
+  names up to four omitted matching sections and points to `save_to`. A page that fits the budget
+  comes back whole when no compact answer takes precedence: cutting it to matching passages lost
+  answers a lexical match does not reach. A cached copy states its age, and a "latest" question
+  on a copy over a day old names `fresh=true`. `offset` conflicts with `query`; `section` narrows
+  before ranking. `evals/tools/focused_reads.py` checks stored replies offline.
 
 ### Structured reads
 
@@ -1245,9 +1245,10 @@ primary listings first, then search order, with one deadline in the same daemon 
 (`/v1/evidence`, `read_set.py`). With `urls` there is no search and the given order is the
 rank. The reply spends one character limit across all sources, the receipt included:
 
-- Each reading gets the focused selector (section 8, Passages for a question); across
-  sources, a question term weighs more the fewer blocks contain it, and a new term is worth
-  more than a repeated one. Search rank and a site API's reading raise a passage's standing.
+- Each reading gets the focused selector (section 8, Passages for a question); across sources, a
+  question term weighs more the fewer blocks contain it, and a new term is worth more than a
+  repeated one. Search rank and a site API's reading raise a passage's standing. A bare label or
+  breadcrumb ranks below a section headed by an unspaced question word (`evidence_headed.py`).
 - A source marked `[Primary source]`, or whose publisher the question names, goes first when
   it has a matching passage. A question asking for an amount needs the amount in the passage
   itself, but a reply never leaves out every page it read for want of one (`evidence.py`). A
@@ -1274,17 +1275,16 @@ rank. The reply spends one character limit across all sources, the receipt inclu
 
 The pages share one wall-clock deadline, `wait_s` (6 s) from receipt, queue included, less
 0.25 s for the reply: reads composed by the client from one-page batches had kept running
-after the caller left. Each page is read as a glance with the paid fallback refused, and
-a page HTTP first may ask is also asked over plain HTTP at once, as an urgent request
-(`request_context.urgent`: first in its host's queue, under the same concurrency and spacing).
-A render back within `[evidence] prefer_render_s` (1 s) is the page's reading; after that, a
-plain reading that passed the checks stands in and the render stops (`http_stand_in`,
-`engine/http_first/stand_in.py`). Stand-ins hold nearly all of the rendered text on most
-pages. When the caller goes away everything stops; nothing of a call runs after its reply.
-A glance render and a stand-in
-are never cached, since they can hold less than the page; a file, a site API's answer or a
-trusted host's plain reading is cached as usual, and a stand-in leaves the host's HTTP-first
-record alone.
+after the caller left. Each page is read as a glance with the paid fallback refused, and a
+page HTTP first may ask is also asked over plain HTTP at once, as an urgent request
+(`request_context.urgent`: first in its host's queue, under the same concurrency and
+spacing). A render back within `[evidence] prefer_render_s` (1 s) is the page's reading;
+after that, a plain reading that passed the checks stands in and the render stops
+(`http_stand_in`, `engine/http_first/stand_in.py`). Stand-ins hold nearly all of the
+rendered text on most pages. When the caller goes away everything stops; nothing of a call
+runs after its reply. A glance render and a stand-in are never cached, since they can hold
+less than the page; a file, a site API's answer or a trusted host's plain reading is cached
+as usual, and a stand-in leaves the host's HTTP-first record alone.
 
 **Spare reads** (`[evidence_spares]`). A read that ends without a usable reading gives its
 place to the next result at once; a page with nothing in hand gets the next result read beside

@@ -25,13 +25,20 @@ def reading_size(text: str) -> int:
 class Budget:
     """Insert disjoint source ranges. Only the separators on either side change."""
 
-    def __init__(self, page: tuple[Block, ...], limit: int) -> None:
+    def __init__(
+        self, page: tuple[Block, ...], limit: int, skip: frozenset[int] = frozenset()
+    ) -> None:
         self.page = page
         self.limit = limit
         self.remaining = limit
         self.chosen: list[int] = []
+        self.skip = skip  # never shown: a second copy of text already on the page
 
     def add(self, *indices: int) -> bool:
+        if self.skip:
+            indices = tuple(i for i in indices if i not in self.skip)
+            if not indices:
+                return False
         # Appending cannot reclaim an internal gap. This also makes a page of tiny
         # matching blocks cheap once its uninterrupted prefix has filled the budget.
         if self.chosen and indices[0] > self.chosen[-1]:
