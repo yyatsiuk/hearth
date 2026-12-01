@@ -389,3 +389,56 @@
     - "the set of rows satisfying the condition has changed"
   max_chars: 4000
   max_reply: 4800
+
+- id: current-incident-update
+  pages: [aws-status]
+  query: current incidents open events status
+  needles: ["Severity", "Disrupted", "Sep 15 3:27 AM PDT", "unable to restore access"]
+  max_reply: 31000
+
+- id: daily-exchange-dollar
+  pages: [canada-exchange]
+  query: taux de change quotidien dollar américain USD CAD date
+  needles: ["| Dollar (États-Unis) |", "| Dollar (Australie) |", "| Dollar (Taïwan) |"]
+  absent: ["table rows omitted"]
+  max_reply: 7000
+
+- id: policy-month-substring
+  pages: [boj-decisions]
+  query: 無担保コールレート 政策金利 10月
+  needles: ["2026年10月30日"]
+  absent: ["does not contain"]
+  max_reply: 6500
+
+- id: disrupted-lines-evidence
+  kind: evidence
+  pages: [london-status]
+  query: What are the current TfL London Underground tube disruptions today?
+  max_chars: 3200
+  needles: ["Disruption on 5 of 20 lines", "- District line Severe Delays", "- Mildmay Severe Delays", "- Piccadilly line Part Suspended", "- Central line Minor Delays", "- Northern line Minor Delays"]
+  absent: ["London time\n\n[…"]
+  max_reply: 3200
+
+- id: latest-release-history-evidence
+  kind: evidence
+  pages: [python-versions, python-latest]
+  search: python-release-listings.search.json
+  query: What is the latest released version of Python and its release date?
+  needles: ["# Python 3.15.2", "**Release date:** Oct. 25, 2026"]
+  absent: ["Sources differ", "Oct. 25, 2026\n\n**Release date:** Oct. 25, 2026"]
+  max_chars: 5000
+  max_reply: 5000
+
+- id: rollback-deployment-command
+  pages: [k8s-deployment]
+  query: how to roll back a deployment
+  needles: ["Rolling Back to a Previous Revision", "kubectl rollout undo deployment/nginx-deployment"]
+  absent: ["Deployment status", "Clean up Policy", "Canary deployments", "Writing a Deployment Spec"]
+  max_reply: 12500
+
+- id: short-release-notes-section
+  pages: [django-release-notes]
+  query: Backwards incompatible changes in 5.2
+  needles: ["Backwards incompatible changes in 5.2", "Model._is_pk_set()", "Dropped support for PostgreSQL 13", "to write the whole page."]
+  absent: ["Automatic models import"]
+  max_reply: 5600
