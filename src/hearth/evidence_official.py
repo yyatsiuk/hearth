@@ -7,7 +7,7 @@ from hearth.engine.adapters.official_urls import target
 from hearth.evidence_query import words
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.result_copies import page_key
-from hearth.search.parsing import on_site
+from hearth.search.parsing import site_filter
 
 _FILING = re.compile(
     r"https://www\.sec\.gov(/Archives/edgar/data/(\d{1,10})/(\d{18}))/[\w.-]+\.html?"
@@ -161,7 +161,8 @@ def with_companion(
     if not response.results or options.time_range or options.lang or options.categories:
         return response
     extra = _filing_index(response) or _model_recalls(response)
-    if extra is None or (options.site and not on_site(extra.url, options.site)):
+    scoped = site_filter(response.query, options.site)
+    if extra is None or (scoped.active and not scoped.allows(extra.url)):
         return response
     if any(
         r.url == extra.url or (extra.url.endswith("-index.htm") and r.url == extra.url + "l")

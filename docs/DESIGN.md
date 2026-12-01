@@ -1150,8 +1150,8 @@ every version and adds breaking, removal and deprecation blocks first. Only `pyp
 - Results are normalised and de-duplicated by canonical URL. A result attributed to an engine
   that was not asked is dropped (SearXNG answers an unknown engine name with its defaults). An
   engine's crawl age at the start of a snippet ("4 days ago ·") is removed: it reads as the
-  page's date and is stale once cached. One page under two addresses, the same host, path and
-  title with one query a superset of the other's, is one result (`search/same_page.py`).
+  page's date and is stale once cached. One page under two addresses (leading `www.` or
+  added query parameters, `search/same_page.py`) is one result; `site:` drops off-site rows.
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.
