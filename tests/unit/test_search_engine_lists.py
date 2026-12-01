@@ -39,7 +39,13 @@ class EngineBackend:
         if engine in self.status:
             return httpx.Response(self.status[engine])
         results: list[dict[str, Any]] = [
-            {"url": url, "title": url, "engines": [engine], "positions": [rank]}
+            {
+                "url": url,
+                "title": url,
+                "content": params["q"],
+                "engines": [engine],
+                "positions": [rank],
+            }
             for rank, url in enumerate(self.lists.get(engine, []), start=1)
         ]
         return httpx.Response(200, json={"results": results, "unresponsive_engines": []})
