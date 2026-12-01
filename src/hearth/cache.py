@@ -22,7 +22,7 @@ from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.policy import normalize_url
-from hearth.read_focus import PDF_SEARCH, current_focus
+from hearth.read_focus import PDF_SEARCH, searching_pdf
 from hearth.shopping import STOCK_TTL_S, stock_bearing
 
 type Table = Literal["documents", "searches"]
@@ -231,7 +231,7 @@ class SQLiteCache:
 
     async def _reading(self, url: str, options: ScrapeOptions) -> Document | None:
         """The stored reading; with a query, the PDF searched for it, never a page window."""
-        if current_focus.get() is None:
+        if not searching_pdf():
             return await self._load(
                 "documents", document_key(url, options), Document, options.max_age_s
             )

@@ -64,6 +64,15 @@ PDF_SEARCH = "pdf_search"
 table_preview: ContextVar[bool] = ContextVar("hearth_table_preview", default=False)
 
 
+# A named evidence read uses the PDF query window even for a URL with no .pdf
+# suffix. Other content types retain their own query handling.
+named_pdf_query: ContextVar[bool] = ContextVar("hearth_named_pdf_query", default=False)
+
+
+def searching_pdf() -> bool:
+    return named_pdf_query.get() or current_focus.get() is not None
+
+
 @contextmanager
 def previewing(enabled: bool) -> Iterator[None]:
     token = table_preview.set(enabled)
