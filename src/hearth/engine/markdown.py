@@ -22,6 +22,7 @@ from hearth.engine.markdown_math import (
 from hearth.engine.markdown_scripts import ScriptDelimiter, mark_scripts
 from hearth.engine.markdown_tables import table
 from hearth.engine.urls import clean_url
+from hearth.engine.value_slots import unfilled_value
 from hearth.models import ScrapeOptions
 
 _CONTAINERS = {
@@ -344,11 +345,23 @@ def render_marked_inline(node: ContentNode, tree: ContentTree) -> str:
     return _Emitter(ContentTree(node, tree.base_url, tree.diagrams), ScrapeOptions()).render(node)
 
 
+def _emit(tree: ContentTree, options: ScrapeOptions, language: str) -> str:
+    root = mark_scripts(tree.root, language=language)
+    return _Emitter(tree, options).render(root)
+
+
+def page_markdown(
+    tree: ContentTree, options: ScrapeOptions, *, language: str = ""
+) -> tuple[str, bool]:
+    """Check displayed fields before standalone template lines are removed from the reply."""
+    emitted = _emit(tree, options, language)
+    return _tidy(_without_templates(emitted)), unfilled_value(emitted)
+
+
 def to_markdown(
     tree: ContentTree,
     options: ScrapeOptions | None = None,
     *,
     language: str = "",
 ) -> str:
-    root = mark_scripts(tree.root, language=language)
-    return _tidy(_without_templates(_Emitter(tree, options or ScrapeOptions()).render(root)))
+    return _tidy(_without_templates(_emit(tree, options or ScrapeOptions(), language)))

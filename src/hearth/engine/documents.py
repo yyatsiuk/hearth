@@ -7,7 +7,8 @@ from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.abstract_preview import abstract_warnings
 from hearth.engine.consent_dialog import has_page_body, without_consent
 from hearth.engine.content import content_units, readable_text
-from hearth.engine.detect import detect, rendered_nothing
+from hearth.engine.content_images import content_images
+from hearth.engine.detect import detect, unreadable_body
 from hearth.engine.distill import distill
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.empty_app import empty_app
@@ -17,7 +18,7 @@ from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.job_board_line import WARNING as BOARD_LIST
 from hearth.engine.job_board_line import board_line
-from hearth.engine.markdown import to_markdown
+from hearth.engine.markdown import page_markdown
 from hearth.engine.own_place import WARNING as OWN_PLACE
 from hearth.engine.own_place import own_place_page, withhold_own_place
 from hearth.engine.page_completeness import INCOMPLETE, missing_content
@@ -32,6 +33,7 @@ from hearth.engine.table_coverage import drawing_warnings
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
 from hearth.registry import rewrite
+from hearth.warning_text import UNFILLED_VALUES
 
 
 def stats(markdown: str, links: tuple[str, ...] = ()) -> DocStats:
@@ -154,17 +156,24 @@ def from_snapshot(
             fetched_at=snapshot.captured_at,
         )
     meta = metadata(snapshot)
-    markdown = to_markdown(result.tree, options, language=meta.get("lang", ""))
-    if verdict.status == "ok" and not options.screenshots:
-        verdict = rendered_nothing(visible, markdown) or verdict
-        if verdict.status == "ok" and "distill_low_confidence" in result.warnings:
-            verdict = unrendered_article(snapshot, result.tree.root, read) or verdict
+    markdown, unfilled = page_markdown(result.tree, options, language=meta.get("lang", ""))
+    if (
+        verdict.status == "ok"
+        and not options.screenshots
+        and "distill_low_confidence" in result.warnings
+    ):
+        verdict = unrendered_article(snapshot, result.tree.root, read) or verdict
+    images = content_images(result.tree, read) if verdict.status == "ok" else None
+    if images:
+        meta.update(images[1])
     words = read if verdict.status == "ok" else 0
     missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
     warnings = tuple(
         dict.fromkeys(
             (drawing_warnings(snapshot.root, snapshot.final_url) if verdict.status == "ok" else ())
             + ((INCOMPLETE + missing,) if missing else ())
+            + ((images[0],) if images else ())
+            + ((UNFILLED_VALUES,) if verdict.status == "ok" and unfilled else ())
             + result.warnings
             + verdict.warnings
             + (abstract_warnings(markdown) if verdict.status == "ok" else ())
@@ -215,12 +224,30 @@ def from_snapshot(
     if page_hooks:
         # A registered page hook rewrites a page it owns (the priced-offer kinds' travel pages).
         document = rewrite(document, snapshot)
-    if product_root is not None:
-        return with_empty_app(
-            with_product_facts(document, replace(snapshot, root=product_root), known_product=True),
-            snapshot,
+    product_snapshot = (
+        replace(snapshot, root=product_root) if product_root is not None else snapshot
+    )
+    document = with_empty_app(
+        with_product_facts(document, product_snapshot, known_product=product_root is not None),
+        snapshot,
+    )
+    if not options.screenshots and (block := unreadable_body(document, visible, readable)):
+        return document.model_copy(
+            update={
+                "status": "error",
+                "block": block,
+                "diagnostics": document.diagnostics.model_copy(
+                    update={
+                        "warnings": tuple(
+                            w for w in document.diagnostics.warnings if w != "thin_content"
+                        )
+                    }
+                ),
+                "markdown": "",
+                "stats": stats("", document.links),
+            }
         )
-    return with_empty_app(with_product_facts(document, snapshot), snapshot)
+    return document
 
 
 def _without_own_place(snapshot: PageSnapshot) -> tuple[PageSnapshot, int]:

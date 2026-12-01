@@ -27,7 +27,7 @@ from hearth.sections import locate, render_outline, section_names, section_view,
 from hearth.shopping import remote_shop_note
 from hearth.table_hints import next_row, row_hints
 from hearth.temporal import document_dates, document_period, requested_period
-from hearth.warning_text import ABSTRACT_PREVIEW, explanation
+from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation
 
 
 def _line(value: str) -> str:
@@ -277,12 +277,20 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
         route += "; also " + ", ".join(_line(name) for name in routes)
     lines.append(route)
     if not doc.ok:
-        return [_bounded(line) for line in (*lines, *_failure(doc, outline=outline))]
+        lines.extend(_failure(doc, outline=outline))
+        if doc.block and doc.block.kind == "not_rendered":
+            # A heading can already be on screen while an empty content slot waits for data.
+            lines.extend(w for w in doc.diagnostics.warnings if w.startswith("incomplete: "))
+            lines.extend(
+                explanation(w) for w in doc.diagnostics.warnings if w.startswith("content_images:")
+            )
+        return [*(_bounded(line) for line in lines), *_image_references(doc)]
     fetched = doc.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
     when = archive_label(doc) or f"fetched {fetched}"
-    status = f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
+    label = "INCOMPLETE" if UNFILLED_VALUES in doc.diagnostics.warnings else "ok"
+    status = f"Status: {label} · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
     lines.append(status + _status_routes(doc))
     dates = document_dates(doc, header=not sizing())
     if dates:
@@ -303,7 +311,14 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
         lines.extend(_warning_notes(doc, outline=outline))
     if "archived_copy" in doc.diagnostics.warnings and (unlock := doc.meta.get("live_unlock")):
         lines.append(_bounded(f"To read the live page, ask the user to run `{_line(unlock)}`."))
-    return lines
+    return [*lines, *_image_references(doc)]
+
+
+def _image_references(doc: Document) -> list[str]:
+    if not (refs := doc.meta.get("image_references")):
+        return []
+    opening, closing = _delimiters("image references")
+    return [opening, refs, closing]
 
 
 def render_header(doc: Document) -> str:
@@ -625,6 +640,9 @@ def _counted(doc: Document, shown: int, total: int, *, section: bool = False) ->
     2,668 of 4,647" over 400 (2026-11-30). Both numbers are then the section's own words.
     """
     read = doc.stats.words
+    if not section and not read and doc.stats.chars and doc.content_type == "html":
+        # A requested image URL is a Markdown token but contributes no words of page text.
+        return "0", 0
     if section or not read or read == total or not total:
         return f"{shown:,}", total
     if shown >= total:
