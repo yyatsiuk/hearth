@@ -46,7 +46,7 @@ def _key(match: re.Match[str]) -> Key | None:
         month, day = day, month  # 23/11/2026 is written day first
     if (parts.get("m") and not 1 <= month <= 12) or month > 12:
         return None
-    if day and (not month or day > monthrange(year, month)[1]):
+    if parts.get("d") and (not month or not 1 <= day <= monthrange(year, month)[1]):
         return None
     return year, month, day
 

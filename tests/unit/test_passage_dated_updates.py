@@ -121,3 +121,8 @@ def test_a_named_month_stays_explicit_when_a_prose_run_also_looks_like_table_row
     entries = [f"2026-{m:02d}-01 Canal status report number {m}." for m in range(1, 13)]
     page = "# Canal reports\n\n" + "\n\n".join(entries)
     assert dated_pick(blocks(page, 300), "latest canal reports in October", 300) is None
+
+
+def test_invalid_calendar_day_is_not_a_dated_entry() -> None:
+    page = "# Clock\n\n2026-11-00 Invalid day.\n\n2026-11-02 Valid day."
+    assert dated_pick(blocks(page, 90), "current status", 90) is None
