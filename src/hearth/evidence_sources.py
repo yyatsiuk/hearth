@@ -40,7 +40,7 @@ from hearth.policy import normalize_url
 from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.result_copies import page_key
 from hearth.search.words import tokens
-from hearth.search_output import _health
+from hearth.search_output import _health, format_warning
 from hearth.sections import fence_after_line
 from hearth.temporal import (
     RequestPeriod,
@@ -576,7 +576,7 @@ def health(response: SearchResponse) -> str:
     engines = ", ".join(
         _line(e.name) + _health(e) for e in sorted(response.engines, key=lambda e: e.ok)
     )
-    warnings = _short(" · ".join(response.warnings), 120)
+    warnings = _short(" · ".join(format_warning(w) for w in response.warnings), 240)
     label = "Search degraded" if response.degraded else "Search warning"
     return "\n" + " · ".join(filter(None, (label, _short(engines, 125), warnings)))
 

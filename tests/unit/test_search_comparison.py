@@ -18,7 +18,10 @@ async def test_explicit_comparison_keeps_each_rows_first_source_and_search_restr
         query = params["q"]
         asked.append(query)
         color = next((word for word in ("Red", "Green", "Blue") if word in query), "")
-        hits = [{"url": f"https://example.org/{color}/{i}", "title": color} for i in range(3)]
+        hits = [
+            {"url": f"https://example.org/{color}/{i}", "title": color, "content": query}
+            for i in range(3)
+        ]
         return httpx.Response(200, json={"results": hits})
 
     client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
