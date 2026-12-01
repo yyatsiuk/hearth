@@ -93,6 +93,10 @@ FORBIDDEN_PHRASES = (
     ("private program folder", re.compile(r"\bprogram-2026-11-26\b", re.IGNORECASE)),
 )
 _WORKTREE = re.compile(r"\bworktree\b", re.IGNORECASE)
+_REPO_PR_OR_ISSUE = re.compile(
+    r"(?:github\.com/)?yyatsiuk/hearth/(?:pull|issues)/|\bPR #[0-9]+\b",
+    re.IGNORECASE,
+)
 
 
 def _tracked_files() -> list[tuple[str, Path]] | None:
@@ -186,6 +190,25 @@ def test_no_private_paths_or_inside_wording_in_tracked_files() -> None:
             if name.startswith(("docs/evals/", "evals/cars/")) and _WORKTREE.search(line):
                 offenders.append(f"{name}:{lineno}: worktree")
     assert not offenders, f"Private paths or internal wording in tracked files: {offenders}"
+
+
+def test_no_repo_pr_or_issue_refs_in_tracked_files() -> None:
+    # Pull requests and prior issues do not exist in a fresh one-commit public repository.
+    tracked = _tracked_files()
+    if tracked is None:
+        pytest.skip("not a git checkout")
+    self_path = Path(__file__).resolve()
+    offenders = []
+    for name, path in tracked:
+        if path.resolve() == self_path:
+            continue
+        text = _read_tracked_text(path)
+        if text is None:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for match in _REPO_PR_OR_ISSUE.finditer(line):
+                offenders.append(f"{name}:{lineno}: {match.group(0)}")
+    assert not offenders, f"Repository PR or issue references in tracked files: {offenders}"
 
 
 def test_ci_runs_the_frozen_install_on_a_supported_platform() -> None:
