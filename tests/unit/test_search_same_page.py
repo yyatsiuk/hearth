@@ -219,3 +219,9 @@ def test_matching_the_shorter_address_also_matches_its_publisher_alias() -> None
             )
             == 1
         )
+
+
+def test_hosting_service_cannot_join_distinct_tenant_snippets() -> None:
+    hosts = ("tenant-one.example.io", "example.io", "example.com", "tenant-one.example.com")
+    rows = tuple(_listing(f"https://{h}/about", "About", h) for h in hosts)
+    assert len(merge_same_pages(rows)) == 3

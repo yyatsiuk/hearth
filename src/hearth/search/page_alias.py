@@ -101,16 +101,20 @@ class Alias:
         return selectors(left) == selectors(right) and not (conflicts - {"ref"})
 
     def _publisher_page(self, other: Alias) -> bool:
-        if (self.path, self.query, self.title) != (other.path, other.query, other.title):
-            return False
-        if self.path == "/" and self.snippet != other.snippet:
+        if (self.path, self.query, self.title) != (other.path, other.query, other.title) or (
+            self.path == "/" and self.snippet != other.snippet
+        ):
             return False  # Matching home-page titles can introduce different services.
         left, right = _publisher_parts(self.host), _publisher_parts(other.host)
         if left is None or right is None:
             return False
         if left[1] == right[1]:
             shorter, longer = sorted((left[0], right[0]), key=len)
-            return longer.partition(".")[2] == shorter
+            # A child of a bare domain can be an independent tenant. Require the
+            # same nonempty excerpt before connecting that child to its parent.
+            return longer.partition(".")[2] == shorter and (
+                "." in shorter or bool(self.snippet and self.snippet == other.snippet)
+            )
         if left[0] != right[0]:
             return False
         # For a subdomain, two single-label suffixes leave a tenant and its host
