@@ -8,14 +8,21 @@ from typing import Literal
 
 from hearth.engine.content import word_count
 from hearth.engine.pdf_table_text import ALIGNMENT_NOTE
-from hearth.passage_table_headers import cells, is_table_qualifier, table_caption, table_header_end
+from hearth.passage_sentences import prose_parts
+from hearth.passage_table_headers import (
+    NUMBERED_CAPTION,
+    cells,
+    is_table_qualifier,
+    table_caption,
+    table_header_end,
+)
 from hearth.sections import encloses, fence_after_line, heading
 
 type Kind = Literal["prose", "code", "table", "row"]
 _TABLE_CELL = re.compile(r":?-+:?")
-_SPACE = re.compile(r"\s")
-_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|\d+[.)])[ \t]+")
+# HTML lists can contain headings at several indentation levels (the Sony specs page).
+_WRAPPED = re.compile(r"^[ \t]*(?:(?:[-+*]|\d+[.)])[ \t]+)+(?=#{1,6}[ \t])")
 # The reader writes an image's alt text as "[Image: alt]", escaping brackets inside it.
 _IMAGE_ALT = re.compile(r"\[Image: (?:\\.|[^\\\]\n])*\]")
 # An oversized gallery is cut into pieces, leaving a caption's tail or head at an edge.
@@ -42,6 +49,11 @@ class Heading:
     table: bool = False
     caption: bool = False
 
+    @property
+    def list_heading(self) -> bool:
+        """A heading inside a list identifies its value but is not an outline selector."""
+        return self.caption and self.level <= 6
+
 
 @dataclass(frozen=True, slots=True)
 class Block:
@@ -64,42 +76,6 @@ def is_list_item(text: str) -> bool:
     return bool(text and (text[0] in " -*+" or text[0].isdecimal()) and _LIST_ITEM.match(text))
 
 
-def prose_parts(text: str, limit: int) -> Iterator[tuple[int, str]]:
-    """Subdivide oversized prose at sentence, then word boundaries."""
-    start = 0
-    while len(text) - start > limit:
-        end = start + limit
-        boundaries = list(_SENTENCE.finditer(text, start, end + 1))
-        boundary = boundaries[-1] if boundaries else None
-        if boundary is not None:
-            end = boundary.start()
-        else:
-            last_space = max(text.rfind(" ", start, end + 1), text.rfind("\n", start, end + 1))
-            if last_space > start:
-                end = last_space
-            else:
-                # A long URL or identifier is indivisible; never invent a partial token.
-                space = _SPACE.search(text, end)
-                end = space.start() if space else len(text)
-        if chunk := text[start:end].rstrip():
-            yield start, chunk
-        start = end
-        while start < len(text) and text[start].isspace():
-            start += 1
-    if start < len(text):
-        yield start, text[start:]
-
-
-def _parts(text: str, limit: int, before_example: bool) -> Iterator[tuple[int, str]]:
-    # An example needs its introduction even when the preceding paragraph is too long.
-    if before_example and (ends := list(_SENTENCE.finditer(text))):
-        last = ends[-1]
-        yield from prose_parts(text[: last.start()], limit)
-        yield last.end(), text[last.end() :]
-    else:
-        yield from prose_parts(text, limit)
-
-
 def _table_at(lines: list[str], i: int) -> bool:
     if i + 1 >= len(lines) or "|" not in lines[i] or "|" not in lines[i + 1]:
         return False
@@ -118,6 +94,14 @@ def _unaligned_at(lines: list[str], start: int) -> bool:
     return False
 
 
+def _passage_heading(line: str) -> tuple[int, str] | None:
+    if line.startswith("#"):
+        return heading(line.rstrip("\r\n"))
+    if "#" in line and (wrapper := _WRAPPED.match(line)):
+        return heading(line[wrapper.end() :].rstrip("\r\n"))
+    return None
+
+
 def _spans(
     lines: list[str],
 ) -> Iterator[tuple[int, int, Kind | Literal["unaligned"] | tuple[int, str]]]:
@@ -133,7 +117,7 @@ def _spans(
                 fence = fence_after_line(fence, lines[i])
                 i += 1
             yield start, i, "code"
-        elif line.startswith("#") and (parsed := heading(line.rstrip("\r\n"))):
+        elif parsed := _passage_heading(line):
             yield start, i, parsed
         elif line.rstrip("\r\n").endswith("  ") and _unaligned_at(lines, start):
             while (
@@ -151,7 +135,7 @@ def _spans(
                 i < len(lines)
                 and lines[i].strip()
                 and not (
-                    heading(lines[i].rstrip("\r\n"))
+                    _passage_heading(lines[i])
                     or fence_after_line(None, lines[i])
                     or _LIST_ITEM.match(lines[i])
                     or _table_at(lines, i)
@@ -165,14 +149,23 @@ def _heading_path(
     parents: tuple[Heading, ...], parsed: tuple[int, str], number: int, text: str, word_start: int
 ) -> tuple[Heading, ...]:
     level, title = parsed
-    current = Heading(number, level, title, "#" * level + " " + title, word_start, word_count(text))
+    wrapped = not text.startswith("#")
+    current = Heading(
+        number,
+        level,
+        title,
+        text if wrapped else "#" * level + " " + title,
+        word_start,
+        word_count(text),
+        caption=wrapped,
+    )
     if not parents or not encloses(parents[0].level, parents[0].title, level, title):
         return (current,)
     return (*(h for h in parents if encloses(h.level, h.title, level, title)), current)
 
 
 def _split_prose(block: Block, limit: int, before_example: bool) -> Iterator[Block]:
-    parts = _parts(block.text, limit, before_example)
+    parts = prose_parts(block.text, limit, before_example)
     last_end = source_word = 0
     for at, part in parts:
         words = word_count(part)
@@ -229,10 +222,25 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
     for i, (first, last, kind) in enumerate(spans):
         start = offsets[first]
         text = markdown[start : offsets[last]].rstrip("\r\n")
+        if path and path[-1].list_heading:
+            indent = len(lines[first]) - len(lines[first].lstrip(" \t"))
+            while path and path[-1].list_heading:
+                label = path[-1].line
+                if indent > len(label) - len(label.lstrip(" \t")):
+                    break
+                path = path[:-1]
+            limit = min(1000, max(1, max_chars - sum(len(h.line) + 2 for h in path)))
         if isinstance(kind, tuple):
-            number += 1
-            new_path = _heading_path(path, kind, number, text, word_start)
-            if path and path[-1] not in new_path and (not result or result[-1].path != path):
+            # A list's ATX heading names the value beneath it but is not an outline selector.
+            number += int(text.startswith("#"))
+            identity = number if text.startswith("#") else -1 - start
+            new_path = _heading_path(path, kind, identity, text, word_start)
+            if (
+                path
+                and not path[-1].caption
+                and path[-1] not in new_path
+                and (not result or result[-1].path != path)
+            ):
                 result.append(Block("", "prose", start, word_start, 0, path))
             word_start += new_path[-1].words
             path = new_path
@@ -246,9 +254,9 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
         before_example = False
         if kind == "prose" and i + 1 < len(spans):
             next_line, _, next_kind = spans[i + 1]
-            before_example = next_kind in ("code", "table") or (
-                not is_list_item(text) and is_list_item(lines[next_line])
-            )
+            before_example = (
+                next_kind in ("code", "table") and not NUMBERED_CAPTION.match(text)
+            ) or (not is_list_item(text) and is_list_item(lines[next_line]))
         source = " ".join(text.split()) if kind == "prose" else text
         block = Block(text, kind, start, word_start, word_count(text), path, source=source)
         if kind == "prose" and (before_example or len(text) > limit):
@@ -256,7 +264,7 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
         else:
             result.append(block)
         word_start += block.words
-    if path and (not result or result[-1].path != path):
+    if path and not path[-1].caption and (not result or result[-1].path != path):
         result.append(Block("", "prose", len(markdown), word_start, 0, path))
     return tuple(result)
 
@@ -270,7 +278,9 @@ def with_table_caption(
     captions = tuple(
         part
         for part in table_caption(page, i)
-        if is_table_qualifier(part.text) or (extra_qualifier and extra_qualifier(part.text))
+        if NUMBERED_CAPTION.match(part.source or part.text)
+        or is_table_qualifier(part.text)
+        or (extra_qualifier and extra_qualifier(part.text))
     )
     if not captions:
         return block

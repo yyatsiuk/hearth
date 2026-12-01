@@ -30,6 +30,7 @@ from hearth.passage_table_blocks import (
     parse_tables,
 )
 from hearth.passage_table_headers import NUMBER_CELL, cells, uniform_cells
+from hearth.passage_table_notes import with_table_notes
 from hearth.passage_timetables import timetable
 from hearth.period_text import DATE as _PERIOD_DATE
 from hearth.period_text import DAY as _PERIOD_DAY
@@ -502,7 +503,7 @@ def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
         or rental_cards(page, q.phrase, q.words, limit)
         or _rows_or_cards(page, query, q, limit)
     ):
-        return focused
+        return with_table_notes(page, focused, limit)
     facts = []
     for raw_label, block in numeric_records(page):
         # Match common short labels against their expanded form in a metric tile.

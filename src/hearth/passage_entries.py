@@ -1,0 +1,239 @@
+"""Recognize a named record among peers and a collection of matching document links."""
+
+import re
+from collections import defaultdict
+from collections.abc import Iterator
+from dataclasses import replace
+from itertools import groupby, pairwise, zip_longest
+
+from hearth.engine.content import word_count
+from hearth.engine.text_price import amounts
+from hearth.match_text import compatible
+from hearth.passage_blocks import Block, Heading, assemble, without_captions
+from hearth.passage_budget import Budget, opening
+from hearth.passage_table_headers import cells
+from hearth.passage_table_notes import with_table_notes
+from hearth.search.words import STOP
+from hearth.sections import strip_links
+
+_WORD = re.compile(r"[^\W_]+")
+_STRONG = re.compile(r"\*\*([^*\n]+)\*\*")
+_LIST_PREFIX = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+type Entry = tuple[str, int, int]
+
+
+def headed_ranges(
+    page: tuple[Block, ...], *, include_list_headings: bool = False
+) -> dict[Heading, tuple[int, int]]:
+    bounds: dict[Heading, tuple[int, int]] = {}
+    for i, block in enumerate(page):
+        for h in block.path:
+            if not h.table and (not h.caption or (include_list_headings and h.list_heading)):
+                start, _ = bounds.get(h, (i, i))
+                bounds[h] = start, i + 1
+    return bounds
+
+
+def _families(
+    page: tuple[Block, ...], bounds: dict[Heading, tuple[int, int]]
+) -> Iterator[list[Entry]]:
+    siblings: dict[tuple[int, int], list[Entry]] = defaultdict(list)
+    for h, (start, end) in bounds.items():
+        path = page[start].path
+        depth = path.index(h)
+        parent = path[depth - 1].number if depth else 0
+        siblings[parent, h.level].append((h.title, start, end))
+    yield from siblings.values()
+    # Definition lists with short addresses or numbers also use bold standalone labels.
+    for _, run in groupby(enumerate(page), key=lambda item: item[1].path):
+        labels = []
+        end = 0
+        for end, block in run:
+            if block.kind == "prose" and (m := _STRONG.fullmatch(block.text.strip())):
+                labels.append((end, m[1]))
+        if len(labels) >= 2:
+            yield [
+                (name, i, j)
+                for (i, name), (j, _) in pairwise([*labels, (end + 1, "")])
+                if j > i + 1
+            ]
+
+
+def _name(text: str) -> str:
+    return " ".join(_WORD.findall(compatible(text).casefold()))
+
+
+def _fields(page: tuple[Block, ...], entry: Entry) -> set[str]:
+    """Only a record's own field labels identify its template among siblings."""
+    title, start, end = entry
+    group = page[start:end]
+    if _STRONG.fullmatch(group[0].text.strip()) and not any(
+        h.title == title for h in group[0].path
+    ):
+        group = group[1:]
+    else:
+        group = tuple(b for b in group if b.path and b.path[-1].title == title)
+    fields = set()
+    for b in group:
+        if b.kind == "code":
+            continue
+        first = without_captions(b.text.partition("\n")[0]).strip()
+        # Navigation links can repeat under unrelated prose chapters.
+        label = strip_links(first, keep_labels=False).partition(":")[0].strip()
+        if any(c.isalnum() for c in label) and (
+            b.kind == "table" or (len(label.split()) <= 8 and len(label) <= 80)
+        ):
+            fields.add(label.casefold())
+    return fields
+
+
+def _named_entries(
+    page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
+) -> tuple[Block, ...]:
+    asked = f" {_name(query)} "
+    for peers in _families(page, bounds):
+        if len(peers) < 2:
+            continue
+        named = [
+            e
+            for e in peers
+            if (name := _name(e[0]))
+            and not name.isdecimal()
+            and name not in STOP
+            and f" {name} " in asked
+        ]
+        if not named or len(named) == len(peers):
+            continue
+        # Overlapping model names ("Pico", "Pico 2") need the model-specific resolver.
+        titles = {_name(e[0]) for e in named}
+        if any(a != b and f" {a} " in f" {b} " for a in titles for b in titles):
+            continue
+        # An entry template repeats fields under different names. Two prose chapters
+        # that merely mention the same topic do not establish such a directory.
+        fields = {entry: _fields(page, entry) for entry in peers}
+        owners: dict[str, set[str]] = defaultdict(set)
+        for entry, labels in fields.items():
+            for label in labels:
+                owners[label].add(entry[0])
+        if any(len(owners[key]) > 1 for entry in named for key in fields[entry]):
+            found = tuple(block for _, start, end in named for block in page[start:end])
+            if len(named) == 1 or len(assemble(found)[0]) <= limit:
+                return found
+            # When several named records cannot all fit, quote each one's opening
+            # before spending the remaining room on continuations of those records.
+            budget = Budget(page, limit)
+            for indices in zip_longest(*(range(start, end) for _, start, end in named)):
+                for index in indices:
+                    if index is not None:
+                        budget.add(index)
+            return tuple(page[i] for i in budget.chosen)
+    return ()
+
+
+def _terms(text: str) -> set[str]:
+    # "download" in the query and "Downloads" on the section denote the same action.
+    return {
+        w.removesuffix("s") if w.isascii() and len(w) > 3 else w
+        for w in _name(text).split()
+        if w not in STOP
+    }
+
+
+def _link_labels(block: Block) -> Iterator[str]:
+    if block.kind == "prose":
+        for raw in block.text.splitlines():
+            line = _LIST_PREFIX.sub("", raw).strip()
+            if (
+                line.startswith("[")
+                and "](" in line
+                and not strip_links(line, keep_labels=False).strip()
+            ):
+                yield strip_links(line)
+
+
+def _document_links(
+    page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
+) -> tuple[Block, ...]:
+    asked = _terms(query)
+    if len(asked) < 2:
+        return ()
+    candidates = []
+    for h, (start, end) in bounds.items():
+        title = _terms(h.title) & asked
+        if not any("](" in b.text for b in page[start:end]):
+            continue
+        # Only the section's own links can name its documents. An ancestor's title
+        # cannot claim its children's answers, nor can a destination vote for its label.
+        direct = tuple(b for b in page[start:end] if b.path[-1] == h)
+        matches = [
+            (i, _terms(label) & asked)
+            for i, block in enumerate(direct)
+            for label in _link_labels(block)
+        ]
+        if not matches:
+            continue
+        best = max(len(hit) for _, hit in matches)
+        if (
+            best < 2
+            or not (title or len(matches) > 1)
+            or not any(title | hit == asked for _, hit in matches)
+        ):
+            continue
+        if len(opening(direct, limit)) < len(direct):
+            # When introductory prose would displace the links, reserve the strongest
+            # matching labels first; the budget renders them in their original order.
+            budget = Budget(direct, limit)
+            for i, hit in sorted(matches, key=lambda pair: -len(pair[1])):
+                if hit:
+                    budget.add(i)
+            direct = tuple(direct[i] for i in budget.chosen)
+        if direct:
+            candidates.append(((best, len(title)), direct))
+    if not candidates:
+        return ()
+    score = max(s for s, _ in candidates)
+    best_groups = [g for s, g in candidates if s == score]
+    return best_groups[0] if len(best_groups) == 1 else ()
+
+
+def _named_prices(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
+    """A headerless price list has a real entry even above its Markdown rule."""
+    asked = f" {_name(query)} "
+    terms = _terms(query)
+    result = []
+    for b in page:
+        if b.kind != "table" or not b.path or not (_terms(b.path[-1].title) & terms):
+            continue
+        lines = b.text.splitlines()
+        if len(lines) < 3:
+            continue
+        records = [lines[0], *lines[2:]]
+        parsed = [cells(line) for line in records]
+        if not all(len(pair) == 2 and amounts(pair[1]) for pair in parsed):
+            continue
+        selected = [
+            line
+            for line, pair in zip(records, parsed, strict=True)
+            if (name := _name(pair[0])) and f" {name} " in asked
+        ]
+        if selected:
+            text = "\n".join((selected[0], lines[1], *selected[1:]))
+            result.append(
+                replace(
+                    b,
+                    text=text,
+                    words=word_count(text),
+                    source_end_word=b.word_start + b.words,
+                    omitted_records=len(records) - len(selected),
+                )
+            )
+    return tuple(result)
+
+
+def entry_answer(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
+    bounds = headed_ranges(page)
+    return (
+        _named_entries(page, query, bounds, limit)
+        or _document_links(page, query, bounds, limit)
+        or with_table_notes(page, _named_prices(page, query), limit)
+    )

@@ -70,10 +70,17 @@ def listing_items(page: tuple[Block, ...], query: str, limit: int) -> tuple[Bloc
         return ()
     first = items[0][0]
     # The page's own date, written as a heading over no text ("Saturday, November 28").
-    dated = [b for b in page[:first] if not b.text and b.path and _DATE.search(b.path[-1].title)][
-        :1
-    ]
-    chosen = (*dated, *(block for _, block in items))
+    dated = next(
+        (b for b in page[:first] if not b.text and b.path and _DATE.search(b.path[-1].title)),
+        None,
+    )
+    chosen = tuple(block for _, block in items)
+    if dated:
+        # The date is context for each activity, never a separate empty passage.
+        chosen = tuple(
+            replace(b, path=(*dated.path, *(h for h in b.path if h not in dated.path)))
+            for b in chosen
+        )
     while chosen and len(assemble(chosen)[0]) > limit:
         chosen = chosen[:-1]
-    return chosen if len(chosen) - len(dated) >= _MIN_ITEMS else ()
+    return chosen if len(chosen) >= _MIN_ITEMS else ()

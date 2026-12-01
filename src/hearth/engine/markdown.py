@@ -246,7 +246,12 @@ class _Emitter:
                 and (blocks := equation_blocks(node, self.render)) is not None
             ):
                 return blocks
-            return "\n\n" + table(node, self.render) + "\n\n"
+            # A semantic caption can contain its own heading (CDC conversion factors).
+            caption = next(
+                (self.render(c).strip() for c in node.children if c.tag == "caption"), ""
+            )
+            body = "\n\n".join(filter(None, (caption, table(node, self.render))))
+            return "\n\n" + body + "\n\n"
         if tag == "img":
             return self._image(node)
         if tag == "input":

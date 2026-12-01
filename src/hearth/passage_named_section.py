@@ -6,16 +6,16 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from hearth.match_text import compatible
-from hearth.passage_blocks import Block, Heading
+from hearth.passage_blocks import Block
 from hearth.passage_budget import Budget, opening
 from hearth.passage_definitions import definitions
+from hearth.passage_entries import headed_ranges
 from hearth.passage_literal import text_read
 from hearth.passage_ranking import competing_passages
 from hearth.search.words import STOP
 
 _WORD = re.compile(r"\d+(?:\.\d+)+|[^\W\d][\w]*(?:[.+-][\w]+)*|\d+", re.UNICODE)
 _NUMBERING = re.compile(r"^\s*\d+(?:\.\d+)*[.)]\s*")
-_ITEM = re.compile(r"^( *)(?:[-+*]|\d+[.)])\s+#{1,6}\s+(.+)$")
 _CODE_NAME = re.compile(r"[a-z][A-Z]|\w_\w")
 _VERSION = r"v?\d+(?:\.\d+)+"
 _FROM_VERSION = re.compile(rf"\bfrom\s+(?:version\s+)?{_VERSION}\b", re.I)
@@ -48,29 +48,10 @@ def _words(text: str) -> set[str]:
 
 
 def _sections(page: tuple[Block, ...]) -> Iterator[_Section]:
-    bounds: dict[Heading, tuple[int, int]] = {}
-    for i, block in enumerate(page):
-        for h in block.path:
-            if not h.table and not h.caption:
-                start, _ = bounds.get(h, (i, i))
-                bounds[h] = start, i + 1
-    for h, (start, end) in bounds.items():
-        if end - start < len(page):  # the page title identifies no passage within it
-            yield _Section(h.title, start, end)
+    for h, (start, end) in headed_ranges(page, include_list_headings=True).items():
+        if h.list_heading or end - start < len(page):  # the page title names no passage within it
+            yield _Section(h.title, start, end, item=h.list_heading)
 
-    # A documentation list can contain a Markdown heading on each bullet. Its fields
-    # are indented beneath it and end at the next sibling or the enclosing section.
-    for i, block in enumerate(page):
-        if block.kind != "prose" or not (m := _ITEM.fullmatch(block.text)):
-            continue
-        end = i + 1
-        while end < len(page) and page[end].path == block.path:
-            text = page[end].text
-            if len(text) - len(text.lstrip(" ")) <= len(m[1]):
-                break
-            end += 1
-        if end > i + 1:
-            yield _Section(m[2], i, end, item=True)
     for label, start, end in definitions(page):
         yield _Section(label, start, end, item=page[start].text.strip().startswith("**`"))
 
