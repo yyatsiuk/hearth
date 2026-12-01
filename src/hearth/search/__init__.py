@@ -357,9 +357,11 @@ class SearxngClient:
         model = self._model()
         ordered = _first_once(rank(query, fused, requested, failed, model=model), off_topic)
         if not options.deep:
-            return tuple(f.result for f in ordered), ()
+            return tuple(f.listing() for f in ordered), ()
         if self._engine is None:
-            return tuple(f.result for f in ordered), ("deep requires a configured scrape engine.",)
+            return tuple(f.listing() for f in ordered), (
+                "deep requires a configured scrape engine.",
+            )
         first = [
             f.result.url
             for f in ordered[: self.settings.deep_results]
@@ -370,7 +372,7 @@ class SearxngClient:
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
         ordered = rank(query, fused, requested, failed, pages=pages, model=model)
-        results = tuple(f.result for f in _first_once(ordered, off_topic))
+        results = tuple(f.listing() for f in _first_once(ordered, off_topic))
         return await asyncio.to_thread(annotate, results, reads, pages, query), warnings
 
     async def _refresh_cached_pages(
