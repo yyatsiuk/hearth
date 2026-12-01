@@ -122,6 +122,17 @@ def _adjacent(kind: str, members: list[_Member]) -> bool:
     return False
 
 
+def _part_of_title(label: TextBlock, following: Item | None) -> bool:
+    if not isinstance(following, Heading) or following.source is None:
+        return False
+    if len(label.lines) != 1 or not _NAMED.fullmatch(label.lines[0].text):
+        return False
+    # A bare chapter number can sit just above its separately bookmarked title (pdf-cam).
+    a, b, size = label.bbox, following.source.bbox, label.size
+    aligned = abs(a[0] - b[0]) < size or abs((a[0] + a[2]) - (b[0] + b[2])) < size * 2
+    return aligned and -size * 0.25 <= b[1] - a[3] <= size * 2
+
+
 class HeadingSeries:
     """Retain candidates as pages stream in. A later peer can confirm an earlier heading."""
 
@@ -130,7 +141,14 @@ class HeadingSeries:
         self.groups: dict[tuple[str, _Face], list[_Member]] = defaultdict(list)
 
     def observe(
-        self, page: int, offset: int, item: Item, rendered: str, body: float, level: int
+        self,
+        page: int,
+        offset: int,
+        item: Item,
+        rendered: str,
+        body: float,
+        level: int,
+        following: Item | None,
     ) -> None:
         if not rendered or not (scheme := _numbering(rendered.lstrip("# "))):
             return
@@ -150,14 +168,18 @@ class HeadingSeries:
             # needs a weight and size change, or a heading the existing reader had found.
             heavy = bool(face[2] or _WEIGHT.search(face[0]))
             prominent = face[1] / 2 >= body * 1.08
-            if not (level or heavy or (self.bookmarked and prominent)):
-                return
-            if (not self.bookmarked and not prominent) or ".." in block.lines[0].text:
+            count = _title_lines(block, face)
+            standalone_name = kind.startswith("named-") and count == len(block.lines)
+            if not standalone_name:
+                emphasized = level or heavy or (self.bookmarked and prominent)
+                if not emphasized or (not self.bookmarked and not prominent):
+                    return
+            if ".." in block.lines[0].text or _part_of_title(block, following):
                 return
             # split_headings already joined a number and title printed side by side.
             if _BARE_NUMBER.fullmatch(block.lines[0].text):
                 return
-            head, *rest = split_block(block, _title_lines(block, face))
+            head, *rest = split_block(block, count)
             # A printed hyphen at the line edge can be part of a compound (off-premises).
             title = " ".join(head.text.replace("-\n", "-").split())
             if len(title.split()) > 30:
@@ -183,12 +205,21 @@ class HeadingSeries:
 
     def apply(self, pages: Sequence[str]) -> list[str]:
         edits: dict[int, list[tuple[int, int, str]]] = defaultdict(list)
-        for kind, members in self._runs():
+        for kind, run in self._runs():
+            members = run
             if len(members) < 2:
                 continue
             levels = [m.level for m in members if m.bookmarked]
             if not levels:
-                if self.bookmarked or kind.startswith("named-") or not _adjacent(kind, members):
+                if kind.startswith("named-"):
+                    # Printed captions are numbered too. Only an existing, free-standing
+                    # display heading can lend its level to an unbookmarked named series.
+                    members = [m for m in members if not m.tail]
+                    if not any(m.level for m in members):
+                        continue
+                elif self.bookmarked:
+                    continue
+                if not _adjacent(kind, members):
                     continue
                 levels = [m.level for m in members if m.level]
             level = min(levels, default=2)

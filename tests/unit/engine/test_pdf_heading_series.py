@@ -117,3 +117,32 @@ def test_numbering_that_restarts_under_an_appendix_keeps_its_own_level() -> None
     outline = sections(read_pdf(resource(pdf.build())).markdown)
     assert [(s.title, s.level) for s in outline] == headings
     assert outline[-1].path == ("Handbook", "Appendix", "2. Disposal")
+
+
+def test_named_series_can_follow_a_display_heading_when_the_body_size_changes() -> None:
+    pdf = PdfBuilder()
+    for n, body in ((1, 10), (2, 16)):
+        pdf.page()
+        pdf.text(72, 70, f"Station {n}", size=16)
+        pdf.text(
+            72, 130, "Ordinary explanatory text determines the body size on this page.", size=body
+        )
+        pdf.text(72, 250, f"Plate {n}: local observations", size=11, font="hebo")
+    # The next label sits inside prose in the same face, unlike the free-standing headings.
+    pdf.text(72, 350, "Station 3: quoted in the paragraph", size=16)
+    pdf.text(72, 364, "The small type belongs to the surrounding paragraph.", size=12)
+    outline = sections(read_pdf(resource(pdf.build())).markdown)
+    assert [(s.title, s.level) for s in outline] == [("Station 1", 2), ("Station 2", 2)]
+
+
+def test_chapter_label_above_a_bookmarked_title_does_not_open_an_extra_section() -> None:
+    pdf = PdfBuilder()
+    for n, title in enumerate(("Initial conditions", "Analysis", "Conclusions"), 1):
+        pdf.page()
+        pdf.text(72, 80, f"Chapter {n}", font="hebo", size=18)
+        pdf.text(72, 116, title, font="hebo", size=18)
+        _body(pdf, 180)
+        pdf.bookmark(1, title, n, 100)
+    titles = [s.title for s in sections(read_pdf(resource(pdf.build())).markdown)]
+    assert "Analysis" in titles and "Conclusions" in titles
+    assert "Chapter 2" not in titles and "Chapter 3" not in titles
