@@ -300,6 +300,25 @@ class _RawSnapshot(BaseModel):
         return self.strings[index]
 
 
+def _control_value(
+    raw: _RawSnapshot,
+    index: int,
+    tag: str,
+    attributes: Mapping[str, str],
+    *,
+    has_box: bool,
+    values: Mapping[int, int],
+    text_values: Mapping[int, int],
+) -> str | None:
+    if tag == "input" and has_box and (kind := input_kind(attributes)):
+        return input_value(raw.string(values.get(index, -1)), kind)
+    if tag == "textarea" and index in text_values:
+        # Documentation playgrounds populate <textarea>.value via script without DOM children.
+        raw_text = raw.string(text_values[index])
+        return raw_text if len(raw_text) <= 200_000 else None
+    return None
+
+
 def _decode_nodes(
     raw: _RawSnapshot, index: int, decoded_frames: Mapping[int, Node], *, read_controls: bool
 ) -> Node:
@@ -316,6 +335,7 @@ def _decode_nodes(
     frames = nodes.contentDocumentIndex.values()
     checked = frozenset(nodes.inputChecked.index)
     values = nodes.inputValue.values() if read_controls else {}
+    text_values = nodes.textValue.values() if read_controls else {}
     selected = frozenset(nodes.optionSelected.index) if read_controls else frozenset()
     shadows = frozenset(nodes.shadowRootType.index)
     child_indices: list[list[int]] = [[] for _ in range(count)]
@@ -342,8 +362,19 @@ def _decode_nodes(
                 attributes["selected"] = ""
             else:
                 attributes.pop("selected", None)
-        kind = input_kind(attributes) if read_controls and tag == "input" and i in boxes else ""
-        value = input_value(raw.string(values.get(i, -1)), kind) if kind else None
+        value = (
+            _control_value(
+                raw,
+                i,
+                tag,
+                attributes,
+                has_box=i in boxes,
+                values=values,
+                text_values=text_values,
+            )
+            if read_controls
+            else None
+        )
         children = tuple(built[c] for c in child_indices[i])
         if i in frames:
             children += (decoded_frames[frames[i]],)
