@@ -1149,9 +1149,9 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org` and `api.github.c
   order, then URL. Every result is kept, with its per-engine ranks, for the ranker.
 - Results are normalised and de-duplicated by canonical URL. A result attributed to an engine
   that was not asked is dropped (SearXNG answers an unknown engine name with its defaults). An
-  engine's crawl age at the start of a snippet ("4 days ago ·") is removed: it reads as the
-  page's date and is stale once cached. One page under two addresses (leading `www.` or
-  added query parameters, `search/same_page.py`) is one result; `site:` drops off-site rows.
+  engine's crawl-age prefix and recorded trailing “more” markers are removed from its snippet.
+  Leading `www.` and added parameters can denote one page (`search/same_page.py`). A site restriction
+  requires a host and content-word match; a time window excludes printed `Date:` periods wholly outside its inclusive UTC bounds.
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.

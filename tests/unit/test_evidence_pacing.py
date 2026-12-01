@@ -31,7 +31,7 @@ HOST = "docs.example.com"
 
 async def ask(engine: PacedReader, results: int, *, wait_s: float = 6) -> tuple[int, str, float]:
     names = [f"page-{i}" for i in range(results)]
-    backend = ListBackend({"one": (0.0, names)})
+    backend = ListBackend({"one": (0.0, names)}, snippet="The current fee is $37.")
     search = SearxngClient(
         SearchSettings(min_interval_s=0),
         transport=httpx.MockTransport(backend),
@@ -52,15 +52,7 @@ async def ask(engine: PacedReader, results: int, *, wait_s: float = 6) -> tuple[
     finally:
         await search.close()
     docs = tuple(p.document for p in reply.pages if p.document is not None)
-    response = reply.search.model_copy(
-        update={
-            "results": tuple(
-                r.model_copy(update={"snippet": "The current fee is $37."})
-                for r in reply.search.results
-            )
-        }
-    )
-    rendered = render(response, docs, body.query, 4000)
+    rendered = render(reply.search, docs, body.query, 4000)
     return sum(doc.ok for doc in docs), rendered, reply.elapsed_ms / 1e3
 
 
