@@ -861,9 +861,9 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (`passage_subjects.py`); a list question's first rows; card grids as compact records;
   list items with their values (`passage_value_items.py`); a value with the line that dates
   it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
-- **Ranking otherwise.** Passages are ranked by the question's words and quoted phrases in
-  their bodies, words common on the page weighing less, a nearby heading adding a little, an
-  early position a bounded bonus. The next passage earns most from terms still missing, a new
+- **Ranking otherwise.** A section requested by name leads a long page. A partial match yields to prose that covers more of the question than the section opening that fits.
+  Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
+  heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
   section is preferred, and related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
@@ -872,12 +872,12 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (section 5) opens a focused reply with those facts; hours lists, closure notices and an
   address run travel with an hours question (`passage_hours.py`).
 - **Absent means absent.** The reply names missing terms after checking ordinary forms
-  (abbreviations, plurals, separators). On a page that fits, a heading holding most of the
-  question's named terms (or its words if fewer than two are named) counts as a match. When
+  (abbreviations, plurals, separators), printed identifiers and version components. On fitting pages,
+  a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
   and shows a page map or the page start within 1,500 characters (`passage_literal.py`).
-- **The reply** shows passages in page order with headings, skipped-word counts and the number of
-  words shown within `max_chars`, a section the page repeats only once (`passage_repeats.py`),
+- **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
+  The reply includes skip counts and word counts within `max_chars`, shows repeated sections once (`passage_repeats.py`),
   names up to four omitted matching sections and points to `save_to`. A page that fits the budget
   comes back whole when no compact answer takes precedence: cutting it to matching passages lost
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question
@@ -1245,8 +1245,8 @@ primary listings first, then search order, with one deadline in the same daemon 
 (`/v1/evidence`, `read_set.py`). With `urls` there is no search and the given order is the
 rank. The reply spends one character limit across all sources, the receipt included:
 
-- Each reading gets the focused selector (section 8, Passages for a question); across sources, a
-  question term weighs more the fewer blocks contain it, and a new term is worth more than a
+- Readings prioritize a named section or an accepted or top answer to the page's question (section 8).
+  Across sources a term weighs more the fewer blocks contain it, and a new term is worth more than a
   repeated one. Search rank and a site API's reading raise a passage's standing. A bare label or
   breadcrumb ranks below a section headed by an unspaced question word (`evidence_headed.py`).
 - A source marked `[Primary source]`, or whose publisher the question names, goes first when
