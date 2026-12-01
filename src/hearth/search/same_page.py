@@ -5,15 +5,10 @@ from dataclasses import replace
 from urllib.parse import parse_qsl, urlsplit
 
 from hearth.search.fusion import FusedResult
-from hearth.search.page_alias import Alias, selectors
+from hearth.search.page_alias import Alias, bare_host, selectors
 
 type _AddressKey = tuple[str, int | None, str, str]
 type _QueryKey = tuple[str, int | None, str, str]
-
-
-def _bare_host(host: str) -> str:
-    """Strip one leading `www.` when at least two domain labels remain."""
-    return host.removeprefix("www.") if host.startswith("www.") and "." in host[4:] else host
 
 
 def _url_parts(url: str) -> tuple[str, int | None, str, str] | None:
@@ -76,7 +71,7 @@ def merge_same_pages(ordered: Sequence[FusedResult]) -> tuple[FusedResult, ...]:
         if not parts:
             continue
         host, port, path, query = parts
-        address = (_bare_host(host), port, path, query)
+        address = (bare_host(host), port, path, query)
         groups.join(index, addresses.setdefault(address, index))
         alias = Alias.of(parts, item.result)
         if not alias.title:

@@ -188,6 +188,8 @@ def test_content_selecting_parameters_are_distinct_even_with_identical_listings(
         ("127.0.0.1", "127.0.0.2", 2),
         ("[::1]", "[::2]", 2),
         ("printer", "printer.org", 2),
+        ("www.printer", "printer", 2),
+        ("www.127.0.0.1", "127.0.0.1", 2),
     ],
 )
 def test_publisher_address_shapes(left: str, right: str, slots: int) -> None:

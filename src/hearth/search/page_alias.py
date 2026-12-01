@@ -11,6 +11,12 @@ from hearth.models import SearchResult
 _NUMBERS = re.compile(r"\d+")
 
 
+def bare_host(host: str) -> str:
+    """Remove www only from a DNS name with a publisher label and a suffix."""
+    bare = host.removeprefix("www.")
+    return bare if "." in bare and not bare.rsplit(".", 1)[-1].isdigit() else host
+
+
 def _publisher_parts(host: str) -> tuple[str, str] | None:
     """Split an already www-stripped host by its shape, identically on every machine."""
     labels = host.split(".")
@@ -53,7 +59,7 @@ class Alias:
     def of(cls, parts: tuple[str, int | None, str, str], result: SearchResult) -> Alias:
         host, port, path, query = parts
         return cls(
-            host.removeprefix("www."),
+            bare_host(host),
             port,
             path,
             query,
