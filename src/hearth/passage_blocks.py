@@ -424,8 +424,8 @@ def prefix(previous: Block | None, block: Block) -> str:
     return "\n\n".join(pieces)
 
 
-def without_context_copies(quoted: str, visible: Sequence[Block]) -> str:
-    """For counts, credit a reprinted heading or table header at its source position once."""
+def context_copies(quoted: str, visible: Sequence[Block]) -> Iterator[tuple[str, int]]:
+    """Context headings and table headers printed more than once at the same source position."""
     seen: set[Heading] = set()
     originals: Counter[str] = Counter()
     copies: Counter[str] = Counter()
@@ -433,21 +433,15 @@ def without_context_copies(quoted: str, visible: Sequence[Block]) -> str:
     for block in visible:
         if context := _prefix_context(previous, block):
             for heading in context[1]:
-                (copies if heading in seen else originals).update(heading.line.splitlines())
+                (copies if heading in seen else originals)[heading.line] += 1
                 seen.add(heading)
         previous = block
-    if not copies:
-        return quoted
-    lines = quoted.splitlines()
-    # Only discount copies still present after filtering the assembled excerpt.
-    extra = copies & (Counter(lines) - originals)
-    kept = []
-    for line in lines:
-        if extra[line]:
-            extra[line] -= 1
-        else:
-            kept.append(line)
-    return "\n".join(kept)
+    # Filtering and citation assembly may have removed a copy before the reply was printed.
+    padded = f"\n{quoted}\n"
+    for line, count in copies.items():
+        extra = padded.count(f"\n{line}\n") - originals[line]
+        if extra > 0:
+            yield line, min(extra, count)
 
 
 def assemble(visible: Sequence[Block]) -> tuple[str, int]:

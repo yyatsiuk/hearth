@@ -184,7 +184,7 @@
 - id: word-stated-absent          # events E6: "Nothing matched" on a 201,848-character page
   pages: [fandango-palo-alto]
   query: Wicked
-  needles: ['the text read (3,837 words) does not contain "Wicked"', 'of 3,837 words']
+  needles: ['[private text removed]', 'of 2,838 words']
   max_reply: 1500
 
 - id: [private text removed]  # research S3: "Nothing matched", the date in the first lines
@@ -257,7 +257,7 @@
   pages: [[private text removed]]
   query: [private text removed]
   max_chars: 3000
-  needles: ["[private text removed]", "of 1,273 words"]
+  needles: ["[private text removed]", "of 819 words"]
   max_reply: 4000
 
 - id: page-without-price          # events E1: "35 of 546 words", only "Mobile Tickets"
@@ -352,7 +352,7 @@
 - id: elixir-release-version
   pages: [elixir-v1-20-release]
   query: breaking changes deprecations Elixir 1.20
-  needles: ["v1.20", "Hard deprecations"]
+  needles: ["v1.20", "Hard deprecations", "showing 2,319 of 2,319 words"]
   absent: ["does not contain"]
   max_reply: 25000
 
@@ -408,7 +408,7 @@
 - id: policy-month-substring
   pages: [boj-decisions]
   query: 無担保コールレート 政策金利 10月
-  needles: ['2026年10月30日', 'does not contain "無担保コールレート", "政策金利".']
+  needles: ['2026年10月30日', 'does not contain "無担保コールレート", "政策金利".', 'showing about 360 of 388 words']
   absent: ['does not contain "10月"']
   max_reply: 6500
 
@@ -643,7 +643,7 @@
   pages: [koreapost-shown-words]
   query: "주소 전화번호 소공로"
   needles:
-    - "showing about 51 of 71 words"
+    - "showing about 42 of 434 words"
     - "소공로 70"
   absent:
     - "410 of 434"

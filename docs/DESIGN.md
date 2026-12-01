@@ -877,7 +877,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   every term of a short question is absent, the reply says "Nothing matched the query"
   and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
-  Both counts use whitespace-delimited words and individual CJK characters in the page or section Markdown. The excerpt counts source occurrences after filtering, excluding generated skip markers and extra copies of headings. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
+  A whole page uses the status word count on both sides. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
   names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget
   comes back whole when no compact answer or named section takes precedence: cutting it to matching passages lost
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question

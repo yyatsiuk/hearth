@@ -27,6 +27,8 @@ dependencies = [
     # HTML parsing for the HTTP-first read (BSD-3-Clause); already locked through python-pptx.
     "lxml>=6.1",
     "mammoth>=1.13.0",
+    # Visible text of Markdown passages (MIT), already locked through Rich.
+    "markdown-it-py>=4.3,<5",
     "mcp>=2.3,<3",
     "openpyxl>=3.1.5",
     # PEP 440 versions and wheel/sdist names for `changes` (Apache-2.0 or BSD-2-Clause);

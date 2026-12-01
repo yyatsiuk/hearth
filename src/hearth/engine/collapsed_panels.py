@@ -5,6 +5,7 @@ from bisect import bisect_left
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from hearth.engine.content import HIDDEN_STYLE
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.selection_controls import visible
 from hearth.engine.snapshot import Node, _with_children, text_content, walk
@@ -63,12 +64,6 @@ def _chrome(node: Node) -> bool:
     )
 
 
-_HIDDEN_STYLE = re.compile(
-    r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0)\s*(?:!important\s*)?(?:;|$)",
-    re.I,
-)
-
-
 def _clean(
     node: Node, *, root: bool = False, heading: Node | None = None, existing: bool = False
 ) -> Node | None:
@@ -87,7 +82,7 @@ def _clean(
             or node.styles.get("display") == "none"
             or node.styles.get("visibility") == "hidden"
             or node.styles.get("opacity") == "0"
-            or _HIDDEN_STYLE.search(node.attrs.get("style", ""))
+            or HIDDEN_STYLE.search(node.attrs.get("style", ""))
         )
     ):
         return None
