@@ -1,7 +1,7 @@
 """Recognize a named record among peers and a collection of matching document links."""
 
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import replace
 from itertools import groupby, pairwise, zip_longest
@@ -120,13 +120,20 @@ def _named_family(page: tuple[Block, ...], families: list[Family], query: str) -
     if len(families) <= 1:
         return families[0] if families and _shared_fields(page, families[0]) else None
     names = [{_name(e[0]) for e in named} for _, named in families]
-    frequency = Counter(name for group in names for name in group)
+    # A repeated field heading ("Parameters:" under each method) is not itself
+    # an entry. At least one family must exhibit the repeated record template.
+    record_names = {
+        title
+        for family, titles in zip(families, names, strict=True)
+        if _shared_fields(page, family)
+        for title in titles
+    }
     asked = _terms(query)
     options = []
     for family, titles in zip(families, names, strict=True):
         # An incidental FAQ heading cannot compete with a directory. A label that
         # repeats under different owners (December in yearly calendars) can.
-        if not any(frequency[t] > 1 for t in titles) and not _shared_fields(page, family):
+        if titles.isdisjoint(record_names):
             continue
         title, start, _ = family[1][0]
         path = page[start].path
