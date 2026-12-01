@@ -136,6 +136,8 @@ class ChangesRequest(ClientRequest):
 
     target: Target
     since: date
+    # Old typed clients forbid extra release fields; the detailed tool opts in.
+    changelogs: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class EvidenceReadRequest(ClientRequest):

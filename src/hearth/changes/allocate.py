@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 from hearth.changes.notes import Block, render_blocks, rendered_chars
 from hearth.changes.ranges import collapse_versions
-from hearth.changes.versions import ReleaseKind
+from hearth.changes.versions import ReleaseKind, release_groups
 
 PART_SEP = 2  # parts of the body are joined by a blank line
 LEFT_OUT = "Notes left out to fit: "
@@ -47,6 +47,7 @@ class Item:
     blocks: tuple[Block, ...]
     kind: ReleaseKind
     full_chars: int = 0
+    changelog_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +73,8 @@ def cut_marker(item: Item, kept: Sequence[int], *, shown_chars: int | None = Non
     total = item.full_chars or rendered_chars(item.blocks, range(len(item.blocks)))
     shown = rendered_chars(item.blocks, kept) if shown_chars is None else shown_chars
     omitted = max(1, total - shown)
-    where = f"; full notes: {item.url}" if item.url else ""
+    url = item.changelog_url or item.url
+    where = f"; full notes: {url}" if url else ""
     return f"[notes cut: {omitted:,} of {total:,} chars left out{where}]"
 
 
@@ -237,7 +239,9 @@ def allocate(items: Sequence[Item], budget: int) -> Plan:
     visible = [i for i in range(len(items)) if i not in collapsed and items[i].blocks]
     if not visible:
         return alloc.plan()
-    newest, majors, minors, patches, prereleases = _partition(items, visible)
+    newest, majors, minors, patches, prereleases = release_groups(
+        {i: items[i].kind for i in visible}
+    )
     groups = {i: _block_groups(items[i]) for i in visible}
     _allocate_newest(
         alloc,
@@ -293,19 +297,6 @@ def _collapse_listing(items: Sequence[Item], budget: int) -> tuple[int, ...]:
             break
         collapsed.append(len(items) - 1 - len(collapsed))
     return tuple(collapsed)
-
-
-def _partition(
-    items: Sequence[Item], visible: Sequence[int]
-) -> tuple[int, list[int], list[int], list[int], list[int]]:
-    stable = [i for i in visible if items[i].kind != "prerelease"]
-    newest = stable[0] if stable else visible[0]
-    others = [i for i in visible if i != newest]
-    majors = [i for i in others if items[i].kind == "major"]
-    minors = [i for i in others if items[i].kind == "minor"]
-    patches = [i for i in others if items[i].kind == "patch"]
-    prereleases = [i for i in others if items[i].kind == "prerelease"]
-    return newest, majors, minors, patches, prereleases
 
 
 def _allocate_newest(

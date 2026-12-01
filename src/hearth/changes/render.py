@@ -118,8 +118,12 @@ def _item(release: Release) -> Item:
     version, day = _version(release.version), _date(release.published)
     url = _url(release.url)
     parsed = blocks(release.notes) if release.notes else ()
+    title = f"## {version} · {day}{marks}"
+    if release.changelog_url:
+        title += f"\nFrom changelog: {release.changelog_url}"
     return Item(
-        title=f"## {version} · {day}{marks}",
+        title=title,
+        changelog_url=release.changelog_url,
         version=version,
         entry=f"{version} ({day})",
         url=url,

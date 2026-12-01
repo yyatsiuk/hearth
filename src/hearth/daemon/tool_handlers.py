@@ -511,6 +511,7 @@ async def changes(
         cwd=call.body.cwd,
         source=surface,
         target=parse_target(target),
+        changelogs=not brief,
         since=parse_since(None if brief else since, date.today()),
     )
     report = await call.reads.changes(request, call.request)

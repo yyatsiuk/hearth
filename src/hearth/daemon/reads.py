@@ -129,7 +129,7 @@ class Reads:
         return tuple(bound_batch_response(response) for response in responses)
 
     async def changes(self, body: ChangesRequest, request: Request) -> ChangesReport:
-        report = await self.service.engine.changes(body.target, body.since)
+        report = await self.service.engine.changes(body.target, body.since, body.changelogs)
         request.state.log_fields = {
             "host": (urlsplit(report.sources[0]).hostname or "") if report.sources else "",
             "tier": "changes",

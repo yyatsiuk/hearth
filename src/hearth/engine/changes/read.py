@@ -2,8 +2,7 @@
 
 Every request goes through `FetchContext.fetch`, so the host policy, the pacing slot, the
 private-address guard and the per-endpoint cool-down (an exhausted GitHub quota is not
-asked again) apply exactly as they do to adapter reads. Only three hosts are asked:
-pypi.org, registry.npmjs.org and api.github.com.
+asked again) apply exactly as they do to adapter reads. Linked files use GitHub's raw host.
 """
 
 from __future__ import annotations
@@ -18,9 +17,11 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 from pydantic import ValidationError
 
+from hearth.changes.changelog import Changelog, sections
 from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Target
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext, _github_headers
 from hearth.engine.changes.assemble import Notes, github_report, registry_report, start_of
+from hearth.engine.changes.changelogs import FILE_CAP, FileResult, expand
 from hearth.engine.changes.registry import (
     PYPI_INDEX_ACCEPT,
     Package,
@@ -34,6 +35,7 @@ from hearth.engine.changes.registry import (
     pypi_metadata_url,
 )
 from hearth.engine.changes.releases import GitHubRelease, next_page, parse_page, releases_url
+from hearth.engine.direct import BodyTooLarge
 from hearth.request_budget import RequestBudget
 
 log = logging.getLogger(__name__)
@@ -70,15 +72,20 @@ class ChangesReader:
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
-        self._cache: dict[tuple[str, date], _Cached] = {}
+        self._cache: dict[tuple[str, date, bool], _Cached] = {}
 
-    async def read(self, ctx: FetchContext, target: Target, since: date) -> ChangesReport:
-        key = (target.label, since)
+    async def read(
+        self, ctx: FetchContext, target: Target, since: date, changelogs: bool = True
+    ) -> ChangesReport:
+        key = (target.label, since, changelogs)
         if (hit := self._cache.get(key)) and self._clock() - hit.stored < CACHE_TTL_S:
             return hit.report.model_copy(update={"cached": True})
         report = await _read(ctx, target, since)
+        cacheable = True
+        if changelogs:
+            report, cacheable = await expand(report, lambda link: _changelog(ctx, link))
         # A failure or a missing GitHub answer is not kept: the next call asks again.
-        if report.error is None and report.notes_status != "unavailable":
+        if cacheable and report.error is None and report.notes_status != "unavailable":
             fresh = {k: v for k, v in self._cache.items() if self._clock() - v.stored < CACHE_TTL_S}
             kept = sorted(fresh.items(), key=lambda item: item[1].stored)[-(CACHE_ENTRIES - 1) :]
             self._cache = {**dict(kept), key: _Cached(self._clock(), report)}
@@ -160,8 +167,16 @@ async def _pypi(ctx: FetchContext, target: Target, since: date, sources: list[st
 
 
 async def _npm(ctx: FetchContext, target: Target, since: date, sources: list[str]) -> Package:
+    # Vite's 39 MB packument exceeded the read deadline uncompressed; both byte caps still apply.
     url = npm_url(target.name)
-    raw = await _get(ctx, url, sources, {"Accept": "application/json"}, REGISTRY_CAP, target)
+    raw = await _get(
+        ctx,
+        url,
+        sources,
+        {"Accept": "application/json", "Accept-Encoding": "gzip"},
+        REGISTRY_CAP,
+        target,
+    )
     return await asyncio.to_thread(parse_npm, raw)
 
 
@@ -172,7 +187,11 @@ async def _github(ctx: FetchContext, repo: str, since: date, sources: list[str])
     for _ in range(MAX_PAGES):
         if url is None:
             break
-        headers = {"Accept": "application/vnd.github+json", **_github_headers(ctx)}
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "Accept-Encoding": "gzip",
+            **_github_headers(ctx),
+        }
         response = await _resource(ctx, url, sources, headers, GITHUB_PAGE_CAP, target)
         page = await asyncio.to_thread(parse_page, response.body)
         found.extend(page)
@@ -183,6 +202,26 @@ async def _github(ctx: FetchContext, repo: str, since: date, sources: list[str])
         return Notes("no_releases")
     back_to = min(r.published for r in found) if url is not None else None
     return Notes("ok", releases=tuple(found), read_back_to=back_to)
+
+
+async def _changelog(ctx: FetchContext, link: Changelog) -> FileResult:
+    try:
+        # Optional work uses only time left after the registry and release listing.
+        async with ctx.companion_budget(BUDGET_S, reserve_s=0.5):
+            raw = await ctx.fetch(
+                link.raw, headers={"Accept-Encoding": "gzip"}, max_bytes=FILE_CAP, one_hop=True
+            )
+            return await asyncio.to_thread(sections, raw.body.decode("utf-8-sig"))
+    except BodyTooLarge:
+        return f"file exceeds the {FILE_CAP:,}-byte limit"
+    except UnicodeDecodeError:
+        return "file is not UTF-8 text"
+    except AdapterEndpointError as exc:
+        if exc.resource.status in {404, 410}:
+            return f"file not found (HTTP {exc.resource.status})"
+        return _explain(exc, Target(ecosystem="github", name=link.repo))
+    except _FAILURES as exc:
+        return _explain(exc, Target(ecosystem="github", name=link.repo))
 
 
 async def _get(
