@@ -1146,7 +1146,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   never cut.
 - Fusion: a page's rank in one engine is its 1-based place after that engine's own
   duplicates; `score = len(ranks) * sum(1 / rank)`; ties break on the best rank, then engine
-  order, then URL. Editions of one document combine votes and show the requested or newest version.
+  order, then URL.
 - Results are normalised and de-duplicated by canonical URL. A result attributed to an engine
   that was not asked is dropped (SearXNG answers an unknown engine name with its defaults). An
   engine's crawl-age prefix and recorded trailing “more” markers are removed from its snippet.
