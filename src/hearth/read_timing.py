@@ -155,11 +155,13 @@ def timeout_hint(*, outline: bool = False) -> str:
 def render_step(suggestion: str, *, outline: bool) -> str:
     # These are hearth's generated BlockInfo suggestions, also found in older cache entries.
     if suggestion.startswith("For matching rows, "):
-        if command() == "batch_scrape":
+        if command() == "batch_scrape" and "save_to" in suggestion:
             return (
                 f"For matching rows, pass {arg('query')} with row values and an exact column name."
             )
-        if command() == "scrape":
+        if command() == "scrape" and "out_dir" in suggestion:
+            return f"For matching rows, pass {arg('query')}."
+        if command() in {"scrape", "batch_scrape"}:
             for name in ("out_dir", "save_to", "section", "query"):
                 suggestion = suggestion.replace(name, arg(name))
             return suggestion
