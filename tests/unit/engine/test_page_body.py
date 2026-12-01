@@ -1,0 +1,196 @@
+"""A table, a status board and two kinds of modal on small invented pages."""
+
+from datetime import UTC, datetime
+
+import pytest
+
+from hearth.document_output import render_document, render_header
+from hearth.engine.direct import RawResource
+from hearth.engine.http_first.extract import read_plain
+from hearth.models import Document, ScrapeOptions
+
+
+def read(body: str, *, full: bool = False) -> Document:
+    url = "https://example.org/board"
+    raw = RawResource(
+        url, url, 200, {}, f"<html><body>{body}</body></html>".encode(), datetime.now(UTC)
+    )
+    return read_plain(raw, ScrapeOptions(mode="full" if full else "main"))
+
+
+def test_dominant_table_inside_complementary_landmark_keeps_its_rows() -> None:
+    rows = "".join(
+        f"<tr><td>Channel {i}</td><td>Revision {i}.2</td><td><a href='/r{i}'>Get</a></td></tr>"
+        for i in range(3)
+    )
+    doc = read(f"<aside><article><table>{rows}</table></article></aside><p>Help</p>")
+    assert "| Channel 2 | Revision 2.2 |" in doc.markdown
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "<tr><td><a href='/a'>First index</a></td><td><a href='/b'>Second index</a></td></tr>" * 3,
+        "<tr><td><section>North</section></td><td><article>Story and links</article></td></tr>" * 3,
+        "<tr><td colspan='2'>Decorative panel with notes and links</td></tr>" * 3,
+    ],
+)
+def test_navigation_and_layout_tables_in_a_sidebar_stay_out(rows: str) -> None:
+    doc = read(f"<aside><table>{rows}</table></aside><main><p>Opening hours</p></main>")
+    assert doc.markdown == "Opening hours"
+
+
+def test_status_board_keeps_components_and_incident_with_a_query() -> None:
+    doc = read(
+        "<main><h2>Service status</h2><div>Dispatch <span>Operational</span></div>"
+        "<div>Invoices <span>Degraded</span></div><h2>Open incidents</h2>"
+        "<p>Investigating delayed invoices.</p></main><footer>Powered by Example</footer>"
+    )
+    for query in (None, "current incidents status"):
+        reply = render_document(doc, query=query)
+        assert all(s in reply for s in ("Dispatch", "Operational", "Degraded", "delayed invoices"))
+
+
+DIALOG = (
+    "<div role='alertdialog' aria-modal='true'><h1>Choose how to read</h1>"
+    "<p>Allow cookies and personalised tracking for advertising.</p>"
+    "<button>Accept all cookies</button><button>Reject</button></div>"
+)
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_cookie_modal_does_not_replace_short_real_content(full: bool) -> None:
+    doc = read(DIALOG + "<main><h1>Final</h1><p>Amber 3, Azure 1.</p></main>", full=full)
+    assert doc.ok and "Amber 3, Azure 1." in doc.markdown
+    assert "Choose how to read" not in doc.markdown
+
+
+def test_cookie_modal_over_only_site_navigation_reports_the_consent_wall() -> None:
+    doc = read(DIALOG + "<nav><a href='/'>Home</a></nav><footer>Copyright</footer>")
+    assert doc.status == "consent_wall" and doc.block and doc.block.kind == "consent_required"
+    assert "Content is withheld pending consent" in render_header(doc) and not doc.markdown
+
+
+def test_non_consent_alert_stays_readable() -> None:
+    doc = read("<div role='alertdialog'><h2>Flood alert</h2><p>River road closed.</p></div>")
+    assert doc.ok and "River road closed." in doc.markdown
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Verify you are human",
+        "Verifica que eres humano",
+        "Bestätigen Sie, dass Sie ein Mensch sind",
+        "人間であることを確認してください",
+        "Vérifiez que vous êtes humain",
+        "Verifique se você é humano",
+        "Подтвердите, что вы человек",
+        "Verifica di essere umano",
+        "Bevestig dat je een mens bent",
+        "Potwierdź, że jesteś człowiekiem",
+        "请完成拼图验证",
+    ],
+)
+def test_verification_widget_with_local_prompt_and_menu_is_a_block(prompt: str) -> None:
+    doc = read(
+        f"<section><h1>{prompt}</h1><div role='slider'>↔</div>"
+        "<span role='timer'>60</span></section>"
+        "<nav><a href='/a'>Directory</a></nav>"
+    )
+    assert doc.status == "blocked" and doc.block and doc.block.kind == "verification_widget"
+    assert not doc.markdown
+
+
+def test_worked_example_of_a_timed_puzzle_is_still_an_article() -> None:
+    doc = read(
+        "<article><h1>Making puzzles accessible</h1><p>Keyboard users can operate this "
+        "example without a mouse.</p><h2>请完成拼图验证</h2><div role='slider'>Slide</div>"
+        "<span role='timer'>60</span></article>"
+    )
+    assert doc.ok and "Keyboard users" in doc.markdown
+
+
+def test_linked_row_names_in_a_table_with_column_headings() -> None:
+    rows = "<tr><th>Region</th><th>Temperature</th></tr>" + "".join(
+        f"<tr><td><a href='/{value}'>{area}</a></td><td>{value}°C</td></tr>"
+        for area, value in [("North", 12), ("South", 15)]
+    )
+    assert "| [South]" in read(f"<aside><table>{rows}</table></aside>").markdown
+
+
+def test_cookie_choice_over_unmarked_link_bar_or_complete_status_headline() -> None:
+    assert (
+        read(DIALOG + "<div><a href='/t'>Terms</a> | <a href='/p'>Privacy</a></div>").status
+        == "consent_wall"
+    )
+    assert read(DIALOG + "<main><h1>All systems operational</h1></main>").ok
+
+
+def test_article_tag_can_wrap_just_a_challenge() -> None:
+    doc = read(
+        "<article><p>Verifique se você é humano</p><input type='range'>"
+        "<span role='timer'>60</span></article>"
+    )
+    assert doc.status == "blocked"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<main><h1>Verify you are human: why sites ask</h1>"
+        "<p>Checks usually finish in 5 seconds.</p></main>",
+        "<main class='puzzle'><h1>Word game</h1><div draggable='true'>Z</div>"
+        "<span role='timer'>60 seconds</span></main>",
+    ],
+)
+def test_article_about_a_check_and_timed_games_are_content(body: str) -> None:
+    assert read(body).ok
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<div><h1>Testing accessible forms</h1><p>Move the slider below using the arrow keys.</p>"
+        "<form><h2>请完成拼图验证</h2><input type='range'>"
+        "<span role='timer'>60</span></form></div>",
+        "<article><h1>Verify you are human</h1><p>This phrase appears on many websites when they "
+        "want visitors to identify themselves. The next paragraph quotes a typical duration.</p>"
+        "<p>60 seconds</p></article>",
+    ],
+)
+def test_prose_around_a_verification_example_survives(body: str) -> None:
+    assert read(body).ok
+
+
+def test_cookie_recall_alert_is_readable() -> None:
+    doc = read(
+        "<div role='alertdialog'><h1>Food safety recall</h1><p>Our almond cookies may "
+        "contain nuts.</p><button>Accept delivery updates</button></div>"
+    )
+    assert doc.ok and "almond cookies" in doc.markdown
+
+
+@pytest.mark.parametrize(
+    "shell",
+    [
+        "<main><a href='/terms'>Terms</a><a href='/policy'>Privacy</a></main>",
+        "<main>Loading…</main>",
+    ],
+)
+def test_consent_dialog_over_a_shell_remains_a_wall(shell: str) -> None:
+    assert read(DIALOG + shell).status == "consent_wall"
+
+
+def test_widget_with_unknown_prompt_needs_verification_specific_markup() -> None:
+    body = (
+        "<section class='human-verification'><h1>방문자 확인</h1>"
+        "<div draggable='true'>↔</div><span role='timer'>60</span></section>"
+    )
+    assert read(body).status == "blocked"
+    assert read(body.replace("human-verification", "game")).ok
+
+
+def test_linked_incident_title_is_content_behind_a_consent_dialog() -> None:
+    doc = read(DIALOG + "<main><a href='/i'><h2>Water service interrupted</h2></a></main>")
+    assert doc.ok and "Water service interrupted" in doc.markdown

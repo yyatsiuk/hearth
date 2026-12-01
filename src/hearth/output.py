@@ -28,6 +28,7 @@ from hearth.paging import _slice
 from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.search_output import render_batch_search, render_search
 from hearth.sections import section_document
+from hearth.warning_text import compact_warning
 
 __all__ = [
     "CRAWL_INLINE",
@@ -173,7 +174,11 @@ def render_crawl(
     lines.extend(
         f"{p.status} · {p.words} words · {_line(p.url)} · "
         f"{_line(p.title or '')} · {p.file or 'not written'}"
-        + (" · Warnings: " + ", ".join(_line(w) for w in p.warnings) if p.warnings else "")
+        + (
+            " · Warnings: " + ", ".join(_line(compact_warning(w)) for w in p.warnings)
+            if p.warnings
+            else ""
+        )
         for p in shown
     )
     lines.append(closing)

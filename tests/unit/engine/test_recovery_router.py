@@ -588,3 +588,24 @@ async def test_archive_shows_product_facts_at_capture_and_live_unlock(monkeypatc
     assert ("product_price_missing" in doc.diagnostics.warnings) is not has_price
     if has_price:
         assert "**Price** $24.00 (as of 2026-11-16)" in doc.markdown
+
+
+@pytest.mark.parametrize("cached", [False, True])
+async def test_interactive_verification_ends_the_read(
+    monkeypatch: pytest.MonkeyPatch, cached: bool
+) -> None:
+    wall = _doc(
+        PAGE,
+        "blocked",
+        BlockInfo(
+            kind="verification_widget", evidence="Complete the puzzle.", suggestion="Open the page."
+        ),
+    )
+    services = Services({PAGE: RECENT})
+    browser = FakeBrowser({PAGE: wall})
+    result = await _scrape(
+        monkeypatch, PAGE, services, browser, cache=StoreCache(wall if cached else None)
+    )
+    assert result.status == "blocked" and result.block == wall.block
+    assert browser.calls == ([] if cached else [PAGE])
+    assert services.requests == []

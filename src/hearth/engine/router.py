@@ -428,6 +428,7 @@ class Engine:
             recovered = (
                 reused
                 if cached.tier == "fallback"
+                or (cached.block and cached.block.kind == "verification_widget")
                 else await self._signed_in_or_copy(
                     url, options, budget.deadline, reused, retry_on_block
                 )
@@ -521,6 +522,9 @@ class Engine:
             if recovered is failed:
                 raise
             return recovered
+        # An interactive puzzle is a terminal observation. Leave every control untouched.
+        if result.document.block and result.document.block.kind == "verification_widget":
+            return replace(result, stop_recovery=True)
         # A site the person listed for his own browser goes there first. Recovery needs no
         # person, but he listed the site because the public readers fail on it, and trying
         # recovery first cost about 7 s of each Amazon read before the connected read began
