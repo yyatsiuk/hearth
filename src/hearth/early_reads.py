@@ -19,7 +19,8 @@ from collections import Counter
 from collections.abc import Sequence
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
-from hearth.evidence_official import named_publisher, watch_primary_listings
+from hearth.evidence_bodies import ReadPriority, read_priority
+from hearth.evidence_official import watch_primary_listings
 from hearth.evidence_values import Citation, Target, citations, independent, target
 from hearth.evidence_works import work_groups, work_keys
 from hearth.models import Document, ScrapeOptions
@@ -112,13 +113,20 @@ class EarlyReadSet(ReadSet):
         reply_after_s: float = 0,
         question: str = "",
         snippets: Sequence[str] = (),
+        titles: Sequence[str] = (),
     ) -> None:
         """The search's final order; the pages begun early keep their place or end."""
         self._ordered = True
         self.deadline = deadline
         marked = self._primary_listings.close()
-        primary = marked | frozenset(url for url in urls if named_publisher(url, question))
-        self._set_order(urls, primary=primary)
+        self._set_order(urls)
+        for page in self._pages:
+            title = titles[page.index] if page.index < len(titles) else ""
+            page.priority = (
+                ReadPriority.OWNER
+                if page.url in marked
+                else read_priority(page.url, title, question)
+            )
         first = self._first_pages()
         if self._allow_early_reply and reply_after_s:
             self._reply_at = self.clock() + reply_after_s
@@ -135,7 +143,7 @@ class EarlyReadSet(ReadSet):
         for page in first:
             if (early := self._early.pop(page_key(page.url), None)) is not None:
                 early.index, early.url = page.index, page.url
-                early.primary = page.primary
+                early.priority = page.priority
                 self._pages[page.index] = early
                 self.kept_early += 1
                 early.moved()  # it has a rank now (host_order.py)

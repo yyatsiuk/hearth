@@ -400,6 +400,15 @@ def offers(
             # A section headed by the question's word outranks a label (evidence_headed.py).
             picks = headed_first(items[i].page, picks, question, limit, weights, len(items))
         choices.extend(picks)
+    # In a tight reply a recognized government answer needs a reserved passage too
+    # (the VAT threshold), after any matching passage from the explicitly named body.
+    if not any(c.primary for c in choices):
+        choices = [
+            replace(c, primary=True)
+            if items[c.source].government and not c.snippet and c.answer
+            else c
+            for c in choices
+        ]
     return sorted(choices, key=lambda c: -c.score), weights
 
 

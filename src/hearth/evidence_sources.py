@@ -12,7 +12,9 @@ from hearth.document_output import _line, _source, archive_label, cache_age
 from hearth.engine.adapters.official_view import record_view
 from hearth.engine.content import word_count
 from hearth.engine.empty_app import WARNING as EMPTY_APP
-from hearth.evidence_bodies import standing
+from hearth.engine.recovery.wayback import snapshot_of
+from hearth.evidence_bodies import Standing, standing
+from hearth.evidence_kinds import page_kind
 from hearth.evidence_official import PRIMARY_MARK, publisher
 from hearth.evidence_section import section_quote
 from hearth.evidence_subjects import Witness
@@ -77,6 +79,16 @@ def _archive_marks(marks: str, doc: Document | None, url: str) -> str:
     # For an unread search result, only a dated capture URL can supply a capture time.
     label = archive_label(doc if doc and doc.ok else None, url)
     return marks.replace(" · archived copy", "") + " · " + label if label else marks
+
+
+def _landed_publisher(doc: Document | None, url: str) -> bool:
+    if not doc or not doc.ok:
+        return True
+    landed = doc.meta.get("read_instead") or doc.final_url
+    if capture := snapshot_of(landed):
+        # Recovery checks the original address when it accepts an archive (L11b).
+        landed = capture.original
+    return publisher(page_key(landed)[0]) == publisher(page_key(url)[0])
 
 
 # Match code spans first so a link written as an example stays literal. An API
@@ -241,11 +253,19 @@ class Source:
     section_quote: bool = False
     work: int | None = None
 
-    @property
-    def missing_primary(self) -> str:
-        if self.primary and self.unread:
-            return f"Primary page unread ({self.unread}) · {_line(self.url)}"
+
+def missing_primary(items: Sequence[Source]) -> str:
+    """Name one unread owning page, preferring the named publisher to a government listing."""
+    missing = [
+        i for i, item in enumerate(items) if item.unread and (item.primary or item.government)
+    ]
+    if not missing:
         return ""
+    i = min(missing, key=lambda index: not items[index].primary)
+    item = items[i]
+    url = _line(item.url)
+    ref = url if len(url) <= 160 else f"[{i + 1}] {_short(page_key(url)[0], 60)}"
+    return f"Primary page unread ({item.unread}) · {ref}"
 
 
 def _dates(
@@ -280,6 +300,35 @@ def _dates(
     )
 
 
+def _standing(
+    item: SearchResult,
+    doc: Document | None,
+    question: str,
+    page_date: str,
+    today: Day,
+    unlabeled: str,
+) -> tuple[Standing, bool]:
+    same = _landed_publisher(doc, item.url)
+    marked = same and item.title.startswith(PRIMARY_MARK)
+    read = doc if doc and doc.ok else None
+    stand = standing(
+        read.final_url if read and not same else item.url,
+        (item.title if same else "") or (read.title or "" if read else ""),
+        question,
+        record=marked,
+        page_date=page_date,
+        markdown=read.markdown if read else "",
+        today=today,
+    )
+    primary = stand.own or marked
+    marks = _archive_marks(stand.marks, doc, item.url)
+    if not (primary or stand.government) and (read or item.snippet):
+        kind = page_kind(item, read) or unlabeled
+        if kind:
+            marks += " · " + kind
+    return replace(stand, marks=marks), primary
+
+
 def sources(
     response: SearchResponse,
     docs: Sequence[Document],
@@ -297,6 +346,11 @@ def sources(
     request = requested_period(question)
     figure = figure_target(question)
     amount = amount_request(question) if amounts else None
+    unlabeled = (
+        "ownership unverified"
+        if not figure and (amount or re.search(r"\bhours?\b", question, re.I))
+        else ""
+    )
     rows_query = figure.row_query() if figure else question
     # Structured answers need room for the row and its labels; leave space for other readings.
     share = max_chars // max(1, sum(doc.ok for doc in docs))
@@ -312,17 +366,8 @@ def sources(
         date, page_date, snippet_date = _dates(doc, item, request)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
         unrequested = bool(doc and doc.block and doc.block.kind in _UNREQUESTED)
-        # The body's own page, an archived or stale copy, a past event (evidence_bodies.py).
-        stand = standing(
-            item.url,
-            item.title or (doc.title or "" if doc and doc.ok else ""),
-            question,
-            record=item.title.startswith(PRIMARY_MARK),
-            page_date=page_date,
-            markdown=markdown,
-            today=today,
-        )
-        marks = _archive_marks(stand.marks, doc, item.url)
+        stand, primary = _standing(item, doc, question, page_date, today, unlabeled)
+        marks = stand.marks
         head = f"[{i + 1}] {title}{date}{marks} · {_method(doc)}\n{_line(item.url)}"
         record = record_view(doc) if doc and doc.ok else None
         partial_record = record is not None and not record.body
@@ -360,9 +405,6 @@ def sources(
             if not (figure or amount)
             else ()
         )
-        primary = item.title.startswith(PRIMARY_MARK) or stand.own
-        if primary and doc and doc.ok:
-            primary = publisher(page_key(doc.final_url)[0]) == publisher(page_key(item.url)[0])
         if doc is None:
             unread = "outside page limit"
         elif not doc.ok:

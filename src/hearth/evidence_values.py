@@ -123,7 +123,9 @@ def amount_request(question: str) -> Amount | None:
         return None
     if _BAG.search(question) and _FEE.search(question):
         return "bag"
-    if _FEE.search(_PRICE_INDEX.sub(" ", question)):
+    if _FEE.search(_PRICE_INDEX.sub(" ", question)) or re.search(
+        r"\bVAT (?:registration )?thresholds?\b", question, re.I
+    ):
         return "money"
     if _RATE_REQUEST.search(question) and not re.search(r"\brate limit", question, re.I):
         return "rate"
