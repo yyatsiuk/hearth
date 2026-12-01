@@ -79,11 +79,32 @@ answering model and the built-in tools come from the same vendor. The model alon
 of 150, so tools decide about a third of the questions. Exa, Brave, Perplexity and SerpApi
 were not run (no key). The eight-turn limit decides most of the free toolset's losses.
 
-**Repeat.** The runner and the sampled questions are not in this repository: SealQA rows
-carry a canary string asking that they stay out of published text. To repeat, sample the
-three sets as above, give each arm only its tools through Claude Code's `--mcp-config` and
-`--strict-mcp-config`, and grade with the SimpleQA rubric. This benchmark cannot yet be
-repeated from the repository alone.
+**Repeat.** Recount the tables offline with the first command. To rebuild the 150 questions,
+choose a directory outside the checkout. The dry run checks the sample and each arm's
+prerequisites.
+
+```sh
+uv run --frozen python evals/neutral/analyze.py
+export HEARTH_EVALS_DIR="$(mktemp -d)"
+uv run --script evals/neutral/fetch_questions.py
+uv run --frozen python evals/neutral/neutral_eval.py --dry-run --limit-arm tavily=50 --limit-arm firecrawl=50
+```
+
+A live run needs an authenticated Claude Code CLI, Docker running SearXNG for hearth search,
+and `uvx` for the free toolset. The optional Tavily arm also needs `npx` and a key supplied
+by file path. A run tests the current build; the protocol run's build predates this repository.
+Run the core first, then resume with the four unrestricted arms. To run just those four,
+use the second command with a fresh output.
+
+```sh
+uv run --frozen python evals/neutral/neutral_eval.py --core --tavily-key-file /path/to/key --out "$HEARTH_EVALS_DIR/neutral/run1.csv"
+uv run --frozen python evals/neutral/neutral_eval.py --arms hearth builtin oss none --out "$HEARTH_EVALS_DIR/neutral/run1.csv"
+```
+
+Claude Code reported $25.40 in answering-model usage for the original run including the
+keyless trial, plus $6.31 and $6.09 for the two core repeats. Grading and search-provider
+credits are additional. The kit gives the build, repeat and comparison commands.
+[Benchmark kit](../evals/neutral/README.md)
 
 ## Cost of the tool list (2026-11-30)
 
@@ -111,8 +132,16 @@ the README quote every list on the 590-token basis, because the Tavily row was m
 the morning run. `small` and `all` are measured totals;
 `core` and `research` are their afternoon share plus 590.
 
-**Repeat.** Run the turn above with `hearth mcp --tools <set>` as the only server, once with no
-server, and subtract. The measuring script is not in this repository.
+**Repeat.** The first command recounts the recorded measurements offline. The second
+uses an authenticated Claude Code CLI, the selected hearth executable and one model turn
+per list plus one no-server turn. Include Tavily with `--sets core small research all tavily`
+and `--tavily-key-file /path/to/key` (`npx` required). Each live run measures its own
+baseline. [Historical builds and raw totals](../evals/neutral/README.md#measure-the-cost-of-a-tool-list)
+
+```sh
+uv run --frozen python evals/neutral/fixed_cost.py --recorded
+uv run --frozen python evals/neutral/fixed_cost.py --sets core small research all
+```
 
 ## Official statistics tasks (2026-11-30)
 
