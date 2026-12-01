@@ -4,14 +4,15 @@ import re
 from dataclasses import replace
 
 from hearth.connected_browser.catalog import public_listing, public_shop
+from hearth.engine.abstract_preview import abstract_warnings
 from hearth.engine.consent_dialog import has_page_body, without_consent
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect, rendered_nothing
 from hearth.engine.distill import distill
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.empty_app import empty_app
-from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.empty_article import unrendered_article
+from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.job_board_line import WARNING as BOARD_LIST
@@ -155,9 +156,9 @@ def from_snapshot(
     markdown = to_markdown(result.tree, options)
     if verdict.status == "ok" and not options.screenshots:
         verdict = rendered_nothing(visible, markdown) or verdict
-    words = read if verdict.status == "ok" else 0
         if verdict.status == "ok" and "distill_low_confidence" in result.warnings:
             verdict = unrendered_article(snapshot, result.tree.root, read) or verdict
+    words = read if verdict.status == "ok" else 0
     missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
     warnings = tuple(
         dict.fromkeys(
@@ -165,6 +166,7 @@ def from_snapshot(
             + ((INCOMPLETE + missing,) if missing else ())
             + result.warnings
             + verdict.warnings
+            + (abstract_warnings(markdown) if verdict.status == "ok" else ())
             + (("thin_content",) if verdict.status == "ok" and words < 50 else ())
             + ((f"{OWN_PLACE}:{withheld}",) if withheld else ())
         )

@@ -59,7 +59,7 @@ def _match_inline_link(text: str, start: int) -> tuple[str, int] | None:
     return (text[label_start:j], k) if depth == 0 else None
 
 
-def _strip_links(text: str) -> str:
+def strip_links(text: str, *, keep_labels: bool = True) -> str:
     """Replace inline Markdown links with their labels without crossing escapes or code spans.
 
     A naive `\\[([^\\]]*)\\]\\([^)]*\\)` regex starts on an escaped `\\[` before a real link
@@ -80,7 +80,8 @@ def _strip_links(text: str) -> str:
         elif (ch == "[" or (ch == "!" and i + 1 < n and text[i + 1] == "[")) and (
             matched := _match_inline_link(text, i)
         ):
-            out.append(matched[0])
+            if keep_labels:
+                out.append(matched[0])
             i = matched[1]
         else:
             out.append(ch)
@@ -106,7 +107,7 @@ def heading(line: str) -> tuple[int, str] | None:
     """The heading level and addressable title used by section=."""
     if not (match := _HEADING.match(line)):
         return None
-    title = _strip_links(match.group(2)).replace("**", "").strip() or match.group(2)
+    title = strip_links(match.group(2)).replace("**", "").strip() or match.group(2)
     return len(match.group(1)), title
 
 

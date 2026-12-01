@@ -26,7 +26,7 @@ from hearth.sections import locate, render_outline, section_names, section_view,
 from hearth.shopping import remote_shop_note
 from hearth.table_hints import row_hints
 from hearth.temporal import document_dates, document_period, requested_period
-from hearth.warning_text import explanation
+from hearth.warning_text import ABSTRACT_PREVIEW, explanation
 
 
 def _line(value: str) -> str:
@@ -207,7 +207,7 @@ def archive_label(doc: Document | None, listed_url: str = "") -> str:
 
 def _warning_notes(doc: Document, *, outline: bool = False) -> list[str]:
     notes = set(doc.diagnostics.warnings)
-    if "connected_subscription_preview" in notes:
+    if notes.intersection({"connected_subscription_preview", ABSTRACT_PREVIEW}):
         notes.discard("possible_paywall")
     fields = _note_fields(doc, outline=outline)
     lines = [note.format(**fields) for warning, note in _WARNING_NOTES.items() if warning in notes]
@@ -680,7 +680,11 @@ def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
     if excerpt.matched and excerpt.absent:
         lines.append(excerpt.absent[0].upper() + excerpt.absent[1:])
     # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).
-    if (not excerpt.matched or excerpt.absent) and (downloads := downloads_line(doc.markdown)):
+    if (
+        (not excerpt.matched or excerpt.absent)
+        and ABSTRACT_PREVIEW not in doc.diagnostics.warnings
+        and (downloads := downloads_line(doc.markdown, doc.final_url))
+    ):
         lines.append(_bounded(downloads))
     if excerpt.note:
         lines.append(excerpt.note)
