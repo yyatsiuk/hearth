@@ -33,6 +33,7 @@ from hearth.engine.drawn_tables import (
 )
 from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
+from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import promote_option_groups, with_option_groups
@@ -757,6 +758,7 @@ def distill(
     if include_selections:
         selected = with_selected_state(snapshot, selected)
     selected = normalize_code_blocks(selected)
+    selected = normalize_key_value_rows(selected)
     selected = _prune_empty_headings(selected, include_images=include_images)
     return DistillResult(
         ContentTree(_content(spaced(selected), base), base, snapshot.diagrams),
