@@ -112,7 +112,13 @@ def _draw(pdf: canvas.Canvas, page: _Page, kind: str, args: tuple[Any, ...]) -> 
         pdf.linkURL(url, (x0, height - y1, x1, height - y0), relative=0)
 
 
-def remapped_text_pdf(text: bytes, to_unicode: dict[int, str]) -> bytes:
+def remapped_text_pdf(
+    text: bytes,
+    to_unicode: dict[int, str],
+    *,
+    encoding: bytes | None = None,
+    content: bytes | None = None,
+) -> bytes:
     """One page showing `text` in Helvetica whose ToUnicode CMap maps single-byte codes to
     UTF-16BE hex, the way producers of math fonts map glyphs beyond the Basic Multilingual
     Plane (a surrogate pair) or map them wrongly (a lone surrogate)."""
@@ -123,13 +129,16 @@ def remapped_text_pdf(text: bytes, to_unicode: dict[int, str]) -> bytes:
         f"{len(to_unicode)} beginbfchar\n{entries}endbfchar\n"
         "endcmap CMapName currentdict /CMap defineresource pop end end\n"
     ).encode()
-    content = b"BT /F1 12 Tf 72 720 Td (" + text + b") Tj ET"
+    content = content or (b"BT /F1 12 Tf 72 720 Td (" + text + b") Tj ET")
+    font_encoding = b" /Encoding " + encoding if encoding else b""
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
         b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R"
+        + font_encoding
+        + b">>",
         b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content),
         b"<< /Length %d >>\nstream\n%s\nendstream" % (len(cmap), cmap),
     ]

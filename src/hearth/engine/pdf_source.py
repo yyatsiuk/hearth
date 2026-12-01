@@ -7,17 +7,22 @@ import ctypes
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from hearth.engine.pdf_accents import compose_accents
+from hearth.engine.pdf_font_codes import SUSPECTS
 from hearth.engine.pdf_frame import Frame
 from hearth.engine.pdf_glyphs import Styles, page_glyphs
 from hearth.engine.pdf_layout import text_blocks
 from hearth.engine.pdf_outline import OutlineEntry
 from hearth.engine.pdf_shapes import Shape, page_shapes
 from hearth.engine.pdf_structure import TextBlock
+
+if TYPE_CHECKING:
+    from hearth.engine.pdf_font_encodings import FontEncodings
 
 _HEAD = 1024  # The header may follow up to 1 KiB of junk, as readers allow.
 _TAIL = 2048  # A complete file ends with %%EOF; readers look for it near the end.
@@ -140,8 +145,10 @@ def _dest_y(dest: Any) -> float | None:
 class PdfSource:
     """An open PDF. Pages are read one at a time and closed after reading."""
 
-    def __init__(self, document: Any) -> None:
+    def __init__(self, document: Any, body: bytes) -> None:
         self._document = document
+        self._body = body
+        self._encodings: FontEncodings | None = None
         self._styles = Styles()
         self.page_count = len(document)
 
@@ -184,7 +191,13 @@ class PdfSource:
                 glyphs = page_glyphs(page.raw, textpage.raw, frame, self._styles)
             finally:
                 textpage.close()
-            blocks = text_blocks(glyphs, self._styles.styles)
+            if any(g.text in SUSPECTS for g in glyphs):
+                if self._encodings is None:
+                    from hearth.engine.pdf_font_encodings import FontEncodings  # noqa: PLC0415
+
+                    self._encodings = FontEncodings(self._body)
+                glyphs = self._encodings.recover(number, frame, glyphs)
+            blocks = text_blocks(compose_accents(glyphs), self._styles.styles)
             shapes = page_shapes(page.raw, frame) if blocks else ()
             links = _links(page.raw, self._document.raw)
             scanned = _scanned(page.raw, frame, blocks)
@@ -258,6 +271,6 @@ def opened(body: bytes) -> Iterator[PdfSource | Rejected]:
             yield Rejected("invalid_pdf", f"Invalid PDF: {exc}")
         return
     try:
-        yield PdfSource(document)
+        yield PdfSource(document, body)
     finally:
         document.close()

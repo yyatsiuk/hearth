@@ -39,6 +39,8 @@ dependencies = [
     "pyobjc-framework-Vision>=12; sys_platform == 'darwin'",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
+    # Inspect simple-font encoding dictionaries when the painted glyph contradicts the text map.
+    "pypdf>=7.2,<8",
     "pypdfium2>=5,<6",
     "python-pptx>=1.0.2",
     "pyyaml>=6.0",
