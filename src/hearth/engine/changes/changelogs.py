@@ -32,6 +32,10 @@ def _from_file(release: Release, file: Changelog, body: str) -> Release:
     return release.model_copy(update={"notes": body, "changelog_url": file.address})
 
 
+def _has_priority_section(body: str) -> bool:
+    return any(block.section_key for block in blocks(body))
+
+
 class _Files:
     def __init__(self, read: ReadSections) -> None:
         self.read = read
@@ -72,15 +76,21 @@ class _Files:
             update={"notes": f"{release.notes}\nChangelog section unavailable: {reason}."}
         )
 
-    async def consolidated(self, release: Release, link: Changelog) -> Release:
-        # Vite published the stable breaking sections after tagging. Only supplement a
-        # major after trying the linked files, and only if HEAD actually adds such a section.
-        if not release.changelog_url or any(b.section_key for b in blocks(release.notes or "")):
+    async def consolidated(self, release: Release, link: Changelog, own_tags: set[str]) -> Release:
+        # Vite published the stable breaking sections after tagging. Another release's
+        # already-read snapshot can supply them without spending a slot on HEAD.
+        if not release.changelog_url or _has_priority_section(release.notes or ""):
             return release
+        version = _version(release)
+        for file, index in self.files.items():
+            if file.path == link.path and file.ref in own_tags and isinstance(index, dict):
+                body = index.get(version)
+                if body and _has_priority_section(body):
+                    return _from_file(release, file, body)
         head = replace(link, ref="HEAD")
         result = await self.get(head)
-        body = result.get(_version(release)) if isinstance(result, dict) else None
-        if body and any(b.section_key for b in blocks(body)):
+        body = result.get(version) if isinstance(result, dict) else None
+        if body and _has_priority_section(body):
             return _from_file(release, head, body)
         return release
 
@@ -115,5 +125,5 @@ async def expand(report: ChangesReport, read: ReadSections) -> tuple[ChangesRepo
             and link.ref == releases[i].tag
             and len(tags[link.path]) > 1
         ):
-            releases[i] = await files.consolidated(releases[i], link)
+            releases[i] = await files.consolidated(releases[i], link, tags[link.path])
     return report.model_copy(update={"releases": tuple(releases)}), files.cacheable

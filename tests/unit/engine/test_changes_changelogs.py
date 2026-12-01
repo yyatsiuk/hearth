@@ -139,3 +139,34 @@ async def test_three_separate_tag_snapshots_all_get_their_linked_files() -> None
         report = await engine.changes(target, SINCE)
     assert [r.notes for r in report.releases] == [f"* the {v} fix" for v in versions]
     assert sum(api.requests.values()) == 4
+
+
+async def test_major_uses_breaking_section_later_read_for_another_tag() -> None:
+    versions = ("2.2.0", "2.1.0", "2.0.0", "1.0.0")
+    # The newest has its own notes. Major tags rank ahead of the more recent minor.
+    page = [
+        _release(
+            f"v{v}",
+            f"2026-03-0{4 - i}T00:00:00Z",
+            "* a real change" if i == 0 else "See [CHANGES](CHANGES).",
+        )
+        for i, v in enumerate(versions)
+    ]
+    files = {
+        "2.0.0": "## 2.0.0\n* final fix",
+        "1.0.0": "## 1.0.0\n### Breaking changes\n* remove older API",
+        "2.1.0": "## 2.1.0\n* minor fix\n## 2.0.0\n### Breaking changes\n* remove old API",
+    }
+    raw = "https://raw.githubusercontent.com/demo-org/demo-lib/"
+    api = Api(
+        {
+            RELEASES: _json(json.dumps(page).encode()),
+            **{f"{raw}v{v}/CHANGES": _json(body.encode()) for v, body in files.items()},
+        }
+    )
+    async with await _engine(api) as engine:
+        report = await engine.changes(Target(ecosystem="github", name="demo-org/demo-lib"), SINCE)
+    assert list(api.requests) == [RELEASES, *(f"{raw}v{v}/CHANGES" for v in files)]
+    major = report.releases[2]
+    assert major.notes == "### Breaking changes\n* remove old API"
+    assert major.changelog_url == "https://github.com/demo-org/demo-lib/blob/v2.1.0/CHANGES"
