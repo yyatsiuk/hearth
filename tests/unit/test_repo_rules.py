@@ -10,6 +10,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 from packaging.markers import Marker
 
@@ -69,21 +70,122 @@ def test_no_forbidden_module_is_imported() -> None:
     assert not offenders, f"Forbidden imports (see AGENTS.md hard rule 6): {offenders}"
 
 
-def test_no_personal_paths_in_tracked_files() -> None:
-    # Rule 5: a home directory in a doc, a fixture or a test names a person and their machine.
+_HEX_TOKEN = re.compile(r"(?<![0-9a-zA-Z])[0-9a-fA-F]{7,40}(?![0-9a-zA-Z])")
+_APOS = "['\u2019]"
+# Private paths and internal workflow phrases removed for public release.
+# "the owner's browser" / "the owner's Chrome" is hearth's runtime phrase for the user's
+# connected Chrome, so only internal-reviewer phrasing is forbidden here.
+FORBIDDEN_PHRASES = (
+    ("maintainer decision", re.compile(r"\bmaintainer decision\b", re.IGNORECASE)),
+    (
+        "internal reviewer wording",
+        re.compile(
+            rf"\b(?:(?:the )?owner{_APOS}s reviewer|maintainer{_APOS}s final review"
+            rf"|reviewer{_APOS}s final run|integration owner{_APOS}s)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("this worktree", re.compile(r"\bthis worktree\b", re.IGNORECASE)),
+    (
+        "private research path",
+        re.compile(r"\.hearth[/\\]research\b|\bcars-plan\b", re.IGNORECASE),
+    ),
+    ("private program folder", re.compile(r"\bprogram-2026-11-26\b", re.IGNORECASE)),
+)
+_WORKTREE = re.compile(r"\bworktree\b", re.IGNORECASE)
+
+
+def _tracked_files() -> list[tuple[str, Path]] | None:
+    """Tracked non-lock files in the repository, or None outside a git checkout."""
     listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=False)
     if listing.returncode:
+        return None
+    files: list[tuple[str, Path]] = []
+    for name in listing.stdout.decode().split("\0"):
+        if not name or name == "uv.lock" or name.endswith(".lock"):
+            continue
+        path = ROOT / name
+        if path.is_file():
+            files.append((name, path))
+    return files
+
+
+def _read_tracked_text(path: Path) -> str | None:
+    """UTF-8 text of a tracked file, or None for binary files."""
+    data = path.read_bytes()
+    if b"\x00" in data[:8192]:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def test_no_personal_paths_in_tracked_files() -> None:
+    # Rule 5: a home directory in a doc, a fixture or a test names a person and their machine.
+    tracked = _tracked_files()
+    if tracked is None:
         return  # not a git checkout (an sdist); nothing to list
     home = re.compile(rb"/(?:Users|home)/(?!runner/|me/|you/|user/|example/)[A-Za-z0-9._-]+/")
     offenders = []
-    for name in listing.stdout.decode().split("\0"):
-        path = ROOT / name
-        if not name or name == "uv.lock" or not path.is_file():
-            continue
+    for name, path in tracked:
         match = home.search(path.read_bytes())
         if match:
             offenders.append(f"{name}: {match.group(0).decode(errors='replace')}")
     assert not offenders, f"Personal paths in tracked files (AGENTS.md hard rule 5): {offenders}"
+
+
+def test_no_repo_commits_in_tracked_files() -> None:
+    # A one-commit public repository has no prior history, so named commits break.
+    tracked = _tracked_files()
+    if tracked is None:
+        pytest.skip("not a git checkout")
+    occurrences: dict[str, list[str]] = {}
+    for name, path in tracked:
+        text = _read_tracked_text(path)
+        if text is None:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for match in _HEX_TOKEN.finditer(line):
+                occurrences.setdefault(match.group(0).lower(), []).append(f"{name}:{lineno}")
+    if not occurrences:
+        return
+    tokens = list(occurrences)
+    checked = subprocess.run(
+        ["git", "cat-file", "--batch-check"],
+        cwd=ROOT,
+        input=("\n".join(tokens) + "\n").encode("ascii"),
+        capture_output=True,
+        check=True,
+    )
+    offenders = [
+        f"{location} ({token})"
+        for token, line in zip(tokens, checked.stdout.decode().splitlines(), strict=True)
+        if len(parts := line.split()) >= 2 and parts[1] == "commit"
+        for location in occurrences[token]
+    ]
+    assert not offenders, f"Repository commit IDs in tracked files: {sorted(offenders)}"
+
+
+def test_no_private_paths_or_inside_wording_in_tracked_files() -> None:
+    tracked = _tracked_files()
+    if tracked is None:
+        pytest.skip("not a git checkout")
+    self_path = Path(__file__).resolve()
+    offenders = []
+    for name, path in tracked:
+        if path.resolve() == self_path:
+            continue
+        text = _read_tracked_text(path)
+        if text is None:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for label, pattern in FORBIDDEN_PHRASES:
+                if pattern.search(line):
+                    offenders.append(f"{name}:{lineno}: {label}")
+            if name.startswith(("docs/evals/", "evals/cars/")) and _WORKTREE.search(line):
+                offenders.append(f"{name}:{lineno}: worktree")
+    assert not offenders, f"Private paths or internal wording in tracked files: {offenders}"
 
 
 def test_ci_runs_the_frozen_install_on_a_supported_platform() -> None:
