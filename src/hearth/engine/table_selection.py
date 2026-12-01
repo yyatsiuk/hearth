@@ -4,10 +4,11 @@ import math
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from itertools import chain
+from heapq import merge
+from itertools import chain, islice
 
 from hearth.engine.office import cell, table
-from hearth.engine.table_header import split_header
+from hearth.engine.table_header import series_header, with_unit
 from hearth.engine.table_names import kept_keys, part_names, unheld
 from hearth.engine.table_query import Columns, Query, RowMatch
 from hearth.engine.table_rows import MAX_COLUMNS, Match, aligned, row_item
@@ -32,6 +33,8 @@ class Selection:
     matches: int = 0
     sample: list[Match] = field(default_factory=list)
     first_header: str = ""
+    units: dict[str, str] = field(default_factory=dict)  # display only; saves keep the source names
+    can_export: bool = True  # extensionless CSVs are projected only for inline reads
     partial: bool = False
     named_column: bool = False
     column_only: bool = False
@@ -50,13 +53,13 @@ class Selection:
     unbound: list[str] = field(default_factory=list)  # bindings to report as held by none
     current: Columns | None = None  # the sheet being scanned
     scanned: int = 0  # rows matched against the question, across sheets
-    tails: set[int] = field(default_factory=set)  # positions of rows that stand in last
+    last: Match | None = None  # separate first-page preview for a single matching key
     words: tuple[str, ...] = ()  # its question words, less what bindings took
 
     def __post_init__(self) -> None:
         if not self.capacity:
             self.capacity = max(MAX_ROWS, min(MAX_SHOWN, self.limit // 60))
-        self.keys = KeyGroups(self.start + self.capacity)
+        self.keys = KeyGroups(self.start + self.capacity + 1)
 
     def expired(self) -> bool:
         """Past the scan's own limit: stop with what was found, not be killed with nothing."""
@@ -121,11 +124,12 @@ class Selection:
             yield row
 
     def scan(self, name: str, rows: Iterator[Sequence[object]], *, text_rows: bool = False) -> None:
-        header, rows = split_header(rows)
+        header, unit, rows = series_header(rows)
         if not header:
             return
         if len(header) > MAX_WIDTH:
             raise ValueError("Too many columns")
+        self.units[name] = unit
         first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
         columns = Columns.infer(header, first, self.query, self.dropped)
         taken = frozenset().union(*(binding.positions for binding in columns.bindings))
@@ -145,10 +149,11 @@ class Selection:
             self.column_only = True
             self.best, self.matches = (0, 0, 0), 0
             self.sample.clear()
-            self.keys = KeyGroups(self.start + self.capacity)
+            self.keys = KeyGroups(self.start + self.capacity + 1)
         if not self.first_header or columns.selected:
             fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
-            self.first_header = table([[header[i] for i in fields]])[: self.limit]
+            labels = [with_unit(header[i], unit) if i == 1 else header[i] for i in fields]
+            self.first_header = table([labels])[: self.limit]
         for row in self._candidates(chain((first,), rows) if first else rows, text_rows):
             if len(row) > MAX_WIDTH:
                 raise ValueError("Too many columns")
@@ -181,9 +186,6 @@ class Selection:
                 # values; decoding the rest of a large file would only count them.
                 self.partial = True
                 return
-            else:
-                self.sample[-1] = item
-                self.tails.add(item.position)
 
     def settle(self) -> None:
         """The kept rows, the names no row holds, and one heading for a sheet's rows."""
@@ -191,10 +193,18 @@ class Selection:
         if self.keys.groups:
             keys = kept_keys(self.keys.maximal(self.query.whole.split()), self._names())
             kept = [self.keys.groups[key] for key in keys]
-            self.sample = alternate(kept, self.start + self.capacity)
+            # KeyGroups reserves its last slot for the final match on overflow. The
+            # extra slot keeps a full consecutive prefix available for actual paging.
+            stop = self.start + self.capacity
+            if self.query.file_order:
+                ordered = merge(*(g.rows for g in kept), key=lambda item: item.position)
+                self.sample = list(islice(ordered, stop))
+            else:
+                self.sample = alternate(kept, stop)
             self.matches = sum(group.count for group in kept)
             held = [item.found for group in kept for item in group.rows]
-            self.tails.update(group.rows[-1].position for group in kept if group.tail)
+            if not self.start and len(kept) == 1 and not self.timed_out:
+                self.last = kept[0].rows[-1]
         self.sample = self.sample[self.start :]
         if not self.column_only and not self.partial:
             self.absent = unheld(self.query.source, held, frozenset(self.columns))
@@ -206,29 +216,50 @@ class Selection:
         whole = self._whole() if catalog else ""
         if whole or (whole := self._asked() or ""):
             return whole
-        rows = [(item.position, *item.lines()) for item in self.sample]
+        rows = [item.lines(unit=self.units.get(item.sheet, "")) for item in self.sample]
+        last = self.last.lines(unit=self.units.get(self.last.sheet, "")) if self.last else None
         while rows:
-            tails = sum(position in self.tails for position, _, _ in rows)
-            lines, previous = [self.counts(len(rows), tails)], ""
-            for _, heading, body in rows:
-                if previous != heading:
-                    lines.append(heading)
-                lines.append(body)
-                previous = heading
-            result = "\n".join(lines)
-            if catalog:
-                addition = _discovery(catalog, self.limit - len(result) - 1)
-                if addition and (len(rows) <= 2 or len(result) <= self.limit // 2):
-                    return result + "\n" + addition
-            if len(result) <= self.limit and not catalog:
-                return result
-            rows.pop(-2 if len(rows) > 1 else -1)
+            if page := self._page(rows, catalog):
+                # Keep a last-match preview on the first page when it costs at most
+                # two consecutive rows. A long last record must not empty the page.
+                if last and len(rows) < self.matches:
+                    for count in range(len(rows), max(0, len(rows) - 3), -1):
+                        if preview := self._page(rows[:count], catalog, last):
+                            return preview
+                return page
+            rows.pop()
         if not self.matches and not self.named_column and not self.timed_out:
             return self.counts(0)[: self.limit]
         result = (self.counts(0) + "\n" + self.first_header)[: self.limit]
         if catalog and (addition := _discovery(catalog, self.limit - len(result) - 1)):
             return result + "\n" + addition
         return result
+
+    def _page(
+        self,
+        rows: list[tuple[str, str]],
+        catalog: tuple[str, ...],
+        last: tuple[str, str] | None = None,
+    ) -> str:
+        lines, previous = [self.counts(len(rows), int(last is not None))], ""
+        for heading, body in rows:
+            if previous != heading:
+                lines.append(heading)
+            lines.append(body)
+            previous = heading
+        if last:
+            heading, body = last
+            lines.append("Last matching row in file order:")
+            if previous != heading:
+                lines.append(heading)
+            lines.append(body)
+        result = "\n".join(lines)
+        if catalog:
+            addition = _discovery(catalog, self.limit - len(result) - 1)
+            if addition and (len(rows) <= 2 or len(result) <= self.limit // 2):
+                return result + "\n" + addition
+            return ""
+        return result if len(result) <= self.limit else ""
 
     def _whole(self) -> str:
         """A few matched rows with every column, when no column was named and they fit."""
@@ -237,7 +268,8 @@ class Selection:
         if any(len(item.whole[0]) > MAX_COLUMNS for item in self.sample if item.whole):
             return self._records()
         lines, previous = [self.counts(len(self.sample))], ""
-        for heading, body in (item.lines(whole=True) for item in self.sample):
+        for item in self.sample:
+            heading, body = item.lines(whole=True, unit=self.units.get(item.sheet, ""))
             if previous != heading:
                 lines.append(heading)
             lines.append(body)
@@ -253,7 +285,7 @@ class Selection:
         the panel agent spent its remaining turns (2026-11-30 hard-task panel).
         """
         lines = [self.counts(len(self.sample))]
-        for number, item in enumerate(self.sample, 1):
+        for number, item in enumerate(self.sample, self.start + 1):
             assert item.whole is not None
             header, cells = item.whole
             shown = columns(item) if columns else range(len(header))
@@ -295,6 +327,8 @@ class Selection:
         if shown and self.cut:
             note += f" Asked columns not shown, over the {MAX_COLUMNS} a table holds: "
             note += ", ".join(self.cut) + "."
+        if shown and self.query.file_order:
+            note += " Matches in file order."
         return self._counts(shown, tails) + note
 
     def _counts(self, shown: int, tails: int = 0) -> str:
@@ -315,27 +349,41 @@ class Selection:
             )
             return f"Rows: 0 matched. {step}"
         if self.partial:
+            if self.start:
+                span = f"rows {self.start + 1:,}-{self.start + shown:,}" if shown else "no rows"
+                step = (
+                    f"Next rows: offset={self.start + shown} with the same query."
+                    if shown
+                    else "Increase max_chars."
+                )
+                return f"Rows: {span} shown, the rest not scanned. {step}"
             return (
                 f"Rows: first {shown} shown, the rest not scanned. Add row values to select a row."
             )
-        rest = max(0, self.matches - self.start - shown)
+        return self._page_counts(shown, tails)
+
+    def _page_counts(self, shown: int, extra: int) -> str:
+        end = self.start + shown
+        rest = max(0, self.matches - end)
+        if self.start >= self.matches:
+            return f"Rows: {self.matches:,} matched. offset={self.start} is past the last match."
+        if self.start and not shown:
+            return f"Rows: {self.matches:,} matched. Increase max_chars to show row {end + 1:,}."
         if self.start:
             text = (
                 f"Rows: {self.matches:,} matched · rows {self.start + 1:,}-{self.start + shown:,} "
                 f"shown · {rest:,} after them."
             )
         else:
-            text = f"Rows: {self.matches:,} matched · {rest:,} omitted."
+            text = f"Rows: {self.matches:,} matched · {rest - extra:,} omitted."
         if rest and shown:
             # The 77 rows of a county came twelve at a time with no way to the rest; the
             # caller tried to save the workbook (Caltrans truck counts, 2026-11-30).
-            text += (
-                # A key's latest row stands last when its rows overflow: the next page
-                # starts after the rows shown in order, not after that one.
-                f" Next rows: offset={self.start + shown - tails} with the same query, or a larger "
-                "max_chars; save_to (CLI -o) with this query writes every matched row "
-                "(CSV for a .csv path)."
-            )
+            text += f" Next rows: offset={end} with the same query, or a larger max_chars"
+            if self.can_export:
+                text += "; save_to (CLI -o) with this query writes every matched row "
+                text += "(CSV for a .csv path)"
+            text += "."
         return text
 
 
