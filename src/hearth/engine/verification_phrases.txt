@@ -14,8 +14,7 @@ nl|bevestig dat je een mens bent|controleer of u een mens bent
 pl|potwierdź, że jesteś człowiekiem|sprawdź, czy jesteś człowiekiem
 # Chinese is additional. The puzzle heading is from the recorded X2 reply.
 zh|请完成拼图验证|请验证您是真人|请完成验证
-# Title and two instructions transcribed in the owner's 2026-12-01 puzzle-screen
-# report. Labels marked screen are sufficient only in the absence of other content.
+# Title and two instructions observed on a marketplace's puzzle screen, 2026-12-01. Labels marked screen are sufficient only in the absence of other content.
 # The remaining labels are authored equivalents, not observed translations.
 screen.en|captcha interception|captcha verification|captcha challenge|human verification|drag the slider to verify|verify to ensure normal access|slide to verify|complete the puzzle to verify
 screen.es|verificación captcha|arrastra el control deslizante para verificar|completa el rompecabezas para verificar
