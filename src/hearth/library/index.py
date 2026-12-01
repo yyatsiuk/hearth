@@ -15,6 +15,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from hearth.search.words import STOP
 from hearth.sections import sections
 
 _FRONT = re.compile(r"\A---\n(.*?)\n---\n\n?", re.S)
@@ -131,6 +132,20 @@ class LibraryIndex:
         words = _WORD.findall(query)
         if not words:
             return []
+        # A qualifier alone (e.g. "default" in "work_mem default") cannot establish
+        # a subject match. It remains searchable when it is the subject of the question.
+        subjects = [w for w in words if w.casefold() not in STOP and w.casefold() != "default"]
+        content = subjects or [w for w in words if w.casefold() not in STOP]
+        if not content:
+            return []
+        pattern_words = "|".join(re.escape(w.strip(".")) for w in content if w.strip("."))
+        if not pattern_words:
+            return []
+        subject = re.compile(rf"(?<!\w)(?:{pattern_words})(?!\w)", re.I)
+
+        def holds_word(heading: str, body: str) -> bool:
+            return bool(subject.search(heading) or subject.search(body))
+
         self.refresh(directories)
         hits: list[Hit] = []
         # Every word first; then any word, so a long natural-language query still finds pages.
@@ -139,23 +154,26 @@ class LibraryIndex:
             sql = (
                 "SELECT heading, path, url, first, last, "
                 "snippet(chunks, 1, '[', ']', ' … ', 16), mirror FROM chunks "
-                "WHERE chunks MATCH ? AND (? IS NULL OR path LIKE ?) "
+                "WHERE chunks MATCH ? AND (? IS NULL OR path LIKE ?) AND holds_word(heading, body) "
                 "ORDER BY bm25(chunks, 4.0, 1.0) LIMIT ?"
             )
             pattern = f"%/docs/{site}/%" if site else None
             with self._connect() as db:
+                db.create_function("holds_word", 2, holds_word)
                 rows = db.execute(sql, (expression, pattern, pattern, limit)).fetchall()
                 now = time.time()
                 db.executemany(
                     "INSERT OR REPLACE INTO used VALUES (?, ?)", [(row[6], now) for row in rows]
                 )
+            # Retain the ranked candidates and their order; only list a section whose
+            # heading or full text supports at least one content word of the question.
             hits = [
                 Hit(
                     row[0], Path(row[1]), row[2], int(row[3]), int(row[4]), " ".join(row[5].split())
                 )
                 for row in rows
             ]
-            if hits or len(words) == 1:
+            if rows or len(words) == 1:
                 break
         return hits
 

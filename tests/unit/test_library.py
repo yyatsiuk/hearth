@@ -80,3 +80,15 @@ def test_search_returns_sections_with_exact_line_ranges(tmp_path: Path) -> None:
     assert index.last_used() == {directory: index.last_used()[directory]}
     page.unlink()
     assert index.search("TaskGroup", [directory]) == []  # removed pages leave the index
+
+
+def test_query_qualifier_alone_cannot_match_an_unrelated_section(tmp_path: Path) -> None:
+    guide = tmp_path / "docs"
+    guide.mkdir()
+    (guide / "a.md").write_text("# Executors\n\nThe default worker runs tasks.")
+    index = LibraryIndex(tmp_path)
+    assert index.search("work_mem default", [guide]) == []
+    assert index.search("default", [guide])
+    (guide / "b.md").write_text("# Settings\n\nSet work_mem per session.")
+    hits = index.search("work_mem default", [guide], limit=1)
+    assert len(hits) == 1 and hits[0].heading == "Settings"
