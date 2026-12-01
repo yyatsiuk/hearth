@@ -286,6 +286,20 @@ def _listed(table: Table, q: Question) -> tuple[frozenset[str], int | None]:
     return named, q.count if named & q.counted else None
 
 
+def _caption_terms(table: Table) -> frozenset[str]:
+    if explicit_caption(table.caption):
+        caption = table.caption
+    elif not table.caption and table.block.path:
+        # A heading inside an HTML caption is emitted directly above its table.
+        heading = table.block.path[-1]
+        if heading.word_start + heading.words != table.block.word_start:
+            return frozenset()
+        caption = heading.title
+    else:
+        return frozenset()
+    return frozenset(_words(re.sub("[⁰¹²³⁴⁵⁶⁷⁸⁹]+", "", caption)))
+
+
 def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     column, column_score = _column(table, q)
     headings = [h.title for h in table.block.path]
@@ -308,17 +322,7 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     qualifier = _words(headers[0]) if uniform_cells(headers) else ()
     # A statistical series is identified jointly by its caption (basis and units),
     # column (period), and row (measure). A superscript footnote is not part of a unit.
-    caption = table.caption if explicit_caption(table.caption) else ""
-    if not table.caption and table.block.path:
-        heading = table.block.path[-1]
-        # A heading inside an HTML caption is emitted directly above its table.
-        if heading.word_start + heading.words == table.block.word_start:
-            caption = heading.title
-    caption_terms = (
-        frozenset(_words(re.sub("[⁰¹²³⁴⁵⁶⁷⁸⁹]+", "", caption)))
-        if column is not None
-        else frozenset()
-    )
+    caption_terms = _caption_terms(table) if column is not None else frozenset()
     column_terms = frozenset(_words(headers[column])) if column is not None else frozenset()
     large = sum(len(r.lines) for r in table.rows) > _MAX_COHORT_ROWS
     keys = key_rows(
