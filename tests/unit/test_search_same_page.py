@@ -40,3 +40,74 @@ def test_other_values_titles_or_paths_stay_apart() -> None:
     for (first, second), (one, two) in zip(cases, titles, strict=True):
         ordered = (result(first, one, "yahoo"), result(second, two, "naver"))
         assert merge_same_pages(ordered) == ordered, (first, second)
+
+
+def test_www_and_bare_host_merge_keeping_better_place_and_its_address() -> None:
+    www_first = (
+        result(
+            "https://www.budget.canada.ca/2024/report-rapport/budget-2024.pdf",
+            "PDF Budget 2024 - Canada",
+            "yahoo",
+        ),
+        result(
+            "https://budget.canada.ca/2024/report-rapport/budget-2024.pdf",
+            "Budget 2024",
+            "yandex",
+        ),
+    )
+    merged = merge_same_pages(www_first)
+    assert [m.result.url for m in merged] == [
+        "https://www.budget.canada.ca/2024/report-rapport/budget-2024.pdf"
+    ]
+    assert merged[0].result.title == "PDF Budget 2024 - Canada"
+    assert merged[0].result.engines == ("yahoo", "yandex")
+    assert merged[0].ranks == (("yahoo", 1), ("yandex", 1))
+
+    # Bare host placed first keeps its bare address; scheme differences still merge.
+    bare_first = (
+        result("https://budget.canada.ca/2024/report-rapport/budget-2024.pdf", "Budget", "yandex"),
+        result("https://other.example/item", "Other", "naver"),
+        result(
+            "http://www.budget.canada.ca/2024/report-rapport/budget-2024.pdf",
+            "PDF Budget 2024 - Canada",
+            "yahoo",
+        ),
+    )
+    merged_bare = merge_same_pages(bare_first)
+    assert [m.result.url for m in merged_bare] == [
+        "https://budget.canada.ca/2024/report-rapport/budget-2024.pdf",
+        "https://other.example/item",
+    ]
+    assert merged_bare[0].result.engines == ("yahoo", "yandex")
+
+
+def test_other_subdomains_paths_queries_and_ports_do_not_merge() -> None:
+    cases = [
+        # Other subdomain (not leading www.)
+        (
+            "https://docs.budget.canada.ca/2024/report.pdf",
+            "https://budget.canada.ca/2024/report.pdf",
+        ),
+        (
+            "https://www2.budget.canada.ca/2024/report.pdf",
+            "https://budget.canada.ca/2024/report.pdf",
+        ),
+        # Different path
+        (
+            "https://www.budget.canada.ca/2024/report.pdf",
+            "https://budget.canada.ca/2024/summary.pdf",
+        ),
+        # Different query
+        (
+            "https://www.budget.canada.ca/2024/report.pdf?lang=en",
+            "https://budget.canada.ca/2024/report.pdf?lang=fr",
+        ),
+        # Different non-default port
+        (
+            "https://www.budget.canada.ca:8443/2024/report.pdf",
+            "https://budget.canada.ca/2024/report.pdf",
+        ),
+    ]
+    for first, second in cases:
+        ordered = (result(first, "Title A", "yahoo"), result(second, "Title B", "yandex"))
+        assert merge_same_pages(ordered) == ordered, (first, second)
