@@ -35,9 +35,9 @@ from hearth.evidence_values import (
     Citation,
     Target,
     amount_request,
-    citations,
     difference,
     has_amount,
+    quoted_citations,
     target,
 )
 from hearth.models import Document, SearchResponse
@@ -420,13 +420,17 @@ class _Pack:
         pages = [
             claim
             for i, view in sorted(self.views.items())
-            for claim in citations(attr, i, self.items[i].url, view.page[0])
+            for claim in quoted_citations(
+                attr, i, self.items[i].url, view.page[0], self.items[i].title
+            )
         ]
         snippets = [
             claim
             for i, owner in sorted(owners.items())
             if owner is None
-            for claim in citations(attr, i, self.items[i].url, self.views[i].snippet, snippet=True)
+            for claim in quoted_citations(
+                attr, i, self.items[i].url, self.views[i].snippet, self.items[i].title, snippet=True
+            )
         ]
         return pages + snippets
 
@@ -441,7 +445,7 @@ class _Pack:
         listed = [
             c
             for i, item in enumerate(self.items)
-            for c in citations(attr, i, item.url, item.snippet, snippet=True)
+            for c in quoted_citations(attr, i, item.url, item.snippet, item.title, snippet=True)
         ]
         if not self.differ((*visible, *listed)):
             return ()

@@ -8,12 +8,19 @@ import calendar
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
 from hearth.evidence_official import publisher
 from hearth.evidence_query import words
+from hearth.evidence_release_dates import (
+    Release,
+    dated_passages,
+    requested_release,
+    same_release,
+    unambiguous,
+)
 from hearth.evidence_subjects import Witness, by_subject
 from hearth.passage_table_headers import cells
 from hearth.passage_tables import Question as TableQuestion
@@ -476,6 +483,8 @@ class Target:
     dated: bool = False
     trailing: re.Pattern[str] | None = None
     model: str = ""
+    release_question: str = ""
+    release: str = ""
 
     def claims(self, text: str) -> dict[str, str]:
         found: dict[str, str] = {}
@@ -558,7 +567,13 @@ def target(question: str) -> Target | None:
                     return None
                 return Target(anchor, value, unit, trailing=trailing, model=next(iter(models), ""))
     if _RELEASE.search(question) and re.search(r"\b(?:when|day|date)\b", question, re.I):
-        return Target(_RELEASE, _DATE, dated=True)
+        return Target(
+            _RELEASE,
+            _DATE,
+            dated=True,
+            release=requested_release(question),
+            release_question=question,
+        )
     if place := _PLACE.search(question):
         return Target(
             re.compile(r"\b(?:in|within|of)\s+(?:the\s+)?$", re.I),
@@ -574,6 +589,7 @@ class Citation:
     value: str
     context: str
     snippet: bool = False
+    release: Release | None = None
 
     def reference(self, *, label_page: bool = False) -> str:
         medium = " search snippet" if self.snippet else " page passage" if label_page else ""
@@ -588,6 +604,20 @@ def citations(
         return []
     return [
         Citation(index, host, value, quote, snippet) for value, quote in attr.claims(text).items()
+    ]
+
+
+def quoted_citations(
+    attr: Target, index: int, url: str, text: str, title: str, *, snippet: bool = False
+) -> list[Citation]:
+    if not attr.release:
+        return citations(attr, index, url, text, snippet=snippet)
+    return [
+        replace(claim, release=scope)
+        for scope, passage in dated_passages(
+            text[:32_000], attr.release_question, attr.release, title
+        )
+        for claim in citations(attr, index, url, passage, snippet=snippet)
     ]
 
 
@@ -653,12 +683,22 @@ def difference(
     cited = list(claims)
     known = witnesses or {}
     split = by_subject(cited, question, known)
-    if split is None:
-        return _differ(cited, question, known) or _inconsistent_weight(cited, question)
-    # Values about different subjects named in one question never disagree (evidence_subjects).
-    lines = [
-        line for name, group in split.items() if (line := _differ(group, question, known, name))
-    ]
+    target_field = target(question)
+    release = target_field.release if target_field else ""
+    lines: list[str] = []
+    for subject, claims_for_subject in (split if split is not None else {"": cited}).items():
+        group = unambiguous(claims_for_subject) if release else claims_for_subject
+        compared = same_release(group, release)
+        if release == "latest" and re.search(r"\bversion\b", question, re.I):
+            # Different current versions answer the version question, not the date of one edition.
+            compared.append(
+                [
+                    replace(c, value="version " + c.release.version)
+                    for c in group
+                    if c.release and c.release.current and c.release.version
+                ]
+            )
+        lines.extend(line for g in compared if (line := _differ(g, question, known, subject)))
     return " ".join(lines) or _inconsistent_weight(cited, question)
 
 

@@ -138,3 +138,113 @@ def test_conflicting_values_label_page_and_snippet_even_when_both_pages_were_rea
     summary = next(line for line in text.splitlines() if line.startswith("Sources differ"))
     assert "2011-03-08 (1 source [2] search snippet)" in summary
     assert "2011-03-09 (1 source [1] page passage)" in summary
+
+
+def test_current_release_dates_do_not_conflict_with_earlier_versions() -> None:
+    question = "What is the latest released version of Garnet and its release date?"
+    results = (
+        SearchResult(url="https://garnet.test/release", title="Garnet 4.2.1"),
+        SearchResult(
+            url="https://archive.test/history",
+            title="Previous versions of Garnet",
+            snippet="Garnet 1.0.1 released on 8 March 2011; Garnet 1.0.0 released on 3 May 2010.",
+        ),
+        SearchResult(url="https://catalog.test/old", title="Garnet 2.0.0"),
+    )
+    docs = (
+        page(results[0].url, text="# Garnet 4.2.1\n\n**Release date:** Oct. 25, 2026"),
+        page(results[1].url, text="Earlier documentation for Garnet."),
+        page(results[2].url, text="Garnet 2.0.0 was released on 9 October 2020."),
+    )
+    text = render(SearchResponse(query=question, results=results), docs, question, 2200)
+    assert "Sources differ" not in text
+    assert text.count("**Release date:** Oct. 25, 2026") == 1
+
+
+def test_disagreement_about_the_same_current_release_date_still_prints() -> None:
+    text = reply(
+        "What is the latest version of Garnet and its release date?",
+        [
+            ("one.test", "# Garnet 4.2.1\n\nRelease date: March 8, 2026"),
+            ("two.test", "The latest version of Garnet is 4.2.1, released on March 9, 2026."),
+            ("old.test", "Garnet 1.0.0, released on March 8, 2011."),
+        ],
+        2200,
+    )
+    line = next(s for s in text.splitlines() if s.startswith("Sources differ"))
+    assert "2026-03-08" in line and "2026-03-09" in line and "2011" not in line
+
+
+def test_undifferentiated_dates_under_a_latest_releases_heading_do_not_conflict() -> None:
+    text = reply(
+        "When was the latest Garnet release?",
+        [
+            ("one.test", "The latest Garnet release date is March 8, 2026."),
+            (
+                "two.test",
+                "# Latest Garnet releases\n\n- Released March 8, 2026\n- Released March 7, 2025",
+            ),
+        ],
+    )
+    assert "Sources differ" not in text
+
+
+def test_a_release_date_can_take_its_version_from_the_listing_title() -> None:
+    q = "When was Garnet 2.0.1 released?"
+    results = tuple(
+        SearchResult(url=f"https://{host}.test/r", title=title, snippet=snippet)
+        for host, title, snippet in (
+            ("one", "Garnet 2.0.1 release", "Release date: March 8, 2026"),
+            ("two", "Garnet 2.0.1 release", "Release date: March 9, 2026"),
+            ("old", "Garnet 1.2.1 release", "Release date: March 3, 2011"),
+        )
+    )
+    text = render(SearchResponse(query=q, results=results), [], q, 1800)
+    line = next(s for s in text.splitlines() if s.startswith("Sources differ"))
+    assert "2026-03-08" in line and "2026-03-09" in line and "2011" not in line
+
+
+def test_two_publishers_claim_different_versions_are_current_for_one_project() -> None:
+    q = "What is the latest version of Garnet and its release date?"
+    text = reply(
+        q,
+        [
+            ("one.test", "The latest Garnet version is 4.3, released on March 8, 2026."),
+            ("two.test", "The current Garnet version is 4.4, released on March 9, 2026."),
+            ("other.test", "The latest Opal version is 7.5, released on March 7, 2024."),
+        ],
+        2200,
+    )
+    line = next(s for s in text.splitlines() if s.startswith("Sources differ"))
+    assert "version 4.3" in line and "version 4.4" in line and "7.5" not in line
+
+
+def test_repeated_label_at_two_positions_appears_once_in_that_sections_quote() -> None:
+    q = "What is the latest released version of Garnet and its release date?"
+    label = "**Release date:** Oct. 25, 2026"
+    text = reply(
+        q,
+        [
+            ("one.test", f"# Garnet 4.2.1\n\n{label}\n\nA signed bundle is available.\n\n{label}"),
+            ("two.test", "Garnet is used for bundling builds."),
+        ],
+        2000,
+    )
+    assert text.count(label) == 1
+
+
+def test_a_list_of_latest_releases_does_not_assert_each_edition_is_current() -> None:
+    q = "What is the latest version of Garnet and its release date?"
+    text = reply(
+        q,
+        [
+            (
+                "one.test",
+                "# Latest Garnet releases\n\n- Garnet 4.2.1, released on March 8, 2026."
+                "\n- Garnet 3.3.0, released on June 1, 2025.",
+            ),
+            ("two.test", "The latest Garnet version is 4.2.1, released on March 8, 2026."),
+        ],
+        2500,
+    )
+    assert "Sources differ" not in text
