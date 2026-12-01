@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from packaging.version import Version
 
-from hearth.changes.models import ChangesReport, Release, Target
+from hearth.changes.models import ChangesReport, Release
 from hearth.changes.notes import Block, blocks, render_blocks
 from hearth.changes.versions import ordered_version, split_tag, tag_version
 from hearth.engine.changes.registry import Published
@@ -49,46 +49,40 @@ def _migration(block: Block) -> bool:
 
 
 def preview_start(
-    versions: Sequence[Published], target: Target, since: date, listing: Sequence[GitHubRelease]
-) -> date:
-    """How far back to look for a registry preview when its final is inside the window."""
+    versions: Sequence[Published], report: ChangesReport, listing: Sequence[GitHubRelease]
+) -> date | None:
+    """Find missing same-version previews after resolving each final's own changelog."""
     finals = {
-        key
-        for r in versions
-        if r.published.date() >= since
-        and not r.prerelease
-        and not r.yanked
-        and (key := ordered_version(r.version))
+        key[1]: r
+        for r in report.releases
+        if not r.prerelease and r.tag and (key := ordered_version(r.version))
     }
-    older = []
-    for r in versions:
-        if r.prerelease and not r.yanked and r.published.date() < since:
-            key = ordered_version(r.version)
-            if key and (key[0], Version(key[1].base_version)) in finals:
-                older.append((key[1], r.published.date()))
-    if not older:
-        return since
-    read = {}
-    for item in listing:
-        version = tag_version(
-            item.tag if split_tag(item.tag) else item.name,
-            target.name,
-            pypi=target.ecosystem == "pypi",
+    read = {
+        version
+        for item in listing
+        if item.prerelease
+        and (
+            version := tag_version(
+                item.tag if split_tag(item.tag) else item.name,
+                report.target.name,
+                pypi=report.target.ecosystem == "pypi",
+            )
         )
-        if version and (key := ordered_version(version)):
-            read[key[1]] = item
+    }
     candidates: dict[Version, date] = {}
-    for pre, day in older:
-        final = Version(pre.base_version)
-        if pre not in read and final in read:
-            candidates[final] = min(day, candidates.get(final, day))
+    for r in versions:
+        day = r.published.date()
+        if r.prerelease and not r.yanked and day < report.since and r.version not in read:
+            key = ordered_version(r.version)
+            if key and (final := Version(key[1].base_version)) in finals:
+                candidates[final] = min(day, candidates.get(final, day))
     return min(
         (
             day
             for final, day in candidates.items()
-            if not any(_migration(b) for b in blocks(read[final].notes))
+            if not any(_migration(b) for b in blocks(finals[final].notes or ""))
         ),
-        default=since,
+        default=None,
     )
 
 

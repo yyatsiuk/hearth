@@ -27,7 +27,8 @@ class Notes:
     detail: str | None = None
     # The oldest release read when paging stopped before reaching `since`.
     read_back_to: datetime | None = None
-    earlier_previews: tuple[GitHubRelease, ...] = ()
+    next_url: str | None = None
+    pages_left: int = 0
 
 
 def start_of(since: date) -> datetime:

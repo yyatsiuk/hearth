@@ -1,11 +1,13 @@
 """Only missing migration material from the same package and final version is inherited."""
 
 import json
+from datetime import date
 
 import pytest
 
 from hearth.changes.models import Target
 from hearth.changes.render import render_changes
+from hearth.engine.changes import read
 from tests.unit.engine.test_changes_sources import (
     INDEX,
     PAGES,
@@ -114,3 +116,21 @@ async def test_npm_sibling_with_punctuation_cannot_supply_stable_or_beta_notes()
     async with await _engine(api) as engine:
         report = await engine.changes(Target(ecosystem="npm", name="demo-lib"), SINCE)
     assert report.releases[0].notes is None
+
+
+async def test_resolved_stable_changelog_needs_no_older_beta_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(read, "MAX_PAGES", 1)
+    first = [
+        _release("v1.2.0", "2026-02-01T12:00:00Z", "See [changelog](CHANGELOG.md)"),
+        _release("v1.0.0", "2026-01-30T00:00:00Z", "Older fixes"),
+    ]
+    api = _pypi_api(_json(json.dumps(first).encode(), {"link": f'<{PAGES}2>; rel="next"'}))
+    api.answers["https://raw.githubusercontent.com/demo-org/demo-lib/v1.2.0/CHANGELOG.md"] = _json(
+        b"## 1.2.0\n### Breaking changes\nChoose a storage engine explicitly."
+    )
+    async with await _engine(api) as engine:
+        report = await engine.changes(Target(ecosystem="pypi", name="demo-lib"), date(2026, 2, 1))
+    assert "Choose a storage engine explicitly" in render_changes(report)
+    assert report.notes_detail is None and api.requests[PAGES + "2"] == 0
