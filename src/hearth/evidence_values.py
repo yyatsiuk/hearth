@@ -621,17 +621,24 @@ def quoted_citations(
     ]
 
 
-def independent(claims: Iterable[Citation]) -> dict[str, list[Citation]]:
-    """Collapse a publisher and verbatim wire passages around the same value."""
+def independent(claims: Iterable[Citation], works: Mapping[int, int]) -> dict[str, list[Citation]]:
+    """Count each work, publisher and verbatim wire passage once for a value."""
     groups: dict[str, list[Citation]] = defaultdict(list)
+    editions: dict[str, set[int]] = defaultdict(set)
     hosts: dict[str, set[str]] = defaultdict(set)
     phrases: dict[str, set[tuple[str, ...]]] = defaultdict(set)
     for claim in claims:
         domain = publisher(claim.host)
         tokens = re.findall(r"\w+", claim.context.casefold())
         quotes = {tuple(tokens[i : i + 10]) for i in range(len(tokens) - 9)}
-        if domain not in hosts[claim.value] and not phrases[claim.value].intersection(quotes):
+        work = works.get(claim.index, claim.index)
+        if (
+            work not in editions[claim.value]
+            and domain not in hosts[claim.value]
+            and not phrases[claim.value].intersection(quotes)
+        ):
             groups[claim.value].append(claim)
+        editions[claim.value].add(work)
         hosts[claim.value].add(domain)
         phrases[claim.value].update(quotes)
     return groups
@@ -705,9 +712,11 @@ def difference(
 def _differ(
     cited: list[Citation], question: str, known: Mapping[int, Witness], subject: str = ""
 ) -> str:
-    grouped = independent(cited)
+    works = {i: w.work for i, w in known.items() if w.work is not None}
+    grouped = independent(cited, works)
     if (
         len(grouped) < 2
+        or len({works.get(c.index, c.index) for group in grouped.values() for c in group}) < 2
         or len({publisher(c.host) for group in grouped.values() for c in group}) < 2
     ):
         return ""

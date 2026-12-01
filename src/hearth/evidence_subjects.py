@@ -45,6 +45,7 @@ class Witness:
     about: str = ""  # its title and address
     date: str = ""  # the page's own date
     own: bool = False  # the publishing body's own page or record
+    work: int | None = None
 
 
 class Cited(Protocol):

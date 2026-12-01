@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.evidence_official import named_publisher, watch_primary_listings
 from hearth.evidence_values import Citation, Target, citations, independent, target
+from hearth.evidence_works import work_groups, work_keys
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
@@ -74,6 +75,7 @@ class EarlyReadSet(ReadSet):
         )
         self._target: Target | None = None
         self._listed: set[str] = set()
+        self._work_keys: dict[int, frozenset[str]] = {}
         self._claims: dict[int, list[Citation]] = {}
         self._reply_at = math.inf
         self._early: dict[tuple[str, str, str], _Page] = {}
@@ -262,10 +264,13 @@ class EarlyReadSet(ReadSet):
                 return False
             if page.read and page.task is not None and page.index not in self._claims:
                 doc = page.task.result()
+                self._work_keys[page.index] = work_keys(page.url, doc)
                 self._claims[page.index] = citations(
                     self._target, page.index, doc.final_url, doc.markdown
                 )
-        groups = independent(c for claims in self._claims.values() for c in claims)
+        groups = independent(
+            (c for claims in self._claims.values() for c in claims), work_groups(self._work_keys)
+        )
         return (
             len(groups) == 1
             and self._listed <= groups.keys()

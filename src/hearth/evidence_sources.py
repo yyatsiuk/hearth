@@ -24,6 +24,7 @@ from hearth.evidence_values import (
     figure_target,
     has_amount,
 )
+from hearth.evidence_works import work_groups, work_keys
 from hearth.host_pause import pause_receipt
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
@@ -231,6 +232,7 @@ class Source:
     government: bool = False  # a government page for a government figure, not named
     later: str = ""  # after fresher pages: "archived", "past" or "old" (evidence_bodies.py)
     section_quote: bool = False
+    work: int | None = None
 
     @property
     def missing_primary(self) -> str:
@@ -291,6 +293,12 @@ def sources(
     rows_query = figure.row_query() if figure else question
     # Structured answers need room for the row and its labels; leave space for other readings.
     share = max_chars // max(1, sum(doc.ok for doc in docs))
+    works = work_groups(
+        {
+            i: work_keys(item.url, docs[i] if i < len(docs) else None, item.snippet)
+            for i, item in enumerate(response.results)
+        }
+    )
     for i, item in enumerate(response.results):
         doc = docs[i] if i < len(docs) else None
         markdown = doc.markdown if doc and doc.ok else ""
@@ -372,6 +380,7 @@ def sources(
                 government=stand.government,
                 later=stand.later,
                 section_quote=bool(section),
+                work=works[i],
             )
         )
     return _bodies_without_amounts(result, docs, question, limit, max_chars, amount)
@@ -425,6 +434,7 @@ def disagreement_witnesses(items: Sequence[Source]) -> dict[int, Witness]:
             about=f"{item.title} {item.url}",
             date=item.page_date or item.snippet_date,
             own=item.primary,
+            work=item.work,
         )
         for i, item in enumerate(items)
     }
