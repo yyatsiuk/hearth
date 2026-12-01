@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from hearth.caller import arg, command, scrape_step, sizing, words
 from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.content import has_cjk
+from hearth.engine.product_grids import OMITTED_CARDS_META
 from hearth.engine.recovery.wayback import snapshot_of
 from hearth.host_pause import reported_pause
 from hearth.models import Document
@@ -393,16 +394,46 @@ def render_document(
 
             markdown = excerpt(markdown, max_chars)
         body_lines = _sequential(
-            markdown, max_chars, offset or 0, table=doc.meta.get("table_lookup") == "true"
+            markdown,
+            max_chars,
+            offset or 0,
+            table=doc.meta.get("table_lookup") == "true",
+            omitted_cards=doc.meta.get(OMITTED_CARDS_META) == "true",
         )
     return "\n".join([*lines, *body_lines])
 
 
-def _sequential(markdown: str, max_chars: int, offset: int, *, table: bool = False) -> list[str]:
+_PRODUCT_CARDS_HINT = re.compile(
+    r'^(\d+ more product cards? not shown )\(read with mode="full" to see all\)\.$',
+    re.M,
+)
+
+
+def _product_card_hints(body: str) -> str:
+    if sizing():
+        return body
+    step = (
+        words('read with mode="full"', "read with --full")
+        if command() in {"scrape", "outline"}
+        else "use " + scrape_step('mode="full"', "--full")
+    )
+    return _PRODUCT_CARDS_HINT.sub(rf"\1({step} to see all).", body)
+
+
+def _sequential(
+    markdown: str,
+    max_chars: int,
+    offset: int,
+    *,
+    table: bool = False,
+    omitted_cards: bool = False,
+) -> list[str]:
     lines = []
     body, end = _slice(markdown, max_chars, offset)
     if table and not offset:
         body = row_hints(body)
+    if omitted_cards:
+        body = _product_card_hints(body)
     total = len(markdown)
     if offset or end < total:
         showing = (
@@ -690,6 +721,8 @@ def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
         lines.append(_bounded(downloads))
     if excerpt.note:
         lines.append(excerpt.note)
+    if doc.meta.get(OMITTED_CARDS_META) == "true":
+        body = _product_card_hints(body)
     lines.extend(_quoted_passage(body, chosen.outside_gaps))
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))

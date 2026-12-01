@@ -37,6 +37,7 @@ from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import promote_option_groups, with_option_groups
+from hearth.engine.product_grids import reorder_and_cap_product_grids
 from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.schedule_rows import weekday_rows
@@ -109,6 +110,8 @@ class DistillResult:
     links: tuple[str, ...]
     # Other pages the site appended below this one, removed (appended_pages.py).
     appended_pages: int = 0
+    # Other-product recommendation cards omitted past the first three (product_grids.py).
+    omitted_product_cards: int = 0
 
 
 def _revealable(node: Node) -> bool:
@@ -739,6 +742,7 @@ def distill(
         root, count = prune_side_lists(root, snapshot, base)
         removed += count
     selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
+    omitted_product_cards = 0
     if mode == "main":
         selected, count = prune_article_chrome(selected, snapshot, base)
         removed += count
@@ -746,6 +750,9 @@ def distill(
         removed += count
         selected, count = prune_article_tail(selected, snapshot)
         removed += count
+        grids = reorder_and_cap_product_grids(selected, snapshot, base)
+        selected = grids.root
+        omitted_product_cards = grids.omitted_cards
         if summary is not None and citation_summary(selected) is None:
             selected = replace(selected, children=(*selected.children, summary))
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
@@ -767,4 +774,5 @@ def distill(
         warnings,
         links,
         appended,
+        omitted_product_cards,
     )

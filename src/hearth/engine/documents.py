@@ -25,6 +25,7 @@ from hearth.engine.page_dates import page_dates
 from hearth.engine.place_facts import place_reading
 from hearth.engine.posting_facts import WARNING as POSTING_EXPIRED
 from hearth.engine.posting_facts import posting_reading
+from hearth.engine.product_grids import OMITTED_CARDS_META
 from hearth.engine.products import literal, product_reading
 from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot import Node, PageSnapshot, walk
@@ -154,6 +155,8 @@ def from_snapshot(
             fetched_at=snapshot.captured_at,
         )
     meta = metadata(snapshot)
+    if result.omitted_product_cards:
+        meta[OMITTED_CARDS_META] = "true"
     markdown = to_markdown(result.tree, options, language=meta.get("lang", ""))
     if verdict.status == "ok" and not options.screenshots:
         verdict = rendered_nothing(visible, markdown) or verdict
