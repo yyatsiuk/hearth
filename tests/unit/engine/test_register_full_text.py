@@ -209,7 +209,9 @@ async def test_native_address_has_the_same_passages_in_aggregates(tmp_path: Path
         with focused("$.docket_ids[0]", 1000):
             exact = await engine.scrape(API)
         assert exact.meta.get("focused_read") and "EXAMPLE-001" in exact.markdown
-        assert "EXAMPLE-002" not in exact.markdown and publisher.calls == [API, HTML, API, HTML]
+        assert (
+            exact.cached and "EXAMPLE-002" not in exact.markdown and publisher.calls == [API, HTML]
+        )
     assert ANSWER in render_batch((doc,), 5000, QUESTION)
     response = SearchResponse(
         query=QUESTION,
@@ -219,6 +221,17 @@ async def test_native_address_has_the_same_passages_in_aggregates(tmp_path: Path
     evidence = render_evidence(response, (doc,), QUESTION, 4000)
     assert f"Federal Register document {NUMBER}" in evidence
     assert evidence.index(f"Federal Register document {NUMBER}") < evidence.index(ANSWER)
+
+
+async def test_native_query_first_keeps_the_whole_record(tmp_path: Path) -> None:
+    gate, publisher = RecordGate(), Publisher()
+    async with reader(gate, publisher, SQLiteCache(path=tmp_path / "cache.db")) as engine:
+        with focused("$.docket_ids[0]", 1000):
+            part = await engine.scrape(API)
+        whole = await engine.scrape(API)
+    assert part.ok and "EXAMPLE-001" in part.markdown and "EXAMPLE-002" not in part.markdown
+    assert whole.cached and "EXAMPLE-002" in whole.markdown and ANSWER in whole.markdown
+    assert publisher.calls == [API, HTML]
 
 
 async def test_search_re_reads_an_old_cached_attachment(tmp_path: Path) -> None:

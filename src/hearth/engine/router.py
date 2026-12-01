@@ -29,7 +29,7 @@ from hearth.engine import api_data, video
 from hearth.engine.ad_hosts import listed_hosts
 from hearth.engine.ad_notice import ad_block_notice
 from hearth.engine.adapters import reddit
-from hearth.engine.adapters.capture import AdapterCapture
+from hearth.engine.adapters.capture import AdapterCapture, native_view
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
@@ -87,7 +87,7 @@ from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
-from hearth.read_focus import current_focus
+from hearth.read_focus import PDF_SEARCH, current_focus
 from hearth.read_steps import META as STEPS_META
 from hearth.read_steps import encoded, note_pacing, read_steps, timed
 from hearth.read_timing import ReadTiming, timeout_step
@@ -124,6 +124,23 @@ class ScrapeResult:
     replaced: Document | None = None
     # An exceptional failure in the optional retry must leave the original verdict in place.
     stop_recovery: bool = False
+
+
+def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
+    if not doc.ok or doc.tier in {"fallback", "connected_browser"} or result.replaced is not None:
+        return None
+    if result.adapter and doc.meta.get("native_record"):
+        return result.adapter.native_body()
+    if (
+        doc.content_type == "pdf"
+        and result.raw
+        and (
+            doc.meta.get(PDF_SEARCH) == "true"
+            or (doc.meta.get("pdf_last_page") != doc.meta.get("pdf_pages"))
+        )
+    ):
+        return result.raw.body
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,12 +286,7 @@ class Engine:
                     result = await self._read_admitted(
                         normalized, options, budget, start, admission, trace
                     )
-                if (focus := current_focus.get()) is not None and has_rows(result.document):
-                    # The whole body stays cached; the query's rows are this reply's.
-                    rows = await delimited_rows(
-                        result.document, focus, budget.deadline, self._table_slots
-                    )
-                    result = replace(result, document=rows)
+                result = await self._project(result, budget.deadline)
             self._remember(normalized, result.document, options, budget.timing)
             note_pacing(budget.timing.host.seconds)
             return result
@@ -321,6 +333,22 @@ class Engine:
             note_pacing(budget.timing.host.seconds)
             return ScrapeResult(trace.stamp(error))
 
+    async def _project(self, result: ScrapeResult, deadline: float) -> ScrapeResult:
+        focus = current_focus.get()
+        if focus is None:
+            return result
+        if (
+            result.adapter
+            and result.document.meta.get("native_record")
+            and (body := result.adapter.native_body()) is not None
+        ):
+            doc = await asyncio.to_thread(native_view, result.document, body)
+            return replace(result, document=doc)
+        if has_rows(result.document):
+            rows = await delimited_rows(result.document, focus, deadline, self._table_slots)
+            return replace(result, document=rows)
+        return result
+
     def _remember(
         self, url: str, document: Document, options: ScrapeOptions, timing: ReadTiming
     ) -> None:
@@ -360,7 +388,8 @@ class Engine:
             # only on a block (browser_recovery/controller.py).
             unrecovered = cache_options.model_copy(update={"browser_recovery": False})
             earlier = await self.cache.get(url, unrecovered)
-            cached = earlier if earlier is not None and same_with_recovery(earlier) else None
+            if earlier is not None and same_with_recovery(earlier):
+                cached, cache_options = earlier, unrecovered
         if (
             not options.fresh
             and retry_on_block
@@ -387,13 +416,15 @@ class Engine:
             and await self.passes.newer_than(url, cached.fetched_at)
         ):
             cached = None  # the cached block predates a pass for this site; read with it
+        native = await self._cached_native(url, cache_options, cached)
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
             and not stale_page_verdict(cached)
-            and not stale_cached_read(cached, options)
+            and (native is not None or not stale_cached_read(cached, options))
             and (
-                SUMMARY_CHARS in cached.meta
+                native is not None
+                or SUMMARY_CHARS in cached.meta
                 or not await needs_source(cached, url, self.settings.cache, self.gate)
             )
             and clean_url(cached.url) == url
@@ -412,8 +443,13 @@ class Engine:
                 if cached.tier in {"fallback", "browser_recovery", "browser_http"}
                 else "cache"
             )
+            read = (
+                await asyncio.to_thread(native_view, cached, native)
+                if native is not None
+                else cached
+            )
             reused = ScrapeResult(
-                mark_remote_shopping(cached.model_copy(update={"cached": True, "tier": tier}))
+                mark_remote_shopping(read.model_copy(update={"cached": True, "tier": tier}))
             )
             if (
                 cached.block
@@ -470,9 +506,7 @@ class Engine:
             and not any(w.startswith(INCOMPLETE) for w in remembered.diagnostics.warnings)
             and remembered.tier != "connected_browser"
         ):
-            await self.cache.put(
-                url, self._browser_http.options(self._recovery.options(options), url), remembered
-            )
+            await self._store_read(url, options, remembered, result)
         document = noted(self._hint(document, url, retry_on_block), result.note)
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
@@ -480,6 +514,28 @@ class Engine:
             if document.tier == "fallback"
             else replace(result, document=document)
         )
+
+    async def _cached_native(
+        self, url: str, options: ScrapeOptions, doc: Document | None
+    ) -> bytes | None:
+        if (
+            doc
+            and doc.meta.get("native_record")
+            and current_focus.get()
+            and isinstance(self.cache, SQLiteCache)
+        ):
+            source = await self.cache.input_for(url, options, doc)
+            return source[0] if source else None
+        return None
+
+    async def _store_read(
+        self, url: str, options: ScrapeOptions, doc: Document, result: ScrapeResult
+    ) -> None:
+        stored_options = self._browser_http.options(self._recovery.options(options), url)
+        if isinstance(self.cache, SQLiteCache):
+            await self.cache.put(url, stored_options, doc, source=_view_input(result, doc))
+        else:
+            await self.cache.put(url, stored_options, doc)
 
     async def _original_page(
         self, url: str, options: ScrapeOptions, deadline: float

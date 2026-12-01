@@ -813,8 +813,8 @@ left alone, because it is a file name and a registrable domain at once.
 A batch fails (CLI exit 1) only when no URL was read. A batch reply that does not fit gives
 each page in order an equal part of the room left and says that `out_dir` writes them whole.
 A long page is read like a file: `outline` costs a few hundred tokens, then `section` (number,
-title, `A > B` breadcrumb, prefix) returns one section; headings in code fences are not
-sections.
+title, `A > B` breadcrumb, prefix) returns one section from the cached reading. Headings in code fences are ignored.
+When the other view needs a different PDF range or a native JSON field, its cached input supplies it. Paging hints carry the original view.
 
 #### Tool definitions are kept lean
 
