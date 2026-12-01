@@ -100,7 +100,7 @@ def test_lists_tasks_definitions_and_details() -> None:
 def test_math_and_images() -> None:
     assert (
         md(n("math", "", n("semantics", "", n("annotation", "x^2", encoding="application/x-tex"))))
-        == "$x^2$"
+        == "x²"
     )
     img = n("img", alt="chart", src="/chart.png")
     # A figure-sized image keeps a label; an icon with the same alt is chrome.
