@@ -135,10 +135,8 @@ def test_any_word_fallback_keeps_ranked_sections_and_names_only_absent_words(lib
     present = search(library, "executor timeout default")
     query = "executor timeout default missingterm"
     main_list = present.replace("'executor timeout default'", repr(query))
-    with replying("cli", "library_search"):
-        assert search(library, query) == "No mirrored section holds 'missingterm'.\n" + main_list
-    with replying("mcp", "library_search"):
-        partial = search(library, query)
-    assert partial.startswith("Missing: missingterm\n2 sections in ")
-    assert partial.splitlines()[2:] == main_list.splitlines()[1:]
-    assert len(partial) <= len(main_list)
+    for surface in ("cli", "mcp"):
+        with replying(surface, "library_search"):
+            assert (
+                search(library, query) == "No mirrored section holds 'missingterm'.\n" + main_list
+            )
