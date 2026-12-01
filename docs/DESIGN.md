@@ -249,7 +249,7 @@ reserved and unresolved credits and credits per recovered read, storing no URLs.
 identity includes the enabled state, cap, endpoint and credential reference.
 
 A recovered read returns tier `fallback` with the header `via firecrawl (fallback, N
-credits)`. Its cache key includes the opt-in, and its TTL never exceeds browser content.
+credits)`. Its cache key requires the opt-in. A free success can answer either preference with its original TTL.
 Provider success is not proof of content: the returned title and Markdown pass through the
 shared login, consent and challenge detector, and a detected wall keeps its status and
 credit attribution but no Markdown. There is no retry. Missing credentials, accounting
@@ -804,7 +804,7 @@ left alone, because it is a file name and a registrable domain at once.
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
 | `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters |
 | `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `out_dir` | One outcome per URL, bounded to 60,000 characters; `out_dir` writes whole pages and an index |
-| `outline` | `url`, `mode`, `fresh`, `section`, `first_page` | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
+| `outline` | `url`, `mode`, `fresh`, `section`, `first_page`, `timeout_s` (up to 120 s) | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Counts, discovery notes, up to 100 URLs inline, the rest in a file (section 4, Map and sitemaps) |
 | `crawl`, `crawl_status` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude`; `job_id` | Index of written files, or a job id after 100 s, with the scope line |
 | `changes` | `target`, `since`, `max_chars=6000` (1,500–30,000) | Releases since a date with their notes (Package changes) |

@@ -199,7 +199,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
 @tool(
     description=(
         "Map a long page before reading it: numbered headings with token sizes, in a few "
-        "hundred tokens. Works on PDFs and video chapters."
+        "hundred tokens. Works on PDFs and video chapters. Set timeout_s for a longer read."
     ),
 )
 async def outline(
@@ -208,6 +208,7 @@ async def outline(
     fresh: bool = False,
     section: str | None = None,
     first_page: Annotated[int, Field(ge=1)] = 1,
+    timeout_s: Annotated[float | None, Field(gt=0, le=120)] = None,
 ) -> Reply:
     call = current.get()
     request = await asyncio.to_thread(
@@ -215,7 +216,7 @@ async def outline(
         cwd=call.body.cwd,
         source=call.body.source,
         url=url,
-        options=ScrapeOptions(mode=mode, fresh=fresh, first_page=first_page),
+        options=ScrapeOptions(mode=mode, fresh=fresh, first_page=first_page, timeout_s=timeout_s),
     )
     doc = await call.scrape(request)
     return await call.model_reply(

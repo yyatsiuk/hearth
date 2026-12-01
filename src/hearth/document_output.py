@@ -495,7 +495,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
             f" (remembered, {cache_age(doc)} old; {fresh}"
             + (
                 words(" or a longer timeout", " or a longer --timeout")
-                if not outline and command() == "scrape"
+                if outline or command() == "scrape"
                 else ""
             )
             + (")" if embedded else " asks the site again)")

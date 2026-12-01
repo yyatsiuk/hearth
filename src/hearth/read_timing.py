@@ -147,7 +147,7 @@ _MEMORY = " An immediate retry answers from memory for two minutes; fresh=true a
 def timeout_hint(*, outline: bool = False) -> str:
     if sizing():
         return _MORE_TIME
-    if outline or command() != "scrape":
+    if not outline and command() not in {"scrape", "outline"}:
         return "read with " + scrape_step("timeout_s=120", "--timeout 120")
     return f"allow more time with {arg('timeout_s')}, up to 120 s"
 
