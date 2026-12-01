@@ -408,9 +408,11 @@ async def test_any_site_reads_a_loading_shell_once_and_keeps_the_fuller_reading(
     assert listed.calls == []
 
 
-@pytest.mark.parametrize("source", ["cli", "mcp"])
+@pytest.mark.parametrize(
+    ("source", "instruction"), [("cli", "run"), ("mcp", "ask the user to run")]
+)
 async def test_puzzle_notice_is_terminal_even_for_a_listed_origin(
-    monkeypatch: pytest.MonkeyPatch, source: Surface
+    monkeypatch: pytest.MonkeyPatch, source: Surface, instruction: str
 ) -> None:
     wall = reading("<title>Captcha Interception</title><footer>© Example</footer>", url=PAGE)
     spy, services, order = Spy(), Services(captures={PAGE: RECENT}), list[str]()
@@ -426,5 +428,8 @@ async def test_puzzle_notice_is_terminal_even_for_a_listed_origin(
     with replying(source, "scrape"):
         reply = render_document(result)
     assert "Status: BLOCKED (verification_widget)" in reply
-    assert "open it in your own browser" in reply and "hearth unlock" not in reply
+    assert reply.splitlines()[-1] == (
+        "Next step: A person can pass this check once in a Chrome window hearth opens: "
+        f"{instruction} `hearth unlock {PAGE}`, then retry once. Do not retry before that."
+    )
     assert browser.calls == [PAGE] and order == [] and spy.calls == [] and services.requests == []

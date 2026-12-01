@@ -224,8 +224,22 @@ class Pass:
         domains = (*self.hosts, *(cookie.domain for cookie in self.cookies))
         return any(related(host, domain) for domain in domains)
 
-    def sent_to(self, host: str) -> bool:
-        return any(domain_match(host, cookie.domain) for cookie in self.cookies)
+    def sent_to(self, url: str) -> bool:
+        """Whether a stored cookie's host, path and transport match the check page."""
+        target = urlsplit(url if "://" in url else f"https://{url}")
+        host, path = (target.hostname or "").rstrip("."), target.path or "/"
+        for cookie in self.cookies:
+            if cookie.secure and target.scheme != "https":
+                continue
+            if cookie.domain.startswith("."):
+                if not domain_match(host, cookie.domain):
+                    continue
+            elif host != cookie.domain.lower().rstrip("."):
+                continue
+            # A path prefix matches through a slash boundary: /shop does not cover /shops.
+            if path == cookie.path or path.startswith(cookie.path.removesuffix("/") + "/"):
+                return True
+        return False
 
     def to_json(self) -> dict[str, Any]:
         return {

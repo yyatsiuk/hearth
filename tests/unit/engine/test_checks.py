@@ -29,6 +29,7 @@ def result(status: Status, kind: str, suggestion: str = GENERIC) -> Document:
         ("blocked", "datadome"),
         ("blocked", "perimeterx"),
         ("blocked", "waf_generic"),
+        ("blocked", "verification_widget"),
         ("consent_wall", "consent_required"),
     ],
 )
@@ -76,7 +77,9 @@ def test_other_failures_keep_their_advice(status: Status, kind: str) -> None:
 
 
 def test_a_stale_pass_says_it_expired_and_is_not_hinted_twice() -> None:
-    stale = stale_pass(result("blocked", "cloudflare_challenge"), URL, "example.com")
+    stale = with_unlock_hint(
+        stale_pass(result("blocked", "cloudflare_challenge"), "example.com"), URL
+    )
     assert stale.block is not None
     assert "pass for example.com expired and was removed" in stale.block.suggestion
     assert "no longer passes it" in stale.block.evidence
