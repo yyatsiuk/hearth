@@ -11,11 +11,10 @@ is alpha.
 
 You need macOS, Google Chrome, Git and [uv](https://docs.astral.sh/uv/) with its tool
 directory on your `PATH`. uv installs Python 3.12 if it is not already present; the install
-takes about 0.7 GB of disk (about 1 GB with a browser download or local search). Docker with
-Compose (for example Docker Desktop) is optional: setup uses it to run a local
-[SearXNG](https://github.com/searxng/searxng) for search. Without it, pages and files still
-read, but search and `evidence` without URLs do not work until you point hearth at a SearXNG
-server you run.
+takes about 0.7 GB of disk. Docker with Compose (for example Docker Desktop) is optional:
+setup uses it to run a local [SearXNG](https://github.com/searxng/searxng) for search.
+Without it, pages and files still read, but search and `evidence` without URLs do not work
+until you point hearth at a SearXNG server you run.
 
 ```bash
 uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth

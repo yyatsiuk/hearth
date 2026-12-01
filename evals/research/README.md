@@ -133,6 +133,7 @@ For a new paired run, give each revision its own home and use one private SearXN
 
 ```sh
 set -eu
+: "${BASE_REVISION:?set BASE_REVISION to the older revision to compare against}"
 run=$(mktemp -d /tmp/hearth-research.XXXXXX)
 export PATH="$PWD/.venv/bin:$PATH"
 export HEARTH_SEARXNG_PORT=18631
@@ -147,7 +148,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$run/base"
-git archive <revision> | tar -xf - -C "$run/base"
+git archive "$BASE_REVISION" | tar -xf - -C "$run/base"
 
 for panel in original follow-up; do
  for arm in before after; do

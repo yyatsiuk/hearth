@@ -8,7 +8,7 @@ shell treats those characters itself.
 ## Install and update
 
 ```bash
-uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup
+uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth && hearth setup
 uv tool upgrade hearth && hearth setup   # later, to apply an update
 ```
 
