@@ -21,6 +21,16 @@ def test_entry_labels_can_name_short_values_and_hyphenated_line_names() -> None:
     assert "Line 1-Blue" in text and "05:30" in text and "07:00" not in text
 
 
+def test_month_names_under_different_years_keep_the_requested_year() -> None:
+    page = (
+        "# Public meetings\n\n## 2025 calendar\n\n**November**\n\nRoom: Annex\n\n"
+        "**December**\n\nRoom: Annex\n\nDays 9-10\n\n## 2026 calendar\n\n"
+        "**November**\n\nDates pending\n\n**December**\n\nDays 8-9"
+    )
+    text = select(page, "December 8-9 2026", 500).text
+    assert "## 2026 calendar" in text and "Days 8-9" in text
+
+
 def test_ordinary_chapter_named_incidentally_does_not_hide_an_answer() -> None:
     page = (
         "# Workshop\n\n## Rope\n\nSoft twine is sold by length.\n\n[Learn more](https://example.org/rope)\n\n"

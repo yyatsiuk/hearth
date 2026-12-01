@@ -246,7 +246,7 @@
   pages: [fed-openmarket, fed-fomccalendars]
   query: [private text removed]
   max_chars: 8000
-  needles: ["FOMC's target federal funds rate or range", "[private text removed]"]
+  needles: ["FOMC's target federal funds rate or range", "[private text removed]", "2026 FOMC Meetings", '8-9\*']
   max_reply: 8000
 
 # Round 4, 2026-11-26: small pages at small budgets (events and local pages),

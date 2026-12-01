@@ -87,10 +87,9 @@ def _fields(page: tuple[Block, ...], entry: Entry) -> set[str]:
     return fields
 
 
-def _named_entries(
-    page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
-) -> tuple[Block, ...]:
-    asked = f" {_name(query)} "
+def _candidate_families(
+    page: tuple[Block, ...], asked: str, bounds: dict[Heading, tuple[int, int]]
+) -> Iterator[tuple[list[Entry], list[Entry]]]:
     for peers in _families(page, bounds):
         if len(peers) < 2:
             continue
@@ -102,31 +101,45 @@ def _named_entries(
             and name not in STOP
             and f" {name} " in asked
         ]
-        if not named or len(named) == len(peers):
-            continue
-        # Overlapping model names ("Pico", "Pico 2") need the model-specific resolver.
-        titles = {_name(e[0]) for e in named}
-        if any(a != b and f" {a} " in f" {b} " for a in titles for b in titles):
-            continue
-        # An entry template repeats fields under different names. Two prose chapters
-        # that merely mention the same topic do not establish such a directory.
-        fields = {entry: _fields(page, entry) for entry in peers}
-        owners: dict[str, set[str]] = defaultdict(set)
-        for entry, labels in fields.items():
-            for label in labels:
-                owners[label].add(entry[0])
-        if any(len(owners[key]) > 1 for entry in named for key in fields[entry]):
-            found = tuple(block for _, start, end in named for block in page[start:end])
-            if len(named) == 1 or len(assemble(found)[0]) <= limit:
-                return found
-            # When several named records cannot all fit, quote each one's opening
-            # before spending the remaining room on continuations of those records.
-            budget = Budget(page, limit)
-            for indices in zip_longest(*(range(start, end) for _, start, end in named)):
-                for index in indices:
-                    if index is not None:
-                        budget.add(index)
-            return tuple(page[i] for i in budget.chosen)
+        if named:
+            yield peers, named
+
+
+def _named_entries(
+    page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
+) -> tuple[Block, ...]:
+    matches = _candidate_families(page, f" {_name(query)} ", bounds)
+    family = next(matches, None)
+    # A month can name entries in several yearly calendars. The query's other
+    # words must distinguish their owners before one can stand for the answer.
+    if family is None or next(matches, None) is not None:
+        return ()
+    peers, named = family
+    if len(named) == len(peers):
+        return ()
+    # Overlapping model names ("Pico", "Pico 2") need the model-specific resolver.
+    titles = {_name(e[0]) for e in named}
+    if any(a != b and f" {a} " in f" {b} " for a in titles for b in titles):
+        return ()
+    # An entry template repeats fields under different names. Two prose chapters
+    # that merely mention the same topic do not establish such a directory.
+    fields = {entry: _fields(page, entry) for entry in peers}
+    owners: dict[str, set[str]] = defaultdict(set)
+    for entry, labels in fields.items():
+        for label in labels:
+            owners[label].add(entry[0])
+    if any(len(owners[key]) > 1 for entry in named for key in fields[entry]):
+        found = tuple(block for _, start, end in named for block in page[start:end])
+        if len(named) == 1 or len(assemble(found)[0]) <= limit:
+            return found
+        # When several named records cannot all fit, quote each one's opening
+        # before spending the remaining room on continuations of those records.
+        budget = Budget(page, limit)
+        for indices in zip_longest(*(range(start, end) for _, start, end in named)):
+            for index in indices:
+                if index is not None:
+                    budget.add(index)
+        return tuple(page[i] for i in budget.chosen)
     return ()
 
 
