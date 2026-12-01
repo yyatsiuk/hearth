@@ -394,9 +394,9 @@ configuration. To allow every path, including account and order pages, add a
 
 The read qualifies when an ordinary `hearth scrape URL` or MCP `scrape(url=...)` (MCP
 also needs `allow_mcp`) ends `blocked` by a check a person can pass: the kinds
-`cloudflare_challenge`, `datadome`, `perimeterx` and `waf_generic` that
-`hearth unlock` offers. A rate limit, a bare HTTP 403, an Akamai refusal, a consent
-dialog, a login page and a missing page do not qualify. The requested URL and the check
+`cloudflare_challenge`, `datadome`, `perimeterx` and `waf_generic`. A slider or puzzle
+(`verification_widget`) offers only the human unlock step. A rate limit, a bare HTTP 403, an
+Akamai refusal, a consent dialog, a login page and a missing page do not qualify. The requested URL and the check
 page must be on the listed origin, and the URL must pass the entry's path limit (no
 query string or fragment on a path-limited site). Screenshots, `wait_for` and
 `first_page` keep the public result. A host rule with `deny`, `connected_browser = false`,

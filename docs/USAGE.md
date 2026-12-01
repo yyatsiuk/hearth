@@ -390,9 +390,9 @@ output.
 
 ## Pages behind a check
 
-Some sites put a check in front of the page: "Just a moment...", a captcha, a consent
-dialog. hearth reports those as blocked, and when a person can pass the check the result
-names the command, so your agent can ask you to run it:
+Some sites show a “Just a moment...” check, a consent dialog, or a slider or puzzle in
+place of the content. A puzzle screen appears as `blocked (verification_widget)`. When
+unlock is available and policy allows it, the reply gives you the command to run:
 
 ```bash
 hearth unlock 'https://example.com/article'
