@@ -2,6 +2,7 @@
 
 import re
 
+from hearth.engine.content import content_units, word_count
 from hearth.output import render_document
 from tests.support.fake_engine import page
 
@@ -45,8 +46,33 @@ def test_a_section_cut_short_counts_its_own_total() -> None:
     assert 880 <= total <= 960
 
 
-def test_a_page_reply_keeps_its_reader_scaled_count() -> None:
+def test_a_page_reply_keeps_its_reader_total() -> None:
     doc = page(URL, text=guide(500, 900))
     doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 1000})})
     text = render_document(doc, 1500, query="flash size")
     assert "of 1,000 words" in text
+
+
+def test_shown_count_comes_from_the_quoted_body_after_image_filtering() -> None:
+    markdown = "## 안내\n\n[[Image: 지도 미리보기]](https://example.com/map)\n\n- 주소: 광장 앞"
+    doc = page(URL, text=markdown)
+    doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 434})})
+    reply = render_document(doc, query="주소")
+    body = BODY.search(reply)
+    assert body and "광장 앞" in body[2] and "Image:" not in body[2]
+    assert counts(reply)[:2] == (word_count(body[2]), 434)
+
+
+def test_reader_count_that_already_fits_the_visible_body_is_preserved() -> None:
+    markdown = "## Guide\n\n- A simple guide."
+    doc = page(URL, text=markdown)
+    total = content_units(markdown)
+    doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": total})})
+    assert f"showing {total} of {total} words." in render_document(doc, query="guide")
+
+
+def test_markdown_with_more_words_than_the_reader_count_labels_both() -> None:
+    markdown = "## Guide\n\nRead the guide."
+    doc = page(URL, text=markdown)
+    doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 2})})
+    assert "showing 5 words (reader count: 2 words)" in render_document(doc, query="guide")

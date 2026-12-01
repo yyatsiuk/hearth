@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 from hearth.caller import arg, command, scrape_step, sizing, words
 from hearth.engine.adapters.official_view import RecordView, record_view
-from hearth.engine.content import has_cjk
+from hearth.engine.content import content_units, has_cjk, word_count
 from hearth.engine.recovery.wayback import snapshot_of
 from hearth.host_pause import reported_pause
 from hearth.models import Document
@@ -614,25 +614,31 @@ def _cited_selection(
 
 
 _TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
+_SKIP_LINE = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
 
 
-def _counted(doc: Document, shown: int, total: int, *, section: bool = False) -> tuple[str, int]:
-    """Words shown and the page's total, in the unit of the status line's word count.
+def _counted(doc: Document, body: str, excerpt: Excerpt, *, section: bool) -> tuple[str, int]:
+    """Count the quoted words after filtering and citation assembly.
 
-    The status line counts the words the reader read; Markdown also counts link
-    addresses and image captions: msg.com's calendar said "819 words" and "of 1,273 words"
-    for one reading (2026-11-26). The part shown is scaled to the status line's count.
-
-    A section reply's document is the section's text, but `stats.words` is still the whole
-    page's: scaling by it said "showing 25,025 of 25,025 words" over 670 words and "about
-    2,668 of 4,647" over 400 (2026-11-30). Both numbers are then the section's own words.
+    The reader may count the tree before Markdown emission (Korea Post, 2026-12-01).
+    Its total is still useful, but scaling the shown words by it invents words.
+    Section views retain whole-page stats; their own total comes from their Markdown.
     """
-    read = doc.stats.words
-    if section or not read or read == total or not total:
-        return f"{shown:,}", total
-    if shown >= total:
-        return f"{read:,}", read
-    return f"about {min(read, round(shown * read / total)):,}", read
+    total = excerpt.total_words if section else doc.stats.words or excerpt.total_words
+    source = body if body == doc.markdown else _SKIP_LINE.sub("", body)
+    count = word_count
+    if total != excerpt.total_words and content_units(doc.markdown) == total:
+        # The reader excludes punctuation-only Markdown tokens such as standalone bullets.
+        count = content_units
+    shown = count(source)
+    if shown > total:
+        return f"{shown:,} words (reader count: {total:,} words)", total
+    about = (
+        "about "
+        if total != excerpt.total_words and excerpt.shown_words < excerpt.total_words
+        else ""
+    )
+    return f"{about}{shown:,} of {total:,} words", total
 
 
 def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
@@ -662,19 +668,18 @@ def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
         if any(w.startswith("Document truncated at character ") for w in doc.diagnostics.warnings)
         else ""
     )
-    body, shown = excerpt.text, excerpt.shown_words
+    body = excerpt.text
     if citation:
         repeated = frozenset(citation.split("\n\n"))
         paragraphs = body.split("\n\n")
-        shown += len(citation.split()) - sum(len(p.split()) for p in paragraphs if p in repeated)
         body = "\n\n".join([citation, *(p for p in paragraphs if p and p not in repeated)])
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
-    counted, total = _counted(doc, shown, excerpt.total_words, section=section is not None)
+    counted, total = _counted(doc, body, excerpt, section=section is not None)
     # Whitespace does not separate words in Chinese or Japanese: say what is counted.
     unit = " (a Chinese, Japanese or Korean character counts as one)" if has_cjk(body) else ""
     lines = [
         f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-        f"showing {counted} of {total:,} words{unit}{scope}{copy}."
+        f"showing {counted}{unit}{scope}{copy}."
     ]
     if excerpt.absent:
         # The same total as the status line for "the text read".
