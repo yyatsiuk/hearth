@@ -151,7 +151,7 @@ def from_snapshot(
     missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
     warnings = tuple(
         dict.fromkeys(
-            (drawing_warnings(snapshot.root) if verdict.status == "ok" else ())
+            (drawing_warnings(snapshot.root, snapshot.final_url) if verdict.status == "ok" else ())
             + ((INCOMPLETE + missing,) if missing else ())
             + result.warnings
             + verdict.warnings
