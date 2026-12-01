@@ -18,9 +18,18 @@ _ITEM = re.compile(r"^( *)(?:[-+*]|\d+[.)])\s+#{1,6}\s+(.+)$")
 _CODE_NAME = re.compile(r"[a-z][A-Z]|\w_\w")
 _VERSION = r"v?\d+(?:\.\d+)+"
 _FROM_VERSION = re.compile(rf"\bfrom\s+(?:version\s+)?{_VERSION}\b", re.I)
-_API_FIELDS = frozenset(
-    "signature parameters parameter arguments argument return returns type throws exceptions".split()
-)
+_API_FIELDS = {
+    "argument",
+    "arguments",
+    "exceptions",
+    "parameter",
+    "parameters",
+    "return",
+    "returns",
+    "signature",
+    "throws",
+    "type",
+}
 _STOP = STOP | {"does", "which", "show", "find", "give"}
 
 
