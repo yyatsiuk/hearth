@@ -147,3 +147,54 @@ def test_a_declared_price_is_unchanged_and_the_text_is_not_read_for_it() -> None
 )
 def test_amounts_are_read_as_written(text: str, found: list[str]) -> None:
     assert [amount.shown for amount in amounts(text)] == found
+
+
+def declared(price: str, currency: str = "UAH") -> str:
+    data = {
+        "@type": "Product",
+        "name": "Travel pen",
+        "offers": {"price": price, "priceCurrency": currency},
+    }
+    return f'<script type="application/ld+json">{json.dumps(data)}</script>'
+
+
+@pytest.mark.parametrize(
+    ("head", "shown", "line"),
+    [
+        pytest.param(
+            declared("3235.00"),
+            "<div><span>3 235 ₴/пог.м</span></div>",
+            "UAH 3235.00/пог.м",
+            id="per-running-metre",
+        ),
+        pytest.param(
+            declared("4.20", "EUR"),
+            "<p>4,20 € per 100 g</p>",
+            "EUR 4.20 per 100 g",
+            id="per-weight",
+        ),
+        pytest.param(declared("12.90", "EUR"), "<p>ab 12,90 €</p>", "ab EUR 12.90", id="from"),
+    ],
+)
+def test_a_declared_price_keeps_the_unit_printed_beside_it(
+    head: str, shown: str, line: str
+) -> None:
+    document = read(head, f"<main><h1>Travel pen</h1>{shown}{ABOUT}</main>")
+
+    assert f"- **Price** {line}\n" in facts(document)
+    assert document.meta["product_source"] == "JSON-LD"
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [
+        pytest.param("<p>3 235 ₴</p>", id="bare-amount"),
+        pytest.param("<p>3 235 ₴</p><p>Grundpreis 1 617 ₴/кг</p>", id="unit-beside-another-amount"),
+        pytest.param("<p>3 235 ₴/пог.м</p><p>3 235 ₴</p>", id="same-amount-bare-too"),
+        pytest.param("<p>Ціна 3 235 ₴</p>", id="a-label-is-not-a-qualifier"),
+    ],
+)
+def test_a_declared_price_without_text_beside_it_is_unchanged(shown: str) -> None:
+    document = read(declared("3235.00"), f"<main><h1>Travel pen</h1>{shown}{ABOUT}</main>")
+
+    assert "- **Price** UAH 3235.00\n" in facts(document)

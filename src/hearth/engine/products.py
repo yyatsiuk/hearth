@@ -20,7 +20,7 @@ from hearth.engine.recovery import wayback
 from hearth.engine.shop_fulfillment import fulfillment_fields
 from hearth.engine.snapshot import PageSnapshot, text_content
 from hearth.engine.structured_data import schema_types
-from hearth.engine.text_price import item_price, main_heading, shows_price
+from hearth.engine.text_price import declared_unit, item_price, main_heading, shows_price
 
 _MAX_OFFERS = 5
 # The page's data has no price for the item, yet its text shows amounts: they may be the
@@ -362,6 +362,26 @@ def _unpriced(
     return denial, (), ("product_price_missing",)
 
 
+def _with_unit(
+    snapshot: PageSnapshot, data: ProductData, offers: tuple[Offer, ...], warnings: tuple[str, ...]
+) -> tuple[Offer, ...]:
+    """A declared price keeps the unit or qualifier the item's block prints beside it.
+
+    avtofilms.com.ua declares "3235.00" UAH and prints "3 235 ₴/пог.м", a price per running
+    metre of a roll (2026-11-30). Only text beside the same amount counts (text_price.py).
+    """
+    if len(offers) != 1 or "product_price_mismatch" in warnings:
+        return offers
+    if not (stated := money(offers[0].price)):
+        return offers
+    heading = main_heading(snapshot.root, data.headings)
+    if not (shown := declared_unit(snapshot.root, heading, stated.number)):
+        return offers
+    before, unit = shown
+    price = offers[0].price + (unit if unit.startswith("/") or not unit else f" {unit}")
+    return (replace(offers[0], price=f"{before} {price}" if before else price),)
+
+
 def product_reading(
     snapshot: PageSnapshot, *, known_product: bool = False, text: str = ""
 ) -> Reading | None:
@@ -409,6 +429,7 @@ def product_reading(
         warnings += (f"product_data_unused:{data.unused_reason}",)
     if any(source == "JSON-LD" for source, _ in data.sources) and "JSON-LD" not in sources:
         warnings += ("product_data_unused:no_facts",)
+    offers = _with_unit(snapshot, data, offers, warnings)
     for offer in offers[:_MAX_OFFERS]:
         parts = []
         for key, value in offer.fields():
