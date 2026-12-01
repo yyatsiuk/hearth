@@ -91,17 +91,20 @@ def test_short_blocks_single_notes_code_and_peer_list_items_do_not_collapse() ->
           </section>
           <section class="reviews">
             <article>
-              <div><div>5 out of 5 stars</div><div>5 out of 5 stars review</div><div>Verified Purchase</div></div>
+              <div><div>5 out of 5 stars</div><div>5 out of 5 stars review</div>
+                   <div>Verified Purchase</div></div>
               <h3>Great bottle</h3>
               <p>Keeps cold water icy for a full day on the trail without leaking.</p>
             </article>
             <article>
-              <div><div>5 out of 5 stars</div><div>5 out of 5 stars review</div><div>Verified Purchase</div></div>
+              <div><div>5 out of 5 stars</div><div>5 out of 5 stars review</div>
+                   <div>Verified Purchase</div></div>
               <h3>Solid lid</h3>
               <p>Threads seal tightly in a backpack and fit standard cup holders.</p>
             </article>
             <article>
-              <div><div>5 out of 5 stars</div><div>5 out of 5 stars review</div><div>Verified Purchase</div></div>
+              <div><div>5 out of 5 stars</div><div>5 out of 5 stars review</div>
+                   <div>Verified Purchase</div></div>
               <h3>Nice finish</h3>
               <p>Powder coat resists scratches even after months of daily commute.</p>
             </article>
