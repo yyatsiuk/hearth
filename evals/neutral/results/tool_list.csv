@@ -1,0 +1,10 @@
+session,tool_list,input_tokens
+morning,none,590
+morning,small,2733
+morning,all,6052
+morning,tavily,3819
+afternoon,none,620
+afternoon,core,3010
+afternoon,small,2763
+afternoon,research,3349
+afternoon,all,6082

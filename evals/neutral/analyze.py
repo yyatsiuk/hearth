@@ -31,7 +31,7 @@ def sign_test(wins: int, losses: int) -> float:
     """Exact two-sided test, conditional on the discordant pairs."""
     n = wins + losses
     tail = sum(comb(n, i) for i in range(min(wins, losses) + 1))
-    return min(1.0, 2 * tail / 2**n)
+    return min(1.0, 2 * tail / (1 << n))
 
 
 def line(*values: object) -> str:
@@ -144,7 +144,7 @@ def main() -> None:
         rows = [r for r in rows if r.arm != "firecrawl"]
     print(arm_table(rows))
     print("\nCorrect by set")
-    arms = [a for a in ARMS[:4] if any(r.arm == a for r in rows)]
+    arms = [a for a in (ARMS if args.run else ARMS[:4]) if any(r.arm == a for r in rows)]
     print(set_table(rows, arms or list(dict.fromkeys(r.arm for r in rows))))
     core_ids = {s.id for s in load_sample() if s.core}
     core = [r for r in rows if r.id in core_ids]
