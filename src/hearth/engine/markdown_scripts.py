@@ -45,7 +45,7 @@ def _wrap(children: tuple[ContentNode, ...], left: str, right: str, *, html: boo
 
 
 def note_context(node: ContentNode) -> bool:
-    if node.tag == "a" and "#" in node.attrs.get("href", ""):
+    if node.tag == "a" and node.attrs.get("href"):
         if _NOTE_ANCHOR.search(node.attrs["href"]):
             return True
         # A lone raised label is also a reference when the publisher uses opaque
@@ -56,7 +56,9 @@ def note_context(node: ContentNode) -> bool:
             if len(children) != 1:
                 break
             label = children[0]
-        if label.tag == "sup":
+        if label.tag == "sup" and (
+            "#" in node.attrs["href"] or _reference_mark(plain(label).strip())
+        ):
             return True
     return (
         node.tag == "dt-fn"
@@ -71,11 +73,20 @@ def _digits(node: ContentNode, tag: str) -> ContentNode:
     return replace(node, children=tuple(_digits(c, tag) for c in node.children))
 
 
+def _reference_mark(label: str) -> bool:
+    return label.isdecimal() or bool(_NOTE_SYMBOLS.fullmatch(label))
+
+
 def _note_label(node: ContentNode, core: str, note: bool) -> ContentNode | None:
     children = node.children
     if (core.startswith("[") and core.endswith("]")) or core in {"®", "™", "$", ","}:
         return node
-    if note or any(n.tag == "a" and "#" in n.attrs.get("href", "") for n in _walk(node)):
+    if note or any(
+        n.tag == "a"
+        and (href := n.attrs.get("href"))
+        and ("#" in href or (_reference_mark(core) and plain(n).strip() == core))
+        for n in _walk(node)
+    ):
         # A dagger or star can mark an adjoint or dual. Drop its raised styling
         # only when the surrounding markup identifies a note.
         if _NOTE_SYMBOLS.fullmatch(core):
