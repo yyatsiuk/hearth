@@ -7,15 +7,18 @@ from importlib.resources import files
 from hearth.engine.content import content_units
 from hearth.engine.snapshot import Node, PageSnapshot, walk
 
-_PHRASES = tuple(
-    phrase
+_ROWS = tuple(
+    line.split("|")
     for line in files("hearth.engine")
     .joinpath("verification_phrases.txt")
     .read_text("utf-8")
     .splitlines()
     if line and not line.startswith("#")
-    for phrase in line.split("|")[1:]
 )
+_TIMED = frozenset(
+    phrase for key, *labels in _ROWS if not key.startswith("screen.") for phrase in labels
+)
+_PHRASES = frozenset(phrase for _, *labels in _ROWS for phrase in labels)
 _COUNTDOWN = re.compile(
     r"(?:timeout|time left|remaining|expires|超时|剩余).{0,14}"
     r"\d{1,3}\s*(?:s(?:ec(?:ond)?s?)?\b|秒)",
@@ -33,21 +36,24 @@ def _shown(node: Node) -> str:
     )
 
 
+def _control(n: Node) -> bool:
+    return (
+        n.attrs.get("role") == "slider"
+        or n.attrs.get("draggable") == "true"
+        or (n.tag == "input" and n.attrs.get("type") in {"range", "checkbox"})
+    )
+
+
 def _challenge(region: Node) -> bool:
     shown = [n for n in walk(region) if n.rect is not None]
     labels = [_LABEL.sub("", _shown(n)).removeprefix("please ") for n in shown if n.tag == "#text"]
-    prompt = any(label in _PHRASES for label in labels)
+    prompt = any(label in _TIMED for label in labels)
     named = any(
         _WIDGET.search(n.attrs.get("class", "") + " " + n.attrs.get("id", "")) for n in shown
     )
     if not (prompt or named):
         return False
-    control = any(
-        n.attrs.get("role") == "slider"
-        or n.attrs.get("draggable") == "true"
-        or (n.tag == "input" and n.attrs.get("type") in {"range", "checkbox"})
-        for n in shown
-    )
+    control = any(_control(n) for n in shown)
     timer = any(n.attrs.get("role") == "timer" and _shown(n) for n in shown) or any(
         len(label) <= 40 and _COUNTDOWN.search(label) for label in labels
     )
@@ -69,7 +75,10 @@ def _body_blocks(node: Node) -> Iterator[Node]:
 
 
 def _has_prose(root: Node, region: Node) -> bool:
-    if any(_label(line) and not _furniture(line) for line in _screen_lines(root, skip=region)):
+    if any(
+        _label(line) not in _PHRASES and _label(line) and not _furniture(line)
+        for line in _screen_lines(root, skip=region)
+    ):
         return True
     inside = {id(n) for n in walk(region)}
     shown = _shown(region)
@@ -110,6 +119,10 @@ def timed_check(snapshot: PageSnapshot, visible: str) -> bool:
     for region in regions:
         if not _challenge(region):
             continue
+        if any(_control(n) for n in walk(region) if n.rect) and any(p in text for p in _PHRASES):
+            # A real control identifies the puzzle UI. Independent text can be as
+            # short as a price in an unmarked div beside it.
+            return verification_notice(snapshot, visible)
         return not _has_prose(snapshot.root, region)
     return False
 
@@ -133,6 +146,10 @@ def _screen_lines(root: Node, skip: Node | None = None) -> Iterator[str]:
             "footer",
             "#comment",
         }:
+            return
+        if node.attrs.get("role") == "slider" or (
+            node.attrs.get("role") == "timer" and re.fullmatch(r"[\d\s:.]+", _shown(node))
+        ):
             return
         boundary = node.tag in {
             "p",
@@ -176,7 +193,12 @@ def _screen_lines(root: Node, skip: Node | None = None) -> Iterator[str]:
 
 def _furniture(line: str) -> bool:
     return _label(line) == "feedback" or bool(
-        re.fullmatch(r"(?:©|copyright)\s*(?:©\s*)?\d{4}[^\n]{0,85}", line, re.I)
+        re.fullmatch(
+            r"(?:©|copyright)\s*(?:©\s*)?\d{4}(?:\s*[-\u2013]\s*\d{4})?"
+            r"(?:\s+[^.!?\n]{1,50})?\.?|(?:©|copyright)\s*.{0,75}\ball rights reserved\.?",
+            line,
+            re.I,
+        )
     )
 
 
@@ -190,6 +212,6 @@ def verification_notice(snapshot: PageSnapshot, visible: str) -> bool:
         label = _label(line)
         if label in _PHRASES:
             prompted = True
-        elif label and not _furniture(line):
+        elif label and not _furniture(line) and not _COUNTDOWN.fullmatch(label):
             return False
     return prompted

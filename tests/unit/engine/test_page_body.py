@@ -204,11 +204,16 @@ def test_linked_incident_title_is_content_behind_a_consent_dialog() -> None:
 @pytest.mark.parametrize(
     ("title", "body"),
     [
-        ("Captcha Interception", "<div>© 1999–2026 Example. All rights reserved.</div>"),
+        ("Captcha Interception", "<div>© 1999-2026 Example. All rights reserved.</div>"),
         (
             "",
             "<p>Please drag the slider to verify</p><p>Verify to ensure normal access</p>"
             "<a href='/feedback'>Feedback</a><footer>© Example</footer>",
+        ),
+        (
+            "",
+            "<h1>Captcha verification</h1><div>Please drag the slider to verify"
+            "<input type='range'><span role='timer'>60</span></div>",
         ),
         ("", "<div>请拖动滑块完成验证</div>"),
         ("", "<p>Faites glisser le curseur pour vérifier</p>"),
@@ -225,6 +230,7 @@ def test_verification_screen_needs_no_exposed_control(title: str, body: str) -> 
     "body",
     [
         "<article><h1>Captcha Interception</h1><p>How to recognise a puzzle check.</p></article>",
+        "<h2>Drag the slider to verify</h2><div>$32.50</div><input type=range>",
         "<main><div>Tram 2 is delayed.</div></main><aside>Please drag the slider to verify</aside>",
         "<main><div>Tram 2 is delayed.</div></main><aside>Drag the slider to verify"
         "<input type='range'><span role='timer'>60</span></aside>",
