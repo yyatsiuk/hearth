@@ -374,8 +374,8 @@ pass and hosts whose policy has `retry_on_block = false` do not, and neither do 
 select the public-HTML path
 (`browser_http=true` or `[browser_http] public_html`). The per-host record lives in the
 cache database (`http_first_hosts`), survives restarts and `hearth cache clear`; delete
-that table to start over. The comparison and threshold are described, with the
-measurements behind them, in [DESIGN.md](DESIGN.md) section 5, HTTP first.
+that table to start over. The comparison and thresholds, and the reasons for them,
+are in [DESIGN.md](DESIGN.md) section 5, HTTP first.
 
 `[http_rescue] after_s` (default 8, `0` turns it off) rescues pages Chrome cannot finish in time.
 A read with a short limit asks sooner, at 40% of its time (2.4 s into a 6 s read).
@@ -427,7 +427,7 @@ later `scrape` reads the whole page; what an evidence call reads whole (a file, 
 trusted host's plain reading) is cached as usual. When the deadline comes or the caller goes
 away, every read of the call is cancelled. `[http_first] enabled = false` renders every page.
 The section is not part of the policy fingerprint, and a process started before it existed
-ignores it. Measurements in [DESIGN.md](DESIGN.md) section 10, Evidence for a question.
+ignores it. The design is in [DESIGN.md](DESIGN.md) section 10, Evidence for a question.
 
 The results below the first `pages` (the client sends up to ten) are spares,
 `[evidence_spares]`. A read that ends without a usable reading (blocked, an error, not found)
@@ -477,7 +477,7 @@ once three readings were available, cost one answer at both reply sizes on the
 result supplied the answer at 5.493 seconds. Requiring usable readings from both the
 second and third results preserved the answer. That 2.5 s cap fired once in 60 live
 calls. Whole-call p90 was 4.914 s with the cap and 3.944 s with the existing settings.
-The measurements are in section 10 of [the design](DESIGN.md#evidence-for-a-question).
+The design is in section 10 of [DESIGN.md](DESIGN.md#evidence-for-a-question).
 
 That client asks for the search and the reads in one request, `/v1/evidence`. While the
 engines answer, a page within the first `[evidence_early] top` results of `engines` of the
@@ -507,8 +507,8 @@ time limit, and says so in `meta.ad_block_notice`; a page that keeps its text be
 request is not read again. Paywall and subscription-meter hosts are never listed either. It applies to the ordinary reader and the browser recovery tier, not to a connected
 browser or the window `hearth unlock` opens. `enabled = false` loads every request as before;
 pages cached while it was on are reused until they expire (use `fresh=true` to re-read). The
-setting has its own section for the same reason as `[http_rescue]`. The list, its groups and
-the measurements behind it are in [DESIGN.md](DESIGN.md) section 5, Ad hosts.
+setting has its own section for the same reason as `[http_rescue]`. The list and the reasons
+for it are in [DESIGN.md](DESIGN.md) section 5, Ad hosts.
 
 ## Crawl and batch
 
@@ -519,7 +519,7 @@ and progress update as each page finishes. A failed page is recorded while the r
 continue, and a crawl never fetches more than its limit. "Same site" means the exact
 hostname and non-default port of the first page's final URL; HTTP and HTTPS are equivalent.
 
-Sitemap indexes are limited to 20 files and 50,000 URLs, with bounded compressed and
+Sitemap indexes are limited to 50 files and 50,000 URLs, with bounded compressed and
 decompressed sizes. Robots redirects may cross hosts (up to five), with policy checked at
 every hop. A robots 4xx response permits crawling; 5xx or a transport failure prevents it
 and appears as an error entry. Wildcards, `$` anchors, longest match and allow-on-tie are

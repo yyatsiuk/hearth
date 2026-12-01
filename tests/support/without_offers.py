@@ -1,6 +1,6 @@
 """Run a Python process as if the priced-offer kinds were not installed.
 
-Importing this module refuses every offer module (docs/OFFERS_BOUNDARY.md) the way a
+Importing this module refuses every offer module (hearth/registry.py) the way a
 missing package is refused: ModuleNotFoundError naming it. Import it first, in a process of
 its own (`python -c "import tests.support.without_offers; ..."`); the refusal lasts for the
 life of that process.

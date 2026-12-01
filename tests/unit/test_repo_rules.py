@@ -99,7 +99,7 @@ def test_ci_runs_the_frozen_install_on_a_supported_platform() -> None:
     ), f"{runner} is outside the platforms required by the lock"
 
 
-# The priced-offer kinds (docs/OFFERS_BOUNDARY.md). Everything else under src/hearth is the
+# The priced-offer kinds (hearth/registry.py). Everything else under src/hearth is the
 # core: it imports none of them, and hearth/registry.py loads them by one module name.
 OFFER_PACKAGES = (
     "hearth.availability",
@@ -172,3 +172,62 @@ def test_the_core_imports_no_offer_module() -> None:
         OFFER_MODULES,
         OFFER_MODULE_PREFIX,
     )
+
+
+# A citation of the design: "DESIGN.md section 5, One budget", "[DESIGN.md](DESIGN.md) section
+# 10, Evidence for a question", "DESIGN.md#live-offers". Comment lines are joined first, so a
+# citation broken across lines is still read. A title starts with a capital or a backtick and
+# runs to the next `,`, `.`, `;`, `:` or `)`; ", and a test" after a number is prose.
+_DESIGN_CITE = re.compile(
+    r"DESIGN\.md`?(?:\]\([^)]*DESIGN\.md\))?,?\s+(?:section\s+)?(\d{1,2})\b"
+    r"((?:,\s*[A-Z`][^,.;:)\"\n]*)*)"
+)
+_DESIGN_ANCHOR = re.compile(r"DESIGN\.md#([a-z0-9-]+)")
+
+
+def _design_headings(text: str) -> tuple[dict[int, set[str]], set[str]]:
+    """Each top-level section's subsection titles, and every heading's GitHub anchor."""
+    sections: dict[int, set[str]] = {}
+    anchors: set[str] = set()
+    current = 0
+    for line in text.splitlines():
+        heading = re.match(r"(#{2,6})\s+(.+?)\s*$", line)
+        if not heading:
+            continue
+        title = heading.group(2)
+        anchors.add(re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-"))
+        if len(heading.group(1)) == 2:
+            number = re.match(r"(\d+)\.", title)
+            current = int(number.group(1)) if number else 0
+            sections.setdefault(current, set())
+        else:
+            sections.setdefault(current, set()).add(title)
+    return sections, anchors
+
+
+def test_every_cited_design_heading_exists() -> None:
+    design = ROOT / "docs/DESIGN.md"
+    sections, anchors = _design_headings(design.read_text(encoding="utf-8"))
+    sources = [
+        path
+        for folder in ("src", "tests", "evals", "docs")
+        for path in (ROOT / folder).rglob("*")
+        if path.suffix in {".py", ".md", ".txt", ".toml", ".yaml", ".yml"}
+        and path not in {design, Path(__file__).resolve()}
+    ] + list(ROOT.glob("*.md"))
+    broken = []
+    for path in sorted(sources):
+        text = re.sub(r"\n\s*(?:#|//)?\s*", " ", path.read_text(encoding="utf-8"))
+        name = path.relative_to(ROOT)
+        for match in _DESIGN_CITE.finditer(text):
+            number = int(match.group(1))
+            titles = [part.strip() for part in match.group(2).split(",") if part.strip()]
+            if number not in sections:
+                broken.append(f"{name}: section {number}")
+            broken += [
+                f"{name}: section {number}, {t}"
+                for t in titles
+                if t not in sections.get(number, set())
+            ]
+        broken += [f"{name}: #{a}" for a in _DESIGN_ANCHOR.findall(text) if a not in anchors]
+    assert not broken, f"Citations of docs/DESIGN.md with no such heading: {sorted(set(broken))}"

@@ -48,8 +48,8 @@ the same 423 words, including its reference quote, through ordinary Chrome.
 
 The live candidate's frozen source SHA-256 was
 `7dd28be0c7d46460daebee899aad2af4aa09f203ca17924039f66b3235b17810`.
-Reader commit `66dc31a` adds handling for truncated and mislabeled HTTP bodies.
-Replaying the original responses with that commit gave the same 11
+A later reader change added handling for truncated and mislabeled HTTP bodies.
+Replaying the original responses with that change gave the same 11
 refusals, 3 deferrals and zero direct recoveries. Live timings use the frozen build.
 
 Median time was 4.45 seconds for the initial ordinary-browser engine call and

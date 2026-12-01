@@ -1,7 +1,7 @@
 # Browser recovery on 290 public pages
 
 The study compared three reads per selected page on 109 development hosts and 113
-held-out hosts at commit `00c6dec1f42a48b044c4af1d98fd599adceead33`. The frozen scorer
+held-out hosts on the build of 2026-11-20. The frozen scorer
 passed on both halves. The content audit credits 23 gains to the recovery
 browser across 11 hosts. All 23 pages carry the same protection label,
 `cloudflare_challenge`. One held-out read returned a page index as successful content.

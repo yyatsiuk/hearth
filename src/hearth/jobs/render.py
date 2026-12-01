@@ -16,7 +16,8 @@ from hearth.jobs.sources import BOARD_ORDER
 _FAILED = {"refused": "Refused", "paywall": "Refused", "error": "Failed"}
 _SORTED = " · sorted by the top of the stated range"
 # Rows in full, then one line each up to the reply's size: at --limit 20 a reply stays under
-# about 6,000 characters (measured on a large employer board, DESIGN.md "Job offers").
+# about 6,000 characters (measured on a large employer board;
+# docs/DESIGN.md section 8, Job postings).
 _FULL = 5
 _CAP = 6000
 

@@ -124,7 +124,7 @@ class HTTPRescueSettings(_Section):
 
 
 class EvidenceSettings(_Section):
-    """The page reads of one `evidence` call (docs/DESIGN.md section 10, Evidence).
+    """The page reads of one `evidence` call (docs/DESIGN.md section 10, Evidence for a question).
 
     Its own section: a process started before it existed ignores it (AGENTS.md traps). Not
     part of the policy fingerprint: it decides which of a page's readings answers for it in

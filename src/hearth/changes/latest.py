@@ -1,6 +1,6 @@
 """The `changes` reply to "what is the latest release": short, notes only when asked for.
 
-docs/DESIGN.md section 8, `changes`. Without `since`, the reply was every release of the last
+docs/DESIGN.md section 8, Package changes. Without `since`, the reply was every release of the last
 twelve months with its notes, 1,500 to 3,000 characters for "what is the current version"
 (developer run, 2026-11-26). Now a call without `since` gets the current version and its
 date, the previous release and its date, and one line naming the call that gives the notes.

@@ -10,7 +10,8 @@ from hearth.request_context import current_job
 
 # A row query streams a data file to disk up to this size. It covers FAOSTAT's 32.4 MiB
 # production file with room to grow; the 260.8 MiB trade file stays out: its download alone
-# would take most of a read's 30 s (2026-11-30 measurements, docs/DESIGN.md section 5).
+# would take most of a read's 30 s (2026-11-30 measurements; docs/DESIGN.md section 8,
+# Structured reads).
 TRANSFER_LIMIT = 96 * 1024**2
 
 _BROWSER_CAP = "Browser response exceeds size cap"

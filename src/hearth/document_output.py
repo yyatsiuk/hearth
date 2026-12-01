@@ -207,7 +207,7 @@ def _head(doc: Document, query: str | None = None) -> list[str]:
         route for route in doc.diagnostics.egress_routes if route != doc.diagnostics.egress
     )
     # The network exit, not the reader: "direct" is also a reader tier's name, and a failed
-    # browser read showed only "Route: direct" (docs/DESIGN.md section 5, Egress routes).
+    # browser read showed only "Route: direct" (docs/DESIGN.md section 4, Egress routes).
     route = "Network route: " + _line(doc.diagnostics.egress)
     if routes:
         route += "; also " + ", ".join(_line(name) for name in routes)

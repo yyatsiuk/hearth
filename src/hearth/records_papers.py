@@ -1,6 +1,7 @@
 """OpenAlex's own index records for a plain question about papers, citations or an author.
 
-docs/DESIGN.md section 10, Publisher records. On 2026-11-26 a tester wrote OpenAlex
+docs/DESIGN.md section 10, Publisher records named by the question.
+On 2026-11-26 a tester wrote OpenAlex
 addresses by hand for "papers citing X", "most cited on a topic since a year" and an
 author's h-index, and counts from aggregators differed up to twofold. Each question below
 has one OpenAlex address (`engine/adapters/research_urls.py` reads it). A question naming

@@ -126,7 +126,7 @@ Hidden-window mode, scanned-PDF OCR and the interactive unlock window require ma
   per site. Two searches can start together after an idle period; under sustained demand
   the default pace is one new search every two seconds.
 
-[DESIGN.md](DESIGN.md) records every decision with the measurement behind it.
+[DESIGN.md](DESIGN.md) records every decision and its reason; [BENCHMARKS.md](BENCHMARKS.md) has the measurements.
 
 ## Tools
 
@@ -424,8 +424,8 @@ once in a separate owned Chrome with its automation markers turned off;
 that met a bot wall using curl_cffi; it has no established live-site benefit yet. The
 [48-host](evals/browser-recovery-2026-11-17.md) and
 [November 20](evals/browser-recovery-2026-11-20.md) recovery comparisons record the browser
-results and their quality limits, and [delivery status](ACCESS_STATUS.md) lists what has
-shipped and what remains.
+results and their quality limits, and [the design](DESIGN.md#access-features-and-their-evidence)
+lists each access feature with its evidence and what remains open.
 
 ## Your own signed-in Chrome
 

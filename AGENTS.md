@@ -28,9 +28,10 @@ uv run hearth eval run --live --only <case-id> # one case against the live web
 uv run hearth doctor                           # is this machine set up?
 ```
 
-`docs/DESIGN.md` is long (about 3,700 lines). Read sections 1-4 (why, what, scope,
-decisions) for any change, then only the section for your area: fetch ladder and readers 5,
-adapters 6, policy 7, MCP and CLI 8, daemon 9, search 10, evals 11.
+`docs/DESIGN.md` is about 1,500 lines. Read sections 1-4 (why, what, scope, decisions)
+for any change, then only the section for your area: fetch ladder and readers 5, adapters 6,
+policy 7, MCP, CLI and structured reads 8, daemon 9, search and evidence 10, evals 11.
+Measurements are in `docs/BENCHMARKS.md`.
 
 ## Where things are
 
