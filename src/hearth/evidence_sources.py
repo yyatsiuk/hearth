@@ -346,7 +346,7 @@ def sources(
                 head,
                 # A heading supplies the matched words when only the body supplies the fact.
                 subject + (" " + " ".join(h.title for h in section[0].path) if section else ""),
-                section or focused or with_terms(page),
+                section or focused or with_terms(page, question),
                 _line(item.snippet),
                 word_count(markdown),
                 bool(doc and doc.ok),

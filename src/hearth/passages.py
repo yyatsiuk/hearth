@@ -527,7 +527,9 @@ def _ranked(
     # A table larger than the budget can never be shown whole. Its rows compete one by
     # one, each under the table's column headings.
     candidates = (
-        with_terms(source.candidates) if reading_size(markdown) > max_chars else source.candidates
+        with_terms(source.candidates, query)
+        if reading_size(markdown) > max_chars
+        else source.candidates
     )
     page = answering_rows(candidates, query, max_chars)
     page, copies = previously_shown(page, seen)

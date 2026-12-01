@@ -876,8 +876,8 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
   and shows a page map or the page start within 1,500 characters (`passage_literal.py`).
-- **The reply** shows a named answer or selected passages in page order with their headings and
-  terms, skip counts and word counts within `max_chars`, repeated sections once (`passage_repeats.py`),
+- **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
+  The reply includes skip counts and word counts within `max_chars`, shows repeated sections once (`passage_repeats.py`),
   names up to four omitted matching sections and points to `save_to`. A page that fits the budget
   comes back whole when no compact answer takes precedence: cutting it to matching passages lost
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question

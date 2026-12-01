@@ -164,6 +164,6 @@ def test_ranked_evidence_names_the_term_that_owns_a_matching_description() -> No
             "It slides into the lower slot.",
         ]
     )
-    text = quote("amber wax", markdown, named=False)
+    text = quote("Does the ring or another part use amber wax?", markdown, named=False)
     assert "The sealing compound uses amber wax." in text
     assert "**Braid**" in text and text.index("**Braid**") < text.index("sealing compound")

@@ -3,7 +3,7 @@
 import hashlib
 import re
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from hearth.engine.content import word_count
@@ -56,6 +56,8 @@ class Block:
     source_word: int = 0
     omitted_records: int = 0
     source_end_word: int | None = None
+    # Display context for an orphaned description; the source block keeps its identity.
+    definition: Heading | None = field(default=None, compare=False)
 
 
 def is_list_item(text: str) -> bool:
@@ -359,12 +361,21 @@ def _records(lines: Sequence[str]) -> Iterator[list[str]]:
 
 
 def _new_headings(previous: Block | None, block: Block) -> list[Heading]:
-    return [
+    headings = [
         h
         for h in block.path
         if previous is None
         or (h not in previous.path and not (h.caption and h.word_start == previous.word_start))
     ]
+    if block.definition and (
+        previous is None
+        or (
+            block.definition != previous.definition
+            and block.definition.word_start != previous.word_start
+        )
+    ):
+        headings.append(block.definition)
+    return headings
 
 
 def prefix(previous: Block | None, block: Block) -> str:

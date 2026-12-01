@@ -1,6 +1,7 @@
 """A question can identify a whole section, an item, or one value in a list."""
 
-from hearth.passage_blocks import blocks
+from hearth.passage_blocks import assemble, blocks
+from hearth.passage_definitions import with_terms
 from hearth.passage_history import History, remember
 from hearth.passage_quantity_item import quantity_item
 from hearth.passages import select, selection
@@ -44,17 +45,69 @@ def test_descriptions_carry_their_terms_even_when_only_a_later_paragraph_matches
         + "Unused. " * 100
         + "\n\nThe sleeve uses amber wax.\n\n**Mount**\n\nBlack powder coat."
     )
-    text = select(page, "amber wax", 120).text
+    text = select(page, "Cable amber wax", 120).text
     assert "The sleeve uses amber wax." in text
     assert "**Cable**" in text and text.index("**Cable**") < text.index("amber wax")
     assert "**Mount**" not in text
 
 
-def test_lone_term_is_kept_even_when_the_next_heading_ends_its_description() -> None:
+def test_a_fact_query_does_not_turn_an_unrequested_term_into_a_heading() -> None:
     page = "# Tools\n\n**Brush**\n\nEach kit contains one brush.\n\n" + "Other text. " * 100
     page += "\n\nIts bristles are sable.\n\n## Floor\n\nSome dust."
     text = select(page, "sable", 85).text
-    assert "**Brush**" in text and "Its bristles are sable." in text
+    assert "Its bristles are sable." in text and "**Brush**" not in text
+
+
+def test_a_named_field_keeps_its_siblings_labelled_only_in_its_own_section() -> None:
+    page = blocks(
+        "## Ranges\n\n**`limit` (int)**\n\nIt caps the total.\n\n"
+        "**`floor` (int)**\n\nIt sets the minimum.\n\n"
+        "## Startup\n\n**Setup**\n\nIt runs before all checks.",
+        500,
+    )
+    for question in ("What caps the total?", "How does --limit differ from total.limit?"):
+        assert with_terms(page, question) is page
+    scoped = with_terms(page, "Does limit affect the minimum?")
+    assert assemble(scoped)[0] == assemble(page)[0]
+    assert assemble([scoped[3]])[0] == "## Ranges\n\n**`floor` (int)**\n\nIt sets the minimum."
+    assert assemble([scoped[-1]]) == assemble([page[-1]])
+
+
+def test_a_glossary_term_can_match_even_when_its_definition_omits_its_name() -> None:
+    answer = "A shuttle returns through the same loops in the opposite direction."
+    page = (
+        "# Manual\n\n## Shuttle cycles\n\n"
+        "**early pass**\n\nA shuttle crosses an unfinished row.\n\n"
+        "**repeat pass**\n\nA shuttle repeats a pass through a row.\n\n"
+        f"**reverse pass**\n\n{answer}\n\n"
+        "**overlap**\n\nA shuttle can overlap other rows.\n\n"
+        "## Working the loom\n\nLoom and shuttle manuals discuss pass and tension.\n\n"
+    )
+    page += "Loom shuttle details about clearance and tension. " * 55
+    text = select(page, "What is a reverse pass in a loom shuttle?", 280).text
+    assert f"**reverse pass**\n\n{answer}" in text
+
+
+def test_the_last_glossary_term_does_not_label_the_rest_of_the_page() -> None:
+    page = blocks(
+        "## Fasteners\n\n**Tie**\n\n"
+        + "A cord holds the ends together. " * 10
+        + "\n\nAll prices include delivery.",
+        100,
+    )
+    scoped = with_terms(page, "What is a tie?")
+    assert "**Tie**" in assemble([scoped[-2]])[0]  # final piece of the split definition
+    assert "**Tie**" not in assemble([scoped[-1]])[0]
+
+
+def test_a_named_final_glossary_entry_keeps_all_its_paragraphs() -> None:
+    page = (
+        "# Settings\n\n**Ceiling**\n\nThis value caps the total.\n\n"
+        "**Floor**\n\nThis value sets the minimum.\n\nConsequently it defaults to four.\n\n"
+        "## Details\n\n" + "More background details. " * 32
+    )
+    text = select(page, "floor", 200).text
+    assert "**Floor**\n\nThis value sets the minimum.\n\nConsequently it defaults to four." in text
 
 
 def test_quantity_from_named_models_feature_list_survives_a_full_question() -> None:
