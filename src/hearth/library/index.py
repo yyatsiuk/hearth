@@ -41,6 +41,12 @@ class Hit:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchHits:
+    hits: tuple[Hit, ...] = ()
+    absent: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Chunk:
     heading: str
     body: str
@@ -128,54 +134,48 @@ class LibraryIndex:
 
     def search(
         self, query: str, directories: Iterable[Path], site: str | None = None, limit: int = 10
-    ) -> list[Hit]:
+    ) -> SearchHits:
         words = _WORD.findall(query)
         if not words:
-            return []
-        # A qualifier alone (e.g. "default" in "work_mem default") cannot establish
-        # a subject match. It remains searchable when it is the subject of the question.
-        subjects = [w for w in words if w.casefold() not in STOP and w.casefold() != "default"]
-        content = subjects or [w for w in words if w.casefold() not in STOP]
-        if not content:
-            return []
-        pattern_words = "|".join(re.escape(w.strip(".")) for w in content if w.strip("."))
-        if not pattern_words:
-            return []
-        subject = re.compile(rf"(?<!\w)(?:{pattern_words})(?!\w)", re.I)
-
-        def holds_word(heading: str, body: str) -> bool:
-            return bool(subject.search(heading) or subject.search(body))
-
+            return SearchHits()
         self.refresh(directories)
-        hits: list[Hit] = []
-        # Every word first; then any word, so a long natural-language query still finds pages.
-        for joiner in (" AND ", " OR "):
-            expression = joiner.join(f'"{word}"' for word in words)
-            sql = (
-                "SELECT heading, path, url, first, last, "
-                "snippet(chunks, 1, '[', ']', ' … ', 16), mirror FROM chunks "
-                "WHERE chunks MATCH ? AND (? IS NULL OR path LIKE ?) AND holds_word(heading, body) "
-                "ORDER BY bm25(chunks, 4.0, 1.0) LIMIT ?"
+        quoted = [f'"{word}"' for word in words]
+        pattern = f"%/docs/{site}/%" if site else None
+        matching = " FROM chunks WHERE chunks MATCH ? AND (? IS NULL OR path LIKE ?)"
+        ranked = (
+            "SELECT heading, path, url, first, last, "
+            "snippet(chunks, 1, '[', ']', ' … ', 16), mirror"
+            + matching
+            + " ORDER BY bm25(chunks, 4.0, 1.0) LIMIT ?"
+        )
+        absent: tuple[str, ...] = ()
+        with self._connect() as db:
+            rows = db.execute(ranked, (" AND ".join(quoted), pattern, pattern, limit)).fetchall()
+            if not rows:
+                # Ask the same scoped FTS index: its tokenization and stemming define a match.
+                # Separators such as "..." and "_" contain no unicode61 search term.
+                terms = [word for word in words if any(c.isalnum() for c in word)]
+                if not terms:
+                    return SearchHits()
+                content = [word for word in terms if word.casefold() not in STOP] or terms
+                probe = "SELECT 1" + matching + " LIMIT 1"
+                absent = tuple(
+                    word
+                    for word in content
+                    if not db.execute(probe, (f'"{word}"', pattern, pattern)).fetchone()
+                )
+                if len(absent) * 2 >= len(content):
+                    return SearchHits(absent=absent)
+                rows = db.execute(ranked, (" OR ".join(quoted), pattern, pattern, limit)).fetchall()
+            now = time.time()
+            db.executemany(
+                "INSERT OR REPLACE INTO used VALUES (?, ?)", [(row[6], now) for row in rows]
             )
-            pattern = f"%/docs/{site}/%" if site else None
-            with self._connect() as db:
-                db.create_function("holds_word", 2, holds_word)
-                rows = db.execute(sql, (expression, pattern, pattern, limit)).fetchall()
-                now = time.time()
-                db.executemany(
-                    "INSERT OR REPLACE INTO used VALUES (?, ?)", [(row[6], now) for row in rows]
-                )
-            # Retain the ranked candidates and their order; only list a section whose
-            # heading or full text supports at least one content word of the question.
-            hits = [
-                Hit(
-                    row[0], Path(row[1]), row[2], int(row[3]), int(row[4]), " ".join(row[5].split())
-                )
-                for row in rows
-            ]
-            if rows or len(words) == 1:
-                break
-        return hits
+        hits = tuple(
+            Hit(row[0], Path(row[1]), row[2], int(row[3]), int(row[4]), " ".join(row[5].split()))
+            for row in rows
+        )
+        return SearchHits(hits, absent)
 
     def last_used(self) -> dict[Path, float]:
         if not self.database.exists():

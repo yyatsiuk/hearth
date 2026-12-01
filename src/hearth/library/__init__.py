@@ -7,7 +7,7 @@ from pathlib import Path
 
 from hearth.caller import words
 from hearth.config import LibrarySettings
-from hearth.library.index import Hit, LibraryIndex
+from hearth.library.index import Hit, LibraryIndex, SearchHits
 from hearth.library.layout import Mirror, current, enforce_budget, pinned, prune, write_guide
 
 
@@ -32,13 +32,32 @@ def maintain(library: Path, settings: LibrarySettings, keep: Path | None = None)
     return live
 
 
-def render_hits(query: str, hits: Sequence[Hit], library: Path) -> str:
+def render_hits(query: str, result: SearchHits, library: Path) -> str:
+    hits = result.hits
+    lines: list[str] = []
+    for_query = f" for {query!r}"
+    if result.absent:
+        plural = len(result.absent) > 1
+        missing = ", ".join(map(repr, result.absent))
+        notice = f"No mirrored section holds {'any of ' if plural else ''}{missing}."
+        compact = "Missing: " + " ".join(result.absent)
+        if not hits:
+            pronoun = "them" if plural else "it"
+            mcp_notice = f"{compact}." if plural else notice
+            return words(
+                f'{mcp_notice} Omit {pronoun} or use search(query="WORDS").',
+                f"{notice} Search again without {pronoun}, "
+                "or search the web with hearth search WORDS.",
+            )
+        # The MCP notice replaces the echoed query to keep the same rows within the old size.
+        lines.append(words(compact, notice))
+        for_query = words("", for_query)
     if not hits:
         return f"No mirrored section matches {query!r}. " + words(
             "Add docs with library_add, or search the web.",
             "Search the web with hearth search WORDS.",
         )
-    lines = [f"{len(hits)} sections for {query!r} in {library} (read only the listed lines):", ""]
+    lines += [f"{len(hits)} sections{for_query} in {library} (read only the listed lines):", ""]
     for number, hit in enumerate(hits, 1):
         lines += [
             f"{number}. {hit.heading or hit.url}",
