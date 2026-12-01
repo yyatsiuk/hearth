@@ -9,9 +9,11 @@ answered all of them on topic. Asked for every language, it still answered Chine
 Japanese, Korean and Ukrainian queries with ten unrelated pages each (measured 2026-12-01).
 
 An engine is off-topic for a query when none of its results shares a topic word with the
-query; pages returned only by off-topic engines are left out, while any page an on-topic
-engine also returned stays where it is. Only words that can name a topic count: four or
-more letters (counting NFD base letters, so a two-syllable Hangul word such as "여권" or
+query while another engine's results do; pages returned only by off-topic engines are left
+out, while any page an on-topic engine also returned stays where it is. When no engine is
+on topic nothing is left out: the words may stand only inside the pages. Only words that
+can name a topic count: four or more letters (counting NFD base letters, so a
+two-syllable Hangul word such as "여권" or
 "교체" counts as 4-5 jamo letters while combining vowel marks do not inflate short words,
 and "как", "jak" and "für" still do not count), or a character pair of a script written
 without spaces. A word matches a result's word with the same first five letters
@@ -117,7 +119,7 @@ def _own(item: EngineList) -> Iterable[RawResult]:
 
 
 def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]:
-    """Engines that returned results, none of which shares a topic word with the query."""
+    """Engines whose every result shares nothing with the query, when another's results do."""
     terms = content_terms(query)
     if not terms:
         return frozenset()
@@ -126,6 +128,10 @@ def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]
         for item in lists
         if (results := tuple(_own(item)))
     }
+    # Without an on-topic engine to compare with, a miss proves nothing: the query's words
+    # can stand only inside the pages (a data file's rows, a page in another language).
+    if not any(topical.values()):
+        return frozenset()
     return frozenset(engine for engine, shares in topical.items() if not shares)
 
 

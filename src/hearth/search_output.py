@@ -82,8 +82,6 @@ def _degraded_warning(engines: Sequence[EngineHealth]) -> str:
     if not off_topic:
         return "WARNING: search is degraded; at least half the requested engines failed."
     if not unresponsive:
-        if off_topic == total:
-            return f"WARNING: search is degraded; every requested engine was {OFF_TOPIC}."
         verb = "was" if off_topic == 1 else "were"
         return f"WARNING: search is degraded; {off_topic} of {total} engines {verb} {OFF_TOPIC}."
     u_verb = "was" if unresponsive == 1 else "were"

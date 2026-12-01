@@ -109,8 +109,8 @@ def test_hangul_two_and_three_syllable_words_count_as_topic_terms() -> None:
     assert off_topic_engines(battery, [korean, engine_list("yahoo", JUNK)]) == {"yahoo"}
 
 
-def test_every_engine_off_topic_is_caught_while_short_queries_leave_all_alone() -> None:
-    assert off_topic_engines(QUERY, [engine_list("a", JUNK), engine_list("b", JUNK)]) == {"a", "b"}
+def test_no_on_topic_engine_flags_none_and_short_queries_leave_all_alone() -> None:
+    assert off_topic_engines(QUERY, [engine_list("a", JUNK), engine_list("b", JUNK)]) == set()
     assert off_topic_engines("go gc", [engine_list("a", ON_TOPIC), engine_list("b", JUNK)]) == set()
 
 
@@ -191,7 +191,9 @@ async def test_no_next_step_notice_when_at_least_three_on_topic_results_remain()
     assert "b: off-topic for this query; a: ok; c: ok" in render_search(response, 1000)
 
 
-async def test_every_engine_off_topic_lists_nothing_and_says_so() -> None:
+async def test_no_engine_on_topic_leaves_nothing_out() -> None:
+    # The query's words can stand only inside the pages (a data file's rows, another
+    # language), so without an on-topic engine to compare with nothing is called off-topic.
     more_junk = [
         {"title": "Easy Fish Tacos Recipe", "url": "https://recipes.example/fish-tacos"},
         {"title": "Used Truck Listings", "url": "https://autos.example/trucks"},
@@ -202,25 +204,12 @@ async def test_every_engine_off_topic_lists_nothing_and_says_so() -> None:
     finally:
         await client.close()
 
-    assert response.results == ()
-    assert response.degraded
+    assert len(response.results) == len(JUNK) + len(more_junk)
+    assert not any("left out" in warning for warning in response.warnings)
     with replying("cli", "search"):
         rendered = render_search(response)
-    assert (
-        "WARNING: search is degraded; every requested engine was off-topic for this query."
-        in rendered
-    )
-    assert (
-        "Warning: 4 results from a and b were left out: none shared a topic word with the query."
-        in rendered
-    )
-    assert (
-        "Warning: No on-topic results remained. Try a --lang value, or fewer or different words."
-        in rendered
-    )
-    assert "Zero results." in rendered
-    assert "Engine health: a: off-topic for this query; b: off-topic for this query" in rendered
-    assert "lights.example" not in rendered and "recipes.example" not in rendered
+    assert "off-topic" not in rendered
+    assert "recipes.example" in rendered
 
 
 async def test_degraded_warning_agrees_with_engine_health() -> None:
@@ -349,25 +338,15 @@ async def test_deep_batch_and_evidence_leave_out_off_topic_only_pages(tmp_path: 
         }
     )
     client = _mock_client({"a": [ON_TOPIC[0]], "b": JUNK}, engine=engine)
-    all_bad = _mock_client({"a": JUNK, "b": JUNK}, engine=engine)
     try:
         deep = await client.search(QUERY, SearchOptions(engines="a,b", deep=True, max_results=8))
-        deep_empty = await all_bad.search(
-            QUERY, SearchOptions(engines="a,b", deep=True, max_results=8)
-        )
         batch = await client.batch_search((QUERY,), SearchOptions(engines="a,b", max_results=8))
     finally:
         await client.close()
-        await all_bad.close()
 
     # Deep search neither lists nor scrapes off-topic-only pages.
     assert [r.url for r in deep.results] == [good_url]
     assert engine.visited == [good_url]
-    assert deep_empty.results == () and engine.visited == [good_url]
-    assert deep_empty.warnings == (
-        "2 results from a and b were left out: none shared a topic word with the query.",
-        "No on-topic results remained. Try a lang value, or fewer or different words.",
-    )
 
     # Batch search drops off-topic-only pages and renders caller-specific next steps.
     with replying("cli", "batch-search"):
@@ -382,7 +361,6 @@ async def test_deep_batch_and_evidence_leave_out_off_topic_only_pages(tmp_path: 
     gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
     shared_junk = {"title": "Permanent Christmas Lights Kit", "url": junk_url}
     ev_search = _mock_client({"a": [ON_TOPIC[0]], "b": [shared_junk], "c": [shared_junk]})
-    empty_ev_search = _mock_client({"b": [shared_junk], "c": [shared_junk]})
 
     async def receive() -> dict[str, str]:
         await asyncio.Event().wait()
@@ -396,26 +374,15 @@ async def test_deep_batch_and_evidence_leave_out_off_topic_only_pages(tmp_path: 
             Request({"type": "http"}, receive),
             ev_search,
         )
-        empty_ev = await evidence_answer.run(
-            ev_engine,
-            gate,
-            EvidenceRequest(cwd=str(tmp_path), query=QUERY, options=SearchOptions(engines="b,c")),
-            Request({"type": "http"}, receive),
-            empty_ev_search,
-        )
     finally:
         await ev_search.close()
-        await empty_ev_search.close()
 
     assert [r.url for r in ev_reply.search.results] == [good_url]
     assert ev_engine.visited == [good_url]
-    assert empty_ev.search.results == () and empty_ev.pages == ()
     docs = tuple(p.document for p in ev_reply.pages if p.document is not None)
     with replying("cli", "evidence"):
         ev_text = render_evidence(ev_reply.search, docs, QUERY, 4000)
-        empty_ev_text = render_evidence(empty_ev.search, (), QUERY, 4000)
     assert "1 result from b and c was left out" in ev_text and "--lang" in ev_text
-    assert "No on-topic results remained. Try a --lang value," in empty_ev_text
     with replying("mcp", "evidence"):
-        ev_mcp = render_evidence(empty_ev.search, (), QUERY, 4000)
+        ev_mcp = render_evidence(ev_reply.search, docs, QUERY, 4000)
     assert "Try a lang value," in ev_mcp and "--lang" not in ev_mcp
