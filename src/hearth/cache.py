@@ -51,6 +51,13 @@ def document_key(url: str, options: ScrapeOptions) -> str:
     )
 
 
+def _free_success(document: Document) -> bool:
+    # The opt-in can change the answer to a block. It cannot change a free, successful read.
+    return (
+        document.ok and document.tier != "fallback" and document.meta.get("provider") != "firecrawl"
+    )
+
+
 def _searched_key(url: str, options: ScrapeOptions) -> str:
     """A PDF read for a query: every page the time allowed, beside the ordinary window."""
     return _key([document_key(url, options), PDF_SEARCH])
@@ -143,22 +150,26 @@ class SQLiteCache:
         conn.commit()
         return conn
 
-    def _read(self, table: Table, key: str, max_age: int | None = None) -> str | None:
+    def _read[T: BaseModel](
+        self, table: Table, key: str, model: type[T], max_age: int | None, alternate: str | None
+    ) -> T | None:
+        now = self._clock()
         with self._lock, closing(self._connect()) as conn:
-            row = conn.execute(
+            rows = conn.execute(
                 {
-                    "documents": "SELECT payload, created, expires FROM documents WHERE key=?",
-                    "searches": "SELECT payload, created, expires FROM searches WHERE key=?",
+                    "documents": "SELECT key, payload, created, expires FROM documents "
+                    "WHERE key IN (?, ?) ORDER BY created DESC, key=? DESC",
+                    "searches": "SELECT key, payload, created, expires FROM searches WHERE key=?",
                 }[table],
-                (key,),
-            ).fetchone()
-            if row is None:
-                return None
-            payload, created, expires = row
-            now = self._clock()
-            if now >= expires or (max_age is not None and now - created >= max_age):
-                return None
-            return str(payload)
+                (key, alternate, key) if table == "documents" else (key,),
+            )
+            for stored_key, payload, created, expires in rows:
+                if now >= expires or (max_age is not None and now - created >= max_age):
+                    continue
+                result = model.model_validate_json(payload)
+                if stored_key == key or (isinstance(result, Document) and _free_success(result)):
+                    return result
+        return None
 
     def _write(self, table: Table, key: str, payload: str, created: float, ttl: int) -> None:
         with self._lock, closing(self._connect()) as conn:
@@ -215,11 +226,15 @@ class SQLiteCache:
             )
 
     async def _load[T: BaseModel](
-        self, table: Table, key: str, model: type[T], max_age: int | None = None
+        self,
+        table: Table,
+        key: str,
+        model: type[T],
+        max_age: int | None = None,
+        alternate: str | None = None,
     ) -> T | None:
         try:
-            payload = await asyncio.to_thread(self._read, table, key, max_age)
-            return model.model_validate_json(payload) if payload is not None else None
+            return await asyncio.to_thread(self._read, table, key, model, max_age, alternate)
         except (sqlite3.DatabaseError, ValidationError) as exc:
             self._warn_once(exc)
             return None
@@ -232,18 +247,19 @@ class SQLiteCache:
 
     async def _reading(self, url: str, options: ScrapeOptions) -> Document | None:
         """The stored reading; with a query, the PDF searched for it, never a page window."""
-        if not searching_pdf():
+        alternate = options.model_copy(update={"fallback": not options.fallback})
+
+        async def lookup(key: Callable[[str, ScrapeOptions], str]) -> Document | None:
             return await self._load(
-                "documents", document_key(url, options), Document, options.max_age_s
+                "documents", key(url, options), Document, options.max_age_s, key(url, alternate)
             )
-        searched = await self._load(
-            "documents", _searched_key(url, options), Document, options.max_age_s
-        )
+
+        if not searching_pdf():
+            return await lookup(document_key)
+        searched = await lookup(_searched_key)
         if searched is not None:
             return searched
-        document = await self._load(
-            "documents", document_key(url, options), Document, options.max_age_s
-        )
+        document = await lookup(document_key)
         return None if document is not None and _page_window(document) else document
 
     async def get(self, url: str, options: ScrapeOptions) -> Document | None:
@@ -310,6 +326,8 @@ class SQLiteCache:
             ttl = min(ttl, int(limit))
         if stock_bearing(document):
             ttl = min(ttl, STOCK_TTL_S)
+        if options.fallback and _free_success(document):
+            options = options.model_copy(update={"fallback": False})
         await self._store(
             "documents",
             _searched_key(url, options)

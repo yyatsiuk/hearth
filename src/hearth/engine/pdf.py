@@ -277,8 +277,8 @@ def _parse_pdf(
         if partial
         else {}
     )
-    if searching:
-        # The pages were searched for a query, not one window read (cache.py keys it apart).
+    if searching and (last < window.stop or len(read.pages) > PDF_PAGE_CAP):
+        # Only a search that stopped early or went beyond an ordinary window needs its own key.
         meta = {**meta, PDF_SEARCH: "true"}
     if ocr:
         meta = {**meta, "pdf_ocr_pages": str(len(ocr))}

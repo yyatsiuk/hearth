@@ -147,3 +147,12 @@ def test_parse_stops_before_the_time_limit_and_keeps_the_pages_read(monkeypatch)
     assert doc.diagnostics.warnings == ("pdf_partial", "pdf_time_limit", "thin_content")
     assert doc.meta == {"pdf_pages": "5", "pdf_first_page": "1", "pdf_last_page": "1"}
     assert "Text on page 1." in doc.markdown and "page 2." not in doc.markdown
+
+
+def test_a_query_that_finishes_inside_one_window_produces_the_ordinary_copy() -> None:
+    raw = resource(_numbered_pages(2))
+    with focused("page", 1000):
+        searched = from_raw(raw)
+    window = from_raw(raw)
+    assert searched and window and searched.ok and window.ok
+    assert searched.markdown == window.markdown and searched.meta == window.meta
