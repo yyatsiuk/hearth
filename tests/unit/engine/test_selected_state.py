@@ -84,7 +84,8 @@ def test_selected_tab_goes_before_its_panel_and_does_not_repeat_its_caption() ->
     <div id="child" role="tabpanel" hidden><p>Separate fare information.</p></div>
     </main>"""
     assert "Current selections: Passenger type: Adult\n\n| Route | Rate |" in _read(markup)
-    assert "Child" not in _read(markup)
+    assert "### Child\n\nSeparate fare information." in _read(markup)
+    assert "Passenger type: Child" not in _read(markup)
     assert "Current selections:" not in _read(markup.replace(_TABLE, "<p>Just prose</p>"))
     assert "Current selections:" not in _read(markup.replace(_TABLE, "<h2>Adult</h2>" + _TABLE))
 

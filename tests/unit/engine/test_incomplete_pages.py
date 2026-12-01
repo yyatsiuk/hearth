@@ -92,3 +92,58 @@ def test_loaded_articles_and_explicit_empty_results_do_not_warn() -> None:
     )
     for page in (article, no_results):
         assert "incomplete:" not in render_header(from_snapshot(snapshot(page), ScrapeOptions()))
+
+
+@pytest.mark.parametrize(
+    ("body_text", "sibling", "covered", "status"),
+    [
+        ("", "", True, "error"),
+        ("Open today.", "", True, "ok"),
+        ("", "The north gate is closed.", True, "ok"),
+        ("", "", False, "ok"),
+    ],
+)
+def test_empty_article_behind_loading_screen(
+    body_text: str, sibling: str, covered: bool, status: str
+) -> None:
+    # Revision controls can be ready well before the document they describe.
+    article = element(
+        "article",
+        element("div", text("No. 61"), element("h1", text("Waterways Act"))),
+        element("div", text(body_text)),
+    )
+    cover = Node(
+        "div",
+        rect=Rect(0, 0, 1280, 900) if covered else BOX,
+        styles={"position": "fixed"},
+        children=(element("div", role="progressbar"),),
+    )
+    page = snapshot(
+        element("aside", text("Older revisions " * 100)),
+        element("main", element("div", text("Revision 4")), article, element("div", text(sibling))),
+        cover,
+    )
+    doc = from_snapshot(page, ScrapeOptions())
+    assert "distill_low_confidence" in doc.diagnostics.warnings
+    assert doc.status == status
+    if status == "error":
+        assert doc.block and doc.block.kind == "not_rendered"
+        assert "article" in doc.block.evidence
+
+
+def test_an_empty_article_card_cannot_erase_the_bulletin_in_a_plain_div() -> None:
+    bulletin = "The crossing is open to cyclists on weekday mornings. " * 18
+    cover = Node(
+        "div",
+        rect=Rect(0, 0, 1280, 900),
+        styles={"position": "fixed"},
+        children=(element("div", role="progressbar"),),
+    )
+    page = snapshot(
+        element("aside", text("Old reports " * 500)),
+        element("main", element("div", text(bulletin)), element("article", element("h1"))),
+        cover,
+    )
+    doc = from_snapshot(page, ScrapeOptions())
+    assert "distill_low_confidence" in doc.diagnostics.warnings
+    assert doc.ok and "open to cyclists" in doc.markdown

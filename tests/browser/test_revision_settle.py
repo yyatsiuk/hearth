@@ -272,3 +272,20 @@ async def test_continue_form_on_a_loading_page_waits_for_its_real_content(
             ScrapeOptions(timeout_s=12, browser_recovery=False, fallback=False),
         )
     assert doc.ok and "Brass shade." in doc.markdown
+
+
+async def test_empty_article_waits_for_its_inflight_data(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        PAGES,
+        "/revision",
+        """<main><aside>Earlier revisions</aside><div>Edition 4</div>
+        <article><div>Act 61<h1>Waterways Act</h1></div><div></div></article></main><script>
+        fetch('/lazy-data?delay=1200').then(r => r.text()).then(t => {
+            document.querySelector('article').textContent = t;
+        });</script>""",
+    )
+    async with Engine() as engine:
+        doc = await engine.scrape(fixture_server + "/revision")
+    assert doc.ok and "supplied the final chapter" in doc.markdown

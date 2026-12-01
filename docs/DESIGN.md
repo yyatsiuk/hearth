@@ -506,7 +506,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
 1. Drop non-content elements; keep disclosure buttons that hold a heading or link.
-2. Drop what is invisible, except `<details>`, tabs and accordions.
+2. Keep content in labelled disclosures and tab panels in document order, and report unloaded panels.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
 4. On articles, remove other-story lists and menus (`engine/story_lists.py`); everywhere,
    side lists of same-site titles (`engine/side_lists.py`).
@@ -514,7 +514,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
 6. Remove publisher controls outside the Open Graph headline's story.
 7. On an article naming its body, remove what follows it (`engine/article_tail.py`).
-8. Report `main_confidence`; warn when most visible text was removed.
+8. Warn below a quarter of visible text retained. An empty article behind a loading screen is `not_rendered`.
 
 ### Markdown
 
