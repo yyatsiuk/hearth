@@ -30,11 +30,13 @@ from hearth.search.parsing import (
     PLAIN_WORDS_NOTE,
     ConfigPayload,
     SearchPayload,
+    SiteFilter,
     engine_language,
     engine_queries,
     engine_query,
     has_search_syntax,
     routed_options,
+    site_filter,
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
@@ -289,18 +291,37 @@ class SearxngClient:
             # Ties in the formula go to the engine listed first; the model was trained with
             # the lists in its own engine order.
             lists.sort(key=lambda item: model.engines.index(item.engine))
-        fused = fuse(lists, None, options.site)
+        active_site = site_filter(query, options.site)
+        all_fused = fuse(lists, None)
+        if active_site.active:
+            fused = tuple(item for item in all_fused if active_site.allows(item.result.url))
+            dropped = len(
+                merge_same_pages(
+                    tuple(item for item in all_fused if not active_site.allows(item.result.url))
+                )
+            )
+        else:
+            fused, dropped = all_fused, 0
         # The ranker sees the query as the engines did, with the site: prefix the site
         # option adds: that is how a site-restricted query looked in training. It ranks the
         # off-topic engine's pages as it was trained to; they are then moved below the rest.
         ordered, unread = await self._ordered(
             sent, fused, requested, frozenset(failed), options, off_topic
         )
+        shown = ordered[: options.max_results]
+        dropped_note = (
+            _dropped_site_note(dropped, active_site)
+            if dropped and len(shown) < options.max_results
+            else ()
+        )
         results, warnings = await self._scrape_top(
-            ordered[: options.max_results], options.scrape_top, fallback=options.fallback
+            shown, options.scrape_top, fallback=options.fallback
         )
         return SearchResponse(
-            query=query, results=results, engines=health, warnings=(*unread, *warnings)
+            query=query,
+            results=results,
+            engines=health,
+            warnings=(*dropped_note, *unread, *warnings),
         )
 
     async def _ordered(
@@ -549,6 +570,17 @@ class SearxngClient:
             return EngineOutcome(engine, SearchPayload.model_validate(response.json()))
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
             return _failure(engine, exc)
+
+
+def _dropped_site_note(dropped: int, active_site: SiteFilter) -> tuple[str, ...]:
+    """One-line notice when site filtering drops off-site results and leaves fewer than asked."""
+    noun = (
+        "1 result from another site was"
+        if dropped == 1
+        else f"{dropped} results from other sites were"
+    )
+    target = " or ".join(f"site:{host}" for host in active_site.hosts)
+    return (f"{noun} dropped for {target}.",)
 
 
 def _first_once(

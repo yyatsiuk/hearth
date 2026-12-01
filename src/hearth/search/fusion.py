@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from hearth.models import SearchResult
 from hearth.policy import normalize_url
-from hearth.search.parsing import RawResult, on_site
+from hearth.search.parsing import RawResult, SiteFilter, on_site
 
 logger = logging.getLogger(__name__)
 # Engines open a snippet with when they last saw the page ("4 days ago · ..."). It reads as
@@ -46,8 +46,14 @@ class _Listing:
     raw: RawResult
 
 
+def _site_allows(url: str, site: str | SiteFilter | None) -> bool:
+    if site is None:
+        return True
+    return site.allows(url) if isinstance(site, SiteFilter) else on_site(url, site)
+
+
 def fuse(
-    lists: Sequence[EngineList], limit: int | None = None, site: str | None = None
+    lists: Sequence[EngineList], limit: int | None = None, site: str | SiteFilter | None = None
 ) -> tuple[FusedResult, ...]:
     """Merge engine lists given in requested engine order, best first.
 
@@ -58,8 +64,9 @@ def fuse(
     for item in lists:
         for rank, (url, raw) in enumerate(_engine_pages(item), start=1):
             pages.setdefault(url, []).append(_Listing(item.engine, rank, raw))
-    # Some engines (Bing) ignore site:, so the restriction is enforced here.
-    kept = [(url, ls) for url, ls in pages.items() if not site or on_site(url, site)]
+    # Engines that ignore `site:` or receive plain words (DuckDuckGo) still return off-site
+    # pages; the host restriction is enforced here.
+    kept = [(url, ls) for url, ls in pages.items() if _site_allows(url, site)]
     ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], order))
     return tuple(_merge(url, listings) for url, listings in ranked[:limit])
 

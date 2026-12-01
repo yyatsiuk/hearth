@@ -23,6 +23,7 @@ import lxml.html
 
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
+from hearth.engine.http_first.cell_variants import CellStyles
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, flatten_dom
 from hearth.models import Document, ScrapeOptions
 
@@ -128,6 +129,7 @@ class _Open:
     shown: bool
     children: list[Node]
     rest: Iterator[lxml.html.HtmlElement]
+    in_cell: bool = False
 
     def node(self) -> Node:
         return Node(
@@ -139,15 +141,34 @@ class _Open:
         )
 
 
-def _open(element: lxml.html.HtmlElement, tag: str, rendered: bool) -> _Open:
+def _open(
+    element: lxml.html.HtmlElement,
+    tag: str,
+    rendered: bool,
+    sheet: CellStyles,
+    in_cell: bool = False,
+) -> _Open:
     styles = _styles(element)
+    # A cell's screen-size variants: the one the page's own style hides is not shown
+    # (bundesliga.com team names; cell_variants.py). Elsewhere the markup alone decides.
+    if in_cell and "display" not in styles and sheet.hidden(element.get("class", "")):
+        styles["display"] = "none"
     shown = rendered and tag not in _NOT_RENDERED and styles.get("display") != "none"
-    return _Open(element, tag, styles, shown, list(_text_node(element.text, shown)), iter(element))
+    return _Open(
+        element,
+        tag,
+        styles,
+        shown,
+        list(_text_node(element.text, shown)),
+        iter(element),
+        in_cell or tag in {"td", "th"},
+    )
 
 
 def _build(root: lxml.html.HtmlElement) -> Node:
     """Convert lxml's tree depth first without recursion; hidden subtrees have no boxes."""
-    stack = [_open(root, _tag(root) or "html", True)]
+    sheet = CellStyles(float(VIEWPORT[0]), [style.text_content() for style in root.iter("style")])
+    stack = [_open(root, _tag(root) or "html", True, sheet)]
     count = 1
     while True:
         top = stack[-1]
@@ -167,7 +188,7 @@ def _build(root: lxml.html.HtmlElement) -> Node:
         count += 1
         if count > MAX_ELEMENTS:
             raise TooLarge(f"More than {MAX_ELEMENTS} elements")
-        stack.append(_open(child, tag, top.shown))
+        stack.append(_open(child, tag, top.shown, sheet, top.in_cell))
 
 
 _HEAD_CONTENT = {"base", "link", "meta", "noscript", "script", "style", "template", "title"}

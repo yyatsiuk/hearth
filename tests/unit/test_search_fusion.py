@@ -6,7 +6,9 @@ from hearth.search.parsing import (
     RawResult,
     engine_queries,
     has_search_syntax,
+    on_site,
     plain_words,
+    site_filter,
 )
 
 
@@ -231,3 +233,25 @@ def test_only_duckduckgo_gets_the_plain_words() -> None:
         PLAIN_WORDS_ENGINE: "github.com a b",
         "yandex": 'site:github.com "a b"',
     }
+
+
+def test_site_filter_matches_host_and_subdomain_and_rejects_lookalikes() -> None:
+    scoped = site_filter("Canada Budget 2024 full report pdf site:budget.canada.ca")
+    assert scoped.active and scoped.hosts == ("budget.canada.ca",)
+    assert scoped.allows("https://budget.canada.ca/2024/report-rapport/budget-2024.pdf")
+    assert scoped.allows("https://www.budget.canada.ca/2024/report-rapport/budget-2024.pdf")
+    assert scoped.allows("https://archive.budget.canada.ca/2024/summary.html")
+    assert not scoped.allows("https://www.nbc.ca/budget-2024.pdf")
+    assert not scoped.allows("https://notbudget.canada.ca/budget-2024.pdf")
+    assert not scoped.allows("https://budget.canada.ca.example.org/2024/budget-2024.pdf")
+    assert not on_site("https://budget.canada.ca.example.org/a", "budget.canada.ca")
+
+
+def test_site_filter_ignores_exclusions_quotes_and_non_host_tokens() -> None:
+    assert not site_filter("budget 2024 -site:nbc.ca").active
+    assert not site_filter('"site:budget.canada.ca" report').active
+    assert not site_filter("website:budget.canada.ca report").active
+    assert not site_filter("error site:prod timeout").active
+    # Explicit option always applies, even for a TLD, and strips scheme/path if given.
+    assert site_filter("report", site="gov").allows("https://www.nasa.gov/page")
+    assert site_filter("report site:https://Budget.Canada.CA/2024/").hosts == ("budget.canada.ca",)

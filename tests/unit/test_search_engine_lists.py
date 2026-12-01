@@ -101,8 +101,9 @@ async def test_search_syntax_reaches_duckduckgo_as_plain_words_and_health_says_s
         PLAIN_WORDS_ENGINE: "github.com RuntimeError CUDA out of memory fix",
         "yandex": sent,
     }
-    # A note on the engine's health line, not a warning: nothing is wrong with the search.
-    assert not response.warnings
+    # Plain-words rewrite stays a note on the engine's health line; the dropped off-site
+    # result is reported in one warning line because fewer than max_results remained.
+    assert response.warnings == ("1 result from another site was dropped for site:github.com.",)
     assert [(e.name, e.ok, e.reason) for e in response.engines] == [
         ("yahoo", True, None),
         (PLAIN_WORDS_ENGINE, True, PLAIN_WORDS_NOTE),

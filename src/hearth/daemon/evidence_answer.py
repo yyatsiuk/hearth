@@ -36,6 +36,7 @@ from hearth.result_copies import collapse
 from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
 from hearth.search.fusion import EngineList
+from hearth.search.parsing import site_filter
 
 # The results offered to the reads, as `evidence_client.CANDIDATES`.
 CANDIDATES = 10
@@ -69,7 +70,8 @@ async def run(
     loop = asyncio.get_running_loop()
     received: float = getattr(request.state, "received", None) or loop.time()
     settings = gate.settings
-    queue_allowance = min(body.wait_s, SITE_QUEUE_ALLOWANCE_S) if body.options.site else 0
+    scoped = site_filter(body.query, body.options.site)
+    queue_allowance = min(body.wait_s, SITE_QUEUE_ALLOWANCE_S) if scoped.active else 0
     reads = EarlyReadSet(
         engine,
         pages=body.pages,
@@ -81,9 +83,9 @@ async def run(
         queue_allowance_s=queue_allowance,
         spares=settings.evidence_spares,
         # A search restricted to one site reads `pages` (evidence_client.enough).
-        enough=None if body.options.site else settings.evidence_enough,
+        enough=None if scoped.active else settings.evidence_enough,
         # A site restriction has its own allowance for pages queued behind each other.
-        extend_s=settings.evidence_extend.extra_s if body.extend and not body.options.site else 0,
+        extend_s=settings.evidence_extend.extra_s if body.extend and not scoped.active else 0,
     )
     work = asyncio.ensure_future(_answer(search, reads, body, settings))
     gone = asyncio.ensure_future(_disconnected(request))
@@ -127,8 +129,10 @@ async def _answer(
 ) -> _Answer:
     early = settings.evidence_early
 
+    scoped = site_filter(body.query, body.options.site)
+
     def agree(lists: tuple[EngineList, ...]) -> None:
-        for url in agreed(lists, top=early.top, engines=early.engines, site=body.options.site):
+        for url in agreed(lists, top=early.top, engines=early.engines, site=scoped):
             # A scan needs the final read deadline to return its partial count in time.
             if not table_url(url):
                 reads.begin(url)
@@ -170,7 +174,7 @@ def _records(body: EvidenceRequest) -> tuple[Record, ...]:
     aggregator, a bare trial number with another trial, a place's forecast with a zone's.
     A search the caller restricted to one site gets none.
     """
-    return () if body.options.site else records(body.query)
+    return () if site_filter(body.query, body.options.site).active else records(body.query)
 
 
 async def _followed(

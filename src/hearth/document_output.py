@@ -10,6 +10,7 @@ from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.content import has_cjk
 from hearth.host_pause import reported_pause
 from hearth.models import Document
+from hearth.page_downloads import downloads_line
 from hearth.paging import _slice
 from hearth.passage_excerpt import Selection
 from hearth.passage_history import History, remember
@@ -501,15 +502,19 @@ def _cited_selection(
 _TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
 
 
-def _counted(doc: Document, shown: int, total: int) -> tuple[str, int]:
+def _counted(doc: Document, shown: int, total: int, *, section: bool = False) -> tuple[str, int]:
     """Words shown and the page's total, in the unit of the status line's word count.
 
     The status line counts the words the reader read; Markdown also counts link
     addresses and image captions: msg.com's calendar said "819 words" and "of 1,273 words"
     for one reading (2026-11-26). The part shown is scaled to the status line's count.
+
+    A section reply's document is the section's text, but `stats.words` is still the whole
+    page's: scaling by it said "showing 25,025 of 25,025 words" over 670 words and "about
+    2,668 of 4,647" over 400 (2026-11-30). Both numbers are then the section's own words.
     """
     read = doc.stats.words
-    if not read or read == total or not total:
+    if section or not read or read == total or not total:
         return f"{shown:,}", total
     if shown >= total:
         return f"{read:,}", read
@@ -550,7 +555,7 @@ def _passage_lines(
         shown += len(citation.split()) - sum(len(p.split()) for p in paragraphs if p in repeated)
         body = "\n\n".join([citation, *(p for p in paragraphs if p and p not in repeated)])
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
-    counted, total = _counted(doc, shown, excerpt.total_words)
+    counted, total = _counted(doc, shown, excerpt.total_words, section=section is not None)
     # Whitespace does not separate words in Chinese or Japanese: say what is counted.
     unit = " (a Chinese, Japanese or Korean character counts as one)" if has_cjk(body) else ""
     lines = [
@@ -580,6 +585,9 @@ def _passage_lines(
         lines.append("No matching block fits the character budget.")
     if excerpt.matched and excerpt.absent:
         lines.append(excerpt.absent[0].upper() + excerpt.absent[1:])
+    # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).
+    if (not excerpt.matched or excerpt.absent) and (downloads := downloads_line(doc.markdown)):
+        lines.append(_bounded(downloads))
     if excerpt.note:
         lines.append(excerpt.note)
     opening, closing = _delimiters("page content")

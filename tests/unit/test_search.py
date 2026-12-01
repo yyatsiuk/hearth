@@ -4,7 +4,8 @@ import pytest
 from hearth.config import SearchSettings
 from hearth.models import Document, ScrapeOptions, SearchOptions
 from hearth.search import SearxngClient
-from hearth.search.parsing import routed_options
+from hearth.search.parsing import PLAIN_WORDS_ENGINE, routed_options
+from hearth.search_output import render_search
 from tests.support.fake_engine import FakeEngine, page
 
 
@@ -64,6 +65,7 @@ async def test_site_searches_drop_results_from_other_hosts() -> None:
         "https://other.org/kubernetes",
         "https://docs.example.com/guide",
         "https://notexample.com/page",
+        "https://example.com.other.org/page",
         "https://example.com/start",
     ]
 
@@ -77,8 +79,67 @@ async def test_site_searches_drop_results_from_other_hosts() -> None:
             "https://docs.example.com/guide",
             "https://example.com/start",
         ]
+        assert result.warnings == ("3 results from other sites were dropped for site:example.com.",)
     finally:
         await client.close()
+
+
+async def test_inline_site_query_filters_off_site_merges_www_and_notes_short_list() -> None:
+    lists = {
+        PLAIN_WORDS_ENGINE: [
+            {
+                "title": "PDF Budget 2024 - Canada",
+                "url": "https://www.budget.canada.ca/2024/report-rapport/budget-2024.pdf",
+            },
+            {
+                "title": "National Bank summary",
+                "url": "https://www.nbc.ca/budget-2024.pdf",
+            },
+            {
+                "title": "Look-alike host",
+                "url": "https://budget.canada.ca.example.org/2024/budget-2024.pdf",
+            },
+        ],
+        "yandex": [
+            {
+                "title": "Budget 2024",
+                "url": "https://budget.canada.ca/2024/report-rapport/budget-2024.pdf",
+            },
+            {
+                "title": "Subdomain archive",
+                "url": "https://archive.budget.canada.ca/2024/toc.html",
+            },
+        ],
+    }
+
+    def backend(request: httpx.Request) -> httpx.Response:
+        engine = request.url.params["engines"]
+        rows = [{**row, "engines": [engine]} for row in lists.get(engine, [])]
+        return httpx.Response(200, json={"results": rows})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    query = "Canada Budget 2024 full report pdf site:budget.canada.ca"
+    try:
+        short = await client.search(
+            query, SearchOptions(engines=f"{PLAIN_WORDS_ENGINE},yandex", max_results=5)
+        )
+        full = await client.search(
+            query, SearchOptions(engines=f"{PLAIN_WORDS_ENGINE},yandex", max_results=2)
+        )
+    finally:
+        await client.close()
+
+    assert [r.url for r in short.results] == [
+        "https://www.budget.canada.ca/2024/report-rapport/budget-2024.pdf",
+        "https://archive.budget.canada.ca/2024/toc.html",
+    ]
+    assert short.results[0].engines == (PLAIN_WORDS_ENGINE, "yandex")
+    assert short.warnings == ("2 results from other sites were dropped for site:budget.canada.ca.",)
+    rendered = render_search(short)
+    assert "Warning: 2 results from other sites were dropped for site:budget.canada.ca." in rendered
+    assert "nbc.ca" not in rendered and "budget.canada.ca.example.org" not in rendered
+    # When enough on-site results remain to fill max_results, no drop line is added.
+    assert len(full.results) == 2 and not full.warnings
 
 
 async def test_empty_results_preserve_failed_engine_health() -> None:
