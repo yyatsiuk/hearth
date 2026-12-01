@@ -361,9 +361,9 @@ def _numeric_fields(glyphs: list[Glyph], text: str) -> tuple[tuple[float, float,
 
 def _figure_words(glyphs: list[Glyph], text: str) -> tuple[tuple[float, float, str], ...]:
     # Accounting prefixes and percentages sometimes land in the previous extracted line.
-    if not re.match(r"\s*[$€£¥(\d.+\u2212\u2013\u2014-]", text) or not any(
-        c.isspace() for c in text.strip()
-    ):
+    if not (
+        text.rstrip()[-1:].isdigit() or re.match(r"\s*[$€£¥(\d.+\u2212\u2013\u2014-]", text)
+    ) or not any(c.isspace() for c in text.strip()):
         return ()
     return tuple(
         (glyphs[m.start()].x0, glyphs[m.end() - 1].x1, m[0]) for m in re.finditer(r"\S+", text)

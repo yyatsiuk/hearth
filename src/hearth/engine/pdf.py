@@ -30,7 +30,8 @@ from hearth.engine.pdf_structure import (
     split_headings,
     structured_text,
 )
-from hearth.engine.pdf_tables import PdfTable, page_tables
+from hearth.engine.pdf_table_text import PdfTable
+from hearth.engine.pdf_tables import page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.read_focus import PDF_SEARCH
 

@@ -7,10 +7,11 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from hearth.engine.content import word_count
+from hearth.engine.pdf_table_text import ALIGNMENT_NOTE
 from hearth.passage_table_headers import cells, is_table_qualifier, table_caption, table_header_end
 from hearth.sections import fence_after_line, heading
 
-type Kind = Literal["prose", "code", "table"]
+type Kind = Literal["prose", "code", "table", "row"]
 _TABLE_CELL = re.compile(r":?-+:?")
 _SPACE = re.compile(r"\s")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
@@ -104,7 +105,20 @@ def _table_at(lines: list[str], i: int) -> bool:
     return all(_TABLE_CELL.fullmatch(cell.strip()) for cell in cells)
 
 
-def _spans(lines: list[str]) -> Iterator[tuple[int, int, Kind | tuple[int, str]]]:
+def _unaligned_at(lines: list[str], start: int) -> bool:
+    # PDF headers and records each end in a Markdown hard break. Check only this
+    # paragraph; a note on a later table must not attach to the preceding prose.
+    for i in range(start, len(lines)):
+        if not lines[i].rstrip("\r\n").endswith("  "):
+            break
+        if lines[i].rstrip() == ALIGNMENT_NOTE:
+            return True
+    return False
+
+
+def _spans(
+    lines: list[str],
+) -> Iterator[tuple[int, int, Kind | Literal["unaligned"] | tuple[int, str]]]:
     i = 0
     while i < len(lines):
         start = i
@@ -119,6 +133,12 @@ def _spans(lines: list[str]) -> Iterator[tuple[int, int, Kind | tuple[int, str]]
             yield start, i, "code"
         elif line.startswith("#") and (parsed := heading(line.rstrip("\r\n"))):
             yield start, i, parsed
+        elif line.rstrip("\r\n").endswith("  ") and _unaligned_at(lines, start):
+            while (
+                i < len(lines) and lines[i].strip() and lines[i - 1].rstrip("\r\n").endswith("  ")
+            ):
+                i += 1
+            yield start, i, "unaligned"
         elif _table_at(lines, start):
             i += 1
             while i < len(lines) and "|" in lines[i] and not heading(lines[i]):
@@ -170,6 +190,30 @@ def _split_prose(block: Block, limit: int, before_example: bool) -> Iterator[Blo
         source_word += words
 
 
+def _unaligned_rows(
+    text: str, start: int, word_start: int, path: tuple[Heading, ...]
+) -> Iterator[Block]:
+    """Carry the printed headings and alignment warning with every selected record."""
+    lines = text.splitlines(keepends=True)
+    end = next(i + 1 for i, line in enumerate(lines) if line.rstrip() == ALIGNMENT_NOTE)
+    header = "".join(lines[:end])
+    words = word_count(header)
+    context = Heading(
+        -1 - start, 7, header.rstrip(), header.rstrip(), word_start, words, caption=True
+    )
+    start += len(header)
+    word_start += words
+    key = hashlib.blake2s(header.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
+    for line in lines[end:]:
+        row = line.rstrip()
+        words = word_count(row)
+        yield Block(
+            row, "row", start, word_start, words, (*path, context), "  \n", source=key + ":" + row
+        )
+        start += len(line)
+        word_start += words
+
+
 def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
     lines = markdown.splitlines(keepends=True)
     offsets = [0]
@@ -196,6 +240,10 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
             path = new_path
             # Subdivide oversized prose within the space left by this heading path.
             limit = min(1000, max(1, max_chars - sum(len(h.line) + 2 for h in path)))
+            continue
+        if kind == "unaligned":
+            result.extend(_unaligned_rows(text, start, word_start, path))
+            word_start += word_count(text)
             continue
         before_example = False
         if kind == "prose" and i + 1 < len(spans):
