@@ -168,6 +168,11 @@ def _engine_features(
     return row
 
 
+def host_kind(host: str, kind: str) -> bool:
+    """The same known forum, Q&A or publishing platform used in search ranking."""
+    return any(host == m or host.endswith("." + m) for m in _SITE_KINDS[kind])
+
+
 def _site_features(url: str, terms: Sequence[str], siblings: int) -> dict[str, float]:
     parts = urlsplit(url)
     host = (parts.hostname or "").removeprefix("www.")
@@ -188,8 +193,8 @@ def _site_features(url: str, terms: Sequence[str], siblings: int) -> dict[str, f
         "url:len": min(len(url), 200) / 200,
         "url:query": float(bool(parts.query)),
     }
-    for kind, members in _SITE_KINDS.items():
-        row[f"host:{kind}"] = float(any(host == m or host.endswith("." + m) for m in members))
+    for kind in _SITE_KINDS:
+        row[f"host:{kind}"] = float(host_kind(host, kind))
     return row
 
 

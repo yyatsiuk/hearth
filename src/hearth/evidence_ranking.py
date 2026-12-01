@@ -400,6 +400,15 @@ def offers(
             # A section headed by the question's word outranks a label (evidence_headed.py).
             picks = headed_first(items[i].page, picks, question, limit, weights, len(items))
         choices.extend(picks)
+    # In a tight reply a recognized government answer needs a reserved passage too
+    # (the VAT threshold), after any matching passage from the explicitly named body.
+    if not any(c.primary for c in choices):
+        choices = [
+            replace(c, primary=True)
+            if items[c.source].government and not c.snippet and c.answer
+            else c
+            for c in choices
+        ]
     return sorted(choices, key=lambda c: -c.score), weights
 
 
@@ -409,6 +418,7 @@ type FigureConflicts = dict[str, dict[str, tuple[Offer, FigureValue]]]
 def figure_conflicts(ranked: Sequence[Offer], items: Sequence[Source]) -> FigureConflicts:
     """For each field, keep the strongest observation of each value across publishers."""
     groups: FigureConflicts = defaultdict(dict)
+    works: dict[str, set[int]] = defaultdict(set)
     hosts: dict[str, set[str]] = defaultdict(set)
     seen: set[tuple[int, str, str]] = set()
     order = sorted(ranked, key=lambda c: (c.snippet, not c.primary, -c.score))
@@ -418,10 +428,12 @@ def figure_conflicts(ranked: Sequence[Offer], items: Sequence[Source]) -> Figure
             if key in seen:
                 continue
             seen.add(key)
+            work = items[offer.source].work
+            works[value.field].add(offer.source if work is None else work)
             hosts[value.field].add(publisher(page_key(items[offer.source].url)[0]))
             groups[value.field].setdefault(value.value, (offer, value))
     return {
         name: variants
         for name, variants in groups.items()
-        if len(variants) > 1 and len(hosts[name]) > 1
+        if len(variants) > 1 and len(hosts[name]) > 1 and len(works[name]) > 1
     }
