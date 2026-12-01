@@ -31,6 +31,7 @@ from hearth.engine.drawn_tables import (
     normalize_grid,
     tooltip_label,
 )
+from hearth.engine.duplicate_blocks import deduplicate_blocks
 from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
 from hearth.engine.key_value_rows import normalize_key_value_rows
@@ -674,6 +675,8 @@ def distill(
         removed += count
         if product:
             selected, empty_sections = prune_empty_product_sections(selected)
+            selected, count = deduplicate_blocks(selected)
+            removed += count
             selected = reorder_and_cap_product_grids(selected, base, declared=product == "metadata")
         if summary is not None and citation_summary(selected) is None:
             selected = replace(selected, children=(*selected.children, summary))
