@@ -12,6 +12,7 @@ from hearth.passage_blocks import Block, assemble, blocks, is_list_item
 from hearth.passage_budget import Budget as _Budget
 from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
+from hearth.passage_definitions import with_terms
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_headed import headed_sections
 from hearth.passage_history import History, previously_shown
@@ -28,11 +29,13 @@ from hearth.passage_literal import (
     terms_pattern,
 )
 from hearth.passage_named_parts import named_parts
+from hearth.passage_named_section import named_section
 from hearth.passage_page_map import asks_for_images, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.passage_preformatted import prepare_preformatted
 from hearth.passage_product_facts import facts_block, product_facts
+from hearth.passage_quantity_item import quantity_item
 from hearth.passage_ranking import (
     Candidate,
     Evidence,
@@ -278,9 +281,19 @@ def _bare(excerpt: Excerpt) -> bool:
     )
 
 
-def _focused_selection(focused: tuple[Block, ...], seen: History | None, total: int) -> Selection:
+def _focused_selection(
+    focused: tuple[Block, ...], seen: History | None, total: int, *, limit: int | None = None
+) -> Selection:
     visible, copies = previously_shown(focused, seen)
     fresh = tuple(block for i, block in enumerate(visible) if i not in copies)
+    if limit is not None:
+        # Removing a previously quoted paragraph can introduce a longer gap marker.
+        # Charge the exact displayed blocks, including the new gaps and their headers.
+        budget = _Budget(fresh, limit)
+        for i in range(len(fresh)):
+            if not budget.add(i):
+                break
+        fresh = fresh[: len(budget.chosen)]
     text, shown = assemble(fresh)
     rows = sum(b.omitted_records for b in fresh if b.kind == "table")
     items = sum(b.omitted_records for b in fresh if b.kind == "prose")
@@ -471,7 +484,18 @@ def _selection(
         return replace(ranked, excerpt=replace(ranked.excerpt, note=note))
     asked = asked or asked_terms(query)
     matches = _Page(markdown, original, page, total)
-    return _ranked(matches, query, max_chars, names, seen, required, asked)
+    chosen = _ranked(matches, query, max_chars, names, seen, required, asked)
+    # Preserve a reading that already quotes the value for this subject.
+    if (
+        reading_size(markdown) > max_chars
+        and (fact := quantity_item(original, query))
+        and fact[-1] not in chosen.visible
+        and len(assemble(fact)[0]) <= max_chars
+    ):
+        answer = _focused_selection(fact, seen, total, limit=max_chars)
+        if fact[-1] in answer.visible:
+            return answer
+    return chosen
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,7 +518,10 @@ def _ranked(
     markdown, original, total = source.markdown, source.original, source.total
     # A table larger than the budget can never be shown whole. Its rows compete one by
     # one, each under the table's column headings.
-    page = answering_rows(source.candidates, query, max_chars)
+    candidates = (
+        with_terms(source.candidates) if reading_size(markdown) > max_chars else source.candidates
+    )
+    page = answering_rows(candidates, query, max_chars)
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
     page, records = value_items(page, query, max_chars)
@@ -506,6 +533,12 @@ def _ranked(
         + named_parts(page, query, max_chars)
         + headed_sections(page, query, max_chars)
     )
+    if not pinned and required is None and reading_size(markdown) > max_chars:
+        section = named_section(original, query)
+        if section:
+            named = _focused_selection(section, seen, total, limit=max_chars)
+            if not _bare(named.excerpt):
+                return named
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
     if required is not None and not ranked:

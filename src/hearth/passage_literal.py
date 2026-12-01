@@ -213,6 +213,9 @@ def heading_matches(page: Sequence[Block], query: str, asked: Asked) -> bool:
     return False
 
 
+QUANTITY_FIELD = re.compile(
+    r"\bhow (?:much|many) ([\w -]+?) (?:is|are|do|does|did|can|will|would)\b", re.I
+)
 _VALUE_ASKS = {
     "a price": re.compile(r"\b(?:prices?|costs?|fees?|cheapest|how much)\b", re.I),
     "a clock time": re.compile(r"\b(?:times?|doors|kick-?off|starts? at|showtimes?)\b", re.I),
@@ -234,10 +237,17 @@ def absent_values(markdown: str, query: str) -> tuple[str, ...]:
     prices without a currency sign (`priced_numbers`).
     """
     text = text_read(markdown)
+    # "How much copper wire does it have?" asks for an amount of wire. Only a
+    # monetary field or another explicit price question warrants a missing-price notice.
+    price_query = query
+    if (field := QUANTITY_FIELD.search(query)) and not re.search(
+        r"\b(?:money|cash)\b", field[1], re.I
+    ):
+        price_query = query[: field.start()] + field[1] + query[field.end() :]
     return tuple(
         kind
         for kind, asks in _VALUE_ASKS.items()
-        if asks.search(query)
+        if asks.search(price_query if kind == "a price" else query)
         and not _VALUE_SEEN[kind].search(text)
         and not (kind == "a price" and priced_numbers(text))
     )
