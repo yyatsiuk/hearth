@@ -115,3 +115,9 @@ def test_the_state_summary_of_one_run_stops_at_the_previous_run() -> None:
 def test_incomparable_or_invalid_offsets_defer_to_ordinary_matching(zone: str) -> None:
     page = f"# Repairs\n\nOct 1 11:30 {zone} Pipe restored.\n\nOct 1 12:00 GMT Pipe still leaking."
     assert dated_pick(blocks(page, 100), "current status", 100) is None
+
+
+def test_a_named_month_stays_explicit_when_a_prose_run_also_looks_like_table_rows() -> None:
+    entries = [f"2026-{m:02d}-01 Canal status report number {m}." for m in range(1, 13)]
+    page = "# Canal reports\n\n" + "\n\n".join(entries)
+    assert dated_pick(blocks(page, 300), "latest canal reports in October", 300) is None

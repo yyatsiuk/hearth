@@ -9,7 +9,7 @@ from itertools import pairwise
 from hearth.engine.content import word_count
 from hearth.passage_blocks import Block, assemble, prefix, prose_parts
 from hearth.passage_budget import Budget
-from hearth.passage_row_dates import Key, cell_date, latest_words
+from hearth.passage_row_dates import Key, cell_date, latest_words, names_period
 from hearth.period_text import MONTH, YEAR
 from hearth.search.words import tokens
 
@@ -24,7 +24,6 @@ _STAMP = re.compile(
     r"(?=[\s*_:,\u2013\u2014-]|$)",
     re.I,
 )
-_NAMED_PERIOD = re.compile(rf"\b(?:{MONTH}|{YEAR})\b|\b\d{{1,2}}/\d{{1,2}}\b", re.I)
 _STATE_WORDS = {
     "open", "events", "event", "incident", "incidents", "state", "status", "updates", "update",
     "today", "now", "which", "any", "right", "there", "happening",
@@ -134,7 +133,7 @@ def _runs(page: Sequence[Block]) -> Iterator[tuple[list[_Entry], tuple[int, ...]
 
 
 def update_words(query: str) -> tuple[str, ...]:
-    if _NAMED_PERIOD.search(query):
+    if names_period(query):
         return ()
     return latest_words(query) or tuple(
         m[0].casefold() for m in re.finditer(r"\b(?:today|right now)\b", query, re.I)
