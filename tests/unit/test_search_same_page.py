@@ -1,8 +1,17 @@
 """One page under two addresses is one result; nothing else is merged."""
 
+from itertools import permutations
+
+import pytest
+
 from hearth.models import SearchResult
 from hearth.search.fusion import FusedResult
 from hearth.search.same_page import merge_same_pages
+
+
+@pytest.fixture(autouse=True)
+def invented_suffixes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("hearth.search.public_suffix.rules", lambda: {"com", "org", "co.uk"})
 
 
 def result(url: str, title: str, engine: str) -> FusedResult:
@@ -111,3 +120,107 @@ def test_other_subdomains_paths_queries_and_ports_do_not_merge() -> None:
     for first, second in cases:
         ordered = (result(first, "Title A", "yahoo"), result(second, "Title B", "yandex"))
         assert merge_same_pages(ordered) == ordered, (first, second)
+
+
+def _listing(url: str, title: str, snippet: str, engine: str = "one") -> FusedResult:
+    return FusedResult(
+        SearchResult(url=url, title=title, snippet=snippet, engines=(engine,)), ((engine, 1),)
+    )
+
+
+def test_publisher_addresses_and_renamed_pages_use_one_slot() -> None:
+    title = "Live standings for the autumn championship"
+    snippet = "The final standings of the autumn championship are available on this page."
+    for first, second in [
+        ("press.example.org/match/final", "press.example.co.uk/match/final"),
+        ("mobile.example.org/match/final", "example.org/match/final"),
+        ("example.org/old-address", "example.org/new-address"),
+    ]:
+        a = _listing("https://" + first, title, snippet)
+        b = _listing("https://" + second, title, snippet, "two")
+        (merged,) = merge_same_pages((a, b))
+        assert merged.result.url == a.result.url
+        assert merged.ranks == (("one", 1), ("two", 1))
+
+
+def test_an_extra_directory_with_the_same_file_and_long_quote() -> None:
+    snippet = "Release dates and support periods for all maintained editions. " * 4
+    a = _listing("https://example.org/releases.html", "Active releases", snippet)
+    b = _listing(
+        "https://example.org/category/releases.html?refresh=1", "Archive - Releases", snippet
+    )
+    assert len(merge_same_pages((a, b))) == 1
+    other = _listing("https://example.org/category/index.html", b.result.title, snippet)
+    assert merge_same_pages((a, other)) == (a, other)
+
+
+def test_distinct_identifiers_editions_and_sites_keep_their_slots() -> None:
+    for one, two in [
+        ("press.example.org/scores", "press.other.org/scores"),
+        ("tenant1.example.org/scores", "tenant2.example.org/scores"),
+        ("example.org/2024/scores", "example.org/2025/scores"),
+        ("example.org/articles/933", "example.org/articles/934"),
+        ("example.org/scores?id=933", "example.org/scores?id=934"),
+    ]:
+        results = tuple(
+            _listing("https://" + url, "Scores", "The final championship results for this edition.")
+            for url in (one, two)
+        )
+        assert merge_same_pages(results) == results
+
+
+def test_content_selecting_parameters_are_distinct_even_with_identical_listings() -> None:
+    for parameter in ("locale=en", "search=", "permalink_comment_id=723"):
+        first = _listing(
+            "https://example.org/article", "Release notes", "Some changes in this release"
+        )
+        second = _listing(
+            first.result.url + "?" + parameter, first.result.title, first.result.snippet
+        )
+        assert merge_same_pages((first, second)) == (first, second)
+
+
+def test_alternate_publisher_stays_inside_registered_domain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "hearth.search.public_suffix.rules",
+        lambda: {
+            "org",
+            "com",
+            "co.uk",
+            "school.zone",
+            "hosting.org",
+            "*.district.zone",
+            "!city.district.zone",
+        },
+    )
+    for left, right, size in [
+        ("press.acme.school.zone", "press.acme.com", 1),
+        ("press.city.district.zone", "press.city.com", 1),
+        ("north.district.zone", "district.zone", 2),
+        ("tenant.hosting.org", "hosting.org", 2),
+        ("one.hosting.org", "two.hosting.org", 2),
+    ]:
+        rows = tuple(
+            _listing(f"https://{h}/table", "League table", "Final scores") for h in (left, right)
+        )
+        assert len(merge_same_pages(rows)) == size
+
+
+def test_matching_the_shorter_address_also_matches_its_publisher_alias() -> None:
+
+    urls = [
+        "https://press.example.com/release?ref=1",
+        "https://press.example.com/release",
+        "https://press.example.co.uk/release",
+    ]
+    for seq in permutations(urls):
+        assert (
+            len(
+                merge_same_pages(
+                    tuple(_listing(u, "Latest release", "The current download") for u in seq)
+                )
+            )
+            == 1
+        )
