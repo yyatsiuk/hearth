@@ -13,6 +13,7 @@ from hearth.engine.table_names import kept_keys, part_names, unheld
 from hearth.engine.table_query import Columns, Query, RowMatch
 from hearth.engine.table_rows import MAX_COLUMNS, Match, aligned, row_item
 from hearth.keyed_rows import KeyGroups, alternate, words
+from hearth.match_text import compatible
 
 MAX_ROWS = 12
 # Rows a reply can show grow with its size limit, about 60 characters a row: twelve
@@ -104,7 +105,7 @@ class Selection:
                 return True  # a bound column holds none of its values
         if not self.keys.groups:
             return False
-        text = "\x1f".join(row).casefold()
+        text = compatible("\x1f".join(row)).casefold()
         # A question in parts keeps only rows holding one of its names.
         if self.wanted and not any(w in text for names in self.wanted for w in names):
             return True

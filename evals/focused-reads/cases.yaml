@@ -443,3 +443,59 @@
   needles: ["Backwards incompatible changes in 5.2", "Model._is_pk_set()", "Dropped support for PostgreSQL 13", "to write the whole page."]
   absent: ["Automatic models import"]
   max_reply: 5600
+
+- id: uk-provision-by-number
+  pages: [uk-cra-9]
+  query: Section 9
+  needles: ["##### 9Goods to be of satisfactory quality", "(1)Every contract", "(9)See section 19"]
+  absent: ["Changes over time", "Alternative versions", "words skipped"]
+  max_reply: 3400
+
+- id: civil-code-liability
+  pages: [bgb-en]
+  query: Section 823
+  needles: ["###### Section 823 Liability in damages", "(1) A person who", "(2) The same duty", "in the case of fault."]
+  absent: ["sections 827 and 828", "words skipped", "Section 824"]
+  max_reply: 1300
+
+- id: [private text removed]
+  pages: [ustg-19]
+  query: § 19
+  needles: ["[private text removed]", "(1) Ein von einem", "(2) Gesamtumsatz", "(3)", "(4)", "(5)", "(6)", "[private text removed]"]
+  absent: ["Nothing matched", "words skipped"]
+  max_reply: 4200
+
+- id: [private text removed]
+  pages: [moj-period]
+  query: 令和8年 平均審査処理期間
+  needles: ["## 令和８年度", "令和８年４月", "令和８年５月", "令和８年６月", "令和８年７月", "令和８年８月", "令和８年９月"]
+  absent: ["Nothing matched", "令和７年４月"]
+  max_reply: 1500
+
+- id: passport-fee-width
+  pages: [mofa-fees]
+  query: 10年 手数料
+  needles: ["１０年間有効旅券等"]
+  absent: ['[private text removed]', "Nothing matched"]
+  max_reply: 1800
+
+- id: [private text removed]
+  pages: [leginfo-civ-1947-12]
+  query: "1947.12"
+  needles: ["###### **1947.12.**", "(a) (1)", "[private text removed]"]
+  absent: ["words skipped"]
+  max_reply: 15500
+
+- id: fair-use-number
+  pages: [cornell-17-107]
+  query: § 107
+  needles: ["# 17 U.S. Code § 107", "the effect of the use upon the potential market"]
+  absent: ["Nothing matched", "Quick search by citation"]
+  max_reply: 3800
+
+- id: french-civil-article
+  pages: [legifrance-1240-archive]
+  query: Article 1240
+  needles: ["## Article 1240", "Tout fait quelconque de l'homme", "à le réparer."]
+  absent: ["Rechercher dans le texte", "words skipped"]
+  max_reply: 1700

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
 from hearth.data_tree import Data, Field, Number
+from hearth.match_text import compatible
 
 QUOTED = re.compile(r'`([^`\n]+)`|"([^"\n]+)"')
 _LATEST = re.compile(r"(?<![\w./-])(?:newest|latest|most recent)(?![\w/-]|\.[\w./-])", re.I)
@@ -68,7 +69,7 @@ _NAME_FIELDS = {
 
 
 def key_words(key: str) -> tuple[str, ...]:
-    return tuple(re.findall(r"[^\W_]+", _CAMEL.sub(" ", key).casefold()))
+    return tuple(re.findall(r"[^\W_]+", _CAMEL.sub(" ", compatible(key)).casefold()))
 
 
 def name_field(path: tuple[str, ...]) -> bool:

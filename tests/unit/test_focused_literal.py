@@ -45,7 +45,7 @@ def test_a_word_the_page_does_not_have_is_stated_absent_in_one_line() -> None:
         f"Nothing matched the query: the text read ({len(_listing().split()):,} words) "
         'does not contain "Wicked".'
     )
-    # A short page that fits is not returned whole for a word it does not hold.
+    # The notice and the whole short page still make a compact reply.
     assert len(render_document(_doc("# A\n\nOne line.\n\n# B\n\nTwo."), 30_000, query="x9z")) < 600
 
 

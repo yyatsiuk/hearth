@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from hearth.caller import arg, words
+from hearth.match_text import compatible
 from hearth.models import Document
+from hearth.statute import heading_id
 
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
 _FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
@@ -111,6 +113,16 @@ def heading(line: str) -> tuple[int, str] | None:
     return len(match.group(1)), title
 
 
+def encloses(parent_level: int, parent: str, level: int, title: str) -> bool:
+    # The BGB has seven logical levels. A subchapter belongs to its chapter even
+    # though both must use h5 to leave h6 available for individual provisions.
+    return parent_level < level or (
+        parent_level == level == 5
+        and parent.startswith("Chapter ")
+        and title.startswith("Subchapter ")
+    )
+
+
 def fence_after_line(fence: str | None, line: str) -> str | None:
     marker = _FENCE.match(line)
     return _fence_after(fence, marker[1], marker[2]) if marker else fence
@@ -128,7 +140,7 @@ def sections(markdown: str) -> tuple[Section, ...]:
         fence = fence_after_line(fence, stripped)
         if not was_fenced and fence is None and (parsed := heading(stripped)):
             level, title = parsed
-            while stack and stack[-1].level >= level:
+            while stack and not encloses(stack[-1].level, stack[-1].title, level, title):
                 closed = stack.pop()
                 found[closed.number - 1] = replace(closed, end=offset)
             section = Section(
@@ -165,12 +177,12 @@ def find(document_sections: tuple[Section, ...], query: str) -> Section | None:
     if wanted.isdecimal():
         number = int(wanted)
         return next((s for s in document_sections if s.number == number), None)
-    folded = wanted.casefold().lstrip("#").strip()
-    tests = (
-        lambda s: s.title.casefold() == folded,
-        lambda s: " > ".join(s.path).casefold() == folded,
-        lambda s: s.title.casefold().startswith(folded),
-        lambda s: folded in s.title.casefold(),
+    folded = compatible(wanted).casefold().lstrip("#").strip()
+    tests: tuple[Callable[[Section], bool], ...] = (
+        lambda s: compatible(s.title).casefold() == folded,
+        lambda s: compatible(" > ".join(s.path)).casefold() == folded,
+        lambda s: compatible(s.title).casefold().startswith(folded),
+        lambda s: folded in compatible(s.title).casefold(),
     )
     for test in tests:
         if match := next((s for s in document_sections if test(s)), None):
@@ -181,17 +193,21 @@ def find(document_sections: tuple[Section, ...], query: str) -> Section | None:
 def section_names(paths: Iterable[tuple[int, tuple[str, ...]]]) -> dict[int, str]:
     """Shortest unambiguous exact selector for each heading, including duplicate breadcrumbs."""
     paths = tuple(paths)
-    titles = Counter(path[-1].casefold() for _, path in paths)
-    crumbs = Counter(" > ".join(path).casefold() for _, path in paths)
+    titles = Counter(compatible(path[-1]).casefold() for _, path in paths)
+    crumbs = Counter(compatible(" > ".join(path)).casefold() for _, path in paths)
     names: dict[int, str] = {}
     for number, path in paths:
         title, crumb = path[-1], " > ".join(path)
-        if titles[title.casefold()] == 1 and not title.isdecimal() and not title.startswith("#"):
+        if (
+            titles[compatible(title).casefold()] == 1
+            and not title.isdecimal()
+            and not compatible(title).startswith("#")
+        ):
             names[number] = title
         elif (
-            crumbs[crumb.casefold()] == 1
-            and crumb.casefold() not in titles
-            and not crumb.startswith("#")
+            crumbs[compatible(crumb).casefold()] == 1
+            and compatible(crumb).casefold() not in titles
+            and not compatible(crumb).startswith("#")
         ):
             names[number] = crumb
         else:
@@ -224,6 +240,15 @@ def _upper_levels(scope: tuple[Section, ...], *, later_window: bool) -> tuple[Se
     fitting = [lv for lv in levels if sum(s.level <= lv for s in scope) <= OUTLINE_MAX]
     deepest = fitting[-1] if fitting else levels[0]
     upper = tuple(s for s in scope if s.level <= deepest)
+    # A code can have thousands of provisions. Fill spare lines with its first
+    # titles and provisions so the caller can read or drill down by a printed number.
+    if any((ref := heading_id(s.title, top=False)) and ref[0] for s in scope):
+        shown = {s.number for s in upper[:OUTLINE_MAX]}
+        for s in scope:
+            if len(shown) == OUTLINE_MAX:
+                break
+            shown.add(s.number)
+        return tuple(s for s in scope if s.number in shown)
     # A PDF window can start mid-chapter, before the first upper-level heading. These
     # opening entries have no listed parent under which the caller could find them.
     prefix = upper[0].number - scope[0].number
