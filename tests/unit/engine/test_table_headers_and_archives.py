@@ -331,8 +331,16 @@ def test_metadata_values_and_existing_column_units_are_preserved(tmp_path: Path)
     assert "| Title | Rate (%) |" in scan(path, "2022 JAN", 600)
 
 
-def test_explicit_unit_above_the_period_header(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("block", "label"),
+    [
+        ("Unit,metres", "Level (metres)"),
+        ("Unit,metres\nUnit,feet", "Level"),
+        ("Series ID,X5\nUnit,", "Level"),
+    ],
+)
+def test_explicit_unit_above_the_period_header(tmp_path: Path, block: str, label: str) -> None:
     path = tmp_path / "levels.csv"
-    path.write_text("Unit,metres\nDate,Level\n2022-03-01,13\n")
+    path.write_text(f"{block}\nDate,Level\n2022-03-01,13\n")
     reply = scan(path, "2022-03-01 Level", 600)
-    assert "| Date | Level (metres) |" in reply and "| 2022-03-01 | 13 |" in reply
+    assert f"| Date | {label} |" in reply and "| 2022-03-01 | 13 |" in reply

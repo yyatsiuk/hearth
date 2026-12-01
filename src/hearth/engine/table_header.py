@@ -76,8 +76,9 @@ def series_header(rows: Iterator[Row]) -> tuple[Row, str, Iterator[Row]]:
             if row[1] is not None and (value := str(row[1]).strip()):
                 units.add(value)
         elif key not in _METADATA:
-            if heading is not None and len(units) == 1 and observation(key):
-                return window[heading], next(iter(units)), chain(window[heading + 1 :], rows)
+            if heading is not None and observation(key):
+                unit = next(iter(units)) if len(units) == 1 else ""
+                return window[heading], unit, chain(window[heading + 1 :], rows)
             break
     return header, "", chain(window[1:], rows)
 

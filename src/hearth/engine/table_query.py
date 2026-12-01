@@ -15,7 +15,7 @@ _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")
 _QUESTION = re.compile(
     r"^(?:what|which|where|who|how much|how many)\s+(?:is|are|was|were)\s+", re.I
 )
-_FILE_ORDER = re.compile(r"(?:^in file order\b[\s,;:]*|\bin file order[?.!\s]*$)", re.I)
+_FILE_ORDER = re.compile(r"(?:^in file order\b[\s,;:]*|\bin file order\s*(?:[,;:]|[?.!]*$))", re.I)
 _ORDINAL = re.compile(r"\bthe\s+(?:first|last)\s+", re.I)
 _KEY = re.compile(r"(?:^|[_\W])(?:id|identifier|code|key|number|year|date|time|period)$")
 # A wide table names one column per year: FAOSTAT's Y2015, a plain 2015, World Bank's
@@ -35,6 +35,7 @@ _QUESTION_HELPERS = FUNCTION_WORDS | {
     "which",
     "where",
     "who",
+    "its",
     "is",
     "are",
     "was",

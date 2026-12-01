@@ -23,6 +23,8 @@ def test_question_words_do_not_turn_place_fragments_into_row_keys(tmp_path: Path
     assert "| A |" not in text
     prefixed = scan(path, "In file order, what is mag for the first reviewed quake?", 600)
     assert "Rows: 3 matched" in prefixed and "No row names:" not in prefixed
+    middle = scan(path, "For the first reviewed quake in file order, what is its mag?", 600)
+    assert "Rows: 3 matched" in middle and middle.index("| B |") < middle.index("| D |")
     # These same words are meaningful when the caller names the place.
     named = scan(path, "File Order Park mag", 600)
     assert "Rows: 1 matched" in named and "| D |" in named
