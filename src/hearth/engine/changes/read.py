@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from hearth.changes.changelog import Changelog, sections
 from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Target
-from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext, _github_headers
+from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.changes.assemble import Notes, github_report, registry_report, start_of
 from hearth.engine.changes.changelogs import FILE_CAP, FileResult, expand
 from hearth.engine.changes.prereleases import inherit, preview_start
@@ -53,6 +53,7 @@ BUDGET_S = 60.0
 # of 100 releases 0.3 MB (fastapi, vite, kubernetes).
 REGISTRY_CAP = 64 * 1024 * 1024
 GITHUB_PAGE_CAP = 16 * 1024 * 1024
+GITHUB_JSON = {"Accept": "application/vnd.github+json", "Accept-Encoding": "gzip"}
 # 300 releases; an anonymous client has 60 GitHub requests an hour for every tool.
 MAX_PAGES = 3
 # Measured 2026-11-18 on vite, kubernetes and fastapi: the listing is ordered by creation,
@@ -172,7 +173,7 @@ async def _collect(
 async def _tag(ctx: FetchContext, repo: str, url: str, tag: str) -> GitHubRelease | TagFailure:
     try:
         async with ctx.companion_budget(BUDGET_S, reserve_s=0.5):
-            raw = await ctx.fetch(url, headers=_github_json(ctx), max_bytes=GITHUB_PAGE_CAP)
+            raw = await ctx.github_api(url, headers=GITHUB_JSON, max_bytes=GITHUB_PAGE_CAP)
             return parse_tag(raw.body, tag) or TagFailure(
                 "GitHub returned no published release for this tag"
             )
@@ -236,14 +237,6 @@ async def _npm(ctx: FetchContext, target: Target, since: date, sources: list[str
     return await asyncio.to_thread(parse_npm, raw)
 
 
-def _github_json(ctx: FetchContext) -> dict[str, str]:
-    return {
-        "Accept": "application/vnd.github+json",
-        "Accept-Encoding": "gzip",
-        **_github_headers(ctx),
-    }
-
-
 async def _github(
     ctx: FetchContext,
     repo: str,
@@ -262,9 +255,7 @@ async def _github(
         remaining -= 1
         try:
             async with ctx.companion_budget(BUDGET_S, reserve_s=0.5):
-                response = await _resource(
-                    ctx, url, sources, _github_json(ctx), GITHUB_PAGE_CAP, target
-                )
+                response = await _resource(ctx, url, sources, GITHUB_JSON, GITHUB_PAGE_CAP, target)
                 page = await asyncio.to_thread(parse_page, response.body)
             url = next_page(response.headers)
         except (Unavailable, ValueError, TimeoutError) as exc:
@@ -362,7 +353,8 @@ async def _resource(
 ) -> _Response:
     sources.append(url)
     try:
-        raw = await ctx.fetch(url, headers=headers, max_bytes=cap)
+        fetch = ctx.github_api if target.ecosystem == "github" else ctx.fetch
+        raw = await fetch(url, headers=headers, max_bytes=cap)
     except _FAILURES as exc:
         raise Unavailable(_explain(exc, target)) from exc
     return _Response(raw.body, raw.headers)
@@ -385,7 +377,7 @@ def _refused(exc: ValueError) -> str:
 def _explain(exc: BaseException, target: Target) -> str:
     source = "GitHub" if target.ecosystem == "github" else ECOSYSTEM_NAMES[target.ecosystem]
     if isinstance(exc, AdapterEndpointError):
-        return _status(exc.resource.status, exc.resource.headers, source, target)
+        return exc.quota or _status(exc.resource.status, source, target)
     if isinstance(exc, PermissionError):
         return f"{source} was not asked: {exc}"
     if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
@@ -395,19 +387,8 @@ def _explain(exc: BaseException, target: Target) -> str:
     return f"{source} could not be read ({kind}: {' '.join(str(exc).split())[:200]})"
 
 
-def _status(status: int, headers: Mapping[str, str], source: str, target: Target) -> str:
+def _status(status: int, source: str, target: Target) -> str:
     if status in {404, 410}:
         kind = "repository" if target.ecosystem == "github" else "package"
         return f"{source} has no public {kind} named {target.name} (HTTP {status})"
-    if source == "GitHub" and status in {403, 429} and headers.get("x-ratelimit-remaining") == "0":
-        reset = headers.get("x-ratelimit-reset", "")
-        when = (
-            datetime.fromtimestamp(int(reset), UTC).strftime(" until %H:%M UTC")
-            if reset.isdigit()
-            else ""
-        )
-        return (
-            f"the GitHub API quota is used up{when} (60 requests an hour without a token; "
-            "[adapters.github] token_env in config raises it)"
-        )
     return f"{source} answered HTTP {status}"

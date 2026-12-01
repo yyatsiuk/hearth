@@ -1017,6 +1017,9 @@ class Engine:
             )
             if failed_document is None or failed_document.status == "ok":
                 failed_document = self._error(url, str(exc))
+            if exc.quota and failed_document.block:
+                block = failed_document.block.model_copy(update={"suggestion": exc.quota})
+                failed_document = failed_document.model_copy(update={"block": block})
             result = ScrapeResult(
                 failed_document.model_copy(
                     update={"url": url, "final_url": url, "tier": "adapter"}

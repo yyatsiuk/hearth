@@ -24,6 +24,7 @@ from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
 from hearth.engine import pdf_ocr
 from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
+from hearth.github_auth import GitHubAuthStatus
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import model_applies, packaged_model
 from hearth.setup_agents import pinned_set, registered_tool_sets
@@ -249,6 +250,7 @@ async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
         Check(name="Configuration", passed=True, warning=True, detail=note)
         for note in settings.tuning_warnings()
     )
+    checks.append(await _github_check(daemon_ok))
     checks.append(await _credit_check(settings))
     checks.append(await asyncio.to_thread(_ocr_check))
     checks.append(await asyncio.to_thread(_http_first_check, settings))
@@ -292,6 +294,27 @@ def _ocr_check() -> Check:
     else:
         detail = f"{engine} read a test line in {seconds:g} s"
     return Check(name="PDF OCR", passed=text == pdf_ocr.SAMPLE, detail=detail)
+
+
+async def _github_check(daemon_ok: bool) -> Check:
+    # The daemon may have been started by another client with a different environment.
+    if daemon_ok:
+        try:
+            async with ServiceClient() as client:
+                state = GitHubAuthStatus.model_validate(
+                    await client.request("GET", "/v1/github/auth")
+                )
+            return Check(
+                name="GitHub API",
+                passed=True,
+                warning=bool(state.source and not state.uses_token),
+                detail=state.detail,
+            )
+        except (DaemonUnavailable, ServiceError, OSError, ValueError) as exc:
+            detail = f"Daemon credential status unavailable ({type(exc).__name__})."
+    else:
+        detail = "Daemon credential status unavailable."
+    return Check(name="GitHub API", passed=False, warning=True, detail=detail)
 
 
 async def _credit_check(settings: Settings) -> Check:
@@ -513,6 +536,8 @@ def render_doctor(report: DoctorReport, *, compact: bool = False) -> str:
                 lines.append("Reader ready for scrape, map, crawl and library.")
             elif check.name == "Web search":
                 lines.append(f"Web search ready. {check.detail}.")
+            elif check.name == "GitHub API":
+                lines.append(check.detail)
             elif check.name in {"MCP tools", "Offer kinds"}:
                 lines.append(f"{check.detail}.")
             continue
