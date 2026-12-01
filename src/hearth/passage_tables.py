@@ -132,6 +132,7 @@ class Match:
     neighbors: bool = False
     listed: bool = False  # the question asks for this table's rows as a list
     first: int | None = None  # at most this many of them, from the top
+    tied: bool = False  # another row in this table matched about as well
 
 
 def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
@@ -321,7 +322,7 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
                 )
             )
     if labels:
-        yield from labels
+        yield from _row_ties(labels, q)
     elif cohort := _counted_cohort(headers, table, q):
         # The question names a column and asks for the cohort, even without a row name.
         yield Match(10 + score, cohort, True, table=table)
@@ -348,20 +349,38 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
         yield Match(8 + score, frozenset().union(*named), True, table=table)
 
 
+def _row_ties(matches: Sequence[Match], q: Question) -> Iterator[Match]:
+    # One more named word is worth a full point; the fraction of a label covered
+    # can differ by less. A named group qualifier is explicitly worth 0.7.
+    best = max(matches, key=lambda m: m.score)
+    qualifiers = (
+        q.words.intersection(_words(best.row.group)) if best.row and best.row.group else frozenset()
+    )
+    near = set()
+    for match in matches:
+        # Only an additional *asked* group qualifier is grounds for the lower margin.
+        more = qualifiers and match.row and qualifiers.difference(_words(match.row.group))
+        if round(best.score - match.score, 6) < (0.7 if more else 1.0):
+            near.add(id(match))
+    for m in matches:
+        yield replace(m, tied=True) if len(near) > 1 and id(m) in near else m
+
+
 def _render_matches(
     matches: Sequence[Match], *, include_neighbors: bool = False
 ) -> Iterator[Block]:
-    tables: dict[tuple[Table, int | None], list[Row]] = defaultdict(list)
+    tables: dict[tuple[int, int | None], tuple[Table, list[Row]]] = {}
     for match in matches:
         if match.table:
-            key = (match.table, match.column)
+            key = (id(match.table), match.column)
+            _, rows = tables.setdefault(key, (match.table, []))
             if match.row:
-                tables[key].append(match.row)
+                rows.append(match.row)
                 if include_neighbors and match.neighbors:
                     i = match.table.rows.index(match.row)
-                    tables[key].extend(match.table.rows[max(0, i - 1) : i + 2])
+                    rows.extend(match.table.rows[max(0, i - 1) : i + 2])
             elif match.column is not None:
-                tables[key] = [
+                rows[:] = [
                     r
                     for r in match.table.rows
                     if any(
@@ -370,11 +389,12 @@ def _render_matches(
                     )
                 ]
             else:
-                tables[key] = list(match.table.rows[: match.first])
+                rows[:] = match.table.rows[: match.first]
         elif match.block:
             yield match.block
-    for (table, column), rows in tables.items():
-        yield table.render(tuple(row for row in table.rows if row in rows), column)
+    for (_, column), (table, rows) in tables.items():
+        included = set(rows)
+        yield table.render(tuple(row for row in table.rows if row in included), column)
 
 
 def _field_pairs_with_values(
@@ -529,20 +549,58 @@ def _distinct_row(match: Match, selected: Sequence[Match], requested: frozenset[
     return True
 
 
+def _render(matches: Sequence[Match], *, neighbors: bool = False) -> tuple[Block, ...]:
+    return tuple(
+        sorted(_render_matches(matches, include_neighbors=neighbors), key=lambda b: b.start)
+    )
+
+
+def _table_context(selected: list[Match], ranked: Sequence[Match], limit: int) -> tuple[Block, ...]:
+    # Reserve all specifically requested answers first. Expand only the tables
+    # that made the cut, before adding optional timetable neighbors.
+    groups: dict[int, list[Match]] = defaultdict(list)
+    for m in ranked:
+        if m.tied and m.table:
+            groups[id(m.table)].append(m)
+    picked = {id(m) for m in selected}
+    for ties in groups.values():
+        if not any(id(m) in picked for m in ties):
+            continue
+        first = ties[0]
+        # A comparison can name several rows independently, each with its own
+        # exact key (including fields transposed into rows). Only a shared or
+        # partial key leaves the identity of the requested row unresolved.
+        named = all(m.exact for m in ties) and len({m.label for m in ties}) == len(ties)
+        if first.column is None and not named:
+            whole = replace(first, row=None)
+            trial = [m for m in selected if m.table is not first.table] + [whole]
+            if len(assemble(_render(trial))[0]) <= limit:
+                selected = trial
+                continue
+        # Oversize table: retain the longest prefix of tied rows that fits beside
+        # the other answers. Measure groups rather than rerendering once per row.
+        extra = [m for m in ties if id(m) not in picked]
+        lo, hi = 0, len(extra)
+        while lo < hi:
+            n = (lo + hi + 1) // 2
+            if len(assemble(_render([*selected, *extra[:n]]))[0]) <= limit:
+                lo = n
+            else:
+                hi = n - 1
+        selected = [*selected, *extra[:lo]]
+    if any(m.neighbors for m in selected):
+        contextual = _render(selected, neighbors=True)
+        if len(assemble(contextual)[0]) <= limit:
+            return contextual
+    return _render(selected)
+
+
 def _fit_matches(
     ranked: Sequence[Match], limit: int, question: Question | None = None
 ) -> tuple[Block, ...]:
-    def render(matches: Sequence[Match], *, neighbors: bool = False) -> tuple[Block, ...]:
-        return tuple(
-            sorted(
-                _render_matches(matches, include_neighbors=neighbors),
-                key=lambda b: b.start,
-            )
-        )
-
     best = ranked[0]
     selected = [best]
-    visible = render(selected)
+    visible = _render(selected)
     if len(assemble(visible)[0]) > limit:
         if best.table and best.row is None and best.column is None:
             return _fit_cohort(best.table, limit, first=best.first)
@@ -551,7 +609,7 @@ def _fit_matches(
         # Each other table the question lists by name joins while it fits. Facts the
         # question asks for besides the list are then matched as usual.
         for match in ranked[1:]:
-            if match.listed and len(assemble(trial := render([*selected, match]))[0]) <= limit:
+            if match.listed and len(assemble(trial := _render([*selected, match]))[0]) <= limit:
                 selected.append(match)
                 visible = trial
         tables = {m.table for m in selected}
@@ -559,29 +617,26 @@ def _fit_matches(
         if not ranked or not (ranked[0].exact or ranked[0].score >= 9):
             return visible
         best = ranked[0]
-        if len(assemble(trial := render([*selected, best]))[0]) > limit:
+        if len(assemble(trial := _render([*selected, best]))[0]) > limit:
             return visible
         selected.append(best)
         visible = trial
     covered = set(best.label)
     requested = question.words if question else frozenset()
+    # A shared label ("Glaze (east)", "Glaze (west)") earns the same points in
+    # either row. Source order is a display choice, not evidence for one answer.
     for match in ranked[1:]:
         if not best.label or not match.exact or not match.label or match.score < best.score * 0.70:
             continue
         if (
             not (match.label - covered) or (match.label & covered and match.table != best.table)
-        ) and (not _distinct_row(match, selected, requested)):
+        ) and not _distinct_row(match, selected, requested):
             continue
-        trial = render([*selected, match])
+        trial = _render([*selected, match])
         if len(assemble(trial)[0]) <= limit:
             selected.append(match)
             covered.update(match.label)
-            visible = trial
-    if any(m.neighbors for m in selected):
-        contextual = render(selected, neighbors=True)
-        if len(assemble(contextual)[0]) <= limit:
-            return contextual
-    return visible
+    return _table_context(selected, ranked, limit)
 
 
 def _fit_cohort(

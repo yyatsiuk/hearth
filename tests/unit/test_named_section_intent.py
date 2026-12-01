@@ -51,3 +51,13 @@ def test_show_is_a_direction_to_read_the_exact_title() -> None:
         "## Other methods\n\n" + "A method leaves a mark. " * 30
     )
     assert "Undo the last operation" in select(page, "Show reversible methods", 85).text
+
+
+def test_partial_heading_does_not_drop_a_distinctive_fact_before_the_first_heading() -> None:
+    page = (
+        "Orchid register\n\n9,000\n\nAfter-hours reading\n\n"
+        "# Orchid specifications\n\nThis register takes two cells.\n\n"
+        "## Battery\n\nOne extra cell is included.\n\n"
+        "## Wires\n\nInspect monthly.\n\n## Care\n\nKeep dry."
+    )
+    assert select(page, "What was the most recent after-hours quote for Orchid?", 1000).text == page

@@ -21,6 +21,8 @@ class Unit:
     indices: tuple[int, ...]
     # Shorter, independently readable pieces to try when the whole example cannot fit.
     alternatives: tuple[tuple[int, ...], ...] = ()
+    # A list may bid at its introduction's score once another unit has shown that introduction.
+    list_continuation: bool = False
 
 
 def _line_kind(block: Block) -> str:

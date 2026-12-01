@@ -10,7 +10,14 @@ from functools import cache
 from heapq import heapify, heappop, heappush
 from itertools import chain, pairwise
 
-from hearth.passage_blocks import Block, assemble, prefix, table_passages, without_captions
+from hearth.passage_announced import announced
+from hearth.passage_blocks import (
+    Block,
+    assemble,
+    prefix,
+    table_passages,
+    without_captions,
+)
 from hearth.passage_field_values import stated
 from hearth.passage_units import Unit, passages, units
 from hearth.passage_value_runs import value_runs
@@ -409,6 +416,21 @@ def _scorer(page: tuple[Block, ...], evidence: Evidence) -> Callable[[Unit], Can
         )
 
     return score
+
+
+def list_introductions(
+    page: tuple[Block, ...], ranked: Sequence[Candidate], evidence: Evidence
+) -> list[Candidate]:
+    """Let an introduction bid for its list on its own words, not those of nearby hits."""
+    singles = {c.unit.indices[0] for c in ranked if len(c.unit.indices) == 1}
+    eligible = {i for c in ranked for i in c.unit.indices if i not in singles and evidence.body[i]}
+    score = _scorer(page, evidence)
+    extra = [
+        score(Unit((i,), list_continuation=True))
+        for i in sorted(eligible)
+        if next(announced(page, i), None) is not None
+    ]
+    return sorted((*ranked, *extra), key=lambda c: -c.score) if extra else list(ranked)
 
 
 def _unique(page: tuple[Block, ...], candidates: Iterable[Unit]) -> Iterator[Unit]:

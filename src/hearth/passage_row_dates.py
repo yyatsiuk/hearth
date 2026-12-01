@@ -46,7 +46,7 @@ def _key(match: re.Match[str]) -> Key | None:
         month, day = day, month  # 23/11/2026 is written day first
     if (parts.get("m") and not 1 <= month <= 12) or month > 12:
         return None
-    if day and (not month or day > monthrange(year, month)[1]):
+    if parts.get("d") and (not month or not 1 <= day <= monthrange(year, month)[1]):
         return None
     return year, month, day
 
@@ -80,9 +80,8 @@ _LATEST = re.compile(
     r"(?!\s+(?:names?|dollars?|accounts?|population)\b|-dollar)",
     re.I,
 )
-_EXPLICIT = re.compile(
-    rf"(?<![\w.]){YEAR}(?![\w.])|\b\d{{1,2}}/\d{{1,2}}\b|\b{MONTH}\s+\d{{1,2}}\b", re.I
-)
+_EXPLICIT = re.compile(rf"(?<![\w.]){YEAR}(?![\w.])|\b\d{{1,2}}/\d{{1,2}}\b|\b{MONTH}\b", re.I)
+_HISTORY = re.compile(r"\b(?:history|timeline|all\s+updates|since\s+\w+)\b", re.I)
 _ASKED_DATE = re.compile(
     rf"(?<![\w/.-])(?:{YEAR}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/{YEAR}"
     rf"|{MONTH}\s+\d{{1,2}},?\s+{YEAR}|\d{{1,2}}\s+{MONTH}\s+{YEAR})(?![\w/]|[-.]\d)",
@@ -90,12 +89,21 @@ _ASKED_DATE = re.compile(
 )
 
 
+def names_period(query: str) -> bool:
+    """An explicit date, English month name, or year takes precedence over recency."""
+    return bool(_EXPLICIT.search(query))
+
+
+def asks_for_history(query: str) -> bool:
+    return bool(_HISTORY.search(query))
+
+
 def latest_words(query: str) -> tuple[str, ...]:
     """The words asking for the newest value, unless the question names a date or year.
 
     A named period wins, as in `temporal.requested_period` ("latest October 2026 CPI").
     """
-    if _EXPLICIT.search(query):
+    if names_period(query):
         return ()
     return tuple(m[0].casefold() for m in _LATEST.finditer(query))
 
