@@ -152,8 +152,10 @@ def test_block_code_line_list_and_wrapper_language_propagation() -> None:
     wrapped = plain_md(
         PROSE + '<div class="language-json"><button class="copy">Copy</button>'
         '<span class="lang">json</span><pre><code>{"ok": true}</code></pre></div>'
+        '<pre class="brush: sql; title: ; notranslate">SELECT 1;</pre>'
     )
     assert '```json\n{"ok": true}\n```' in wrapped
+    assert "```sql\nSELECT 1;\n```" in wrapped
     assert "\njson\n" not in wrapped
 
     # Negative: inline <code> in prose, linked paths and bullet lists of <code> stay inline.

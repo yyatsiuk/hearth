@@ -17,6 +17,7 @@ from hearth.engine.snapshot import Node, text_content, walk
 MAX_TEXTAREA_CHARS = 200_000
 
 _LANG_CLASS = re.compile(r"(?:^|\s)(?:language|lang)-([\w+.-]+)")
+_BRUSH_CLASS = re.compile(r"\bbrush\s*:\s*([\w+.-]+)", re.IGNORECASE)
 _CAMEL_CASE = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 # SyntaxHighlighter (Alex Gorbatchev) container option classes that are not languages.
@@ -123,6 +124,8 @@ def language_from_attrs(attrs: object) -> str:
     classes = str(get("class", ""))
     if match := _LANG_CLASS.search(classes):
         return match[1]
+    if brush := _BRUSH_CLASS.search(classes):
+        return brush[1].lower()
     tokens = classes.split()
     lowered = [t.lower() for t in tokens]
     if "syntaxhighlighter" in lowered:
