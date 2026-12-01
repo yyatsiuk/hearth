@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from hearth.passage_blocks import Block
 from hearth.passage_table_headers import NUMBER_CELL, cells
-from hearth.search.words import has_unspaced
+from hearth.search.words import formula_spelling, has_unspaced
 
 _QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
@@ -102,6 +102,7 @@ def named_words(query: str) -> frozenset[str]:
 def _words(text: str) -> str:
     # Punctuation is not part of a phrase: "type 'datetime' is" prints "type datetime is".
     # "&" is "and" ("R&B", "R and B"); a number's separators are not words ("1,726").
+    text = formula_spelling(text)
     plain = _SEPARATED.sub(lambda m: m[0].replace(",", ""), text.casefold().replace("&", " and "))
     return " " + " ".join(_WORDS.findall(plain)) + " "
 
@@ -185,7 +186,16 @@ def _pattern(term: str) -> re.Pattern[str]:
         return re.compile(re.escape(term), re.I)
     if technical := _technical_pattern(term):
         return technical
-    parts = (re.escape(p) for p in _WORDS.findall(term))
+
+    # A typed chemical index can be printed below the line, including in a figure caption.
+    def word_pattern(word: str) -> str:
+        return re.sub(
+            r"(?<=[A-Za-z])[0-9]+",
+            lambda m: "".join(f"[{d}{'₀₁₂₃₄₅₆₇₈₉'[int(d)]}]" for d in m[0]),
+            re.escape(formula_spelling(word)),
+        )
+
+    parts = (word_pattern(p) for p in _WORDS.findall(term))
     return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(parts) + r"(?![^\W_])", re.I)
 
 

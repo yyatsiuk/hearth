@@ -213,3 +213,13 @@ def test_unspaced_literals_keep_digits_and_vowel_marks_inside_a_run(term: str) -
 def test_a_mixed_script_literal_must_appear_contiguously() -> None:
     page = "# Calendar\n\nThe label 10 is printed beside 月."
     assert '"10月"' in select(page, "10月", 400).absent
+
+
+def test_plain_formula_finds_marked_subscripts_and_keeps_powers_distinct() -> None:
+    source = "The atmosphere contains CH₄ at a ratio of 10⁻² and CO₂ at 10⁷ bar."
+    page = _listing(source)
+    for query in ("CH4", "CO₂", "atmosphere ratio CH4 CO2"):
+        excerpt = select(page, query, 1200)
+        assert source in excerpt.text and not excerpt.absent
+    assert literal_blocks(blocks(page, 1200), ("CH4",))
+    assert 'does not contain "107"' in select(page, "107", 1200).absent

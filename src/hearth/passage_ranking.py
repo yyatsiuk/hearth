@@ -22,7 +22,7 @@ from hearth.passage_field_values import stated
 from hearth.passage_units import Unit, passages, units
 from hearth.passage_value_runs import value_runs
 from hearth.search.features import quoted_phrases
-from hearth.search.words import WORD_OR_MARK, script_words, tokens, unspaced
+from hearth.search.words import WORD_OR_MARK, formula_spelling, script_words, tokens, unspaced
 
 # Split camel case before folding case. Word boundaries already separate dots and dashes.
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")
@@ -73,6 +73,7 @@ def _plain(text: str) -> str:
         # ("Saturday%2C+November+28") are not the page's text. A calendar link's
         # address outranked Pike Place Market's own times (2026-11-26).
         text = _CUT_LINK.sub(" ", text)
+    text = formula_spelling(text)
     if not text.islower():
         text = _ACRONYM.sub(r"\1 \2", _CAMEL.sub(r"\1 \2", text))
     return text.casefold().replace(r"\_", " ").replace("_", " ")

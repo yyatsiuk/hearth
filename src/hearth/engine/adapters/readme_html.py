@@ -21,9 +21,11 @@ import html
 import re
 from collections.abc import Callable
 
-from hearth.engine.adapters.common import html_tree
+from hearth.engine.adapters.common import html_markdown, html_tree
 from hearth.engine.content import ContentNode, ContentTree
 from hearth.engine.markdown import to_markdown
+from hearth.engine.markdown_math import is_math_node, tex
+from hearth.engine.markdown_scripts import SCRIPT_TAGS, note_context
 from hearth.models import ScrapeOptions
 
 # CommonMark 0.31 HTML block start condition 6.
@@ -56,7 +58,7 @@ _TAG = re.compile(
 _ATTRIBUTES = re.compile(r"""([A-Za-z_:][\w.:-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+)""")
 # Code spans are set aside behind private-use characters while tags are converted.
 _MASK_OPEN, _MASK_CLOSE = "\ue000", "\ue001"
-_MASKED = re.compile("\ue000(\\d+)\ue001")
+_MASKED = re.compile("\ue000([0-9]{1,9})\ue001")
 _CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)", re.S)
 _EMPHASIS = {"b": "**", "strong": "**", "i": "*", "em": "*", "s": "~~", "del": "~~"}
 _EMPHASIS |= {"strike": "~~", "code": "`", "kbd": "`", "samp": "`", "tt": "`"}
@@ -76,7 +78,7 @@ def readme_markdown(markdown: str, base: str, *, include_images: bool) -> str:
 
     def flush() -> None:
         if paragraph:
-            output.append(_inline("\n".join(paragraph), include_images))
+            output.append(_inline("\n".join(paragraph), include_images, base))
             paragraph.clear()
 
     while i < len(lines):
@@ -181,7 +183,7 @@ def _prepare(node: ContentNode, include_images: bool, *, hidden: bool) -> Conten
         node = ContentNode("div", children=children)
     else:
         node = ContentNode(tag, node.text, children, node.attrs)
-    if tag in _STRUCTURAL or _has_content(node):
+    if tag in _STRUCTURAL or _has_content(node) or (is_math_node(node) and tex(node)):
         return node
     return None
 
@@ -204,16 +206,57 @@ def _mask_code(text: str) -> tuple[str, list[str]]:
 
 
 def _unmask(text: str, spans: list[str]) -> str:
-    return _MASKED.sub(lambda match: spans[int(match[1])], text)
+    return _MASKED.sub(lambda m: spans[i] if (i := int(m[1])) < len(spans) else m[0], text)
 
 
-def _inline(text: str, include_images: bool) -> str:
+def _inline_math_tags(text: str, spans: list[str], base: str) -> str:
+    """Render a whole inline math fragment with the same emitter used by an HTML block."""
+    tag = ""
+    linked_note = False
+    depth = start = position = 0
+    parts: list[str] = []
+
+    def render(end: int) -> None:
+        parts.append(text[position:start])
+        parts.append(f"{_MASK_OPEN}{len(spans)}{_MASK_CLOSE}")
+        fragment = text[start:end]
+        if linked_note and tag == "sup":
+            fragment = f'<span role="doc-noteref">{fragment}</span>'
+        spans.append(_unmask(html_markdown(fragment, base), spans))
+
+    for match in _TAG.finditer(text):
+        if match[2] is None:
+            continue
+        name = match[2].lower()
+        if not tag:
+            element = ContentNode(name, attrs=_attributes(match[3]))
+            if name == "a":
+                linked_note = not match[1] and note_context(element)
+            if not match[1] and (name in SCRIPT_TAGS or is_math_node(element)):
+                start, tag = match.start(), name
+        if name != tag:
+            continue
+        depth += -1 if match[1] else (0 if match[4] else 1)
+        if depth == 0:
+            render(match.end())
+            position, tag = match.end(), ""
+    if tag:
+        render(len(text))
+        position = len(text)
+    return "".join((*parts, text[position:]))
+
+
+def _inline(text: str, include_images: bool, base: str) -> str:
     """Inline HTML in a Markdown paragraph as Markdown; the Markdown and code spans unchanged."""
-    if "<" not in text or _MASK_OPEN in text or _MASK_CLOSE in text:
+    if "<" not in text:
+        return text
+    decoded = html.unescape(text)
+    if _MASK_OPEN in decoded or _MASK_CLOSE in decoded:
         # No tag to convert; or the text itself holds the marks code is set aside behind
         # (private-use characters), and is then left exactly as it is.
         return text
     masked, spans = _mask_code(text)
+    masked = _inline_math_tags(masked, spans, base)
     result: list[str] = []
     links: list[tuple[str | None, int]] = []
     position = 0

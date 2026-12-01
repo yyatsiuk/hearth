@@ -76,7 +76,7 @@ def test_paper_reads_metadata_full_text_math_figures_and_citations() -> None:
     # The metadata gives title, authors and abstract once; the HTML copies are removed.
     assert markdown.count("dominant sequence transduction") == 1 and "Google" not in markdown
     assert "arXiv menu" not in markdown and "## 1 Introduction" in markdown
-    assert "$h_{t}$" in markdown
+    assert "h<sub>t</sub>" in markdown
     assert "Figure 1: The Transformer model architecture." in markdown
     # Citations come before the full text, inside the first page of tool output.
     assert markdown.index("## Cited by (136431 works") < markdown.index("## 1 Introduction")
@@ -186,7 +186,7 @@ def test_numbers_set_as_math_read_as_text() -> None:
     # pdf-arxiv-attention: "Training took 3.5 days on 8 P100 GPUs" is typeset as $3.5$ and $8$.
     html = _raw(Paper("1706.03762").html_url, AUTHORS_AND_EQUATIONS)
     markdown = _paper("https://arxiv.org/abs/1706.03762", html)
-    assert "Training took 3.5 days on 8 P100 GPUs, with $d_{k}$ fixed." in markdown
+    assert "Training took 3.5 days on 8 P100 GPUs, with d<sub>k</sub> fixed." in markdown
 
 
 def test_display_equations_are_math_blocks_not_table_cells() -> None:
