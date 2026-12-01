@@ -110,12 +110,23 @@ def _unfilled(node: Node) -> bool:
     ]
     if any(c.tag == "textarea" and (c.input_value or _label(c)) for c in raw):
         return False
-    if any(c.input_value or c.attrs.get("value") or "checked" in c.attrs for c in fields):
-        return False
+    for field in fields:
+        if field.attrs.get("type") in {"checkbox", "radio"}:
+            if "checked" in field.attrs:
+                return False
+        elif field.input_value or field.attrs.get("value"):
+            return False
     for select in (c for c in raw if c.tag == "select"):
         options = [c for c in walk(select) if c.tag == "option"]
-        if any("selected" in c.attrs for c in options[1:]):
-            return False
+        for index, option in enumerate(options):
+            if "selected" not in option.attrs:
+                continue
+            # A broad first choice is a prompt; a specific first choice still filters.
+            if index or (
+                option.attrs.get("value", _label(option))
+                and not re.match(r"^(?:all|any|select|choose)\b", _label(option))
+            ):
+                return False
     return any(c.tag in {"label", "input", "select"} for c in raw)
 
 
@@ -207,14 +218,16 @@ def _bar_kind(node: Node) -> str:
         return "pager"
     # An auxiliary fragment icon paired with a labelled destination in the same
     # item can identify a view bar, but only alongside a document pager.
-    paired = any(
-        c.tag == "li"
+    paired = sum(
+        1
+        for c in node.children
+        if c.tag == "li"
         and len(anchors := _anchors(c)) == 2
         and _help_image(anchors[1])
         and _label(anchors[0])
-        for c in node.children
     )
-    if paired and 2 <= len([a for a in links if _label(a)]) <= 6:
+    labelled = sum(bool(_label(a)) for a in links)
+    if labelled >= 2 and paired >= (1 if labelled <= 6 else 2):
         return "views"
     return ""
 

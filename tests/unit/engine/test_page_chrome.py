@@ -257,3 +257,38 @@ def test_repeated_pager_still_ends_a_provision_before_the_downloads() -> None:
         title=TITLE,
     )
     assert "Download file" in body and "Download file" not in select(body, "Section 5", 30000).text
+
+
+def test_long_unmarked_document_bar_and_unchecked_filter_values() -> None:
+    def view(i: int) -> Node:
+        icon = n("a", "", n("img", alt="Help about this view", src="/icon"), href=f"#hint-{i}")
+        return n("li", "", link(f"Edition {i}", f"/editions/{i}"), icon)
+
+    tabs = n("ul", "", *(view(i) for i in range(9)))
+    pager = n("ul", "", n("li", "", link("Next", "/next", rel="next")))
+    form = n(
+        "form",
+        "",
+        n("label", "Current only"),
+        n("input", type="checkbox", value="yes"),
+        action="/filter",
+    )
+    main = read(form, HEADING, tabs, pager, PARA, title=TITLE)
+    assert "Current only" not in main and "Edition 8" not in main and "Help about" not in main
+    assert "[Next]" in main
+
+
+def test_a_specific_selected_option_is_a_value_even_when_it_is_first() -> None:
+    form = n(
+        "form",
+        "",
+        n("label", "Region:"),
+        n(
+            "select",
+            "",
+            n("option", "East", value="east", selected=""),
+            n("option", "West", value="west"),
+        ),
+        action="/filter",
+    )
+    assert "Region:" in read(form, HEADING, PARA, title=TITLE)
