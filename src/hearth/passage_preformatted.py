@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, is_list_item, prefix, prose_parts
 from hearth.sections import fence_after_line
 
@@ -257,7 +258,8 @@ def _reference_match(query: str, page: Sequence[Block], limit: int) -> re.Patter
         if value:
             pattern = re.compile(r"(?<![\w./-])(?:" + value + ")" + boundary, re.I)
             if any(
-                pattern.search(b.text) and len(b.text) + len(prefix(None, b)) <= limit for b in page
+                pattern.search(compatible(b.text)) and len(b.text) + len(prefix(None, b)) <= limit
+                for b in page
             ):
                 return pattern
     return None
