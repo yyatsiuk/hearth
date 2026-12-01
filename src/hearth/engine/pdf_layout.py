@@ -156,7 +156,21 @@ def _column_start(lines: list[list[Glyph]], index: int) -> bool:
     )
 
 
-def _inline_runs(lines: list[list[Glyph]], row: list[int]) -> Iterable[list[int]]:
+def _columns(lines: list[list[Glyph]], run: list[int]) -> Iterable[tuple[list[int], bool]]:
+    """Separate aligned columns unless consecutive body fragments enclose later-painted text."""
+    places = {index: place for place, index in enumerate(run)}
+    start, filled_through = 0, -1
+    for place, index in enumerate(run):
+        if place > filled_through and place and _column_start(lines, index):
+            yield run[start:place], filled_through >= start
+            start = place
+        closing = places.get(index + 1, -1)
+        if closing > place + 1 and all(i > index + 1 for i in run[place + 1 : closing]):
+            filled_through = max(filled_through, closing)
+    yield run[start:], filled_through >= start
+
+
+def _inline_runs(lines: list[list[Glyph]], row: list[int]) -> Iterable[tuple[list[int], bool]]:
     """Groups of physically adjoining line fragments, in reading order on one baseline."""
     run: list[int] = []
     for index in sorted(row, key=lambda i: lines[i][0].ox):
@@ -165,22 +179,21 @@ def _inline_runs(lines: list[list[Glyph]], row: list[int]) -> Iterable[list[int]
             end = lines[run[-1]][-1]
             gap = start.ox - end.x1
             size = min(start.size, end.size)
-            # An overhang or word space can join. A new aligned column can have a tiny gutter.
-            if not -size * 0.1 <= gap <= size * 0.4 or _column_start(lines, index):
-                yield run
+            # Only allow an overhang or a word space between the pieces of an inline run.
+            if not -size * 0.1 <= gap <= size * 0.4:
+                yield from _columns(lines, run)
                 run = []
         run.append(index)
-    yield run
+    yield from _columns(lines, run)
 
 
-def _late_text(lines: list[list[Glyph]], run: list[int]) -> bool:
+def _late_text(lines: list[list[Glyph]], run: list[int], bounded: bool) -> bool:
     if len(run) < 2 or run == list(range(run[0], run[0] + len(run))):
         return False
     parts = ["".join(g.text for g in lines[i]).strip() for i in run]
     if not all(parts) or not any(ch.isalpha() for text in parts for ch in text):
         return False  # Standalone spaces and matrix delimiters are not interposed words.
-    places = {index: place for place, index in enumerate(run)}
-    if any(places.get(index + 1, -1) > place + 1 for index, place in places.items()):
+    if bounded:
         return True  # A later text run fills a hole between consecutive pieces of the body.
     # At a line's edge there is no second piece enclosing the hole. Require a wrapping
     # line across the join, or a printed boundary that touches the adjoining run.
@@ -219,8 +232,8 @@ def _inline_order(blocks: list[list[list[Glyph]]]) -> list[list[list[Glyph]]]:
     for row in rows.values():
         if len(row) < 2:
             continue
-        for run in _inline_runs(lines, row):
-            if _late_text(lines, run):
+        for run, bounded in _inline_runs(lines, row):
+            if _late_text(lines, run, bounded):
                 for i in run:
                     replacements[i] = []
                 replacements[min(run)] = [glyph for i in run for glyph in lines[i]]

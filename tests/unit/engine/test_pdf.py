@@ -18,6 +18,19 @@ def resource(body: bytes) -> RawResource:
     )
 
 
+def test_late_painted_words_that_align_across_lines_fill_both_sentences() -> None:
+    pdf = PdfBuilder().page()
+    insert = 50 + stringWidth("Clients", "Helvetica", 10) + 2.5
+    rows = ((100, "NEVER", "retry terms."), (112, "OFTEN", "close streams."))
+    for y, word, suffix in rows:
+        pdf.text(50, y, "Clients", size=10)
+        pdf.text(insert + stringWidth(word, "Helvetica-Bold", 10) + 2.5, y, suffix, size=10)
+    for y, word, _ in rows:
+        pdf.text(insert, y, word, size=10, font="hebo")
+    doc = read_pdf(resource(pdf.build()))
+    assert "Clients NEVER retry terms. Clients OFTEN close streams." in doc.markdown
+
+
 def test_two_column_reading_order_headings_and_hyphenation() -> None:
     pdf = PdfBuilder()
     pdf.page(width=600, height=800)
