@@ -5,7 +5,7 @@ from dataclasses import replace
 from urllib.parse import parse_qsl, urlsplit
 
 from hearth.search.fusion import FusedResult
-from hearth.search.page_alias import Alias, category_file, dated_category_copy, selectors
+from hearth.search.page_alias import Alias, selectors
 
 type _AddressKey = tuple[str, int | None, str, str]
 type _QueryKey = tuple[str, int | None, str, str]
@@ -64,32 +64,6 @@ class _Groups:
         self.parent[max(left, right)] = min(left, right)
 
 
-def _category_articles(ordered: Sequence[FusedResult], groups: _Groups) -> list[int]:
-    files: dict[tuple[str, int | None, str], list[tuple[int, bool]]] = {}
-    articles: list[int] = []
-    for i, row in enumerate(ordered):
-        parts = _url_parts(row.result.url)
-        if not parts:
-            continue
-        host, port, path, query = parts
-        filename = category_file(path)
-        if not filename or (
-            query and any(k != "refresh" for k, _ in parse_qsl(query, keep_blank_values=True))
-        ):
-            continue
-        category = path.startswith("/category/")
-        matches = files.setdefault((host, port, filename), [])
-        for j, other_category in matches:
-            if category == other_category:
-                continue
-            article, wrapper = (j, i) if category else (i, j)
-            if dated_category_copy(ordered[article].result, ordered[wrapper].result, filename):
-                groups.join(article, wrapper)
-                articles.append(article)
-        matches.append((i, category))
-    return articles
-
-
 def merge_same_pages(ordered: Sequence[FusedResult]) -> tuple[FusedResult, ...]:
     """Keep the best slot. Retain each address as evidence until all listings are seen."""
     groups = _Groups(len(ordered))
@@ -127,21 +101,16 @@ def merge_same_pages(ordered: Sequence[FusedResult]) -> tuple[FusedResult, ...]:
                 ):
                     groups.join(previous, index)
             matches.append((alias, index))
-    articles = _category_articles(ordered, groups)
-    preferred = {groups.first(i): i for i in articles}
     kept: dict[int, FusedResult] = {}
     for index, item in enumerate(ordered):
         root = groups.first(index)
-        if root == index and root in preferred and index != preferred[root]:
-            article = ordered[preferred[root]]
-            kept[root] = _merged(article, item, article.result.url)
-        elif root == index:
+        if root == index:
             url = shorter.get(index, (0, item.result.url))[1]
             kept[root] = (
                 item
                 if url == item.result.url
                 else replace(item, result=item.result.model_copy(update={"url": url}))
             )
-        elif index != preferred.get(root):
+        else:
             kept[root] = _merged(kept[root], item, kept[root].result.url)
     return tuple(kept.values())
