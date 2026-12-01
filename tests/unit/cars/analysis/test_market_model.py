@@ -137,7 +137,8 @@ def test_unknown_trim_is_priced_at_the_sample_mix_not_the_cheapest_cars_trim() -
 
 @pytest.mark.parametrize(
     ("cheap", "long_range", "standard"),
-    # Measured with the reference trim taken in price order (main at 993521c).
+    # Measured before unknown and rare trims were priced at the sample's trim mix, with the
+    # reference trim taken in price order.
     [("Standard Range Plus", 20513.54, 17910.20), ("Long Range", 20495.23, 17928.09)],
 )
 def test_a_known_common_trim_keeps_its_estimate(

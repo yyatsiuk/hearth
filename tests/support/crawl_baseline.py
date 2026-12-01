@@ -1,6 +1,6 @@
-"""Exact original-source benchmark: uv run python -m tests.support.crawl_baseline.
+"""Exact original-source benchmark: uv run python -m tests.support.crawl_baseline --revision <rev>.
 
-Archives a3bc8dd under a fresh HEARTH_HOME; a subprocess imports that archived src
+Archives the given revision under a fresh HEARTH_HOME; a subprocess imports that archived src
 before the installed checkout. Uses the current venv's dependencies and identical
 authored site, output checks, traffic observations and Chrome RSS sampler.
 """
@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 class Arguments(BaseModel):
     model_config = ConfigDict(frozen=True)
     pages: int = Field(default=200, ge=2, le=500)
-    revision: str = Field(default="a3bc8dd", pattern=r"^[0-9a-f]{7,40}$")
+    revision: str = Field(pattern=r"^[0-9a-f]{7,40}$")
     child_home: Path | None = None
 
 
@@ -186,7 +186,11 @@ async def original_run(home: Path, arguments: Arguments) -> dict[str, object]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pages", type=int, default=200)
-    parser.add_argument("--revision", default="a3bc8dd")
+    parser.add_argument(
+        "--revision",
+        required=True,
+        help="Hex revision in this checkout to archive and benchmark",
+    )
     parser.add_argument("--child-home", type=Path, help=argparse.SUPPRESS)
     arguments = Arguments(**vars(parser.parse_args()))
     logging.basicConfig(level=logging.INFO, format="%(message)s")

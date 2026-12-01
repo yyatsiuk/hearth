@@ -54,13 +54,11 @@ a nonzero result even when a downstream exception handler catches the denial. An
 panel, absent fixture, wrong claim, or failed gate also exits nonzero. A source that supplied
 usable observations yet failed to establish the answer may legitimately score partial.
 
-## Verification in the analysis worktree
+## Recorded verification (2026-11-25)
 
-All ten provider families were loaded from committed sibling sources into worktree-local
-scratch space. Their revisions were marketplaces and classifieds `ec17f58`, dealers and retailers
-`6914046`, enthusiast and salvage `4e83077`, official and history `6bc0ffb`, and guides and
-manufacturers `3e9ee27`. The branch has only the shared core and analysis, so running the
-panel here without that overlay reports the absent providers as unavailable.
+The scores below were recorded on the builds of 2026-11-25 across all ten provider families
+(marketplaces and classifieds, dealers and retailers, enthusiast and salvage, official and
+history, and guides and manufacturers).
 
 The standalone replay scored **39 answered, 1 partial, 0 unavailable, 0 wrong**. All **140/140**
 dated gold assertions passed. C03's partial reflects the unverified pickup radius and passed its

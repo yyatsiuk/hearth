@@ -16,7 +16,7 @@ The engine recorder keeps each engine’s response to each distinct query, inclu
 
 ## What the first 60 questions showed before implementation
 
-This diagnosis used the original panel on `7d3dcac`. Each column assigns one outcome to each required source–answer pair. Evidence and deep search each had 81 pairs. The supplied-URL calls had eight.
+This diagnosis used the original panel on the first build of 2026-11-20 (before the evidence and comparison-search changes). Each column assigns one outcome to each required source–answer pair. Evidence and deep search each had 81 pairs. The supplied-URL calls had eight.
 
 | Observed outcome | Default evidence | Deep search | Supplied URL |
 |---|---:|---:|---:|
@@ -43,7 +43,7 @@ A link to a missing accepted URL appeared in a returned page for 11 of the 35 ev
 
 ## Results on November 20, 2026
 
-Each tool cell gives three counts in order. The first counts tasks that displayed **all required sources**, the second counts tasks with **all answers under their required sources**, and the third counts tasks where **all required sources carried a date**. The final column combines source-bound answers across the calls for one question. A supplied URL goes only to the scrape call. Arrows run from `7d3dcac` to `53e8d5b`.
+Each tool cell gives three counts in order. The first counts tasks that displayed **all required sources**, the second counts tasks with **all answers under their required sources**, and the third counts tasks where **all required sources carried a date**. The final column combines source-bound answers across the calls for one question. A supplied URL goes only to the scrape call. Arrows run from the first build of 2026-11-20 to the second build of 2026-11-20 (after surfacing page evidence in deep search and searching each item in comparisons).
 
 | Kind | Tasks | Evidence B → A | Deep search B → A | Supplied URL B → A | Combined complete |
 |---|---:|---|---|---|---|
@@ -71,7 +71,7 @@ On the original 60 questions, the combined calls completed 24 before and 31 afte
 - Holding the final deep rankings, reads and engine snippets fixed, stripping only the labelled page passages lowers complete deep answers from 23 to 14. On the same replies, 22 required facts already appeared in the listings, and 35 appeared with the passages. NASA’s Pluto fact sheet, for example, supplied the requested equatorial diameter in the page passage.
 - Across all three calls on the same candidate replies, keeping the page passages raised complete questions from 25 to 31. Three German government pages had DNS errors in the baseline evidence reads and loaded successfully in the after arm. All three entered the final deep top ten, and their engine snippets already contained the answers. Two had already been answered by baseline evidence. Thus one combined gain on the original panel coincided with a live-site recovery.
 - The 48 known-item searches passed in both runs, at identical per-case ranks, with all four site restrictions honored. Median search time was 1.8 s before and 1.6 s after. [Paired ranks and times](known-items.tsv).
-- An actual MCP `tools/list` handshake measured 11,914 → 11,885 characters for the 14-tool set and 6,311 → 6,282 for the four-tool set, serialized as compact JSON. Both shrank by 29 characters. The earlier README numbers of 11,822 and 6,263 were measured on November 19. Ten already-open MCP versions spanning `4b5833d` to `d2d6ac3` read a cached deep reply from the upgraded daemon. The PID and policy fingerprint stayed stable.
+- An actual MCP `tools/list` handshake measured 11,914 → 11,885 characters for the 14-tool set and 6,311 → 6,282 for the four-tool set, serialized as compact JSON. Both shrank by 29 characters. The earlier README numbers of 11,822 and 6,263 were measured on November 19. Ten already-open MCP versions spanning the builds of 2026-11-19 to 2026-11-20 read a cached deep reply from the upgraded daemon. The PID and policy fingerprint stayed stable.
 
 ### Remaining misses across all 64 questions
 
@@ -129,7 +129,7 @@ Run from the checkout containing these eval scripts after `uv sync`. This comman
 uv run python evals/tools/research_report.py evals/research/before.jsonl evals/research/after.jsonl
 ```
 
-For a new paired run, give each revision its own home and use one private SearXNG for the pair. The recorder listens only on loopback. Both ports must be free.
+For a new paired run, give each revision its own home and use one private SearXNG for the pair. The published numbers were measured on the builds of 2026-11-20, which are older than the public repository's first commit, so the command below reproduces the method on any two revisions you have. The recorder listens only on loopback. Both ports must be free.
 
 ```sh
 set -eu
@@ -147,7 +147,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$run/base"
-git archive 7d3dcac | tar -xf - -C "$run/base"
+git archive <revision> | tar -xf - -C "$run/base"
 
 for panel in original follow-up; do
  for arm in before after; do

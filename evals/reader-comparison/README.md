@@ -71,7 +71,7 @@ Tool versions were not pinned across all four acquisitions. A later hosted deplo
 
 `pdf-raft` is the one case whose definition changed between the Firecrawl score record and the current corpus. The stored requested URL still matches, so all four bodies were rescored against the same current gold. One Firecrawl file also retains its older case name, `protected-npm-express`. Its requested URL, body and metadata match the archive under the current name `code-npm-express` byte for byte. The suite counts the URL once. Dropping the changed Raft case gives full passes of 101/105 for Hearth, 71/105 for Firecrawl, 59/105 for wigolo and 48/105 for PageSift. Reproduce with `report scores.csv --exclude pdf-raft`.
 
-On November 17 local time, Hearth at `50087cd` replayed all 129 stored inputs. Status, recall, structure and noise matched its November 16 live scores for every case. Markdown was byte-identical for 115 of 129. Compared with the older accepted release record, the existing Blind timeout and missing TechCrunch passages still fail. Gutenberg's saved request was rate-limited. This replay checks extraction and leaves live access changes untested.
+On November 17 local time, the build of 2026-11-17 replayed all 129 stored inputs. Status, recall, structure and noise matched its November 16 live scores for every case. Markdown was byte-identical for 115 of 129. Compared with the older accepted release record, the existing Blind timeout and missing TechCrunch passages still fail. Gutenberg's saved request was rate-limited. This replay checks extraction and leaves live access changes untested.
 
 ## Larger comparison panels
 
