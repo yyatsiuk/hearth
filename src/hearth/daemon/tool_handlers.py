@@ -55,6 +55,7 @@ from hearth.output import (
     save_map,
     write_confined,
 )
+from hearth.read_continuation import paginating
 from hearth.read_focus import Export, exporting, focused, previewing, table_url
 from hearth.records_runtime import runtime_name
 
@@ -189,11 +190,14 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     row_page = query is not None and doc.meta.get("table_lookup") == "true"
     paged = None if preview or row_page or not doc.ok else offset
     validate_offset(query, paged)
-    return await call.model_reply(
-        doc,
-        lambda: render_document(doc, max_chars, paged, section, query=query),
-        failed=not doc.ok,
-    )
+    with paginating(
+        url, request.options, section=section, query=query, max_chars=rows_limit, browser=browser
+    ):
+        return await call.model_reply(
+            doc,
+            lambda: render_document(doc, max_chars, paged, section, query=query),
+            failed=not doc.ok,
+        )
 
 
 @tool(
@@ -219,9 +223,10 @@ async def outline(
         options=ScrapeOptions(mode=mode, fresh=fresh, first_page=first_page, timeout_s=timeout_s),
     )
     doc = await call.scrape(request)
-    return await call.model_reply(
-        doc, lambda: render_outline_document(doc, section), failed=not doc.ok
-    )
+    with paginating(url, request.options, section=section):
+        return await call.model_reply(
+            doc, lambda: render_outline_document(doc, section), failed=not doc.ok
+        )
 
 
 @tool(

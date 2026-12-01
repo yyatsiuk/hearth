@@ -18,13 +18,14 @@ from hearth.paging import _slice
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, remember
 from hearth.passages import selection
+from hearth.read_continuation import next_read
 from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line
 from hearth.read_timing import render_step, timeout_hint
 from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
-from hearth.table_hints import row_hints
+from hearth.table_hints import next_row, row_hints
 from hearth.temporal import document_dates, document_period, requested_period
 from hearth.warning_text import ABSTRACT_PREVIEW, explanation
 
@@ -185,12 +186,15 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
             else f" (from {arg('first_page', first)})."
         )
     if last < total:
-        step = (
-            arg("first_page", last + 1)
-            if outline or command() in {"scrape", "outline"}
-            else scrape_step(f"first_page={last + 1}", f"--first-page {last + 1}")
-        )
-        why += f" Next: {step}." if embedded else f" Continue with {step}."
+        if invocation := next_read(first_page=last + 1):
+            fields["next_pages"] = invocation
+        else:
+            step = (
+                arg("first_page", last + 1)
+                if outline or command() in {"scrape", "outline"}
+                else scrape_step(f"first_page={last + 1}", f"--first-page {last + 1}")
+            )
+            why += f" Next: {step}." if embedded else f" Continue with {step}."
     return fields | {"first": first, "last": last, "total": total, "why": why}
 
 
@@ -214,6 +218,9 @@ def _warning_notes(doc: Document, *, outline: bool = False) -> list[str]:
     for warning in dict.fromkeys(doc.diagnostics.warnings):
         if warning not in _WARNING_NOTES and (line := explanation(warning)):
             lines.append(_line(line))
+    lines = [_bounded(line) for line in lines]
+    if step := fields.get("next_pages"):
+        lines.append(f"Next pages: {step}")
     return lines
 
 
@@ -288,12 +295,13 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
         lines.append(" · ".join(parts))
     if doc.meta.get("html_source") == "http_first":
         lines.append(_plain_note(doc, outline))
+    lines = [_bounded(line) for line in lines]
     if doc.diagnostics.warnings:
-        lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
+        lines.append(_bounded("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings)))
         lines.extend(_warning_notes(doc, outline=outline))
     if "archived_copy" in doc.diagnostics.warnings and (unlock := doc.meta.get("live_unlock")):
-        lines.append(f"To read the live page, ask the user to run `{_line(unlock)}`.")
-    return [_bounded(line) for line in lines]
+        lines.append(_bounded(f"To read the live page, ask the user to run `{_line(unlock)}`."))
+    return lines
 
 
 def render_header(doc: Document) -> str:
@@ -401,9 +409,13 @@ def render_document(
 def _sequential(markdown: str, max_chars: int, offset: int, *, table: bool = False) -> list[str]:
     lines = []
     body, end = _slice(markdown, max_chars, offset)
+    row_step = None
     if table and not offset:
-        body = row_hints(body)
+        row = next_row(body)
+        row_step = next_read(offset=row) if row is not None else None
+        body = row_hints(body, separate_step=row_step is not None)
     total = len(markdown)
+    continuation = next_read(offset=end) if end < total else None
     if offset or end < total:
         showing = (
             f"Characters {offset + 1:,}-{end:,} of {total:,}."
@@ -413,14 +425,25 @@ def _sequential(markdown: str, max_chars: int, offset: int, *, table: bool = Fal
         if sizing():
             showing = f"Showing characters {offset:,}-{end:,} of {total:,}."
         if end < total:
-            if command() == "scrape":
+            if command() == "scrape" and continuation is None:
                 showing += f" Continue with {arg('offset', end)}."
             if not offset and total >= 3000 and command() == "scrape":
                 showing += f" For a fact, use {arg('query')} instead of {arg('offset')}."
         lines.append(showing)
     opening, closing = _delimiters("page content")
     lines.extend(["", opening, body, closing])
-    if end < total:
+    if row_step:
+        lines.extend(["", "Next rows: " + row_step])
+    elif continuation:
+        lines.extend(
+            [
+                "",
+                f"TRUNCATED at {end:,} of {total:,} characters. "
+                f"Use {arg('save_to')} to save the complete read.",
+                "Next: " + continuation,
+            ]
+        )
+    elif end < total:
         lines.extend(
             [
                 "",

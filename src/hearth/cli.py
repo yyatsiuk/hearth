@@ -36,6 +36,7 @@ from hearth.models import (
     BrowserChoice,
     DocStats,
     Document,
+    ScrapeOptions,
     TimeRange,
 )
 from hearth.output import (
@@ -44,6 +45,7 @@ from hearth.output import (
     save_section,
 )
 from hearth.policy_files import PolicyError
+from hearth.read_continuation import paginating
 from hearth.tool_sets import ToolSet
 
 app = typer.Typer(
@@ -258,7 +260,12 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     if json_output:
         typer.echo(document.model_dump_json(indent=2))
     else:
-        with replying("cli", "scrape"):
+        with (
+            replying("cli", "scrape"),
+            paginating(
+                url, ScrapeOptions(), section=section, query=query, max_chars=max_chars, local=True
+            ),
+        ):
             typer.echo(
                 _guard(lambda: render_document(document, max_chars, offset, section, query=query))
             )

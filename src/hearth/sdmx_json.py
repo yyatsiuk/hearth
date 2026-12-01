@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from hearth.caller import arg, command, data_body, scrape_step
 from hearth.data_tree import Data, Number
+from hearth.read_continuation import next_read
 from hearth.table_hints import row_hints
 
 _KEY = re.compile(r"\d+(?::\d+)*")
@@ -332,6 +333,11 @@ def render(table: SdmxTable, query: str | None, limit: int, offset: int) -> tupl
     )
     step = f"Next rows: {next_page}; " if end < total else ""
     footer = step + f"{arg('query')} selects rows by their labels and periods; " + data_body()
+    if end == offset and end < total:
+        footer = f"Increase {arg('max_chars')} to show the next row. " + data_body()
+    elif end < total and (concrete := next_read(offset=end)):
+        footer = f"{arg('query')} selects rows by their labels and periods; " + data_body()
+        footer += "\nNext rows: " + concrete
     return "SDMX observations, one row each:", _joined(lead, "\n".join(lines)), footer
 
 

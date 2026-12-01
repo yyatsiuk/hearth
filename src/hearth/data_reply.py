@@ -15,6 +15,7 @@ from hearth.json_object import object_view
 from hearth.json_records import NoRecords, Records, facts, find_records, weight
 from hearth.json_rows import names_a_field, rows_view
 from hearth.json_terms import Ask
+from hearth.read_continuation import next_read
 from hearth.xml_lists import harmonized
 
 # Short JSON responses often contain only a handful of complete records.
@@ -192,7 +193,11 @@ def _rows(
             if command() == "scrape"
             else scrape_step(f"offset={reply.next_offset}", f"--offset {reply.next_offset}")
         )
-        step = f"Next records: {next_rows}; "
+        if concrete := next_read(offset=reply.next_offset):
+            body += "\nNext records: " + concrete
+            step = ""
+        else:
+            step = f"Next records: {next_rows}; "
     else:
         step = ""
     label = "Records, one line each, the asked fields first:" if ask else "Records, one line each:"
