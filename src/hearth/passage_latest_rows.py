@@ -20,9 +20,11 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from hearth.passage_blocks import Block, assemble, is_list_item, table_rows
+from hearth.passage_dated_updates import UpdatePick, dated_updates, update_words
 from hearth.passage_row_dates import (
     Key,
     asked_date,
+    asks_for_history,
     cell_date,
     latest_words,
     prints_day,
@@ -68,6 +70,7 @@ class Pick:
     note: str
     omitted: int  # dated rows not shown
     answered: frozenset[str]  # asked words the pick answers: "latest", a date as written
+    updates: UpdatePick | None = None
 
 
 def _words(text: str) -> frozenset[str]:
@@ -162,7 +165,10 @@ def _named(dated: _Dated, query: str, answered: frozenset[str]) -> bool:
 
 
 def _dated_table(page: Sequence[Block], query: str, answered: frozenset[str]) -> _Dated | None:
-    found = [d for d in (*_runs(page), *_tables(page)) if _named(d, query, answered)]
+    # A dated prose log can also look like a table of short rows. A request for its
+    # history bypasses both shortcuts. Actual price tables still answer latest-value queries.
+    runs = iter(()) if asks_for_history(query) else _runs(page)
+    found = [d for d in (*runs, *_tables(page)) if _named(d, query, answered)]
     if not found:
         return None
     asked = _words(query)
@@ -229,7 +235,7 @@ def _on_date(dated: _Dated, written: str, key: Key, limit: int) -> Pick | None:
 
 def dated_question(query: str) -> bool:
     """Whether a question asks for the latest value or names one full date."""
-    return bool(latest_words(query) or asked_date(query))
+    return bool(latest_words(query) or update_words(query) or asked_date(query))
 
 
 def dated_pick(page: Sequence[Block], query: str, limit: int) -> Pick | None:
@@ -239,6 +245,9 @@ def dated_pick(page: Sequence[Block], query: str, limit: int) -> Pick | None:
     A date the page prints as asked is left to the row keys (passage_row_keys.py), which
     already find its row.
     """
+    if (cues := update_words(query)) and (updates := dated_updates(page, query, cues, limit)):
+        answered = frozenset(cues) | {word for cue in cues for word in cue.split()}
+        return Pick(updates.blocks, "", 0, answered, updates)
     if words := frozenset(latest_words(query)):
         # "this week" asks for a time; its "week" names no table.
         dated = _dated_table(page, query, _words(" ".join(words)))

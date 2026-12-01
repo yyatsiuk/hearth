@@ -1,10 +1,12 @@
 """A question can identify a whole section, an item, or one value in a list."""
 
+from hearth.document_output import render_document
 from hearth.passage_blocks import assemble, blocks
 from hearth.passage_definitions import with_terms
 from hearth.passage_history import History, remember
 from hearth.passage_quantity_item import quantity_item
 from hearth.passages import select, selection
+from tests.support.fake_engine import page as document
 
 
 def test_distinctive_heading_leads_and_keeps_its_entire_subtree() -> None:
@@ -161,3 +163,60 @@ def test_asking_for_a_whole_section_keeps_the_prose_beside_its_table() -> None:
     )
     text = select(page, "elastic methods", 250).text
     assert "Keep this opening." in text and "Keep the tail, too." in text and "8 m" in text
+
+
+def test_a_short_page_quotes_the_named_section_and_ends_with_one_whole_page_hint() -> None:
+    markdown = "# Operations\n\n## Elastic methods\n\nBend the wire.\n\n## Other methods\n\nCut it."
+    question = "elastic methods"
+    reply = render_document(
+        document("https://example.com/guide", text=markdown), 800, query=question
+    )
+    assert "Bend the wire." in reply and "Cut it." not in reply
+    assert reply.count("write the whole page") == 1 and reply.endswith("write the whole page.")
+    assert select(markdown, "methods", 800).text == markdown
+
+
+def test_a_how_to_question_keeps_the_commands_under_its_action_heading() -> None:
+    markdown = (
+        "# Workshop\n\n## Winding up a spool\n\nBrace the base.\n\n### Procedure\n\n"
+        "Start the motor:\n\n```sh\nlever --clockwise\n```\n\n"
+        "## Maintenance\n\nNever wind up a spool while replacing the catch.\n\n"
+        "## Costs\n\n" + "New parts cost extra. " * 30
+    )
+    text = select(markdown, "How do I wind up a spool?", 350).text
+    assert "## Winding up a spool" in text and "```sh\nlever --clockwise\n```" in text
+    assert "Maintenance" not in text and "Costs" not in text
+    other = markdown.replace("Winding up a spool", "Winding down the motor")
+    text = select(other, "How do I wind up a spool?", 350).text
+    assert "Never wind up a spool while replacing the catch." in text
+
+
+def test_long_introduction_leaves_room_for_the_named_procedures_first_fence() -> None:
+    markdown = (
+        "# Equipment\n\n## Bracing a rail\n\n"
+        + "Always examine every fitting first. " * 16
+        + "\n\nEngage the clamp:\n\n```sh\nclamp --close\n```\n\n"
+        "## Repair\n\nTo brace a rail, get replacement pins."
+    )
+    text = select(markdown, "How to brace a rail?", 180).text
+    assert len(text) <= 180
+    assert "## Bracing a rail" in text
+    assert "Engage the clamp:\n\n```sh\nclamp --close\n```" in text
+    assert "replacement pins" not in text
+    # At a budget too small even for the fence with its heading, keep an honest prefix.
+    tiny = select(markdown, "How to brace a rail?", 54).text
+    assert len(tiny) <= 54 and "```" not in tiny
+
+
+def test_a_subheading_that_repeats_the_action_keeps_its_command_before_preparation() -> None:
+    markdown = (
+        "# Equipment\n\n## Moving a rail\n\n### Checking the pins\n\n"
+        "```sh\ninspect --pins\n```\n\n"
+        + "There must be enough clearance. "
+        * 30
+        + "\n\n### Moving into position\n\nEngage the lift:\n\n```sh\nlever --raise\n```"
+        "\n\n## Cleaning rails\n\nDo not move a rail that is still wet."
+    )
+    text = select(markdown, "How can I move the rail?", 200).text
+    assert "### Moving into position" in text and "lever --raise" in text
+    assert "Cleaning rails" not in text

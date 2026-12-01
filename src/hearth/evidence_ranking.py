@@ -21,7 +21,7 @@ from hearth.evidence_values import (
     has_amount,
 )
 from hearth.passage_blocks import Block, assemble
-from hearth.passage_ranking import Candidate, Evidence, Terms, rank_collection
+from hearth.passage_ranking import Candidate, Evidence, Terms, list_introductions, rank_collection
 from hearth.passage_tables import Question as TableQuestion
 from hearth.passage_tables import row_priority
 from hearth.passage_units import Unit
@@ -196,6 +196,7 @@ def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
     q = page.question
     table_query = TableQuestion.parse(q.asked)
     quote = _shingles(page.source.snippet) - _shingles(q.asked)
+    ranked = list_introductions(page.source.page, ranked, page.evidence)
     for c in _examples(page, ranked):
         blocks = [page.source.page[k] for k in c.unit.indices]
         text = " ".join(b.text for b in blocks)
