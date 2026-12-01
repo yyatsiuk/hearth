@@ -508,12 +508,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     embedded = not outline and command() not in {"scrape", "outline"}
     if doc.cached and doc.meta.get("host_refused"):
         # Another address of this host was refused in the same call (sibling_refusals.py).
-        status += (
-            f" (host refused another URL {cache_age(doc)} ago; try {fresh})"
-            if embedded
-            else f" (the same host refused another address {cache_age(doc)} ago; "
-            f"{fresh} asks this address)"
-        )
+        status += f" (the same host refused another address {cache_age(doc)} ago)"
     elif doc.cached and doc.meta.get("recent_failure"):
         # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
         status += (
@@ -530,7 +525,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
         age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
         refresh = (
             ""
-            if doc.meta.get("host_pause_until")
+            if doc.meta.get("host_pause_until") or doc.status == "blocked"
             else f"; {fresh}"
             if embedded
             else f"; {fresh} asks the site again"

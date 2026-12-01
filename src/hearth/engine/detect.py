@@ -605,6 +605,10 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
 # A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
 # of an http fallback answered "Check the URL and network connection").
 REFUSAL_STEPS = {
+    "script_error": (
+        "A script failed while hearth was reading the page. Open it in your browser "
+        "or use another source."
+    ),
     "browser_refused": (
         "Chrome inside hearth refused this read; it is not the site's answer or a network "
         "fault. Do not retry; tell the user, and open the address in the user's own browser."
@@ -617,6 +621,13 @@ REFUSAL_STEPS = {
 
 
 def network_kind(message: str) -> str:
+    # Playwright prefixes an exception from evaluated JavaScript with the operation.
+    if re.match(
+        r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "
+        r"(?:[A-Za-z]*Error|DOMException):",
+        message,
+    ):
+        return "script_error"
     message = message.lower()
     for kind, signals in [
         ("browser_refused", ("browser_refused", "err_blocked_by_client")),

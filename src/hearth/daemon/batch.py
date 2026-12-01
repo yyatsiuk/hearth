@@ -20,7 +20,12 @@ from hearth.daemon.batch_protocol import BATCH_LIMIT_S
 from hearth.daemon.documents import failed_document, save_page, scrape_page
 from hearth.daemon.schemas import BatchRequest, BatchRowRequest
 from hearth.engine.adapters.registries import record_address
-from hearth.engine.sibling_refusals import HostRefusals, host_refusals, sibling_answer
+from hearth.engine.sibling_refusals import (
+    HostRefusals,
+    host_refusals,
+    record_refusal,
+    sibling_answer,
+)
 from hearth.engine.signed_in import SignedIn, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOptions
@@ -167,11 +172,26 @@ async def _read(
     deadline = timing.call_deadline
     assert deadline is not None
     check = BulkAfterCheck(partial(connected.before_copy, i, url)) if connected else None
+    page_deadline = timing.started_at + request.options.budget_s
+    # An explicit caller deadline includes even the wait for the first response.
+    ends = min(page_deadline, deadline) if request.options.timeout_s else deadline
+    limit = asyncio.timeout_at(ends)
+
+    def retain(public: Document) -> None:
+        # Once a block is known, queueing and optional retries share a single read's
+        # wall-clock budget. Return the observed refusal if its recovery runs out of time.
+        timing.retained_document = public
+        if page_deadline < ends:
+            limit.reschedule(page_deadline)
+
+    timing.retain_refusal = retain
     token = timing_scope.set(timing)
     try:
         with signed_in_scope(check):
-            async with asyncio.timeout_at(deadline):
+            async with limit:
                 doc = await _read_public(engine, request, url, deadline)
+                if doc.status == "blocked" and timing.retained_document is None:
+                    retain(doc)
                 if connected and check and not check.in_ladder:
                     doc = await connected.after_public(i, url, request.options, doc)
         if asyncio.get_running_loop().time() <= deadline:
@@ -179,7 +199,13 @@ async def _read(
     except TimeoutError:
         pass
     finally:
+        timing.retain_refusal = None
         timing_scope.reset(token)
+    if timing.retained_document is None and ends < deadline:
+        return _expired(url, timing, started=True, batch=request.urls, page_limit=True)
+    if timing.retained_document is not None and page_deadline < deadline:
+        record_refusal(timing.retained_document)
+        return timing.retained_document
     return (connected.public.get(i) if connected else None) or _expired(
         url, timing, started=True, batch=request.urls
     )
@@ -222,12 +248,20 @@ async def _save(output: BatchOutput | None, doc: Document, i: int, *, overwrite:
 
 
 def _expired(
-    url: str, timing: ReadTiming, *, started: bool, batch: tuple[str, ...] = ()
+    url: str,
+    timing: ReadTiming,
+    *,
+    started: bool,
+    batch: tuple[str, ...] = (),
+    page_limit: bool = False,
 ) -> Document:
+    if timing.retained_document is not None:
+        return timing.retained_document
     queued = timing.reader.started or timing.host.started
     not_started = not started or (queued and not timing.site.started)
+    limit_name = "page deadline" if page_limit else "batch deadline"
     evidence = timing.describe(
-        "Read did not start before the batch deadline" if not_started else "Read timed out"
+        f"Read did not start before the {limit_name}" if not_started else "Read timed out"
     )
     return Document(
         url=url,
@@ -404,7 +438,9 @@ def _skip_note(reason: str) -> SignedIn:
     # A single read meets the same hourly limit; only the deadline and the batch cap are the
     # batch's own.
     step = "Retry after that hour has passed." if "hourly" in reason else "Read this address alone."
-    message = f"Skipped the retry through your Chrome due to {reason}. {step}"
+    message = f"Skipped the retry through your Chrome due to {reason}."
+    if reason != _SAME_HOST:
+        message += " " + step
     return SignedIn(warning=message, step=message)
 
 
