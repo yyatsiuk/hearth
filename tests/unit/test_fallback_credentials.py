@@ -141,7 +141,7 @@ async def test_keychain_timeout_reaps_process(monkeypatch: pytest.MonkeyPatch) -
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", subprocess)
-    monkeypatch.setattr(credentials, "_KEYCHAIN_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(credentials, "_COMMAND_TIMEOUT_S", 0.01)
     assert await load_api_key("keychain:synthetic-service") is None
     assert stopped.is_set()
 
@@ -155,3 +155,33 @@ async def test_non_ascii_and_del_keys_are_rejected_before_http_header_encoding(
     monkeypatch.setenv("HEARTH_SYNTHETIC_KEY", key)
     assert await load_api_key("env:HEARTH_SYNTHETIC_KEY") is None
     assert key not in caplog.text
+
+
+async def test_github_cli_runs_fixed_command_with_desktop_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    expected = [str(tmp_path / "gh"), "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
+    checked: list[str] = []
+
+    def which(candidate: str) -> str | None:
+        checked.append(candidate)
+        return candidate if candidate == expected[2] else None
+
+    async def subprocess(*args: str, **kwargs: object) -> object:
+        assert args == (expected[2], "auth", "token", "--hostname", "github.com")
+        assert kwargs["stderr"] == kwargs["stdin"] == asyncio.subprocess.DEVNULL
+        stdout = asyncio.StreamReader()
+        stdout.feed_data(b"obviously-invented-for-tests\n")
+        stdout.feed_eof()
+
+        async def wait() -> int:
+            return 0
+
+        return SimpleNamespace(stdout=stdout, returncode=0, wait=wait)
+
+    monkeypatch.setattr("shutil.which", which)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", subprocess)
+    key = await load_api_key("gh-cli")
+    assert key and key.get_secret_value() == "obviously-invented-for-tests"
+    assert checked == expected[:3]
