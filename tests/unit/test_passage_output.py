@@ -41,7 +41,7 @@ def test_shared_passage_is_shown_once_in_each_kind_of_reply() -> None:
         assert len(bodies) == 2 and bodies[0] == shared
         assert "Cache writes are atomic." in bodies[1] and text.count(shared) == 1
         assert "Repeated passages already shown in: " + URL in text
-        assert "showing 6 of 12 words" in text
+        assert "showing about 6 of 12 words" in text
     # The first passage alone fills the budget. The second page can spend it on new evidence.
     short = render_batch((a, b), len(shared), query="cache")
     assert BODY.findall(short)[1][1].endswith("Cache writes are atomic.")

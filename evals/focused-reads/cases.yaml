@@ -184,7 +184,7 @@
 - id: word-stated-absent          # events E6: "Nothing matched" on a 201,848-character page
   pages: [fandango-palo-alto]
   query: Wicked
-  needles: ['[private text removed]', 'of 2,838 words']
+  needles: ['the text read (3,837 words) does not contain "Wicked"', 'of 3,837 words']
   max_reply: 1500
 
 - id: [private text removed]  # research S3: "Nothing matched", the date in the first lines
@@ -257,7 +257,7 @@
   pages: [[private text removed]]
   query: [private text removed]
   max_chars: 3000
-  needles: ["[private text removed]", "of 819 words"]
+  needles: ["[private text removed]", "of 1,273 words"]
   max_reply: 4000
 
 - id: page-without-price          # events E1: "35 of 546 words", only "Mobile Tickets"
@@ -643,7 +643,7 @@
   pages: [koreapost-shown-words]
   query: "주소 전화번호 소공로"
   needles:
-    - "51 of 434 words"
+    - "showing about 51 of 71 words"
     - "소공로 70"
   absent:
     - "410 of 434"

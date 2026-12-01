@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -31,6 +32,27 @@ def word_count(text: str) -> int:
     """
     remainder, characters = _CJK.subn(" ", text)
     return characters + len(remainder.split()) if characters else len(text.split())
+
+
+def _word_occurrences(text: str) -> Counter[str]:
+    if not _CJK.search(text):
+        return Counter(text.split())
+    counts = Counter(_CJK.findall(text))
+    counts.update(_CJK.sub(" ", text).split())
+    return counts
+
+
+def passage_word_counts(source: str, quoted: str) -> tuple[int, int]:
+    """Count source Markdown words in the quote and in the full page or section.
+
+    A passage may repeat a heading or table header for context. Each word can
+    contribute only as many occurrences as the source contains.
+    """
+    if quoted == source:
+        total = word_count(source)
+        return total, total
+    available = _word_occurrences(source)
+    return (_word_occurrences(quoted) & available).total(), available.total()
 
 
 def has_cjk(text: str) -> bool:

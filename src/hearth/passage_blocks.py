@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
@@ -384,32 +385,69 @@ def _new_headings(previous: Block | None, block: Block) -> list[Heading]:
     return headings
 
 
-def prefix(previous: Block | None, block: Block) -> str:
-    """The exact display cost of the gap and any new headings before this block."""
-    start = 0
-    if previous:
-        start = previous.source_end_word or (previous.word_start + previous.words)
+def _prefix_context(previous: Block | None, block: Block) -> tuple[int, list[Heading]] | None:
+    start = (previous.source_end_word or (previous.word_start + previous.words)) if previous else 0
     if previous and block.path == previous.path and block.word_start == start:
-        return block.joiner
+        return None
     headings = _new_headings(previous, block)
     gap = block.word_start - start - sum(h.words for h in headings if h.word_start >= start)
-    pieces = [""] if previous else []
-    if previous and gap > 0:
-        pieces.append(f"[… {gap:,} words skipped …]")
-    pieces.extend(h.line for h in headings)
     named = next((h for h in reversed(block.path) if not h.table and not h.caption), None)
     if block.kind == "table" and gap > 0 and not headings and named:
         # A table after skipped words names whose it is again (exploratorium.edu: two
         # "| Day | Hours |" tables in one section read as one place's hours).
-        pieces.append(named.line)
+        headings.append(named)
+    # A discontinuous row run needs column labels below the skipped-word marker.
+    if (
+        block.kind == "table"
+        and block.path
+        and block.path[-1].table
+        and block.path[-1] not in headings
+    ):
+        headings.append(block.path[-1])
+    return gap, headings
+
+
+def prefix(previous: Block | None, block: Block) -> str:
+    """The exact display cost of the gap and any new headings before this block."""
+    context = _prefix_context(previous, block)
+    if context is None:
+        return block.joiner
+    gap, headings = context
+    pieces = [""] if previous else []
+    if previous and gap > 0:
+        pieces.append(f"[… {gap:,} words skipped …]")
+    pieces.extend(h.line for h in headings)
     if block.kind == "table" and block.path and block.path[-1].table:
-        # A discontinuous row run needs column labels below the skipped-word marker.
-        if block.path[-1] not in headings:
-            pieces.append(block.path[-1].line)
         return "\n\n".join(pieces) + "\n"
     if block.text:
         pieces.append("")
     return "\n\n".join(pieces)
+
+
+def without_context_copies(quoted: str, visible: Sequence[Block]) -> str:
+    """For counts, credit a reprinted heading or table header at its source position once."""
+    seen: set[Heading] = set()
+    originals: Counter[str] = Counter()
+    copies: Counter[str] = Counter()
+    previous = None
+    for block in visible:
+        if context := _prefix_context(previous, block):
+            for heading in context[1]:
+                (copies if heading in seen else originals).update(heading.line.splitlines())
+                seen.add(heading)
+        previous = block
+    if not copies:
+        return quoted
+    lines = quoted.splitlines()
+    # Only discount copies still present after filtering the assembled excerpt.
+    extra = copies & (Counter(lines) - originals)
+    kept = []
+    for line in lines:
+        if extra[line]:
+            extra[line] -= 1
+        else:
+            kept.append(line)
+    return "\n".join(kept)
 
 
 def assemble(visible: Sequence[Block]) -> tuple[str, int]:

@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.engine.content import content_units, word_count
+from hearth.engine.content import passage_word_counts, word_count
 from hearth.output import render_document
 from tests.support.fake_engine import page
 
@@ -46,11 +46,12 @@ def test_a_section_cut_short_counts_its_own_total() -> None:
     assert 880 <= total <= 960
 
 
-def test_a_page_reply_keeps_its_reader_total() -> None:
+def test_a_partial_page_uses_the_markdown_total() -> None:
     doc = page(URL, text=guide(500, 900))
     doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 1000})})
     text = render_document(doc, 1500, query="flash size")
-    assert "of 1,000 words" in text
+    assert counts(text)[1] == word_count(doc.markdown)
+    assert " · showing about " in text
 
 
 def test_shown_count_comes_from_the_quoted_body_after_image_filtering() -> None:
@@ -60,19 +61,38 @@ def test_shown_count_comes_from_the_quoted_body_after_image_filtering() -> None:
     reply = render_document(doc, query="주소")
     body = BODY.search(reply)
     assert body and "광장 앞" in body[2] and "Image:" not in body[2]
-    assert counts(reply)[:2] == (word_count(body[2]), 434)
+    assert counts(reply)[:2] == (word_count(body[2]), word_count(markdown))
+    header = next(line for line in reply.splitlines() if line.startswith("Passages for"))
+    assert header.endswith(f"showing about {word_count(body[2])} of {word_count(markdown)} words.")
 
 
-def test_reader_count_that_already_fits_the_visible_body_is_preserved() -> None:
-    markdown = "## Guide\n\n- A simple guide."
-    doc = page(URL, text=markdown)
-    total = content_units(markdown)
-    doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": total})})
-    assert f"showing {total} of {total} words." in render_document(doc, query="guide")
-
-
-def test_markdown_with_more_words_than_the_reader_count_labels_both() -> None:
+def test_all_the_markdown_has_an_exact_count_even_when_reader_stats_differ() -> None:
     markdown = "## Guide\n\nRead the guide."
     doc = page(URL, text=markdown)
     doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 2})})
-    assert "showing 5 words (reader count: 2 words)" in render_document(doc, query="guide")
+    reply = render_document(doc, query="guide")
+    assert "showing 5 of 5 words." in reply
+    assert "5 words" in next(line for line in reply.splitlines() if line.startswith("Status:"))
+
+
+def test_repeated_heading_words_do_not_count_as_extra_source_occurrences() -> None:
+    source = "## 表\n\nred 18\n\nblue 20\n\ngreen 31"
+    quoted = "## 表\n\nred 18\n\n## 表\n\nblue 20"
+    assert passage_word_counts(source, quoted) == (6, 8)
+
+
+def test_complete_cjk_table_uses_exact_wording() -> None:
+    markdown = "# Rates\n\n| City | Cost |\n| --- | --- |\n| 北京 | $21 |"
+    reply = render_document(page(URL, text=markdown), 3000, query="Cost for 北京")
+    assert markdown in reply and "showing 18 of 18 words." in reply
+
+
+def test_table_header_repeated_across_a_gap_cannot_borrow_words_from_omitted_rows() -> None:
+    rows = "\n".join(f"| k{i} | line omitted |" for i in range(16))
+    markdown = (
+        "## Values\n\n| Key | Value |\n| --- | --- |\n| alpha | singular first |\n"
+        f"{rows}\n| omega | singular final |\n\n## Other\n\nWords Key Value Values and so on."
+    )
+    reply = render_document(page(URL, text=markdown), 200, query="singular")
+    assert reply.count("| Key | Value |") == 2
+    assert "showing about 24 of 129 words." in reply

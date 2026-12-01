@@ -4,17 +4,17 @@ import json
 import re
 import secrets
 import shlex
-from dataclasses import replace
 from datetime import UTC, datetime
 
 from hearth.caller import arg, command, scrape_step, sizing, words
 from hearth.engine.adapters.official_view import RecordView, record_view
-from hearth.engine.content import content_units, has_cjk, word_count
+from hearth.engine.content import passage_word_counts, word_count
 from hearth.engine.recovery.wayback import snapshot_of
 from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.page_downloads import downloads_line
 from hearth.paging import _slice
+from hearth.passage_blocks import without_context_copies
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, remember
 from hearth.passages import selection
@@ -249,7 +249,9 @@ def _cached_line(doc: Document, query: str | None) -> str:
     return line
 
 
-def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> list[str]:
+def _head(
+    doc: Document, query: str | None = None, *, outline: bool = False, passages: bool = False
+) -> list[str]:
     lines = [_cached_line(doc, query)] if doc.ok and doc.cached else []
     lines.append(f"URL: {_line(doc.url)}")
     if html_at_pdf_address(doc):
@@ -280,7 +282,8 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
     # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
     when = archive_label(doc) or f"fetched {fetched}"
-    status = f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
+    total = word_count(doc.markdown) if passages else doc.stats.words
+    status = f"Status: ok · {kind} via {_source(doc)} · {total:,} words · {when}"
     lines.append(status + _status_routes(doc))
     dates = document_dates(doc, header=not sizing())
     if dates:
@@ -340,9 +343,10 @@ def render_document(
     seen: History | None = None,
 ) -> str:
     validate_offset(query, offset)
-    lines = _head(doc, query)
     if not doc.ok:
-        return "\n".join(lines)
+        return "\n".join(_head(doc, query))
+    full_doc = doc
+    location: list[str] = []
     saved_path = doc.saved_path
     record = record_view(doc)
     names = None
@@ -359,8 +363,8 @@ def render_document(
                 }
         except ValueError as exc:
             message = _bounded(f"Section: {_line(str(exc))}")
-            return "\n".join([*lines, *_record_content(message, record)])
-        lines.append(
+            return "\n".join([*_head(doc, query), *_record_content(message, record)])
+        location.append(
             f"Section {part.number} of {len(outline)}" if record else _bounded(_line(where))
         )
     if saved_path:
@@ -373,7 +377,9 @@ def render_document(
         else:
             # save_section wrote exactly this text, so its length is the size on disk.
             size = f"{len(doc.markdown):,} characters"
-        return "\n".join([*lines, _bounded(f"Saved: {_line(saved_path)} ({size})")])
+        return "\n".join(
+            [*_head(full_doc, query), *location, _bounded(f"Saved: {_line(saved_path)} ({size})")]
+        )
     embedded_xml = (
         query is not None
         and doc.content_type == "text"
@@ -387,10 +393,14 @@ def render_document(
         data = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at, offset)
         if data:
             opening, closing = _delimiters("page content")
-            return "\n".join((*lines, data.label, "", opening, data.body, closing, data.footer))
-    if query is not None and doc.meta.get("focused_read") != "true":
+            return "\n".join(
+                (*_head(doc, query), data.label, "", opening, data.body, closing, data.footer)
+            )
+    passage_query = query if doc.meta.get("focused_read") != "true" else None
+    lines = [*_head(full_doc, query, passages=passage_query is not None), *location]
+    if passage_query is not None:
         return "\n".join(
-            [*lines, *_passage_lines(doc, query, max_chars, seen, names, record, section)]
+            [*lines, *_passage_lines(doc, passage_query, max_chars, seen, names, record, section)]
         )
     if record and record.body and section is None and offset is None:
         body_lines = ["", *_record_content(record.navigation(max_chars), record)]
@@ -613,35 +623,20 @@ def _cited_selection(
     return selection(markdown, query, limit - len(citation) - 2, names=names, seen=seen)
 
 
-_TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
 _SKIP_LINE = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
 
 
-def _counted(doc: Document, body: str, excerpt: Excerpt, *, section: bool) -> tuple[str, int]:
-    """Count the quoted words after filtering and citation assembly.
-
-    The reader may count the tree before Markdown emission (Korea Post, 2026-12-01).
-    Its total is still useful, but scaling the shown words by it invents words.
-    Section views retain whole-page stats; their own total comes from their Markdown.
-    """
-    total = excerpt.total_words if section else doc.stats.words or excerpt.total_words
-    source = body if body == doc.markdown else _SKIP_LINE.sub("", body)
-    count = word_count
-    if total != excerpt.total_words and content_units(doc.markdown) == total:
-        # The reader excludes punctuation-only Markdown tokens such as standalone bullets.
-        count = content_units
-    shown = count(source)
-    if shown > total:
-        return f"{shown:,} words (reader count: {total:,} words)", total
-    about = (
-        "about "
-        if total != excerpt.total_words and excerpt.shown_words < excerpt.total_words
-        else ""
-    )
-    return f"{about}{shown:,} of {total:,} words", total
+def _counted(markdown: str, body: str, chosen: Selection) -> str:
+    if body == markdown:
+        total = word_count(markdown)
+        return f"{total:,} of {total:,} words"
+    quoted = without_context_copies(_SKIP_LINE.sub("", body), chosen.visible)
+    shown, total = passage_word_counts(markdown, quoted)
+    partial = shown < total or (_omitted(chosen, "") and body.split() != markdown.split())
+    return f"{'about ' if partial else ''}{shown:,} of {total:,} words"
 
 
-def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
+def _passage_lines(
     doc: Document,
     query: str,
     limit: int,
@@ -674,19 +669,12 @@ def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
         paragraphs = body.split("\n\n")
         body = "\n\n".join([citation, *(p for p in paragraphs if p and p not in repeated)])
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
-    counted, total = _counted(doc, body, excerpt, section=section is not None)
-    # Whitespace does not separate words in Chinese or Japanese: say what is counted.
-    unit = " (a Chinese, Japanese or Korean character counts as one)" if has_cjk(body) else ""
+    # A record's prefixed citation can come from outside the selected section.
+    counted = _counted(doc.markdown, excerpt.text if section is not None else body, chosen)
     lines = [
         f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-        f"showing {counted}{unit}{scope}{copy}."
+        f"showing {counted}{scope}{copy}."
     ]
-    if excerpt.absent:
-        # The same total as the status line for "the text read".
-        excerpt = replace(
-            excerpt,
-            absent=_TEXT_READ.sub(f"the text read ({total:,} words)", excerpt.absent, count=1),
-        )
     if not excerpt.matched:
         what = (
             " Showing the page's headings, each with its first line."

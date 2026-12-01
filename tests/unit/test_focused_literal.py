@@ -114,8 +114,9 @@ def test_the_passages_line_counts_words_as_the_status_line_does() -> None:
     reply = render_document(doc, 3000, query="Wicked")
     status = next(line for line in reply.splitlines() if line.startswith("Status:"))
     passages = next(line for line in reply.splitlines() if line.startswith("Passages for"))
-    assert "1,000 words" in status and "of 1,000 words" in passages
-    assert "the text read (1,000 words)" in reply
+    total = f"{len(markdown.split()):,} words"
+    assert total in status and f"of {total}" in passages
+    assert f"the text read ({total})" in reply
 
 
 def test_a_short_or_long_form_of_a_word_is_not_stated_absent() -> None:

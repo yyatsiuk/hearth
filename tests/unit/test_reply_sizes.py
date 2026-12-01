@@ -77,4 +77,4 @@ async def test_mcp_search_passes_the_per_page_cap(monkeypatch: pytest.MonkeyPatc
     )
     assert isinstance(result, CallToolResult) and not result.is_error
     text = "\n".join(item.text for item in result.content if item.type == "text")
-    assert len(text) < 2500 and "showing 222 of 4,000 words" in text
+    assert len(text) < 2500 and "showing about 222 of 4,000 words" in text
