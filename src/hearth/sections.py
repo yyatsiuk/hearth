@@ -15,9 +15,76 @@ from hearth.models import Document
 
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
 _FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
-# Docs sites often make each heading a link to itself; the outline needs only its words.
-_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _CHARS_PER_TOKEN = 4  # The common estimate for English prose with Markdown.
+
+
+def _code_span_end(text: str, start: int) -> int:
+    """Index right after the backtick code span starting at `start` (or the opening run)."""
+    end_ticks = start
+    while end_ticks < len(text) and text[end_ticks] == "`":
+        end_ticks += 1
+    fence = text[start:end_ticks]
+    close = text.find(fence, end_ticks)
+    return close + len(fence) if close != -1 else end_ticks
+
+
+def _match_inline_link(text: str, start: int) -> tuple[str, int] | None:
+    """If an inline Markdown link/image starts at `start`, return `(label, end_index)`."""
+    n = len(text)
+    label_start = start + 2 if text[start] == "!" else start + 1
+    j = label_start
+    while j < n:
+        if text[j] == "\\" and j + 1 < n:
+            j += 2
+        elif text[j] == "`":
+            j = _code_span_end(text, j)
+        elif text[j] == "[":
+            # An unescaped `[` inside a candidate label means an inner link starts later.
+            return None
+        elif text[j] == "]":
+            break
+        else:
+            j += 1
+    if j + 1 >= n or text[j] != "]" or text[j + 1] != "(":
+        return None
+    k = j + 2
+    depth = 1
+    while k < n and depth > 0:
+        if text[k] == "\\" and k + 1 < n:
+            k += 2
+            continue
+        depth += (text[k] == "(") - (text[k] == ")")
+        k += 1
+    return (text[label_start:j], k) if depth == 0 else None
+
+
+def _strip_links(text: str) -> str:
+    """Replace inline Markdown links with their labels without crossing escapes or code spans.
+
+    A naive `\\[([^\\]]*)\\]\\([^)]*\\)` regex starts on an escaped `\\[` before a real link
+    (`\\&\\[Self::[Item](url)`) and moves `[` into the middle of the signature.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            out.append(text[i : i + 2])
+            i += 2
+        elif ch == "`":
+            end = _code_span_end(text, i)
+            out.append(text[i:end])
+            i = end
+        elif (ch == "[" or (ch == "!" and i + 1 < n and text[i + 1] == "[")) and (
+            matched := _match_inline_link(text, i)
+        ):
+            out.append(matched[0])
+            i = matched[1]
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +105,7 @@ def heading(line: str) -> tuple[int, str] | None:
     """The heading level and addressable title used by section=."""
     if not (match := _HEADING.match(line)):
         return None
-    title = _LINK.sub(r"\1", match.group(2)).replace("**", "").strip() or match.group(2)
+    title = _strip_links(match.group(2)).replace("**", "").strip() or match.group(2)
     return len(match.group(1)), title
 
 
