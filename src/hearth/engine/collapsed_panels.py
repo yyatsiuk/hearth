@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.selection_controls import visible
 from hearth.engine.snapshot import Node, _with_children, text_content, walk
 
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -171,8 +172,8 @@ def _tab_group(
 def _toggle(node: Node, in_heading: bool) -> bool:
     attrs = node.attrs
     if (
-        not node.rect
-        or not attrs.get("aria-controls")
+        not attrs.get("aria-controls")
+        or not visible(node)
         or attrs.get("aria-haspopup", "false") != "false"
     ):
         return False

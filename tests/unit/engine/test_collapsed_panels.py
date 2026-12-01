@@ -172,3 +172,11 @@ def test_gallery_tabs_and_checkbox_settings_do_not_gain_panel_headings() -> None
     assert "Slide 2" not in doc.markdown and "### Graph" not in doc.markdown
     assert doc.markdown.count("[ ]") == 2
     assert not any("collapsed" in warning for warning in doc.diagnostics.warnings)
+
+
+def test_a_control_with_a_layout_box_but_hidden_by_css_cannot_disclose_a_body() -> None:
+    doc = read("""
+        <main><h1>Visible report</h1><h2><button style="visibility:hidden"
+        aria-controls="extra" aria-expanded="false">Invisible button</button></h2>
+        <div id="extra" hidden><p>Hidden auxiliary prose.</p></div></main>""")
+    assert "Hidden auxiliary prose" not in doc.markdown
