@@ -60,7 +60,6 @@ def test_product_page_moves_other_product_grid_after_own_sections_and_caps_to_th
     for i in (4, 5, 6, 7):
         assert f"Vacuum Tumbler Model {i}" not in md
     assert "4 more product cards not shown" in md
-    assert doc.meta.get("omitted_product_cards") == "true"
 
     full = read(
         f"""
@@ -133,21 +132,10 @@ def test_listing_category_search_and_catalogue_pages_stay_unchanged(
     for i in range(1, 9):
         assert f"Vacuum Tumbler Model {i}" in doc.markdown
     assert "more product card" not in doc.markdown
-    assert "omitted_product_cards" not in doc.meta
 
 
-@pytest.mark.parametrize(
-    ("surface", "tool", "expected", "forbidden"),
-    [
-        ("cli", "scrape", "read with --full to see all", 'mode="full"'),
-        ("mcp", "scrape", 'read with mode="full" to see all', "--full"),
-        ("cli", "batch_scrape", "use hearth scrape URL --full to see all", 'mode="full"'),
-        ("mcp", "batch_scrape", 'use scrape(url, mode="full") to see all', "--full"),
-    ],
-)
-def test_omitted_product_cards_line_follows_caller_surface(
-    surface: Surface, tool: str, expected: str, forbidden: str
-) -> None:
+@pytest.mark.parametrize("surface", ["mcp", "cli"])
+def test_card_count_renders_on_both_surfaces(surface: Surface) -> None:
     cards = "".join(_card(i) for i in range(1, 6))
     doc = read(f"""
         <main>
@@ -156,7 +144,99 @@ def test_omitted_product_cards_line_follows_caller_surface(
           <section><h2>Similar items</h2><ul>{cards}</ul></section>
           <section><h2>Details</h2><p>Food grade stainless steel body.</p></section>
         </main>""")
-    with replying(surface, tool):
+    with replying(surface, "scrape"):
         rendered = render_document(doc)
-    assert f"2 more product cards not shown ({expected})." in rendered
-    assert forbidden not in rendered
+    assert "2 more product cards not shown." in rendered
+
+
+@pytest.mark.parametrize("page_type", ["CollectionPage", "SearchResultsPage", "ItemList"])
+def test_page_declares_a_list_even_with_a_featured_price(page_type: str) -> None:
+    cards = "".join(_card(i) for i in range(1, 6))
+    doc = read(f"""
+        <script type="application/ld+json">{{"@type":"{page_type}"}}</script>
+        <main><h1>Spring catalogue</h1><p>$3.20</p>
+        <section><h2>Featured stock</h2><ul>{cards}</ul></section>
+        <h2>About this collection</h2><p>Available while supplies last.</p></main>""")
+    assert "Vacuum Tumbler Model 5" in doc.markdown
+
+
+def test_unrelated_price_on_catalogue_does_not_make_it_a_product_page() -> None:
+    cards = "".join(_card(i) for i in range(1, 6))
+    doc = read(f"""<main><h1>Browse our collection</h1>
+        <section><h2>Membership fee</h2><p>$5.00</p></section>
+        <section><h2>All items</h2><ul>{cards}</ul></section></main>""")
+    assert "Vacuum Tumbler Model 5" in doc.markdown
+
+
+def test_unlinked_priced_options_are_product_content() -> None:
+    options = "".join(
+        f"<li>Custom engraving upgrade with pattern {i} for ${i} per order</li>"
+        for i in range(1, 6)
+    )
+    doc = read(f"""<main><h1>Travel cup</h1><p>$20.00</p>
+        <section><h2>Options</h2><ul>{options}</ul></section></main>""")
+    assert "pattern 5" in doc.markdown
+
+
+def test_cap_preserves_non_card_siblings_and_does_not_move_product_details() -> None:
+    cards = "".join(_card(i) for i in range(1, 6))
+    doc = read(f"""<main><h1>Travel cup</h1><p>$20.00</p>
+        <div><div><h2>Other items</h2></div>
+        <div>{cards}<p>Full comparison available from the seller</p></div>
+        <div><h2>Guarantee</h2><p>Five years</p></div></div>
+        <h2>Measurements</h2><p>500 ml</p></main>""")
+    assert "Full comparison available from the seller" in doc.markdown
+    assert doc.markdown.index("## Guarantee") < doc.markdown.index("## Other items")
+    assert "2 more product cards not shown" in doc.markdown
+
+
+def test_one_heading_for_several_slides_is_capped_once_across_the_deck() -> None:
+    def tile(i: int) -> str:
+        return f'<div role="link" data-href="/item/flask-{i}">Camping flask {i}<p>${i}</p></div>'
+
+    slides = "".join(
+        "<div>" + "".join(tile(i) for i in batch) + "</div>" for batch in ((1, 2), (3, 4), (5,))
+    )
+    doc = read(f"""<main><h1>Camp lantern</h1><p>$12</p>
+        <section><h2>Matching equipment</h2><div>{slides}</div></section>
+        <section><h2>Dimensions</h2><p>30 cm high</p></section></main>""")
+    assert doc.markdown.index("## Dimensions") < doc.markdown.index("## Matching equipment")
+    assert "Camping flask 3" in doc.markdown
+    assert "Camping flask 4" not in doc.markdown
+    assert doc.markdown.count("2 more product cards not shown") == 1
+
+
+def test_mixed_heading_and_prose_keep_their_original_context() -> None:
+    cards = "".join(_card(i) for i in range(1, 6))
+    doc = read(f"""<main><h1>Camp lantern</h1><p>$12</p>
+        <div><h2>Care guide</h2><p>Hand wash the glass.</p></div>
+        <ul>{cards}</ul><h2>Specifications</h2><p>Runs for 48 hours.</p></main>""")
+    assert doc.markdown.index("Hand wash the glass.") < doc.markdown.index("## Specifications")
+    assert "Vacuum Tumbler Model 5" in doc.markdown
+
+
+@pytest.mark.parametrize(
+    "destination", ["https://carrier{n}.example/rates", "/delivery/carrier-{n}"]
+)
+def test_priced_carriers_keep_all_shipping_options_beside_capped_products(destination: str) -> None:
+    carriers = "".join(
+        f'<li><a href="{destination.format(n=i)}">Freight service {i}</a><span>${i}.50</span></li>'
+        for i in range(1, 6)
+    )
+    cards = "".join(_card(i) for i in range(1, 6))
+    doc = read(f"""<main><h1>Travel cup</h1><p>$20.00</p>
+        <section><h2>Similar cups</h2><ul>{cards}</ul></section>
+        <section><h2>Shipping options</h2><ul>{carriers}</ul></section></main>""")
+    for i in range(1, 6):
+        assert f"Freight service {i}" in doc.markdown
+    assert doc.markdown.index("Freight service 5") < doc.markdown.index("## Similar cups")
+    assert doc.markdown.count("2 more product cards not shown") == 1
+    assert "Vacuum Tumbler Model 4" not in doc.markdown
+
+
+def test_unmarked_catalogue_with_adjacent_amount_and_only_one_grid_stays_whole() -> None:
+    cards = "".join(_card(i) for i in range(1, 6))
+    doc = read(f"""<main><h1>Clearance selection</h1><p>$20.00</p>
+        <section><h2>Available items</h2><ul>{cards}</ul></section></main>""")
+    assert "Vacuum Tumbler Model 5" in doc.markdown
+    assert "more product cards not shown" not in doc.markdown

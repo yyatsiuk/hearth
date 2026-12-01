@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterator
 from dataclasses import replace
+from itertools import pairwise
 
 from hearth.engine.snapshot import Node, text_content, walk
 
@@ -174,7 +175,6 @@ _DIV_TABLE_COMPLEX = frozenset(
     }
 )
 _CELL_BLOCK = frozenset({"div", "p", "section", "span", "td", "th", "li", "dt", "dd"})
-_MEASUREMENT = re.compile(r"\d|^(?:yes|no|n/a|tbd|to be negotiated|applicable|free|none)$", re.I)
 
 
 def _div_table_cells(row: Node, *, css_table: bool) -> tuple[Node, ...] | None:
@@ -220,21 +220,30 @@ def _css_table_rows(node: Node) -> tuple[Node, ...] | None:
 
 
 def _aligned_columns(grid: list[tuple[Node, ...]]) -> bool:
-    """When layout boxes exist, require horizontal rows and aligned column starts."""
-    if not all(c.rect is not None for row in grid for c in row):
-        return True
+    """Accept anonymous cells only when layout shows distinct rows in stable columns."""
+    previous_bottom: float | None = None
+    first_columns: list[float] = []
     for row in grid:
-        boxes = [c.rect for c in row if c.rect is not None]
-        if any(boxes[i].x + boxes[i].width > boxes[i + 1].x + 4 for i in range(len(boxes) - 1)):
+        boxes = [
+            cell.rect for cell in row if cell.rect and cell.rect.width > 0 and cell.rect.height > 0
+        ]
+        if len(boxes) != len(row):
             return False
-        top = min(b.y for b in boxes)
-        tall = max(b.height for b in boxes)
-        if any(b.y - top > max(tall, 24.0) for b in boxes):
+        # Cells share a horizontal strip. Successive rows occupy different strips.
+        top = max(box.y for box in boxes)
+        bottom = min(box.y + box.height for box in boxes)
+        if bottom <= top or (previous_bottom is not None and top < previous_bottom - 4):
             return False
-    for col in range(len(grid[0])):
-        xs = [row[col].rect.x for row in grid if row[col].rect is not None]  # type: ignore[union-attr]
-        if max(xs) - min(xs) > 32.0:
+        if any(a.x + a.width > b.x + 4 for a, b in pairwise(boxes)):
             return False
+        columns = [b.x for b in boxes]
+        if first_columns and any(
+            abs(x - y) > 32 for x, y in zip(first_columns, columns, strict=True)
+        ):
+            return False
+        if not first_columns:
+            first_columns = columns
+        previous_bottom = bottom
     return True
 
 
@@ -272,7 +281,7 @@ def _flex_div_table(node: Node) -> tuple[tuple[Node, ...], list[tuple[Node, ...]
     if sum(_link_only(c) for c in all_cells) * 2 >= len(all_cells):
         return None
     data_cells = [c for row in grid for c in row[1:]]
-    measured = sum(bool(_MEASUREMENT.search(text_content(c).strip())) for c in data_cells)
+    measured = sum(any(char.isdecimal() for char in text_content(c)) for c in data_cells)
     if not data_cells or measured * 4 < len(data_cells):
         return None
     return rows, grid

@@ -12,6 +12,7 @@ import re
 from dataclasses import replace
 
 from hearth.engine.page_completeness import visible
+from hearth.engine.selection_controls import hidden
 from hearth.engine.snapshot import Node, Rect, walk
 
 _SKIP_CONTAINERS = frozenset(
@@ -51,7 +52,6 @@ _LABEL_TAGS = _HEADINGS | {"div", "label", "legend", "p", "span", "strong", "b",
 _COMPLEX = frozenset(
     {"table", "pre", "code", "ul", "ol", "dl", "blockquote", "details", "iframe", "form", "h1"}
 )
-_MAX_OPTIONS = 30
 _MAX_OPTION_CHARS = 60
 _MAX_OPTION_WORDS = 8
 _MAX_LABEL_CHARS = 50
@@ -78,17 +78,6 @@ _PICK_PREFIX = re.compile(r"^(?:select|choose)\s+", re.I)
 _FULLWIDTH_COLON = "\uff1a"
 
 
-def _shown(node: Node) -> bool:
-    return not (
-        "hidden" in node.attrs
-        or "inert" in node.attrs
-        or node.attrs.get("aria-hidden") == "true"
-        or node.styles.get("display") == "none"
-        or node.styles.get("visibility") in {"hidden", "collapse"}
-        or node.styles.get("opacity") == "0"
-    )
-
-
 def _visible_text(node: Node) -> str:
     return " ".join(n.text.strip() for n in visible(node) if n.tag == "#text" and n.text.strip())
 
@@ -101,9 +90,7 @@ def _plain_text(node: Node) -> str:
     pending = [node]
     while pending:
         cur = pending.pop()
-        if cur.tag in {"script", "style", "template", "noscript", "svg", "#comment"} or not _shown(
-            cur
-        ):
+        if cur.tag in {"script", "style", "template", "noscript", "svg", "#comment"} or hidden(cur):
             continue
         if cur.tag == "#text" and cur.text.strip():
             parts.append(cur.text.strip())
@@ -126,7 +113,7 @@ def _valid_option_name(raw: str) -> str:
 
 
 def _image_name(node: Node) -> str:
-    imgs = [n for n in walk(node) if n.tag == "img" and _shown(n)]
+    imgs = [n for n in visible(node) if n.tag == "img"]
     if len(imgs) != 1:
         return ""
     img = imgs[0]
@@ -139,15 +126,23 @@ def _has_link(node: Node) -> bool:
     return any(child.tag == "a" and child.attrs.get("href", "").strip() for child in walk(node))
 
 
-def _swatch_raw_name(node: Node, *, role: str, has_state: bool) -> str:
+def _swatch_raw_name(node: Node, *, role: str) -> str:
     # Non-button options that already show visible text (such as `<label><input type="radio">Cash`
     # or `<li role="option">Spring</li>`) stay in the tree so `selected_state.py` can scope them.
     # Only textless swatches (small `<img>` with alt/title, or `title`/`aria-label` tiles) need
     # promotion because ordinary rendering drops them completely.
+    if node.tag == "img":
+        return _image_name(node)
     swatch_tags = {"div", "li", "span", "a", "label"}
     if node.tag not in swatch_tags and role not in _OPTION_ROLES | {"button"}:
         return ""
-    if (_has_link(node) and role not in _OPTION_ROLES and not has_state) or _plain_text(node):
+    if _has_link(node) or _plain_text(node):
+        return ""
+    if any(
+        c is not node
+        and (c.tag in {"button", "input"} or c.attrs.get("role") in _OPTION_ROLES | {"button"})
+        for c in walk(node)
+    ):
         return ""
     attrs = node.attrs
     return (
@@ -158,13 +153,11 @@ def _swatch_raw_name(node: Node, *, role: str, has_state: bool) -> str:
 
 
 def _option_name(node: Node, *, allow_swatch: bool) -> tuple[str, bool] | None:
-    """Return `(option_value, has_selection_state)` if `node` is an option control or swatch
-    whose value ordinary extraction would drop (`<button>` or textless accessible/image swatch).
-    """
+    """Return the option name and whether a button or selection attribute identifies a choice."""
     attrs = node.attrs
     if (
         node.tag == "#text"
-        or not _shown(node)
+        or hidden(node)
         or any(c.tag in _COMPLEX for c in walk(node))
         or attrs.get("aria-haspopup", "false") != "false"
         or "aria-expanded" in attrs
@@ -174,7 +167,8 @@ def _option_name(node: Node, *, allow_swatch: bool) -> tuple[str, bool] | None:
     has_state = any(
         key in attrs for key in ("aria-pressed", "aria-checked", "aria-selected", "aria-current")
     )
-    if node.tag == "button":
+    is_button = node.tag == "button" or attrs.get("role") == "button"
+    if is_button:
         if _has_link(node):
             return None
         raw = (
@@ -184,26 +178,26 @@ def _option_name(node: Node, *, allow_swatch: bool) -> tuple[str, bool] | None:
             or _image_name(node)
         )
     elif allow_swatch:
-        raw = _swatch_raw_name(node, role=attrs.get("role", ""), has_state=has_state)
+        raw = _swatch_raw_name(node, role=attrs.get("role", ""))
     else:
         return None
     name = _valid_option_name(raw)
-    return (name, has_state) if name else None
+    return (name, is_button or has_state) if name else None
 
 
 def _group_values(node: Node, *, allow_swatch: bool) -> tuple[tuple[str, ...], bool] | None:
     """If `node` holds only option controls/swatches (no unrelated prose), return their names."""
-    if not _shown(node) or node.attrs.get("role") in _SKIP_ROLES:
+    if hidden(node) or (node.tag == "#text" and not node.text.strip()):
+        return (), False
+    if node.tag == "#text" or node.attrs.get("role") in _SKIP_ROLES:
         return None
-    if node.tag == "#text":
-        return None if node.text.strip() else ((), False)
     direct = _option_name(node, allow_swatch=allow_swatch)
     if direct is not None:
         return (direct[0],), direct[1]
     if node.tag in _SKIP_CONTAINERS | _COMPLEX | {"img", "input", "textarea", "select"}:
         return None
     values: list[str] = []
-    any_state = False
+    has_control = False
     for child in node.children:
         if child.tag == "#comment" or (child.tag == "#text" and not child.text.strip()):
             continue
@@ -217,12 +211,12 @@ def _group_values(node: Node, *, allow_swatch: bool) -> tuple[tuple[str, ...], b
         if sub is None:
             return None
         values.extend(sub[0])
-        any_state = any_state or sub[1]
-    return (tuple(values), any_state) if values else None
+        has_control = has_control or sub[1]
+    return (tuple(values), has_control) if values else None
 
 
 def _label_text(node: Node) -> str:
-    if node.tag not in _LABEL_TAGS or not _shown(node):
+    if node.tag not in _LABEL_TAGS or hidden(node):
         return ""
     if any(c.tag in _COMPLEX | {"a", "button", "input"} for c in walk(node)):
         return ""
@@ -262,18 +256,23 @@ def _merged_options(label: str, values: tuple[str, ...]) -> tuple[str, list[str]
 
 def _format_options(label: str, values: tuple[str, ...]) -> str:
     head, seen = _merged_options(label, values)
-    if len(seen) > _MAX_OPTIONS:
-        shown = ", ".join(seen[:_MAX_OPTIONS]) + f" (+{len(seen) - _MAX_OPTIONS} more)"
-    else:
-        shown = ", ".join(seen)
+    shown = ", ".join(seen)
     return f"{head}: {shown}" if head else shown
 
 
-def _option_paragraph(text: str, rect: Rect | None) -> Node:
-    return Node("p", rect=rect, children=(Node("#text", text=text, rect=rect),))
+def _option_paragraph(
+    text: str, rect: Rect | None, options: tuple[Node, ...], *, include_images: bool
+) -> Node:
+    paragraph = Node("p", rect=rect, children=(Node("#text", text=text, rect=rect),))
+    if not include_images:
+        return paragraph
+    images = tuple(n for option in options for n in visible(option) if n.tag == "img")
+    return Node("div", rect=rect, children=(paragraph, *images)) if images else paragraph
 
 
-def _explicit_group(node: Node) -> Node | None:
+def explicit_option_group(
+    node: Node, *, caption: str = "", include_images: bool = False
+) -> Node | None:
     """A labelled `role="radiogroup"` / `<fieldset>` holding only options."""
     if not (node.tag == "fieldset" or node.attrs.get("role") in _GROUP_ROLES):
         return None
@@ -281,6 +280,7 @@ def _explicit_group(node: Node) -> Node | None:
         return None
     legend = next((c for c in node.children if c.tag == "legend"), None)
     label = _label_text(legend) if legend else node.attrs.get("aria-label", "").strip()
+    label = label or caption
     if not label:
         return None
     rest = tuple(c for c in node.children if c is not legend)
@@ -293,9 +293,11 @@ def _explicit_group(node: Node) -> Node | None:
             return None
         values.extend(sub[0])
     _, seen = _merged_options(label, tuple(values))
-    if len(seen) < 2:
+    if not seen:
         return None
-    return _option_paragraph(_format_options(label, tuple(values)), node.rect)
+    return _option_paragraph(
+        _format_options(label, tuple(values)), node.rect, rest, include_images=include_images
+    )
 
 
 def _match_options(
@@ -306,15 +308,15 @@ def _match_options(
     if _option_name(next_child, allow_swatch=True) is not None:
         run_end = idx
         vals: list[str] = []
-        any_state = False
+        has_control = False
         while run_end < len(significant):
             opt = _option_name(significant[run_end][1], allow_swatch=True)
             if opt is None:
                 break
             vals.append(opt[0])
-            any_state = any_state or opt[1]
+            has_control = has_control or opt[1]
             run_end += 1
-        return tuple(vals), any_state, run_end
+        return tuple(vals), has_control, run_end
     grouped = _group_values(next_child, allow_swatch=True)
     return (grouped[0], grouped[1], idx + 1) if grouped is not None else None
 
@@ -334,7 +336,9 @@ _IGNORED_SIBLINGS = frozenset(
 )
 
 
-def _labeled_children(children: tuple[Node, ...]) -> tuple[Node, ...] | None:
+def _labeled_children(
+    children: tuple[Node, ...], *, include_images: bool
+) -> tuple[Node, ...] | None:
     """Replace `label + option-controls` sibling patterns inside one container."""
     significant = [
         (i, c)
@@ -352,14 +356,17 @@ def _labeled_children(children: tuple[Node, ...]) -> tuple[Node, ...] | None:
             _match_options(significant, idx + 1) if label and idx + 1 < len(significant) else None
         )
         if matched is not None:
-            vals, any_state, run_end = matched
+            vals, has_control, run_end = matched
             _, seen = _merged_options(label, vals)
             is_heading = child.tag in _HEADINGS or any(c.tag in _HEADINGS for c in walk(child))
             bare_colon = label.endswith((":", _FULLWIDTH_COLON)) or is_heading
-            enough = len(seen) >= 2 or (len(seen) == 1 and any_state and bare_colon)
+            enough = len(seen) >= 2 or (len(seen) == 1 and has_control and bare_colon)
             if enough and not (is_heading and _heading_has_body_after(significant, run_end)):
                 text = _format_options(label, vals)
-                replaced[pos] = _option_paragraph(text, child.rect or significant[idx + 1][1].rect)
+                options = tuple(c for _, c in significant[idx + 1 : run_end])
+                replaced[pos] = _option_paragraph(
+                    text, child.rect or options[0].rect, options, include_images=include_images
+                )
                 for k in range(idx + 1, run_end):
                     replaced[significant[k][0]] = None
                 idx = run_end
@@ -370,19 +377,12 @@ def _labeled_children(children: tuple[Node, ...]) -> tuple[Node, ...] | None:
     return tuple(new for i, c in enumerate(children) if (new := replaced.get(i, c)) is not None)
 
 
-def promote_option_groups(node: Node, *, in_link: bool = False) -> Node | None:
-    """Return a replacement node if `node` is an explicit option group, or None to recurse."""
-    if in_link or node.tag in _SKIP_CONTAINERS or node.attrs.get("role") in _SKIP_ROLES:
-        return None
-    return _explicit_group(node)
-
-
-def with_option_groups(node: Node, *, in_link: bool = False) -> Node:
+def with_option_groups(node: Node, *, include_images: bool) -> Node:
     """Materialize labelled option-button / swatch-image groups inside `node`'s direct children."""
-    if in_link or node.tag in _SKIP_CONTAINERS or node.attrs.get("role") in _SKIP_ROLES:
+    if node.tag in _SKIP_CONTAINERS or node.attrs.get("role") in _SKIP_ROLES:
         return node
     # Skip review/feedback forms with free-text boxes so star ratings do not turn into options.
     if node.tag == "form" and any(c.tag == "textarea" for c in walk(node)):
         return node
-    updated = _labeled_children(node.children)
+    updated = _labeled_children(node.children, include_images=include_images)
     return replace(node, children=updated) if updated is not None else node

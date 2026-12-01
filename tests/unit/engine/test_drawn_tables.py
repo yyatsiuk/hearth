@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from hearth.document_output import render_header
 from hearth.engine.documents import from_snapshot
+from hearth.engine.drawn_tables import normalize_div_table
 from hearth.engine.snapshot import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 
@@ -349,3 +350,16 @@ def test_link_grid_and_prose_divs_do_not_turn_into_div_tables() -> None:
     )
     reply = read(el("main", el("h1", "Catalogue"), grid))
     assert "| --- |" not in reply
+
+
+def test_anonymous_numeric_divs_without_drawn_columns_do_not_make_a_table() -> None:
+    def group(*values: str) -> Node:
+        return Node(
+            "div", children=tuple(Node("div", children=(Node("#text", text=v),)) for v in values)
+        )
+
+    stacked = Node(
+        "div",
+        children=(group("First stop", "Gate 8", "7 PM"), group("Next stop", "Gate 7", "9 AM")),
+    )
+    assert normalize_div_table(stacked) is stacked

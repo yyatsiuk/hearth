@@ -228,3 +228,40 @@ def test_missing_panel_falls_back_to_title_or_image_alt_for_its_name() -> None:
         <div id="b" hidden></div></main>""")
     (message,) = (w for w in doc.diagnostics.warnings if "collapsed" in w)
     assert "“Packaging”" in message and "“Dimensions”" in message
+
+
+def test_empty_target_preserves_heading_for_body_in_following_sibling() -> None:
+    doc = read("""
+        <main><h1>Reeds</h1>
+        <section><div><h2><button aria-expanded="false"
+          aria-controls="drawer">Sizes</button></h2></div>
+          <div id="drawer" hidden></div>
+          <section><h3>Small</h3><p>For stems below 4 mm.</p></section>
+        </section></main>""")
+    assert "## Sizes\n\n### Small" in doc.markdown
+
+
+def test_heading_and_button_are_distinct_when_target_is_missing() -> None:
+    doc = read("""
+        <main><h1>Reeds</h1>
+        <h2>Adjustments <button aria-controls="footnotes"
+          aria-expanded="false">Footnotes</button></h2>
+        <div>Loosen the bracket before raising the reed.</div></main>""")
+    assert "## Adjustments" in doc.markdown
+    assert any("Footnotes" in w for w in doc.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_explicit_hidden_option_group_supplies_its_buttons_inert_names(wrapped: bool) -> None:
+    choices = '<button aria-label="Blue"></button><button aria-label="Red"></button>'
+    target = (
+        f'<div hidden id="colors"><div role="radiogroup" aria-label="Color">{choices}</div></div>'
+        if wrapped
+        else f'<div hidden id="colors" role="radiogroup">{choices}</div>'
+    )
+    doc = read(f"""
+        <main><h1>Fabric</h1>
+        <h2><button aria-controls="colors" aria-expanded="false">Color</button></h2>
+        {target}<h2>Shipping</h2><p>One crate.</p></main>""")
+    assert "Color: Blue, Red" in doc.markdown
+    assert not any("collapsed" in warning for warning in doc.diagnostics.warnings)
