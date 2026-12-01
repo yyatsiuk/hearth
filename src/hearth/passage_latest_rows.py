@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from hearth.passage_blocks import Block, assemble, is_list_item, table_rows
+from hearth.passage_dated_updates import dated_updates, update_words
 from hearth.passage_row_dates import (
     Key,
     asked_date,
@@ -229,7 +230,7 @@ def _on_date(dated: _Dated, written: str, key: Key, limit: int) -> Pick | None:
 
 def dated_question(query: str) -> bool:
     """Whether a question asks for the latest value or names one full date."""
-    return bool(latest_words(query) or asked_date(query))
+    return bool(latest_words(query) or update_words(query) or asked_date(query))
 
 
 def dated_pick(page: Sequence[Block], query: str, limit: int) -> Pick | None:
@@ -239,6 +240,9 @@ def dated_pick(page: Sequence[Block], query: str, limit: int) -> Pick | None:
     A date the page prints as asked is left to the row keys (passage_row_keys.py), which
     already find its row.
     """
+    if (cues := update_words(query)) and (updates := dated_updates(page, query, cues, limit)):
+        answered = frozenset(cues) | {word for cue in cues for word in cue.split()}
+        return Pick(updates, "", 0, answered)
     if words := frozenset(latest_words(query)):
         # "this week" asks for a time; its "week" names no table.
         dated = _dated_table(page, query, _words(" ".join(words)))
