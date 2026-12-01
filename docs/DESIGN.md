@@ -249,7 +249,7 @@ reserved and unresolved credits and credits per recovered read, storing no URLs.
 identity includes the enabled state, cap, endpoint and credential reference.
 
 A recovered read returns tier `fallback` with the header `via firecrawl (fallback, N
-credits)`. Its cache key includes the opt-in, and its TTL never exceeds browser content.
+credits)`. Its cache key requires the opt-in. A free success can answer either preference with its original TTL.
 Provider success is not proof of content: the returned title and Markdown pass through the
 shared login, consent and challenge detector, and a detected wall keeps its status and
 credit attribution but no Markdown. There is no retry. Missing credentials, accounting
@@ -804,7 +804,7 @@ left alone, because it is a file name and a registrable domain at once.
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
 | `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters |
 | `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `out_dir` | One outcome per URL, bounded to 60,000 characters; `out_dir` writes whole pages and an index |
-| `outline` | `url`, `mode`, `fresh`, `section`, `first_page` | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
+| `outline` | `url`, `mode`, `fresh`, `section`, `first_page`, `timeout_s` (up to 120 s) | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Counts, discovery notes, up to 100 URLs inline, the rest in a file (section 4, Map and sitemaps) |
 | `crawl`, `crawl_status` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude`; `job_id` | Index of written files, or a job id after 100 s, with the scope line |
 | `changes` | `target`, `since`, `max_chars=6000` (1,500–30,000) | Releases since a date with their notes (Package changes) |
@@ -813,8 +813,8 @@ left alone, because it is a file name and a registrable domain at once.
 A batch fails (CLI exit 1) only when no URL was read. A batch reply that does not fit gives
 each page in order an equal part of the room left and says that `out_dir` writes them whole.
 A long page is read like a file: `outline` costs a few hundred tokens, then `section` (number,
-title, `A > B` breadcrumb, prefix) returns one section; headings in code fences are not
-sections.
+title, `A > B` breadcrumb, prefix) returns one section from the cached reading. Headings in code fences are ignored.
+A query beyond the ordinary PDF window or into a native JSON record uses the cached input. Paging hints carry the original view.
 
 #### Tool definitions are kept lean
 
@@ -1241,7 +1241,7 @@ original reply.
 `evidence` searches, drops listings that are copies of an earlier one (`result_copies.py`:
 the same address but for a referral parameter, fragment, scheme, trailing slash, a `.md` twin
 or an index file; `?ref=main` and `?amp=` stay distinct), and reads up to `pages` (5) of them,
-primary listings first, then search order, with one deadline in the same daemon call
+recognized publisher and government listings first, then search order, within the same deadline
 (`/v1/evidence`, `read_set.py`). With `urls` there is no search and the given order is the
 rank. The reply spends one character limit across all sources, the receipt included:
 
@@ -1252,17 +1252,17 @@ rank. The reply spends one character limit across all sources, the receipt inclu
 - A source marked `[Primary source]`, or whose publisher the question names, goes first when
   it has a matching passage. A question asking for an amount needs the amount in the passage
   itself, but a reply never leaves out every page it read for want of one (`evidence.py`). A
-  paragraph that refers back is offered with its antecedent. A matching list introduction keeps its items in order as space allows.
+  paragraph that refers back keeps its antecedent. Requested value blocks keep their field labels and list conditions when they fit.
 - **The publishing body's own page first** (`evidence_bodies.py`, `evidence_subjects.py`):
   decided from the result alone, never from a list of sites, by the question naming the
   domain, an acronym equal to the site's name, or the page's own site name. It says
   `publisher's own page`; a government page the question does not name says `government
   page` and leads only when it states an answer; an archive says `archived copy` and follows
   a live page; for a current question a page over a year old says so and follows a fresher
-  one; for a "next" question a page that opens with a past date says so.
+  one, as do past events for a "next" question. Quotes name an unread primary page and label other page types when known.
 - **Disagreement** is one line inside the evidence naming the competing values and their
   source numbers, the body's own value first, each with its page's date. Values are compared
-  only about the same subject and requested release. Historical release dates do not contradict a current date.
+  only for the same subject and release. A shared DOI, linked edition or identical reading counts as one work.
 - A version question is about one package: a lookalike PyPI or npm name (`stable_pydantic`
   for pydantic) weighs a tenth (`evidence_names.py`).
 - Pages the caller names that fit the reply together are shown whole (`evidence._whole`). A
@@ -1296,7 +1296,7 @@ likely to answer.
 #### Enough readings
 
 `[evidence_enough]`: a whole-web call returns once it holds `readings` (3) usable readings and
-its first `keep_first` results have ended, instead of waiting for `pages`; a kept result after
+its primary reads and first `keep_first` results have ended. A secondary kept result after
 the first is waited for at most `later_kept_s` (2.5 s); the first is waited for until the
 deadline. The fourth and fifth readings had cost most of the read phase without adding
 answers. A site-restricted search and named pages still wait for `pages` readings
@@ -1314,7 +1314,7 @@ order decides which listings take the slots; an early read of a chosen page (mat
 after the search ends. For a general search a second stop applies `[evidence_reply] after_s`
 (0.6 s) after the final order: the first-ranked page has a usable reading and the top ranks
 supply three; a question for a measurement, a release date or a named subdivision also needs
-two publishers agreeing, and a contrary value vetoes it. A cached search, or one whose engines
+two independent works from different publishers. A contrary value vetoes it. A cached search, or one whose engines
 never agree, begins nothing early. A client meeting a daemon without `/v1/evidence` falls back
 to `/v1/evidence-read` (`evidence_client.search_and_read`).
 
@@ -1329,14 +1329,14 @@ first; a render goes after the call's other requests of that host while a plain 
 still stand in for it. Chrome's request events carry the page's place (`egress/browser.py`). A
 request defers only to a request of its own call that is free to start, so two calls never
 wait for each other; outside an evidence call the order is unchanged. Reads start in rank
-order: starting every host's first read before any host's second was measured and lost results.
+order within each priority. For government questions a lower-ranked government listing can take the last visible slot.
 
 #### Waiting for the first results
 
-`[evidence_extend] extra_s` (6 s, `read_window.py`): at the deadline, a call holding fewer
-readings than `pages`, with one of its three best-ranked results still being read or waiting
-for a host or a reader, waits for those results only, up to `extra_s`, and returns as soon as
-they end. Every other read ends at the deadline. Only a caller that leaves `wait_s` unset gets
+At the deadline, pending primary pages can use the existing `[evidence_extend] extra_s`
+(6 s, `read_window.py`). When fewer than `pages` readings are ready, the first three results
+in reading order can also use that time, including time queued at a host or reader. The call
+returns when those reads end. Every other read ends at the deadline. Only a caller that leaves `wait_s` unset gets
 this (`EvidenceRequest.extend`); a `wait_s` the caller sets is a hard limit. The cost falls on
 calls that already reached the deadline.
 

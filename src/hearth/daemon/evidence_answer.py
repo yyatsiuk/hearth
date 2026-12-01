@@ -25,6 +25,7 @@ from hearth.daemon.evidence import (
 )
 from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
 from hearth.early_reads import EarlyReadSet
+from hearth.evidence_bodies import government_page, government_question, read_priority
 from hearth.evidence_official import with_primary
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy import PolicyGate
@@ -36,7 +37,7 @@ from hearth.result_copies import collapse
 from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
 from hearth.search.fusion import EngineList
-from hearth.search.parsing import site_filter
+from hearth.search.parsing import site_content_words, site_filter, site_word_match
 
 # The results offered to the reads, as `evidence_client.CANDIDATES`.
 CANDIDATES = 10
@@ -143,9 +144,19 @@ async def _answer(
         # Named by the question itself, they need no search: read while it runs.
         reads.begin(record.url)
     try:
-        response = await search.search(
-            body.query, body.options, on_answer=agree if early.enabled else None
+        # The engines return their first page either way. Keep the fused listings long
+        # enough to find a government source below the visible cutoff (VAT threshold).
+        options = body.options
+        extended_list = not (scoped.active or options.time_range) and government_question(
+            body.query
         )
+        if extended_list:
+            options = options.model_copy(update={"max_results": 50})
+        response = await search.search(
+            body.query, options, on_answer=agree if early.enabled else None
+        )
+        if extended_list:
+            response = _official_listings(response, body.options.max_results)
         # The read budget starts at the end of the search; a record that names another
         # waits for its reading inside that budget.
         searched = loop.time()
@@ -159,12 +170,27 @@ async def _answer(
             reply_after_s=settings.evidence_reply.after_s,
             question=body.query,
             snippets=tuple(result.snippet for result in candidates),
+            titles=tuple(result.title for result in candidates),
         )
         pages = await reads.read() if urls else ()
     finally:
         # A failed or abandoned search leaves no read begun early running.
         reads.abandon()
     return _Answer(response, searched, pages)
+
+
+def _official_listings(response: SearchResponse, limit: int) -> SearchResponse:
+    """Keep the best-ranked government result within the same listing and reading caps."""
+    if len(response.results) <= limit:
+        return response
+    visible = response.results[:limit]
+    if not any(read_priority(item.url, item.title, response.query) for item in visible):
+        terms = site_content_words(response.query)
+        for item in response.results[limit:]:
+            if government_page(item.url, response.query) and site_word_match(item, terms):
+                visible = (*visible[:-1], item)
+                break
+    return response.model_copy(update={"results": visible})
 
 
 def _records(body: EvidenceRequest) -> tuple[Record, ...]:

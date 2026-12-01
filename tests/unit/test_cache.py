@@ -257,3 +257,40 @@ def test_a_reading_cached_by_other_reader_code_is_not_reused(
     second = cache_module.source_epoch(tmp_path, (markers,))
     markers.write_text('places = ["store picker"]\n')
     assert cache_module.source_epoch(tmp_path, (markers,)) != second
+
+
+@pytest.mark.parametrize("first_opt_in", [True, False])
+async def test_free_read_survives_a_change_in_paid_opt_in(
+    tmp_path: Path, first_opt_in: bool
+) -> None:
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: 1001)
+    first = ScrapeOptions(fallback=first_opt_in)
+    second = ScrapeOptions(fallback=not first_opt_in)
+    for kind, tier in (("html", "browser"), ("pdf", "direct"), ("adapter", "adapter")):
+        doc = document(content_type=kind, tier=tier)
+        await cache.put(doc.url, first, doc)
+        reused = await cache.get(doc.url, second)
+        assert reused and reused.cached and reused.fetched_at == doc.fetched_at
+        assert reused.content_type == kind
+        assert await cache.get(doc.url, second.model_copy(update={"fresh": True})) is None
+
+
+async def test_newest_compatible_read_wins_across_existing_keys(tmp_path: Path) -> None:
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: 1002)
+    on, off = ScrapeOptions(fallback=True), ScrapeOptions(fallback=False)
+    paid = document(tier="fallback", meta={"provider": "firecrawl"})
+    public = document(fetched_at=datetime.fromtimestamp(1001, UTC), markdown="public")
+    for options, doc in ((on, paid), (off, public)):
+        cache._write(
+            "documents",
+            document_key(doc.url, options),
+            doc.model_dump_json(),
+            doc.fetched_at.timestamp(),
+            60,
+        )
+    for options in (on, off):
+        assert (found := await cache.get(public.url, options)) and found.markdown == "public"
+    # Older readers stored free successes under the opt-in as well.
+    later = document(fetched_at=datetime.fromtimestamp(1002, UTC), markdown="later")
+    cache._write("documents", document_key(later.url, on), later.model_dump_json(), 1002, 60)
+    assert (found := await cache.get(later.url, off)) and found.markdown == "later"

@@ -27,6 +27,7 @@ from hearth.evidence_sources import (
     disagreement_witnesses,
     health,
     linked_sources,
+    missing_primary,
     receipt,
     sources,
     sparse_listings,
@@ -172,17 +173,14 @@ def _order(views: dict[int, View], items: Sequence[Source] = ()) -> list[int]:
     )
 
 
-def _sections(items: Sequence[Source], views: dict[int, View], *, render_rows: bool = False) -> str:
+def _sections(
+    items: Sequence[Source], views: dict[int, View], *, render_rows: bool = False, unread: str = ""
+) -> str:
     """Prefer a read passage over the same snippet, regardless of which fit first."""
     sections: list[str] = []
     references: list[str] = []
     ordered = _order(views, items)
     owners = _snippet_owners(views, ordered)
-    unread = (
-        next((item.missing_primary for item in items if item.missing_primary), "")
-        if not any(view.primary for view in views.values())
-        else ""
-    )
     for i in ordered:
         view = views[i]
         fields = [view.page[0]] if view.pieces else []
@@ -198,7 +196,7 @@ def _sections(items: Sequence[Source], views: dict[int, View], *, render_rows: b
         if view.also:
             refs = ", ".join(f"[{j + 1}]" for j in sorted(view.also))
             notes.append(f"Page passage also shown in {refs}.")
-        if unread and fields and view.answer and not items[i].primary:
+        if unread and fields:
             notes.insert(0, unread)
             unread = ""
         # Put the evidence before sections that only attribute a duplicate.
@@ -207,7 +205,7 @@ def _sections(items: Sequence[Source], views: dict[int, View], *, render_rows: b
         if items[i].unrequested and not fields and not notes:
             header = f"[{i + 1}] {_line(items[i].url)}"
         target.append("\n".join((header, *fields, *notes)))
-    return "\n\n".join((*sections, *references))
+    return "\n\n".join(filter(None, (*sections, unread, *references)))
 
 
 def _snippet_owners(views: dict[int, View], ordered: Sequence[int]) -> dict[int, int | None]:
@@ -654,6 +652,19 @@ def _focus_page(
     return View(visible) if visible else None
 
 
+def _final_sections(
+    pack: _Pack, records: dict[int, View], shown_records: str, unread: str
+) -> tuple[str, str]:
+    # The room for the notice was reserved once. Attach it to the first displayed section.
+    if records and unread:
+        shown_records = _sections(pack.items, records, unread=unread)
+        unread = ""
+    body = pack.body
+    if pack.lookups or unread:
+        body = _sections(pack.items, pack.views, render_rows=bool(pack.lookups), unread=unread)
+    return shown_records, body
+
+
 def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatting
     response: SearchResponse,
     documents: Sequence[Document],
@@ -700,18 +711,23 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     if named and len(items) == 1:
         # "0 sources omitted" takes one more character than "1 source omitted".
         overhead += 1
-    if max_chars < overhead:
+    unread = missing_primary(items)
+    room = max_chars - overhead - (len(unread) + 1 if unread else 0)
+    if room < 0:
         return "" if named else empty[: max(0, max_chars)]
-    room = max_chars - overhead
 
     if named and not any(item.whole for item in items):
         return ""
     if named and (whole := _whole(items, room)) is not None:
         body, omitted = whole
-        return _frame(body, advice, footer(omitted, 0))
+        return _frame("\n".join(filter(None, (body, unread))), advice, footer(omitted, 0))
 
     if view := _focus_page(items, docs, question, room, limit, amounts=amounts):
-        return _frame(_sections(items, {0: view}), advice, footer(0, max(0, total - view.page[1])))
+        return _frame(
+            _sections(items, {0: view}, unread=unread),
+            advice,
+            footer(0, max(0, total - view.page[1])),
+        )
 
     records = _record_views(response, items, room, question)
     shown_records = _sections(items, records) if records else ""
@@ -789,7 +805,7 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     shown = sum(v.page[1] for v in views.values())
     if named and not (shown or shown_records):
         return ""
-    body = _sections(items, pack.views, render_rows=True) if pack.lookups else pack.body
+    shown_records, body = _final_sections(pack, records, shown_records, unread)
     return _frame(
         "\n\n".join(filter(None, (shown_records, note, figures, leads, body))),
         advice,

@@ -123,7 +123,10 @@ async def test_mcp_scrape_and_outline_pass_first_page(
         assert isinstance(result, CallToolResult) and not result.is_error
         text = "\n".join(item.text for item in result.content if item.type == "text")
         assert "only pages 301-600 of 2,727 were read" in text
-        assert "Continue with first_page=601." in text
+        assert (
+            f'Next pages: {tool} {{"url": "https://example.com/manual.pdf", "first_page": 601}}'
+            in text
+        )
     assert seen == [301, 301]
     # The tool's input schema refuses a page before the first.
     with pytest.raises(Exception, match="first_page"):

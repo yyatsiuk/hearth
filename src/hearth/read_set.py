@@ -38,6 +38,7 @@ from typing import Any, Literal
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.engine.sibling_refusals import HostRefusals, host_refusals
+from hearth.evidence_bodies import ReadPriority
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
@@ -75,7 +76,7 @@ class _Page:
 
     def __init__(self, call: ReadSet, index: int, url: str) -> None:
         self.call, self.index, self.url = call, index, url
-        self.primary = False
+        self.priority = ReadPriority.SECONDARY
         self.task: asyncio.Task[Document] | None = None
         self.copy_of: int | None = None
         self.offered: str | None = None  # the final URL of a passing plain reading
@@ -106,7 +107,7 @@ class _Page:
     def key(self, *, urgent: bool) -> tuple[int, ...]:
         """Its place at a host's queues (host_order.py): by rank, primary listings first as
         they are read. A page begun before the order is known has no rank yet."""
-        return (0, 0 if self.primary else 1, self.index if self.index >= 0 else 99)
+        return (0, -self.priority, self.index if self.index >= 0 else 99)
 
     def rendering(self) -> _Render:
         return _Render(self)
@@ -229,11 +230,10 @@ class ReadSet:
         self._unwinding: set[asyncio.Future[Any]] = set()
         self._refusals = HostRefusals()
 
-    def _set_order(self, urls: Sequence[str], *, primary: frozenset[str] = frozenset()) -> None:
+    def _set_order(self, urls: Sequence[str]) -> None:
         self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
         first: dict[tuple[str, str, str], int] = {}
         for page in self._pages:
-            page.primary = page.url in primary
             # Copies the addresses already show (result_copies.py) are never read.
             page.copy_of = first.setdefault(page_key(page.url), page.index)
             if page.copy_of == page.index:
@@ -242,7 +242,7 @@ class ReadSet:
     def _read_order(self) -> list[_Page]:
         return sorted(
             (page for page in self._pages if page.copy_of is None),
-            key=lambda page: not page.primary,
+            key=lambda page: -page.priority,
         )
 
     def _first_pages(self) -> list[_Page]:
@@ -308,7 +308,9 @@ class ReadSet:
                 self.needed.set()
             if expired:
                 return "timeout"
-            if not any(page.primary and page.running for page in self._pages) and self._enough(now):
+            if not any(page.priority and page.running for page in self._pages) and self._enough(
+                now
+            ):
                 # The plain readings in hand stand in rather than being given up with the rest.
                 self.needed.set()
                 if not any(page.running and page.offered for page in self._pages):
@@ -335,11 +337,13 @@ class ReadSet:
             return self._named_more()
         if not self._extend_s or self._extending:
             return False
-        results = [page for page in self._pages if page.copy_of is None]
+        results = self._read_order()
         standing = [
             Standing(p.running, p.read or (p.running and p.offered is not None)) for p in results
         ]
         waited = {results[place] for place in waited_for(standing, pages=self._slots)}
+        # Enough secondary readings cannot spend the default extension in the owner's place.
+        waited.update(p for p in results[: self._slots] if p.priority and p.running)
         if not waited:
             return False
         for page in self._pages:
@@ -385,8 +389,7 @@ class ReadSet:
         still ends it at the deadline unless it grants that time."""
         if self._named:
             return self._same_host(page) * NAMED_PACING_S
-        place = sum(p.copy_of is None for p in self._pages[: max(page.index, 0)])
-        if self._extend_s and (page.index < 0 or place < TOP):
+        if self._extend_s and (page.index < 0 or page.priority or page in self._read_order()[:TOP]):
             return self._extend_s
         return 0.0
 
@@ -409,7 +412,7 @@ class ReadSet:
             for place, page in enumerate(own[: self._spares.keep_first])
             if place == 0 or now < self._keep_until(page)
         }
-        return timed | {page.index for page in own if page.primary}
+        return timed | {page.index for page in own if page.priority}
 
     def _keep_until(self, page: _Page) -> float:
         started = page.started_at
@@ -546,7 +549,7 @@ class ReadSet:
                     continue
                 if key in (page_key(other.url), landed.get(other.index)):
                     keep, copy = sorted(
-                        (index, other.index), key=lambda i: (not self._pages[i].primary, i)
+                        (index, other.index), key=lambda i: (-self._pages[i].priority, i)
                     )
                     self._copy(copy, keep)
                     if self._pages[index].copy_of is not None:

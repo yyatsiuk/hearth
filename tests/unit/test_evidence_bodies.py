@@ -102,3 +102,41 @@ def test_a_past_date_moves_a_page_only_when_it_is_an_events_own() -> None:
     # A publication stamp is not the page's own date.
     schedule = "# 2026 schedule\n\nUpdated: September 9, 2026\n\nNext game: December 6, 2026"
     assert past_opening(schedule, TODAY) is None
+
+
+def test_joined_topic_words_do_not_name_the_publisher_of_a_recommendation() -> None:
+    question = "What is the current HSC heart disease screening recommendation?"
+    assert not own_body(
+        "https://heartdisease.org/news/new-guidance", "New HSC guidelines", question
+    )
+    assert not own_body(
+        "https://heartdisease.org/news/new-guidance",
+        "New HSC guidelines",
+        question.title().replace("Hsc", "HSC"),
+    )
+    assert own_body("https://harbormuseum.org/admission", "Visit", "harbor museum admission")
+    assert own_body("https://harbor.dev/setup", "Setup", "Which steps does harbor.dev recommend?")
+    assert own_body("https://heartdisease.org/news/", "Guidance", "What does heartdisease.org say?")
+    # The country's domain and the definite article on the institution's own site.
+    assert own_body("https://theharbormuseum.gr/visit", "Visit", "Harbor Museum admission price")
+    assert not own_body(
+        "https://harbormuseumtickets.gr/prices", "Tickets", "Harbor Museum admission price"
+    )
+
+
+def test_government_territories_and_the_question_about_a_tax_threshold() -> None:
+    assert government_page("https://www.gov.uk/register", "UK VAT registration threshold")
+    assert not own_body("https://vat.co.uk/threshold", "VAT", "UK VAT registration threshold")
+    assert government_page("https://agency.go.jp/fees", "パスポート 10年 手数料")
+    assert not government_page("https://agency.co.jp/fees", "パスポート 10年 手数料")
+    assert own_body("https://metro.district.gov.br/hours", "Horários", "Metrô da Cidade horários")
+
+
+def test_agency_acronym_or_signed_store_locator_requires_two_identity_clues() -> None:
+    question = "What is the WRC recommendation?"
+    assert own_body("https://waterresearchcouncil.org/wrc/recommendation", "Summary", question)
+    assert not own_body("https://journal.org/wrc/recommendation", "Summary of WRC", question)
+    assert not own_body("https://waterresearchcouncil.org/news/", "Summary of WRC", question)
+    title = "水色堂 中央店 | 東京都 | 店舗【水色堂】"
+    assert own_body("https://stores.mizuiro.example.org/21", title, "水色堂 中央店 営業時間")
+    assert not own_body("https://listings.example.org/21", title, "水色堂 中央店 営業時間")

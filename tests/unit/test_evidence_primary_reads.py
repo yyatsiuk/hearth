@@ -5,10 +5,18 @@ import asyncio
 import pytest
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
+from hearth.daemon.evidence_answer import _official_listings
 from hearth.early_reads import EarlyReadSet
 from hearth.evidence import render
 from hearth.evidence_official import with_primary
-from hearth.models import BlockInfo, Document, SearchOptions, SearchResponse, SearchResult
+from hearth.models import (
+    BlockInfo,
+    Document,
+    ScrapeOptions,
+    SearchOptions,
+    SearchResponse,
+    SearchResult,
+)
 from tests.support.fake_engine import page
 from tests.unit.test_read_set import Engine, Script
 
@@ -124,3 +132,102 @@ def test_rate_passage_needs_a_value_in_the_rate_column() -> None:
         1100,
     )
     assert row in text and "pending" not in text
+
+
+@pytest.mark.parametrize("extend", [False, True])
+async def test_low_ranked_official_read_gets_the_existing_window(extend: bool) -> None:
+    summaries = tuple(f"https://guide{i}.test/threshold" for i in range(6))
+    official = "https://revenue.gov.uk/threshold"
+    urls = (*summaries, official)
+    engine = TimedReads(official)
+    now = asyncio.get_running_loop().time()
+    reads = EarlyReadSet(
+        engine,
+        pages=2,
+        until=now + 1,
+        prefer_s=0,
+        most=0,
+        enough=EvidenceEnoughSettings(readings=1),
+        extend_s=0.4 if extend else 0,
+    )
+    reads.order(urls, deadline=now + 0.07, question="Annual tax threshold")
+    pages = await reads.read()
+    assert engine.started[0] == official
+    doc = pages[-1].document
+    assert doc and doc.ok == extend
+    assert reads.extended == int(extend)
+
+
+class TimedReads:
+    def __init__(self, slow_url: str) -> None:
+        self.slow_url = slow_url
+        self.started: list[str] = []
+
+    async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+        assert options and options.timeout_s and options.fallback is False
+        self.started.append(url)
+        async with asyncio.timeout(options.timeout_s):
+            if url == self.slow_url:
+                await asyncio.sleep(0.13)
+        return page(url, text="Annual tax threshold: 6000")
+
+    async def close(self) -> None:
+        pass
+
+
+def test_unread_official_page_is_named_beside_a_plain_quote() -> None:
+    question = "Annual tax threshold"
+    guide, official = "https://guide.test/tax", "https://revenue.gov.uk/tax"
+    response = SearchResponse(
+        query=question,
+        results=(
+            SearchResult(url=guide, title="A guide to the annual threshold"),
+            SearchResult(url=official, title="Annual tax threshold"),
+        ),
+    )
+    docs = (page(guide, text="The annual tax threshold is 6000."),)
+    text = render(response, docs, question, 1000)
+    assert "The annual tax threshold is 6000.\nPrimary page unread (outside page limit)" in text
+    assert official in text and len(text) <= 1000
+
+
+def test_official_listing_below_the_cut_survives_ten_better_ranked_guides() -> None:
+    guides = tuple(
+        SearchResult(title="VAT threshold guide", url=f"https://guide{i}.test") for i in range(12)
+    )
+    owner = SearchResult(title="Register for VAT", url="https://revenue.gov.uk/registration")
+    park = SearchResult(title="Open trails", url="https://parks.gov/walks")
+    response = SearchResponse(query="VAT registration threshold", results=(*guides, park, owner))
+    assert _official_listings(response, 10).results == (*guides[:9], owner)
+    in_range = response.model_copy(update={"results": (owner, *guides)})
+    assert _official_listings(in_range, 10).results == in_range.results[:10]
+
+
+def test_long_unread_url_leaves_room_for_the_answer() -> None:
+    question = "Annual tax threshold"
+    guide, official = "https://guide.test/", "https://revenue.gov.uk/" + "a" * 900
+    results = (SearchResult(url=guide, title="Guide"), SearchResult(url=official, title="Revenue"))
+    text = render(
+        SearchResponse(query=question, results=results),
+        (page(guide, text="The annual tax threshold is 6000."),),
+        question,
+        1000,
+    )
+    assert "The annual tax threshold is 6000." in text and "Primary page unread" in text
+    assert "[2]" in text and len(text) <= 1000
+
+
+async def test_named_owner_precedes_another_government_listing() -> None:
+    question = "Copper Finch domestic flight fee"
+    gov = "https://agency.gov/fees"
+    urls = (gov, PRIMARY)
+    now = asyncio.get_running_loop().time()
+    engine = TimedReads("")
+    reads = EarlyReadSet(engine, pages=1, until=now + 1, prefer_s=0, most=0)
+    reads.order(urls, deadline=now + 1, question=question)
+    await reads.read()
+    assert engine.started == [PRIMARY]
+
+    listings = tuple(SearchResult(title="Fees", url=u) for u in (PRIMARY, gov))
+    response = SearchResponse(query=question, results=listings)
+    assert _official_listings(response, 1).results == listings[:1]

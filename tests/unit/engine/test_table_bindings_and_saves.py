@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -20,6 +21,7 @@ from hearth.engine.direct import DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table_scan import scan
 from tests.support.engine_defaults import SchemeGate
+from tests.unit.test_read_continuations import invoke, next_step
 
 _HEADER = ["RTE", "CNTY", "POSTMILE", "DESCRIPTION", "TOT_TRK_AADT", "EST_YEAR"]
 # The shape of Caltrans's truck counts: a route's own rows, and other routes' rows whose
@@ -166,7 +168,7 @@ async def test_a_save_with_a_query_writes_every_matched_row_as_csv(
     # Rows fill a max_chars the caller sets; without one the reply stays compact.
     assert len(_values(await _tool(url=url, query="QZ TOT_TRK_AADT", max_chars=20_000))) == 75
     compact = await _tool(url=url, query="QZ TOT_TRK_AADT")
-    assert len(_values(compact)) < 75 and "Next rows: offset=" in compact
+    assert len(_values(compact)) < 75 and "Next rows: scrape {" in compact
 
 
 async def test_a_save_of_a_workbook_writes_every_row_of_every_sheet(
@@ -200,15 +202,23 @@ async def test_a_save_of_a_page_keeps_its_markdown(
     assert "published each spring" in (tmp_path / "notes.md").read_text()
 
 
-async def test_paging_uses_the_downloaded_type(daemon_with: dict[str, tuple[bytes, str]]) -> None:
+@pytest.mark.parametrize("source", ["cli", "mcp"])
+async def test_paging_uses_the_downloaded_type(
+    daemon_with: dict[str, tuple[bytes, str]], source: str
+) -> None:
     url = "http://127.0.0.1:8000/generator.txt"
     data = "station,group,rate\n" + "".join(f"S{i},blue,{i}\n" for i in range(40))
     daemon_with[url] = (data.encode(), "text/csv")
-    first = await _tool(url=url, query="blue rate", max_chars=350)
-    hint = re.search(r"Next rows: offset=(\d+)", first)
-    assert hint and "save_to" not in first
-    start = int(hint[1])
-    page = await _tool(url=url, query="blue rate", max_chars=350, offset=start)
+    first = await invoke(
+        f"hearth scrape {url} --query 'blue rate' --max-chars 350 --no-fallback"
+        if source == "cli"
+        else "scrape "
+        + json.dumps({"url": url, "query": "blue rate", "max_chars": 350, "fallback": False})
+    )
+    step = next_step(first, "Next rows")
+    shown = re.findall(r"^\| S(\d+) \|", first.partition("Last matching row")[0], re.M)
+    start = int(shown[-1]) + 1
+    page = await invoke(step)
     assert f"rows {start + 1}-" in page and f"| S{start} | blue | {start} |" in page
     plain = url + "?view=plain"
     daemon_with[plain] = (b"The blue station opens soon.", "text/plain")

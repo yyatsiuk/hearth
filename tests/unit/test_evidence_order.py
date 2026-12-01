@@ -18,7 +18,7 @@ def reply(question: str, listed: list[tuple[str, str, str]]) -> str:
         results=tuple(SearchResult(title=title, url=url) for url, title, _ in listed),
     )
     docs = tuple(page(url, text=text) for url, _, text in listed)
-    return render(response, docs, question, 4000)
+    return render(response, docs, question, 4000, page_limit=len(docs))
 
 
 def headers(text: str) -> list[str]:
@@ -196,3 +196,112 @@ def test_last_weeks_news_keeps_its_place_and_a_past_game_moves() -> None:
     lines = headers(text)
     assert lines[0].startswith("[2] ") and f"opens with a past date ({_day(7)})" in lines[0]
     assert lines[-1].startswith("[1] ") and f"opens with a past date ({_day(3)})" in lines[-1]
+
+
+def test_values_name_the_type_of_source_that_supplied_them() -> None:
+    question = "What are the Harbor Museum opening hours on Sunday?"
+    result = reply(
+        question,
+        [
+            (
+                "https://shops.test/directory/harbor",
+                "Hours, Reviews & Directions",
+                "Sunday opening hours: 10:00 to 16:00.",
+            ),
+            (
+                "https://wire.test/news/weekend",
+                "Weekend news",
+                "Sunday opening hours at Harbor Museum are 09:00 to 12:00.",
+            ),
+            (
+                "https://community.test/forum/visits",
+                "Weekend visits",
+                "Harbor Museum Sunday opening hours end at 17:00.",
+            ),
+            (
+                "https://retail.test/shop/ticket",
+                "Harbor Museum ticket",
+                "Ticket for Harbor Museum: opening hours on Sunday are 12:00 to 19:00.",
+            ),
+            (
+                "https://guide.test/harbor",
+                "Harbor Museum",
+                "Sunday opening hours are 07:00 to 15:00.",
+            ),
+            (
+                "https://theharbormuseum.gr/visit",
+                "Visit",
+                "Sunday opening hours: 10:00 until 13:00.",
+            ),
+        ],
+    )
+    lines = headers(result)
+    for number, kind in (
+        (1, "aggregator"),
+        (2, "news"),
+        (3, "forum"),
+        (4, "shop"),
+        (5, "ownership unverified"),
+    ):
+        assert any(line.startswith(f"[{number}]") and kind in line for line in lines)
+    assert "publisher's own page" in lines[0] and "ownership unverified" not in lines[0]
+
+
+def test_vat_threshold_prefers_the_government_reading_that_states_the_amount() -> None:
+    text = reply(
+        "UK VAT registration threshold",
+        [
+            (
+                "https://guide.test/blog/vat",
+                "Registration threshold",
+                "UK VAT registration threshold of £91,000." * 3,
+            ),
+            (
+                "https://www.gov.uk/threshold",
+                "How VAT works",
+                "Register for VAT when UK taxable turnover exceeds £90,000.",
+            ),
+        ],
+    )
+    assert headers(text)[0].startswith("[2]") and "£90,000" in text
+
+
+def test_a_recovered_read_names_its_actual_publisher() -> None:
+    query = "Harbor Museum general admission price"
+    url = "https://theharbormuseum.gr/en/visit"
+    listing = SearchResult(title="Visit", url=url)
+    response = SearchResponse(query=query, results=(listing,))
+    reading = page(url, text="The general admission price for the museum is €20.")
+    archive = "https://web.archive.org/web/20261118081835/" + url
+    for landed, own in ((archive, True), ("https://tourtickets.test/booking", False)):
+        redirected = reading.model_copy(update={"final_url": landed})
+        [head] = headers(render(response, (redirected,), query, 900))
+        assert ("publisher's own page" in head) is own
+        assert ("archived copy" in head) is own
+
+
+def test_directory_values_keep_the_label_in_the_questions_own_language() -> None:
+    for question, reading in (
+        ("Harbor Museum address phone", "Address: 15 Pier Road. Phone: 555-0100."),
+        ("Hafenmuseum Öffnungszeiten Feiertage", "Öffnungszeiten an Feiertagen: 10:00 bis 16:00."),
+    ):
+        [head] = headers(
+            reply(question, [("https://index.test/directory/visit", "Visit", reading)])
+        )
+        assert "aggregator listing" in head
+
+
+def test_open_source_question_does_not_request_business_hours() -> None:
+    [head] = headers(
+        reply(
+            "What powers the open source editor?",
+            [
+                (
+                    "https://editor.test/engine",
+                    "Engine",
+                    "The open source editor uses the Rill engine.",
+                ),
+            ],
+        )
+    )
+    assert "ownership unverified" not in head

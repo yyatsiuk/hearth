@@ -95,12 +95,12 @@ class AdapterCapture:
         ):
             try:
                 async with ctx.companion_budget(float("inf"), reserve_s=0.2):
-                    return await asyncio.to_thread(self.parse, options), self
+                    return await asyncio.to_thread(self.parse, options, project=False), self
             except TimeoutError:
                 logging.getLogger(__name__).info("Federal Register full text exceeded parse budget")
                 capture = replace(self, resources=self.resources[:1])
         try:
-            return await asyncio.to_thread(capture.parse, options), capture
+            return await asyncio.to_thread(capture.parse, options, project=False), capture
         except rxiv.UnverifiedPage:
             # A 200 landing page may describe another version. Save the publisher's
             # revision list as well so offline replay makes the same identity check.
@@ -108,32 +108,24 @@ class AdapterCapture:
             assert item is not None
             details = await ctx.fetch(item.details)
             capture = replace(capture, resources=(*capture.resources, details))
-            return await asyncio.to_thread(capture.parse, options), capture
+            return await asyncio.to_thread(capture.parse, options, project=False), capture
 
-    def parse(self, options: ScrapeOptions) -> Document:
-        doc = self._summary(options)
-        if not doc.ok:
-            return doc
-        # Only the record at the requested URL can answer for itself. An adapter may
-        # also have fetched metadata, related records or a different representation.
+    def native_body(self) -> bytes | None:
+        # Only the record at the requested URL can answer for itself.
         for raw in self.resources:
             if (
-                raw.url != self.url
-                or raw.status != 200
-                or not raw.body[:256].lstrip().startswith(b"{")
+                raw.url == self.url
+                and raw.status == 200
+                and raw.body[:256].lstrip().startswith(b"{")
             ):
-                continue
-            focus = current_focus.get()
-            view = record_view(doc)
-            if focus and not (view and view.identifier(focus.query)):
-                room = focus.limit - (len(view.reference) + 2 if view else 0)
-                if room > 0 and (
-                    value := named_value(raw.body, focus.query, room)
-                    or named_fields(raw.body, focus.query, room, raw.fetched_at)
-                ):
-                    return _focused_document(doc, value)
+                return raw.body
+        return None
 
-            return doc.model_copy(update={"meta": {**doc.meta, "native_record": "true"}})
+    def parse(self, options: ScrapeOptions, *, project: bool = True) -> Document:
+        doc = self._summary(options)
+        if doc.ok and (body := self.native_body()) is not None:
+            doc = doc.model_copy(update={"meta": {**doc.meta, "native_record": "true"}})
+            return native_view(doc, body) if project else doc
         return doc
 
     def _summary(self, options: ScrapeOptions) -> Document:  # noqa: PLR0911, PLR0912 - capture format dispatch
@@ -223,6 +215,19 @@ class AdapterCapture:
         if self.name in {"npm", "pypi"}:
             return registries.parse(self.url, self.name, payloads[0], options)
         raise ValueError(f"Unknown adapter capture kind: {self.name}")
+
+
+def native_view(doc: Document, body: bytes) -> Document:
+    focus = current_focus.get()
+    view = record_view(doc)
+    if focus and not (view and view.identifier(focus.query)):
+        room = focus.limit - (len(view.reference) + 2 if view else 0)
+        if room > 0 and (
+            value := named_value(body, focus.query, room)
+            or named_fields(body, focus.query, room, doc.fetched_at)
+        ):
+            return _focused_document(doc, value)
+    return doc
 
 
 def _focused_document(doc: Document, value: str) -> Document:
