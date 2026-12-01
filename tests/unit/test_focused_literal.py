@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.document_output import render_document
-from hearth.models import Document
+from hearth.models import DocStats, Document
 from hearth.passage_blocks import blocks
 from hearth.passage_literal import absent_values, asked_terms, literal_blocks, terms_pattern
 from hearth.passage_ranking import rank
@@ -29,6 +29,7 @@ def _doc(markdown: str) -> Document:
         content_type="html",
         tier="browser",
         markdown=markdown,
+        stats=DocStats(words=1000),
         fetched_at=datetime(2026, 11, 26, tzinfo=UTC),
     )
 
@@ -42,8 +43,7 @@ def test_a_word_the_page_does_not_have_is_stated_absent_in_one_line() -> None:
     reply = render_document(_doc(_listing()), 30_000, query="Wicked")
     lines = [line for line in reply.splitlines() if "does not contain" in line]
     assert len(lines) == 1 and lines[0].startswith(
-        f"Nothing matched the query: the text read ({len(_listing().split()):,} words) "
-        'does not contain "Wicked".'
+        'Nothing matched the query: the text read (1,000 words) does not contain "Wicked".'
     )
     # The notice and the whole short page still make a compact reply.
     assert len(render_document(_doc("# A\n\nOne line.\n\n# B\n\nTwo."), 30_000, query="x9z")) < 600
@@ -110,12 +110,12 @@ def test_the_passages_line_counts_words_as_the_status_line_does() -> None:
     # the passages line, for one reading (link addresses and captions count in Markdown).
     markdown = _listing()
     doc = _doc(markdown)
-    doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 1000})})
     reply = render_document(doc, 3000, query="Wicked")
     status = next(line for line in reply.splitlines() if line.startswith("Status:"))
     passages = next(line for line in reply.splitlines() if line.startswith("Passages for"))
-    assert "1,000 words" in status and "of 1,000 words" in passages
-    assert "the text read (1,000 words)" in reply
+    total = "1,000 words"
+    assert total in status and f"of {total}" in passages
+    assert f"the text read ({total})" in reply
 
 
 def test_a_short_or_long_form_of_a_word_is_not_stated_absent() -> None:

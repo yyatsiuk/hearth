@@ -3,8 +3,10 @@
 import re
 from collections.abc import Sequence
 
+from hearth.engine.content import word_count
 from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, without_captions
+from hearth.passage_spelling import grouped_digits
 from hearth.sections import fence_after_line
 
 MAP_CHARS = 1500
@@ -41,6 +43,7 @@ def page_map(page: Sequence[Block], limit: int) -> str:
             block.path
             and block.text
             and block.kind == "prose"
+            and block.path[-1].number in firsts
             and not firsts[block.path[-1].number]
         )
         if first and (line := _first_line(block)):
@@ -88,9 +91,9 @@ def without_image_lines(text: str, keep: re.Pattern[str] | None = None) -> tuple
             opened is None
             and fence is None
             and _image_only(line)
-            and not (keep and keep.search(compatible(line)))
+            and not (keep and keep.search(grouped_digits(compatible(line))))
         ):
-            removed += len(line.split())
+            removed += word_count(line)
             dropped = True
             continue
         # The blank line that separated a dropped line goes with it.

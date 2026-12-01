@@ -12,17 +12,28 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from hearth.engine.text_price import shows_price
 from hearth.match_text import LINK_TARGET, compatible
 from hearth.passage_blocks import Block
+from hearth.passage_product_facts import product_facts
+from hearth.passage_spelling import (
+    NUMBER_GROUPS,
+    german_form,
+    grouped_digits,
+    number_pattern,
+    substring_word,
+)
 from hearth.passage_table_headers import NUMBER_CELL, cells
-from hearth.search.words import has_unspaced
+from hearth.search.words import WORD_OR_MARK
 
 _QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
 _IDENTIFIER = re.compile(
     r"--\w+(?:-\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[A-Za-z][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
 )
-_ASKED_TOKEN = re.compile(r"(?:--|\.)?[^\W_]+(?:(?:[-./'\u2019]|_+)[^\W_]+)*(?:\+\+)?")
+_ASKED_TOKEN = re.compile(
+    NUMBER_GROUPS + r"|(?:--|\.)?[^\W_]+(?:(?:[-./'\u2019]|_+)[^\W_]+)*(?:\+\+)?"
+)
 _VERSION = re.compile(r"v?(\d+(?:\.\d+)+(?:-[a-z\d]+(?:[.-][a-z\d]+)*)?)", re.I)
 _STOP = frozenset(
     ("a", "an", "the", "of", "for", "is", "are", "was", "were", "be", "does", "do", "did",
@@ -33,10 +44,12 @@ _STOP = frozenset(
 )  # fmt: skip
 _ESCAPE = re.compile(r"\\([^\w\s]|_)")
 _WORDS = re.compile(r"[^\W_]+")
-_SEPARATED = re.compile(r"\d{1,3}(?:,\d{3})+")
 _MAX_SHOWN = 6
 _SHORT_WORDS = 2
 _LITERAL_BLOCKS = 40
+# A PDF may print the whole entry as one heading with a dot leader and a value,
+# then start its next entry immediately. Here the heading is itself the passage.
+_LEADER_VALUE = re.compile(r"\.{3,}\s*\d")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +58,7 @@ class Asked:
 
     terms: tuple[str, ...]
     whole: bool  # a question of one or two words: nothing else to look for
+    compounds: tuple[str, ...] = ()  # printed alternatives, for ranking after a named section
 
 
 def text_read(markdown: str) -> str:
@@ -67,29 +81,30 @@ def distinctive(word: str) -> bool:
     return len(word) >= 3 and word[0].isupper() and any(c.islower() for c in word[1:])
 
 
-def _asked_words(query: str) -> list[str]:
-    if not has_unspaced(query):
+def asked_words(query: str) -> list[str]:
+    if query.isascii():
         return _ASKED_TOKEN.findall(query)
     # Python's word class splits vowel signs off their letters. Find the spans with
     # those signs counted as letters, then take the original spelling for the notice.
-    letters = "".join(
-        "x" if unicodedata.category(c).startswith("M") and has_unspaced(c) else c for c in query
-    )
+    letters = "".join("x" if unicodedata.category(c).startswith("M") else c for c in query)
     return [query[m.start() : m.end()] for m in _ASKED_TOKEN.finditer(letters)]
 
 
 def asked_terms(query: str) -> Asked:
     quoted = tuple(p for m in _QUOTED.finditer(query) if (p := (m[1] or m[2]).strip()))
-    words = _content(_asked_words(_QUOTED.sub(" ", query)))
+    words = _content(asked_words(_QUOTED.sub(" ", query)))
     if not quoted and 0 < len(words) <= _SHORT_WORDS:
         return Asked(tuple(dict.fromkeys(words)), True)
-    keys = [w for w in words if distinctive(w) or _technical_pattern(w)]
+    # Case cannot mark a name in Japanese, and ordinary words in a non-English
+    # query need the same missing-term check. Keep the caller's original spelling.
+    international = any(not c.isascii() and c.isalpha() for c in query)
+    keys = [w for w in words if international or distinctive(w) or _technical_pattern(w)]
     return Asked(tuple(dict.fromkeys((*quoted, *keys))), False)
 
 
 def named_words(query: str) -> frozenset[str]:
     """The question's words written as names, codes or numbers, folded to lower case."""
-    tokens = _TOKEN.findall(_QUOTED.sub(" ", query))
+    tokens = _TOKEN.findall(grouped_digits(_QUOTED.sub(" ", query)))
     # A short number after a name is part of it: "Town 7", "Terminal 3".
     found = [
         w
@@ -102,7 +117,7 @@ def named_words(query: str) -> frozenset[str]:
 def _words(text: str) -> str:
     # Punctuation is not part of a phrase: "type 'datetime' is" prints "type datetime is".
     # "&" is "and" ("R&B", "R and B"); a number's separators are not words ("1,726").
-    plain = _SEPARATED.sub(lambda m: m[0].replace(",", ""), text.casefold().replace("&", " and "))
+    plain = grouped_digits(text.casefold().replace("&", " and "))
     return " " + " ".join(_WORDS.findall(plain)) + " "
 
 
@@ -164,11 +179,9 @@ def _technical_pattern(term: str) -> re.Pattern[str] | None:
 def _found_form(read: str, text: str, term: str) -> str | None:
     """Use printed punctuation for code; ordinary words can have short and plural forms."""
     term = compatible(term)
-    if has_unspaced(term):
-        # Mixed dates and vowel marks belong to the printed run, too.
-        return term if _pattern(term).search(read) else None
-    if pattern := _technical_pattern(term):
-        return term if pattern.search(read) else None
+    if literal := _literal_pattern(term):
+        source = grouped_digits(read) if number_pattern(term) else read
+        return term if literal.search(source) else None
     words = _words(term).split()
     if not words:
         return None
@@ -178,15 +191,27 @@ def _found_form(read: str, text: str, term: str) -> str | None:
         for form in _word_forms(words[0])[1:]:
             if f" {form} " in text:
                 return form
+        return german_form(term, read)
     return None
+
+
+def _literal_pattern(term: str) -> re.Pattern[str] | None:
+    if substring_word(term):
+        return re.compile(re.escape(term), re.I)
+    if any(unicodedata.category(c).startswith("M") for c in term):
+        return re.compile(rf"(?<!{WORD_OR_MARK}){re.escape(term)}(?!{WORD_OR_MARK})", re.I)
+    number = number_pattern(term)
+    technical = _technical_pattern(term)
+    if technical and number:
+        # A dotted group can also name a release family ("v1.699.1").
+        return re.compile(technical.pattern + "|" + number, re.I)
+    return re.compile(number) if number else technical
 
 
 def _pattern(term: str) -> re.Pattern[str]:
     term = compatible(term)
-    if has_unspaced(term):
-        return re.compile(re.escape(term), re.I)
-    if technical := _technical_pattern(term):
-        return technical
+    if literal := _literal_pattern(term):
+        return literal
     parts = (re.escape(p) for p in _WORDS.findall(term))
     return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(parts) + r"(?![^\W_])", re.I)
 
@@ -202,7 +227,12 @@ def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
     read = text_read(markdown)
     text = _words(read)
     # "time" on a page that gives "7:00pm" is answered, not absent.
-    stated = {kind for kind, seen in _VALUE_SEEN.items() if seen.search(read)}
+    stated = {
+        kind
+        for kind, pattern in _VALUE_ASKS.items()
+        if any(pattern.fullmatch(term) for term in asked.terms)
+        and _stated_value(kind, markdown, read)
+    }
     return tuple(
         t
         for t in asked.terms
@@ -214,9 +244,7 @@ def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
 def heading_matches(page: Sequence[Block], query: str, asked: Asked) -> bool:
     """A heading that holds most of the question's named terms, or its ordinary words."""
     terms = (
-        asked.terms
-        if len(asked.terms) >= 2
-        else tuple(dict.fromkeys(_content(_asked_words(query))))
+        asked.terms if len(asked.terms) >= 2 else tuple(dict.fromkeys(_content(asked_words(query))))
     )
     titles = {h.title for block in page for h in block.path if not h.table and not h.caption}
     for title in titles:
@@ -242,6 +270,23 @@ _VALUE_SEEN = {
 }
 
 
+def _priced_product(markdown: str) -> bool:
+    facts = product_facts(markdown)
+    # A price may be a range, an unfamiliar currency, or an amount without a currency.
+    # A denial in the price field and numbers in another offer field are not amounts.
+    return facts is not None and any(
+        label in {"Price", "Displayed price", "Declared price"}
+        and any(c.isdecimal() for c in value.partition(" · **")[0].partition(" (as of ")[0])
+        for label, value in facts.fields
+    )
+
+
+def _stated_value(kind: str, markdown: str, read: str) -> bool:
+    return bool(_VALUE_SEEN[kind].search(read)) or (
+        kind == "a price" and (_priced_product(markdown) or shows_price(read))
+    )
+
+
 def absent_values(markdown: str, query: str) -> tuple[str, ...]:
     """Kinds of value the question asks for that the text read never states.
 
@@ -263,7 +308,7 @@ def absent_values(markdown: str, query: str) -> tuple[str, ...]:
         kind
         for kind, asks in _VALUE_ASKS.items()
         if asks.search(price_query if kind == "a price" else query)
-        and not _VALUE_SEEN[kind].search(text)
+        and not _stated_value(kind, markdown, text)
         and not (kind == "a price" and priced_numbers(text))
     )
 
@@ -310,12 +355,18 @@ def priced_numbers(text: str) -> bool:
     return False
 
 
-def other_forms(markdown: str, asked: Asked) -> tuple[str, ...]:
+def other_forms(markdown: str, asked: Asked) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Forms the page prints for asked words it does not print as asked ("Sun", "Nov")."""
     read = text_read(markdown)
     text = _words(read)
-    found = (_found_form(read, text, t) for t in asked.terms)
-    return tuple(f for t, f in zip(asked.terms, found, strict=True) if f and f != compatible(t))
+    ordinary: list[str] = []
+    compounds: list[str] = []
+    for term in asked.terms:
+        form = _found_form(read, text, term)
+        if form and form != compatible(term):
+            forms = ordinary if form.casefold() in _word_forms(term.casefold()) else compounds
+            forms.append(form)
+    return tuple(ordinary), tuple(compounds)
 
 
 def absent_line(
@@ -341,5 +392,21 @@ def literal_blocks(page: Sequence[Block], terms: Sequence[str]) -> tuple[int, ..
     pattern = terms_pattern(terms)
     if pattern is None:
         return ()
-    found = (i for i, block in enumerate(page) if pattern.search(text_read(block.text)))
+    numeric = any(number_pattern(t) for t in terms)
+
+    def holds(source: str) -> bool:
+        read = text_read(source)
+        return pattern.search(grouped_digits(read) if numeric else read) is not None
+
+    found = (
+        i
+        for i, block in enumerate(page)
+        if holds(block.text)
+        or (
+            not block.text
+            and block.path
+            and _LEADER_VALUE.search(block.path[-1].title)
+            and holds(block.path[-1].title)
+        )
+    )
     return tuple(found)[:_LITERAL_BLOCKS]

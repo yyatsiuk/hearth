@@ -8,6 +8,7 @@ from hearth.passage_blocks import Block, is_list_item
 from hearth.passage_facts import bindings
 from hearth.passage_stamps import stamped_values
 from hearth.passage_table_headers import NUMBERED_CAPTION
+from hearth.passage_table_notes import table_note_indices
 from hearth.passage_value_runs import value_runs
 
 # Some extractors emit the filename and line-number gutter as paragraphs before the code.
@@ -96,12 +97,21 @@ def _captioned_tables(page: tuple[Block, ...], i: int) -> Unit | None:
     while j < len(page) and page[j].source == page[i].source and page[j].path == page[i].path:
         j += 1
     end = j
-    while end < len(page) and page[end].kind == "table" and page[end].path == page[i].path:
+    while end < len(page) and page[end].kind == "table":
+        # A table can already carry this caption as display context for a row excerpt.
+        path = tuple(
+            h for h in page[end].path if not (h.caption and h.word_start == page[i].word_start)
+        )
+        if path != page[i].path:
+            break
         end += 1
     if end == j:
         return None
     tables = tuple(range(j, end))
-    return Unit((*range(i, j), *tables), (tables,))
+    group = (*range(i, j), *tables)
+    if notes := table_note_indices(page, end - 1):
+        return Unit((*group, *notes), (group, tables))
+    return Unit(group, (tables,))
 
 
 # A printed line: long, one line, not a list item. A PDF can emit each as its own block.
@@ -240,6 +250,10 @@ def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> It
     stamped = stamped_values(page)
     i = 0
     while i < len(page):
+        if notes := table_note_indices(page, i):
+            yield Unit((i, *notes), ((i,),))
+            i = notes[-1] + 1
+            continue
         if bound := _bound(page, i, limit, stamped):
             yield bound
             i = bound.indices[-1] + 1

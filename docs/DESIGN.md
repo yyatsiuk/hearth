@@ -861,23 +861,23 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (`passage_subjects.py`); a list question's first rows; card grids as compact records;
   list items with their values (`passage_value_items.py`); a value with the line that dates
   it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
-- **Ranking otherwise.** A named section can lead even on a fitting page. English how-to questions can name a gerund heading. A partial match yields to prose covering more of the question than the section opening.
+- **Ranking otherwise.** A named entry wins among siblings with shared fields, even on a fitting page. Document link labels can identify a downloads section. English how-to questions can name a gerund heading. A partial match yields to prose covering more of the question than the section opening.
   Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
   heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
   section is preferred, and related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
-  run of letters (`passage_ranking.py`).
+  run of letters, including Hangul compounds. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
 - **Pages with facts.** A product, place or job posting page whose facts the reader wrote
   (section 5) opens a focused reply with those facts; hours lists, closure notices and an
   address run travel with an hours question (`passage_hours.py`).
 - **Absent means absent.** The reply names missing terms after checking ordinary forms
-  (abbreviations, plurals, separators), printed identifiers, version components and substrings in unspaced scripts. On fitting pages,
+  (abbreviations, plurals, grouped or decimal numbers), printed identifiers, version components, and the same script and compound matches used in selection. On fitting pages,
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
   and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
-  The reply includes skip counts and word counts within `max_chars`, shows repeated sections once (`passage_repeats.py`),
+  A whole page uses the status word count on both sides. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
   names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget
   comes back whole when no compact answer or named section takes precedence: cutting it to matching passages lost
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question

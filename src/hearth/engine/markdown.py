@@ -249,8 +249,11 @@ class _Emitter:
                 return blocks
             body = table(node, self.render)
             caption = next((c for c in node.children if c.tag == "caption"), None)
-            if caption and (title := " ".join(self.children(caption).split())):
-                body = f"Table: {title}\n\n{body}"
+            if caption and (title := self.render(caption).strip()):
+                # Keep a caption's section heading (CDC). Mark plain captions for row queries.
+                if not any(re.fullmatch(r"h[1-6]", child.tag) for child in _walk(caption)):
+                    title = "Table: " + " ".join(title.split())
+                body = f"{title}\n\n{body}"
             return "\n\n" + body + "\n\n"
         if tag == "img":
             return self._image(node)

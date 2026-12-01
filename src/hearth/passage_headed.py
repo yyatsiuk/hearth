@@ -11,7 +11,8 @@ from collections.abc import Sequence
 
 from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading
-from hearth.search.words import has_unspaced, script_words, unspaced
+from hearth.passage_spelling import substring_word
+from hearth.search.words import script_words
 
 _SECTION_CHARS = 1200
 _SHARE = 0.5
@@ -21,7 +22,7 @@ _FEW = 2
 def _asked(query: str) -> tuple[str, ...]:
     # "価格、在庫、送料" separates its words with a comma of the script, not a space.
     words = script_words(compatible(query).casefold())
-    return tuple(dict.fromkeys(w for w in words if len(w) >= 2 and unspaced(w)))
+    return tuple(dict.fromkeys(w for w in words if len(w) >= 2 and substring_word(w)))
 
 
 def _opening(page: Sequence[Block], heading: Heading, room: int) -> tuple[int, ...]:
@@ -73,7 +74,7 @@ def numbered_script_heading(page: tuple[Block, ...], terms: tuple[str, ...]) -> 
     if len(terms) != 1:
         return ()
     word = compatible(terms[0]).casefold()
-    if not (has_unspaced(word) and any(c.isdecimal() for c in word)):
+    if not (substring_word(word) and any(c.isdecimal() for c in word)):
         return ()
     owners = {
         h

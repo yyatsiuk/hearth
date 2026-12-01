@@ -312,3 +312,16 @@ def test_unrendered_template_lines_are_dropped_and_code_is_kept() -> None:
     assert "not available" not in markdown and "item.price" not in markdown
     assert "- Brass" in markdown and "Set ${HOME} before you start the build." in markdown
     assert "`${cardName}`" in markdown and "```\n{{ price }}\n```" in markdown
+
+
+def test_table_caption_keeps_its_heading_above_the_rows() -> None:
+    result = md(
+        n(
+            "table",
+            "",
+            n("caption", "", n("h5", "Recorded measurements")),
+            n("tr", "", n("th", "Sample"), n("th", "Voltage")),
+            n("tr", "", n("td", "Quartz"), n("td", "100")),
+        )
+    )
+    assert result.startswith("##### Recorded measurements\n\n| Sample | Voltage |")

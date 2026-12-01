@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from hearth.batch_output import render_batch
+from hearth.engine.documents import stats
 from hearth.models import Document
 from hearth.passage_blocks import blocks
 from hearth.passage_units import units
@@ -29,6 +30,7 @@ def _doc(url: str, markdown: str) -> Document:
         content_type="html",
         tier="browser",
         markdown=markdown,
+        stats=stats(markdown),
         fetched_at=datetime(2026, 11, 26, tzinfo=UTC),
     )
 

@@ -3,6 +3,19 @@
 from hearth.passages import select
 
 
+def test_extracted_amount_answers_price_even_when_the_asked_currency_is_absent() -> None:
+    template = "**Product** Parcel\n- **Price** {}\n- **SKU** 394\n\n*Product facts from JSON-LD.*"
+    for price in ("KWD 0.750", "From 16.50", "0"):
+        result = select(template.format(price), "Parcel price EGP", 1000)
+        assert f"- **Price** {price}" in result.text
+        assert result.absent.endswith('does not contain "EGP".')
+        assert not select(template.format(price), "cost", 1000).absent
+    denied = template.format("No identifiable price on this page.")
+    assert select(denied, "Parcel price EGP", 1000).absent.endswith(
+        'does not contain "EGP" and a price.'
+    )
+
+
 def test_selection_keeps_bold_label_and_split_range() -> None:
     page = (
         "## Key metrics\n\n**Market Capitalization**\n\n**$3.14 trillion**\n\n"

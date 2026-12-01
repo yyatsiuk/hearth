@@ -6,7 +6,8 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from hearth.match_text import compatible
-from hearth.passage_blocks import Block, Heading, is_list_item, prefix, prose_parts
+from hearth.passage_blocks import Block, Heading, is_list_item, prefix
+from hearth.passage_sentences import prose_parts
 from hearth.sections import fence_after_line
 
 _RULE = re.compile(r"[-=+_|: \t]{3,}\Z")

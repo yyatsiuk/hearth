@@ -9,7 +9,7 @@ from mcp.types import CallToolResult
 
 from hearth import mcp_server
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.models import Document, SearchResponse, SearchResult
+from hearth.models import DocStats, Document, SearchResponse, SearchResult
 from hearth.output import render_batch, render_batch_search, render_document, render_search
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
@@ -26,6 +26,7 @@ def test_shared_passage_is_shown_once_in_each_kind_of_reply() -> None:
     shared = "Cache entries expire after one day."
     a = page(URL, text=shared)
     b = page(URL + "/other", text=f"# Other\n\n{shared}\n\nCache writes are atomic.")
+    b = b.model_copy(update={"stats": DocStats(words=11)})
     results = tuple(SearchResult(title="Guide", url=d.url, document=d) for d in (a, b))
     search = SearchResponse(query="cache", results=results)
     batch_search = tuple(
@@ -41,7 +42,7 @@ def test_shared_passage_is_shown_once_in_each_kind_of_reply() -> None:
         assert len(bodies) == 2 and bodies[0] == shared
         assert "Cache writes are atomic." in bodies[1] and text.count(shared) == 1
         assert "Repeated passages already shown in: " + URL in text
-        assert "showing 6 of 12 words" in text
+        assert "showing about 5 of 11 words" in text
     # The first passage alone fills the budget. The second page can spend it on new evidence.
     short = render_batch((a, b), len(shared), query="cache")
     assert BODY.findall(short)[1][1].endswith("Cache writes are atomic.")

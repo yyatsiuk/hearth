@@ -8,10 +8,11 @@ from datetime import date
 from itertools import pairwise
 
 from hearth.engine.content import word_count
-from hearth.passage_blocks import Block, assemble, prefix, prose_parts
+from hearth.passage_blocks import Block, assemble, prefix
 from hearth.passage_budget import Budget
 from hearth.passage_excerpt import Selection
 from hearth.passage_row_dates import Key, asks_for_history, cell_date, latest_words, names_period
+from hearth.passage_sentences import prose_parts
 from hearth.period_text import MONTH, YEAR
 from hearth.search.words import tokens
 

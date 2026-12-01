@@ -22,7 +22,7 @@ _UNIT = re.compile(
 _RULE = re.compile(r"(?:-{3,}|_{3,}|\*{3,})")
 # "Table 3: General top 5 ranks for Topic and Intent." names the table below it, period or not.
 NUMBERED_CAPTION = re.compile(
-    r"^\**(?:Table|Exhibit|Schedule)\s+[A-Z]?\d+[A-Za-z]?\**\s*[.:]", re.I
+    r"^\**(?:Table|(?:Table|Exhibit|Schedule)\s+[A-Z]?\d+[A-Za-z]?)\**\s*[.:]", re.I
 )
 _MAX_HEADER_LINES = 8
 

@@ -17,6 +17,12 @@ _CJK = re.compile(
 )
 
 
+HIDDEN_STYLE = re.compile(
+    r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0)\s*(?:!important\s*)?(?:;|$)",
+    re.I,
+)
+
+
 def content_units(text: str) -> int:
     """Count CJK characters individually, plus ordinary whitespace-separated words."""
     remainder, characters = _CJK.subn(" ", text)
@@ -26,8 +32,7 @@ def content_units(text: str) -> int:
 def word_count(text: str) -> int:
     """Words as passages count them: `text.split()`, with each CJK character one word.
 
-    The unit of `content_units`, so a passage reply's counts agree with the status line;
-    text without CJK gives exactly `len(text.split())`.
+    Used for block offsets and skip markers in the source Markdown.
     """
     remainder, characters = _CJK.subn(" ", text)
     return characters + len(remainder.split()) if characters else len(text.split())

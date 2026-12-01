@@ -30,6 +30,7 @@ from hearth.passage_table_blocks import (
     parse_tables,
 )
 from hearth.passage_table_headers import NUMBER_CELL, cells, explicit_caption, uniform_cells
+from hearth.passage_table_notes import with_table_notes
 from hearth.passage_timetables import timetable
 from hearth.period_text import DATE as _PERIOD_DATE
 from hearth.period_text import DAY as _PERIOD_DAY
@@ -285,6 +286,20 @@ def _listed(table: Table, q: Question) -> tuple[frozenset[str], int | None]:
     return named, q.count if named & q.counted else None
 
 
+def _caption_terms(table: Table) -> frozenset[str]:
+    if explicit_caption(table.caption):
+        caption = table.caption
+    elif not table.caption and table.block.path:
+        # A heading inside an HTML caption is emitted directly above its table.
+        heading = table.block.path[-1]
+        if heading.word_start + heading.words != table.block.word_start:
+            return frozenset()
+        caption = heading.title
+    else:
+        return frozenset()
+    return frozenset(_words(re.sub("[⁰¹²³⁴⁵⁶⁷⁸⁹]+", "", caption)))
+
+
 def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     column, column_score = _column(table, q)
     headings = [h.title for h in table.block.path]
@@ -307,11 +322,7 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     qualifier = _words(headers[0]) if uniform_cells(headers) else ()
     # A statistical series is identified jointly by its caption (basis and units),
     # column (period), and row (measure). A superscript footnote is not part of a unit.
-    caption_terms = (
-        frozenset(_words(re.sub("[⁰¹²³⁴⁵⁶⁷⁸⁹]+", "", table.caption)))
-        if column is not None and explicit_caption(table.caption)
-        else frozenset()
-    )
+    caption_terms = _caption_terms(table) if column is not None else frozenset()
     column_terms = frozenset(_words(headers[column])) if column is not None else frozenset()
     large = sum(len(r.lines) for r in table.rows) > _MAX_COHORT_ROWS
     keys = key_rows(
@@ -519,7 +530,7 @@ def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
         or rental_cards(page, q.phrase, q.words, limit)
         or _rows_or_cards(page, query, q, limit)
     ):
-        return focused
+        return with_table_notes(page, focused, limit)
     facts = []
     for raw_label, block in numeric_records(page):
         # Match common short labels against their expanded form in a metric tile.

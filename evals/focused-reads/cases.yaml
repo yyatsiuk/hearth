@@ -246,7 +246,8 @@
   pages: [fed-openmarket, fed-fomccalendars]
   query: [private text removed]
   max_chars: 8000
-  needles: ["FOMC's target federal funds rate or range", "[private text removed]"]
+  needles: ["FOMC's target federal funds rate or range", "[private text removed]", "2026 FOMC Meetings", '8-9\*']
+  absent: ["2025 FOMC Meetings"]
   max_reply: 8000
 
 # Round 4, 2026-11-26: small pages at small budgets (events and local pages),
@@ -351,7 +352,7 @@
 - id: elixir-release-version
   pages: [elixir-v1-20-release]
   query: breaking changes deprecations Elixir 1.20
-  needles: ["v1.20", "Hard deprecations"]
+  needles: ["v1.20", "Hard deprecations", "showing 2,319 of 2,319 words"]
   absent: ["does not contain"]
   max_reply: 25000
 
@@ -407,8 +408,8 @@
 - id: policy-month-substring
   pages: [boj-decisions]
   query: 無担保コールレート 政策金利 10月
-  needles: ["2026年10月30日"]
-  absent: ["does not contain"]
+  needles: ['2026年10月30日', 'does not contain "無担保コールレート", "政策金利".', 'showing about 360 of 388 words']
+  absent: ['does not contain "10月"']
   max_reply: 6500
 
 - id: disrupted-lines-evidence
@@ -499,3 +500,198 @@
   needles: ["## Article 1240", "Tout fait quelconque de l'homme", "à le réparer."]
   absent: ["Rechercher dans le texte", "words skipped"]
   max_reply: 1700
+
+# Passage round 3. Capture the URL above each case with scrape --no-fallback --json.
+
+# https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7m4/specifications
+- id: sony-a7-weight
+  pages: [sony-a7-weight]
+  query: "continuous shooting speed fps electronic shutter weight battery memory card"
+  max_chars: 6000
+  needles:
+    - "Approx. 1 lb 7.3 oz (approx. 658 g)"
+    - "Continuous shooting: Hi+: 10 fps"
+  max_reply: 7000
+
+# https://openai.com/index/introducing-swe-bench-verified/
+- id: swe-bench-grouped-number
+  pages: [swe-bench-grouped-number]
+  query: "annotators percentage % filtered severity underspecified overly specific 1,699"
+  max_chars: 6000
+  needles:
+    - "We annotated 1,699"
+  absent:
+    - "does not contain \"699\""
+    - "does not contain \"1,699\""
+  max_reply: 7500
+
+# https://www.cibeg.com/en/branch-and-atm-finder
+- id: cib-named-branch
+  pages: [cib-named-branch]
+  query: "Zamalek address phone 19666"
+  needles:
+    - "### Zamalek"
+    - "- Branch"
+    - "[Get directions]"
+  absent:
+    - "The Address Hotel"
+  max_reply: 1200
+
+# https://www.metro.sp.gov.br/sua-viagem/horarios/
+- id: metro-named-line
+  pages: [metro-named-line]
+  query: "Linha 1 Azul primeira viagem horário"
+  needles:
+    - "## Linha 1-Azul"
+    - "Jabaquara"
+    - "Tucuruvi"
+  absent:
+    - "## Linha 2-Verde"
+  max_reply: 2100
+
+# https://www.oml.city.osaka.lg.jp/page/1409.html
+- id: osaka-named-library
+  pages: [osaka-named-library]
+  query: "中央図書館 開館時間 休館日 年末年始"
+  needles:
+    - "## 中央図書館"
+    - "9時15分～20時30分"
+    - "**休館日**"
+  absent:
+    - "## 地域図書館"
+  max_reply: 1600
+
+# https://www.theacropolismuseum.gr/en/plan-your-visit
+- id: museum-admission-entry
+  pages: [museum-admission-entry]
+  query: "ticket price general admission"
+  needles:
+    - "## TICKETS"
+    - "| General admission | 20 € |"
+  absent:
+    - "## OPENING HOURS"
+  max_reply: 1700
+
+# https://www.muenchner-stadtbibliothek.de/stadtbibliothek-im-motorama
+- id: motorama-holiday-hours
+  pages: [motorama-holiday-hours]
+  query: "Öffnungszeiten Feiertage"
+  needles:
+    - "### Öffnungszeiten"
+    - "Mo – Sa 7.00 – 22.00 Uhr"
+    - "Feiertagsöffnungszeiten]"
+  absent:
+    - "does not contain"
+  max_reply: 1800
+
+# https://www.hofbraeuhaus.de/wp-content/uploads/2026/10/HB_Standard-Speisekarte_EN_10_2026.pdf
+- id: munich-menu-knuckle
+  pages: [munich-menu-knuckle]
+  query: "Schweinshaxe knuckle"
+  needles:
+    - "# Pork knuckle"
+    - "22,00 €"
+    - "does not contain \"Schweinshaxe\"."
+  absent:
+    - "Nothing matched"
+  max_reply: 1500
+
+# https://www.hofbraeuhaus.de/bier-und-essen/
+- id: munich-menu-inflection
+  pages: [munich-menu-inflection]
+  query: "Schweinshaxe Speisekarte Euro"
+  needles:
+    - "Speisekarten"
+    - "does not contain \"Schweinshaxe\", \"Euro\"."
+  absent:
+    - "Nothing matched"
+  max_reply: 1800
+
+# https://www.airportrailroad.com/main
+- id: arex-timetable-word
+  pages: [arex-timetable-word]
+  query: "서울역 첫차 시간표"
+  needles:
+    - "열차시간표]"
+    - "does not contain \"서울역\", \"첫차\"."
+  absent:
+    - "Nothing matched"
+  max_reply: 1000
+
+# https://www.ippudo.com/menu/
+- id: ippudo-missing-terms
+  pages: [ippudo-missing-terms]
+  query: "白丸元味 価格 円"
+  needles:
+    - "### 白丸元味"
+    - "does not contain \"価格\", \"円\"."
+  max_reply: 1000
+
+# https://orderzooba.com/product/390-taameya-3-pcs
+- id: taameya-stated-price
+  pages: [taameya-stated-price]
+  query: "Taameya price EGP"
+  needles:
+    - "**Price** KWD 0.750"
+    - "does not contain \"EGP\"."
+  absent:
+    - "and a price"
+  max_reply: 1700
+
+# https://www.koreapost.go.kr/100/subIndex/1544.do
+- id: koreapost-shown-words
+  pages: [koreapost-shown-words]
+  query: "주소 전화번호 소공로"
+  needles:
+    - "showing about 42 of 434 words"
+    - "소공로 70"
+  absent:
+    - "410 of 434"
+  max_reply: 1100
+
+# https://www.nejm.org/doi/full/10.1056/NEJMoa2021436
+- id: [private text removed]
+  pages: [[private text removed]]
+  query: "[private text removed]"
+  needles:
+    - "[private text removed]"
+    - "[private text removed]"
+  absent:
+    - "(17.8% vs.\n\n[…"
+  max_reply: 31000
+
+# https://www.cdc.gov/mmwr/volumes/71/rr/rr7103a1.htm
+- id: [private text removed]
+  pages: [[private text removed]]
+  query: "[private text removed]"
+  needles:
+    - "[private text removed]"
+    - "[private text removed]"
+    - "[private text removed]"
+    - "<sup>†</sup>"
+    - "<sup>§</sup>"
+  max_reply: 31500
+
+# https://exoplanetarchive.ipac.caltech.edu/docs/API_PS_columns.html
+- id: planet-table-legend
+  pages: [planet-table-legend]
+  query: "pl_rade pl_bmasse pl_bmassprov Earth Radius Earth Mass"
+  needles:
+    - "pl\\_rade†"
+    - "pl\\_bmasse†"
+    - "pl\\_bmassprov†"
+    - "† **Default column:**"
+  max_reply: 2500
+
+# https://www.uscis.gov/i-9
+- id: [private text removed]
+  pages: [[private text removed]]
+  query: "[private text removed]"
+  needles:
+    - "[private text removed]"
+    - "/forms/i-9.pdf)"
+    - "[private text removed]"
+    - "[private text removed]"
+  absent:
+    - "[private text removed]"
+  max_reply: 1800

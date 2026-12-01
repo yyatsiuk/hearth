@@ -4,17 +4,18 @@ import json
 import re
 import secrets
 import shlex
-from dataclasses import replace
+from collections import Counter
 from datetime import UTC, datetime
 
 from hearth.caller import arg, command, scrape_step, sizing, words
 from hearth.engine.adapters.official_view import RecordView, record_view
-from hearth.engine.content import has_cjk
 from hearth.engine.recovery.wayback import snapshot_of
 from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.page_downloads import downloads_line
 from hearth.paging import _slice
+from hearth.passage_blocks import context_copies
+from hearth.passage_counts import visible_words
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, remember
 from hearth.passages import selection
@@ -626,31 +627,47 @@ def _cited_selection(
 
 
 _TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
+_SKIP_LINE = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
 
 
-def _counted(doc: Document, shown: int, total: int, *, section: bool = False) -> tuple[str, int]:
-    """Words shown and the page's total, in the unit of the status line's word count.
-
-    The status line counts the words the reader read; Markdown also counts link
-    addresses and image captions: msg.com's calendar said "819 words" and "of 1,273 words"
-    for one reading (2026-11-26). The part shown is scaled to the status line's count.
-
-    A section reply's document is the section's text, but `stats.words` is still the whole
-    page's: scaling by it said "showing 25,025 of 25,025 words" over 670 words and "about
-    2,668 of 4,647" over 400 (2026-11-30). Both numbers are then the section's own words.
-    """
-    read = doc.stats.words
-    if not section and not read and doc.stats.chars and doc.content_type == "html":
-        # A requested image URL is a Markdown token but contributes no words of page text.
-        return "0", 0
-    if section or not read or read == total or not total:
-        return f"{shown:,}", total
-    if shown >= total:
-        return f"{read:,}", read
-    return f"about {min(read, round(shown * read / total)):,}", read
+def _counted(markdown: str, body: str, chosen: Selection, total: int, scope: str) -> str:
+    # A whole selection can reassemble blocks with different whitespace or prefix a citation.
+    # Transport clipping still makes a full quote of the received fragment a partial page.
+    if not scope and (body == markdown or body.split() == markdown.split()):
+        return f"{total:,} of {total:,} words"
+    quoted = _SKIP_LINE.sub("", body)
+    repeated = sum(
+        visible_words(heading) * copies
+        for heading, copies in context_copies(quoted, chosen.visible)
+    )
+    shown = min(total, max(0, visible_words(quoted) - repeated))
+    return f"about {shown:,} of {total:,} words"
 
 
-def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
+def _with_citation(text: str, citation: str, *, section: bool) -> tuple[str, str]:
+    """The delivered body and the part of it belonging to the selected page or section."""
+    if not citation:
+        return text, text
+    reference = citation.split("\n\n")
+    paragraphs = text.split("\n\n")
+    cited = set(reference)
+    rest = [p for p in paragraphs if p and p not in cited]
+    body = "\n\n".join([citation, *rest])
+    if not section:
+        return body, body
+    # The citation precedes even a section from elsewhere in the record. Credit only
+    # occurrences in this excerpt, retaining their section order for the whole-section check.
+    left = Counter(reference)
+    kept = []
+    for p in paragraphs:
+        if p not in cited or left[p]:
+            kept.append(p)
+            if p in cited:
+                left[p] -= 1
+    return body, "\n\n".join(kept)
+
+
+def _passage_lines(
     doc: Document,
     query: str,
     limit: int,
@@ -677,26 +694,15 @@ def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
         if any(w.startswith("Document truncated at character ") for w in doc.diagnostics.warnings)
         else ""
     )
-    body, shown = excerpt.text, excerpt.shown_words
-    if citation:
-        repeated = frozenset(citation.split("\n\n"))
-        paragraphs = body.split("\n\n")
-        shown += len(citation.split()) - sum(len(p.split()) for p in paragraphs if p in repeated)
-        body = "\n\n".join([citation, *(p for p in paragraphs if p and p not in repeated)])
+    body, quoted = _with_citation(excerpt.text, citation, section=section is not None)
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
-    counted, total = _counted(doc, shown, excerpt.total_words, section=section is not None)
-    # Whitespace does not separate words in Chinese or Japanese: say what is counted.
-    unit = " (a Chinese, Japanese or Korean character counts as one)" if has_cjk(body) else ""
+    total = doc.stats.words if section is None else visible_words(doc.markdown)
+    counted = _counted(doc.markdown, quoted, chosen, total, scope)
+    absence = _TEXT_READ.sub(f"the text read ({total:,} words)", excerpt.absent, count=1)
     lines = [
         f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-        f"showing {counted} of {total:,} words{unit}{scope}{copy}."
+        f"showing {counted}{scope}{copy}."
     ]
-    if excerpt.absent:
-        # The same total as the status line for "the text read".
-        excerpt = replace(
-            excerpt,
-            absent=_TEXT_READ.sub(f"the text read ({total:,} words)", excerpt.absent, count=1),
-        )
     if not excerpt.matched:
         what = (
             " Showing the page's headings, each with its first line."
@@ -705,7 +711,7 @@ def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
             if excerpt.absent and body == doc.markdown
             else " Showing the page start."
         )
-        absent = f": {excerpt.absent}" if excerpt.absent else "."
+        absent = f": {absence}" if absence else "."
         lines.append("Nothing matched the query" + absent + (what if excerpt.text else ""))
         if excerpt.shown_words < excerpt.total_words:
             section_hint = "section (CLI: --section)" if sizing() else arg("section")
@@ -717,8 +723,8 @@ def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
             )
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
-    if excerpt.matched and excerpt.absent:
-        lines.append(excerpt.absent[0].upper() + excerpt.absent[1:])
+    if excerpt.matched and absence:
+        lines.append(absence[0].upper() + absence[1:])
     # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).
     if (
         (not excerpt.matched or excerpt.absent)
