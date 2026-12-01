@@ -147,7 +147,9 @@ def _positive_timeout(value: float | None) -> float | None:
 
 ReadTimeout = Annotated[
     float | None,
-    typer.Option(min=0, max=120, callback=_positive_timeout, help="Hard read deadline in seconds"),
+    typer.Option(
+        max=120, callback=_positive_timeout, help="Hard read deadline in seconds, above 0"
+    ),
 ]
 
 
