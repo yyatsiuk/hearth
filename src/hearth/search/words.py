@@ -53,17 +53,6 @@ def _fold_table() -> dict[int, str | None]:
 _FOLD = _fold_table()
 
 
-_SUBSCRIPT_DIGITS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
-_FORMULA_INDEX = re.compile(r"(?<=[A-Za-z])[₀-₉]+")
-
-
-def formula_spelling(text: str) -> str:
-    """Match a typed formula like H2O to H₂O while keeping 10⁷ distinct from 107."""
-    if text.isascii():
-        return text
-    return _FORMULA_INDEX.sub(lambda m: m[0].translate(_SUBSCRIPT_DIGITS), text)
-
-
 def fold(text: str) -> str:
     """Case, compatibility forms and the accents of Latin, Greek and Cyrillic removed."""
     if text.isascii():
