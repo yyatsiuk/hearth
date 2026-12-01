@@ -5,25 +5,30 @@ itself healthy. Measured 2026-11-30: under SearXNG's English default, yahoo answ
 questions in Ukrainian, Russian, Greek, Japanese, Korean, Arabic, Hebrew, German and
 Polish with ten unrelated pages each (the Russian and Polish ones with pages about their
 first word, "как" and "jak"), and 4 of 15 English questions too, while duckduckgo web
-answered all of them on topic. Asked for every language, it still answered one Ukrainian
-query with Speedtest pages.
+answered all of them on topic. Asked for every language, it still answered Chinese,
+Japanese, Korean and Ukrainian queries with ten unrelated pages each (measured 2026-12-01).
 
-An engine is off-topic for a query when none of its results shares a word with the query
-while another engine's results do. Only words that can name a topic count: four or more
-letters, or a character pair of a script written without spaces, so "как", "jak" and "für"
-do not make a page about something else relevant. A word matches a result's word with the
-same first five letters (inflections: "термопасту", "термопаста"), and an address word
-whose consonants agree with it, so an address written in Latin letters for a Cyrillic or
-Greek name ("antigraviyni-plivki", "mousakas") still counts.
+An engine is off-topic for a query when none of its results shares a topic word with the
+query; pages returned only by off-topic engines are left out, while any page an on-topic
+engine also returned stays where it is. Only words that can name a topic count: four or
+more letters (counting NFD base letters, so a two-syllable Hangul word such as "여권" or
+"교체" counts as 4-5 jamo letters while combining vowel marks do not inflate short words,
+and "как", "jak" and "für" still do not count), or a character pair of a script written
+without spaces. A word matches a result's word with the same first five letters
+(inflections: "термопасту", "термопаста"), and an address word whose consonants agree with
+it, so an address written in Latin letters for a Cyrillic or Greek name
+("antigraviyni-plivki", "mousakas") still counts.
 """
 
 import re
+import unicodedata
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from urllib.parse import unquote, urlsplit
 
 from hearth.search.fusion import EngineList, FusedResult
 from hearth.search.parsing import RawResult
+from hearth.search.same_page import merge_same_pages
 from hearth.search.words import fold, tokens, unspaced
 
 OFF_TOPIC = "off-topic for this query"
@@ -48,10 +53,17 @@ _DIGRAPHS = (("shch", "s"), ("sch", "s"), ("tch", "c"), ("ch", "c"), ("sh", "s")
 _WEAK = frozenset("aeiouyjhg")
 
 
+def _letters(word: str) -> int:
+    """Count base letters in `word`: Hangul syllables decompose to 2-3 jamo; marks do not count."""
+    if word.isascii():
+        return len(word)
+    return sum(unicodedata.category(c)[0] != "M" for c in unicodedata.normalize("NFD", word))
+
+
 def content_terms(query: str) -> tuple[str, ...]:
     """The query's words that can name what it is about."""
     words = tokens(_OPERATOR.sub(" ", query))
-    return tuple(dict.fromkeys(w for w in words if len(w) >= 4 or unspaced(w)))
+    return tuple(dict.fromkeys(w for w in words if _letters(w) >= 4 or unspaced(w)))
 
 
 def skeleton(word: str) -> str:
@@ -105,7 +117,7 @@ def _own(item: EngineList) -> Iterable[RawResult]:
 
 
 def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]:
-    """Engines whose every result shares nothing with the query, when another's results do."""
+    """Engines that returned results, none of which shares a topic word with the query."""
     terms = content_terms(query)
     if not terms:
         return frozenset()
@@ -114,17 +126,32 @@ def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]
         for item in lists
         if (results := tuple(_own(item)))
     }
-    if not any(topical.values()):
-        return frozenset()
     return frozenset(engine for engine, shares in topical.items() if not shares)
 
 
-def topical_first(
-    ordered: Sequence[FusedResult], off_topic: frozenset[str]
-) -> tuple[FusedResult, ...]:
-    """The same order, with every page an off-topic engine listed moved below the rest."""
-    aside = [any(engine in off_topic for engine, _ in item.ranks) for item in ordered]
+def only_off_topic(item: FusedResult, off_topic: frozenset[str]) -> bool:
+    """True when every engine that listed this page was off-topic for the query."""
     return (
-        *(item for item, moved in zip(ordered, aside, strict=True) if not moved),
-        *(item for item, moved in zip(ordered, aside, strict=True) if moved),
+        bool(off_topic)
+        and bool(item.ranks)
+        and all(engine in off_topic for engine, _ in item.ranks)
     )
+
+
+def keep_on_topic(
+    ordered: Sequence[FusedResult], off_topic: frozenset[str]
+) -> tuple[tuple[FusedResult, ...], tuple[FusedResult, ...]]:
+    """Split `ordered` into kept pages and distinct pages only off-topic engines returned.
+
+    Same-page aliases are merged with on-topic listings ahead of off-topic ones so an
+    on-topic engine's title, snippet and slot win when both listed aliases of one page,
+    and distinct left-out pages are counted once.
+    """
+    if not off_topic:
+        return merge_same_pages(ordered), ()
+    kept_raw = tuple(item for item in ordered if not only_off_topic(item, off_topic))
+    aside_raw = tuple(item for item in ordered if only_off_topic(item, off_topic))
+    merged = merge_same_pages((*kept_raw, *aside_raw))
+    kept = tuple(item for item in merged if not only_off_topic(item, off_topic))
+    omitted = tuple(item for item in merged if only_off_topic(item, off_topic))
+    return kept, omitted
