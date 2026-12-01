@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-
 from evals.ranking.pool import DUCKDUCKGO, DUCKDUCKGO_PLAIN, ENGINE_ORDER, HOME, held_out
 from evals.ranking.score import bootstrap, ndcg, split_judgments
+
 from hearth.models import SearchOptions
 from hearth.search import EngineOutcome, SearxngClient
 from hearth.search.parsing import RawResult, SearchPayload, engine_query, has_search_syntax
@@ -105,16 +105,17 @@ async def run(split: str, output: Path) -> None:
         await client.close()
     if not rows:
         raise SystemExit("no candidate pools selected")
-    output.write_text(json.dumps(rows))
+    await asyncio.to_thread(output.write_text, json.dumps(rows))
     print(f"{len(rows)} pools replayed")
 
 
-def compare(before: Path, after: Path, changed: Path) -> None:
+def compare(before: Path, after: Path, changed: Path, *, judged_only: bool = False) -> None:
     old, new = (json.loads(file.read_text()) for file in (before, after))
     if old.keys() != new.keys():
         raise SystemExit("run IDs differ")
     differences: list[dict[str, Any]] = []
     groups: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    categories = sorted({a["category"] for a in old.values()})
     for qid in sorted(old):
         a, b = old[qid], new[qid]
         if (a["pool"], a["day"]) != (b["pool"], b["day"]):
@@ -126,11 +127,14 @@ def compare(before: Path, after: Path, changed: Path) -> None:
         )
         if urls[0][:10] != urls[1][:10]:
             differences.append({"id": qid, "before": urls[0][:10], "after": urls[1][:10]})
-        if not grades or any(u not in grades and u not in unknown for order in urls for u in order):
+        if not grades or (
+            not judged_only
+            and any(u not in grades and u not in unknown for order in urls for u in order)
+        ):
             continue
         ideal = [g or 0 for g in grades.values()]
         left, right = [
-            ndcg([grades[u] or 0 for u in order if u not in unknown], ideal, 10) for order in urls
+            ndcg([grades[u] or 0 for u in order if u in grades], ideal, 10) for order in urls
         ]
         groups["overall"].append((left, right))
         groups[a["category"]].append((left, right))
@@ -139,7 +143,11 @@ def compare(before: Path, after: Path, changed: Path) -> None:
     if not groups:
         raise SystemExit("no fully judged orders")
     print("category  n  before  after  paired difference  95% bootstrap")
-    for category, pairs in groups.items():
+    for category in ["overall", *categories]:
+        pairs = groups[category]
+        if not pairs:
+            print(f"{category}  0  n/a")
+            continue
         deltas = [b - a for a, b in pairs]
         low, high = bootstrap(deltas)
         print(
@@ -155,13 +163,18 @@ def main() -> None:
     runner.add_argument("--split", required=True, choices=("public", "held-out"))
     runner.add_argument("--output", required=True, type=Path)
     comparer = modes.add_parser("compare")
+    comparer.add_argument(
+        "--judged-only",
+        action="store_true",
+        help="also admit partially judged pools, omitting missing judgments from both orders",
+    )
     for flag in ("before", "after", "changed"):
         comparer.add_argument(f"--{flag}", required=True, type=Path)
     args = parser.parse_args()
     if args.mode == "run":
         asyncio.run(run(args.split, args.output))
     else:
-        compare(args.before, args.after, args.changed)
+        compare(args.before, args.after, args.changed, judged_only=args.judged_only)
 
 
 if __name__ == "__main__":

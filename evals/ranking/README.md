@@ -123,4 +123,7 @@ The comparison prints aggregate nDCG@10 and paired query-bootstrap intervals by 
 collection's category. The JSONL contains query IDs and both top tens, including changes
 with identical grades. The score uses the same ideal grades for both arms, counts a known
 unreadable page as zero and excludes unknown volume failures. Both displayed orders must
-have judgments for a query to be scored.
+have judgments for a query to be scored under the default complete-case rule. Add
+`--judged-only` to the comparison for a sensitivity analysis across partial pools as well.
+This removes missing judgments from both lists before scoring. The changed-order file
+always records the actual first ten.
