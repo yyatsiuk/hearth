@@ -57,26 +57,67 @@ def primary_source(item: SearchResult, question: str) -> bool:
     return item.title.startswith(PRIMARY_MARK) or named_publisher(item.url, question)
 
 
-def named_publisher(url: str, question: str) -> bool:
+# Two letters are too short for a name (AI, TV, US, EU, UK, IT).
+_ACRONYM = re.compile(r"\b[A-Z]{3,6}\b")
+# Acronyms for things, not bodies: each word is also a site about the thing (etf.com, vpn.com,
+# seo.com, api.com), so a question that says ETF does not name etf.com.
+_THINGS = frozenset(
+    {
+        "ETF", "VPN", "SEO", "API", "SQL", "CEO", "FAQ", "PDF", "CSV", "GPU", "CPU", "LLM",
+        "SUV", "USA", "RAM", "SSD", "IRA", "HSA", "APR", "APY", "GDP", "CPI", "ATM", "GPS",
+        "LED", "USB", "URL", "DNS", "SDK", "REIT", "IPO", "VAT",
+    }
+)  # fmt: skip
+
+
+def body_acronyms(question: str) -> frozenset[str]:
+    return frozenset(_ACRONYM.findall(question)) - _THINGS
+
+
+def domain_named(host: str, domain: str, question: str) -> bool:
+    return any(
+        re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", question, re.I)
+        for name in (host, domain)
+    )
+
+
+# An institution name such as "harbor museum" need not be capitalized in a search.
+_INSTITUTIONS = frozenset({"bank", "council", "department", "library", "museum", "university"})
+
+
+def named_publisher(url: str, question: str, *, acronyms: frozenset[str] | None = None) -> bool:
     host = page_key(url)[0]
     domain = publisher(host)
     if not domain or "." not in domain:
         return False
-    if any(
-        re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", question, re.I)
-        for name in (host, domain)
-    ):
+    if domain_named(host, domain, question):
         return True
     name = re.sub(r"[-_]", "", domain.split(".")[0])
-    # A continuous question phrase can identify a publisher with a joined domain name.
-    if len(name) < 4:
+    # A single name can be written in lower case. Joining ordinary topic words
+    # (e.g. "breast cancer" in a question naming the USPSTF) does not name their site.
+    if len(name) < 4 or name.upper() in _THINGS:
         return False
-    tokens = words(question).split()
-    return any(
-        "".join(tokens[i:j]) == name
-        for i in range(len(tokens))
-        for j in range(i + 1, min(len(tokens), i + 6) + 1)
-    )
+    if name in words(question).split():
+        return True
+    if acronyms is None:
+        acronyms = body_acronyms(question)
+    tokens = re.findall(r"[^\W_]+", question)
+    spellings = {name, name.removeprefix("the")}
+    for i in range(len(tokens)):
+        for j in range(i + 2, min(len(tokens), i + 6) + 1):
+            phrase = tokens[i:j]
+            if "".join(phrase).casefold() not in spellings:
+                continue
+            # With a separately named body, capitalization alone can mark the topic:
+            # "USPSTF Breast Cancer screening". An explicit domain or site signature
+            # can still identify the publisher; a question echo in a headline cannot.
+            if phrase[-1].casefold() in _INSTITUTIONS or (
+                phrase[0][0].isupper()
+                and phrase[-1][0].isupper()
+                and not acronyms.difference(phrase)
+            ):
+                return True
+    return False
 
 
 def _filing_index(response: SearchResponse) -> SearchResult | None:
