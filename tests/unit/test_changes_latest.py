@@ -7,12 +7,12 @@ import pytest
 from mcp.types import CallToolResult
 
 from hearth import mcp_server
-from hearth.changes.latest import render_latest
+from hearth.changes.latest import render_latest, render_runtime
 from hearth.changes.models import ChangesReport, Release, Target
 from hearth.changes.target import default_since
 from hearth.daemon.schemas import ChangesRequest
 from hearth.runtime_reading import RuntimeReport
-from hearth.runtime_releases import GO, SPECS, RuntimeRecord
+from hearth.runtime_releases import GO, NODE, PHP, SPECS, RuntimeRecord
 from hearth.runtime_releases import Release as RuntimeRelease
 from tests.support.reply_service import installed_replies
 
@@ -94,3 +94,80 @@ async def test_without_since_the_tool_reads_as_before_and_replies_briefly(
     assert asked == ["go"] and len(seen) == 2
     assert go.split("\n\n")[1] == "Latest stable Go: 1.27.4, released 2026-11-10"
     assert go.endswith("Release notes: https://go.dev/doc/devel/release")
+
+
+def test_runtime_since_and_max_chars_notices_on_cli_and_mcp() -> None:
+    php_latest = RuntimeRelease(version="8.6.0", date="2026-11-19", line="8.6")
+    php_report = RuntimeReport(
+        name="php",
+        record=RuntimeRecord(spec=SPECS["php"], latest=php_latest, lines=(php_latest,)),
+        read_at="2026-11-27 04:00 UTC",
+        sources=(PHP,),
+    )
+    # Without since or max_chars: no notice line.
+    plain = render_runtime(php_report, source="cli")
+    assert "Note:" not in plain and plain.endswith("https://www.php.net/ChangeLog-8.php")
+    # With --since on CLI: one line explains it was not applied and prints the scrape command.
+    cli_since = render_runtime(php_report, since="2024-11-01", source="cli")
+    note = cli_since.splitlines()[-1]
+    assert note.startswith("Note: --since 2024-11-01 was not applied")
+    assert (
+        "hearth scrape --query 'changes since 2024-11-01' https://www.php.net/ChangeLog-8.php"
+        in note
+    )
+    # On MCP: uses MCP wording and JSON arguments.
+    mcp_since = render_runtime(php_report, since="2024-11-01", source="mcp")
+    assert mcp_since.splitlines()[-1].startswith("Note: since=2024-11-01 was not applied")
+    assert '"url": "https://www.php.net/ChangeLog-8.php"' in mcp_since
+    assert '"query": "changes since 2024-11-01"' in mcp_since
+    # Runtime backed by GitHub releases (node) points at `changes github:nodejs/node`.
+    node_latest = RuntimeRelease(version="26.2.1", date="2026-11-10", line="26")
+    node_report = RuntimeReport(
+        name="node",
+        record=RuntimeRecord(spec=SPECS["node"], latest=node_latest, lines=(node_latest,)),
+        read_at="2026-11-27 04:00 UTC",
+        sources=(NODE,),
+    )
+    node_cli = render_runtime(node_report, since="2024-11-01", source="cli")
+    assert "hearth changes github:nodejs/node --since 2024-11-01" in node_cli.splitlines()[-1]
+    # Explicit max_chars on a runtime is also reported instead of silently ignored.
+    cli_max = render_runtime(php_report, max_chars=15000, source="cli")
+    assert cli_max.splitlines()[-1].startswith("Note: --max-chars 15000 was not applied")
+    both = render_runtime(php_report, since="2024-11-01", max_chars=15000, source="cli")
+    assert "--since 2024-11-01 and --max-chars 15000 were not applied" in both.splitlines()[-1]
+
+
+async def test_mcp_tool_notes_ignored_since_on_language_and_ignored_max_chars_without_since(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def changes(_request: ChangesRequest) -> ChangesReport:
+        return _report(_release("3.0.0", 300), _release("2.9.1", 200))
+
+    async def runtime(key: str) -> RuntimeReport:
+        latest = RuntimeRelease(version="8.6.0", date="2026-11-19", line="8.6")
+        record = RuntimeRecord(spec=SPECS[key], latest=latest, lines=(latest,))
+        return RuntimeReport(
+            name=key, record=record, read_at="2026-11-27 04:00 UTC", sources=(PHP,)
+        )
+
+    installed_replies(monkeypatch, changes=changes, runtime=runtime)
+    # Language with since -> note says since was not applied and names the changelog scrape call.
+    php = _text(
+        await mcp_server.server.call_tool("changes", {"target": "php", "since": "2024-11-01"})
+    )
+    assert "since=2024-11-01 was not applied" in php
+    assert "https://www.php.net/ChangeLog-8.php" in php
+    # Language with since="latest" -> satisfied, no note.
+    php_latest = _text(
+        await mcp_server.server.call_tool("changes", {"target": "php", "since": "latest"})
+    )
+    assert "Note:" not in php_latest
+    # Package without since, with explicit max_chars -> note says max_chars was not applied.
+    brief_max = _text(
+        await mcp_server.server.call_tool("changes", {"target": "pypi:demo", "max_chars": 15000})
+    )
+    assert "max_chars=15000 was not applied" in brief_max
+    assert '"since": "2026-07-20"' in brief_max
+    # Package without since and without max_chars -> unchanged, no note.
+    brief_plain = _text(await mcp_server.server.call_tool("changes", {"target": "pypi:demo"}))
+    assert "Note:" not in brief_plain

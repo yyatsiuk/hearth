@@ -1078,9 +1078,9 @@ exists in several registries. A runtime named alone (`python`, `node`, `go`, `ru
 records named by the question). Without `since` the reply is four lines: the current version
 and date, the previous release and date, the source, and the call that gives the notes.
 Versions and dates come from the registry, notes from GitHub releases whose tag names the
-version; pre-releases and yanked versions are counted and left out. Fitting `max_chars` keeps
-every version and adds breaking, removal and deprecation blocks first. Only `pypi.org`,
-`registry.npmjs.org` and `api.github.com` are asked, through `FetchContext` and its cool-down.
+version; pre-releases and yanked versions are left out. Fitting `max_chars` ranks newest,
+major, minor and patch releases, keeps breaking/migration sections under parent headings, and
+collapses left-out runs. Only `pypi.org`, `registry.npmjs.org` and `api.github.com` are asked.
 
 ## 9. Daemon
 
