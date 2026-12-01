@@ -11,6 +11,7 @@ from hearth.engine.distill import distill
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.empty_app import empty_app
 from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
+from hearth.engine.empty_article import unrendered_article
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.job_board_line import WARNING as BOARD_LIST
@@ -155,6 +156,8 @@ def from_snapshot(
     if verdict.status == "ok" and not options.screenshots:
         verdict = rendered_nothing(visible, markdown) or verdict
     words = read if verdict.status == "ok" else 0
+        if verdict.status == "ok" and "distill_low_confidence" in result.warnings:
+            verdict = unrendered_article(snapshot, result.tree.root, read) or verdict
     missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
     warnings = tuple(
         dict.fromkeys(

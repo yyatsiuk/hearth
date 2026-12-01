@@ -105,12 +105,20 @@ _SAMPLE = """() => {
     };
     // Loading may continue after an SPA replaces its accessible spinner with an empty main.
     const hasReadableText = element => readableLength(element, 1) > 0;
+    // Revision metadata may arrive before a separately requested article (e-Gov).
+    // Only a data request already in flight can hold this otherwise stable shell.
+    const article = main?.querySelector('article');
+    const heading = article?.querySelector('h1');
+    const title = heading?.innerText.trim();
+    const body = heading ? article.innerText.trim() : '';
+    const emptyArticle = heading && body.length < 160 && (!body || (title && body.endsWith(title)))
+        && isDisplayed(article) && !article.closest('aside,nav,footer,[role="complementary"]');
     // A spinner with no role, label or text is still a spinner: something small that
     // animates without end while the page shows little text of its own (three pulsing dots
     // beside a maintenance notice: a W&B report read as 26 words, 2026-11-19). A large
     // endless animation is decoration, and a spinner below an article that is already
     // there (a feed that never finishes) does not hold the read.
-    const spinning = root !== null && readableLength(root, 500) < 500
+    const spinning = root !== null && (emptyArticle || readableLength(root, 500) < 500)
         && (document.getAnimations?.() || []).some(animation => {
             const target = animation.effect?.target;
             if (animation.playState !== 'running' || !target?.getBoundingClientRect
@@ -127,7 +135,8 @@ _SAMPLE = """() => {
         && element.getClientRects().length > 0
         && element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
     return {length: text.length, ready: document.readyState,
-        emptyResults: new RegExp(__EMPTY_RESULT__, 'im').test(main?.innerText || text),
+        awaitingData: emptyArticle
+            || new RegExp(__EMPTY_RESULT__, 'im').test(main?.innerText || text),
         // A page can have no root at all during replacement; it is still pending below.
         height: document.documentElement?.scrollHeight ?? 0, viewport: innerHeight,
         // Lazy syntax editors may still show only a prompt after scrolling (Stripe article).
@@ -220,7 +229,7 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
         )
         pending = (
             data.get("pending", False)
-            or (data.get("emptyResults", False) and data_pending is not None and data_pending())
+            or (data.get("awaitingData", False) and data_pending is not None and data_pending())
             or (activity is not None and data.get("pendingCode", False))
             or scroll_pending
         )

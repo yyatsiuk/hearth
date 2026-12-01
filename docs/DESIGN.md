@@ -514,7 +514,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
 6. Remove publisher controls outside the Open Graph headline's story.
 7. On an article naming its body, remove what follows it (`engine/article_tail.py`).
-8. Report `main_confidence`; warn when most visible text was removed.
+8. Warn below a quarter of visible text retained. An empty article behind a loading screen is `not_rendered`.
 
 ### Markdown
 
