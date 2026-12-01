@@ -1,4 +1,4 @@
-"""Parity check for the integration owner's fixture-backed daemon reply adapter."""
+"""Parity check for the fixture-backed daemon reply adapter."""
 
 import json
 from collections.abc import Awaitable, Callable

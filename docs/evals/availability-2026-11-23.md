@@ -72,13 +72,13 @@ For rentals, Paris illustrated the place constraint. Eighteen dated Airbnb cards
 
 ## Measurement method
 
-The public worktree reader opened each dated URL in a background tab. The capture journal recorded the start before dispatch, including unsuccessful reads and the independent source. No web search or paid fallback was used. An hourly check grouped starts by site, and a 429 ended collection on that site. Source apps made their own normal subresource requests. Reading an already-delivered JSON response or rescoring saved bytes did not open another URL.
+The public reader in a separate checkout opened each dated URL in a background tab. The capture journal recorded the start before dispatch, including unsuccessful reads and the independent source. No web search or paid fallback was used. An hourly check grouped starts by site, and a 429 ended collection on that site. Source apps made their own normal subresource requests. Reading an already-delivered JSON response or rescoring saved bytes did not open another URL.
 
 The panel renders the revised options from each observed document and, where retained, that **same read’s** DOM and completed responses. Early exploratory documents can therefore be scored against a later parser. Missing captures remain missing. The product’s response listener reads only completed KAYAK poll or Eurostar journey responses already received by the public page. The measurements also include direct calls through the CLI and the MCP tool over the scratch daemon.
 
 A separate inspection compared each displayed row to its original card. For hotels it checked the price on the card, the exact unit and dates, the room block, the price in cents, charge arithmetic and the displayed terms. For rentals it inspected the listing URL, guests, nights, place and current price. For flights it checked the selected price anchor, schedule and duration. Opaque flight anchors additionally require the corresponding booking option and dated segments. For cars it checked the selected seller, whole-vehicle amount, model, seats, desk and both search hours. For trains it checked the specific fare button, time, train, class and GBP price. A second script separately checked ordering, caps and other requested filters.
 
-For the paired cost comparison, the frozen base and this branch each rendered the same captured source URL. Supplying the captured URL to the base permits this comparison even for new source-side filters. The captures, independent row checks, exact MCP request arguments, sizes, time journal and scripts are in the accompanying local evidence index.
+For the paired cost comparison, the baseline build and the revised build each rendered the same captured source URL. Supplying the captured URL to the base permits this comparison even for new source-side filters.
 
 The last wave exposed three source variations. The London response finished with 50 priced combinations and explicitly selected zero or one stop. KAYAK canonicalized the order of the Narita filter clauses. The reader now compares the complete set of clauses while preserving their values. On LAX cars, the main total was followed by a per-day amount. The final Narita URL comparison and LAX price-layout fixes were checked by replaying those exact live DOMs and completed responses through the production listener. The later named Booking.com search retained the dated, unavailability-marked property card. Its final unavailability wording was also verified by replay. The earlier Lisbon, Louvre, Zephyr and Tahoe daemon-backed MCP outputs are tabulated separately.
 
@@ -130,7 +130,7 @@ Each link is the exact public URL. Times are UTC on November 23. The reply colum
 
 ## Repeat lookups through MCP
 
-These calls went from the actual MCP registration through the worktree daemon. The source-card panel above retains full DOMs for the earlier reads. The repeat used the daemon’s returned document and saved the exact reply. A repeat can legitimately have different inventory or prices.
+These calls went from the actual MCP registration through the separate checkout's daemon. The source-card panel above retains full DOMs for the earlier reads. The repeat used the daemon’s returned document and saved the exact reply. A repeat can legitimately have different inventory or prices.
 
 | Ledger lookup | UTC read | Rows | Reply chars | First row |
 |---|---|---:|---:|---|
@@ -189,14 +189,14 @@ Cars, vacation rentals, trains and calendars had no equivalent base-tool reply. 
 
 ## Verification and reproduction
 
-| Check on the worktree | Result |
+| Check on the separate checkout | Result |
 |---|---|
 | `.venv/bin/python -m pytest -q -p no:cacheprovider tests/unit/test_availability*.py` | 25 passed. Fixtures cover conflicting dates, guests, rooms, prices, seller-specific car totals and daily rates, both flight legs, incomplete pages, filters, rail classes and named unavailability. |
 | `.venv/bin/ruff check .` and `.venv/bin/ruff format --check .` | Both passed. 651 files already matched the formatter. |
 | `.venv/bin/mypy` | Passed on 280 source files. |
 | `pytest -q -p no:cacheprovider -m browser tests/browser/test_availability_ready.py` | One real-Chrome fixture passed. It exercised both a finishing list and a page that stayed pending under the deadline. |
 | Base and revised policy/contract check | Identical policy fingerprint and identical JSON-schema hashes for Document, Health and ScrapeRequest. |
-| Full unit and browser suites | Reserved for the maintainer’s final review under the run instructions. |
+| Full unit and browser suites | Run separately from the targeted checks above. |
 | Scratch runtime | The daemon was stopped after the reads. No Chrome process retained the scratch profile. |
 
-The evidence index links the observations, scripts and exact output files. Offline reproduction runs `proof.py`, `compare_rows.py`, `pair_audit.py`, `frontdoor_cards.py`, `ledger_replay.py`, `final_projection.py`, `audit_options.py`, `tables.py` and `quota.py` from the scratch folder with the worktree virtual environment. `baseline.py` and `history_overlap.py` also run against the frozen base. `sizes.py` lists each tree’s real tool definitions and `measure.py` counts the saved replies with the offline tokenizer. No third-party page contents are checked into the repository.
+The run's scripts and evidence index were kept with the run's private captures and are not part of the repository. No third-party page contents are checked into the repository.

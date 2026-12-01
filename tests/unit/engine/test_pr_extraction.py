@@ -1,4 +1,4 @@
-"""Small synthetic regressions for extraction findings in PR #2."""
+"""Synthetic extraction regressions: tables, literal escaping, deep DOMs, asides and images."""
 
 from dataclasses import replace
 from typing import Any
