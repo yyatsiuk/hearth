@@ -125,6 +125,7 @@ def _item(release: Release) -> Item:
         title += f"\nFrom changelog: {release.changelog_url}"
     return Item(
         title=title,
+        notes_error=_line(release.notes_error)[:300] if release.notes_error else None,
         changelog_url=release.changelog_url,
         version=version,
         entry=f"{version} ({day})",
@@ -149,7 +150,8 @@ def _header(report: ChangesReport, shown: int) -> list[str]:
     with_notes = sum(1 for r in report.releases if r.notes)
     total = (
         f"at least {count}"
-        if report.target.ecosystem == "github" and report.github_read_back_to
+        if report.target.ecosystem == "github"
+        and (report.github_read_back_to or report.notes_status == "unavailable")
         else f"{count}"
     )
     fetched = report.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
@@ -168,11 +170,14 @@ def _header(report: ChangesReport, shown: int) -> list[str]:
 
 
 def _sources(report: ChangesReport) -> str:
-    pages = [s for s in report.sources if s.startswith("https://api.github.com/")]
-    others = [s for s in report.sources if s not in pages]
+    github = [s for s in report.sources if s.startswith("https://api.github.com/")]
+    pages = [s for s in github if "/releases/tags/" not in s]
+    others = [s for s in report.sources if s not in github]
     shown = [_line(s) for s in others]
     if pages:
-        shown.append(_line(pages[0]) + (f" ({len(pages)} pages)" if len(pages) > 1 else ""))
+        tags = len(github) - len(pages)
+        counts = f"{len(pages)} pages" + (f", {tags} by tag" if tags else "")
+        shown.append(_line(pages[0]) + (f" ({counts})" if len(pages) > 1 or tags else ""))
     return " · ".join(shown) or "none"
 
 
@@ -258,7 +263,10 @@ def _changelog_next_step(report: ChangesReport, items: list[Item], source: Surfa
 def _not_available(report: ChangesReport, items: list[Item]) -> str:
     facts = []
     if report.skipped_prereleases:
-        facts.append(f"{report.skipped_prereleases} pre-releases left out")
+        facts.append(
+            f"{report.skipped_prereleases} pre-releases left out"
+            + (" as separate entries" if report.inherited_notes else "")
+        )
     if report.skipped_yanked:
         facts.append(f"{report.skipped_yanked} yanked versions left out")
     facts.extend(_notes_facts(report, items))
@@ -269,14 +277,19 @@ def _notes_facts(report: ChangesReport, items: list[Item]) -> list[str]:
     repo = _url(report.repository) or "the repository"
     changelog = _url(report.changelog)
     status = report.notes_status
+    reason = _line(report.notes_detail or "GitHub did not answer")
     facts = {
         "no_releases": f"{repo} publishes no GitHub releases",
-        "no_repository": "the registry names no source repository, so no release notes",
+        "no_repository": "the registry names no source repository",
         "not_github": f"{repo} is not on GitHub, so its release notes were not read",
-        "unavailable": f"release notes: {_line(report.notes_detail or 'GitHub did not answer')}",
+        "unavailable": f"release notes could not be read: {reason}",
     }
     found = [facts[status]] if status in facts else []
-    if status == "ok" and (missing := sum(1 for item in items if not item.blocks)):
+    if status == "ok" and report.notes_detail:
+        found.append(_line(report.notes_detail))
+    if status == "ok" and (
+        missing := sum(1 for item in items if not item.blocks and not item.notes_error)
+    ):
         found.append(f"{missing} of the {len(items)} releases have no GitHub release notes")
     if report.github_read_back_to:
         back_to = _date(report.github_read_back_to)

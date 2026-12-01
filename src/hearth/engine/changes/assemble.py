@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 
 from hearth.changes.models import ChangesReport, NotesStatus, Release, Target
-from hearth.changes.versions import drop_superseded, numbers, same_version, split_tag, tag_version
+from hearth.changes.versions import (
+    drop_superseded,
+    numbers,
+    order_within_lines,
+    same_version,
+    split_tag,
+    tag_version,
+)
 from hearth.engine.changes.registry import Package, Published
 from hearth.engine.changes.releases import GitHubRelease
 
@@ -20,6 +27,8 @@ class Notes:
     detail: str | None = None
     # The oldest release read when paging stopped before reaching `since`.
     read_back_to: datetime | None = None
+    next_url: str | None = None
+    pages_left: int = 0
 
 
 def start_of(since: date) -> datetime:
@@ -34,11 +43,23 @@ def newest_first(published: datetime, version: str) -> tuple[date, tuple[int, ..
     return published.astimezone(UTC).date(), numbers(version), published
 
 
-def _match(version: str, package: str, releases: tuple[GitHubRelease, ...]) -> GitHubRelease | None:
+def _match(
+    version: str, target: Target, releases: tuple[GitHubRelease, ...]
+) -> GitHubRelease | None:
     # The tag first; some projects tag `release-2.0` and title the release `v2.0.0`.
     for by_name in (False, True):
         for release in releases:
-            tagged = tag_version(release.name if by_name else release.tag, package)
+            if (
+                by_name
+                and split_tag(release.tag)
+                and not tag_version(release.tag, target.name, pypi=target.ecosystem == "pypi")
+            ):
+                continue  # a sibling package may title its release with just the version
+            tagged = tag_version(
+                release.name if by_name else release.tag,
+                target.name,
+                pypi=target.ecosystem == "pypi",
+            )
             if tagged is not None and same_version(tagged, version):
                 return release
     return None
@@ -72,7 +93,9 @@ def registry_report(
         fetched_at=fetched_at,
         current=package.current,
         current_published=current.published if current else None,
-        releases=tuple(_release(p, target.name, notes.releases) for p in kept),
+        releases=tuple(
+            _release(p, target, notes) for p in order_within_lines(kept, lambda p: p.version)
+        ),
         prereleases_included=include_pre,
         skipped_prereleases=skipped_pre,
         skipped_yanked=sum(1 for p in recent if p.yanked),
@@ -85,12 +108,23 @@ def registry_report(
     )
 
 
-def _release(published: Published, package: str, releases: tuple[GitHubRelease, ...]) -> Release:
-    found = _match(published.version, package, releases)
+def _release(published: Published, target: Target, notes: Notes) -> Release:
+    found = _match(published.version, target, notes.releases)
+    reason = None
+    if not found:
+        if notes.status == "unavailable":
+            reason = notes.detail or "GitHub did not answer"
+        elif notes.status == "not_github":
+            reason = "the repository is not on GitHub"
+        elif notes.status == "no_repository":
+            reason = "the registry names no source repository"
+        elif notes.read_back_to:
+            reason = "GitHub release-list page limit"
     return Release(
         version=published.version,
         published=published.published,
         tag=found.tag if found else None,
+        notes_error=reason,
         notes=(found.notes or None) if found else None,
         url=found.url if found else None,
         prerelease=published.prerelease,
@@ -139,7 +173,7 @@ def github_report(
                 url=r.url,
                 prerelease=r.prerelease,
             )
-            for r in kept
+            for r in order_within_lines(kept, lambda r: r.tag)
         ),
         prereleases_included=include_pre,
         skipped_prereleases=skipped_pre,
