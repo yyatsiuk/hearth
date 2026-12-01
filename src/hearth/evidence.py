@@ -21,6 +21,7 @@ from hearth.evidence_ranking import (
     offers,
 )
 from hearth.evidence_records import RECORD_CHARS, named_record, record_text
+from hearth.evidence_section import opening
 from hearth.evidence_sources import (
     Source,
     disagreement_witnesses,
@@ -294,11 +295,24 @@ class _Pack:
                 return frozenset()
             return frozenset(c.terms) if self.snippet(i, c.score, answer=c.answer) else frozenset()
         options = (c.unit.indices, *c.unit.alternatives)
+        if self.items[i].section_quote:
+            # Reconsider the opening already shown when another source leaves room unused.
+            room = self.room - len(self.body)
+            if i in self.views:
+                room += len(view.page[0])
+            else:
+                room -= len(self.items[i].header) + 1 + (2 if self.body else 0)
+            quote = opening(self.items[i].page, room)
+            if 0 < len(quote) < len(c.unit.indices):
+                options = (*options, c.unit.indices[: len(quote)])
         if extended := _with_antecedent(self.items[i].page, c.unit.indices):
             # Without room for both, the unit is tried alone as before.
             options = (extended, *options)
+        # History lets short labels repeat on different pages. Extending this same quote
+        # must still emit each source position just once.
+        already = set(view.pieces) if self.items[i].section_quote else set()
         for indices in options:
-            blocks = tuple(self.items[i].page[j] for j in indices)
+            blocks = tuple(b for j in indices if (b := self.items[i].page[j]) not in already)
             parts, copies = previously_shown(blocks, self.seen)
             fresh = tuple(b for j, b in enumerate(parts) if j not in copies)
             if (
@@ -556,6 +570,9 @@ def _focus_page(
 ) -> View | None:
     if len(items) != 1 or not docs or not docs[0].ok or items[0].snippet or items[0].lookup:
         return None
+    if items[0].section_quote:
+        quote = opening(items[0].page, room - len(items[0].header) - 1)
+        return View(quote) if quote else None
     # An explicitly supplied source can use the same compact selection as scrape.
     page = blocks(docs[0].markdown, limit)
     visible, _ = focus_or_rank(
@@ -667,10 +684,19 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
                     pack.pinned.add(witness.source)
             else:
                 pack.take(witness)
+        # A matched section's fair share goes to its opening before question echoes spend it.
+        sections = [o for o in ranked if items[o.source].section_quote and not o.snippet]
+        share = room // max(1, sum(s.read for s in items))
+        for offer in sections:
+            pack.room = min(room, len(pack.body) + share)
+            answered |= pack.take(offer)
+        pack.room = room
         choose(ranked, weights, pack.take, novelty=0.45, answered=answered)
         pack.complete(ranked)
         # A source without a passage leaves room to show more complete rows.
         pack.tables(fair_share=False)
+        for offer in sections:
+            pack.take(offer)
         return pack
 
     pack = select_passages(room)
