@@ -21,7 +21,6 @@ from hearth.evidence_ranking import (
     offers,
 )
 from hearth.evidence_records import RECORD_CHARS, named_record, record_text
-from hearth.evidence_section import opening
 from hearth.evidence_sources import (
     Source,
     disagreement_witnesses,
@@ -43,6 +42,7 @@ from hearth.evidence_values import (
 )
 from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, assemble, blocks
+from hearth.passage_budget import opening
 from hearth.passage_history import History, previously_shown, remember
 from hearth.passage_ranking import Terms, choose
 from hearth.passages import focus_or_rank, select

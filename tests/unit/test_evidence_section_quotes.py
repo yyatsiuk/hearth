@@ -29,8 +29,9 @@ def quote(question: str, markdown: str, *, named: bool) -> str:
 
 
 @pytest.mark.parametrize("named", [False, True], ids=["search", "url"])
-def test_a_release_section_supplies_a_child_entry(named: bool) -> None:
-    question = "Loom 3.2 backwards incompatible changes from 3.1"
+@pytest.mark.parametrize("previous", ["3.1", "version 3.1"])
+def test_a_release_section_supplies_a_child_entry(named: bool, previous: str) -> None:
+    question = f"Loom 3.2 backwards incompatible changes from {previous}"
     mentions = [
         f"### Feature {n}\n\nThe Loom 3.2 planner gains option {n} for upgrading from version 3.1."
         for n in range(18)

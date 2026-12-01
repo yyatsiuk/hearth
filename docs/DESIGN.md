@@ -861,7 +861,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (`passage_subjects.py`); a list question's first rows; card grids as compact records;
   list items with their values (`passage_value_items.py`); a value with the line that dates
   it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
-- **Ranking otherwise.** A uniquely identified section or item on a long page gets its body first.
+- **Ranking otherwise.** A section requested by name leads a long page. A partial match yields to prose that covers more of the question than the section opening that fits.
   Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
   heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
   section is preferred, and related short blocks (a label and its list, a run of short

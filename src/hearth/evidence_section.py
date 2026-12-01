@@ -1,9 +1,9 @@
 """The opening of the section or answer identified by the question."""
 
 import re
-from collections.abc import Sequence
 
-from hearth.passage_blocks import Block, Heading, prefix
+from hearth.passage_blocks import Block, Heading
+from hearth.passage_budget import opening
 from hearth.passage_named_section import named_section
 from hearth.search.words import tokens
 
@@ -49,26 +49,9 @@ def _answer(page: tuple[Block, ...], question: str, named: tuple[Block, ...]) ->
     return ()
 
 
-def opening(group: Sequence[Block], room: int) -> tuple[Block, ...]:
-    """Keep a continuous prefix with its heading paths, stopping at the exact display cost."""
-    result: list[Block] = []
-    for block in group:
-        if not block.text:
-            continue
-        previous = result[-1] if result else None
-        room -= len(prefix(previous, block)) + len(block.text)
-        if room < 0:
-            # An introduction ending in a colon needs the example or list that follows it.
-            if previous and previous.text.rstrip().endswith(":"):
-                result.pop()
-            break
-        result.append(block)
-    return tuple(result)
-
-
 def section_quote(
     page: tuple[Block, ...], question: str, room: int, *, exact: bool = False
 ) -> tuple[Block, ...]:
     """Prefer the named section, or an answer to the page's own question."""
-    named = named_section(page, question, exact=exact)
+    named = named_section(page, question, room, exact=exact)
     return opening(named if exact else (_answer(page, question, named) or named), room)

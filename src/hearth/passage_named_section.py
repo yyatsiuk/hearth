@@ -6,14 +6,21 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from hearth.passage_blocks import Block, Heading
+from hearth.passage_budget import opening
 from hearth.passage_definitions import definitions
 from hearth.passage_literal import text_read
+from hearth.passage_ranking import competing_passages
 from hearth.search.words import STOP
 
 _WORD = re.compile(r"\d+(?:\.\d+)+|[^\W\d][\w]*(?:[.+-][\w]+)*|\d+", re.UNICODE)
 _NUMBERING = re.compile(r"^\s*\d+(?:\.\d+)*[.)]\s*")
 _ITEM = re.compile(r"^( *)(?:[-+*]|\d+[.)])\s+#{1,6}\s+(.+)$")
 _CODE_NAME = re.compile(r"[a-z][A-Z]|\w_\w")
+_VERSION = r"v?\d+(?:\.\d+)+"
+_FROM_VERSION = re.compile(rf"\bfrom\s+(?:version\s+)?{_VERSION}\b", re.I)
+_API_FIELDS = frozenset(
+    "signature parameters parameter arguments argument return returns type throws exceptions".split()
+)
 _STOP = STOP | {"does", "which", "show", "find", "give"}
 
 
@@ -87,7 +94,9 @@ def _distinctive(
     return {w for w, n in counts.items() if n * 2 <= len(sections) and n <= 2 * rarest} - general
 
 
-def named_section(page: tuple[Block, ...], query: str, *, exact: bool = False) -> tuple[Block, ...]:
+def named_section(
+    page: tuple[Block, ...], query: str, limit: int, *, exact: bool = False
+) -> tuple[Block, ...]:
     """The uniquely best named subtree, with nested entries, in their original order."""
     asked = _words(query)
     sections = list(_sections(page))
@@ -118,4 +127,14 @@ def named_section(page: tuple[Block, ...], query: str, *, exact: bool = False) -
     if len(winners) != 1:
         return ()
     section = winners[0]
-    return page[section.start : section.end]
+    group = page[section.start : section.end]
+    title = _words(_NUMBERING.sub("", section.title))
+    if title == asked or (best[0] and asked - title <= _API_FIELDS):
+        # A signature request names fields of this item. An index can echo all of them.
+        return group
+    # When the full title names a release, the version being upgraded from is context.
+    if title <= asked and any(re.fullmatch(_VERSION, w) for w in title):
+        query = _FROM_VERSION.sub("", query)
+    # A question can mention an option while asking how to do something elsewhere.
+    # Only the words in the opening that fits can support choosing it over that prose.
+    return () if competing_passages(page, opening(group, limit), query, limit) else group
