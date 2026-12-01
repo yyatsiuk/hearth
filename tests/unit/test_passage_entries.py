@@ -27,8 +27,10 @@ def test_month_names_under_different_years_keep_the_requested_year() -> None:
         "**December**\n\nRoom: Annex\n\nDays 9-10\n\n## 2026 calendar\n\n"
         "**November**\n\nDates pending\n\n**December**\n\nDays 8-9"
     )
-    text = select(page, "December 8-9 2026", 500).text
-    assert "## 2026 calendar" in text and "Days 8-9" in text
+    for limit in (125, 500):
+        text = select(page, "December 8-9 2026", limit).text
+        assert "## 2026 calendar" in text and "Days 8-9" in text
+        assert "2025 calendar" not in text and "November" not in text and "9-10" not in text
 
 
 def test_ordinary_chapter_named_incidentally_does_not_hide_an_answer() -> None:
@@ -37,6 +39,16 @@ def test_ordinary_chapter_named_incidentally_does_not_hide_an_answer() -> None:
         "## Fixtures\n\nFit the rope to the spindle with a clamp.\n\n[Learn more](https://example.org/fixtures)"
     )
     assert "with a clamp" in select(page, "how to fit the rope to the spindle", 300).text
+
+
+def test_incidental_heading_elsewhere_does_not_hide_a_named_office() -> None:
+    page = (
+        "# Directory\n\n## Larch\n\nPhone: 101\n\n## Elm\n\nPhone: 202\n\n"
+        "## Questions\n\n### Address\n\nWhy is my address required?\n\n"
+        "### Status\n\nWhen does my order ship?"
+    )
+    text = select(page, "Larch address phone", 500).text
+    assert "Phone: 101" in text and "Phone: 202" not in text and "Questions" not in text
 
 
 def test_document_links_beat_an_introduction_and_keep_their_addresses() -> None:

@@ -1,7 +1,7 @@
 """Recognize a named record among peers and a collection of matching document links."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import replace
 from itertools import groupby, pairwise, zip_longest
@@ -20,6 +20,7 @@ _WORD = re.compile(r"[^\W_]+")
 _STRONG = re.compile(r"\*\*([^*\n]+)\*\*")
 _LIST_PREFIX = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 type Entry = tuple[str, int, int]
+type Family = tuple[list[Entry], list[Entry]]
 
 
 def headed_ranges(
@@ -89,7 +90,7 @@ def _fields(page: tuple[Block, ...], entry: Entry) -> set[str]:
 
 def _candidate_families(
     page: tuple[Block, ...], asked: str, bounds: dict[Heading, tuple[int, int]]
-) -> Iterator[tuple[list[Entry], list[Entry]]]:
+) -> Iterator[Family]:
     for peers in _families(page, bounds):
         if len(peers) < 2:
             continue
@@ -105,14 +106,50 @@ def _candidate_families(
             yield peers, named
 
 
+def _shared_fields(page: tuple[Block, ...], family: Family) -> bool:
+    peers, named = family
+    fields = {entry: _fields(page, entry) for entry in peers}
+    owners: dict[str, set[str]] = defaultdict(set)
+    for entry, labels in fields.items():
+        for label in labels:
+            owners[label].add(entry[0])
+    return any(len(owners[key]) > 1 for entry in named for key in fields[entry])
+
+
+def _named_family(page: tuple[Block, ...], families: list[Family], query: str) -> Family | None:
+    if len(families) <= 1:
+        return families[0] if families and _shared_fields(page, families[0]) else None
+    names = [{_name(e[0]) for e in named} for _, named in families]
+    frequency = Counter(name for group in names for name in group)
+    asked = _terms(query)
+    options = []
+    for family, titles in zip(families, names, strict=True):
+        # An incidental FAQ heading cannot compete with a directory. A label that
+        # repeats under different owners (December in yearly calendars) can.
+        if not any(frequency[t] > 1 for t in titles) and not _shared_fields(page, family):
+            continue
+        title, start, _ = family[1][0]
+        path = page[start].path
+        if path and path[-1].title == title:
+            path = path[:-1]
+        owner = _terms(" ".join(h.title for h in path)) & asked
+        options.append((family, titles, owner))
+    if not options:
+        return None
+    all_names = set.union(*(titles for _, titles, _ in options))
+    all_owners = set.union(*(owner for _, _, owner in options))
+    # Only a group covering all named entries and all distinguishing owner words
+    # can answer alone. A tie stays with the general passage selector.
+    best = [f for f, titles, owner in options if titles == all_names and owner == all_owners]
+    return best[0] if len(best) == 1 else None
+
+
 def _named_entries(
     page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
 ) -> tuple[Block, ...]:
-    matches = _candidate_families(page, f" {_name(query)} ", bounds)
-    family = next(matches, None)
-    # A month can name entries in several yearly calendars. The query's other
-    # words must distinguish their owners before one can stand for the answer.
-    if family is None or next(matches, None) is not None:
+    families = list(_candidate_families(page, f" {_name(query)} ", bounds))
+    family = _named_family(page, families, query)
+    if family is None:
         return ()
     peers, named = family
     if len(named) == len(peers):
@@ -121,26 +158,17 @@ def _named_entries(
     titles = {_name(e[0]) for e in named}
     if any(a != b and f" {a} " in f" {b} " for a in titles for b in titles):
         return ()
-    # An entry template repeats fields under different names. Two prose chapters
-    # that merely mention the same topic do not establish such a directory.
-    fields = {entry: _fields(page, entry) for entry in peers}
-    owners: dict[str, set[str]] = defaultdict(set)
-    for entry, labels in fields.items():
-        for label in labels:
-            owners[label].add(entry[0])
-    if any(len(owners[key]) > 1 for entry in named for key in fields[entry]):
-        found = tuple(block for _, start, end in named for block in page[start:end])
-        if len(named) == 1 or len(assemble(found)[0]) <= limit:
-            return found
-        # When several named records cannot all fit, quote each one's opening
-        # before spending the remaining room on continuations of those records.
-        budget = Budget(page, limit)
-        for indices in zip_longest(*(range(start, end) for _, start, end in named)):
-            for index in indices:
-                if index is not None:
-                    budget.add(index)
-        return tuple(page[i] for i in budget.chosen)
-    return ()
+    found = tuple(block for _, start, end in named for block in page[start:end])
+    if len(named) == 1 or len(assemble(found)[0]) <= limit:
+        return found
+    # When several named records cannot all fit, quote each one's opening
+    # before spending the remaining room on continuations of those records.
+    budget = Budget(page, limit)
+    for indices in zip_longest(*(range(start, end) for _, start, end in named)):
+        for index in indices:
+            if index is not None:
+                budget.add(index)
+    return tuple(page[i] for i in budget.chosen)
 
 
 def _terms(text: str) -> set[str]:
