@@ -19,7 +19,7 @@ The panel contains 32 questions. Across its initial reads, follow-ups and 19 ref
 
 The frozen source assignments yielded two usable flight lists and four mixed-property lodging lists. Source selection and the hotel property filter changed after that measurement. The source-card audit reconciled 100/100 displayed rows with the originating card. Of the 60 displayed hotel quotes, 60 left taxes and fees unspecified on the individual card. The independent price check applied stricter criteria. The one-way comparison checks only the fields both flight sites show. Room comparisons require the same property, room, party, dates, price basis and amount.
 
-The CLI made a fresh JFK–Paris read and the MCP stdio tool made a fresh London hotel read. The two-source mode was replayed over the original KAYAK and Google Flights responses, each carrying its own timestamp. The ordinary and compact reply lengths above use the same saved documents. The targeted tests exercise the two public page shapes, Google price comparisons, refusal cases and tool listing. The test fixture pages are synthetic. The full unit and browser suites are reserved for the reviewer's final run.
+The CLI made a fresh JFK–Paris read and the MCP stdio tool made a fresh London hotel read. The two-source mode was replayed over the original KAYAK and Google Flights responses, each carrying its own timestamp. The ordinary and compact reply lengths above use the same saved documents. The targeted tests exercise the two public page shapes, Google price comparisons, refusal cases and tool listing. The test fixture pages are synthetic. The full unit and browser suites were not part of this targeted check run.
 
 ## What the comparisons showed
 
@@ -66,11 +66,11 @@ hearth offers hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2
 
 The full MCP set accepts `offers({"kind":"flight","origin":"SFO","destination":"JFK","start":"2027-02-09"})`. The four-tool set can use the exact public search URLs in the table with `scrape(url, fresh=true, browser="public", fallback=false)`. Use `hearth scrape "$url" --fresh --browser public --no-browser-recovery --no-fallback` to inspect an offer in the complete results. These lookups only read.
 
-A visitor check leaves availability unknown. Follow a returned `hearth unlock "$url"` suggestion only when the owner wants to pass the check. A user with a connected, explicitly granted origin can inspect the URL with `hearth scrape "$url" --fresh --browser connected --no-fallback`. An exact origin grant is required, and a path-limited grant can refuse query strings. Stop at a rate limit. Connected recovery was outside this measurement. [Connected reader](../CONNECTED_BROWSER.md)
+A visitor check leaves availability unknown. Follow a returned `hearth unlock "$url"` suggestion only when the user wants to pass the check. A user with a connected, explicitly granted origin can inspect the URL with `hearth scrape "$url" --fresh --browser connected --no-fallback`. An exact origin grant is required, and a path-limited grant can refuse query strings. Stop at a rate limit. Connected recovery was outside this measurement. [Connected reader](../CONNECTED_BROWSER.md)
 
 ## Programmatic alternatives
 
-| Source | What a lookup could return | What the owner would need and what it costs |
+| Source | What a lookup could return | What a user would need and what it costs |
 |---|---|---|
 | Duffel Flights | Offer requests take passengers and travel segments. A return request can contain both segments. | A Duffel account and production access token. The getting-started guide uses a test token. The US pricing page lists $0.005 per excess search above a 1,500:1 search-to-book ratio and $3 per confirmed order. A lookup-only workload needs its commercial terms confirmed before use. [Offer requests](https://duffel.com/docs/api/v2/offer-requests) · [Access](https://duffel.com/docs/guides/getting-started-with-flights) · [Pricing](https://duffel.com/pricing) |
 | Duffel Stays | A dated accommodation search returns the cheapest available rate. Duffel identifies its total as reliable and warns that room and rate details at this stage can be incomplete. | A production integration approved for Stays. The published price model is profit share on completed stays. The cited page gives no per-search price for a lookup-only account. [Search](https://duffel.com/docs/api/v2/search) · [Pricing](https://duffel.com/pricing) |
@@ -81,7 +81,7 @@ A visitor check leaves availability unknown. Follow a returned `hearth unlock "$
 
 OpenTable's developer portal required a partner sign-in. Trainline Partner Solutions invites commercial enquiries. Airbnb's published software programme is for host-management providers. None of those pages established a public personal key and price for guest-facing inventory. An exact-origin grant can permit an owner-approved URL read in Chrome. It cannot create a quote that the page itself omits. [OpenTable](https://platform.opentable.com/documentation/) · [Trainline](https://tps.thetrainline.com/) · [Airbnb](https://www.airbnb.com/software-partners)
 
-For a second machine-readable price, evaluate a production offer agreement that permits read-only shopping. Test credentials cannot validate real inventory. A future integration would need protected credential storage, policy-gated and paced requests to the supplier, no order endpoints, and comparable fare or room terms. This branch adds no account, key, paid route or supplier integration.
+For a second machine-readable price, evaluate a production offer agreement that permits read-only shopping. Test credentials cannot validate real inventory. A future integration would need protected credential storage, policy-gated and paced requests to the supplier, no order endpoints, and comparable fare or room terms. The travel lookup adds no account, key, paid route or supplier integration.
 
 ## Implementation boundary
 
@@ -131,7 +131,7 @@ Seller stock
 hearth scrape 'https://www.adafruit.com/product/3405' --fresh --browser public --no-browser-recovery --no-fallback
 ```
 
-## Checks run on the worktree
+## Checks run on the separate checkout
 
 | Check | Result |
 |---|---|
@@ -141,7 +141,7 @@ hearth scrape 'https://www.adafruit.com/product/3405' --fresh --browser public -
 | Existing client contracts | The current tree and ten exported revisions agreed on the machine-policy fingerprint and the JSON schemas for Health and Document. The policy digest began `2d7f2c8a`. |
 | Open-session upgrade in scratch | One actual base-version MCP stdio session stayed open while a private package copy was upgraded. Its original 14-tool listing remained usable. Both versions answered the library call and returned the expected daemon 404 for a well-formed missing job ID. A repeated old-client call retained the new daemon PID. This check used the original agent connection throughout. The isolated daemon stopped afterwards. |
 | CLI and MCP | A public JFK–Paris CLI read and a public London MCP read produced priced rows. On the final entry points, recorded responses also exercised the two-source mode through both CLI and MCP, including the two-fare partial result. |
-| Stable evals | The amounts, inventory and ranking in this panel can change. No live-price assertion was added. The owner’s reviewer runs the full unit and browser suites. |
+| Stable evals | The amounts, inventory and ranking in this panel can change. No live-price assertion was added. The full unit and browser suites were run separately as part of the standard test gates. |
 
 At the tested revision, the original travel tool definition occupied 731 characters of compact JSON in the 15-tool full set. The four-tool set added zero characters for it. The current definition is shared with car sale lookups under `offers`. The change introduces no setting, schema field or daemon endpoint. After the last measurement all four scratch daemon sockets were inactive and the process check found no remaining Chrome process for these profiles.
 

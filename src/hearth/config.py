@@ -96,7 +96,7 @@ class HTTPFirstSettings(_Section):
 
     Not part of the policy fingerprint: it changes how a page is read, not what may be
     asked, and a running session must keep working when it is switched (AGENTS.md traps).
-    On by default since 2026-11-18, a maintainer decision after the replay on stored reads
+    On by default since 2026-11-18 after the replay on stored reads
     (docs/DESIGN.md section 5, HTTP first); `enabled = false` renders every page in Chrome.
     """
 

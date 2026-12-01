@@ -177,7 +177,7 @@ async def _attempt(q: CarQuery, read: Read, provider: Provider, target: ReadTarg
 
 
 async def replay_research(q: CarQuery, read: Read, *, families: tuple[Provider, ...]) -> Report:
-    """Standalone provider harness for intermediate worktrees, using injected reads."""
+    """Standalone provider harness for partial checkouts, using injected reads."""
     providers = {p.key: p for p in families}
     targets, unavailable = _targets(q, families)
     batches = [Batch(rows=(), coverage=unavailable)]

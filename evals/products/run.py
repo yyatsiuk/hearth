@@ -1,6 +1,6 @@
 """Run one product query live (or from saved pages) and print the reply.
 
-    export HEARTH_HOME=/tmp/products-home   # the worktree's own reader state
+    export HEARTH_HOME=/tmp/products-home   # a separate reader state directory
     uv run python evals/products/run.py "Sony WH-1000XM6" --feature black
     uv run python evals/products/run.py "iPad Air 11 M3" --feature 128GB --feature Wi-Fi --json
     uv run python evals/products/run.py "Dyson V15 Detect" --save /tmp/pages   # keep the pages
