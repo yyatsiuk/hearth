@@ -41,6 +41,7 @@ class PageContent:
     shapes: tuple[Shape, ...]  # Read only when the page has text.
     links: tuple[str, ...]  # http(s) link targets.
     scanned: bool = False  # A few words of text over an image that fills most of the page.
+    height: float = 0.0  # Physical height for testing whether a table reaches a page break.
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,7 +188,7 @@ class PdfSource:
             shapes = page_shapes(page.raw, frame) if blocks else ()
             links = _links(page.raw, self._document.raw)
             scanned = _scanned(page.raw, frame, blocks)
-            return PageContent(frame.width, blocks, shapes, links, scanned)
+            return PageContent(frame.width, blocks, shapes, links, scanned, frame.height)
         finally:
             page.close()
 

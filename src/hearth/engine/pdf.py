@@ -31,6 +31,7 @@ from hearth.engine.pdf_structure import (
     split_headings,
     structured_text,
 )
+from hearth.engine.pdf_table_continuation import PageTables, join_continuations, page_edges
 from hearth.engine.pdf_table_text import PdfTable
 from hearth.engine.pdf_tables import page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
@@ -70,7 +71,7 @@ def _nested(level: int, text: str, floor: int) -> int:
 
 def _page_markdown(
     page: PageContent, marks: tuple[Bookmark, ...], floor: int
-) -> tuple[str, int, int]:
+) -> tuple[str, int, int, PageTables | None]:
     """Page Markdown, its word count, and the level of the last bookmarked heading so far."""
     items, body = _page_items(page, marks)
     result = []
@@ -91,7 +92,7 @@ def _page_markdown(
         if text:
             words += content_units(text)
             result.append(text)
-    return "\n\n".join(result), words, floor
+    return "\n\n".join(result), words, floor, page_edges(items, page.height)
 
 
 def _floor_before(marks: dict[int, tuple[Bookmark, ...]], first: int) -> int:
@@ -120,7 +121,13 @@ def _recognised(
         pdf_ocr.start_warm_up()
         return None
     blocks = ocr_blocks(lines)
-    return PageContent(raster.width / raster.scale, blocks, (), page.links) if blocks else page
+    return (
+        PageContent(
+            raster.width / raster.scale, blocks, (), page.links, height=raster.height / raster.scale
+        )
+        if blocks
+        else page
+    )
 
 
 def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
@@ -131,6 +138,7 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
     located = range(window.start, min(window.stop, window.start + PDF_PAGE_CAP))
     marks = bookmarks_by_page(pdf.outline(located), pdf.page_count)
     pages: list[str] = []
+    table_edges: list[PageTables | None] = []
     links: list[str] = []
     ocr: list[int] = []
     words = 0
@@ -154,13 +162,14 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
                 if recognised is not page:
                     ocr.append(number)
                 page = recognised
-        markdown, count, floor = _page_markdown(page, marks.get(number, ()), floor)
+        markdown, count, floor, edges = _page_markdown(page, marks.get(number, ()), floor)
+        table_edges.append(edges)
         pages.append(markdown)
         links.extend(page.links)
         words += count
         slowest = max(slowest, time.monotonic() - started)
     return _Read(
-        tuple(pages),
+        tuple(join_continuations(pages, table_edges, window.start + 1)),
         words,
         tuple(dict.fromkeys(links)),
         ocr=tuple(ocr),
