@@ -1,6 +1,10 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from hearth.caller import Surface, replying
+from hearth.library import render_hits
 from hearth.library.index import LibraryIndex
 from hearth.library.layout import current, enforce_budget, include_for, mirrors, prune
 
@@ -71,7 +75,7 @@ def test_search_returns_sections_with_exact_line_ranges(tmp_path: Path) -> None:
     page = directory / "001-tasks.md"
     page.write_text(PAGE)
     index = LibraryIndex(tmp_path)
-    hits = index.search("TaskGroup cancels", [directory])
+    hits = index.search("TaskGroup cancels", [directory]).hits
     assert hits and hits[0].heading == "Tasks > Task groups"
     lines = PAGE.splitlines()
     assert lines[hits[0].first - 1] == "## Task groups"
@@ -79,4 +83,60 @@ def test_search_returns_sections_with_exact_line_ranges(tmp_path: Path) -> None:
     assert hits[0].url == "https://docs.example/guide/tasks"
     assert index.last_used() == {directory: index.last_used()[directory]}
     page.unlink()
-    assert index.search("TaskGroup", [directory]) == []  # removed pages leave the index
+    assert not index.search("TaskGroup", [directory]).hits  # removed pages leave the index
+
+
+@pytest.fixture
+def library(tmp_path: Path) -> Path:
+    for site, text in (
+        (
+            "docs.example",
+            "# Workers\n\nThe executor uses a default value.\n\n## Clocks\n\nA timeout.",
+        ),
+        ("other.example", "# Settings\n\nSet work_mem in session."),
+    ):
+        guide = tmp_path / "docs" / site / "guide"
+        guide.mkdir(parents=True)
+        (guide / "a.md").write_text(text)
+    return tmp_path
+
+
+def search(library: Path, query: str, site: str | None = None) -> str:
+    result = LibraryIndex(library).search(query, library.glob("docs/*/guide"), site)
+    return render_hits(query, result, library)
+
+
+@pytest.mark.parametrize("qualifier", ["default", "value"])
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_half_absent_in_scope_names_missing_word_and_next_step(
+    library: Path, qualifier: str, surface: Surface
+) -> None:
+    with replying(surface, "library_search"):
+        notice = search(library, "work_mem " + qualifier, site="docs.example")
+    assert notice.startswith("No mirrored section holds 'work_mem'. ")
+    assert len(notice.splitlines()) == 1
+    assert ("hearth search WORDS" if surface == "cli" else 'search(query="WORDS")') in notice
+    assert search(library, "work_mem " + qualifier).startswith("2 sections")
+
+
+def test_index_stems_and_stop_words_still_find_sections(library: Path) -> None:
+    assert search(library, "executors").startswith("1 sections for 'executors'")
+    assert "[executor]" in search(library, "executors")
+    assert search(library, "executor ...").startswith("1 sections for 'executor ...'")
+    assert search(library, "the in").startswith("2 sections for 'the in'")
+    assert search(library, "the why").startswith("No mirrored section holds 'why'.")
+
+
+def test_any_word_fallback_keeps_ranked_sections_and_names_only_absent_words(library: Path) -> None:
+    # Workers and Clocks are separate sections. Both must appear in the any-word answer.
+    reply = search(library, "executor timeout")
+    assert reply.startswith("2 sections for 'executor timeout'")
+    assert "[executor]" in reply and "[timeout]" in reply
+    present = search(library, "executor timeout default")
+    query = "executor timeout default missingterm"
+    main_list = present.replace("'executor timeout default'", repr(query))
+    for surface in ("cli", "mcp"):
+        with replying(surface, "library_search"):
+            assert (
+                search(library, query) == "No mirrored section holds 'missingterm'.\n" + main_list
+            )

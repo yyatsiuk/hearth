@@ -5,6 +5,7 @@ from hashlib import blake2s
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from hearth.caller import words
 from hearth.cars.contracts import Ref
 from hearth.cars.history.observations import Observation, no_accident
 from hearth.cars.history.timeline import price_text, spotlight, states_seen
@@ -223,7 +224,9 @@ def render_web(
             if report.timeline
             else "No verified public vehicle history in these reads."
         )
-        shortened = ["Details shortened; use --json."] if clipped else []
+        shortened = (
+            [words("Details shortened.", "Details shortened; use --json.")] if clipped else []
+        )
         body = "\n".join([*flags, timeline_header, *map(_event, items), *extra, *core, *shortened])
         start, end = _delimiters(
             "car source observations", blake2s(body.encode(), digest_size=8).hexdigest()

@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from hearth.caller import words
 from hearth.config import LibrarySettings
-from hearth.library.index import Hit, LibraryIndex
+from hearth.library.index import Hit, LibraryIndex, SearchHits
 from hearth.library.layout import Mirror, current, enforce_budget, pinned, prune, write_guide
 
 
@@ -31,12 +32,28 @@ def maintain(library: Path, settings: LibrarySettings, keep: Path | None = None)
     return live
 
 
-def render_hits(query: str, hits: Sequence[Hit], library: Path) -> str:
+def render_hits(query: str, result: SearchHits, library: Path) -> str:
+    hits = result.hits
+    lines: list[str] = []
+    if result.absent:
+        plural = len(result.absent) > 1
+        missing = ", ".join(map(repr, result.absent))
+        # A full sentence for both callers: a bare word list does not say what is missing.
+        notice = f"No mirrored section holds {'any of ' if plural else ''}{missing}."
+        if not hits:
+            pronoun = "them" if plural else "it"
+            return words(
+                f'{notice} Omit {pronoun} or use search(query="WORDS").',
+                f"{notice} Search again without {pronoun}, "
+                "or search the web with hearth search WORDS.",
+            )
+        lines.append(notice)
     if not hits:
-        return (
-            f"No mirrored section matches {query!r}. Add docs with library_add, or search the web."
+        return f"No mirrored section matches {query!r}. " + words(
+            "Add docs with library_add, or search the web.",
+            "Search the web with hearth search WORDS.",
         )
-    lines = [f"{len(hits)} sections for {query!r} in {library} (read only the listed lines):", ""]
+    lines += [f"{len(hits)} sections for {query!r} in {library} (read only the listed lines):", ""]
     for number, hit in enumerate(hits, 1):
         lines += [
             f"{number}. {hit.heading or hit.url}",

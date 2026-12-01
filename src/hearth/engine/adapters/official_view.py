@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from hearth.caller import available, command, scrape_step, words
 from hearth.models import Document
 from hearth.paging import _slice
 from hearth.sections import sections
@@ -56,12 +57,22 @@ class RecordView:
 
     def navigation(self, limit: int) -> str:
         summary, _ = _slice(self.summary, limit, 0)
-        help_line = (
-            f"Full text: {len(self.body.split()):,} words. Read with section or query, "
-            f"start at offset={self.start}, or save the whole document with save_to."
+        prefix = f"Full text: {len(self.body.split()):,} words. "
+        original = (
+            f"Read with section or query, start at offset={self.start}, "
+            "or save the whole document with save_to."
         )
-        start = f"{summary}\n\n{help_line}"
-        if len(start) > limit:
+        help_line = words(
+            original, f"Use --section, --query or --offset {self.start}. Save with -o FILE."
+        )
+        if command() != "scrape":
+            help_line = (
+                "Read with " + scrape_step(f"offset={self.start}", f"--offset {self.start}") + "."
+            )
+        start = f"{summary}\n\n{prefix}{help_line}"
+        # Changing the instruction must not change which headings fit.
+        room = limit - len(start) - len(original) + len(help_line)
+        if room < 0:
             return summary
         headings = sections(self.body)
         if not headings:
@@ -74,12 +85,16 @@ class RecordView:
             for heading in headings
             if heading.level <= level + 1
         ][:12]
-        note = "\nSee all headings with outline."
+        original_note = "\nSee all headings with outline."
+        note = (
+            words(original_note, "\nHeadings: hearth outline URL.") if available("outline") else ""
+        )
         result = start
         for row in rows:
-            if len(result) + len(row) + 1 > limit - len(note):
-                return result + note if len(result) + len(note) <= limit else result
+            if len(row) + 1 > room - len(original_note):
+                return result + note if len(original_note) <= room else result
             result += "\n" + row
+            room -= len(row) + 1
         return result + note if len(rows) < len(headings) else result
 
 

@@ -1,18 +1,19 @@
 """Stream recovery rows, followed by the installed renderer's normal batch reply."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing
 
 from starlette.responses import StreamingResponse
 
 from hearth.batch_output import render_batch
+from hearth.caller import replying
 from hearth.daemon.batch import prepare_output
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA, BATCH_ROW, BatchReplyStart
 from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import BatchRequest
 from hearth.daemon.tool_registry import catalog
-from hearth.daemon.tool_support import ToolCall
+from hearth.daemon.tool_support import ToolCall, current
 from hearth.models import Document
 
 
@@ -26,6 +27,16 @@ async def stream_batch(
     )
 
     async def frames() -> AsyncIterator[bytes]:
+        token = current.set(call)
+        try:
+            with replying(body.source, "batch_scrape", call.body.tool_set):
+                async with aclosing(render_frames()) as stream:
+                    async for frame in stream:
+                        yield frame
+        finally:
+            current.reset(token)
+
+    async def render_frames() -> AsyncGenerator[bytes]:
         docs: dict[int, Document] = {}
         yield start.model_dump_json().encode() + b"\n"
         async with aclosing(call.reads.batch_stream(body, call.request, output)) as pages:

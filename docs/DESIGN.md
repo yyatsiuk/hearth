@@ -878,10 +878,10 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   and shows a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
   The reply includes skip counts and word counts within `max_chars`, shows repeated sections once (`passage_repeats.py`),
-  names up to four omitted matching sections and points to `save_to`. A page that fits the budget
+  names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget
   comes back whole when no compact answer or named section takes precedence: cutting it to matching passages lost
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question
-  on a copy over a day old names `fresh=true`. `offset` conflicts with `query`; `section` narrows
+  on a copy over a day old names the caller’s refresh option. `offset` conflicts with `query`; `section` narrows
   before ranking. `evals/tools/focused_reads.py` checks stored replies offline.
 
 ### Structured reads

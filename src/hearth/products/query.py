@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, ConfigDict, Field, StrictStr, model_validator
 
+from hearth.caller import arg
 from hearth.cars.contracts import LIMIT_CAP
 from hearth.models import Frozen
 
@@ -55,7 +56,7 @@ class ProductQuery(Frozen):
             and self.max_price is not None
             and self.min_price > self.max_price
         ):
-            raise ValueError("min_price must be at most max_price")
+            raise ValueError(f"{arg('min_price')} must be at most {arg('max_price')}")
         return self
 
     @property

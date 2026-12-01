@@ -9,6 +9,7 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from hearth import registry
+from hearth.caller import replying
 from hearth.changes.models import ChangesReport
 from hearth.daemon.batch_protocol import (
     BATCH_MEDIA,
@@ -189,7 +190,8 @@ class ServiceClient:
                         response.status_code,
                     )
                 if response.headers.get("Content-Type", "").partition(";")[0] == BATCH_REPLY_MEDIA:
-                    return await read_rendered_batch(response)
+                    with replying(call.source, "batch_scrape", call.tool_set):
+                        return await read_rendered_batch(response)
                 # A daemon from before this stream can still answer in one JSON frame.
                 return Reply.model_validate_json(await response.aread())
             finally:

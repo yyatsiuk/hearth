@@ -61,8 +61,7 @@ def with_pointer(document: Document, *, tool: bool) -> Document:
     employer = token[1]
     command = f'`hearth offers job "<role>" --employer {employer}`'
     pointer = (
-        f"`offers` with kind `job` and employer `{employer}` reads the whole board "
-        f"(CLI: {command})."
+        f"`offers` with kind `job` and employer `{employer}` reads the whole board."
         if tool
         else f"{command} reads the whole board."
     )
