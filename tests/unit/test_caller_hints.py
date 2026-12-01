@@ -1,0 +1,160 @@
+"""Check the options in rendered instructions against the two installed interfaces."""
+
+import re
+from functools import cache
+
+import pytest
+from typer.testing import CliRunner
+
+from hearth.batch_output import _note
+from hearth.caller import Surface, replying
+from hearth.changes.render import render_changes
+from hearth.cli import app
+from hearth.daemon.offer_home_check import CheckError, check_ask
+from hearth.daemon.tool_registry import catalog
+from hearth.data_reply import render_data
+from hearth.evidence import _advice
+from hearth.models import (
+    BlockInfo,
+    CrawlReport,
+    CrawlResult,
+    Diagnostics,
+    MapReport,
+    SearchResponse,
+)
+from hearth.output import render_crawl_report, render_document, render_map, render_outline_document
+from hearth.read_timing import timeout_step
+from tests.support.fake_engine import page
+from tests.unit.test_changes_render import _many
+
+URL = "https://example.org/manual"
+_FLAG = re.compile(r"(?<!\w)(--[a-z][a-z-]+|-o)\b")
+
+
+@cache
+def _help(command: str) -> set[str]:
+    result = CliRunner().invoke(app, [*command.split(), "--help"], color=False)
+    assert result.exit_code == 0
+    # Only the options table, as a command's description can refer to another command.
+    table = result.output.partition("─ Options ")[2]
+    assert table
+    return set(_FLAG.findall(table))
+
+
+def _check(surface: Surface, command: str, hint: str) -> None:
+    if surface == "cli":
+        assert not re.search(
+            r"\b(?:[a-z]+_[a-z]+|offset=|section=|fresh=|scrape\()", hint.replace("home_check", "")
+        )
+        for line in hint.splitlines():
+            target = command
+            if "hearth scrape URL" in line:
+                target = "scrape"
+            elif "hearth crawl " in line:
+                target = "crawl"
+            assert set(_FLAG.findall(line)) <= _help(target), line
+    else:
+        assert not _FLAG.search(hint)
+        specs = {t["name"]: t["inputSchema"]["properties"] for t in catalog("all").tools}
+        for line in hint.splitlines():
+            target = "scrape" if "scrape(" in line or "Call scrape" in line else command
+            keys = re.findall(r"\b([a-z][a-z_]+)(?==)", line)
+            keys += re.findall(r"\b([a-z]+_[a-z]+)\b", line.replace("home_check", ""))
+            for key in keys:
+                assert key in specs[target], line
+
+
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_page_and_outline_suggestions_use_real_options(surface: Surface) -> None:
+    doc = page(URL, text="# Manual\n\n" + "roll " * 1500).model_copy(
+        update={
+            "cached": True,
+            "meta": {"html_source": "http_first"},
+            "diagnostics": Diagnostics(
+                warnings=("incomplete: still loading when the time ran out",)
+            ),
+        }
+    )
+    failure = doc.model_copy(
+        update={
+            "status": "error",
+            "block": BlockInfo(
+                kind="timeout", evidence="Deadline", suggestion=timeout_step(None, remembered=True)
+            ),
+        }
+    )
+    for name in ("scrape", "outline"):
+        with replying(surface, name):
+            render = render_outline_document if name == "outline" else render_document
+            for result in (render(doc), render(failure)):
+                notes = result.split("--- page content")[0]
+                _check(surface, name, notes)
+            if name == "scrape":
+                reply = render_document(doc, 200)
+                _check(surface, name, reply.split("--- page content")[0])
+                _check(surface, name, reply.splitlines()[-1])
+                assert ("--no-browser-http" if surface == "cli" else "browser_http=false") in reply
+            else:
+                assert (
+                    "--section N" if surface == "cli" else 'section="<number or title>"'
+                ) in render(doc)
+
+
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_data_offer_and_map_hints_name_options_on_the_target(surface: Surface) -> None:
+
+    with replying(surface, "offers"), pytest.raises(CheckError) as exc:
+        check_ask({})
+    _check(surface, "offers home_check" if surface == "cli" else "offers", str(exc.value))
+    with replying(surface, "map"):
+        report = MapReport(urls=(URL,), total=2, scope="/", in_scope=2)
+        hint = render_map((URL,), report=report).splitlines()[0]
+        _check(surface, "map", hint)
+    with replying(surface, "scrape"):
+        doc = page(URL)
+        data = render_data('{"items":[{"n":1},{"n":2},{"n":3}]}', "json", None, 5, doc.fetched_at)
+        assert data
+        _check(surface, "scrape", data.footer)
+
+
+def test_table_hint_fits_the_original_row_budget_and_preserves_source_cells() -> None:
+    from hearth.table_hints import row_hints  # noqa: PLC0415
+
+    original = (
+        "Rows: 100 matched · 96 omitted. Next rows: offset=4 "
+        "with the same query, or a larger max_chars."
+    )
+    cells = "\n| Column |\n|---|\n| Keep offset=42, save_to and --fresh literally. |"
+    for target in ("scrape", "batch_scrape"):
+        with replying("cli", target):
+            text = row_hints(original + cells)
+            assert text.endswith(cells) and len(text) <= len(original + cells)
+            _check("cli", target.replace("_", "-"), text.splitlines()[0])
+    with replying("mcp", "scrape"):
+        assert row_hints(original, record_query=True).endswith(
+            "Increase max_chars for more matching rows."
+        )
+
+
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_collection_and_release_instructions_match_the_named_commands(surface: Surface) -> None:
+    response = SearchResponse(query="manual")
+    with replying(surface, "evidence"):
+        for indexes in (True, False):
+            _check(surface, "evidence", _advice(response, (page(URL),), "manual", (), indexes))
+    with replying(surface, "batch_scrape"):
+        _check(surface, "batch-scrape" if surface == "cli" else "batch_scrape", _note(2, 4))
+    with replying(surface, "crawl_status"):
+        report = CrawlReport(
+            result=CrawlResult(job_id="job", done=True, root=URL, out_dir="docs"),
+            scope="/manual",
+            outside=2,
+        )
+        line = next(line for line in render_crawl_report(report).splitlines() if "widens" in line)
+        _check(surface, "crawl-status" if surface == "cli" else "crawl_status", line)
+    cut = next(
+        line
+        for line in render_changes(_many(12, 2000), 6000, source=surface).splitlines()
+        if line.startswith("Cut to fit")
+    )
+    _check(surface, "changes", cut)

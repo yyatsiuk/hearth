@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import ConfigDict, Field, StrictInt, StrictStr, field_validator, model_validator
 
+from hearth.caller import arg
 from hearth.cars.contracts import LIMIT_CAP, Coverage, Ref
 from hearth.models import Frozen
 
@@ -70,7 +71,7 @@ class JobQuery(Frozen):
     @model_validator(mode="after")
     def _radius(self) -> Self:
         if self.radius_mi is not None and (self.place is None or self.place.city is None):
-            raise ValueError("radius_mi needs a City, ST destination")
+            raise ValueError(f"{arg('radius_mi')} needs a City, ST {arg('destination')}")
         return self
 
     @property

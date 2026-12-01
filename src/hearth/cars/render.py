@@ -3,6 +3,7 @@
 from collections import Counter
 from hashlib import blake2s
 
+from hearth.caller import words
 from hearth.cars.analysis.ask_summary import ask_summary
 from hearth.cars.analysis.evidence import claims, number
 from hearth.cars.analysis.presentation import render_market
@@ -81,9 +82,12 @@ def _shortened(report: Report, q: CarQuery, shown: int, wanted: int) -> str:
     asks = [a for c in claims(following, "ask_usd") if (a := number(c, "USD"))] if following else []
     # Price order (the default) pages by price; any other order has no band to continue from.
     if shown and asks and q.sort in {None, "price"} and _compact_retail(report, q):
-        band = f"limit {shown}, min_price {int(min(asks))} (CLI --min-price)"
+        band = words(
+            f"limit {shown}, min_price {int(min(asks))}",
+            f"--limit {shown} --min-price {int(min(asks))}",
+        )
         return f"Reply shortened{cut}. Next price band: {band}."
-    return f"Reply shortened{cut}. All {report.eligible:,} with CLI --json."
+    return f"Reply shortened{cut}." + words("", f" All {report.eligible:,} with --json.")
 
 
 def _reply(

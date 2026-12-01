@@ -8,6 +8,7 @@ import asyncio
 from decimal import Decimal
 from typing import Any
 
+from hearth.caller import arg
 from hearth.cars.contracts import LIMIT_CAP
 from hearth.daemon.reply_protocol import Reply
 from hearth.homes.check_render import check_json, render_check
@@ -35,7 +36,7 @@ def _whole(value: Any, name: str, low: int, high: int) -> int | None:
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     if type(value) is not int or not low <= value <= high:
-        raise CheckError(f"Check {name}: use a whole number from {low:,} to {high:,}.")
+        raise CheckError(f"Check {arg(name)}: use a whole number from {low:,} to {high:,}.")
     return value
 
 
@@ -43,7 +44,7 @@ def _beds(value: Any) -> int | None:
     if isinstance(value, (list, tuple)) and len(value) == 2 and value[0] == value[1]:
         value = value[0]
     if value is not None and (type(value) is not int or not 0 <= value <= 20):
-        raise CheckError("Check beds: home_check takes one number (0 is a studio).")
+        raise CheckError(f"Check {arg('beds')}: home_check takes one number (0 is a studio).")
     return value
 
 
@@ -52,7 +53,7 @@ def _url(value: Any) -> str | None:
         return None
     items = [value] if isinstance(value, str) else value
     if not isinstance(items, (list, tuple)) or len(items) != 1 or not isinstance(items[0], str):
-        raise CheckError("home_check takes one listing address in urls.")
+        raise CheckError(f"home_check takes one listing address in {arg('urls')}.")
     return str(items[0])
 
 
@@ -66,17 +67,20 @@ def check_ask(arguments: dict[str, Any]) -> CheckAsk:
     url = _url(arguments.get("urls"))
     destination = arguments.get("destination")
     if url is None and destination is None:
-        raise CheckError("home_check needs one listing address in urls, or destination and beds.")
+        raise CheckError(
+            f"home_check needs one listing address in {arg('urls')}, "
+            f"or {arg('destination')} and {arg('beds')}."
+        )
     try:
         place = parse_destination(destination) if isinstance(destination, str) else None
     except ValueError as exc:
-        raise CheckError(f"Check destination: {exc}.") from None
+        raise CheckError(f"Check {arg('destination')}: {exc}.") from None
     radius = _whole(arguments.get("radius_mi"), "radius_mi", 1, 50)
     if radius is not None and (place is None or place.zip is None):
-        raise CheckError("Check radius_mi: it needs a ZIP destination.")
+        raise CheckError(f"Check {arg('radius_mi')}: it needs a ZIP destination.")
     baths = arguments.get("baths")
     if baths is not None and (isinstance(baths, bool) or not isinstance(baths, (int, float))):
-        raise CheckError("Check baths: use a number.")
+        raise CheckError(f"Check {arg('baths')}: use a number.")
     price = _whole(arguments.get("max_price"), "max_price", 1, 100_000_000)
     return CheckAsk(
         topic="sale" if topic == "sale" else "rent",

@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field, StrictStr, TypeAdapter
 
+from hearth.caller import arg, words
 from hearth.cars.contracts import LIMIT_CAP, CarQuery, Kind, Topic
 from hearth.cars.geo import nearest_zip
 from hearth.cars.marketplaces.addresses import central_zip
@@ -32,7 +33,9 @@ class Part:
 
 def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
     if arguments.get("distance_m") is not None:
-        raise ToolError("distance_m is hotel-only. Use radius_mi for cars.")
+        raise ToolError(
+            words("distance_m is hotel-only. Use radius_mi for cars.", "Use --radius-mi for cars.")
+        )
     chosen = {
         key: val
         for key, val in offer_arguments("cars", arguments).items()
@@ -56,13 +59,18 @@ def capped_note(arguments: dict[str, Any], text: str) -> str:
     if type(limit) is not int or limit <= LIMIT_CAP or not text:
         return text
     first, newline, rest = text.partition("\n")
-    return f"{first} · limit capped at {LIMIT_CAP}{newline}{rest}"
+    return f"{first} · {arg('limit')} capped at {LIMIT_CAP}{newline}{rest}"
 
 
 def _compare(chosen: dict[str, Any], vins: Any) -> Part:
     urls = chosen.get("urls")
     if chosen.get("vin") is not None or (urls is None) == (vins is None):
-        raise ToolError("car_compare requires 2 to 5 listing URLs or 2 to 5 VINs.")
+        raise ToolError(
+            words(
+                "car_compare requires 2 to 5 listing URLs or 2 to 5 VINs.",
+                "For hearth offers car_compare, repeat --url or --vin two to five times.",
+            )
+        )
     members = _VINS.validate_python(vins) if vins is not None else ()
     if members:
         chosen = {**chosen, "vin": members[0]}
@@ -73,10 +81,10 @@ def _check(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:
     if "vin" not in chosen and "urls" not in chosen:
         return _attributes(chosen, topic)
     if ("vin" in chosen) == ("urls" in chosen):
-        raise ToolError(_ONE_CAR)
+        raise ToolError(words(_ONE_CAR, "For two to five cars use hearth offers car_compare."))
     identity = CarQuery.model_validate({**chosen, "kind": "history"})
     if identity.urls and len(identity.urls) != 1:
-        raise ToolError(_ONE_CAR)
+        raise ToolError(words(_ONE_CAR, "For two to five cars use hearth offers car_compare."))
     if topic == "history":
         return (Part("History", identity),)
     if topic == "reports":
@@ -112,7 +120,12 @@ def _attributes(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:
         or ask[1] is None
         or ask[0] not in (None, ask[1])
     ):
-        raise ToolError("Use one listing, a VIN, or make/model, one year, mileage and max_price.")
+        raise ToolError(
+            words(
+                "Use one listing, a VIN, or make/model, one year, mileage and max_price.",
+                "Use --url or --vin, or supply --make, --model, --years, --miles and --max-price.",
+            )
+        )
     scoped = {**chosen, "price_usd": (ask[1], ask[1])}
     if topic in (None, "price"):
         price = Part("Price", CarQuery.model_validate({**scoped, "kind": "value", "topic": "fair"}))
@@ -149,19 +162,26 @@ def plan(arguments: dict[str, Any]) -> tuple[Part, ...]:
     chosen = _selectors(arguments)
     if kind == "car_sale":
         if chosen.get("vin") or arguments.get("vins") is not None:
-            raise ToolError("Use car_check or car_compare to select vehicles by VIN.")
+            raise ToolError(
+                words(
+                    "Use car_check or car_compare to select vehicles by VIN.",
+                    "Use hearth offers car_check or hearth offers car_compare with --vin.",
+                )
+            )
         chosen.setdefault("limit", 10)
         return (Part("Listings", CarQuery.model_validate({**chosen, "kind": "listings"})),)
     if kind == "car_compare":
         return (_compare(chosen, arguments.get("vins")),)
     if kind == "car_check":
         if arguments.get("vins") is not None:
-            raise ToolError(_ONE_CAR)
+            raise ToolError(words(_ONE_CAR, "For two to five cars use hearth offers car_compare."))
         return _check(chosen, topic)
     if not chosen.get("make") or not chosen.get("model"):
-        raise ToolError("car_model requires make and model.")
+        raise ToolError(f"car_model requires {arg('make')} and {arg('model')}.")
     if chosen.get("vin") or arguments.get("vins") is not None:
-        raise ToolError("Use car_check for an individual VIN.")
+        raise ToolError(
+            words("Use car_check for an individual VIN.", "Use hearth offers car_check --vin VIN.")
+        )
     if topic == "value":
         guide = CarQuery.model_validate({**chosen, "kind": "value", "topic": "guide"})
         # The median is the car_sale sample for the same selectors, summed up in one line.

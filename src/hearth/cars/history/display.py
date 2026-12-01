@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
+from hearth.caller import words
 from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.cars.history.menus import _AUTOCHECK, _CARFAX, _NMVTIS
 from hearth.cars.history.observations import Observation
@@ -164,7 +165,7 @@ def _fit(header: str, sections: list[tuple[str, str]], core: list[str], cutoff: 
 
     # Drop extra entries before losing an entire section; full observations remain in JSON.
     if len(reply()) > cutoff:
-        core.append("Details shortened; use --json.")
+        core.append(words("Details shortened.", "Details shortened; use --json."))
         # Preserve the year attached to each fact when a long model range is shortened.
         scopes = [i for i, (key, _) in enumerate(sections) if key == "scope"]
         while len(scopes) > 1 and len(reply()) > cutoff:

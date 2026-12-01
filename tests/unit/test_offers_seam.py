@@ -191,11 +191,8 @@ def _board_for(source: str, tool_set: ToolSet) -> str:
 
 
 def test_a_board_line_names_the_offers_tool_only_for_a_session_that_lists_it() -> None:
-    tool = (
-        f"{COUNTED} `offers` with kind `job` and employer `acme` reads the whole board "
-        f"(CLI: {COMMAND})."
-    )
+    tool = f"{COUNTED} `offers` with kind `job` and employer `acme` reads the whole board."
     assert _board_for("mcp", "all") == tool
     for tool_set in ("core", "small", "research"):
-        assert _board_for("mcp", tool_set) == f"{COUNTED} {COMMAND} reads the whole board."
+        assert _board_for("mcp", tool_set) == COUNTED
     assert _board_for("cli", "all") == f"{COUNTED} {COMMAND} reads the whole board."

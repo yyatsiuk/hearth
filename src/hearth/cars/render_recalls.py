@@ -2,6 +2,7 @@
 
 from hashlib import blake2s
 
+from hearth.caller import words
 from hearth.cars.contracts import CarQuery, Report, Row
 from hearth.cars.render_text import _text
 from hearth.document_output import _delimiters
@@ -38,7 +39,7 @@ def _count(report: Report, found: int) -> str:
         else f"{found} of the {total} model-year campaigns NHTSA lists; its answer details these"
     )
     if found > SHOWN:
-        line += f" · the {SHOWN} newest are shown; CLI --json has all"
+        line += f" · the {SHOWN} newest are shown" + words("", "; --json has all")
     return line
 
 

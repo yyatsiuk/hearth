@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
+from hearth.caller import arg, words
 from hearth.cars.contracts import LIMIT_CAP, ReadTarget
 from hearth.daemon.offer_home_check import home_check
 from hearth.daemon.offer_reads import PublicReads
@@ -47,7 +48,7 @@ def _whole(value: Any, name: str) -> int | None:
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     if type(value) is not int:
-        raise HomeArgumentError(f"Check {name}: use a whole number of dollars.")
+        raise HomeArgumentError(f"Check {arg(name)}: use a whole number of dollars.")
     return value
 
 
@@ -58,7 +59,12 @@ def _beds(value: Any) -> tuple[int | None, int | None] | None:
         return value, value
     if isinstance(value, (list, tuple)) and len(value) == 2:
         return value[0], value[1]
-    raise HomeArgumentError("Check beds: use one number (0 is a studio) or [low, high].")
+    raise HomeArgumentError(
+        words(
+            "Check beds: use one number (0 is a studio) or [low, high].",
+            "Use --beds N (0 is a studio) or --beds LOW:HIGH.",
+        )
+    )
 
 
 def _features(value: Any) -> tuple[str, ...]:
@@ -66,7 +72,7 @@ def _features(value: Any) -> tuple[str, ...]:
         return ()
     items = [value] if isinstance(value, str) else value
     if not isinstance(items, (list, tuple)) or not all(isinstance(i, str) for i in items):
-        raise HomeArgumentError("Check features: use a list of short words.")
+        raise HomeArgumentError(f"Check {arg('features')}: use a list of short words.")
     return tuple(part.strip() for item in items for part in item.split(",") if part.strip())
 
 
@@ -78,7 +84,7 @@ def home_query(arguments: dict[str, Any]) -> tuple[HomeQuery, bool]:
         raise HomeArgumentError(f"{kind} does not take {', '.join(extra)}.")
     if not isinstance(destination := arguments.get("destination"), str):
         raise HomeArgumentError(
-            f"{kind} needs destination: a ZIP, City, ST or Neighbourhood, City, ST."
+            f"{kind} needs {arg('destination')}: a ZIP, City, ST or Neighbourhood, City, ST."
         )
     low, high = (
         _whole(arguments.get("min_price"), "min_price"),
@@ -126,7 +132,9 @@ def _argument_error(error: ValidationError) -> str:
         else ""
     )
     message = issue["msg"].removeprefix("Value error, ")
-    return f"Check {name}: {message}." if name else f"{message}."
+    return (
+        f"Check {'/'.join(arg(n) for n in name.split('/'))}: {message}." if name else f"{message}."
+    )
 
 
 async def home_offers(body: ReplyCall) -> Reply:
@@ -139,7 +147,7 @@ async def home_offers(body: ReplyCall) -> Reply:
     except HomeArgumentError as exc:
         return Reply(text=str(exc), tool_error=True)
     except ValueError as exc:
-        return Reply(text=f"Check destination: {exc}.", tool_error=True)
+        return Reply(text=f"Check {arg('destination')}: {exc}.", tool_error=True)
     report = await research_homes(q, _reader())
     if body.json_output:
         text = await asyncio.to_thread(report_json, q, report)
@@ -147,5 +155,5 @@ async def home_offers(body: ReplyCall) -> Reply:
     text = await asyncio.to_thread(render, q, report)
     if capped:
         first, newline, rest = text.partition("\n")
-        text = f"{first} · limit capped at {LIMIT_CAP}{newline}{rest}"
+        text = f"{first} · {arg('limit')} capped at {LIMIT_CAP}{newline}{rest}"
     return Reply(text=text, failed=not report.homes)

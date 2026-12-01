@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import ConfigDict, Field, StrictInt, field_validator, model_validator
 
+from hearth.caller import arg, words
 from hearth.cars.contracts import LIMIT_CAP, Coverage, Row
 from hearth.models import Frozen
 
@@ -78,9 +79,14 @@ class HomeQuery(Frozen):
     @model_validator(mode="after")
     def _scope(self) -> Self:
         if self.radius_mi is not None and self.place.zip is None:
-            raise ValueError("radius_mi requires a ZIP destination")
+            raise ValueError(f"{arg('radius_mi')} requires a ZIP {arg('destination')}")
         if self.state == "sold" and self.kind != "sale":
-            raise ValueError("state sold applies to home_sale")
+            raise ValueError(
+                words(
+                    "state sold applies to home_sale",
+                    "--state sold applies to hearth offers home_sale",
+                )
+            )
         if self.beds and any(bound is not None and bound > 20 for bound in self.beds):
             raise ValueError("use at most 20 beds")
         return self

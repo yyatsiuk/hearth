@@ -311,8 +311,8 @@ def test_a_reply_cut_for_size_says_how_many_and_the_next_price_band() -> None:
     next_ask = 15000 + 100 * shown
     assert line == (
         f"Reply shortened: {20 - shown} of 20 rows did not fit. "
-        f"Next price band: limit {shown}, min_price {next_ask} (CLI --min-price)."
+        f"Next price band: limit {shown}, min_price {next_ask}."
     )
     by_year = q.model_copy(update={"sort": "year"})
     clipped = render(retail_listing_view(by_year, _report(*rows)), by_year, max_chars=budget)
-    assert "did not fit. All 30 with CLI --json." in clipped
+    assert "did not fit." in clipped and "--json" not in clipped

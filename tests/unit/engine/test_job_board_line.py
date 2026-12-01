@@ -24,8 +24,7 @@ def test_a_board_front_page_names_the_call_that_reads_it_in_full() -> None:
     named = with_pointer(document, tool=True)
     assert named.markdown.split("\n")[0] == (
         "This board lists 512 jobs and the text read holds 3 of them. `offers` with kind "
-        '`job` and employer `acme` reads the whole board (CLI: `hearth offers job "<role>" '
-        "--employer acme`)."
+        "`job` and employer `acme` reads the whole board."
     )
     assert named.stats.chars == len(named.markdown)
     assert with_pointer(named, tool=True) == named
