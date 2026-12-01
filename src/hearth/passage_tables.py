@@ -567,12 +567,11 @@ def _table_context(selected: list[Match], ranked: Sequence[Match], limit: int) -
         if not any(id(m) in picked for m in ties):
             continue
         first = ties[0]
-        # Field headings spread across a comparison table are requested columns
-        # transposed into rows. Ordinary group labels do not project a field.
-        fields = len({m.label for m in ties}) > 1 and all(
-            m.row and m.row.group and SUBHEADING.match(cells(m.row.group)[0]) for m in ties
-        )
-        if first.column is None and not fields:
+        # A comparison can name several rows independently, each with its own
+        # exact key (including fields transposed into rows). Only a shared or
+        # partial key leaves the identity of the requested row unresolved.
+        named = all(m.exact for m in ties) and len({m.label for m in ties}) == len(ties)
+        if first.column is None and not named:
             whole = replace(first, row=None)
             trial = [m for m in selected if m.table is not first.table] + [whole]
             if len(assemble(_render(trial))[0]) <= limit:
