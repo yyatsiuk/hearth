@@ -10,10 +10,15 @@ from hearth.engine.http_first.extract import read_plain
 from hearth.models import Document, ScrapeOptions
 
 
-def read(body: str, *, full: bool = False) -> Document:
+def read(body: str, *, full: bool = False, title: str = "") -> Document:
     url = "https://example.org/board"
     raw = RawResource(
-        url, url, 200, {}, f"<html><body>{body}</body></html>".encode(), datetime.now(UTC)
+        url,
+        url,
+        200,
+        {},
+        f"<html><head><title>{title}</title></head><body>{body}</body></html>".encode(),
+        datetime.now(UTC),
     )
     return read_plain(raw, ScrapeOptions(mode="full" if full else "main"))
 
@@ -194,3 +199,38 @@ def test_widget_with_unknown_prompt_needs_verification_specific_markup() -> None
 def test_linked_incident_title_is_content_behind_a_consent_dialog() -> None:
     doc = read(DIALOG + "<main><a href='/i'><h2>Water service interrupted</h2></a></main>")
     assert doc.ok and "Water service interrupted" in doc.markdown
+
+
+@pytest.mark.parametrize(
+    ("title", "body"),
+    [
+        ("Captcha Interception", "<div>© 1999–2026 Example. All rights reserved.</div>"),
+        (
+            "",
+            "<p>Please drag the slider to verify</p><p>Verify to ensure normal access</p>"
+            "<a href='/feedback'>Feedback</a><footer>© Example</footer>",
+        ),
+        ("", "<div>请拖动滑块完成验证</div>"),
+        ("", "<p>Faites glisser le curseur pour vérifier</p>"),
+        ("", "<p>Complete the <strong>puzzle</strong> to verify you are human.</p>"),
+    ],
+)
+def test_verification_screen_needs_no_exposed_control(title: str, body: str) -> None:
+    doc = read(body, title=title)
+    assert doc.status == "blocked" and doc.block and doc.block.kind == "verification_widget"
+    assert doc.markdown == ""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<article><h1>Captcha Interception</h1><p>How to recognise a puzzle check.</p></article>",
+        "<main><div>Tram 2 is delayed.</div></main><aside>Please drag the slider to verify</aside>",
+        "<main><div>Tram 2 is delayed.</div></main><aside>Drag the slider to verify"
+        "<input type='range'><span role='timer'>60</span></aside>",
+        "<main><p>Please drag the slider to verify is an example of an instruction.</p></main>",
+        "<h2>Drag the slider to verify</h2><table><tr><td>Cost</td><td>$3</td></tr></table>",
+    ],
+)
+def test_check_label_with_independent_content_stays_readable(body: str) -> None:
+    assert read(body, title="Captcha Interception").ok

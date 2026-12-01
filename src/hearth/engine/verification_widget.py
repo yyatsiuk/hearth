@@ -69,6 +69,8 @@ def _body_blocks(node: Node) -> Iterator[Node]:
 
 
 def _has_prose(root: Node, region: Node) -> bool:
+    if any(_label(line) and not _furniture(line) for line in _screen_lines(root, skip=region)):
+        return True
     inside = {id(n) for n in walk(region)}
     shown = _shown(region)
     known_prompt = any(p in shown for p in _PHRASES)
@@ -101,10 +103,93 @@ def timed_check(snapshot: PageSnapshot, visible: str) -> bool:
         return False
     nodes = [n for n in walk(snapshot.root) if n.rect is not None]
     regions = (
-        n for n in reversed(nodes) if n.tag in {"form", "section", "div", "article", "main", "body"}
+        n
+        for n in reversed(nodes)
+        if n.tag in {"form", "section", "div", "article", "main", "aside", "body"}
     )
     for region in regions:
         if not _challenge(region):
             continue
         return not _has_prose(snapshot.root, region)
     return False
+
+
+def _label(text: str) -> str:
+    return _LABEL.sub("", " ".join(text.casefold().split())).removeprefix("please ")
+
+
+# Compare complete lines, keeping inline emphasis inside the surrounding instruction.
+# Every other body line, even a short field value, is evidence of a readable page.
+def _screen_lines(root: Node, skip: Node | None = None) -> Iterator[str]:
+    parts: list[str] = []
+
+    def visit(node: Node) -> Iterator[str]:
+        if node is skip or node.tag in {
+            "head",
+            "script",
+            "style",
+            "template",
+            "nav",
+            "footer",
+            "#comment",
+        }:
+            return
+        boundary = node.tag in {
+            "p",
+            "div",
+            "section",
+            "article",
+            "main",
+            "aside",
+            "header",
+            "li",
+            "td",
+            "th",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "br",
+            "a",
+            "button",
+            "label",
+        }
+        if node.tag == "#text" and _label(node.text) in _PHRASES:
+            boundary = True
+        if boundary and parts:
+            yield " ".join(parts)
+            parts.clear()
+        if node.rect and node.text.strip():
+            parts.append(node.text.strip())
+        for child in node.children:
+            yield from visit(child)
+        if boundary and parts:
+            yield " ".join(parts)
+            parts.clear()
+
+    yield from visit(root)
+    if parts:
+        yield " ".join(parts)
+
+
+def _furniture(line: str) -> bool:
+    return _label(line) == "feedback" or bool(
+        re.fullmatch(r"(?:©|copyright)\s*(?:©\s*)?\d{4}[^\n]{0,85}", line, re.I)
+    )
+
+
+def verification_notice(snapshot: PageSnapshot, visible: str) -> bool:
+    """A verification title or instruction can be all that loads of a puzzle screen."""
+    prompted = _label(snapshot.title) in _PHRASES
+    text = " ".join(visible.casefold().split())
+    if not prompted and not any(p in text for p in _PHRASES):
+        return False
+    for line in _screen_lines(snapshot.root):
+        label = _label(line)
+        if label in _PHRASES:
+            prompted = True
+        elif label and not _furniture(line):
+            return False
+    return prompted

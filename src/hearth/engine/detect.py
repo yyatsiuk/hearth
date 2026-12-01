@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlsplit
 from hearth.engine.content import content_units
 from hearth.engine.unauthorized import REFUSAL, bare_401
 from hearth.engine.urls import clean_url, home_landing
-from hearth.engine.verification_widget import timed_check
+from hearth.engine.verification_widget import timed_check, verification_notice
 from hearth.models import BlockInfo, Document, Status
 
 if TYPE_CHECKING:
@@ -499,6 +499,10 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
             else "Human verification challenge with withheld content"
         )
         return _blocked("waf_generic", evidence)
+    if short and snapshot and http_status in {200, 403} and verification_notice(snapshot, text):
+        return _blocked(
+            "verification_widget", "The page asks the visitor to complete a verification check."
+        )
     login = heading.startswith(("sign in", "log in", "login")) or any(
         p in urlsplit(final_url).path.lower()
         for p in ("/login", "/signin", "/authwall", "-signin", "/sign-in")

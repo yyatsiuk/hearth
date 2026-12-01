@@ -445,7 +445,7 @@ After the connected read and before the paid fallback (`engine/recovery/`):
 
 Identity is never matched by quoted text: that picked the wrong page in most cases tried. The
 copy is read through the ladder and labelled (`archived_copy` or `open_copy`, a `Read
-instead:` line, the capture date or DOI). A blocked page takes a capture at most 730 days old, except an interactive verification widget, which ends the read.
+instead:` line, the capture date or DOI). A blocked page takes a capture at most 730 days old, except a verification widget or a verification-only screen, which ends the read.
 On by default; never in crawls, evals or glances, and not for rate limits, login or consent
 walls. A URL goes to OpenAlex or the archive only under the paid fallback's disclosure rule.
 Common Crawl was evaluated and not built: its index failed or missed on every case tried.
