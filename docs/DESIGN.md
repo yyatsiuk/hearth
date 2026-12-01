@@ -604,7 +604,7 @@ route, field and limit.
 page (any status but 404 or 410, a timeout, a network error, an unparsable payload), the
 router continues down the ladder within what is left of the deadline, and an `ok` page is
 returned with `site_api_unavailable`. Any other outcome returns the adapter's own failure,
-because it is the more accurate report: an exhausted anonymous quota says when to retry. A
+because it is the more accurate report: a GitHub quota refusal names the credential setting and any failed lookup. A
 404 or 410 from the endpoint is the site's answer: `not_found`, no second read.
 
 **Cool-down.** An endpoint that says it is out of quota is not asked again for a while
