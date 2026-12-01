@@ -10,6 +10,13 @@ from hearth.engine.table_bind import Binding, bindings
 from hearth.keyed_rows import parts
 
 _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")
+# Question syntax is not evidence from a cell: "is" matched "Santa Barbara Is."
+# and displaced the other reviewed earthquakes in the USGS weekly file.
+_QUESTION = re.compile(
+    r"^(?:what|which|where|who|how much|how many)\s+(?:is|are|was|were)\s+", re.I
+)
+_FILE_ORDER = re.compile(r"(?:^in file order\b[\s,;:]*|\bin file order\s*(?:[,;:]|[?.!]*$))", re.I)
+_ORDINAL = re.compile(r"\bthe\s+(?:first|last)\s+", re.I)
 _KEY = re.compile(r"(?:^|[_\W])(?:id|identifier|code|key|number|year|date|time|period)$")
 # A wide table names one column per year: FAOSTAT's Y2015, a plain 2015, World Bank's
 # "2015 [YR2015]". A year the question names selects that column (2026-11-30 FAOSTAT run).
@@ -23,6 +30,19 @@ _TIME_NAMES = {"time_period", "time period", "year", "date", "period", "time"}
 FUNCTION_WORDS = frozenset(
     {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "per", "the", "to"}
 )
+_QUESTION_HELPERS = FUNCTION_WORDS | {
+    "what",
+    "which",
+    "where",
+    "who",
+    "its",
+    "is",
+    "are",
+    "was",
+    "were",
+    "first",
+    "last",
+}
 # The measure of a long table when none is named: FAOSTAT's Value, SDMX-CSV's OBS_VALUE.
 _VALUE_NAMES = ("obs_value", "value", "observation value")
 
@@ -53,7 +73,9 @@ class Query:
     whole: str
     parts: tuple[str, ...] = ()
     upper: frozenset[str] = frozenset()  # words the question wrote in capitals: "AS", "IN"
-    source: str = ""  # the question as written
+    source: str = ""  # the selectors with their original spelling
+    file_order: bool = False
+    question: bool = False
 
     @classmethod
     def parse(
@@ -61,13 +83,28 @@ class Query:
         query: str,
         upper: frozenset[str] | None = None,
         blocked: frozenset[str] = frozenset(),
+        *,
+        question: bool = False,
     ) -> "Query":
+        query = query.strip()
+        file_order = upper is None and bool(_FILE_ORDER.search(query))
+        if upper is None:
+            question = file_order or query.endswith("?") or bool(_QUESTION.match(query))
+        if file_order:
+            query = _FILE_ORDER.sub("", query).strip()
+            query, ordinals = _ORDINAL.subn("", query, count=1)
+            if ordinals:
+                query = re.sub(r"\s+row[?.!]*$", "", query, flags=re.I)
+        if upper is None and (file_order or query.endswith("?")):
+            query = _QUESTION.sub("", query)
         words = _words(query)[:64]
         phrases = frozenset(_spans(words))
         if upper is None:
             upper = frozenset(
                 w.casefold() for w in _WORD.findall(query) if len(w) > 1 and w.isupper()
             )
+
+        helpers = _QUESTION_HELPERS if question else FUNCTION_WORDS
 
         def plain(part: str) -> bool:
             """A function word alone, written in lower case, names nothing.
@@ -77,7 +114,7 @@ class Query:
             WPP2024, 2026-11-30). Written in capitals ("AS") it is a code the caller asked for.
             """
             words = part.split()
-            return FUNCTION_WORDS.issuperset(words) and not upper.issuperset(words)
+            return helpers.issuperset(words) and not upper.issuperset(words)
 
         @lru_cache(maxsize=8192)
         def label(cell: str) -> tuple[str, bool]:
@@ -99,7 +136,17 @@ class Query:
             return "", False
 
         digits = frozenset(re.findall(r"\d+", query))
-        return cls(phrases, label, digits, " ".join(words), parts(query), upper, query)
+        return cls(
+            phrases,
+            label,
+            digits,
+            " ".join(words),
+            parts(query),
+            upper,
+            query,
+            file_order,
+            question,
+        )
 
     def for_sheet(self, positions: frozenset[int], columns: frozenset[str]) -> "Query":
         """The question as one sheet reads it: less the words a binding took, and with no
@@ -110,7 +157,7 @@ class Query:
         harvested" beside an Area column).
         """
         rest = " ".join(w for i, w in enumerate(self.whole.split()) if i not in positions)
-        sheet = Query.parse(rest, self.upper, columns)
+        sheet = Query.parse(rest, self.upper, columns, question=self.question)
         return replace(sheet, parts=self.parts, upper=self.upper, source=self.source)
 
     def identifies(self, cell: object) -> bool:
@@ -118,7 +165,8 @@ class Query:
         text = str(cell).casefold()
         if text not in self.phrases:
             return False
-        return text not in FUNCTION_WORDS or text in self.upper
+        helpers = _QUESTION_HELPERS if self.question else FUNCTION_WORDS
+        return text not in helpers or text in self.upper
 
 
 def _keys(first: Sequence[object], ids: frozenset[int]) -> tuple[frozenset[int], set[int]]:
@@ -230,7 +278,13 @@ class Columns:
                     key=lambda i: (names[i] not in _TIME_NAMES, i),
                 )
             ),
-            bindings([tuple(n.split()) for n in names], query.whole.split(), dropped, query.source),
+            bindings(
+                [tuple(n.split()) for n in names],
+                query.whole.split(),
+                dropped,
+                query.source,
+                question=query.question,
+            ),
             tuple(i for i, name in enumerate(names) if _NAMING.search(name))[:1],
         )
 

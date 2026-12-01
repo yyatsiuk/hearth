@@ -294,3 +294,53 @@ async def test_a_shown_whole_read_of_a_large_file_lists_columns_and_how_to_query
         assert "| Kenya | 2020 | 7006 |" in found
     finally:
         await engine.close()
+
+
+@pytest.mark.parametrize(
+    ("metadata", "header"),
+    [
+        ("Unit,%\n", "Annual change (%)"),
+        ("Unit,%\nUnit,index\n", "Annual change"),
+        ("Unit,\n", "Annual change"),
+        ("", "Annual change"),
+    ],
+)
+def test_only_an_unambiguous_series_metadata_unit_labels_the_value(
+    tmp_path: Path, metadata: str, header: str
+) -> None:
+    path = tmp_path / "series.csv"
+    path.write_text(
+        f"Title,Annual change\nSeries ID,X5\n{metadata}2022 NOV,3.4\n2022 DEC,6.5\nUnit,late\n"
+    )
+    reply = scan(path, "2022 DEC Annual change", 500)
+    assert f"| Title | {header} |" in reply and "| 2022 DEC | 6.5 |" in reply
+
+
+def test_a_unit_in_ordinary_data_is_not_metadata(tmp_path: Path) -> None:
+    path = tmp_path / "marks.csv"
+    path.write_text("Team,Score\nUnit,15\nAmber,20\n")
+    assert "| Team | Score |" in scan(path, "Amber Score", 500)
+
+
+def test_metadata_values_and_existing_column_units_are_preserved(tmp_path: Path) -> None:
+    path = tmp_path / "readings.csv"
+    path.write_text("Title,Rate\nSeries ID,X7\nUnit,%\n2022 JAN,11\n")
+    meta = scan(path, "X7 Rate", 600)
+    assert "| Series ID | X7 |" in meta and "(%)" not in meta
+    path.write_text(path.read_text().replace("Title,Rate", "Title,Rate (%)"))
+    assert "| Title | Rate (%) |" in scan(path, "2022 JAN", 600)
+
+
+@pytest.mark.parametrize(
+    ("block", "label"),
+    [
+        ("Unit,metres", "Level (metres)"),
+        ("Unit,metres\nUnit,feet", "Level"),
+        ("Series ID,X5\nUnit,", "Level"),
+    ],
+)
+def test_explicit_unit_above_the_period_header(tmp_path: Path, block: str, label: str) -> None:
+    path = tmp_path / "levels.csv"
+    path.write_text(f"{block}\nDate,Level\n2022-03-01,13\n")
+    reply = scan(path, "2022-03-01 Level", 600)
+    assert f"| Date | {label} |" in reply and "| 2022-03-01 | 13 |" in reply

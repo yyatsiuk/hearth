@@ -158,6 +158,7 @@ async def _worker(
     deadline: float,
     *,
     export: tuple[str, str] | None = None,
+    can_export: bool = True,
 ) -> str:
     # Pass the question over stdin. The only path the child receives is daemon-generated.
     process = await asyncio.create_subprocess_exec(
@@ -174,7 +175,9 @@ async def _worker(
     limit = (
         min(focus.rows, TABLE_SCRAPE_LIMIT) if focus.rows else min(focus.limit, TABLE_RESULT_LIMIT)
     )
-    payload = json.dumps([focus.query, limit, encoding, budget, focus.start, export]).encode()
+    payload = json.dumps(
+        [focus.query, limit, encoding, budget, focus.start, export, can_export]
+    ).encode()
     communication = asyncio.create_task(process.communicate(payload))
     child = psutil.Process(process.pid)
     try:

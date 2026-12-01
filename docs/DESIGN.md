@@ -871,11 +871,11 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 - **Pages with facts.** A product, place or job posting page whose facts the reader wrote
   (section 5) opens a focused reply with those facts; hours lists, closure notices and an
   address run travel with an hours question (`passage_hours.py`).
-- **Absent means absent.** A short question's word the text lacks, after its ordinary forms
-  (abbreviations, plurals, separators) are tried, gets one line: "Nothing matched the query:
-  the text read (3,837 words) does not contain "X"." and a map of the page within 1,500
-  characters (each heading with its first line) with the next step, never the whole page
-  (`passage_literal.py`).
+- **Absent means absent.** The reply names missing terms after checking ordinary forms
+  (abbreviations, plurals, separators). On a page that fits, a heading holding most of the
+  question's named terms (or its words if fewer than two are named) counts as a match. When
+  every term of a short question is absent, the reply says "Nothing matched the query"
+  and shows a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** shows passages in page order with headings, skipped-word counts and the number of
   words shown within `max_chars`, a section the page repeats only once (`passage_repeats.py`),
   names up to four omitted matching sections and points to `save_to`. A page that fits the budget
@@ -918,15 +918,15 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
 
 - Rows are ranked by how many of the question's words their labels hold. A question in parts
   (commas, "and", "or") keeps every key it names, and a name no row holds is said ("No row
-  names: Fresno."). Function words match nothing unless written in capitals.
+  names: Fresno."). Lowercase function words are ignored, as is question phrasing; file-order requests show matches in source order.
 - A column name followed by a value binds it ("RTE 205 CNTY QZ" is the rows whose RTE is 205
   and CNTY is QZ); bindings on one column are alternatives, on different columns all hold; a
   value no row has is said ("No row has RTE 999.").
 - A year the question asks for selects its column, and asked columns come first; a row too
-  wide for 12 columns comes as `column: value` lines; a long table shows its value column.
+  wide for 12 columns comes as `column: value` lines; a long table shows its value column with the series unit when declared.
 - At most 12 rows and 12 columns within the smaller of `max_chars` and 2,400 characters by
   default; a larger `max_chars` shows more rows (up to 1,000), and `offset` continues the
-  matched rows. `save_to` writes every row of every sheet, or every matched row (up to
+  consecutive matches even for CSV discovered by content. For data-file URLs, `save_to` writes all rows or every match (up to
   20,000), as CSV for a `.csv` path or Markdown tables otherwise, and says "PARTIAL" with the
   reason when a limit stopped it.
 - A zip's largest data member is scanned as it inflates; a whole read over the 5 MiB inline cap

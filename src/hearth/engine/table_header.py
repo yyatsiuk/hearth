@@ -1,5 +1,6 @@
 """Find a table's header row under a title block of titles, notes and blank rows."""
 
+import re
 from collections.abc import Iterator, Sequence
 from itertools import chain, islice
 
@@ -30,3 +31,57 @@ def split_header(rows: Iterator[Row]) -> tuple[Row, Iterator[Row]]:
     need = max(2, -(-widest // 2)) if widest > 1 else 1
     start = next(i for i, count in enumerate(counts) if count >= need)
     return window[start], chain(window[start + 1 :], rows)
+
+
+# A two-column series can put key/value metadata between its title and observations.
+# ONS's CPI CSV declares "Unit","%" there. A row named Unit in ordinary data is a row.
+_SERIES_HEADERS = {"title", "period", "year", "date", "time"}
+_UNITS = {"unit", "units", "unit of measure", "preunit"}
+_METADATA = _UNITS | {
+    "cdid",
+    "source dataset id",
+    "series id",
+    "frequency",
+    "source",
+    "release date",
+    "next release",
+    "important notes",
+}
+
+
+def observation(period: object) -> bool:
+    return bool(re.match(r"^\d{4}\b", str(period).strip()))
+
+
+def series_header(rows: Iterator[Row]) -> tuple[Row, str, Iterator[Row]]:
+    """Original names for selectors and exports, plus the declared unit for display."""
+    header, rows = split_header(rows)
+    if len(header) != 2:
+        return header, "", rows
+    first = str(header[0]).strip().casefold()
+    if first not in _SERIES_HEADERS | _METADATA:
+        return header, "", rows
+    window = [header, *islice(rows, LOOKAHEAD - 1)]
+    units: set[str] = set()
+    heading = 0 if first in _SERIES_HEADERS else None
+    for n, row in enumerate(window):
+        if not filled(row) or n == heading:
+            continue
+        key = str(row[0]).strip().casefold()
+        if len(row) != 2:
+            break
+        if heading is None and key in _SERIES_HEADERS:
+            heading = n
+        elif key in _UNITS:
+            if row[1] is not None and (value := str(row[1]).strip()):
+                units.add(value)
+        elif key not in _METADATA:
+            if heading is not None and observation(key):
+                unit = next(iter(units)) if len(units) == 1 else ""
+                return window[heading], unit, chain(window[heading + 1 :], rows)
+            break
+    return header, "", chain(window[1:], rows)
+
+
+def with_unit(name: object, unit: str) -> object:
+    return f"{name} ({unit})" if unit and not str(name).endswith(f"({unit})") else name
