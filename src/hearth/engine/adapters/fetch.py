@@ -331,6 +331,21 @@ async def _optional_record(
         return None
 
 
+async def _rxiv(ctx: FetchContext, item: rxiv.Record) -> None:
+    try:
+        page = await ctx.fetch(ctx.url)
+    except AdapterEndpointError as exc:
+        if exc.resource.status not in {403, 429} and exc.resource.status < 500:
+            raise
+        page = None
+    except (httpx.TransportError, TimeoutError):
+        page = None
+    # The publisher sometimes declines HTML while its public revision records are readable.
+    if page is None:
+        await ctx.fetch(item.details)
+    await _optional_record(ctx, item.endpoint)
+
+
 async def _arxiv(ctx: FetchContext, item: arxiv.Paper) -> str:
     await ctx.fetch(item.metadata_url)
     try:
@@ -408,8 +423,12 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
     elif item := arxiv.paper(ctx.url):
         name = await _arxiv(ctx, item)
     elif options.mode == "main" and not options.screenshots and (preprint := rxiv.record(ctx.url)):
-        await ctx.fetch(ctx.url)
-        await _optional_record(ctx, preprint.endpoint)
+        # This adapter first reads the landing page itself. A one-attempt host must
+        # go straight to the ordinary reader rather than retrying a refused page.
+        admission = await ctx.gate.allows(ctx.url)
+        if not (admission.allowed and admission.retry_on_block and admission.fallback):
+            return None
+        await _rxiv(ctx, preprint)
         name = "rxiv"
     elif card := huggingface.target(ctx.url):
         if not await _huggingface(ctx, card):

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
+from hearth.engine.adapters.common import document, html_markdown
 from hearth.engine.adapters.preprint_publication import doi_name
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot, stats
@@ -35,6 +36,10 @@ class Record:
     def endpoint(self) -> str:
         return f"https://api.biorxiv.org/pubs/{self.service}/{self.doi}"
 
+    @property
+    def details(self) -> str:
+        return f"https://api.biorxiv.org/details/{self.service}/{self.doi}"
+
 
 def record(url: str) -> Record | None:
     parts = urlsplit(url)
@@ -54,6 +59,49 @@ class _Publication(BaseModel):
 
 class _Record(BaseModel):
     collection: tuple[_Publication, ...]
+
+
+class _Revision(BaseModel):
+    doi: str
+    server: str
+    version: int
+    title: str
+    authors: str
+    date: str
+    abstract: str
+    published: str | None = None
+
+
+class _Details(BaseModel):
+    collection: tuple[_Revision, ...]
+
+
+class UnverifiedPage(ValueError):
+    """The HTML could not establish the identity and body of the requested revision."""
+
+
+def _revision_document(
+    url: str, item: Record, body: bytes, options: ScrapeOptions, *, has_publication: bool
+) -> tuple[Document, str]:
+    # /details lists all revisions. Its newest row may be newer than the URL the user read.
+    revisions = (
+        row
+        for row in _Details.model_validate_json(body).collection
+        if row.server.casefold() == item.service
+        and row.doi.casefold() == item.doi.casefold()
+        and row.version > 0
+        and (not item.version or f"v{row.version}" == item.version)
+    )
+    row = max(revisions, key=lambda revision: revision.version, default=None)
+    if row is None:
+        raise ValueError("The publisher did not return the requested preprint revision")
+    text = (
+        f"# {row.title}\n\nAuthors: {row.authors}\n\nPosted: {row.date}\n\n## Abstract\n\n"
+        f"{html_markdown(row.abstract, url)}\n\n[Publisher's version record]({item.details})"
+    )
+    if not has_publication and (doi := doi_name(row.published or "")) and doi != item.doi:
+        text += f"\n\nPublished DOI: [{doi}](https://doi.org/{doi})"
+    return document(url, row.title, text, options), f"v{row.version}"
 
 
 def _publication(item: Record, body: bytes, options: ScrapeOptions) -> tuple[str, str]:
@@ -93,10 +141,8 @@ def _article(snapshot: PageSnapshot) -> PageSnapshot:
     return replace(snapshot, root=replace(snapshot.root, children=(*head, body)))
 
 
-def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) -> Document:
-    item = record(url)
-    assert item is not None
-    snapshot = layout_free_snapshot(resources[0])
+def _page_document(item: Record, raw: RawResource, options: ScrapeOptions) -> tuple[Document, str]:
+    snapshot = layout_free_snapshot(raw)
     # Highwire identifies the version actually served, including on unversioned addresses.
     own = next(
         (
@@ -117,12 +163,28 @@ def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) ->
     doc = from_snapshot(_article(snapshot), options)
     if not doc.ok:
         raise ValueError("The preprint page was unreadable")
+    return doc, own.version
+
+
+def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) -> Document:
+    item = record(url)
+    assert item is not None
+    by_url = {raw.url: raw for raw in resources}
     publication, link = (
-        _publication(item, resources[1].body, options)
-        if len(resources) > 1
+        _publication(item, pub.body, options)
+        if (pub := by_url.get(item.endpoint))
         else ("Publication lookup unavailable.", "")
     )
-    facts = f"Version: {own.version}" + (f" · {publication}" if publication else "")
+    if details := by_url.get(item.details):
+        doc, version = _revision_document(
+            url, item, details.body, options, has_publication=bool(link)
+        )
+    else:
+        try:
+            doc, version = _page_document(item, resources[0], options)
+        except ValueError as exc:
+            raise UnverifiedPage(str(exc)) from exc
+    facts = f"Version: {version}" + (f" · {publication}" if publication else "")
     markdown = facts + "\n\n" + doc.markdown
     links = (
         tuple(dict.fromkeys((*doc.links, link))) if link and options.include_links else doc.links

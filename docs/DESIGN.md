@@ -595,7 +595,7 @@ route, field and limit.
 | Hugging Face model and dataset cards | Hub API, then the card's raw README | Kind, task, library, licence, gate, languages, base model, datasets, size, papers, tags; the README |
 | npm packages | Registry `/<name>/latest`, README through jsDelivr | Version, date, licence, repository, weekly downloads, README |
 | PyPI projects | JSON API `pypi/<name>/json` | Version, first upload, licence, repository, weekly downloads, description |
-| Preprints | arXiv Atom record, LaTeXML HTML or requested PDF, OpenAlex citations and journal editions. bioRxiv and medRxiv landing pages plus their public publication records. | Version and publication details, abstract, and for arXiv, citing works and full text with equations and references |
+| Preprints | arXiv Atom record, LaTeXML HTML or requested PDF, OpenAlex citations and journal editions. bioRxiv and medRxiv landing pages and the publisher's revision and publication records. | Version and publication details, abstract, and for arXiv, citing works and full text with equations and references |
 | Reddit threads | OAuth API with an application-only token from `[adapters.reddit]` | Post and comment tree |
 | Research records | OpenAlex, arXiv search, European Patent Office, SEC submissions and ownership filings, Open Library | Dated records naming the index, edition or filing |
 | Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS, Federal Register, Nasdaq, openFDA, USGS, ECB, the Fed | A dated, identified record with selected fields and the publisher's data URL |

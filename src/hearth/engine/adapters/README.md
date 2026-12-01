@@ -37,9 +37,10 @@ Reddit token request goes straight to the token endpoint and is not covered.
   The existing OpenAlex work lookup supplies a journal reference and DOI only when the
   same work lists both the exact arXiv DOI and the journal's published edition.
 - bioRxiv and medRxiv abstract pages: the version, title, byline, abstract, disclosures and
-  links come from the page read. The publisher's [public /pubs record](https://api.biorxiv.org/)
-  adds the journal and DOI for the matching preprint. Its abstract can be from another
-  version. Full-text, PDF, history and metrics addresses keep their own readers.
+  links come from the page read. If its HTML is unavailable, the publisher's public
+  `/details` record supplies the requested revision's byline and abstract. The
+  [public /pubs record](https://api.biorxiv.org/) adds the matching journal and DOI.
+  Full-text, PDF, history and metrics addresses keep their own readers.
 - Hacker News: the complete Algolia item tree from `/api/v1/items/<id>`.
   [API documentation](https://hn.algolia.com/api).
 - Stack Exchange: API 2.3 question and paginated answer endpoints with `filter=withbody`,

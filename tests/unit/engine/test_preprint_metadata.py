@@ -10,6 +10,7 @@ from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.fetch import FetchContext, fetch
 from hearth.engine.direct import DirectClient
 from hearth.models import ScrapeOptions
+from hearth.ports import Admission
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_arxiv import _raw
 from tests.unit.engine.test_pr_adapters_fetch import no_browser
@@ -139,6 +140,66 @@ async def test_missing_publication_record_keeps_the_identified_article_column() 
     assert "Version: v3" in doc.markdown and "Authors and disclosures" in doc.markdown
     assert "Publication lookup unavailable" in doc.markdown
     assert "Now published" not in doc.markdown and "social media" not in doc.markdown
+
+
+@pytest.mark.parametrize("status", [403, 200])
+async def test_unverified_landing_page_uses_the_requested_public_record_version(
+    status: int,
+) -> None:
+    doi = "10.1101/123456"
+    url = f"https://www.biorxiv.org/content/{doi}v2"
+    row = {
+        "doi": doi,
+        "server": "bioRxiv",
+        "authors": "A. Writer",
+        "date": "2022-10-31",
+        "title": "Revised record",
+        "abstract": "The revised findings.",
+        "version": "2",
+    }
+    pub = {
+        "preprint_doi": doi,
+        "preprint_platform": "bioRxiv",
+        "published_doi": "10.1234/fixture",
+        "published_journal": "Fixture Journal",
+    }
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == url:
+            return httpx.Response(
+                status, text=f'<meta name="citation_public_url" content="{url[:-2]}">'
+            )
+        if str(request.url) == f"https://api.biorxiv.org/details/biorxiv/{doi}":
+            return httpx.Response(
+                200, json={"collection": [dict(row, version="3", title="Later"), row]}
+            )
+        assert str(request.url) == f"https://api.biorxiv.org/pubs/biorxiv/{doi}"
+        return httpx.Response(200, json={"collection": [pub]})
+
+    async with DirectClient(SchemeGate(), transport=httpx.MockTransport(handle)) as direct:
+        ctx = FetchContext(url, direct, SchemeGate(), no_browser, Settings(), time.monotonic() + 8)
+        captured = await fetch(ctx, ScrapeOptions())
+        assert captured is not None
+        doc, captured = await captured.read(ctx, ScrapeOptions())
+    assert captured.parse(ScrapeOptions()).markdown == doc.markdown
+    assert doc.title == "Revised record" and "The revised findings." in doc.markdown
+    assert "Version: v2 · Now published in Fixture Journal" in doc.markdown
+    assert "10.1234/fixture" in doc.markdown and "Later" not in doc.markdown
+
+
+async def test_one_attempt_host_goes_straight_to_its_page_reader() -> None:
+    class OneAttempt(SchemeGate):
+        async def allows(self, url: str) -> Admission:
+            return Admission(allowed=True, retry_on_block=False)
+
+    def unexpected(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unrequested adapter read: {request.url}")
+
+    gate = OneAttempt()
+    url = "https://www.biorxiv.org/content/10.1101/123456v2"
+    async with DirectClient(gate, transport=httpx.MockTransport(unexpected)) as direct:
+        ctx = FetchContext(url, direct, gate, no_browser, Settings(), time.monotonic() + 8)
+        assert await fetch(ctx, ScrapeOptions()) is None
 
 
 @pytest.mark.parametrize("companion", [b"not an Atom feed", _atom(1, journal=True)])
