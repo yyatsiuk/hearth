@@ -172,6 +172,8 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
     )
     if "pdf_time_limit" in doc.diagnostics.warnings:
         why = "; parsing timed out." if embedded else "; parsing stopped at the time limit."
+        if meta.get("pdf_ocr_pages") == "0":
+            why += " OCR returned text for 0 pages."
     elif last < total:
         count = last - first + 1
         why = (

@@ -174,7 +174,10 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
         if not page.blocks or page.scanned:
             wanted = True
             if pdf_ocr.unavailable() is None:
+                # OCR has its own clock. Its one-time engine load cannot predict the next page.
+                ocr_start = time.monotonic()
                 recognised = _recognised(pdf, number, page, stop_at)
+                started += time.monotonic() - ocr_start
                 if recognised is None:
                     late = number
                     break
@@ -280,7 +283,7 @@ def _parse_pdf(
     if searching and (last < window.stop or len(read.pages) > PDF_PAGE_CAP):
         # Only a search that stopped early or went beyond an ordinary window needs its own key.
         meta = {**meta, PDF_SEARCH: "true"}
-    if ocr:
+    if ocr or read.ocr_late is not None:
         meta = {**meta, "pdf_ocr_pages": str(len(ocr))}
     return base.model_copy(
         update={
@@ -299,13 +302,16 @@ def _parse_pdf(
 def _without_text(base: Document, raw: RawResource, read: _Read, pages: str) -> Document:
     """No page read gave text: say whether OCR was missing, found nothing or ran out of time."""
     if read.ocr_late is not None:
-        reason = (
-            f"Text recognition (OCR) of page {read.ocr_late + 1} did not finish before the "
-            f"time limit{', and the pages before it have no text' if read.pages else ''}. "
-            "A first recognition took about 35 s in testing, under a second after that; "
-            "retry the read."
+        page = read.ocr_late + 1
+        reason = f"Text recognition (OCR) of page {page} did not finish before the time limit. "
+        reason += "OCR returned text for 0 pages."
+        doc = _failure(
+            base,
+            "timeout",
+            reason,
+            suggestion=f"Retry from page {page} with a longer time limit or read the saved PDF.",
         )
-        return _failure(base, "timeout", reason)
+        return doc.model_copy(update={"saved_path": str(save_bytes(raw, ".pdf"))})
     evidence = f"Pages {pages} of the PDF have" if pages else "PDF has"
     evidence += " no extractable text layer"
     if read.wanted_ocr:
@@ -328,13 +334,15 @@ def _unsupported(base: Document, raw: RawResource, kind: str, evidence: str) -> 
     )
 
 
-def _failure(base: Document, kind: str, reason: str) -> Document:
+def _failure(
+    base: Document, kind: str, reason: str, *, suggestion: str = "Check the PDF source file."
+) -> Document:
     reason = " ".join(reason.split())[:2000]
     return base.model_copy(
         update={
             "status": "error",
             "error": reason,
-            "block": BlockInfo(kind=kind, evidence=reason, suggestion="Check the PDF source file."),
+            "block": BlockInfo(kind=kind, evidence=reason, suggestion=suggestion),
         }
     )
 
@@ -367,7 +375,10 @@ def read_pdf(
 
     `searching` (a read with a query) reads past the page cap to the end or the time limit.
     """
-    deadline = min(deadline or float("inf"), time.monotonic() + PDF_TIMEOUT_S)
+    if deadline is None:
+        from hearth.request_budget import request_deadline  # noqa: PLC0415 - adapter reads
+
+        deadline = request_deadline(time.monotonic() + PDF_TIMEOUT_S)
     root = paths().home / "run" / "pdf"
     root.mkdir(parents=True, exist_ok=True)
     base = _base(raw)
