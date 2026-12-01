@@ -2,12 +2,7 @@
 
 from hearth.engine.pdf_structure import TextBlock, heading_level
 
-
 _ROW = 0.25  # Body sizes within which block tops count as one row.
-
-
-def _shared_height(a: TextBlock, b: TextBlock) -> float:
-    return min(a.bbox[3], b.bbox[3]) - max(a.bbox[1], b.bbox[1])
 
 
 def _split(
@@ -81,9 +76,23 @@ def _columns(
     a = iter(sorted(left, key=lambda b: b.bbox[1]))
     b = iter(sorted(right, key=lambda b: b.bbox[1]))
     west, east = next(a, None), next(b, None)
+    last_bottom = float("-inf")
+    coverage = 0.0
     while west is not None and east is not None:
-        if _shared_height(west, east) >= body * 0.45:
-            return split, gutter
+        top = max(west.bbox[1], east.bbox[1], last_bottom)
+        bottom = min(west.bbox[3], east.bbox[3])
+        if bottom - top >= body * 0.45:
+            coverage += bottom - top
+            last_bottom = bottom
+            # Two labels on a diagram can share one baseline. Independent columns
+            # continue below it, or contain an already established table rectangle.
+            if (
+                coverage >= body * 1.5
+                or len(split) > len(blocks)
+                or not west.lines
+                or not east.lines
+            ):
+                return split, gutter
         if west.bbox[3] < east.bbox[3]:
             west = next(a, None)
         else:

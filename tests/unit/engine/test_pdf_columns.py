@@ -1,6 +1,7 @@
 """Reading order when the printable columns do not meet at the page midpoint."""
 
 from hearth.engine.pdf import _ordered
+from hearth.engine.pdf_columns import _columns
 from hearth.engine.pdf_structure import Line, Span, TextBlock, structured_text
 
 
@@ -78,3 +79,9 @@ def test_page_heading_and_number_stay_above_both_columns() -> None:
     west = block(line("A full paragraph in the left column.", 30, 40, 290))
     east = block(line("A full paragraph in the right column.", 310, 40, 565))
     assert _ordered((head, west, east), 600, 10) == (head, west, east)
+
+
+def test_one_pair_of_diagram_labels_does_not_move_the_column_boundary() -> None:
+    label = block(line("Measurement in seconds", 140, 310, 328))
+    other = block(line("Measurement in seconds", 345, 310, 486))
+    assert _columns((label, other), 600, 10) is None
