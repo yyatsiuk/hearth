@@ -57,7 +57,8 @@ def _merged(kept: FusedResult, other: FusedResult, url: str) -> FusedResult:
     )
     seen = {engine for engine, _ in kept.ranks}
     ranks = (*kept.ranks, *(rank for rank in other.ranks if rank[0] not in seen))
-    return replace(kept, result=result, ranks=ranks)
+    snippet_engine = kept.snippet_engine if kept.result.snippet else other.snippet_engine
+    return replace(kept, result=result, ranks=ranks, snippet_engine=snippet_engine)
 
 
 def merge_same_pages(ordered: Sequence[FusedResult]) -> tuple[FusedResult, ...]:

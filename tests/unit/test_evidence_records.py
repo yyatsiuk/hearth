@@ -44,9 +44,8 @@ async def ask(
 ) -> EvidenceAnswer:
     engine = engine or TimedEngine()
     gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
-    search = SearxngClient(
-        SearchSettings(min_interval_s=0), transport=httpx.MockTransport(ListBackend(LISTS))
-    )
+    backend = ListBackend(LISTS, snippet="Company filings on insider transactions.")
+    search = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
     body = EvidenceRequest(
         cwd=str(Path.cwd()),
         query=question,

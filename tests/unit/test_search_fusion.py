@@ -255,3 +255,31 @@ def test_site_filter_ignores_exclusions_quotes_and_non_host_tokens() -> None:
     # Explicit option always applies, even for a TLD, and strips scheme/path if given.
     assert site_filter("report", site="gov").allows("https://www.nasa.gov/page")
     assert site_filter("report site:https://Budget.Canada.CA/2024/").hosts == ("budget.canada.ca",)
+
+
+def test_show_more_is_removed_only_from_the_engine_quote_that_supplied_it() -> None:
+    url = "https://example.org/news"
+    for marker in (" … ещё.", " … још."):
+        tagged = "Match report" + marker
+        rows = fuse(
+            (
+                listing("yandex", {"url": url, "content": tagged}),
+                listing("other", {"url": url, "content": "Short"}),
+            ),
+            None,
+        )
+        assert rows[0].result.snippet == tagged  # Ranker sees the original winner.
+        assert rows[0].listing().snippet == "Match report"
+        for engine, text in (
+            ("other", tagged),
+            ("yandex", tagged + " Next"),
+            ("yandex", "Есть ещё."),
+        ):
+            rows = fuse(
+                (
+                    listing(engine, {"url": url, "content": text}),
+                    listing("yandex", {"url": url, "content": "Tiny"}),
+                ),
+                None,
+            )
+            assert rows[0].listing().snippet == text

@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -324,13 +325,18 @@ class SQLiteCache:
         return response.model_copy(update={"cached": True}) if response is not None else None
 
     async def put_search(
-        self, query: str, options: SearchOptions, response: SearchResponse
+        self,
+        query: str,
+        options: SearchOptions,
+        response: SearchResponse,
+        *,
+        day: date | None = None,
     ) -> None:
         if not response.results or response.degraded or response.warnings:
             return
         await self._store(
             "searches",
-            _search_key(query, options),
+            _search_key(query, options, day),
             response.model_dump_json(),
             self._clock(),
             self.settings.ttl_search_s,
@@ -357,7 +363,9 @@ class SQLiteCache:
         return await asyncio.to_thread(self._stats, True)
 
 
-def _search_key(query: str, options: SearchOptions) -> str:
-    # An unset paid-fallback choice keeps the keys searches had before the option existed.
+def _search_key(query: str, options: SearchOptions, day: date | None = None) -> str:
     dumped = options.model_dump(exclude={"fallback"} if options.fallback is None else set())
-    return _key([query, dumped])
+    # Older listings may contain engine controls or out-of-scope pages. A new UTC day
+    # also changes both ends of the window, so previously future pages can enter it.
+    stamp = (day or datetime.now(UTC).date()).isoformat() if options.time_range else None
+    return _key(["listings-v2", query, dumped, stamp])

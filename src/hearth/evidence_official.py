@@ -7,7 +7,7 @@ from hearth.engine.adapters.official_urls import target
 from hearth.evidence_query import words
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.result_copies import page_key
-from hearth.search.parsing import site_filter
+from hearth.search.parsing import site_content_words, site_filter, site_word_match
 
 _FILING = re.compile(
     r"https://www\.sec\.gov(/Archives/edgar/data/(\d{1,10})/(\d{18}))/[\w.-]+\.html?"
@@ -136,7 +136,6 @@ def with_primary(
     # Keep page reads and engine provenance when the publisher's document was already listed.
     result = source.model_copy(
         update={
-            "title": PRIMARY_MARK + source.title,
             "snippet": source.snippet or (existing.snippet if existing else ""),
             "published": source.published or (existing.published if existing else None),
             "document": existing.document if existing else None,
@@ -145,6 +144,9 @@ def with_primary(
             "score": existing.score if existing else None,
         }
     )
+    if not _matches_scope(response.query, options, result):
+        return response
+    result = result.model_copy(update={"title": PRIMARY_MARK + result.title})
     others = tuple(r for r in response.results if page_key(r.url) != key)
     position = min(slot, options.max_results - 1)
     results = (*others[:position], result, *others[position:])[: options.max_results]
@@ -161,8 +163,7 @@ def with_companion(
     if not response.results or options.time_range or options.lang or options.categories:
         return response
     extra = _filing_index(response) or _model_recalls(response)
-    scoped = site_filter(response.query, options.site)
-    if extra is None or (scoped.active and not scoped.allows(extra.url)):
+    if extra is None or not _matches_scope(response.query, options, extra):
         return response
     if any(
         r.url == extra.url or (extra.url.endswith("-index.htm") and r.url == extra.url + "l")
@@ -173,3 +174,11 @@ def with_companion(
         return with_primary(response, options, extra, slot=1)
     results = (*response.results[:1], extra, *response.results[1:])[: options.max_results]
     return response.model_copy(update={"results": results})
+
+
+def _matches_scope(query: str, options: SearchOptions, result: SearchResult) -> bool:
+    site = site_filter(query, options.site)
+    if not site.active:
+        return True
+    terms = site_content_words(query)
+    return site.allows(result.url) and (not terms or site_word_match(result, terms))
