@@ -54,6 +54,29 @@ def test_a_word_only_in_an_image_caption_is_found_with_its_neighbours() -> None:
     assert "Wicked: For Good" in excerpt.text and "6:40p" in excerpt.text
 
 
+def test_short_timetable_matches_its_heading_and_names_the_missing_destination() -> None:
+    page = "## Departures from Pine Valley Station\n\n06:15 06:45 07:15"
+    reply = render_document(
+        _doc(page), 1500, query="Pine Valley Station towards Harbor: first departure time?"
+    )
+    assert "Nothing matched" not in reply
+    assert 'does not contain "Harbor"' in reply
+    assert page in reply
+    reply = render_document(_doc(page), 1500, query="pine valley station departures today")
+    assert "Nothing matched" not in reply and page in reply
+    miss = render_document(_doc(page), 1500, query="Harbor fares")
+    assert "Nothing matched the query:" in miss and '"Harbor fares"' in miss
+    unrelated = select(
+        "## Acme\n\nWelcome.\n\nContact us online.",
+        "Acme staff health coverage enrollment requirements",
+        1500,
+    )
+    assert not unrelated.matched
+    # A single incidental heading word cannot make unrelated names match.
+    miss = render_document(_doc(page), 1500, query="Harbor Magnolia Station ferry schedules")
+    assert "Nothing matched the query:" in miss
+
+
 def test_names_and_codes_of_a_longer_question_are_stated_absent() -> None:
     # dor.wa.gov, 2026-11-26: Seattle was not among the table's first 100 rows, and the
     # reply showed Auburn and Bothell rows without saying so.
