@@ -472,7 +472,15 @@ def _selection(
     expanded, required = prepare_preformatted(original, query, max_chars)
     focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
     if focused and (required is None or required.search(assemble(focused)[0])):
-        chosen = _focused_selection(focused, seen, total)
+        # Asking for the section by its title includes its prose as well as its table.
+        entire = (
+            named_section(original, query, exact=True)
+            if required is None and reading_size(markdown) > max_chars
+            else ()
+        )
+        chosen = _focused_selection(
+            entire or focused, seen, total, limit=max_chars if entire else None
+        )
         if not _bare(chosen.excerpt):
             return chosen
         # Never a few labels, or nothing, of a page that was read (flightaware.com,
@@ -533,8 +541,8 @@ def _ranked(
         + named_parts(page, query, max_chars)
         + headed_sections(page, query, max_chars)
     )
-    if not pinned and required is None and reading_size(markdown) > max_chars:
-        section = named_section(original, query)
+    if required is None and reading_size(markdown) > max_chars:
+        section = named_section(original, query, exact=bool(pinned))
         if section:
             named = _focused_selection(section, seen, total, limit=max_chars)
             if not _bare(named.excerpt):

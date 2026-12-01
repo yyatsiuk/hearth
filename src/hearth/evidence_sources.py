@@ -328,8 +328,8 @@ def sources(
             focused = ()
         # A selected column or row is more precise than the whole table under its heading.
         section = (
-            section_quote(original, question, max_chars)
-            if not (focused or figure or wanted)
+            section_quote(original, question, max_chars, exact=bool(focused))
+            if not (figure or wanted)
             else ()
         )
         primary = item.title.startswith(PRIMARY_MARK) or stand.own

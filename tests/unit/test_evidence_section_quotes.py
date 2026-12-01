@@ -122,7 +122,7 @@ def test_an_answer_heading_in_a_technical_manual_does_not_make_it_a_question_pag
     )
     text = quote("Loom cursor migration failures", markdown, named=False)
     assert "replay command" in text
-    monkeypatch.setattr(evidence_sources, "section_quote", lambda *_: ())
+    monkeypatch.setattr(evidence_sources, "section_quote", lambda *_, **__: ())
     assert text == quote("Loom cursor migration failures", markdown, named=False)
 
 

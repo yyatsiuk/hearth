@@ -87,13 +87,13 @@ def _distinctive(
     return {w for w, n in counts.items() if n * 2 <= len(sections) and n <= 2 * rarest} - general
 
 
-def named_section(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
+def named_section(page: tuple[Block, ...], query: str, *, exact: bool = False) -> tuple[Block, ...]:
     """The uniquely best named subtree, with nested entries, in their original order."""
     asked = _words(query)
     sections = list(_sections(page))
     titles = [_words(_NUMBERING.sub("", s.title)) for s in sections]
     hits = [t & asked for t in titles]
-    if not any(hits):
+    if not any(hits) or (exact and asked not in titles):
         return ()
     distinctive = _distinctive(page, sections, titles, asked)
     if not distinctive:
@@ -101,7 +101,7 @@ def named_section(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
     scored = []
     for s, title, found in zip(sections, titles, hits, strict=True):
         rare = distinctive & found
-        if not rare:
+        if not rare or (exact and title != asked):
             continue
         # A fully named multi-word title can also identify the target when the question
         # gives extra context, such as the version one is upgrading from. A complete

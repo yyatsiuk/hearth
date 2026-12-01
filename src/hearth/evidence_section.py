@@ -66,7 +66,9 @@ def opening(group: Sequence[Block], room: int) -> tuple[Block, ...]:
     return tuple(result)
 
 
-def section_quote(page: tuple[Block, ...], question: str, room: int) -> tuple[Block, ...]:
+def section_quote(
+    page: tuple[Block, ...], question: str, room: int, *, exact: bool = False
+) -> tuple[Block, ...]:
     """Prefer the named section, or an answer to the page's own question."""
-    named = named_section(page, question)
-    return opening(_answer(page, question, named) or named, room)
+    named = named_section(page, question, exact=exact)
+    return opening(named if exact else (_answer(page, question, named) or named), room)

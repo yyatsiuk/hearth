@@ -96,3 +96,15 @@ def test_a_lowercase_item_name_can_identify_a_method() -> None:
     )
     text = select(page, "reverse signature parameters return type", 180).text
     assert return_line in text and "## Types" not in text
+
+
+def test_asking_for_a_whole_section_keeps_the_prose_beside_its_table() -> None:
+    page = (
+        "# Guide\n\n## Steel methods\n\n"
+        + "These methods are heavy. " * 45
+        + "\n\n## Elastic methods\n\nKeep this opening.\n\n"
+        "| Material | Size |\n| --- | --- |\n| Silk | 8 m |\n\nKeep the tail, too."
+        "\n\n## Copper methods\n\nOther methods are heavy."
+    )
+    text = select(page, "elastic methods", 250).text
+    assert "Keep this opening." in text and "Keep the tail, too." in text and "8 m" in text
