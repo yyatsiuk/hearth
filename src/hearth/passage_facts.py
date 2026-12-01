@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from itertools import pairwise
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, assemble, is_list_item
 from hearth.passage_records import _record, _same_scope
 
@@ -55,7 +56,7 @@ def _label(block: Block) -> str:
     if match := _LABEL.fullmatch(block.text):
         label = match[1] or match[2]
         if re.match(r"(?:\d+[- ](?=[a-z])|[a-z])", label, re.I) and not (
-            label.casefold().startswith(("n/a", "not available")) or _UNIT.match(label)
+            compatible(label).casefold().startswith(("n/a", "not available")) or _UNIT.match(label)
         ):
             return label
     return ""
@@ -218,7 +219,7 @@ def _column_cards(page: Sequence[Block], query: str) -> Iterator[Block]:
         labels = page[i + 1 : j]
         if not (2 <= len(labels) <= 6):
             continue
-        named = [b for b in labels if set(_plain(b).casefold().split()) <= words]
+        named = [b for b in labels if set(compatible(_plain(b)).casefold().split()) <= words]
         if len(named) < 2 or named != list(labels[: len(named)]):
             continue
         prices = 0
@@ -243,7 +244,7 @@ def plan_cards(
             return (card,)
     cohorts: dict[tuple[Heading, ...], dict[str, Block]] = defaultdict(dict)
     for scope, label, record in (*_heading_cards(page), *_plain_cards(page, price_lead)):
-        cohorts[scope].setdefault(label.casefold(), record)
+        cohorts[scope].setdefault(compatible(label).casefold(), record)
     phrased = " " + " ".join(re.findall(r"[^\W_]+", query.casefold())) + " "
 
     def score(cohort: dict[str, Block]) -> tuple[int, int]:
@@ -280,7 +281,7 @@ def diagram_facts(page: Sequence[Block], phrased: str, limit: int) -> tuple[Bloc
             continue
         parts = block.text.split(" · ")
         labels = [
-            " " + " ".join(re.findall(r"[^\W_]+", label.casefold())) + " "
+            " " + " ".join(re.findall(r"[^\W_]+", compatible(label).casefold())) + " "
             for label, value in pairwise(parts)
             if _PERCENT.fullmatch(value.strip())
         ]

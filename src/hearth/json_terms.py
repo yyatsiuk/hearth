@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from hearth.data_dates import key_words
+from hearth.match_text import compatible
 
 # British and American spellings of one field: "licence" asked of Crossref's `license`
 # (2026-11-26 real-task run). Applied to both sides, so a collision needs two real words.
@@ -70,7 +71,7 @@ class Hit:
 def field_hit(path: tuple[str, ...], text: str, ask: Ask) -> Hit:
     keys = [key.removeprefix("@") for key in path if key not in {"value", "#text"}]
     own = terms(keys[-1]) if keys else frozenset()
-    named = bool(keys) and keys[-1].casefold() in ask.names
+    named = bool(keys) and compatible(keys[-1]).casefold() in ask.names
     full = own if own and (own <= ask.words or named) else frozenset()
     partial = terms(" ".join(keys)) & ask.words
     # A long description mentions many words; only short values can identify a record.

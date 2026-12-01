@@ -3,6 +3,7 @@
 import re
 from collections.abc import Sequence
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, without_captions
 from hearth.sections import fence_after_line
 
@@ -87,7 +88,7 @@ def without_image_lines(text: str, keep: re.Pattern[str] | None = None) -> tuple
             opened is None
             and fence is None
             and _image_only(line)
-            and not (keep and keep.search(line))
+            and not (keep and keep.search(compatible(line)))
         ):
             removed += len(line.split())
             dropped = True

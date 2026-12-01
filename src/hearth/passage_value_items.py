@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block
 
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -65,7 +66,7 @@ def asked_kinds(query: str) -> frozenset[str]:
 
 
 def _kinds(text: str) -> frozenset[str]:
-    plain = _LINK.sub(r"\1", text)
+    plain = compatible(_LINK.sub(r"\1", text))
     return frozenset(kind for kind, pattern in _VALUES.items() if pattern.search(plain))
 
 
@@ -173,6 +174,7 @@ def _record(item: list[_Line]) -> str:
 
 
 def _months(text: str) -> set[int]:
+    text = compatible(text)
     found = {_MONTHS.index(m[:3].lower()) + 1 for m in re.findall(_MONTH, text, re.I)}
     found |= {int(m) for m in re.findall(r"\b(\d{1,2})/\d{1,2}\b", text) if 1 <= int(m) <= 12}
     return found
@@ -180,6 +182,7 @@ def _months(text: str) -> set[int]:
 
 def _days(text: str) -> set[tuple[int, int]]:
     """Month and day of each date written as "Dec 5", "5 December", "12/05" or "12-05-2026"."""
+    text = compatible(text)
     found = {
         (_MONTHS.index(m[:3].lower()) + 1, int(d))
         for m, d in re.findall(rf"\b({_MONTH}) (\d{{1,2}})\b", text, re.I)
@@ -193,7 +196,7 @@ def _days(text: str) -> set[tuple[int, int]]:
 
 
 def _named(item: str, words: frozenset[str], months: set[int], days: set[tuple[int, int]]) -> int:
-    plain = set(_WORD.findall(_LINK.sub(r"\1", item).lower()))
+    plain = set(_WORD.findall(compatible(_LINK.sub(r"\1", item)).lower()))
     shown = _LINK.sub(r"\1", item)
     # A day the question names outweighs its month, and both outweigh shared words.
     return (

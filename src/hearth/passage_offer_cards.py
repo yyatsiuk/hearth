@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterator, Sequence
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, assemble
 from hearth.passage_records import _PRICE_LINE, _record
 
@@ -32,7 +33,7 @@ def _offers(
                 or (j + 1 < len(page) and _CLASS.fullmatch(page[j + 1].text.strip()))
             ):
                 break
-            if ":" in block.text and words.intersection(block.text.casefold().split()):
+            if ":" in block.text and words.intersection(compatible(block.text).casefold().split()):
                 location = block
             price: tuple[Block, ...]
             if _ATTACHED_TOTAL.fullmatch(block.text):

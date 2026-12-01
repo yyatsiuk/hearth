@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from itertools import chain
 
 from hearth.engine.content import word_count
+from hearth.match_text import compatible
 from hearth.passage_addresses import nearby_addresses
 from hearth.passage_announced import add_prefix, announced, first_item
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item
@@ -15,7 +16,7 @@ from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
 from hearth.passage_definitions import with_terms
 from hearth.passage_excerpt import Excerpt, Selection
-from hearth.passage_headed import headed_sections
+from hearth.passage_headed import headed_sections, numbered_script_heading
 from hearth.passage_history import History, previously_shown
 from hearth.passage_hours import hours_lists, with_hours
 from hearth.passage_latest_rows import dated_pick, dated_question
@@ -50,6 +51,7 @@ from hearth.passage_ranking import (
 )
 from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_repeats import repeated
+from hearth.passage_statute import provision
 from hearth.passage_subjects import subject_tables
 from hearth.passage_tables import Question, focus
 from hearth.passage_unmatched import literal_selection, unmatched, unseen_selection
@@ -246,7 +248,7 @@ def _phrase_plurals(query: str, markdown: str) -> str:
     pairs = re.findall(r"(?=\b([a-z]{3,})\s+([a-z]{3,})\b)", query.lower())
     if not pairs:
         return query
-    page = markdown.lower()
+    page = compatible(markdown).lower()
     plurals: dict[str, None] = {}
     for lead, noun in pairs:
         phrase = f"{lead} {noun}s"
@@ -339,6 +341,10 @@ def selection(
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
+    if statute := provision(markdown, query, max_chars):
+        return statute
+    original_query = query
+    query = compatible(query)
     asked = asked_terms(query)
     absent = absent_terms(markdown, asked)
     page = _source_blocks(markdown, query, max_chars) if absent and dated_question(query) else ()
@@ -347,7 +353,7 @@ def selection(
         absent = tuple(t for t in absent if t.casefold() not in pick.answered)
     values = absent_values(markdown, query)
     words = word_count(markdown)
-    note = absent_line(absent, asked, query, words, values) if absent or values else ""
+    note = absent_line(absent, asked, original_query, words, values) if absent or values else ""
     if forms := other_forms(markdown, asked):
         # The page prints "Sun" for "Sunday": those passages are the match.
         query = " ".join((query, *forms))
@@ -356,15 +362,24 @@ def selection(
         # The posting's own facts hold the asked pay, date or place (passage_posting_facts.py).
         chosen, note = _posting_answer(posting, markdown, query, max_chars, names, seen), ""
     elif asked.whole and absent and set(absent) == set(asked.terms):
-        # Nothing of a short question is on the page: say so, with a map, never the page.
+        # Keep a fitting page whole, including the evidence that the word is absent.
         chosen = unmatched(
             markdown,
             blocks(markdown, max_chars),
             word_count(markdown),
             max_chars,
             seen,
-            whole=False,
         )
+    elif (
+        asked.whole
+        and any(not t.isascii() for t in asked.terms)
+        and (
+            group := numbered_script_heading(
+                blocks(markdown, max_chars), tuple(t for t in asked.terms if t not in absent)
+            )
+        )
+    ):
+        chosen = _focused_selection(group, seen, words, limit=max_chars)
     else:
         chosen = (
             (_led(*posting, markdown, query, max_chars, names, seen) if posting else None)
@@ -500,7 +515,7 @@ def _selection(
             return replace(chosen, excerpt=excerpt)
     expanded, required = prepare_preformatted(original, query, max_chars)
     focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
-    if focused and (required is None or required.search(assemble(focused)[0])):
+    if focused and (required is None or required.search(compatible(assemble(focused)[0]))):
         # Asking for the section by its title includes its prose as well as its table.
         entire = named_section(original, query, max_chars, exact=True) if required is None else ()
         chosen = _focused_selection(

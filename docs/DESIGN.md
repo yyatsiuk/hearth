@@ -875,7 +875,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (abbreviations, plurals, separators), printed identifiers, version components and substrings in unspaced scripts. On fitting pages,
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
-  and shows a page map or the page start within 1,500 characters (`passage_literal.py`).
+  and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
   The reply includes skip counts and word counts within `max_chars`, shows repeated sections once (`passage_repeats.py`),
   names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget

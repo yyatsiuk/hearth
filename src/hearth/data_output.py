@@ -25,6 +25,7 @@ from hearth.data_tree import (
 from hearth.json_terms import singular
 from hearth.keyed_rows import KeyGroups, alternate, missing, names
 from hearth.keyed_rows import parts as question_parts
+from hearth.match_text import compatible
 from hearth.search.words import tokens
 from hearth.text_cut import sentence_cut
 
@@ -78,6 +79,7 @@ class Question:
 
     @classmethod
     def parse(cls, query: str, fetched_at: datetime, tree: Data) -> "Question":
+        query = compatible(query)
         date = request(query, fetched_at, tree)
         quoted = tuple(a or b for a, b in QUOTED.findall(date.query))
         globs = tuple(p for p in quoted if "*" in p or "?" in p)
@@ -148,13 +150,13 @@ def _match(field: Field, q: Question) -> Match:
     key = _words(" ".join(field.path))
     # A field spelled out in the query is asked for, even when its name holds a stop word
     # ("it" in parkIt dropped that flag from every recall when parkOutSide was also named).
-    keys = key if field.path and field.path[-1].casefold() in q.names else key & q.words
+    keys = key if field.path and compatible(field.path[-1]).casefold() in q.names else key & q.words
     value = field.value
     if isinstance(value, Number):
         value = value.raw
     if not isinstance(value, str):
         return Match(keys=keys)
-    literal = value.casefold()
+    literal = compatible(value).casefold()
     probes = frozenset(
         phrase
         for phrase in q.literals
