@@ -1,13 +1,17 @@
 """Check the options in rendered instructions against the two installed interfaces."""
 
+import ast
 import re
 from functools import cache
+from pathlib import Path
 
 import pytest
+from typer.core import TyperGroup
+from typer.main import get_command
 from typer.testing import CliRunner
 
 from hearth.batch_output import _note, render_batch
-from hearth.caller import Surface, notice_budget, replying
+from hearth.caller import Surface, arg, notice_budget, replying
 from hearth.changes.render import render_changes
 from hearth.cli import app
 from hearth.daemon.offer_home_check import CheckError, check_ask
@@ -33,12 +37,21 @@ _FLAG = re.compile(r"(?<!\w)(--[a-z][a-z-]+|-o)\b")
 
 @cache
 def _help(command: str) -> set[str]:
-    result = CliRunner().invoke(app, [*command.split(), "--help"], color=False)
+    result = CliRunner().invoke(
+        app, [*command.split(), "--help"], color=False, env={"COLUMNS": "240"}
+    )
     assert result.exit_code == 0
     # Only the options table, as a command's description can refer to another command.
     table = result.output.partition("─ Options ")[2]
     assert table
-    return set(_FLAG.findall(table))
+    target = get_command(app)
+    for name in command.split():
+        assert isinstance(target, TyperGroup)
+        target = target.commands[name]
+    declared = {
+        flag for p in target.params for flag in (*p.opts, *p.secondary_opts) if not p.hidden
+    }
+    return set(_FLAG.findall(table)) & declared
 
 
 def _check(surface: Surface, command: str, hint: str) -> None:
@@ -184,6 +197,7 @@ def test_mcp_batch_retry_and_pdf_continuation_fit_the_original_notice_widths() -
             "not rendered: content that scripts draw may be missing. Call again with fresh=true "
             "to try Chrome again."
         )
+
         pdf = doc.model_copy(
             update={
                 "content_type": "pdf",
@@ -199,3 +213,51 @@ def test_mcp_batch_retry_and_pdf_continuation_fit_the_original_notice_widths() -
             "Partial PDF: only pages 1-50 of 63 were read; hearth reads at most "
             "50 pages per request. Continue with first_page=51."
         )
+
+
+def test_literal_hint_options_in_renderers_are_registered_on_their_commands() -> None:
+    # Include uncommon validation paths even when the test inputs above do not trigger them.
+    renderers = {
+        "document_output read_timing sections": "scrape outline",
+        "data_reply sdmx_json table_hints engine/adapters/official_view": (
+            "scrape outline batch-scrape search evidence"
+        ),
+        "batch_output": "batch-scrape scrape",
+        "evidence": "evidence scrape",
+        "search_output search/budget": "search batch-search scrape",
+        "output": "map batch-scrape crawl",
+        "changes/target changes/render changes/latest": "changes scrape",
+        "engine/job_board_line daemon/offer_jobs jobs/contracts": "offers/job",
+        "daemon/offer_home_check": "offers/home_check",
+        "daemon/offer_homes homes/contracts homes/render": "offers/home_rent offers/home_sale",
+        "daemon/offer_products products/query": "offers/product",
+        (
+            "daemon/offer_car_plan cars/reader cars/render cars/render_recalls "
+            "cars/analysis/presentation cars/history/display cars/history/web_display"
+        ): ("offers/car_sale offers/car_check offers/car_compare offers/car_model"),
+        "availability/query availability/arguments": "offers/flight offers/train offers/car_rental",
+    }
+    schemas = {t["name"]: t["inputSchema"]["properties"] for t in catalog("all").tools}
+    package = Path(__file__).resolve().parents[2] / "src" / "hearth"
+    for modules, targets in renderers.items():
+        commands = targets.split()
+        flags = set().union(*(_help(c.replace("/", " ")) for c in commands))
+        params = set().union(*(schemas[c.split("/")[0].replace("-", "_")] for c in commands))
+        for module in modules.split():
+            tree = ast.parse((package / (module + ".py")).read_text())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    assert set(_FLAG.findall(node.value)) <= flags, (module, node.value)
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "arg"
+                ):
+                    name = node.args[0]
+                    if isinstance(name, ast.Constant) and isinstance(name.value, str):
+                        assert name.value in params, (module, name.value)
+                        with replying("cli", commands[0]):
+                            assert set(_FLAG.findall(arg(name.value))) <= flags, (
+                                module,
+                                name.value,
+                            )
