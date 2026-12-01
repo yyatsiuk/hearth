@@ -45,6 +45,8 @@ def _match(version: str, package: str, releases: tuple[GitHubRelease, ...]) -> G
     # The tag first; some projects tag `release-2.0` and title the release `v2.0.0`.
     for by_name in (False, True):
         for release in releases:
+            if by_name and split_tag(release.tag) and not tag_version(release.tag, package):
+                continue  # a sibling package may title its release with just the version
             tagged = tag_version(release.name if by_name else release.tag, package)
             if tagged is not None and same_version(tagged, version):
                 return release
@@ -80,8 +82,7 @@ def registry_report(
         current=package.current,
         current_published=current.published if current else None,
         releases=tuple(
-            _release(p, target.name, notes.releases)
-            for p in order_within_lines(kept, lambda p: p.version)
+            _release(p, target.name, notes) for p in order_within_lines(kept, lambda p: p.version)
         ),
         prereleases_included=include_pre,
         skipped_prereleases=skipped_pre,
@@ -95,12 +96,23 @@ def registry_report(
     )
 
 
-def _release(published: Published, package: str, releases: tuple[GitHubRelease, ...]) -> Release:
-    found = _match(published.version, package, releases)
+def _release(published: Published, package: str, notes: Notes) -> Release:
+    found = _match(published.version, package, notes.releases)
+    reason = None
+    if not found:
+        if notes.status == "unavailable":
+            reason = notes.detail or "GitHub did not answer"
+        elif notes.status == "not_github":
+            reason = "the repository is not on GitHub"
+        elif notes.status == "no_repository":
+            reason = "the registry names no source repository"
+        elif notes.read_back_to:
+            reason = "GitHub release-list page limit"
     return Release(
         version=published.version,
         published=published.published,
         tag=found.tag if found else None,
+        notes_error=reason,
         notes=(found.notes or None) if found else None,
         url=found.url if found else None,
         prerelease=published.prerelease,

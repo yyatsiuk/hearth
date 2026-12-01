@@ -40,6 +40,7 @@ class Release(Frozen):
     tag: str | None = None
     notes: str | None = None
     url: str | None = None
+    notes_error: str | None = Field(default=None, exclude_if=lambda value: value is None)
     changelog_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
     prerelease: bool = False
     # npm marks some versions deprecated; the version is still installable.

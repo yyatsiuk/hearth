@@ -125,6 +125,7 @@ def _item(release: Release) -> Item:
         title += f"\nFrom changelog: {release.changelog_url}"
     return Item(
         title=title,
+        notes_error=_line(release.notes_error)[:300] if release.notes_error else None,
         changelog_url=release.changelog_url,
         version=version,
         entry=f"{version} ({day})",
@@ -168,11 +169,14 @@ def _header(report: ChangesReport, shown: int) -> list[str]:
 
 
 def _sources(report: ChangesReport) -> str:
-    pages = [s for s in report.sources if s.startswith("https://api.github.com/")]
-    others = [s for s in report.sources if s not in pages]
+    github = [s for s in report.sources if s.startswith("https://api.github.com/")]
+    pages = [s for s in github if "/releases/tags/" not in s]
+    others = [s for s in report.sources if s not in github]
     shown = [_line(s) for s in others]
     if pages:
-        shown.append(_line(pages[0]) + (f" ({len(pages)} pages)" if len(pages) > 1 else ""))
+        tags = len(github) - len(pages)
+        counts = f"{len(pages)} pages" + (f", {tags} by tag" if tags else "")
+        shown.append(_line(pages[0]) + (f" ({counts})" if len(pages) > 1 or tags else ""))
     return " · ".join(shown) or "none"
 
 
@@ -271,12 +275,14 @@ def _notes_facts(report: ChangesReport, items: list[Item]) -> list[str]:
     status = report.notes_status
     facts = {
         "no_releases": f"{repo} publishes no GitHub releases",
-        "no_repository": "the registry names no source repository, so no release notes",
+        "no_repository": "the registry names no source repository",
         "not_github": f"{repo} is not on GitHub, so its release notes were not read",
         "unavailable": f"release notes: {_line(report.notes_detail or 'GitHub did not answer')}",
     }
     found = [facts[status]] if status in facts else []
-    if status == "ok" and (missing := sum(1 for item in items if not item.blocks)):
+    if status == "ok" and (
+        missing := sum(1 for item in items if not item.blocks and not item.notes_error)
+    ):
         found.append(f"{missing} of the {len(items)} releases have no GitHub release notes")
     if report.github_read_back_to:
         back_to = _date(report.github_read_back_to)

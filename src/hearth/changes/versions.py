@@ -23,6 +23,9 @@ _PRE_WORDS = re.compile(
 
 def split_tag(tag: str) -> tuple[str, str] | None:
     """(prefix, version) of a tag, such as ("create-vite", "9.3.4"); None for other tags."""
+    # Some projects use a release marker instead of a package name (release_v3.12, rel_2_1_0).
+    if release := re.fullmatch(r"(?:release|rel)[-_][vV]?(\d[\w.+-]*)", tag.strip(), re.I):
+        return "", re.sub(r"(?<=\d)_(?=\d)", ".", release[1])
     match = _TAG.search(tag.strip())
     if match is None:
         return None
