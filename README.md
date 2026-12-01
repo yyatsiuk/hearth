@@ -10,21 +10,24 @@ is alpha.
 ## Quick start
 
 You need macOS, Google Chrome, Git and [uv](https://docs.astral.sh/uv/) with its tool
-directory on your `PATH`. uv installs Python 3.12. Docker with Compose (for example Docker
-Desktop) is optional: setup uses it to run a local [SearXNG](https://github.com/searxng/searxng)
-for search. Without it, pages and files still read, but search and `evidence` without URLs do
-not work until you point hearth at a SearXNG server you run.
+directory on your `PATH`. uv installs Python 3.12 if it is not already present; the install
+takes about 0.7 GB of disk. Docker with Compose (for example Docker Desktop) is optional:
+setup uses it to run a local [SearXNG](https://github.com/searxng/searxng) for search.
+Without it, pages and files still read, but search and `evidence` without URLs do not work
+until you point hearth at a SearXNG server you run.
 
 ```bash
-uv tool install git+https://github.com/yyatsiuk/hearth
+uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth
 hearth setup
 ```
 
 Setup checks that a real page can be read, starts search when Docker is running, and
 offers to register hearth with each agent it finds, showing the entry and the file and
-saving only on yes. Open a new agent session afterwards. To update, run
-`uv tool upgrade hearth && hearth setup`. Linux (Debian) works with limits; Windows does
-not. If something fails, run `hearth doctor`, then see
+saving only on yes. Open a new agent session afterwards. Setup leaves a local daemon and
+a hidden Chrome running while warm (Chrome closes after 2 minutes idle and the daemon
+after 30); run `hearth daemon stop` to stop both immediately, or `hearth daemon status` to
+check. To update, run `uv tool upgrade hearth && hearth setup`. Linux (Debian) works with
+limits; Windows does not. If something fails, run `hearth doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Connect an agent

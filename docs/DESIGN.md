@@ -1466,7 +1466,7 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup` installs from Git.
+`uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth && hearth setup` installs from Git.
 The wheel carries the Compose inputs; setup copies them to `$HEARTH_HOME/search`, writes a
 private secret once, uses a Compose project derived from that directory, and labels the
 service with the digest of the engine settings so a settings change recreates the container.

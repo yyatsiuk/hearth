@@ -100,8 +100,8 @@
   needles: ["7:15pm", "10:30pm"]
   max_reply: 7000
 
-# Shopping, 2026-11-26 (program-2026-11-26/shopping). Product pages are read again from
-# their stored snapshots so the product facts come from this checkout's reader.
+# Shopping, 2026-11-26. Product pages are read again from their stored snapshots
+# so the product facts come from this checkout's reader.
 
 - id: [private text removed]       # item 1: "No identifiable price", buy box before the h1
   pages: [newegg-s85h]
@@ -140,8 +140,8 @@
   needles: ["| [private text removed] |"]
   max_reply: 8600
 
-# Round 3, 2026-11-26: the asked row, table, word, price and date (program-2026-11-26
-# civic, finance, events, research, health and fresh ledgers), re-read that day.
+# Round 3, 2026-11-26: the asked row, table, word, price and date (civic, finance,
+# events, research, health and fresh ledgers), re-read that day.
 
 - id: [private text removed]    # civic G6: I-140 row inside "5,191 words skipped"
   pages: [uscis-g1055]
@@ -249,8 +249,8 @@
   needles: ["FOMC's target federal funds rate or range", "[private text removed]"]
   max_reply: 8000
 
-# Round 4, 2026-11-26: small pages at small budgets (program-2026-11-26 events/after and
-# local/after2), re-read that day; each at --max-chars 3000 or the batch budget.
+# Round 4, 2026-11-26: small pages at small budgets (events and local pages),
+# re-read that day; each at --max-chars 3000 or the batch budget.
 
 - id: [private text removed]      # events E1: "145 of 1,273 words", every date and time skipped
   pages: [[private text removed]]

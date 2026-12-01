@@ -1,4 +1,4 @@
-"""PR #2 regressions for bounded transport and connected-peer admission."""
+"""Regressions for bounded transport, connected-peer admission and rate-limit detection."""
 
 import ipaddress
 from collections.abc import AsyncIterator
