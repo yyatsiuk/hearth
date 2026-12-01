@@ -37,6 +37,18 @@ class FusedResult:
     result: SearchResult
     # (engine, rank) for every engine that listed the page, in requested engine order.
     ranks: tuple[tuple[str, int], ...]
+    snippet_engine: str = ""
+
+    def listing(self) -> SearchResult:
+        """Remove a recorded UI suffix only after its engine's snippet has won and ranked."""
+        if self.snippet_engine == "yandex":
+            # F14 and the stored Serbian snippet both end in a separated ellipsis + control.
+            for marker in (" … ещё.", " … још."):
+                if self.result.snippet.endswith(marker):
+                    return self.result.model_copy(
+                        update={"snippet": self.result.snippet.removesuffix(marker)}
+                    )
+        return self.result
 
 
 @dataclass(frozen=True)
@@ -108,14 +120,19 @@ def _sort_key(
 
 
 def _merge(url: str, listings: Sequence[_Listing]) -> FusedResult:
-    snippets = [_CRAWL_AGE.sub("", x.raw.content) for x in listings]
+    # max keeps the first engine on a tie, including when its quote has a UI suffix.
+    snippet, engine = max(
+        ((_CRAWL_AGE.sub("", x.raw.content), x.engine) for x in listings),
+        key=lambda pair: len(pair[0]),
+    )
     result = SearchResult(
         title=next((x.raw.title for x in listings if x.raw.title), ""),
         url=url,
-        # max keeps the first of equally long snippets, so the earlier engine wins ties.
-        snippet=max(snippets, key=len),
+        snippet=snippet,
         published=next((x.raw.publishedDate for x in listings if x.raw.publishedDate), None),
         engines=tuple(sorted({x.engine for x in listings})),
         score=float(_score(listings)),
     )
-    return FusedResult(result=result, ranks=tuple((x.engine, x.rank) for x in listings))
+    return FusedResult(
+        result=result, ranks=tuple((x.engine, x.rank) for x in listings), snippet_engine=engine
+    )

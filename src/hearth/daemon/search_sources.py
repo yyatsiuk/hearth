@@ -18,6 +18,7 @@ from hearth.engine.direct import DirectClient, RawResource
 from hearth.evidence_official import with_companion, with_primary
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.policy import PolicyGate
+from hearth.search.listing_filters import window_start
 from hearth.search.parsing import on_site
 
 log = logging.getLogger(__name__)
@@ -27,8 +28,6 @@ log = logging.getLogger(__name__)
 # second or from cache, so the same query listed it on one call and not on the next.
 _GRACE_S = 2.5
 _LOOKUP_S = 4.0
-# The same windows the engines apply to a time filter, to the day.
-_WINDOW_DAYS = {"day": 1, "week": 7, "month": 31, "year": 366}
 
 
 def _today() -> date:
@@ -97,7 +96,8 @@ class SearchSources:
             filed = date.fromisoformat(source.published or "")
         except ValueError:
             return False
-        return 0 <= (self._today() - filed).days <= _WINDOW_DAYS[options.time_range]
+        today = self._today()
+        return window_start(options.time_range, today) <= filed <= today
 
     async def _filing(self, query: FilingQuery) -> SearchResult | None:
         url = query.issuer_url
