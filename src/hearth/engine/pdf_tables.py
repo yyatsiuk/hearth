@@ -7,15 +7,18 @@ itself. When edges are missing, positioned text must independently establish the
 """
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
 from hearth.engine.pdf_caption_grid import TABLE_LABEL, caption_grid
+from hearth.engine.pdf_category_tables import category_tables
 from hearth.engine.pdf_frame import Bbox
 from hearth.engine.pdf_measured_rows import measured_tables
 from hearth.engine.pdf_open_tables import divided_header, open_grid, positioned_rows
 from hearth.engine.pdf_shapes import Shape
+from hearth.engine.pdf_spanned_tables import spanned_table
 from hearth.engine.pdf_statements import statements
 from hearth.engine.pdf_structure import Line, TextBlock, clean_text
 from hearth.engine.pdf_table_regions import caption_kind, captions, text_regions
@@ -109,17 +112,31 @@ def _joined(pieces: list[tuple[float, float, float]], y: float) -> _Rule:
     return _Rule(x0, x1, y, breaks)
 
 
-def _continues(last: _Rule, rule: _Rule, body: float) -> bool:
+def _continues(last: _Rule, rule: _Rule, body: float, sides: list[_Vertical]) -> bool:
     gap = rule.y - last.y
     same_extent = max(abs(last.x0 - rule.x0), abs(last.x1 - rule.x1)) <= _SNAP
-    return same_extent and gap > _SNAP and gap <= body * _MAX_ROW_BODIES
+    if not same_extent or gap <= _SNAP:
+        return False
+    if gap <= body * _MAX_ROW_BODIES:
+        return True
+    # A tall cell can contain a list. Both sides must connect its rules for their full height.
+    return all(
+        any(
+            abs(v.x - x) <= _SNAP
+            and v.y0 <= last.y + _SNAP
+            and v.y1 >= rule.y - _SNAP
+            and (v.y0 < last.y - _SNAP or v.y1 > rule.y + _SNAP)
+            for v in sides
+        )
+        for x in (rule.x0, rule.x1)
+    )
 
 
-def _stacks(rules: list[_Rule], body: float) -> list[list[_Rule]]:
+def _stacks(rules: list[_Rule], body: float, sides: list[_Vertical]) -> list[list[_Rule]]:
     """Rules of equal extent stacked within one row height of each other."""
     stacks: list[list[_Rule]] = []
     for rule in rules:
-        home = next((stack for stack in stacks if _continues(stack[-1], rule, body)), None)
+        home = next((stack for stack in stacks if _continues(stack[-1], rule, body, sides)), None)
         if home is None:
             stacks.append([rule])
         else:
@@ -128,7 +145,7 @@ def _stacks(rules: list[_Rule], body: float) -> list[list[_Rule]]:
 
 
 def _frames(rules: list[_Rule], verticals: list[_Vertical], size: float) -> Iterable[list[_Rule]]:
-    for stack in _stacks(rules, size):
+    for stack in _stacks(rules, size, verticals):
         sides = [v for v in verticals if abs(v.x - stack[0].x0) <= _SNAP]
         start = 0
         for i, (top, bottom) in enumerate(pairwise(stack)):
@@ -204,7 +221,7 @@ def _cells(
         for column, text in parts.items():
             grid[row][column].append(text)
     return tuple(
-        tuple(clean_text("\n".join(cell)) for cell in row)
+        tuple(clean_text(re.sub(r"(?<=[a-z]/)\s*\n(?=[a-z])", "", "\n".join(cell))) for cell in row)
         for row in grid
         if any("".join(cell).strip() for cell in row)
     )
@@ -253,10 +270,11 @@ def _ambiguous_frame(
         band = next((i for i, rule in enumerate(stack[1:]) if mid < rule.y), len(stack) - 1)
         # Repeated labelled records between the same rules (Canadian budget).
         if (
-            len(row) >= 3
+            len(row) >= 2
             and row[0].bbox[0] < edges[0]
             and _WORD.search(row[0].text)
-            and sum(_AMOUNT.fullmatch(line.text) is not None for line in row[1:]) >= 2
+            and sum(_AMOUNT.fullmatch(line.text) is not None for line in row[1:])
+            >= min(2, len(edges))
         ):
             if previous == band:
                 return True
@@ -471,6 +489,15 @@ def _external_header(row: list[Line], edges: tuple[float, ...]) -> bool:
     )
 
 
+def _row_style(lines: list[Line], top: float, bottom: float) -> tuple[str, float] | None:
+    styles: Counter[tuple[str, float]] = Counter()
+    for line in lines:
+        if top < (line.bbox[1] + line.bbox[3]) / 2 < bottom:
+            for span in line.spans:
+                styles[(span.font, round(span.size, 1))] += len(span.text.strip())
+    return styles.most_common(1)[0][0] if styles else None
+
+
 def _ruled_table(
     box: Bbox,
     lines: list[Line],
@@ -517,9 +544,23 @@ def _ruled_table(
         physical = [outside, *physical]
         divider = first_data = 1
         leading = False
-    if not leading and first_data == divider:
+    # A page can start with complete data records and no header. Keep its measured
+    # columns as a candidate; only the previous page can supply their names.
+    headerless = (
+        first_data == 0
+        and len(physical) == len(rows)
+        and all(_labelled_amounts(row, edges) for row in physical)
+    )
+    if not leading and (first_data == divider or headerless):
         if not _ambiguous_frame(lines, stack, edges, size):
-            return PdfTable(box, rows)
+            return PdfTable(
+                box,
+                rows,
+                unaligned_header_rows=0 if headerless else None,
+                column_edges=(box[0], *edges, box[2]),
+                first_style=_row_style(lines, stack[0].y, stack[1].y),
+                body_style=_row_style(lines, stack[1].y, stack[-1].y),
+            )
         aligned = open_grid(lines, size, divider=stack[1].y, captioned=caption == "table")
         if aligned:
             return PdfTable(box, aligned)
@@ -541,7 +582,11 @@ def _drawn_tables(
     flat, verticals = _segments(drawings)
     labels = captions(blocks)
     rules = _rules(flat)
-    tables: list[PdfTable] = []
+    tables = [
+        t
+        for t in category_tables(drawings, blocks)
+        if not any(_overlaps(t.bbox, rect) for rect in financial_boxes)
+    ]
     occupied = [s.bbox for s in drawings if s.bbox[3] - s.bbox[1] > _THIN]
     occupied.extend(financial_boxes)
     uncertain: list[PdfTable] = []
@@ -567,7 +612,9 @@ def _drawn_tables(
         occupied.append(box)
         caption = caption_kind(box, labels, body)
         if edges:
-            table = _ruled_table(box, lines, blocks, stack, edges, caption, body)
+            table = spanned_table(box, stack, edges, rules, verticals, lines, body)
+            if table is None:
+                table = _ruled_table(box, lines, blocks, stack, edges, caption, body)
             if table:
                 (uncertain if table.unaligned_header_rows is not None else tables).append(table)
         else:
