@@ -8,7 +8,7 @@ from heapq import merge
 from itertools import chain, islice
 
 from hearth.engine.office import cell, table
-from hearth.engine.table_header import split_header
+from hearth.engine.table_header import series_header, with_unit
 from hearth.engine.table_names import kept_keys, part_names, unheld
 from hearth.engine.table_query import Columns, Query, RowMatch
 from hearth.engine.table_rows import MAX_COLUMNS, Match, aligned, row_item
@@ -33,6 +33,7 @@ class Selection:
     matches: int = 0
     sample: list[Match] = field(default_factory=list)
     first_header: str = ""
+    units: dict[str, str] = field(default_factory=dict)  # display only; saves keep the source names
     can_export: bool = True  # extensionless CSVs are projected only for inline reads
     partial: bool = False
     named_column: bool = False
@@ -123,11 +124,12 @@ class Selection:
             yield row
 
     def scan(self, name: str, rows: Iterator[Sequence[object]], *, text_rows: bool = False) -> None:
-        header, rows = split_header(rows)
+        header, unit, rows = series_header(rows)
         if not header:
             return
         if len(header) > MAX_WIDTH:
             raise ValueError("Too many columns")
+        self.units[name] = unit
         first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
         columns = Columns.infer(header, first, self.query, self.dropped)
         taken = frozenset().union(*(binding.positions for binding in columns.bindings))
@@ -150,7 +152,8 @@ class Selection:
             self.keys = KeyGroups(self.start + self.capacity + 1)
         if not self.first_header or columns.selected:
             fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
-            self.first_header = table([[header[i] for i in fields]])[: self.limit]
+            labels = [with_unit(header[i], unit) if i == 1 else header[i] for i in fields]
+            self.first_header = table([labels])[: self.limit]
         for row in self._candidates(chain((first,), rows) if first else rows, text_rows):
             if len(row) > MAX_WIDTH:
                 raise ValueError("Too many columns")
@@ -213,8 +216,8 @@ class Selection:
         whole = self._whole() if catalog else ""
         if whole or (whole := self._asked() or ""):
             return whole
-        rows = [item.lines() for item in self.sample]
-        last = self.last.lines() if self.last else None
+        rows = [item.lines(unit=self.units.get(item.sheet, "")) for item in self.sample]
+        last = self.last.lines(unit=self.units.get(self.last.sheet, "")) if self.last else None
         while rows:
             if page := self._page(rows, catalog):
                 # Keep a last-match preview on the first page when it costs at most
@@ -266,7 +269,7 @@ class Selection:
             return self._records()
         lines, previous = [self.counts(len(self.sample))], ""
         for item in self.sample:
-            heading, body = item.lines(whole=True)
+            heading, body = item.lines(whole=True, unit=self.units.get(item.sheet, ""))
             if previous != heading:
                 lines.append(heading)
             lines.append(body)
