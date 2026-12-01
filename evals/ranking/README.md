@@ -88,3 +88,39 @@ Models are downloaded from Hugging Face into `~/.hearth/ranking/models/<name>`.
   what the fallback is worth. hearth's search does the same (`search/parsing.py`).
 - **The daemon refuses connections when it is busy.** `fetch_pages.py` retries those and
   does not record them as page failures.
+
+## Compare the listing order shipped by two checkouts
+
+Run from the branch containing the replay driver. Both arms use that driver and import
+Hearth from the specified checkout. Run both on the same day because “latest” uses the
+local date. The public collection stores each engine's ordered rows, including its
+plain-word DuckDuckGo list, but predates collection of SearXNG's optional positions and
+attribution fields. An exact capture can also supply the requested engines and their full
+outcomes. Replay calls the daemon's listing pipeline offline. It preserves the full order
+for scoring and compares the displayed first ten before excluding unknown volume failures.
+This measures listing-only search from the supplied answers. Page reads, publisher API
+lookups and the acquisition of comparison subqueries are outside a stored engine pool.
+
+```sh
+kit=$PWD
+work=$(mktemp -d)
+git archive origin/main | tar -xf - -C "$work"
+python="$HOME/.hearth/ranking/venv/bin/python"
+unset HEARTH_HOME
+split=held-out
+# For the public copy instead:
+# export HEARTH_HOME="$HOME/.hearth/evals/ranking-public"; split=public
+for arm in main branch; do
+  if [ "$arm" = main ]; then src="$work/src"; else src="$kit/src"; fi
+  PYTHONPATH="$src:$kit" "$python" -m evals.ranking.replay run \
+    --split "$split" --output "$work/$arm.json"
+done
+PYTHONPATH="$kit/src:$kit" "$python" -m evals.ranking.replay compare \
+  --before "$work/main.json" --after "$work/branch.json" --changed "$work/changed.jsonl"
+```
+
+The comparison prints aggregate nDCG@10 and paired query-bootstrap intervals by the
+collection's category. The JSONL contains query IDs and both top tens, including changes
+with identical grades. The score uses the same ideal grades for both arms, counts a known
+unreadable page as zero and excludes unknown volume failures. Both displayed orders must
+have judgments for a query to be scored.
