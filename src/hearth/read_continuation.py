@@ -39,6 +39,7 @@ def paginating(
         "browser_recovery": options.browser_recovery,
         "browser_http": options.browser_http,
         "images": options.include_images or None,
+        "screenshots": options.screenshots or None,
         "allow_local": local or None,
     }
     token = _request.set({k: v for k, v in values.items() if v is not None})
@@ -48,12 +49,16 @@ def paginating(
         _request.reset(token)
 
 
-def next_read(*, offset: int | None = None, first_page: int | None = None) -> str | None:
+def next_read(
+    *, offset: int | None = None, first_page: int | None = None, max_chars: int | None = None
+) -> str | None:
     """A complete invocation for a single-page caller; aggregates use their compact hints."""
     original = _request.get()
     if original is None:
         return None
     args = dict(original)
+    if max_chars is not None:
+        args["max_chars"] = max_chars
     if first_page is not None:
         # Heading numbers and character offsets start over in the new PDF window.
         args.pop("section", None)

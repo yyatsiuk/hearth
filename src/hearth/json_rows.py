@@ -50,6 +50,7 @@ class RowsReply:
     shown: int
     total: int
     next_offset: int | None
+    retry_chars: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +153,11 @@ def _line(row: Row, lead: list[str], labels: list[str]) -> str:
         if label in row.cells and label != row.name
     ]
     return f"[{row.position}] " + _SEP.join([*lead, *rest])
+
+
+def _first_field(row: Row) -> str:
+    cell = min(row.cells.values(), key=lambda cell: (cell.label != row.name, cell.empty))
+    return f"[{row.position}] " + _pair(cell.label, cell.shown(TEXT_CUT))
 
 
 def _pick(
@@ -295,8 +301,19 @@ def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask |
     # Lines shorter than their room leave space for more records than were weighed.
     candidates = rows if ask else rows[: max(len(candidates), plan.budget // 12)]
     lines = {row.position: _line(row, leads[row.position], picked) for row in candidates}
+    # A row with none of the picked columns still needs a value before its offset advances.
+    if ask is None:
+        for row in candidates:
+            if lines[row.position] == f"[{row.position}] ":
+                lines[row.position] = _first_field(row)
     kept = _choose(candidates, lines, plan.budget, ask, matched)
     if not kept and candidates:
+        if ask is None:
+            # If the header and one row cannot fit together, spend the budget on the row.
+            line = _first_field(candidates[0])
+            if len(line) > limit:
+                return RowsReply("", 0, total, start, retry_chars=len(line))
+            return RowsReply(line, 1, total, start + 1 if start + 1 < total else None)
         kept = [candidates[0]]
         lines[kept[0].position] = cut(lines[kept[0].position], plan.budget)
     contiguous = not ask and [r.position for r in kept] == list(range(start, start + len(kept)))

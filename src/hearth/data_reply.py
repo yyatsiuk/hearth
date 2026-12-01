@@ -188,15 +188,17 @@ def _rows(
             f"Omit {arg('query')} to list the records in order; " if command() == "scrape" else ""
         )
     elif reply.next_offset is not None:
-        next_rows = (
-            arg("offset", reply.next_offset)
-            if command() == "scrape"
-            else scrape_step(f"offset={reply.next_offset}", f"--offset {reply.next_offset}")
-        )
-        if concrete := next_read(offset=reply.next_offset):
+        mcp_args = f"offset={reply.next_offset}"
+        cli_args = f"--offset {reply.next_offset}"
+        if reply.retry_chars is not None:
+            mcp_args += f", max_chars={reply.retry_chars}"
+            cli_args += f" --max-chars {reply.retry_chars}"
+            body = f"Record {start} needs a larger {arg('max_chars')}. " + body
+        if concrete := next_read(offset=reply.next_offset, max_chars=reply.retry_chars):
             body += "\nNext records: " + concrete
             step = ""
         else:
+            next_rows = (words if command() == "scrape" else scrape_step)(mcp_args, cli_args)
             step = f"Next records: {next_rows}; "
     else:
         step = ""

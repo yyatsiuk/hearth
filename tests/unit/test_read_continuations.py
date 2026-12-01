@@ -46,6 +46,7 @@ async def test_character_continuation_stays_in_the_section_and_window(
 ) -> None:
     async def scrape(request: ScrapeRequest) -> Document:
         assert request.options.first_page == 301 and request.options.mode == "full"
+        assert request.options.screenshots
         return page(
             URL,
             text="# Start\n\n" + "other " * 50 + "\n\n# Quote's end\n\nFirst.\n\nSecond.\n\nThird.",
@@ -59,6 +60,7 @@ async def test_character_continuation_stays_in_the_section_and_window(
         "first_page": 301,
         "mode": "full",
         "fallback": False,
+        "screenshots": True,
     }
     cli = [
         "hearth",
@@ -72,6 +74,7 @@ async def test_character_continuation_stays_in_the_section_and_window(
         "301",
         "--full",
         "--no-fallback",
+        "--screenshots",
     ]
     first = await invoke(shlex.join(cli) if source == "cli" else "scrape " + json.dumps(args))
     assert "First." in first and "Second." not in first
@@ -138,3 +141,51 @@ async def test_record_and_observation_offsets_continue_at_the_next_row(
     else:
         shown = [int(n) for n in re.findall(r"^\[(\d+)\]", first, re.M)]
         assert shown and f"[{shown[-1] + 1}] name: item-{shown[-1] + 1}" in following
+
+
+@pytest.mark.parametrize("source", ["cli", "mcp"])
+@pytest.mark.parametrize("kind", ["json", "xml"])
+async def test_tiny_record_pages_show_each_value_before_advancing(
+    monkeypatch: pytest.MonkeyPatch, source: str, kind: str
+) -> None:
+    names = ["alpha", "beta", "gamma"]
+    body = (
+        json.dumps({"items": [{"name": name} for name in names]})
+        if kind == "json"
+        else "<feed>" + "".join(f"<entry><name>{name}</name></entry>" for name in names) + "</feed>"
+    )
+
+    async def scrape(request: ScrapeRequest) -> Document:
+        return page(request.url, text=body).model_copy(update={"content_type": kind})
+
+    installed_replies(monkeypatch, scrape=scrape)
+    step = (
+        shlex.join(["hearth", "scrape", URL, "--max-chars", "35"])
+        if source == "cli"
+        else "scrape " + json.dumps({"url": URL, "max_chars": 35})
+    )
+    seen: list[tuple[str, str]] = []
+    for _ in names:
+        reply = await invoke(step)
+        rows = re.findall(r"^\[(\d+)\] name: (\w+)$", reply, re.M)
+        assert rows
+        seen.extend(rows)
+        if "Next records:" not in reply:
+            break
+        step = next_step(reply, "Next records")
+    assert seen == [(str(i), name) for i, name in enumerate(names)]
+    assert "Next records:" not in reply
+
+
+async def test_unreadable_record_budget_retries_the_same_offset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scrape(request: ScrapeRequest) -> Document:
+        return page(request.url, text='[{"count":12},{"count":34}]').model_copy(
+            update={"content_type": "json"}
+        )
+
+    installed_replies(monkeypatch, scrape=scrape)
+    first = await invoke("scrape " + json.dumps({"url": URL, "max_chars": 1, "offset": 1}))
+    again = await invoke(next_step(first, "Next records"))
+    assert "[1] count: 34" in again and "Next records:" not in again
