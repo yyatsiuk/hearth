@@ -10,7 +10,7 @@ from hearth.engine.pdf_structure import TextBlock
 from hearth.engine.pdf_table_text import PdfTable
 
 _MAX_LEVEL = 6  # Markdown has six heading levels.
-_FUZZY_LINES = 3  # Only short runs may substitute similar text for the bookmark.
+_SHORT_LINES = 3  # Only short runs may differ from the normalized bookmark title.
 _NUMBER_SLACK = 12  # Visible headings may prefix the bookmark title with "Chapter 3" or "1.2.".
 _FUZZY = 0.9  # Similarity at which a heading with a lost glyph or two still matches.
 _FUZZY_MIN = 8  # Short titles must match exactly; one wrong letter changes a short word.
@@ -82,8 +82,8 @@ def _heading_lines(block: TextBlock, title: str, *, fuzzy: bool) -> int:
     """How many leading lines of the block spell the bookmark title, or 0."""
     joined = ""
     # An exact bookmark can wrap over many lines in a narrow column (IRS Pub. 15).
-    # Its own length bounds the search; keep approximate matches on short runs.
-    lines = block.lines[:_FUZZY_LINES] if fuzzy else block.lines
+    # Its own length bounds the search. A longer block with extra text may be prose.
+    lines = block.lines[:_SHORT_LINES] if fuzzy else block.lines
     for count, line in enumerate(lines, 1):
         joined += _key(line.text)
         if len(joined) > len(title) + _NUMBER_SLACK:
@@ -92,8 +92,10 @@ def _heading_lines(block: TextBlock, title: str, *, fuzzy: bool) -> int:
             return 0  # A list item that repeats a section title is not the heading.
         if fuzzy and _close(joined, title):
             return count
-        if not fuzzy and joined.endswith(title) and _numbering(joined[: -len(title)]):
-            return count
+        if not fuzzy and joined.endswith(title):
+            prefix = joined[: -len(title)]
+            if joined == title or (count <= _SHORT_LINES and _numbering(prefix)):
+                return count
     return 0
 
 

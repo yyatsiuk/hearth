@@ -84,12 +84,16 @@ def join_display_lines(items: tuple[Item, ...], body: float, title: str) -> tupl
 
 
 def cover_year_line(title: Item, label: TextBlock, body: float) -> bool:
-    """A smaller line under the cover title with just the year in display type."""
+    """An edition label tucked under the cover title with just the year in display type."""
     block = title.source if isinstance(title, Heading) else title
     if not isinstance(block, TextBlock) or heading_level(block, body) != 1 or len(label.lines) != 1:
         return False
     spans = [s for s in label.lines[0].spans if s.text.strip()]
     if len(spans) < 2 or not re.fullmatch(YEAR, spans[-1].text.strip()):
+        return False
+    # An ordinary section can also emphasize a year, as in "Revenue in 2025".
+    lead_in = clean_text("".join(s.text for s in spans[:-1])).casefold()
+    if lead_in not in {"for use in", "edition", "edition for"}:
         return False
     year = spans[-1]
     return (

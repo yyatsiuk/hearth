@@ -93,6 +93,16 @@ def test_similar_multiline_paragraph_remains_text_at_an_unmatched_bookmark() -> 
     assert "Measurements of winter flow in the upper catchment vary." in doc.markdown
 
 
+def test_number_in_prose_does_not_attach_a_distant_bookmark_to_four_lines() -> None:
+    pdf = PdfBuilder().page()
+    pdf.text(72, 90, "See 2024\noperating\nincome\nfigures.", size=11)
+    pdf.text(72, 230, "These are the figures for the current reporting period.", size=11)
+    pdf.bookmark(1, "Operating income figures", 1, 218)
+    doc = read_pdf(resource(pdf.build()))
+    assert "See 2024 operating income figures.\n\n# Operating income figures" in doc.markdown
+    assert "# Operating income figures\n\nThese are the figures" in doc.markdown
+
+
 def test_pdf_without_bookmarks_keeps_heading_heuristics() -> None:
     pdf = PdfBuilder().page()
     pdf.text(72, 72, "A Large Title", size=24)

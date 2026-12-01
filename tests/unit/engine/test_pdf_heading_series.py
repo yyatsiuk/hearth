@@ -43,6 +43,21 @@ def test_only_an_unbookmarked_year_line_attached_to_the_cover_title_is_plain_tex
     assert [s.title for s in sections(doc.markdown)] == expected
 
 
+def test_opening_sections_with_emphasized_years_keep_their_headings() -> None:
+    pdf = PdfBuilder().page()
+    pdf.text(72, 60, "Operating results", size=28, font="hebo")
+    for y, year in ((90, "2025"), (240, "2024")):
+        pdf.text(72, y, "Revenue in ", size=14)
+        pdf.text(145, y, year, size=22, font="hebo")
+        _body(pdf, y + 40)
+    doc = read_pdf(resource(pdf.build()))
+    assert [s.title for s in sections(doc.markdown)] == [
+        "Operating results",
+        "Revenue in 2025",
+        "Revenue in 2024",
+    ]
+
+
 def test_peers_with_matching_numbering_and_face_take_the_same_bookmark_level() -> None:
     pdf = PdfBuilder().page()
     pdf.text(72, 70, "Procedures", size=18)
