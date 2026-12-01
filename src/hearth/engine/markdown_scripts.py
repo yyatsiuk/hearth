@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from hearth.engine.content import ContentNode, Inline, plain
 from hearth.engine.markdown_math import is_equation_table, is_math_node, tex
+from hearth.engine.markdown_typography import typography_marks
 
 SCRIPT_TAGS = frozenset({"sup", "sub", "msup", "msub", "msubsup"})
 _DIGITS = "0123456789+-\u2212"
@@ -20,8 +21,6 @@ _NOTE_SYMBOLS = re.compile(r"[†‡§¶*#®™$,?]+")
 
 
 _TOKEN_TAGS = frozenset({"span", "mrow", "mstyle", "mn", "mi", "mo", "mtext", "#text"})
-_CENTS = re.compile(r"\.\d{2}")
-_PRICE_BASE = re.compile(r"[$€£¥]\s*[0-9]+(?:,[0-9]{3})*$")
 _LABEL_WORD = re.compile(r"\b[A-Z][A-Za-z]{2,}\b")
 _ATOM = re.compile(
     r"([A-Za-z]+|[0-9]+(?:\.[0-9]+)?)((?:[_^](?:\{[-+\u2212.A-Za-z0-9]+\}|[A-Za-z0-9])){1,2})"
@@ -187,20 +186,21 @@ def _note_call(previous: ContentNode, definition: str, *, cell: str) -> bool:
     return any(w.casefold() in words for w in _LABEL_WORD.findall(label))
 
 
-def _price_cents(script: ContentNode, siblings: list[ContentNode]) -> bool:
-    # Newegg lays out $ + bold dollars + raised .99 as one price.
-    return bool(
-        _CENTS.fullmatch(plain(script))
-        and _PRICE_BASE.search("".join(plain(c) for c in siblings[-2:]))
-    )
+def _typographic_text(body: ContentNode, replacement: str, note: bool) -> ContentNode:
+    if replacement == ".":
+        # An identified citation after a price is still a citation.
+        reference = _note_label(body, plain(body).strip(), note)
+        return reference or Inline("span", children=(Inline("#text", "."), *body.children))
+    return Inline("#text", replacement) if replacement else body
 
 
-def mark_scripts(root: ContentNode) -> ContentNode:
+def mark_scripts(root: ContentNode, *, language: str = "") -> ContentNode:
     scripts = [n for n in _walk(root) if n.tag in SCRIPT_TAGS or is_math_node(n)]
     if not scripts:
         return root
     # Unlinked calls can be matched to a raised/lowered numbered definition (Anthropic
     # rate-limit table; Stack Overflow yield). A lone x² in the same prose stays math.
+    typography = typography_marks(root, language)
     numbers = {plain(n).strip() for n in scripts if n.tag == "sup"}
     definitions = {
         m[1]: plain(n)
@@ -222,13 +222,11 @@ def mark_scripts(root: ContentNode) -> ContentNode:
         note = note or note_context(node)
         cell = node.tag if node.tag in {"td", "th"} else cell
         display = display or is_equation_table(node)
+        style = typography.get(id(node))
         children: list[ContentNode] = []
         for child in node.children:
             call = False
             if child.tag == "sup" and children:
-                if _price_cents(child, children):
-                    children.append(replace(child, tag="span"))
-                    continue
                 definition = definitions.get(plain(child).strip())
                 call = bool(definition and _note_call(children[-1], definition, cell=cell))
             children.append(visit(child, note or call, cell, display))
@@ -239,6 +237,8 @@ def mark_scripts(root: ContentNode) -> ContentNode:
             node = replace(node, children=tuple(children))
         if node.tag in {"sub", "sup"}:
             body = Inline("span", children=node.children)
+            if style is not None:
+                return _typographic_text(body, style, note)
             if (m := _NOTE_DEFINITION.match(plain(body).strip())) and m[1] in definitions:
                 return body
             return replace(_script(node.tag, body, note=note), tag=node.tag)

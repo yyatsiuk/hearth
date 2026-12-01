@@ -151,7 +151,8 @@ def from_snapshot(
             http_status=snapshot.http_status,
             fetched_at=snapshot.captured_at,
         )
-    markdown = to_markdown(result.tree, options)
+    meta = metadata(snapshot)
+    markdown = to_markdown(result.tree, options, language=meta.get("lang", ""))
     if verdict.status == "ok" and not options.screenshots:
         verdict = rendered_nothing(visible, markdown) or verdict
     words = read if verdict.status == "ok" else 0
@@ -166,7 +167,6 @@ def from_snapshot(
             + ((f"{OWN_PLACE}:{withheld}",) if withheld else ())
         )
     )
-    meta = metadata(snapshot)
     if prompt and verdict.block and verdict.block.kind == "waf_generic":
         meta["check_prompt"] = prompt
     title = snapshot.title

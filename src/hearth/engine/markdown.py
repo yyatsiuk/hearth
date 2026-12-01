@@ -335,6 +335,16 @@ def _without_templates(text: str) -> str:
     return "\n".join(kept)
 
 
-def to_markdown(tree: ContentTree, options: ScrapeOptions | None = None) -> str:
-    root = mark_scripts(tree.root)
+def render_marked_inline(node: ContentNode, tree: ContentTree) -> str:
+    """A classified inline fragment inside Markdown, including its boundary whitespace."""
+    return _Emitter(ContentTree(node, tree.base_url, tree.diagrams), ScrapeOptions()).render(node)
+
+
+def to_markdown(
+    tree: ContentTree,
+    options: ScrapeOptions | None = None,
+    *,
+    language: str = "",
+) -> str:
+    root = mark_scripts(tree.root, language=language)
     return _tidy(_without_templates(_Emitter(tree, options or ScrapeOptions()).render(root)))

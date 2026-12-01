@@ -519,7 +519,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 ### Markdown
 
 ATX headings, absolute links without tracking parameters, code with its whitespace and no
-gutters, GFM tables with one copy of each cell, marked super- and subscripts, TeX equations and `Diagram text:` lines from labelled
+gutters, GFM tables with one copy of each cell, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
 SVGs, `[Image: alt]` lines for described images. Spaces go between touching inline items
 (`engine/inline_text.py`). `screenshots=true` and `images=true` are opt-in.
 
