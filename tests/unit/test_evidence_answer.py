@@ -40,8 +40,9 @@ def site(name: str) -> str:
 class ListBackend:
     """A SearXNG fake: each engine answers its own list after its own delay."""
 
-    def __init__(self, lists: dict[str, tuple[float, list[str]]]) -> None:
+    def __init__(self, lists: dict[str, tuple[float, list[str]]], *, snippet: str = "") -> None:
         self.lists = lists
+        self.snippet = snippet
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         engine = request.url.params["engines"]
@@ -49,7 +50,13 @@ class ListBackend:
         delay, names = self.lists[engine]
         await asyncio.sleep(delay)
         results: list[dict[str, Any]] = [
-            {"url": site(name), "title": name, "engines": [engine], "positions": [rank]}
+            {
+                "url": site(name),
+                "title": name,
+                "content": self.snippet,
+                "engines": [engine],
+                "positions": [rank],
+            }
             for rank, name in enumerate(names, start=1)
         ]
         return httpx.Response(200, json={"results": results, "unresponsive_engines": []})
@@ -100,7 +107,7 @@ class TimedEngine:
 async def daemon(
     monkeypatch: pytest.MonkeyPatch, engine: TimedEngine, early: EvidenceEarlySettings
 ) -> AsyncIterator[Path]:
-    backend = httpx.MockTransport(ListBackend(LISTS))
+    backend = httpx.MockTransport(ListBackend(LISTS, snippet="A reader's question and its answer."))
     monkeypatch.setattr(app_module, "create_engine", lambda *args, **kwargs: engine)
     monkeypatch.setattr(app_module, "configure_logging", lambda *args: logging.getLogger("test"))
     monkeypatch.setattr(
