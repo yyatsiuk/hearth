@@ -355,7 +355,7 @@ A timeout after reaching the site, or a reset connection, is remembered per addr
 minutes per daemon (`engine/recent_failures.py`, 512 addresses); a repeat answers at once
 with its age unless `fresh` or a longer `timeout_s`. In one batch or `evidence` call, a
 certain refusal by a check wakes the host’s pending reads with that refusal; rate limits and bare 401s do not count.
-Once a batch page is blocked, its remaining retries and queue waits end at the page’s original wall-clock limit.
+A blocked batch page’s retries and queue waits end at its original wall-clock limit. A one-address batch observes an explicit timeout from the start.
 
 #### Wording
 

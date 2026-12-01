@@ -173,6 +173,10 @@ async def _read(
     assert deadline is not None
     check = BulkAfterCheck(partial(connected.before_copy, i, url)) if connected else None
     page_deadline = timing.started_at + request.options.budget_s
+    # A one-address batch has no siblings to queue behind. Its explicit timeout
+    # bounds the whole call, even before the site has answered.
+    if len(request.urls) == 1 and request.options.timeout_s is not None:
+        timing.call_deadline = deadline = min(deadline, page_deadline)
     limit = asyncio.timeout_at(deadline)
 
     def retain(public: Document) -> None:

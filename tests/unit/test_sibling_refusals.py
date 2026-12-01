@@ -16,6 +16,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.policy import PolicyGate
 from hearth.read_set import ReadSet
+from hearth.request_budget import current_budget
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import page
 
@@ -255,3 +256,23 @@ async def test_refusal_during_cache_write_preserves_the_siblings_reading(tmp_pat
             )
     assert first.status == "blocked" and second.ok
     assert "This address returned its article." in second.markdown
+
+
+async def test_only_batch_row_uses_its_explicit_timeout_before_a_refusal(tmp_path: Path) -> None:
+    class Waiting(Refusing):
+        async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+            budget = current_budget.get()
+            assert budget
+            with budget.queued():
+                await asyncio.sleep(0.6)
+            return ScrapeResult(refused(url))
+
+    settings = Settings(http_first={"enabled": False})
+    options = ScrapeOptions(timeout_s=0.1)
+    async with Waiting(settings, cache=NullCache(), gate=SchemeGate(), passes=None) as engine:
+        started = time.monotonic()
+        (result,) = await batch_scrape(
+            engine, BatchRequest(urls=(FIRST,), cwd=str(tmp_path), options=options), settings
+        )
+    assert result.status == "error" and result.block and result.block.kind == "timeout"
+    assert time.monotonic() - started < 0.5
