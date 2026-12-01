@@ -133,12 +133,14 @@ class AdmittedEngine:
             failed_document(url, reason, BlockInfo(kind=kind, evidence=reason, suggestion=step))
         )
 
-    async def changes(self, target: Target, since: date) -> ChangesReport:
+    async def changes(self, target: Target, since: date, changelogs: bool = True) -> ChangesReport:
         # Each API request is admitted and paced on its own inside the engine (FetchContext).
         read = getattr(self._engine, "changes", None)
         if read is None:
             raise ValueError("This engine does not read package changes")
-        return await cast(Callable[[Target, date], Awaitable[ChangesReport]], read)(target, since)
+        return await cast(Callable[[Target, date, bool], Awaitable[ChangesReport]], read)(
+            target, since, changelogs
+        )
 
     async def inventory_artifact(self, url: str, options: ScrapeOptions) -> "ScrapeResult | None":
         """Use the engine's admitted artifact path when it supports snapshots."""

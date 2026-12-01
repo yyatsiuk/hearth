@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
+from pydantic import Field
+
 from hearth.models import Frozen
 
 Ecosystem = Literal["pypi", "npm", "github"]
@@ -38,6 +40,7 @@ class Release(Frozen):
     tag: str | None = None
     notes: str | None = None
     url: str | None = None
+    changelog_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
     prerelease: bool = False
     # npm marks some versions deprecated; the version is still installable.
     deprecated: bool = False

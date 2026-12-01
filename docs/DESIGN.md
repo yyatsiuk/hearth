@@ -1070,17 +1070,17 @@ edited.
 ### Package changes
 
 `changes` answers "what was released since my training cutoff, and what did the project say"
-from the registry and the project's own GitHub releases, never from third-party changelog
-sites (`engine/changes/`, `changes/`). Targets are `pypi:<name>`, `npm:<name>`,
+from the registry, the project’s GitHub releases and changelogs they link within the repository
+(`engine/changes/`, `changes/`). Targets are `pypi:<name>`, `npm:<name>`,
 `github:<owner>/<repo>` or their page URLs; a bare name is refused, because the same name
 exists in several registries. A runtime named alone (`python`, `node`, `go`, `rust`,
 `postgresql`, `kubernetes`, `php`, `ruby`) gets its release record (section 10, Publisher
 records named by the question). Without `since` the reply is four lines: the current version
 and date, the previous release and date, the source, and the call that gives the notes.
-Versions and dates come from the registry, notes from GitHub releases whose tag names the
-version; pre-releases and yanked versions are left out. Fitting `max_chars` ranks newest,
+Versions and dates come from the registry. Notes come from the matching GitHub release or changelog section.
+Pre-releases and yanked versions are left out. Fitting `max_chars` ranks newest,
 major, minor and patch releases, keeps breaking/migration sections under parent headings, and
-collapses left-out runs. Only `pypi.org`, `registry.npmjs.org` and `api.github.com` are asked.
+collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com` and `raw.githubusercontent.com` are asked.
 
 ## 9. Daemon
 

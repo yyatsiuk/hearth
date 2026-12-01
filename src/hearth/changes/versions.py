@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
 from packaging.version import InvalidVersion, Version
@@ -133,3 +133,15 @@ def drop_superseded[T](
 def is_patch(version: str) -> bool:
     """1.2.3 is a patch; 1.2.0, 1.2 and 2.0.0 are minor or major releases."""
     return any(numbers(version)[2:])
+
+
+def release_groups(
+    kinds: Mapping[int, ReleaseKind],
+) -> tuple[int, list[int], list[int], list[int], list[int]]:
+    """Priorities shared by the note allocator and its optional file reads; newest first in."""
+    newest = next((i for i in kinds if kinds[i] != "prerelease"), next(iter(kinds)))
+    groups: dict[ReleaseKind, list[int]] = {"major": [], "minor": [], "patch": [], "prerelease": []}
+    for i, kind in kinds.items():
+        if i != newest:
+            groups[kind].append(i)
+    return newest, groups["major"], groups["minor"], groups["patch"], groups["prerelease"]
