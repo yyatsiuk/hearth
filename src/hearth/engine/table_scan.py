@@ -132,6 +132,8 @@ def scan(
     encoding: str = "utf-8-sig",
     budget_s: float | None = None,
     start: int = 0,
+    *,
+    can_export: bool = True,
 ) -> str:
     parsed = Query.parse(query)
     stop_at = math.inf if budget_s is None else time.monotonic() + budget_s
@@ -139,17 +141,20 @@ def scan(
     note = file_note(path, archive, limit // 3)
     room = limit - len(note) - 1 if note else limit
     selection = select_bound(path, parsed, room, encoding, Scan(start, stop_at=stop_at))
+    selection.can_export = can_export
     return _with_note(note, selection.result())
 
 
 if __name__ == "__main__":
-    query, limit, encoding, budget, start, export = json.load(sys.stdin)
+    query, limit, encoding, budget, start, export, can_export = json.load(sys.stdin)
     if export:
         from hearth.engine.table_export import export_rows
 
         sys.stdout.write(export_rows(Path(sys.argv[1]), query, encoding, budget, *export))
     elif query:
-        sys.stdout.write(scan(Path(sys.argv[1]), query, limit, encoding, budget, start))
+        sys.stdout.write(
+            scan(Path(sys.argv[1]), query, limit, encoding, budget, start, can_export=can_export)
+        )
     else:
         from hearth.engine.table_preview import preview
 
