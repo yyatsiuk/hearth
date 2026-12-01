@@ -66,9 +66,9 @@ def _page_window(document: Document) -> bool:
     )
 
 
-# Outside `engine/`, what the public reader reads: the shop catalog and the widget markers of
-# the own-place pass (engine/own_place.py).
+# Reader inputs not covered by the Python source scan under engine/.
 _READER_FILES = (
+    "engine/verification_phrases.txt",
     "connected_browser/catalog.py",
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",
@@ -97,7 +97,7 @@ def reader_epoch() -> str:
     After an update the cache answered for hours with pages read by the old rules: a library
     page without its facts block and a store locator without its "search app" line, both
     "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use: every Python file
-    under `engine/` and the catalog and marker files it reads (`_READER_FILES`).
+    under `engine/` and the additional reader inputs in `_READER_FILES`.
     """
     base = Path(__file__).parent
     try:
