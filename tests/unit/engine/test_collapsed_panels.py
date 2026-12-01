@@ -157,3 +157,18 @@ def test_separate_controls_name_their_own_bodies_once_in_body_order() -> None:
         <div id="b" hidden><p>Still morning.</p></div></main>""")
     assert "## Coast\n\nWindy afternoon.\n\n## Valley\n\nStill morning." in doc.markdown
     assert doc.markdown.count("Coast") == doc.markdown.count("Valley") == 1
+
+
+def test_gallery_tabs_and_checkbox_settings_do_not_gain_panel_headings() -> None:
+    doc = read("""
+        <h1>Guide</h1><div role="tablist">
+        <button role="tab" aria-selected="false" aria-controls="slide"
+          aria-label="Slide 2"></button>
+        <button role="tab" aria-selected="false" aria-controls="prefs">Graph</button></div>
+        <div role="tabpanel" id="slide" hidden><img alt="View from above" src="/a.png"></div>
+        <div role="tabpanel" id="prefs" hidden>
+        <label><input type="checkbox">Display costs</label>
+        <label><input type="checkbox">Display totals</label></div>""")
+    assert "Slide 2" not in doc.markdown and "### Graph" not in doc.markdown
+    assert doc.markdown.count("[ ]") == 2
+    assert not any("collapsed" in warning for warning in doc.diagnostics.warnings)

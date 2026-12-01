@@ -217,7 +217,7 @@ def _loaded(node: Node, caption: Node | None = None) -> bool:
 def _has_caption(panel: Node, label: str) -> bool:
     # The first line may already be the tab name, or a more informative nested heading.
     for child in walk(panel):
-        if child.tag in _HEADINGS:
+        if child.tag in _HEADINGS or child.tag == "input":
             return True
         if child.tag == "#text" and child.text.strip():
             return " ".join(child.text.split()).casefold() == label.casefold()
@@ -263,6 +263,18 @@ def _body(
         target.attrs.get("role") == "tabpanel"
         or "accordion" in target.attrs.get("class", "").lower()
     )
+    # Image-gallery selectors often have only a slide number as their accessible name.
+    # A video or illustration already occupies that panel and has no textual caption to move.
+    if (
+        existing
+        and control.node.attrs.get("role") == "tab"
+        and not any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(control.node))
+        and any(
+            n.tag in {"img", "video", "picture"} or n.attrs.get("role") == "img"
+            for n in walk(target)
+        )
+    ):
+        return
     panel = _clean(target, root=True, existing=existing)
     if panel is None:
         return
