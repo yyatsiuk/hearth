@@ -9,11 +9,6 @@ from hearth.search.fusion import FusedResult
 from hearth.search.same_page import merge_same_pages
 
 
-@pytest.fixture(autouse=True)
-def invented_suffixes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hearth.search.public_suffix.rules", lambda: {"com", "org", "co.uk"})
-
-
 def result(url: str, title: str, engine: str) -> FusedResult:
     found = SearchResult(title=title, url=url, engines=(engine,))
     return FusedResult(result=found, ranks=((engine, 1),))
@@ -182,32 +177,30 @@ def test_content_selecting_parameters_are_distinct_even_with_identical_listings(
         assert merge_same_pages((first, second)) == (first, second)
 
 
-def test_alternate_publisher_stays_inside_registered_domain(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "hearth.search.public_suffix.rules",
-        lambda: {
-            "org",
-            "com",
-            "co.uk",
-            "school.zone",
-            "hosting.org",
-            "*.district.zone",
-            "!city.district.zone",
-        },
+@pytest.mark.parametrize(
+    ("left", "right", "slots"),
+    [
+        ("www.bbc.co.uk", "bbc.com", 1),
+        ("news.bbc.co.uk", "news.bbc.com", 1),
+        ("news.league.co.zz", "news.league.com", 1),
+        ("x.com.au", "x.com", 1),
+        ("user.github.io", "user.github.com", 2),
+        ("127.0.0.1", "127.0.0.2", 2),
+        ("[::1]", "[::2]", 2),
+        ("printer", "printer.org", 2),
+    ],
+)
+def test_publisher_address_shapes(left: str, right: str, slots: int) -> None:
+    rows = tuple(
+        _listing(f"https://{h}/table", "League table", "Final scores") for h in (left, right)
     )
-    for left, right, size in [
-        ("press.acme.school.zone", "press.acme.com", 1),
-        ("press.city.district.zone", "press.city.com", 1),
-        ("north.district.zone", "district.zone", 2),
-        ("tenant.hosting.org", "hosting.org", 2),
-        ("one.hosting.org", "two.hosting.org", 2),
-    ]:
-        rows = tuple(
-            _listing(f"https://{h}/table", "League table", "Final scores") for h in (left, right)
-        )
-        assert len(merge_same_pages(rows)) == size
+    assert len(merge_same_pages(rows)) == slots
+
+
+def test_publisher_home_pages_need_matching_snippets() -> None:
+    a = _listing("https://example.co.uk/", "Home", "Local services")
+    b = _listing("https://example.com/", "Home", "Global services")
+    assert merge_same_pages((a, b)) == (a, b)
 
 
 def test_matching_the_shorter_address_also_matches_its_publisher_alias() -> None:

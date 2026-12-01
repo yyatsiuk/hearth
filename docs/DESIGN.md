@@ -1150,7 +1150,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - Results are normalised and de-duplicated by canonical URL. A result attributed to an engine
   that was not asked is dropped (SearXNG answers an unknown engine name with its defaults). An
   engine's crawl-age prefix and recorded trailing “more” markers are removed from its snippet.
-  Matching listings and publisher aliases (using the offline system suffix list) share a slot. A site restriction
+  Matching listings and publisher aliases identified from host labels share a slot. A site restriction
   requires a host and content-word match; a time window excludes printed `Date:` periods wholly outside its inclusive UTC bounds.
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain

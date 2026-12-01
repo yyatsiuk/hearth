@@ -7,9 +7,26 @@ from dataclasses import dataclass
 from urllib.parse import parse_qsl
 
 from hearth.models import SearchResult
-from hearth.search.public_suffix import publisher
 
 _NUMBERS = re.compile(r"\d+")
+
+
+def _publisher_parts(host: str) -> tuple[str, str] | None:
+    """Split an already www-stripped host by its shape, identically on every machine."""
+    labels = host.split(".")
+    if len(labels) < 2 or not all(labels) or ":" in host or labels[-1].isdigit():
+        return None
+    last = labels[-1]
+    # A short label before a two-letter country code can be part of the suffix.
+    compound = (
+        len(labels) > 2
+        and len(last) == 2
+        and last.isalpha()
+        and len(labels[-2]) <= 3
+        and labels[-2].isalpha()
+    )
+    boundary = -2 if compound else -1
+    return ".".join(labels[:boundary]), ".".join(labels[boundary:])
 
 
 def selectors(params: frozenset[tuple[str, str]]) -> frozenset[tuple[str, str]]:
@@ -88,13 +105,17 @@ class Alias:
             return False
         if self.path == "/" and self.snippet != other.snippet:
             return False  # Matching home-page titles can introduce different services.
-        left, right = publisher(self.host), publisher(other.host)
+        left, right = _publisher_parts(self.host), _publisher_parts(other.host)
         if left is None or right is None:
             return False
         if left[1] == right[1]:
             shorter, longer = sorted((left[0], right[0]), key=len)
             return longer.partition(".")[2] == shorter
         if left[0] != right[0]:
+            return False
+        # For a subdomain, two single-label suffixes leave a tenant and its host
+        # indistinguishable across registries (user.example.io / user.example.com).
+        if "." in left[0] and "." not in left[1] and "." not in right[1]:
             return False
         # A matching SKU at two regional storefronts can carry a different local offer.
         both_regional = all(len(suffix.rsplit(".", 1)[-1]) == 2 for suffix in (left[1], right[1]))
