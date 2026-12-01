@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 from hearth.engine.table_bind import Binding, bindings
 from hearth.keyed_rows import parts
+from hearth.match_text import compatible
 
 _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")
 # Question syntax is not evidence from a cell: "is" matched "Santa Barbara Is."
@@ -49,12 +50,12 @@ _VALUE_NAMES = ("obs_value", "value", "observation value")
 
 def year_column(name: object) -> str | None:
     """The year a column's name is, or None."""
-    match = _YEAR_COLUMN.fullmatch(str(name).strip()) if name is not None else None
+    match = _YEAR_COLUMN.fullmatch(compatible(str(name)).strip()) if name is not None else None
     return match[1] if match else None
 
 
 def _words(value: str) -> tuple[str, ...]:
-    return tuple(_WORD.findall(value.casefold()))
+    return tuple(_WORD.findall(compatible(value).casefold()))
 
 
 def _spans(words: tuple[str, ...]) -> Iterator[str]:
@@ -86,7 +87,7 @@ class Query:
         *,
         question: bool = False,
     ) -> "Query":
-        query = query.strip()
+        query = compatible(query.strip())
         file_order = upper is None and bool(_FILE_ORDER.search(query))
         if upper is None:
             question = file_order or query.endswith("?") or bool(_QUESTION.match(query))
@@ -162,7 +163,7 @@ class Query:
 
     def identifies(self, cell: object) -> bool:
         """An identifier cell the question names, never by a lower-case function word."""
-        text = str(cell).casefold()
+        text = compatible(str(cell)).casefold()
         if text not in self.phrases:
             return False
         helpers = _QUESTION_HELPERS if self.question else FUNCTION_WORDS
@@ -173,7 +174,7 @@ def _keys(first: Sequence[object], ids: frozenset[int]) -> tuple[frozenset[int],
     # A zero-padded integer is a code. Earlier numeric fields give context, not row matches.
     padded: set[int] = set()
     for i, value in enumerate(first):
-        digits = str(value)
+        digits = compatible(str(value))
         if not digits.isdecimal():
             break
         if len(digits) > 1 and digits.startswith("0"):
@@ -256,7 +257,9 @@ class Columns:
             str(v) for i, v in enumerate(header) if i in measure_indices and v not in (None, "")
         ]
         # Keep codes sharing the question's numeric components visible in a wide catalog.
-        measures.sort(key=lambda name: -len(query.digits.intersection(re.findall(r"\d+", name))))
+        measures.sort(
+            key=lambda name: -len(query.digits.intersection(re.findall(r"\d+", compatible(name))))
+        )
         catalog = (
             ()
             if measure_indices.intersection(selected)
@@ -354,7 +357,7 @@ class Columns:
             if i >= self.width:
                 break
             if cell is not None and i in self.identifiers and query.identifies(cell):
-                identifiers.add(str(cell).casefold())
+                identifiers.add(compatible(str(cell)).casefold())
                 indices.append(i)
             if isinstance(cell, str) and any(c.isalpha() for c in cell):
                 part, full = query.label(cell)

@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from hearth.match_text import compatible
 from hearth.search.words import script_words
 
 _MONTH = (
@@ -81,7 +82,7 @@ def _place_pattern(question: str) -> Callable[[str], bool] | None:
 def words(text: str) -> str:
     # A script without spaces is read in character pairs and a Hindi word keeps its vowel
     # signs, so a quoted sentence or an echoed question is found in any script.
-    return " ".join(script_words(text.casefold(), pairs=True))
+    return " ".join(script_words(compatible(text).casefold(), pairs=True))
 
 
 VERSION = re.compile(r"\bv?\d+\.\d+(?:\.\d+)+(?:\b|[-+])", re.I)
@@ -153,6 +154,7 @@ DATE_TERM = "calendarvalue"
 
 
 def parse(question: str) -> Question:
+    question = compatible(question)
     date = _date_pattern(question)
     query = _DATE_REQUEST.sub(" ", question, count=1)
     # Request scaffolding is often rarer in reference prose than the subject itself.
@@ -166,6 +168,7 @@ def parse(question: str) -> Question:
     place = _place_pattern(question)
 
     def normalize(text: str) -> str:
+        text = compatible(text)
         lexical = inflections.sub(_stem_match, text) if inflections else text
         lexical += " " + DATE_TERM if date and date.search(text) else ""
         return lexical + (" " + PLACE_TERM if place and place(text) else "")

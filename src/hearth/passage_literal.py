@@ -12,6 +12,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block
 from hearth.passage_table_headers import NUMBER_CELL, cells
 from hearth.search.words import formula_spelling, has_unspaced
@@ -49,7 +50,7 @@ class Asked:
 
 def text_read(markdown: str) -> str:
     """The page's words as a reader sees them: link labels kept, their addresses dropped."""
-    return _ESCAPE.sub(r"\1", _LINK_TARGET.sub("]", markdown))
+    return compatible(_ESCAPE.sub(r"\1", _LINK_TARGET.sub("]", markdown)))
 
 
 def _content(words: Sequence[str]) -> list[str]:
@@ -164,6 +165,7 @@ def _technical_pattern(term: str) -> re.Pattern[str] | None:
 
 def _found_form(read: str, text: str, term: str) -> str | None:
     """Use printed punctuation for code; ordinary words can have short and plural forms."""
+    term = compatible(term)
     if has_unspaced(term):
         # Mixed dates and vowel marks belong to the printed run, too.
         return term if _pattern(term).search(read) else None
@@ -182,6 +184,7 @@ def _found_form(read: str, text: str, term: str) -> str | None:
 
 
 def _pattern(term: str) -> re.Pattern[str]:
+    term = compatible(term)
     if has_unspaced(term):
         return re.compile(re.escape(term), re.I)
     if technical := _technical_pattern(term):
@@ -261,6 +264,7 @@ def absent_values(markdown: str, query: str) -> tuple[str, ...]:
     text = text_read(markdown)
     # "How much copper wire does it have?" asks for an amount of wire. Only a
     # monetary field or another explicit price question warrants a missing-price notice.
+    query = compatible(query)
     price_query = query
     if (field := QUANTITY_FIELD.search(query)) and not re.search(
         r"\b(?:money|cash)\b", field[1], re.I
@@ -322,7 +326,7 @@ def other_forms(markdown: str, asked: Asked) -> tuple[str, ...]:
     read = text_read(markdown)
     text = _words(read)
     found = (_found_form(read, text, t) for t in asked.terms)
-    return tuple(f for t, f in zip(asked.terms, found, strict=True) if f and f != t)
+    return tuple(f for t, f in zip(asked.terms, found, strict=True) if f and f != compatible(t))
 
 
 def absent_line(

@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from itertools import chain
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, assemble
 from hearth.passage_facts import diagram_facts, numeric_records, plan_cards
 from hearth.passage_forms import structured_prose
@@ -79,7 +80,11 @@ def _published_date(value: str) -> date:
 
 
 def _words(text: str) -> tuple[str, ...]:
-    plain = _US.sub("united states", LINK_TARGET.sub("]", text)).lower().replace("<br>", " ")
+    plain = (
+        _US.sub("united states", compatible(LINK_TARGET.sub("]", text)))
+        .lower()
+        .replace("<br>", " ")
+    )
     return tuple(_ALIASES.get(w, w) for w in _TOKEN.findall(plain) if w not in _STOP)
 
 
@@ -100,7 +105,7 @@ class Question:
     @classmethod
     def parse(cls, query: str) -> "Question":
         words = _words(query)
-        raw = query.lower()
+        raw = compatible(query).lower()
         count, counted, listed = list_request(raw, _words)
         phrase = " " + " ".join(words) + " "
         return cls(frozenset(words), phrase, raw, count, counted, listed, named_words(query))
@@ -136,6 +141,7 @@ class Match:
 
 
 def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
+    label = compatible(label)
     label = _FOOTNOTE.sub("", IMAGE.sub("", label))
     # A dotted prefix can distinguish destinations that otherwise have the same name.
     words = _words(label)

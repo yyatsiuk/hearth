@@ -5,6 +5,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from itertools import pairwise
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, assemble
 
 _AMOUNT = r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?"
@@ -42,7 +43,7 @@ def product_prices(page: Sequence[Block], query: str) -> Iterator[int]:
         if not block.text.startswith("- **") or block.path != page[0].path:
             break
         if field := _PRODUCT_PRICE.match(block.text):
-            prices.append((i, (field[1] or "").casefold()))
+            prices.append((i, compatible(field[1] or "").casefold()))
     explicit = tuple(i for i, label in prices if label in requested)
     yield from explicit or (i for i, _ in prices)
 
@@ -91,7 +92,7 @@ def _field_pair(label: Block, value: Block) -> bool:
 
 def _column_label(value: Block, query: frozenset[str]) -> bool:
     text = value.text
-    words = _WORD.findall(text.lower())
+    words = _WORD.findall(compatible(text).lower())
     return (
         bool(_SHORT_LABEL.fullmatch(text.strip("*_ ")))
         and not any(c.isdigit() for c in text)
@@ -116,7 +117,8 @@ def field_pairs(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[
         # Two queried labels in the same alternating run establish the value boundaries.
         # Requiring two also keeps ordinary prose headings out of this path.
         terms = [
-            set(_WORD.findall(label.text.lower())).intersection(query) for label in (label1, label2)
+            set(_WORD.findall(compatible(label.text).lower())).intersection(query)
+            for label in (label1, label2)
         ]
         if not terms[0] or not terms[1] or terms[0] & terms[1]:
             continue
@@ -134,7 +136,7 @@ def field_pairs(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[
                 and _field_pair(label, value)
                 and any(
                     w in query or w.removesuffix("s") in query
-                    for w in _WORD.findall(label.text.lower())
+                    for w in _WORD.findall(compatible(label.text).lower())
                 )
             ):
                 break
@@ -151,7 +153,7 @@ def footnoted_fields(
         match = _FOOTNOTE_LABEL.fullmatch(anchor.text)
         if not match or not anchor.path or anchor.kind != "prose":
             continue
-        words = set(_WORD.findall(match[1].lower()))
+        words = set(_WORD.findall(compatible(match[1]).lower()))
         terms = words & query
         if not terms and not ("capacity" in words and "storage" in query):
             continue
@@ -188,7 +190,7 @@ def headed_prices(
             continue
         heading = anchor.path[-1]
         label = heading.title
-        if not query.intersection(_WORD.findall(label.lower())):
+        if not query.intersection(_WORD.findall(compatible(label).lower())):
             continue
         parts = []
         for child in page[i : i + 7]:
@@ -212,7 +214,7 @@ def headed_prices(
 
 
 def _priced_detail(page: Sequence[Block], record: Block, query: frozenset[str]) -> Block | None:
-    missing = {w for w in query if len(w) >= 4 and w not in record.text.lower()}
+    missing = {w for w in query if len(w) >= 4 and w not in compatible(record.text).lower()}
     for child in page:
         parent = record.path[:-1]
         if child.path[: len(parent)] != parent:
@@ -227,7 +229,7 @@ def _priced_detail(page: Sequence[Block], record: Block, query: frozenset[str]) 
             and child.kind == "prose"
             and len(child.text) < 180
             and re.search(r"\d", child.text)
-            and missing.intersection(_WORD.findall(child.text.lower()))
+            and missing.intersection(_WORD.findall(compatible(child.text).lower()))
         ):
             return child
     return None
@@ -292,7 +294,7 @@ def priced_list(
     for path, priced in groups.items():
         # The section must describe these prices. A sidebar of related offers
         # on a product or fee page is not a price list for the requested item.
-        context = set(_WORD.findall(" ".join(path).lower()))
+        context = set(_WORD.findall(compatible(" ".join(path)).lower()))
         if len(priced) < 3 or not (context & _SCOPE_TERMS) or len(words & context) < 2:
             continue
         candidates = [(b, p) for b, p in priced if not ceiling or p < _amount(ceiling[0])]

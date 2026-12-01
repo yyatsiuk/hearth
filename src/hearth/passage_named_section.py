@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading
 from hearth.passage_budget import Budget, opening
 from hearth.passage_definitions import definitions
@@ -146,13 +147,13 @@ def _procedure_blocks(group: tuple[Block, ...], title: str, limit: int) -> tuple
     fences = [i for i, b in enumerate(group) if b.kind == "code"]
     if not fences:
         return group
-    action = _WORD.findall(_NUMBERING.sub("", title).casefold())
+    action = _WORD.findall(_NUMBERING.sub("", compatible(title)).casefold())
 
     def leading_words(i: int) -> int:
         # A child can repeat the action ("Winding up to the mark") after a setup
         # chapter ("Checking the reel"). The fence's own heading identifies its role.
         heading = group[i].path[-1].title if group[i].path else ""
-        words = _WORD.findall(_NUMBERING.sub("", heading).casefold())
+        words = _WORD.findall(_NUMBERING.sub("", compatible(heading)).casefold())
         for k, (a, b) in enumerate(zip(action, words, strict=False)):
             if a != b:
                 return k
@@ -185,7 +186,7 @@ def named_section(
 ) -> tuple[Block, ...]:
     """The uniquely best named subtree, with nested entries, in their original order."""
     sections = list(_sections(page))
-    names = [_NUMBERING.sub("", s.title) for s in sections]
+    names = [_NUMBERING.sub("", compatible(s.title)) for s in sections]
     procedure = _procedure_query(query, names)
     procedural = procedure != query
     query = procedure

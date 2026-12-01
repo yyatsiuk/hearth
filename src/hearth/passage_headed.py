@@ -9,8 +9,9 @@ words, so this applies to question words written in such a script only.
 
 from collections.abc import Sequence
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading
-from hearth.search.words import script_words, unspaced
+from hearth.search.words import has_unspaced, script_words, unspaced
 
 _SECTION_CHARS = 1200
 _SHARE = 0.5
@@ -19,7 +20,7 @@ _FEW = 2
 
 def _asked(query: str) -> tuple[str, ...]:
     # "価格、在庫、送料" separates its words with a comma of the script, not a space.
-    words = script_words(query.casefold())
+    words = script_words(compatible(query).casefold())
     return tuple(dict.fromkeys(w for w in words if len(w) >= 2 and unspaced(w)))
 
 
@@ -39,7 +40,7 @@ def _opening(page: Sequence[Block], heading: Heading, room: int) -> tuple[int, .
 
 def _rare(word: str, page: Sequence[Block]) -> bool:
     # A word on most of the page ("办理", to apply) names every section, so it names none.
-    found = sum(word in block.text.casefold() for block in page if block.text)
+    found = sum(word in compatible(block.text).casefold() for block in page if block.text)
     return found <= max(_FEW, len(page) // 4)
 
 
@@ -53,7 +54,7 @@ def headed_sections(page: tuple[Block, ...], query: str, limit: int) -> tuple[tu
         for heading in block.path:
             if heading.table or heading.caption:
                 continue
-            title = heading.title.casefold()
+            title = compatible(heading.title).casefold()
             for word in asked:
                 if word in title:
                     headings.setdefault(word, heading)
@@ -65,3 +66,22 @@ def headed_sections(page: tuple[Block, ...], query: str, limit: int) -> tuple[tu
             groups.append(group)
             room -= sum(len(page[i].text) + 2 for i in group)
     return tuple(groups)
+
+
+def numbered_script_heading(page: tuple[Block, ...], terms: tuple[str, ...]) -> tuple[Block, ...]:
+    """A surviving literal such as 令和8年 names one year's heading and its months."""
+    if len(terms) != 1:
+        return ()
+    word = compatible(terms[0]).casefold()
+    if not (has_unspaced(word) and any(c.isdecimal() for c in word)):
+        return ()
+    owners = {
+        h
+        for block in page
+        for h in block.path
+        if not h.table and not h.caption and compatible(h.title).casefold().startswith(word)
+    }
+    if len(owners) != 1:
+        return ()
+    owner = owners.pop()
+    return tuple(block for block in page if owner in block.path)

@@ -39,6 +39,7 @@ from hearth.engine.schedule_rows import weekday_rows
 from hearth.engine.selected_state import with_selected_state
 from hearth.engine.side_lists import prune_side_lists
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
+from hearth.engine.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.story_lists import prune_story_lists
 from hearth.engine.urls import clean_url
 from hearth.models import Mode
@@ -507,7 +508,7 @@ def _select_main(root: Node) -> tuple[Node, float]:
     if not candidates:
         return root, 0.5
     best = max(candidates, key=lambda n: len(text_content(n)) / max(1, sum(1 for _ in walk(n))))
-    return best, len(text_content(best).strip()) / total
+    return with_adjacent_heading(root, best), len(text_content(best).strip()) / total
 
 
 def _non_heading_text(node: Node) -> str:
@@ -563,6 +564,7 @@ def _content(node: Node, base_url: str) -> ContentNode:
     for key in ("href", "src"):
         if key in attrs:
             attrs[key] = clean_url(attrs[key], base_url) or ""
+    node = as_heading(node) if node.tag == "p" else node
     cls = Block if node.tag in _BLOCKS else Inline
     # A code block can show its line breaks through layout alone (pydantic.dev docs).
     children = code_lines(node).children if node.tag == "pre" else node.children

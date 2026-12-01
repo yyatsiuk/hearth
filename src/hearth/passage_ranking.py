@@ -10,6 +10,7 @@ from functools import cache
 from heapq import heapify, heappop, heappush
 from itertools import chain, pairwise
 
+from hearth.match_text import compatible
 from hearth.passage_announced import announced
 from hearth.passage_blocks import (
     Block,
@@ -64,6 +65,7 @@ _REFERENCE = re.compile(
 
 
 def _plain(text: str) -> str:
+    text = compatible(text)
     if text.isdecimal():
         return text
     if "](" in text:
@@ -143,7 +145,9 @@ def _matcher(
 
     @cache
     def match(text: str) -> Hit:
-        references = tuple(m[0].casefold() for m in required.finditer(text)) if required else ()
+        references = (
+            tuple(m[0].casefold() for m in required.finditer(compatible(text))) if required else ()
+        )
         if required and not references:
             return _EMPTY
         # A photo caption repeats the product name once per photo. It is never the answer,

@@ -10,6 +10,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from hearth.match_text import compatible
+
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _SPELLED = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")  # table_query's words
 # Words of a run, at most: a value is a code or a few words of a name.
@@ -43,7 +45,7 @@ class Binding:
         if cell is None:
             return ()
         if self.numeric:
-            number = _number(str(cell).strip())
+            number = _number(compatible(str(cell)).strip())
             return tuple(v for v in self.values if number is not None and _number(v) == number)
         joined = f" {' '.join(words)} "
         for size in range(len(self.values), 0, -1):

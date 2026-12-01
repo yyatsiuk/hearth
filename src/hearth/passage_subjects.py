@@ -11,6 +11,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading
 from hearth.passage_table_headers import table_caption
 
@@ -27,7 +28,7 @@ _STRONG = 4  # shared words that name a long heading's subject on their own
 
 
 def _words(text: str) -> frozenset[str]:
-    words = (w.casefold() for w in _WORD.findall(text))
+    words = (w.casefold() for w in _WORD.findall(compatible(text)))
     return frozenset(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words) - _STOP
 
 

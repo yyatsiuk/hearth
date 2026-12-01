@@ -663,6 +663,8 @@ def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
         what = (
             " Showing the page's headings, each with its first line."
             if excerpt.outline
+            else " Showing the whole page."
+            if excerpt.absent and body == doc.markdown
             else " Showing the page start."
         )
         absent = f": {excerpt.absent}" if excerpt.absent else "."
