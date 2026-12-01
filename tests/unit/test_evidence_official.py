@@ -7,10 +7,13 @@ def test_company_landing_and_filing_agree_despite_a_different_company_at_rank_on
     right = "https://www.sec.gov/Archives/edgar/data/1/000000000126000003/report.htm"
     browse = "https://www.sec.gov/edgar/browse/?CIK=1"
     response = SearchResponse(
-        query="annual report",
+        query="annual filing report",
         results=tuple(SearchResult(url=url, title=url) for url in (wrong, browse, right)),
     )
     site = SearchOptions(site="sec.gov")
+    unmatched = response.model_copy(update={"query": "annual report"})
+    for primary in (True, False):
+        assert with_companion(unmatched, site, primary=primary) == unmatched
     sources = with_companion(response, site)
     assert sources.results[0] == response.results[0]
     assert sources.results[1].url == right.replace("report.htm", "0000000001-26-000003-index.htm")
@@ -33,7 +36,8 @@ def test_company_landing_and_filing_agree_despite_a_different_company_at_rank_on
 def test_vehicle_overview_kept_alongside_distinct_recall_endpoint() -> None:
     url = "https://www.nhtsa.gov/vehicle/2018/FORD/ESCAPE"
     response = SearchResponse(
-        query="what does the agency report?", results=(SearchResult(url=url, title="Vehicle"),)
+        query="what does the recall agency report?",
+        results=(SearchResult(url=url, title="Vehicle"),),
     )
     pair = with_companion(response, SearchOptions(site="nhtsa.gov"))
     assert pair.results[0].url == url and pair.results[1].url.endswith(

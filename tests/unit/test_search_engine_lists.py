@@ -84,8 +84,8 @@ async def test_plain_query_goes_unchanged_to_every_engine_and_is_fused() -> None
 async def test_search_syntax_reaches_duckduckgo_as_plain_words_and_health_says_so() -> None:
     backend = EngineBackend(
         {
-            PLAIN_WORDS_ENGINE: ["https://github.com/x/issues/1", "https://other.org/off-site"],
-            "yahoo": ["https://github.com/x/issues/1"],
+            PLAIN_WORDS_ENGINE: ["https://github.com/x/issues/memory", "https://other.org/off-site"],
+            "yahoo": ["https://github.com/x/issues/memory"],
         }
     )
     client = client_for(backend)
@@ -111,7 +111,7 @@ async def test_search_syntax_reaches_duckduckgo_as_plain_words_and_health_says_s
     ]
     # The site filter still applies to what DuckDuckGo returned for the plain words.
     assert [(r.url, r.engines) for r in response.results] == [
-        ("https://github.com/x/issues/1", (PLAIN_WORDS_ENGINE, "yahoo")),
+        ("https://github.com/x/issues/memory", (PLAIN_WORDS_ENGINE, "yahoo")),
     ]
 
 

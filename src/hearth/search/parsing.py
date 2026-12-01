@@ -4,12 +4,12 @@ import logging
 import re
 from contextlib import suppress
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from hearth.models import SearchOptions
-from hearth.search.words import ascii_words
+from hearth.models import SearchOptions, SearchResult
+from hearth.search.words import STOP, ascii_words, fold, script_words, unspaced
 
 logger = logging.getLogger(__name__)
 # SearXNG's duckduckgo web fails on quotes and word: forms (2026-11-17: 0 of 75 answered).
@@ -20,6 +20,11 @@ _SYNTAX = re.compile(r'"|\w:')
 _OPERATORS = re.compile(r"\b(?:site|inurl|intitle|filetype|ext):", re.IGNORECASE)
 # Standalone `site:HOST` outside quotes; rejects `-site:` exclusions and `website:`.
 _SITE_OP = re.compile(r"(?:^|[\s(])site:([^\s\"')]+)", re.IGNORECASE)
+# Short grammatical words left after the length cutoff (English and the measured queries).
+_SITE_STOP = STOP | {
+    "aux", "but", "can", "das", "den", "der", "des", "die", "did", "ein", "est", "has",
+    "its", "les", "par", "pas", "per", "que", "qui", "une", "und", "was", "wer", "who", "wie",
+}  # fmt: skip
 _QUOTED = re.compile(r'"[^"]*"')
 
 
@@ -161,6 +166,44 @@ def site_filter(query: str, site: str | None = None) -> SiteFilter:
         if host and "." in host and host not in inline:
             inline.append(host)
     return SiteFilter(explicit=explicit, inline=tuple(inline))
+
+
+def site_content_words(query: str) -> frozenset[str]:
+    """Ignore host operators, numbers, ordinals and short function words.
+
+    Keep words with at least three letters, short uppercase initialisms, and character pairs
+    in scripts without spaces. Tokenize slugs and quoted words the same way as ordinary text.
+    """
+    query = re.sub(
+        rf'{_QUOTED.pattern}|(?:^|[\s(])-?site:[^\s"\x27)]+',
+        lambda m: m[0] if m[0].startswith('"') else " ",
+        query,
+        flags=re.I,
+    )
+    return frozenset(
+        fold(word)
+        for word in script_words(query, pairs=True)
+        if word[0].isalpha()
+        and fold(word) not in _SITE_STOP
+        and (
+            sum(c.isalpha() for c in word) >= 3
+            or unspaced(word)
+            or (len(word) >= 2 and word.isupper())
+        )
+    )
+
+
+def site_word_match(result: SearchResult, terms: frozenset[str]) -> bool:
+    parts = urlsplit(result.url)
+    host = parts.hostname or ""
+    with suppress(UnicodeError):
+        host = host.encode("ascii").decode("idna")
+    text = f"{result.title} {result.snippet} {host} {unquote(parts.path)} {unquote(parts.query)}"
+    folded = fold(text)
+    # A single Han character in the query can stand within a longer run in the listing.
+    return not terms.isdisjoint(script_words(folded, pairs=True)) or any(
+        len(t) == 1 and unspaced(t) and t in folded for t in terms
+    )
 
 
 def engine_language(query: str, options: SearchOptions) -> str | None:

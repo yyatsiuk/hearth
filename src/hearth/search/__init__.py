@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import httpx
 from pydantic import ValidationError
@@ -25,6 +26,7 @@ from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.fusion import EngineList, FusedResult, fuse
+from hearth.search.listing_filters import final_filter_notes, restrict_listings
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
     PLAIN_WORDS_NOTE,
@@ -139,6 +141,7 @@ class SearxngClient:
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
         search = self._search(query, options, fresh=fresh, on_answer=on_answer)
         response = await self._augment(query, options, search) if self._augment else await search
+        response = final_filter_notes(response, options)
         if not options.scrape_top or self._engine is None:
             return response
         # A primary listing can have entered the requested top pages after the engine search.
@@ -154,9 +157,12 @@ class SearxngClient:
         *,
         fresh: bool,
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
+        comparison_candidates: bool = False,
     ) -> SearchResponse:
         sent = engine_query(query, options)
-        if self._cache and not fresh:
+        cacheable = not fresh and not comparison_candidates
+        cache_day = datetime.now(UTC).date() if options.time_range else None
+        if self._cache and cacheable:
             cached = await self._cache.get_search(query, options)
             # Older deep listings used a whole-file refusal to rank and annotate tables.
             if cached is not None and not (
@@ -179,6 +185,7 @@ class SearxngClient:
                             routed_options(row_query, listings, self.settings.cjk_engines),
                             fresh=fresh,
                             on_answer=None,
+                            comparison_candidates=options.time_range is not None,
                         )
                         for row_query in row_queries
                     )
@@ -186,8 +193,8 @@ class SearxngClient:
             )
             if any(r.results for r in reports):
                 response = await self._comparison(query, options, reports)
-                if self._cache and not fresh:
-                    await self._cache.put_search(query, options, response)
+                if self._cache and cacheable:
+                    await self._cache.put_search(query, options, response, day=cache_day)
                 return response
             # All row searches were empty; the original wording still gets a chance.
         requested: tuple[str, ...] = ()
@@ -207,9 +214,11 @@ class SearxngClient:
         outcomes = await self._ask_engines(sent, options, requested, on_answer)
         if all(o.payload is None for o in outcomes):
             return _failed_search(query, requested, outcomes)
-        response = await self._fused_response(query, sent, options, requested, outcomes)
-        if self._cache and not fresh:
-            await self._cache.put_search(query, options, response)
+        response = await self._fused_response(
+            query, sent, options, requested, outcomes, comparison_candidates=comparison_candidates
+        )
+        if self._cache and cacheable:
+            await self._cache.put_search(query, options, response, day=cache_day)
         return response
 
     async def _comparison(
@@ -246,6 +255,9 @@ class SearxngClient:
             ordered = await asyncio.to_thread(annotate, ordered, reads, pages, by_url)
         elif options.deep:
             warnings.append("deep requires a configured scrape engine.")
+        if options.time_range:
+            ordered, constraints = restrict_listings(query, options, ordered, SiteFilter())
+            warnings.extend(constraints)
         results, notes = await self._scrape_top(
             ordered[: options.max_results], options.scrape_top, fallback=options.fallback
         )
@@ -263,6 +275,8 @@ class SearxngClient:
         options: SearchOptions,
         requested: tuple[str, ...],
         outcomes: tuple[EngineOutcome, ...],
+        *,
+        comparison_candidates: bool = False,
     ) -> SearchResponse:
         failed = {o.engine: o.reason for o in outcomes if o.payload is None}
         lists: list[EngineList] = []
@@ -308,7 +322,13 @@ class SearxngClient:
         ordered, unread = await self._ordered(
             sent, fused, requested, frozenset(failed), options, off_topic
         )
-        shown = ordered[: options.max_results]
+        # Date the combined comparison once, after interleaving distinct URLs (and any
+        # deep reads). Keeping its candidates also lets later rows fill filtered slots.
+        filters = (
+            options.model_copy(update={"time_range": None}) if comparison_candidates else options
+        )
+        ordered, constraints = restrict_listings(query, filters, ordered, active_site)
+        shown = ordered if comparison_candidates else ordered[: options.max_results]
         dropped_note = (
             _dropped_site_note(dropped, active_site)
             if dropped and len(shown) < options.max_results
@@ -321,7 +341,7 @@ class SearxngClient:
             query=query,
             results=results,
             engines=health,
-            warnings=(*dropped_note, *unread, *warnings),
+            warnings=(*dropped_note, *constraints, *unread, *warnings),
         )
 
     async def _ordered(

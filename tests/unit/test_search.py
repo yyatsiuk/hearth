@@ -12,10 +12,10 @@ from tests.support.fake_engine import FakeEngine, page
 async def test_routing_dedup_health_and_scrape_top() -> None:
     seen: list[httpx.Request] = []
     lists = {
-        "a": [{"title": "low", "url": "https://EXAMPLE.com/a?utm_source=x"}],
+        "a": [{"title": "low 异步", "url": "https://EXAMPLE.com/a?utm_source=x"}],
         "b": [
             {
-                "title": "best",
+                "title": "best 异步",
                 "url": "https://example.com/a",
                 "content": "snippet",
                 "publishedDate": "2026-11-01",
@@ -44,7 +44,7 @@ async def test_routing_dedup_health_and_scrape_top() -> None:
         result = await client.search("异步", SearchOptions(site="example.com", scrape_top=1))
         assert len(result.results) == 1
         # Engine a was requested first, so its title stands; b's longer snippet and date fill in.
-        assert result.results[0].title == "low"
+        assert result.results[0].title == "low 异步"
         assert result.results[0].snippet == "snippet"
         assert result.results[0].published == "2026-11-01"
         assert result.results[0].engines == ("a", "b")
