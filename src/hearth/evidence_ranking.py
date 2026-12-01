@@ -7,6 +7,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import batched
 
+from hearth.evidence_headed import headed_first
 from hearth.evidence_names import standings
 from hearth.evidence_official import publisher
 from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, flags, parse, words
@@ -384,11 +385,15 @@ def offers(
         page = Page(i, items[i], body[1], subject, q, weights, standing[i])
         openings = [] if items[i].focused else _openings(page)
         candidates = _passages(page, body[0]) + openings + _listing(page, snippet, title)
-        choices.extend(
+        picks = [
             pick
             for c in candidates
             if (pick := _priority(c, items[i], len(items), indexes, figure, amount)) is not None
-        )
+        ]
+        if items[i].read and not items[i].focused:
+            # A section headed by the question's word outranks a label (evidence_headed.py).
+            picks = headed_first(items[i].page, picks, question, limit, weights, len(items))
+        choices.extend(picks)
     return sorted(choices, key=lambda c: -c.score), weights
 
 
