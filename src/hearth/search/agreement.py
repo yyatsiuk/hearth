@@ -9,10 +9,15 @@ final order, which counts engines that list a page (fusion.py, ranker.py).
 from collections.abc import Sequence
 
 from hearth.search.fusion import EngineList, fuse
+from hearth.search.parsing import SiteFilter
 
 
 def agreed(
-    lists: Sequence[EngineList], *, top: int, engines: int, site: str | None = None
+    lists: Sequence[EngineList],
+    *,
+    top: int,
+    engines: int,
+    site: str | SiteFilter | None = None,
 ) -> tuple[str, ...]:
     """Pages within the first `top` of at least `engines` lists, in the formula's order.
 

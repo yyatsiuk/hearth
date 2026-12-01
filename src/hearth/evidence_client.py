@@ -27,6 +27,7 @@ from hearth.evidence_official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.read_window import NAMED_PACING_S
 from hearth.result_copies import collapse
+from hearth.search.parsing import site_filter
 
 log = logging.getLogger(__name__)
 # Past `wait_s`, for a reply already on its way: the daemon ends its reads by `wait_s` itself.
@@ -112,7 +113,7 @@ def enough(request: SearchRequest) -> bool:
     site questions three readings read 37 and 40 gold pages against 43, with 41 and 39
     answers in the reply against 41 (docs/DESIGN.md section 10, Enough readings).
     """
-    return request.options.site is None
+    return not site_filter(request.query, request.options.site).active
 
 
 async def answer_pages(
