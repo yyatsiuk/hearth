@@ -1075,10 +1075,10 @@ from the registry, the project’s GitHub releases and changelogs they link with
 `github:<owner>/<repo>` or their page URLs; a bare name is refused, because the same name
 exists in several registries. A runtime named alone (`python`, `node`, `go`, `rust`,
 `postgresql`, `kubernetes`, `php`, `ruby`) gets its release record (section 10, Publisher
-records named by the question). Without `since` the reply is four lines: the current version
-and date, the previous release and date, the source, and the call that gives the notes.
-Versions and dates come from the registry. Notes come from the matching GitHub release or changelog section.
-Pre-releases and yanked versions are left out. Fitting `max_chars` ranks newest,
+records named by the question). Without `since` the reply gives the current and previous versions with dates,
+the source and the call for notes. Versions are ordered within a line. Other lines released the same day are named separately.
+Registry versions are joined to GitHub releases and linked changelogs. A capped listing allows four priority tag reads and marks unread notes.
+Yanked versions are omitted. A final can carry missing migration notes labelled with their pre-release of origin. Fitting `max_chars` ranks newest,
 major, minor and patch releases, keeps breaking/migration sections under parent headings, and
 collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com` and `raw.githubusercontent.com` are asked.
 

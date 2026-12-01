@@ -404,3 +404,25 @@ def test_superseded_prereleases_dropped_when_current_is_a_prerelease() -> None:
     assert report.prereleases_included
     assert [r.version for r in report.releases] == ["3.0.0-beta.1", "2.0.0"]
     assert report.skipped_prereleases == 2
+
+
+def test_a_late_upload_does_not_reverse_versions_within_a_line() -> None:
+    document = {
+        "dist-tags": {"latest": "2.1.10"},
+        "versions": {v: {} for v in ("2.1.9", "2.0.4", "2.1.10")},
+        "time": {
+            "2.1.9": "2026-05-03T00:00:00Z",
+            "2.0.4": "2026-05-02T00:00:00Z",
+            "2.1.10": "2026-05-01T00:00:00Z",
+        },
+    }
+    report = registry_report(
+        Target(ecosystem="npm", name="demo"),
+        SINCE,
+        parse_npm(json.dumps(document).encode()),
+        Notes("not_needed"),
+        sources=(),
+        repository=None,
+        fetched_at=datetime.now(UTC),
+    )
+    assert [r.version for r in report.releases] == ["2.1.10", "2.0.4", "2.1.9"]
