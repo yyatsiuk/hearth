@@ -10,6 +10,7 @@ from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.content import has_cjk
 from hearth.host_pause import reported_pause
 from hearth.models import Document
+from hearth.page_downloads import downloads_line
 from hearth.paging import _slice
 from hearth.passage_excerpt import Selection
 from hearth.passage_history import History, remember
@@ -575,6 +576,9 @@ def _passage_lines(
         lines.append("No matching block fits the character budget.")
     if excerpt.matched and excerpt.absent:
         lines.append(excerpt.absent[0].upper() + excerpt.absent[1:])
+    # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).
+    if (not excerpt.matched or excerpt.absent) and (downloads := downloads_line(doc.markdown)):
+        lines.append(_bounded(downloads))
     if excerpt.note:
         lines.append(excerpt.note)
     opening, closing = _delimiters("page content")
