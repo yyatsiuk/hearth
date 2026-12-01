@@ -1,31 +1,39 @@
 """Choose which release notes fit a character budget; pure, with exact size accounting.
 
-Every release is listed with its version and date. Notes are added block by block in this
-order, each block only if it still fits:
+When every release's notes fit within the budget, all of them are kept unchanged. When
+they do not fit, notes are added in this order of preference (D4):
 
-1. the newest release with notes: its key blocks (breaking changes, removals,
-   deprecations), then its other blocks up to half of the room left;
-2. the key blocks of every other release, major and minor releases before patches,
-   newest first within each;
-3. the rest of the newest release's notes;
-4. the other blocks of the other releases, in the order of step 2.
+1. the newest release (newest stable release with notes, or newest pre-release if all
+   releases are pre-releases);
+2. every other release that starts a new major version (`X.0.0`), newest first;
+3. every other release that starts a new minor version (`X.Y.0`), newest first;
+4. patch releases, newest first;
+5. pre-releases without a final release in the range, newest first.
 
-A release whose notes were not all kept ends with a marker naming its full notes. When
-even the version list does not fit, the oldest versions are summarised as one range.
+Inside any entry that must be cut, sections under a breaking-change, migration, removal
+or deprecation heading come first, then lines announcing one, then the rest in order;
+every shown block carries its full parent heading chain, and the entry ends with a single
+line stating how much was left out and where the full notes are. Left-out runs collapse
+into compact ranges (`8.3.1 to 8.3.8 (8 releases)`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from hearth.changes.notes import Block
+from hearth.changes.notes import Block, render_blocks, rendered_chars
+from hearth.changes.ranges import collapse_versions
+from hearth.changes.versions import ReleaseKind
 
 PART_SEP = 2  # parts of the body are joined by a blank line
 LEFT_OUT = "Notes left out to fit: "
 NO_NOTES = "Without release notes: "
 # The version list may take this share of the room when there are notes to show.
 LISTING_SHARE = 0.6
+# Fair-share floor per minor release so active minor lines keep substantive sections
+# rather than fragmenting into ten one-line stubs (D4).
+MINOR_SHARE_FLOOR = 600
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,10 +41,12 @@ class Item:
     """One release as the allocator sees it; texts are already sanitised for display."""
 
     title: str
+    version: str
     entry: str  # "1.2.3 (2026-01-02)" in the version lists
-    marker: str  # the line that ends a release whose notes were cut
+    url: str | None
     blocks: tuple[Block, ...]
-    patch: bool
+    kind: ReleaseKind
+    full_chars: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,13 +55,6 @@ class Plan:
 
     kept: Mapping[int, frozenset[int]] = field(default_factory=dict)
     collapsed: tuple[int, ...] = ()
-
-    def keep(self, index: int, block: int) -> Plan:
-        blocks = self.kept.get(index, frozenset()) | {block}
-        return Plan({**self.kept, index: blocks}, self.collapsed)
-
-    def collapse_next(self, count: int) -> Plan:
-        return Plan(self.kept, (*self.collapsed, count - 1 - len(self.collapsed)))
 
     def listed(self, items: Sequence[Item], with_notes: bool) -> list[int]:
         return [
@@ -64,10 +67,22 @@ class Plan:
         return [i for i, kept in self.kept.items() if len(kept) < len(items[i].blocks)]
 
 
-def list_cost(label: str, entries: Sequence[str]) -> int:
-    if not entries:
-        return 0
-    return len(label) + sum(map(len, entries)) + 2 * (len(entries) - 1) + PART_SEP
+def cut_marker(item: Item, kept: Sequence[int], *, shown_chars: int | None = None) -> str:
+    """One line saying how much of `item` was left out and where the full notes are."""
+    total = item.full_chars or rendered_chars(item.blocks, range(len(item.blocks)))
+    shown = rendered_chars(item.blocks, kept) if shown_chars is None else shown_chars
+    omitted = max(1, total - shown)
+    where = f"; full notes: {item.url}" if item.url else ""
+    return f"[notes cut: {omitted:,} of {total:,} chars left out{where}]"
+
+
+def entry_chars(item: Item, kept: Sequence[int]) -> int:
+    """Exact rendered character length of one release entry for sorted `kept` indices."""
+    shown = rendered_chars(item.blocks, kept)
+    length = len(item.title) + 1 + shown
+    if len(kept) < len(item.blocks):
+        length += 1 + len(cut_marker(item, kept, shown_chars=shown))
+    return length
 
 
 def summary(items: Sequence[Item], collapsed: Sequence[int]) -> str:
@@ -77,92 +92,301 @@ def summary(items: Sequence[Item], collapsed: Sequence[int]) -> str:
     return f"Older releases not listed one by one: {len(collapsed)}, from {oldest} to {newest}."
 
 
-def listing_cost(items: Sequence[Item], plan: Plan) -> int:
-    text = summary(items, plan.collapsed)
-    return (
-        list_cost(LEFT_OUT, [items[i].entry for i in plan.listed(items, True)])
-        + list_cost(NO_NOTES, [items[i].entry for i in plan.listed(items, False)])
-        + (len(text) + PART_SEP if text else 0)
-    )
+def _listing_parts(
+    items: Sequence[Item], kept_indices: Collection[int], collapsed: Sequence[int]
+) -> list[str]:
+    collapsed_set = frozenset(collapsed)
+    left_with = [
+        i
+        for i, item in enumerate(items)
+        if i not in kept_indices and i not in collapsed_set and item.blocks
+    ]
+    left_without = [
+        i
+        for i, item in enumerate(items)
+        if i not in kept_indices and i not in collapsed_set and not item.blocks
+    ]
+    parts: list[str] = []
+    if left_with:
+        shown = [items[i].version for i in sorted(kept_indices)]
+        collapsed_runs = collapse_versions(
+            [items[i].version for i in left_with],
+            [items[i].entry for i in left_with],
+            shown=shown,
+        )
+        parts.append(LEFT_OUT + ", ".join(collapsed_runs))
+    if left_without:
+        parts.append(NO_NOTES + ", ".join(items[i].entry for i in left_without))
+    if text := summary(items, collapsed):
+        parts.append(text)
+    return parts
+
+
+def _joined_len(lengths: Sequence[int]) -> int:
+    return sum(lengths) + PART_SEP * (len(lengths) - 1) if lengths else 0
+
+
+def _body_len(entry_lens: Mapping[int, int], listing_len: int) -> int:
+    kept_len = _joined_len(tuple(entry_lens.values()))
+    if kept_len and listing_len:
+        return kept_len + PART_SEP + listing_len
+    return kept_len + listing_len
+
+
+def _block_groups(item: Item) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
+    section = tuple(b for b, blk in enumerate(item.blocks) if blk.section_key)
+    inline = tuple(b for b, blk in enumerate(item.blocks) if blk.key and not blk.section_key)
+    ordinary = tuple(b for b, blk in enumerate(item.blocks) if not blk.key)
+    return section, inline, ordinary
+
+
+class _Builder:
+    """Mutable exact-size state inside `allocate`; converted to a frozen `Plan` on return."""
+
+    def __init__(self, items: Sequence[Item], budget: int, collapsed: tuple[int, ...]) -> None:
+        self.items = items
+        self.budget = budget
+        self.collapsed = collapsed
+        self.kept: dict[int, set[int]] = {}
+        self.entry_lens: dict[int, int] = {}
+        self.listing_len = self._compute_listing(())
+
+    def _compute_listing(self, kept_indices: Collection[int]) -> int:
+        return _joined_len(
+            [len(p) for p in _listing_parts(self.items, kept_indices, self.collapsed)]
+        )
+
+    def remaining(self) -> int:
+        return self.budget - _body_len(self.entry_lens, self.listing_len)
+
+    def try_keep(
+        self,
+        index: int,
+        block: int,
+        *,
+        cap: int | None = None,
+        opening_listing: int | None = None,
+    ) -> bool:
+        existing = self.kept.get(index)
+        if existing is not None and block in existing:
+            return False
+        candidate = sorted((existing or set()) | {block})
+        new_entry = entry_chars(self.items[index], candidate)
+        if cap is not None and new_entry > cap:
+            return False
+        if existing is not None:
+            new_listing = self.listing_len
+        elif opening_listing is not None:
+            new_listing = opening_listing
+        else:
+            new_listing = self._compute_listing((*self.kept, index))
+        new_lens = {**self.entry_lens, index: new_entry}
+        if _body_len(new_lens, new_listing) > self.budget:
+            return False
+        self.kept[index] = set(candidate)
+        self.entry_lens[index] = new_entry
+        self.listing_len = new_listing
+        return True
+
+    def fill(
+        self,
+        index: int,
+        groups: Sequence[Sequence[int]],
+        *,
+        cap: int | None = None,
+        ordered_tail: bool = True,
+        allow_first_over_cap: bool = False,
+    ) -> None:
+        """Add blocks from each group; when `ordered_tail`, the final group stops at first miss."""
+        if not any(groups):
+            return
+        # Adding the first block of `index` changes the left-out list the same way regardless
+        # of which block is tried, so compute that new listing length once per `fill`.
+        opening_listing = None if index in self.kept else self._compute_listing((*self.kept, index))
+        if opening_listing is not None:
+            # Skip immediately when even the title alone cannot fit with the new listing.
+            min_entry = len(self.items[index].title) + 2
+            if _body_len({**self.entry_lens, index: min_entry}, opening_listing) > self.budget:
+                return
+        last_group = len(groups) - 1
+        for g_idx, group in enumerate(groups):
+            stop_on_miss = ordered_tail and g_idx == last_group
+            for block in group:
+                if block in self.kept.get(index, ()):
+                    continue
+                use_cap = None if (allow_first_over_cap and index not in self.kept) else cap
+                added = self.try_keep(index, block, cap=use_cap, opening_listing=opening_listing)
+                if added:
+                    opening_listing = None
+                elif stop_on_miss and index in self.kept:
+                    break
+
+    def plan(self) -> Plan:
+        return Plan(
+            kept={index: frozenset(blocks) for index, blocks in self.kept.items()},
+            collapsed=self.collapsed,
+        )
 
 
 def allocate(items: Sequence[Item], budget: int) -> Plan:
-    plan = Plan()
-    has_notes = any(item.blocks for item in items)
-    allowed = int(budget * LISTING_SHARE) if has_notes else budget
-    if (need := _newest_need(items)) and need <= budget // 2:
-        # The list leaves room for the newest release's first block of notes.
-        allowed = min(allowed, budget - need)
-    # The oldest versions go first into one summarised range when the list is too long.
-    while listing_cost(items, plan) > allowed and len(plan.collapsed) < len(items):
-        plan = plan.collapse_next(len(items))
-    room = budget - listing_cost(items, plan)
-    listed = len(plan.listed(items, True))
-    for index, block in _units(items, plan, room):
-        cost = _cost(items, plan, index, block, listed)
-        if cost <= room:
-            room -= cost
-            listed -= index not in plan.kept
-            plan = plan.keep(index, block)
-    return plan
+    full = _full_plan(items, budget)
+    if full is not None:
+        return full
+    collapsed = _collapse_listing(items, budget)
+    alloc = _Builder(items, budget, collapsed)
+    visible = [i for i in range(len(items)) if i not in collapsed and items[i].blocks]
+    if not visible:
+        return alloc.plan()
+    newest, majors, minors, patches, prereleases = _partition(items, visible)
+    groups = {i: _block_groups(items[i]) for i in visible}
+    _allocate_newest(
+        alloc,
+        newest,
+        groups[newest],
+        bool(majors or minors or patches or prereleases),
+        len(majors) + len(minors),
+    )
+    _allocate_majors(alloc, majors, groups)
+    _allocate_minors(alloc, minors, groups)
+    for i in patches:
+        sec, line, _ = groups[i]
+        alloc.fill(i, (sec, line), ordered_tail=False)
+    # Give any leftover budget back to the newest release before patch ordinary lines.
+    alloc.fill(newest, groups[newest])
+    for i in patches:
+        alloc.fill(i, (groups[i][2],))
+    for i in prereleases:
+        alloc.fill(i, groups[i])
+    return alloc.plan()
+
+
+def _full_plan(items: Sequence[Item], budget: int) -> Plan | None:
+    kept = {i: frozenset(range(len(item.blocks))) for i, item in enumerate(items) if item.blocks}
+    entry_lens = {i: entry_chars(items[i], tuple(range(len(items[i].blocks)))) for i in kept}
+    listing_len = _joined_len([len(p) for p in _listing_parts(items, kept, ())])
+    if _body_len(entry_lens, listing_len) <= budget:
+        return Plan(kept=kept)
+    return None
 
 
 def _newest_need(items: Sequence[Item]) -> int:
-    """Room for the newest release with notes to show its first key (or first) block."""
-    newest = next((item for item in items if item.blocks), None)
-    if newest is None:
+    """Room for the newest release with notes to show its highest-priority first block."""
+    with_notes = [i for i, item in enumerate(items) if item.blocks]
+    if not with_notes:
         return 0
-    block = next((b for b in newest.blocks if b.key), newest.blocks[0])
-    return len(newest.title) + PART_SEP + 1 + len(block.text) + 1 + len(newest.marker)
+    stable = [i for i in with_notes if items[i].kind != "prerelease"]
+    newest = items[stable[0] if stable else with_notes[0]]
+    sec, line, ordinary = _block_groups(newest)
+    first = (sec or line or ordinary)[0]
+    return entry_chars(newest, (first,)) + PART_SEP
 
 
-def _units(items: Sequence[Item], plan: Plan, room: int) -> list[tuple[int, int]]:
-    visible = [i for i in range(len(items)) if i not in plan.collapsed and items[i].blocks]
-    if not visible:
-        return []
-    newest, others = visible[0], visible[1:]
-    ranked = sorted(others, key=lambda i: (items[i].patch, i))
-    key = [(i, b) for i in ranked for b, block in enumerate(items[i].blocks) if block.key]
-    rest = [(i, b) for i in ranked for b, block in enumerate(items[i].blocks) if not block.key]
-    own = items[newest].blocks
-    first = [(newest, b) for b, block in enumerate(own) if block.key]
-    ordinary = [(newest, b) for b, block in enumerate(own) if not block.key]
-    # The newest release takes at most half the room before the others' key blocks, and
-    # always its first block, so its notes are never all left out for older releases.
-    head = min(1, len(ordinary))
-    spent = len(own[ordinary[0][1]].text) + 1 if head else 0
-    while head < len(ordinary) and spent + len(own[ordinary[head][1]].text) <= room // 2:
-        spent += len(own[ordinary[head][1]].text) + 1
-        head += 1
-    return [*first, *ordinary[:head], *key, *ordinary[head:], *rest]
+def _collapse_listing(items: Sequence[Item], budget: int) -> tuple[int, ...]:
+    has_notes = any(item.blocks for item in items)
+    allowed = int(budget * LISTING_SHARE) if has_notes else budget
+    if (need := _newest_need(items)) and need <= budget // 2:
+        allowed = min(allowed, budget - need)
+    collapsed: list[int] = []
+    while len(collapsed) < len(items):
+        listing_len = _joined_len([len(p) for p in _listing_parts(items, (), collapsed)])
+        if listing_len <= allowed:
+            break
+        collapsed.append(len(items) - 1 - len(collapsed))
+    return tuple(collapsed)
 
 
-def _cost(items: Sequence[Item], plan: Plan, index: int, block: int, listed: int) -> int:
-    """Characters the reply grows by when this block is kept; `listed` counts the list."""
-    item = items[index]
-    kept = plan.kept.get(index, frozenset())
-    completes = len(kept) + 1 == len(item.blocks)
-    cost = 1 + len(item.blocks[block].text)
-    if kept:
-        return cost - (1 + len(item.marker) if completes else 0)
-    # The release leaves the "left out" list (the whole list when it was the last entry)
-    # and gets its own section.
-    refund = len(item.entry) + (len(LEFT_OUT) + PART_SEP if listed == 1 else 2)
-    section = len(item.title) + PART_SEP + cost + (0 if completes else 1 + len(item.marker))
-    return section - refund
+def _partition(
+    items: Sequence[Item], visible: Sequence[int]
+) -> tuple[int, list[int], list[int], list[int], list[int]]:
+    stable = [i for i in visible if items[i].kind != "prerelease"]
+    newest = stable[0] if stable else visible[0]
+    others = [i for i in visible if i != newest]
+    majors = [i for i in others if items[i].kind == "major"]
+    minors = [i for i in others if items[i].kind == "minor"]
+    patches = [i for i in others if items[i].kind == "patch"]
+    prereleases = [i for i in others if items[i].kind == "prerelease"]
+    return newest, majors, minors, patches, prereleases
+
+
+def _allocate_newest(
+    alloc: _Builder,
+    newest: int,
+    groups: tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]],
+    has_others: bool,
+    major_and_minor_count: int,
+) -> None:
+    if not has_others:
+        alloc.fill(newest, groups)
+        return
+    room = alloc.remaining()
+    # Leave room for major and minor releases before the newest release expands further,
+    # while never giving the newest release less than a single minor's floor share.
+    cap = (
+        max(room // 3, min(MINOR_SHARE_FLOOR, room // 2))
+        if major_and_minor_count >= 2
+        else room // 2
+    )
+    alloc.fill(newest, groups, cap=max(0, cap), allow_first_over_cap=True)
+
+
+def _allocate_majors(
+    alloc: _Builder,
+    majors: Sequence[int],
+    groups: Mapping[int, tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]],
+) -> None:
+    if not majors:
+        return
+    # Pass 2a: fair-share breaking/migration sections (or foothold) so no major is dropped.
+    for pos, i in enumerate(majors):
+        rem = alloc.remaining()
+        if rem <= 0:
+            break
+        share = rem // (len(majors) - pos)
+        sec, line, ordinary = groups[i]
+        if sec or line:
+            alloc.fill(i, (sec, line), cap=share, ordered_tail=False, allow_first_over_cap=True)
+        if i not in alloc.kept:
+            alloc.fill(i, (ordinary,), cap=share, allow_first_over_cap=True)
+    # Pass 2b: fill the rest of each major in order, fair-shared then greedy newest-first.
+    for pos, i in enumerate(majors):
+        rem = alloc.remaining()
+        if rem <= 0:
+            break
+        cap = alloc.entry_lens.get(i, 0) + rem // (len(majors) - pos)
+        alloc.fill(i, groups[i], cap=cap)
+    for i in majors:
+        alloc.fill(i, groups[i])
+
+
+def _allocate_minors(
+    alloc: _Builder,
+    minors: Sequence[int],
+    groups: Mapping[int, tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]],
+) -> None:
+    if not minors:
+        return
+    for pos, i in enumerate(minors):
+        rem = alloc.remaining()
+        if rem <= 0:
+            break
+        share = max(min(MINOR_SHARE_FLOOR, rem), rem // (len(minors) - pos))
+        sec, line, ordinary = groups[i]
+        if sec or line:
+            alloc.fill(i, (sec, line), cap=share, ordered_tail=False)
+        if i not in alloc.kept:
+            alloc.fill(i, (ordinary,), cap=share)
+    for i in minors:
+        alloc.fill(i, groups[i])
 
 
 def render_body(items: Sequence[Item], plan: Plan) -> str:
-    parts = []
+    parts: list[str] = []
     for index in sorted(plan.kept):
         item = items[index]
-        lines = [item.title, *(item.blocks[b].text for b in sorted(plan.kept[index]))]
-        if len(plan.kept[index]) < len(item.blocks):
-            lines.append(item.marker)
+        kept = sorted(plan.kept[index])
+        lines = [item.title, *render_blocks(item.blocks, kept)]
+        if len(kept) < len(item.blocks):
+            lines.append(cut_marker(item, kept))
         parts.append("\n".join(lines))
-    for label, with_notes in ((LEFT_OUT, True), (NO_NOTES, False)):
-        if listed := plan.listed(items, with_notes):
-            parts.append(label + ", ".join(items[i].entry for i in listed))
-    if text := summary(items, plan.collapsed):
-        parts.append(text)
+    parts.extend(_listing_parts(items, plan.kept, plan.collapsed))
     return "\n\n".join(parts)

@@ -8,7 +8,8 @@ from mcp.types import CallToolResult
 
 from hearth import mcp_server
 from hearth.changes.models import ChangesReport, Release, Target
-from hearth.changes.notes import blocks
+from hearth.changes.notes import blocks, render_blocks
+from hearth.changes.ranges import collapse_versions
 from hearth.changes.render import render_changes
 from hearth.daemon.schemas import ChangesRequest
 from tests.support.reply_service import installed_replies
@@ -61,16 +62,25 @@ def test_breaking_lines_and_the_blocks_under_their_heading_are_key() -> None:
         "* Python 3.9 support dropped\n\n### Features\n* fast path\n"
         "* `old_api` is deprecated\n\n**Removed:**\n* `x`\n\n```py\nrun(1)\n"
     )
-    assert [(b.text.splitlines()[0], b.key) for b in found] == [
-        ("Intro paragraph.", False),
-        ("### ⚠ Breaking changes", True),
-        ("* Python 3.9 support dropped", True),
-        ("### Features", False),
-        ("* `old_api` is deprecated", True),
-        ("**Removed:**", True),
-        ("```py", True),  # still under the bold "Removed" heading
+    assert [
+        (b.text.splitlines()[0], [h.text for h in b.headings], b.section_key, b.key) for b in found
+    ] == [
+        ("Intro paragraph.", [], False, False),
+        ("* `run()` takes a timeout", ["### ⚠ Breaking changes"], True, True),
+        ("* Python 3.9 support dropped", ["### ⚠ Breaking changes"], True, True),
+        ("* fast path", ["### Features"], False, False),
+        ("* `old_api` is deprecated", ["### Features"], False, True),
+        ("* `x`", ["### Features", "**Removed:**"], True, True),
+        ("```py", ["### Features", "**Removed:**"], True, True),
     ]
     assert found[-1].text.endswith("```")  # an unclosed fence is closed
+    # Rendering every block restores each heading once above its children.
+    assert render_blocks(found, range(len(found)))[:4] == [
+        "Intro paragraph.",
+        "### ⚠ Breaking changes",
+        "* `run()` takes a timeout",
+        "* Python 3.9 support dropped",
+    ]
 
 
 def test_whole_reply_lists_every_release_newest_first() -> None:
@@ -108,7 +118,11 @@ def test_trimming_keeps_newest_then_key_blocks_then_minors_before_patches() -> N
     assert "`legacy=` is deprecated" in notes  # a patch's key line beats ordinary lines
     assert FILLER + "minor 7" in notes  # a minor release before the patches
     assert FILLER + "patch 19" not in notes
-    assert "[notes cut; all of them: https://github.com/o/r/releases/tag/v2.8.3]" in notes
+    assert re.search(
+        r"\[notes cut: [\d,]+ of [\d,]+ chars left out; full notes: "
+        r"https://github\.com/o/r/releases/tag/v2\.8\.3\]",
+        notes,
+    )
     assert "releases/tag/v2.9.0]" not in notes and "releases/tag/v3.0.0]" not in notes
     assert "Cut to fit max_chars=3,000: notes of " in reply
 
@@ -123,7 +137,11 @@ def test_a_long_newest_release_leaves_room_for_older_breaking_lines() -> None:
     notes = _notes(render_changes(report, 3000))
     assert FILLER + "0" in notes and FILLER + "59" not in notes
     assert "`legacy=` is deprecated" in notes
-    assert "[notes cut; all of them: https://github.com/o/r/releases/tag/v3.0.0]" in notes
+    assert re.search(
+        r"\[notes cut: [\d,]+ of [\d,]+ chars left out; full notes: "
+        r"https://github\.com/o/r/releases/tag/v3\.0\.0\]",
+        notes,
+    )
 
 
 def _many(count: int, size: int) -> ChangesReport:
@@ -143,10 +161,14 @@ def test_minimum_size_summarises_old_versions_and_maximum_shows_more() -> None:
     small, large = render_changes(_many(300, 2000), 1500), render_changes(_many(300, 2000), 30_000)
     assert len(small) <= 1500 and len(large) <= 30_000
     assert "## 1.300.0 · " in small  # the newest release keeps some notes
-    assert re.search(r"Older releases not listed one by one: \d+, from 1\.1\.0 \(", small)
+    assert re.search(r"1\.1\.0 to 1\.29\d\.0 \(29\d releases\)", small)
     assert large.count("\n## ") > small.count("\n## ")
     assert "pass a larger max_chars (up to 30,000)" in small
     assert "pass a later since" in large
+    # A non-collapsible list of 300 releases without notes still summarises the oldest ones.
+    no_notes_small = render_changes(_many(300, 0), 1500)
+    assert len(no_notes_small) <= 1500
+    assert re.search(r"Older releases not listed one by one: \d+, from 1\.1\.0 \(", no_notes_small)
 
 
 def test_no_release_notes_names_the_changelog() -> None:
@@ -157,11 +179,20 @@ def test_no_release_notes_names_the_changelog() -> None:
         changelog="https://docs.example.org/releases/",
         skipped_prereleases=2,
     )
-    reply = render_changes(report)
-    assert "Without release notes: 5.2.1 (2026-01-03), 5.2.0 (2026-01-02)" in reply
-    assert reply.endswith(
+    mcp_reply = render_changes(report)
+    assert "Without release notes: 5.2.1 (2026-01-03), 5.2.0 (2026-01-02)" in mcp_reply
+    assert (
         "Not available: 2 pre-releases left out; https://github.com/o/r publishes no GitHub "
         "releases; changelog: https://docs.example.org/releases/."
+    ) in mcp_reply
+    assert mcp_reply.endswith(
+        'Next step: scrape {"url": "https://docs.example.org/releases/", '
+        '"query": "changes since 2025-11-18"}'
+    )
+    cli_reply = render_changes(report, source="cli")
+    assert cli_reply.endswith(
+        "Next step: hearth scrape --query 'changes since 2025-11-18' "
+        "https://docs.example.org/releases/"
     )
 
 
@@ -241,3 +272,185 @@ def test_prereleases_listed_when_the_current_version_is_one() -> None:
         "Releases since 2025-11-18: 2 (pre-releases included: the current version is one)" in reply
     )
     assert "## 2.0.0-rc.2 · 2026-01-03 · pre-release" in reply
+
+
+def test_order_of_preference_newest_majors_minors_patches_prereleases() -> None:
+    def block(label: str, count: int) -> str:
+        return "\n".join(f"{FILLER}{label} {n}" for n in range(count))
+
+    # Dates are deliberately interleaved: a backported patch and an unreleased beta are
+    # newer than the majors, yet majors must still outrank minors, patches and pre-releases.
+    report = _report(
+        _release("5.0.0-beta.1", 60, block("pre", 10), prerelease=True),
+        _release("4.1.2", 55, block("newest", 6)),
+        _release(
+            "3.9.5",
+            50,
+            "* This version contains a breaking change in patch backport\n" + block("patch", 10),
+        ),
+        _release("4.1.0", 40, block("minor", 10)),
+        _release("4.0.0", 30, "See MIGRATION.md for v4."),
+        _release("3.0.0", 10, "See MIGRATION.md for v3."),
+    )
+    # Tight budget: newest + both majors must appear before minor, patch or pre-release.
+    tight = _notes(render_changes(report, 1500))
+    assert "## 4.1.2 · " in tight
+    assert "## 4.0.0 · " in tight and "See MIGRATION.md for v4." in tight
+    assert "## 3.0.0 · " in tight and "See MIGRATION.md for v3." in tight
+    assert "## 5.0.0-beta.1 · " not in tight
+    assert "## 3.9.5 · " not in tight
+    # Larger budget: minor enters ahead of the pre-release, which comes last.
+    medium = _notes(render_changes(report, 2400))
+    assert "## 4.1.0 · " in medium and "## 5.0.0-beta.1 · " not in medium
+
+
+def test_major_release_cut_inside_keeps_priority_sections_and_reports_omitted_amount() -> None:
+    major_notes = "\n".join(
+        [
+            "### Features",
+            *(f"{FILLER}feat {n}" for n in range(25)),
+            "### Breaking Changes",
+            "* Removed `legacy_client()`",
+            "### Migration Guide",
+            "* Replace `legacy_client()` with `Client()`",
+            "### Removals",
+            "* Dropped `v1` config format",
+            "### Deprecations",
+            "* `timeout_ms` is deprecated in favor of `timeout_s`",
+            "### Bug Fixes",
+            *(f"{FILLER}fix {n}" for n in range(25)),
+        ]
+    )
+    report = _report(
+        _release("2.1.0", 40, "### Features\n* small newest release"),
+        _release("2.0.0", 20, major_notes),
+    )
+    reply = render_changes(report, 2200)
+    notes = _notes(reply)
+    assert len(reply) <= 2200
+    assert "## 2.0.0 · " in notes
+    # Every priority section (breaking, migration, removals, deprecations) is kept.
+    for expected in (
+        "### Breaking Changes",
+        "* Removed `legacy_client()`",
+        "### Migration Guide",
+        "* Replace `legacy_client()` with `Client()`",
+        "### Removals",
+        "* Dropped `v1` config format",
+        "### Deprecations",
+        "* `timeout_ms` is deprecated in favor of `timeout_s`",
+    ):
+        assert expected in notes
+    # Features fill remaining room in order from the start; later bug fixes are left out.
+    assert FILLER + "feat 0" in notes and FILLER + "fix 24" not in notes
+    assert re.search(
+        r"\[notes cut: [\d,]+ of [\d,]+ chars left out; full notes: "
+        r"https://github\.com/o/r/releases/tag/v2\.0\.0\]",
+        notes,
+    )
+
+
+def test_cut_entry_never_shows_a_heading_without_its_parents() -> None:
+    nested = "\n".join(
+        [
+            "## v1.19.0 (2025-10-16)",
+            "### 1. Enhancements",
+            "#### Elixir",
+            *(f"{FILLER}enh {n}" for n in range(25)),
+            "#### IEx",
+            "* `:continuation_prompt` is no longer supported",
+            "### 2. Potential breaking changes",
+            "#### Mix",
+            "* Shell expansion changed in `mix cmd`",
+            "### 3. Bug fixes",
+            "#### Core",
+            *(f"{FILLER}bug {n}" for n in range(25)),
+        ]
+    )
+    report = _report(
+        _release("v1.20.0", 40, "### Features\n* latest"),
+        _release("v1.19.0", 20, nested),
+    )
+    notes = _notes(render_changes(report, 1800))
+    entry = notes.split("## v1.19.0", 1)[1]
+    assert "#### Mix" in entry and "### 2. Potential breaking changes" in entry
+    assert entry.index("## v1.19.0 (2025-10-16)") < entry.index("### 2. Potential breaking changes")
+    assert entry.index("### 2. Potential breaking changes") < entry.index("#### Mix")
+    if "#### IEx" in entry:
+        assert "### 1. Enhancements" in entry
+        assert entry.index("### 1. Enhancements") < entry.index("#### IEx")
+
+
+def test_range_collapsing_runs_singletons_splits_and_non_numeric() -> None:
+    # Interleaved backports collapse per line; singletons and non-numeric strings stay as-is.
+    versions = [
+        "8.3.8",
+        "8.2.6",
+        "8.3.7",
+        "8.3.6",
+        "8.3.5",
+        "8.3.4",
+        "8.3.3",
+        "8.3.2",
+        "8.3.1",
+        "nightly-alpha",
+        "spring-2026",
+    ]
+    entries = [f"{v} (2026-01-01)" for v in versions]
+    assert collapse_versions(versions, entries) == [
+        "8.3.1 to 8.3.8 (8 releases)",
+        "8.2.6 (2026-01-01)",
+        "nightly-alpha (2026-01-01)",
+        "spring-2026 (2026-01-01)",
+    ]
+    # A shown version in the middle splits the run so it is never implied to be left out.
+    assert collapse_versions(
+        ["8.3.8", "8.3.7", "8.3.6", "8.3.4", "8.3.3"],
+        [f"{v} (2026-01-01)" for v in ("8.3.8", "8.3.7", "8.3.6", "8.3.4", "8.3.3")],
+        shown=["8.3.5"],
+    ) == [
+        "8.3.6 to 8.3.8 (3 releases)",
+        "8.3.3 to 8.3.4 (2 releases)",
+    ]
+    # A single version alone has no range syntax.
+    assert collapse_versions(["1.0.1"], ["1.0.1 (2026-01-02)"]) == ["1.0.1 (2026-01-02)"]
+    # Consecutive X.Y.0 singletons collapse; a cut reply names how to fetch one release.
+    report = _report(
+        _release("2.0.0", 50, "\n".join(f"{FILLER}a {n}" for n in range(40))),
+        *(_release(f"1.0.{n}", n, f"{FILLER}p {n}") for n in range(8, 0, -1)),
+        _release("custom-build", 0, f"{FILLER}c"),
+    )
+    cli_reply = render_changes(report, 1800, source="cli")
+    assert "1.0.1 to 1.0.8 (8 releases)" in cli_reply
+    assert "custom-build (2026-01-01)" in cli_reply
+    assert "hearth scrape https://github.com/o/r/releases/tag/v<version>" in cli_reply
+
+
+def test_prerelease_with_and_without_final_release_in_range() -> None:
+    report = _report(
+        _release("3.0.0-beta.1", 50, "* upcoming beta", prerelease=True),
+        _release("2.0.0", 40, "* final 2.0"),
+        _release("2.0.0-rc.1", 35, "* rc1 notes", prerelease=True),
+        _release("2.0.0-alpha.1", 30, "* alpha1 notes", prerelease=True),
+        _release("2.0.0.dev1", 25, "* dev1 notes"),  # suffix detected even if flag is False
+        _release("1.5.0", 10, "* older minor"),
+    )
+    reply = render_changes(report)
+    notes = _notes(reply)
+    # Pre-releases whose final release (2.0.0) is in the range are dropped completely.
+    for dropped in ("2.0.0-rc.1", "2.0.0-alpha.1", "2.0.0.dev1"):
+        assert dropped not in reply
+    assert "3 pre-releases left out" in reply
+    # Pre-release without a final release in the range stays.
+    assert "## 3.0.0-beta.1 · " in notes and "* upcoming beta" in notes
+    # Under a tight budget, the orphan pre-release comes last (dropped before 2.0.0 and 1.5.0).
+    tight_report = _report(
+        _release(
+            "3.0.0-beta.1", 50, "\n".join(f"{FILLER}pre {n}" for n in range(15)), prerelease=True
+        ),
+        _release("2.0.0", 40, "\n".join(f"{FILLER}maj {n}" for n in range(15))),
+        _release("1.5.0", 10, "\n".join(f"{FILLER}min {n}" for n in range(15))),
+    )
+    tight_notes = _notes(render_changes(tight_report, 1800))
+    assert "## 2.0.0 · " in tight_notes and "## 1.5.0 · " in tight_notes
+    assert "## 3.0.0-beta.1 · " not in tight_notes
