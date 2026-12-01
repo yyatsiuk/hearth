@@ -40,6 +40,7 @@ class Heading:
     level: int
     text: str
     top: float
+    source: TextBlock | None = None
 
 
 Item = TextBlock | Heading | PdfTable
@@ -97,7 +98,7 @@ def _numbered(item: Item) -> bool:
     return isinstance(item, TextBlock) and bool(item.lines) and item.lines[0].text[:1].isdigit()
 
 
-def _split(block: TextBlock, count: int) -> tuple[TextBlock, ...]:
+def split_block(block: TextBlock, count: int) -> tuple[TextBlock, ...]:
     if count >= len(block.lines):
         return (block,)
     parts = (block.lines[:count], block.lines[count:])
@@ -143,9 +144,9 @@ def _place(items: list[Item], mark: Bookmark, start: int) -> tuple[list[Item], i
         index, count, fuzzy = match
         block = items[index]
         assert isinstance(block, TextBlock)
-        head, *rest = _split(block, count)
+        head, *rest = split_block(block, count)
         text = mark.title if fuzzy else " ".join(head.text.split())
-        heading = Heading(mark.level, text, head.bbox[1])
+        heading = Heading(mark.level, text, head.bbox[1], head)
         return [*items[:index], heading, *rest, *items[index + 1 :]], index + 1
     # No visible text matches: open the section where the destination points (or page top).
     y = mark.y if mark.y is not None else float("-inf")
