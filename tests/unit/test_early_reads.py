@@ -212,10 +212,14 @@ async def test_labelled_value_shortcut_needs_independent_readings_and_no_contrar
         async def _render(self, url: str, script: Script) -> Document:
             doc = await super()._render(url, script)
             kg = "120" if "rival" in url else "100"
-            return doc.model_copy(update={"markdown": f"Maximum weight: {kg} kg."})
+            text = f"Maximum weight: {kg} kg."
+            if "agree.test" in url:
+                text = f"The vessel specification states a maximum weight of {kg} kg."
+            return doc.model_copy(update={"markdown": text})
 
     for third, snippet, wait in (
         ("agree.test", "", False),
+        ("mirror.test", "", True),
         ("rival.test", "", True),
         ("a.first.test", "", True),
         ("agree.test", "Maximum weight: 120 kg.", True),

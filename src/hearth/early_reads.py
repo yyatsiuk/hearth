@@ -19,8 +19,10 @@ from collections import Counter
 from collections.abc import Sequence
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
-from hearth.evidence_official import named_publisher, watch_primary_listings
+from hearth.evidence_bodies import ReadPriority, read_priority
+from hearth.evidence_official import watch_primary_listings
 from hearth.evidence_values import Citation, Target, citations, independent, target
+from hearth.evidence_works import work_groups, work_keys
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
@@ -74,6 +76,7 @@ class EarlyReadSet(ReadSet):
         )
         self._target: Target | None = None
         self._listed: set[str] = set()
+        self._work_keys: dict[int, frozenset[str]] = {}
         self._claims: dict[int, list[Citation]] = {}
         self._reply_at = math.inf
         self._early: dict[tuple[str, str, str], _Page] = {}
@@ -110,13 +113,20 @@ class EarlyReadSet(ReadSet):
         reply_after_s: float = 0,
         question: str = "",
         snippets: Sequence[str] = (),
+        titles: Sequence[str] = (),
     ) -> None:
         """The search's final order; the pages begun early keep their place or end."""
         self._ordered = True
         self.deadline = deadline
         marked = self._primary_listings.close()
-        primary = marked | frozenset(url for url in urls if named_publisher(url, question))
-        self._set_order(urls, primary=primary)
+        self._set_order(urls)
+        for page in self._pages:
+            title = titles[page.index] if page.index < len(titles) else ""
+            page.priority = (
+                ReadPriority.OWNER
+                if page.url in marked
+                else read_priority(page.url, title, question)
+            )
         first = self._first_pages()
         if self._allow_early_reply and reply_after_s:
             self._reply_at = self.clock() + reply_after_s
@@ -133,7 +143,7 @@ class EarlyReadSet(ReadSet):
         for page in first:
             if (early := self._early.pop(page_key(page.url), None)) is not None:
                 early.index, early.url = page.index, page.url
-                early.primary = page.primary
+                early.priority = page.priority
                 self._pages[page.index] = early
                 self.kept_early += 1
                 early.moved()  # it has a rank now (host_order.py)
@@ -262,10 +272,13 @@ class EarlyReadSet(ReadSet):
                 return False
             if page.read and page.task is not None and page.index not in self._claims:
                 doc = page.task.result()
+                self._work_keys[page.index] = work_keys(page.url, doc)
                 self._claims[page.index] = citations(
                     self._target, page.index, doc.final_url, doc.markdown
                 )
-        groups = independent(c for claims in self._claims.values() for c in claims)
+        groups = independent(
+            (c for claims in self._claims.values() for c in claims), work_groups(self._work_keys)
+        )
         return (
             len(groups) == 1
             and self._listed <= groups.keys()
