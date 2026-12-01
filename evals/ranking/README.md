@@ -110,19 +110,39 @@ unset HEARTH_HOME
 split=held-out
 # For the public copy instead:
 # export HEARTH_HOME="$HOME/.hearth/evals/ranking-public"; split=public
-for arm in main branch; do
-  if [ "$arm" = main ]; then src="$work/src"; else src="$kit/src"; fi
+for arm in aliases period; do
+  mkdir "$work/$arm"
+  git archive origin/main src | tar -xf - -C "$work/$arm"
+done
+git archive HEAD src/hearth/search/page_alias.py src/hearth/search/same_page.py |
+  tar -xf - -C "$work/aliases"
+git archive HEAD src/hearth/search/freshness.py | tar -xf - -C "$work/period"
+for arm in main aliases period branch; do
+  case "$arm" in
+    main) src="$work/src" ;;
+    branch) src="$kit/src" ;;
+    *) src="$work/$arm/src" ;;
+  esac
   PYTHONPATH="$src:$kit" "$python" -m evals.ranking.replay run \
     --split "$split" --output "$work/$arm.json"
 done
-PYTHONPATH="$kit/src:$kit" "$python" -m evals.ranking.replay compare \
-  --before "$work/main.json" --after "$work/branch.json" --changed "$work/changed.jsonl"
+for arm in aliases period branch; do
+  PYTHONPATH="$kit/src:$kit" "$python" -m evals.ranking.replay compare \
+    --before "$work/main.json" --after "$work/$arm.json" --changed "$work/$arm-changed.jsonl"
+done
 ```
 
-The comparison prints aggregate nDCG@10 and paired query-bootstrap intervals by the
-collection's category. The JSONL contains query IDs and both top tens, including changes
-with identical grades. The score uses the same ideal grades for both arms, counts a known
-unreadable page as zero and excludes unknown volume failures. Both displayed orders must
+Each comparison prints URL nDCG@10 and distinct-text nDCG@10, overall and by category,
+with 95% paired query-bootstrap intervals for the differences. The second metric awards
+the first occurrence of a text its own URL's grade. Each later copy occupies its scored
+position with zero gain. For its ideal order, each text can earn its highest judged grade
+once. Missing or blank Markdown leaves each URL independent. Text equality uses the pair
+audit's normalization of whitespace, Mermaid IDs and Markdown link destinations.
+The two intermediate arms apply each production change separately to main.
+
+Each JSONL file contains query IDs and both top tens, including changes with identical
+grades. Both scores count a known unreadable page as zero and exclude unknown volume failures
+before assigning positions or detecting copies. Both displayed orders must
 have judgments for a query to be scored under the default complete-case rule. Add
 `--judged-only` to the comparison for a sensitivity analysis across partial pools as well.
 This removes missing judgments from both lists before scoring. The changed-order file

@@ -9,11 +9,14 @@ import json
 import statistics
 from collections import defaultdict
 from datetime import date
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import httpx
-from evals.ranking.pool import DUCKDUCKGO, DUCKDUCKGO_PLAIN, ENGINE_ORDER, HOME, held_out
+from evals.ranking import pool
+from evals.ranking.content_score import content_ndcg, stored_text_key
+from evals.ranking.pool import DUCKDUCKGO, DUCKDUCKGO_PLAIN, ENGINE_ORDER, held_out
 from evals.ranking.score import bootstrap, ndcg, split_judgments
 
 from hearth.models import SearchOptions
@@ -89,7 +92,7 @@ async def run(split: str, output: Path) -> None:
     rows = {}
     client = offline_client()
     try:
-        for path in sorted((HOME / "candidates").glob("*.json")):
+        for path in sorted((pool.HOME / "candidates").glob("*.json")):
             if not (path.stem.startswith("pub-") if split == "public" else held_out(path.stem)):
                 continue
             raw = path.read_bytes()
@@ -115,13 +118,15 @@ def compare(before: Path, after: Path, changed: Path, *, judged_only: bool = Fal
         raise SystemExit("run IDs differ")
     differences: list[dict[str, Any]] = []
     groups: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    content_groups: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    text_key = cache(stored_text_key)
     categories = sorted({a["category"] for a in old.values()})
     for qid in sorted(old):
         a, b = old[qid], new[qid]
         if (a["pool"], a["day"]) != (b["pool"], b["day"]):
             raise SystemExit("run inputs or replay dates differ")
         urls = [a["urls"], b["urls"]]
-        path = HOME / "judgments" / f"{qid}.json"
+        path = pool.HOME / "judgments" / f"{qid}.json"
         grades, unknown = (
             split_judgments(json.loads(path.read_text())) if path.exists() else ({}, set())
         )
@@ -136,15 +141,24 @@ def compare(before: Path, after: Path, changed: Path, *, judged_only: bool = Fal
         left, right = [
             ndcg([grades[u] or 0 for u in order if u in grades], ideal, 10) for order in urls
         ]
-        groups["overall"].append((left, right))
-        groups[a["category"]].append((left, right))
+        texts = {u: text_key(u) for u in grades}
+        content_left, content_right = (content_ndcg(order, grades, texts) for order in urls)
+        for category in ("overall", a["category"]):
+            groups[category].append((left, right))
+            content_groups[category].append((content_left, content_right))
     changed.write_text("".join(json.dumps(row) + "\n" for row in differences))
     print(f"{len(differences)} changed top tens / {len(old)} pools")
     if not groups:
         raise SystemExit("no fully judged orders")
+    for label, results in (("URL nDCG@10", groups), ("Distinct-text nDCG@10", content_groups)):
+        print(label)
+        _print_intervals(["overall", *categories], results)
+
+
+def _print_intervals(categories: list[str], groups: dict[str, list[tuple[float, float]]]) -> None:
     print("category  n  before  after  paired difference  95% bootstrap")
-    for category in ["overall", *categories]:
-        pairs = groups[category]
+    for category in categories:
+        pairs = groups.get(category, [])
         if not pairs:
             print(f"{category}  0  n/a")
             continue

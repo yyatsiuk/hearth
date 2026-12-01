@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from evals.ranking import replay
+from evals.ranking import pool, replay
 
 
 async def test_pool_replay_filters_before_taking_ten_and_uses_plain_words() -> None:
@@ -29,7 +29,7 @@ async def test_pool_replay_filters_before_taking_ten_and_uses_plain_words() -> N
 def test_paired_score_reports_incomplete_pool_changes_without_printing_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(replay, "HOME", tmp_path)
+    monkeypatch.setattr(pool, "HOME", tmp_path)
     judgments = tmp_path / "judgments"
     judgments.mkdir()
     for qid in ("pub-1", "pub-2"):
@@ -47,7 +47,8 @@ def test_paired_score_reports_incomplete_pool_changes_without_printing_text(
         path.write_text(json.dumps(run))
     replay.compare(before, after, changes)
     out = capsys.readouterr().out
-    assert "overall  1 " in out and "unjudged-secret" not in out
+    assert out.count("overall  1 ") == 2 and "unjudged-secret" not in out
+    assert "URL nDCG@10" in out and "Distinct-text nDCG@10" in out
     assert [json.loads(line)["id"] for line in changes.read_text().splitlines()] == [
         "pub-1",
         "pub-2",
