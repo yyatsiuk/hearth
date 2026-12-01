@@ -293,14 +293,14 @@ def document_dates(doc: Document, *, header: bool = False) -> tuple[StatedPeriod
         if (when := parse_when(doc.meta.get(key, ""))) and plausible(when, doc.fetched_at):
             period = _calendar(when.day)
             page = found.get(kind)
-            # A release in the text may postdate a static site's metadata (Kubernetes).
-            # It bounds the page's age but is not itself an update or publication date.
+            # A release already past at fetch time can contradict metadata (Kubernetes).
+            # A future conference or support deadline says nothing about the page's age.
             if (
                 header
                 and kind == "Updated"
                 and kind not in stated_kinds
                 and period
-                and _later_text_date(doc.markdown, period.last)
+                and _later_text_date(doc.markdown, period.last, doc.fetched_at.date())
             ):
                 continue
             if period and not (kind in stated_kinds and page and _apart(page.period, period)):
@@ -319,9 +319,12 @@ def document_dates(doc: Document, *, header: bool = False) -> tuple[StatedPeriod
 _LINK_TARGET = re.compile(r"\]\([^\n)]*\)|https?://[^\s<>]+|<!--.*?-->", re.S)
 
 
-def _later_text_date(markdown: str, after: date) -> bool:
+def _later_text_date(markdown: str, after: date, through: date) -> bool:
     visible = _LINK_TARGET.sub(" ", markdown)
-    return any((p := _calendar(m[0])) and p.first > after for m in _DATE_TOKEN.finditer(visible))
+    return any(
+        (p := _calendar(m[0])) and after < p.first and p.last <= through
+        for m in _DATE_TOKEN.finditer(visible)
+    )
 
 
 def _apart(page: Period, meta: Period) -> bool:
