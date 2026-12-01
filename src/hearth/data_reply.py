@@ -1,9 +1,11 @@
 """Choose the reply for a typed document: records, fields by path, a selection or a shape."""
 
-from dataclasses import dataclass
+import shlex
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from hearth import sdmx_json
+from hearth.caller import arg, command, data_body, scrape_step, sizing, words
 from hearth.data_output import Question, matching_reply
 from hearth.data_shape import MAX_ROWS, PREVIEW_CHARS, preview
 from hearth.data_tree import Data, exact_path, parse
@@ -15,19 +17,27 @@ from hearth.json_rows import names_a_field, rows_view
 from hearth.json_terms import Ask
 from hearth.xml_lists import harmonized
 
-_RAW = "Use save_to (CLI: -o) for all data, or omit query and set offset=0 to page."
-_BODY = "save_to (CLI: -o) with a path ending in .json writes the exact JSON body."
-_XML_BODY = "save_to (CLI: -o) with a path ending in .xml, .atom or .rss writes the exact XML body."
 # Short JSON responses often contain only a handful of complete records.
 _SMALL_JSON_CHARS = 8 * 1024
 EMPTY = "The source answered with an empty list: no record matched this request."
+
+
+def _raw_step() -> str:
+    if sizing():
+        return "Use save_to (CLI: -o) for all data, or omit query and set offset=0 to page."
+    if command() != "scrape":
+        return "Get all data with " + scrape_step('save_to="p.md"', "-o FILE") + "."
+    return (
+        f"Use {arg('save_to')} for all data, or omit {arg('query')} "
+        f"and set {arg('offset', 0)} to page."
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class DataReply:
     label: str
     body: str
-    footer: str = _RAW
+    footer: str = field(default_factory=_raw_step)
 
 
 def render_data(
@@ -72,7 +82,7 @@ def _xml_rows(
             return None
         if query:
             return _field_view(value, found, query, limit, at, objects=False)
-        return _rows(found, value, limit, offset or 0, None, _XML_BODY)
+        return _rows(found, value, limit, offset or 0, None, data_body(xml=True))
     except (ValueError, RecursionError):
         return None
 
@@ -151,28 +161,38 @@ def _field_view(
         return None
     ask = Ask.of(q.words, q.names, query)
     if isinstance(found, Records) and names_a_field(found, ask):
-        body = _BODY if objects else _XML_BODY
+        body = data_body(xml=not objects)
         single = _single(found, value, limit, ask) if objects else None
         return single or _rows(found, value, limit, 0, ask, body)
     if objects and found is None and isinstance(value, dict):
         view = object_view(value, limit, ask) if object_names_a_field(value, ask) else None
         if view is not None:
-            return DataReply("Fields by path, the asked ones first:", view.body, _BODY)
+            return DataReply("Fields by path, the asked ones first:", view.body, data_body())
     return None
 
 
 def _rows(
-    found: Records, value: Data, limit: int, start: int, ask: Ask | None, body: str = _BODY
+    found: Records, value: Data, limit: int, start: int, ask: Ask | None, body: str | None = None
 ) -> DataReply:
+    body = body or data_body()
     where = dotted(found.path)
     if start and start >= len(found.items):
-        past = f"offset={start} is past the last record: {where} holds {len(found.items):,}."
+        past = (
+            f"{arg('offset', start)} is past the last record: {where} holds {len(found.items):,}."
+        )
         return DataReply("Records:", past, body)
     reply = rows_view(found, value, limit, start, ask)
     if ask:
-        step = "Omit query to list the records in order; "
+        step = (
+            f"Omit {arg('query')} to list the records in order; " if command() == "scrape" else ""
+        )
     elif reply.next_offset is not None:
-        step = f"Next records: offset={reply.next_offset}; "
+        next_rows = (
+            arg("offset", reply.next_offset)
+            if command() == "scrape"
+            else scrape_step(f"offset={reply.next_offset}", f"--offset {reply.next_offset}")
+        )
+        step = f"Next records: {next_rows}; "
     else:
         step = ""
     label = "Records, one line each, the asked fields first:" if ask else "Records, one line each:"
@@ -204,5 +224,14 @@ def _empty(value: Data, found: NoRecords) -> DataReply:
 
 
 def _object_footer(example: str, *, raw: bool = True) -> str:
-    query = f"Query a path such as {example} for one value whole; " if example else ""
-    return query + ("offset=0 pages the raw body; " if raw else "") + _BODY
+    query = (
+        words(
+            f"Query a path such as {example} for one value whole; ",
+            f"Use --query {shlex.quote(example)} for one value whole; ",
+        )
+        if example
+        else ""
+    )
+    if command() != "scrape":
+        return data_body()
+    return query + (f"{arg('offset', 0)} pages the raw body; " if raw else "") + data_body()

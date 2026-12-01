@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from starlette.responses import StreamingResponse
 
 from hearth import registry
+from hearth.caller import replying
 from hearth.daemon import tool_registry
 from hearth.daemon.evidence import _disconnected
 from hearth.daemon.jobs import JobFailed
@@ -88,11 +89,12 @@ def register(app: FastAPI, reads: Reads) -> None:
     async def tool_reply(name: str, body: ReplyCall, request: Request) -> ToolResult:
         token = current.set(ToolCall(body, request, reads))
         try:
-            reply = await (
-                _while_connected(name, body, request)
-                if name in _DISCONNECT_SENSITIVE or registry.facts(name).stop_on_disconnect
-                else _run(name, body)
-            )
+            with replying(body.source, name, body.tool_set):
+                reply = await (
+                    _while_connected(name, body, request)
+                    if name in _DISCONNECT_SENSITIVE or registry.facts(name).stop_on_disconnect
+                    else _run(name, body)
+                )
         finally:
             current.reset(token)
         if isinstance(reply, StreamingResponse):

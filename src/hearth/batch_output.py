@@ -10,7 +10,9 @@ how many pages were shortened and that `out_dir` writes them whole.
 """
 
 from collections.abc import Sequence
+from contextlib import nullcontext
 
+from hearth.caller import arg, notice_budget, sizing, words
 from hearth.document_output import _bounded, _head, aggregate_document
 from hearth.models import Document
 from hearth.passage_history import History
@@ -34,31 +36,58 @@ _PROBES = 10
 def render_batch(
     documents: Sequence[Document], max_chars_each: int = 8000, query: str | None = None
 ) -> str:
-    seen: History = {}
-    pages = [
-        f"## {index}\n" + aggregate_document(doc, max_chars_each, query, seen)
-        for index, doc in enumerate(documents, 1)
+    # A narrowly fitting batch can have a longer quoted CLI section selector.
+    # Prefer the established cuts and still enforce the wire cap in that case.
+    for sizing_context in (notice_budget(), nullcontext()):
+        with sizing_context:
+            limits, shortened = _limits(documents, max_chars_each, query)
+        seen: History = {}
+        pages = [_note(shortened, len(documents))] if shortened else []
+        for i, (doc, limit) in enumerate(zip(documents, limits, strict=True), 1):
+            head = f"## {i}\n"
+            pages.append(
+                _left_out(head, doc, query)
+                if limit is None
+                else head + aggregate_document(doc, limit, query, seen)
+            )
+        text = "\n\n".join(pages)
+        if len(text) <= BATCH_CHARS:
+            return text
+    raise AssertionError("batch exceeded its measured reply size")
+
+
+def _limits(
+    documents: Sequence[Document], max_chars_each: int, query: str | None
+) -> tuple[list[int | None], int]:
+    limits: list[int | None] = [max_chars_each] * len(documents)
+    shortened = 0
+    measured: History = {}
+    sizes = [
+        len(f"## {i}\n") + len(aggregate_document(doc, max_chars_each, query, measured))
+        for i, doc in enumerate(documents, 1)
     ]
-    text = "\n\n".join(pages)
-    if len(text) <= BATCH_CHARS:
-        return text
-    return _fitted(documents, [len(page) for page in pages], max_chars_each, query)
+    if sum(sizes) + 2 * (len(sizes) - 1) > BATCH_CHARS:
+        return _fitted(documents, sizes, max_chars_each, query)
+    return limits, shortened
 
 
 def _note(shortened: int, total: int) -> str:
+    dest = "out_dir (CLI: -o)" if sizing() else arg("out_dir")
     return (
         f"Shortened to fit {BATCH_CHARS:,} characters: {shortened} of {total} pages. "
-        "Pass out_dir (CLI: -o) to write every page whole."
+        f"Pass {dest} to write every page whole."
     )
 
 
-def _fitted(documents: Sequence[Document], sizes: list[int], limit: int, query: str | None) -> str:
+def _fitted(
+    documents: Sequence[Document], sizes: list[int], limit: int, query: str | None
+) -> tuple[list[int | None], int]:
     total = len(documents)
     left = BATCH_CHARS - len(_note(total, total)) - 2 * total
     # What each page needs at the least: its address and status alone.
     least = [len(_left_out(f"## {i}\n", doc, query)) for i, doc in enumerate(documents, 1)]
     seen: History = {}
-    pages: list[str] = []
+    limits: list[int | None] = []
     shortened = 0
     for index, doc in enumerate(documents, 1):
         # Shared again for each page, so what a page leaves unused goes to the pages after it.
@@ -66,11 +95,11 @@ def _fitted(documents: Sequence[Document], sizes: list[int], limit: int, query: 
         # A page with no room for text in its share may take the least text from the pages
         # after it while each keeps room for its status: the caller's first pages first.
         most = left - sum(least[index:])
-        page, cut = _page(index, doc, limit, query, seen, (share, most))
-        pages.append(page)
-        shortened += cut
+        page, chosen = _page(index, doc, limit, query, seen, (share, most))
+        limits.append(chosen)
+        shortened += chosen != limit
         left -= len(page)
-    return "\n\n".join((_note(shortened, total), *pages))
+    return limits, shortened
 
 
 def _share(sizes: Sequence[int], left: int) -> int:
@@ -95,30 +124,30 @@ def _page(
     query: str | None,
     seen: History,
     room: tuple[int, int],
-) -> tuple[str, bool]:
+) -> tuple[str, int | None]:
     """The page within its share (`room`: its share and the most it may borrow up to), and
     whether it had to be shortened."""
     head, (share, most) = f"## {index}\n", room
     whole = _render(head, doc, limit, query, seen)
     if len(whole[0]) <= share:
         seen.update(whole[1])
-        return whole[0], False
+        return whole[0], limit
     fitted = _fit(head, doc, (limit, len(whole[0])), query, seen, share)
     if fitted is None and most > share:
         least = _render(head, doc, min(_MIN_TEXT, limit), query, seen)
         fitted = least if len(least[0]) <= most else None
     if fitted is None:
-        return _left_out(head, doc, query), True
+        return _left_out(head, doc, query), None
     seen.update(fitted[1])
-    return fitted[0], True
+    return fitted[0], fitted[2]
 
 
 def _render(
     head: str, doc: Document, size: int, query: str | None, seen: History
-) -> tuple[str, History]:
+) -> tuple[str, History, int]:
     # Passages shown are remembered only once the page that shows them is kept.
     history = seen.copy()
-    return head + aggregate_document(doc, size, query, history), history
+    return head + aggregate_document(doc, size, query, history), history, size
 
 
 def _fit(
@@ -128,7 +157,7 @@ def _fit(
     query: str | None,
     seen: History,
     share: int,
-) -> tuple[str, History] | None:
+) -> tuple[str, History, int] | None:
     """The rendering with the most text within `share`; None when even the least is over.
 
     Text is cut at the last paragraph or line end inside its limit, so a page's length moves
@@ -165,5 +194,6 @@ def _left_out(head: str, doc: Document, query: str | None) -> str:
     lines = [_bounded(line, _STATUS_CHARS) for line in _head(doc, query)]
     kept = [line for line in lines if line.startswith(_KEPT)]
     what = "Its text was" if doc.ok else "The rest of its status was"
-    kept.append(f"{what} left out to fit this reply. Scrape this URL to read it.")
+    step = words("Scrape this URL to read it.", "Run hearth scrape URL.")
+    kept.append(f"{what} left out to fit this reply. {step}")
     return head + "\n".join(kept)

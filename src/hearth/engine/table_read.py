@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import psutil
 
+from hearth.caller import command, words
 from hearth.config import CacheSettings, hearth_home
 from hearth.engine import direct
 from hearth.engine.detect import detect
@@ -176,7 +177,17 @@ async def _worker(
         min(focus.rows, TABLE_SCRAPE_LIMIT) if focus.rows else min(focus.limit, TABLE_RESULT_LIMIT)
     )
     payload = json.dumps(
-        [focus.query, limit, encoding, budget, focus.start, export, can_export]
+        [
+            focus.query,
+            limit,
+            encoding,
+            budget,
+            focus.start,
+            export,
+            can_export,
+            words("mcp", "cli"),
+            command(),
+        ]
     ).encode()
     communication = asyncio.create_task(process.communicate(payload))
     child = psutil.Process(process.pid)

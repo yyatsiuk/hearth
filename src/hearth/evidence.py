@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 
+from hearth.caller import replying, words
 from hearth.document_output import _delimiters, _line
 from hearth.engine.content import word_count
 from hearth.engine.table_excerpt import excerpt as table_excerpt
@@ -460,27 +461,37 @@ def _advice(
     items: Sequence[Source],
     index_results: bool,
 ) -> str:
+    scrape = words("scrape(url, query)", "hearth scrape URL --query WORDS")
     read = any(doc.ok for doc in docs)
     prefix = "Search snippets only. " if not read and any(item.snippet for item in items) else ""
     paused = any(doc.block and doc.block.kind == "rate_limited" for doc in docs)
     if any(item.unrequested for item in items):
-        retry = "Use scrape(url, query) separately on unrequested addresses shown."
+        retry = words(
+            "Use scrape(url, query) separately on unrequested addresses shown.",
+            f"Unrequested URLs: {scrape}.",
+        )
         return prefix + retry + (" For rate limits, wait for the reset." if paused else "")
     if paused:
         return prefix + "Use another source or come back after the rate limit resets."
     if docs and all(d.meta.get("table_lookup") == "true" for d in docs):
         return ""
     if index_results:
-        return (
-            prefix
-            + "If needed, read the snippet-only subject pages together with evidence(urls=…)."
+        return prefix + words(
+            "If needed, read the snippet-only subject pages together with evidence(urls=…).",
+            "Read the snippet pages: hearth evidence QUESTION --url URL (repeat --url).",
         )
     if read:
-        return "Missing a fact? Use scrape(url, query) on the best source below."
+        return words(
+            "Missing a fact? Use scrape(url, query) on the best source below.",
+            f"Missing a fact? {scrape}.",
+        )
     return prefix + (
         "If needed, try a shorter search with the publisher's wording."
         if sparse_listings(response, question)
-        else "If needed, use scrape(url, query) on a promising snippet."
+        else words(
+            "If needed, use scrape(url, query) on a promising snippet.",
+            f"Follow a snippet: {scrape}.",
+        )
     )
 
 
@@ -676,7 +687,10 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
         return text + health(response)
 
     empty = footer(len(items), total, len(unrequested))
-    overhead = len(_frame("", advice, empty))
+    # Keep the same passage budget for both spellings of the advice.
+    with replying("mcp", "evidence"):
+        budget_advice = _advice(response, docs, question, items, bool(indexes))
+    overhead = len(_frame("", budget_advice, empty))
     if named and len(items) == 1:
         # "0 sources omitted" takes one more character than "1 source omitted".
         overhead += 1

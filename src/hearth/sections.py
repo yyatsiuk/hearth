@@ -11,6 +11,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
+from hearth.caller import arg, words
 from hearth.models import Document
 
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
@@ -249,15 +250,18 @@ def render_outline(
         lines.append(f"Inside section {parent.number}: " + " > ".join(parent.path))
     if not document_sections:
         lines.append(
-            "The page has no headings. Read it with scrape and offset, "
-            "or use scrape with a query to find passages."
+            words(
+                "The page has no headings. Read it with scrape and offset, "
+                "or use scrape with a query to find passages.",
+                "The page has no headings. Use hearth scrape URL --offset N "
+                "or hearth scrape URL --query WORDS.",
+            )
         )
         if later:
-            lines.append(f"For this page window, keep first_page={first} (CLI:{cli_page}).")
+            lines.append(f"For this page window, keep {arg('first_page', first)}.")
         return "\n".join(lines)
     read = f'Read one with scrape(url, section="<number or title>"{mcp_page})'
-    if later:
-        read += f' (CLI: hearth scrape URL --section "<number or title>"{cli_page})'
+    read = words(read, f"Read one with hearth scrape URL --section N{cli_page}")
     lines += [read + "; sizes include subsections.", ""]
     shown = _upper_levels(scope, later_window=later)
     if later and shown[0].number > scope[0].number:
@@ -285,8 +289,7 @@ def render_outline(
         )
     if len(shown) < len(scope):
         drill = f'call outline again with section="<number or title>"{mcp_page}'
-        if later:
-            drill += f' (CLI: hearth outline URL --section "<number or title>"{cli_page})'
+        drill = words(drill, f"run hearth outline URL --section N{cli_page}")
         lines += [
             "",
             f"Showing {len(shown)} of {len(scope)} sections. To list a section's "

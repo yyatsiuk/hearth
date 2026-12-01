@@ -271,7 +271,7 @@ def _heading_date(markdown: str) -> dict[str, StatedPeriod]:
     return {}
 
 
-def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
+def document_dates(doc: Document, *, header: bool = False) -> tuple[StatedPeriod, ...]:
     """The page's own labelled dates, then trusted metadata for what the page does not state.
 
     A date the page states wins over metadata that differs from it by more than a day:
@@ -293,6 +293,16 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
         if (when := parse_when(doc.meta.get(key, ""))) and plausible(when, doc.fetched_at):
             period = _calendar(when.day)
             page = found.get(kind)
+            # A release in the text may postdate a static site's metadata (Kubernetes).
+            # It bounds the page's age but is not itself an update or publication date.
+            if (
+                header
+                and kind == "Updated"
+                and kind not in stated_kinds
+                and period
+                and _later_text_date(doc.markdown, period.last)
+            ):
+                continue
             if period and not (kind in stated_kinds and page and _apart(page.period, period)):
                 found[kind] = StatedPeriod(kind, period, bounded=False)
         elif kind in found and doc.fetched_at.date() < found[kind].period.first - timedelta(days=1):
@@ -304,6 +314,14 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     ):
         del found["Updated"]
     return tuple(found[k] for k in ("Published", "Updated", "Effective", "Period") if k in found)
+
+
+_LINK_TARGET = re.compile(r"\]\([^\n)]*\)|https?://[^\s<>]+|<!--.*?-->", re.S)
+
+
+def _later_text_date(markdown: str, after: date) -> bool:
+    visible = _LINK_TARGET.sub(" ", markdown)
+    return any((p := _calendar(m[0])) and p.first > after for m in _DATE_TOKEN.finditer(visible))
 
 
 def _apart(page: Period, meta: Period) -> bool:

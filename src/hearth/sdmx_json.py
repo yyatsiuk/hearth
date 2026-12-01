@@ -14,7 +14,9 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
+from hearth.caller import arg, command, data_body, scrape_step
 from hearth.data_tree import Data, Number
+from hearth.table_hints import row_hints
 
 _KEY = re.compile(r"\d+(?::\d+)*")
 _UNIT = re.compile(r"(?:^|[_\W])unit(?:$|[_\W])", re.I)
@@ -295,15 +297,19 @@ def render(table: SdmxTable, query: str | None, limit: int, offset: int) -> tupl
 
         selection = Selection(Query.parse(query), room)
         selection.scan("", iter([table.header, *table.rows]))
-        footer = "Omit query to list every observation; " + _BODY
+        footer = f"Omit {arg('query')} to list every observation; " + data_body()
         return (
             "SDMX observations, the rows the query names:",
-            _joined(lead, selection.result()),
+            _joined(lead, row_hints(selection.result(), record_query=True)),
             footer,
         )
     total = len(table.rows)
     if offset >= total:
-        return "SDMX observations:", f"offset={offset} is past the last row: {total:,} rows.", _BODY
+        return (
+            "SDMX observations:",
+            f"{arg('offset', offset)} is past the last row: {total:,} rows.",
+            data_body(),
+        )
     lines = [f"Rows {offset + 1:,}-{{end}} of {total:,}, one per observation:"]
     lines += _markdown([table.header]).split("\n")
     end = offset
@@ -314,12 +320,14 @@ def render(table: SdmxTable, query: str | None, limit: int, offset: int) -> tupl
         lines.append(line)
         end += 1
     lines[0] = lines[0].format(end=f"{end:,}")
-    step = f"Next rows: offset={end}; " if end < total else ""
-    footer = step + "query selects rows by their labels and periods; " + _BODY
+    next_page = (
+        arg("offset", end)
+        if command() == "scrape"
+        else scrape_step(f"offset={end}", f"--offset {end}")
+    )
+    step = f"Next rows: {next_page}; " if end < total else ""
+    footer = step + f"{arg('query')} selects rows by their labels and periods; " + data_body()
     return "SDMX observations, one row each:", _joined(lead, "\n".join(lines)), footer
-
-
-_BODY = "save_to (CLI: -o) with a path ending in .json writes the exact JSON body."
 
 
 def _markdown(rows: list[tuple[str, ...]]) -> str:

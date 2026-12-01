@@ -97,7 +97,9 @@ def unmatched(
     if outline := page_map(original, limit):
         return Selection(Excerpt(outline, False, word_count(outline), total, (), outline=True), ())
     start, end = page_start(markdown, original, limit)
-    received = Excerpt(start, False, word_count(markdown[:end]), total, ())
+    received = Excerpt(
+        start, False, word_count(markdown[:end]), total, (), clipped=end < len(markdown.rstrip())
+    )
     prefix_blocks = _prefix_blocks(markdown, start, end, original, limit, seen)
     page, copies = previously_shown(prefix_blocks, seen)
     return unseen_selection(received, page, copies, limit)

@@ -15,6 +15,7 @@ from typing import Literal, TextIO
 from urllib.parse import urlsplit
 
 from hearth.batch_output import render_batch
+from hearth.caller import arg, command, words
 from hearth.config import Settings, paths
 from hearth.document_output import (
     _delimiters,
@@ -88,7 +89,7 @@ def _map_heading(urls: Sequence[str], report: MapReport | None) -> list[str]:
     if report.scope != "/":
         head += f", {report.in_scope:,} under {_line(report.scope)} (listed first)"
     if report.total > len(urls):
-        head += f"; the first {len(urls):,} are listed (raise limit for more)"
+        head += f"; the first {len(urls):,} are listed (raise {arg('limit')} for more)"
     lines = [head]
     if report.notes:
         lines += ["", "Discovery notes:", *(f"- {_line(note)}" for note in report.notes)]
@@ -125,7 +126,10 @@ def render_map(
     if not saved:
         lines += [
             "",
-            "Pass save_to to write every URL to a file, or search to keep only matching URLs.",
+            words(
+                "Pass save_to to write every URL to a file, or search to keep only matching URLs.",
+                "Use --search WORDS to keep only matching URLs.",
+            ),
         ]
     return "\n".join(lines)
 
@@ -139,9 +143,12 @@ def render_crawl_report(report: CrawlReport, *, inline: int | None = None) -> st
     note = None
     if report.outside and report.scope:
         links = "1 same-site link" if report.outside == 1 else f"{report.outside:,} same-site links"
+        option = arg("include")
+        if command() == "crawl_status":
+            option = words("crawl with include", "hearth crawl with --include")
         note = (
             f"Scope: {_line(report.scope)}, the start URL's folder. {links} outside it "
-            'were not followed; include widens it ("/*" is the whole site).'
+            f'were not followed; {option} widens it ("/*" is the whole site).'
         )
     return render_crawl(report.result, inline=inline, note=note)
 
@@ -228,10 +235,7 @@ def preflight_output(
         if target.is_dir():
             raise OutputPathError("Output file path is a directory; choose a new output file")
         if not overwrite:
-            raise OutputPathError(
-                "Output file already exists; choose a new path or use CLI --overwrite. "
-                "MCP cannot overwrite existing files"
-            )
+            raise OutputPathError("Output file already exists; choose a new path")
     return target
 
 
@@ -403,7 +407,10 @@ def claim_directory(result: CrawlResult, roots: Sequence[Path], *, overwrite: bo
         except FileExistsError as exc:
             raise OutputPathError(
                 f"Output directory already holds {name} from another run; "
-                "use CLI --overwrite or a new directory. MCP cannot overwrite existing files"
+                + words(
+                    "cannot overwrite it; choose a new directory.",
+                    "use --overwrite or a new directory.",
+                )
             ) from exc
 
 

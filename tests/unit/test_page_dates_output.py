@@ -134,3 +134,16 @@ def test_a_cached_reading_says_its_age_where_the_reply_says_what_it_shows() -> N
     assert first.startswith("Cached · ") and "fresh=true" in first
     passages = next(line for line in reply.splitlines() if line.startswith("Passages for"))
     assert "from a copy read" in passages
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Released on 2026-01-16.",
+        "See [the schedule](https://example.org/2026-11-25/plan).",
+        "Invalid: 2026-02-31.",
+    ],
+)
+def test_same_invalid_and_link_dates_leave_metadata_header_alone(text: str) -> None:
+    doc = document(modified_time="2026-01-16").model_copy(update={"markdown": text})
+    assert dates_lines(render_header(doc)) == ["Updated: 2026-01-16"]

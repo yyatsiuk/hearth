@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 
+from hearth.caller import notice_budget, words
 from hearth.document_output import _bounded, _delimiters, _line, aggregate_document
 from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
 from hearth.passage_history import History
@@ -73,11 +74,23 @@ def _listing(index: int, result: SearchResult, request: RequestPeriod | None) ->
     return "\n".join(lines)
 
 
+def _warning(text: str) -> str:
+    if text.startswith("Deep search read "):
+        text = text.replace(
+            "Use scrape on queued URLs separately.",
+            words(
+                "Use scrape on queued URLs separately.",
+                "Run hearth scrape URL for each queued URL.",
+            ),
+        )
+    return _line(text)
+
+
 def _header(response: SearchResponse, bounded: bool) -> str:
     lines: list[str] = []
     if response.degraded:
         lines.append("WARNING: search is degraded; at least half the requested engines failed.")
-    lines.extend(_bounded(f"Warning: {_line(w)}") for w in response.warnings)
+    lines.extend(_bounded(f"Warning: {_warning(w)}") for w in response.warnings)
     lines.append(
         f"Search: {_bounded(_line(response.query), 320)}" + (" (cached)" if response.cached else "")
     )
@@ -85,7 +98,7 @@ def _header(response: SearchResponse, bounded: bool) -> str:
         lines.append("Zero results.")
     header = "\n".join(lines)
     if bounded and len(header) > 1000:
-        warnings = " ".join(_line(w) for w in response.warnings)[:400]
+        warnings = " ".join(_warning(w) for w in response.warnings)[:400]
         header = (
             ("WARNING: search is degraded.\n" if response.degraded else "")
             + (f"Warning: {warnings}\n" if warnings else "")
@@ -115,13 +128,18 @@ def _body(response: SearchResponse, limit: int, seen: History, room: int | None)
             size = min(limit, available)
             while size > 0:
                 history = seen.copy()
-                page = aggregate_document(result.document, size, response.query, history)
-                if len(page) <= available:
+                with notice_budget():
+                    cost = len(aggregate_document(result.document, size, response.query, history))
+                if cost <= available:
+                    history = seen.copy()
+                    page = aggregate_document(result.document, size, response.query, history)
+                    cost = max(cost, len(page))
+                if cost <= available:
                     lines.append(page)
                     seen.update(history)
-                    room -= len(page) + 1
+                    room -= cost + 1
                     break
-                size = min(size // 2, size - (len(page) - available))
+                size = min(size // 2, size - (cost - available))
             else:
                 lines.append(marker)
                 break
@@ -135,7 +153,11 @@ def _render(response: SearchResponse, limit: int, seen: History, budget: int | N
     health = _bounded(
         "Engine health: " + (health or "unknown; no engine inventory available"), 1000
     )
-    room = budget - sum(map(len, (header, opening, closing, health))) - 3 if budget else None
+    room = None
+    if budget:
+        with notice_budget():
+            head_size = max(len(header), len(_header(response, True)))
+        room = budget - head_size - sum(map(len, (opening, closing, health))) - 3
     return "\n".join((header, opening, *_body(response, limit, seen, room), closing, health))
 
 

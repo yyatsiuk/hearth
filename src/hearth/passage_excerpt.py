@@ -18,6 +18,7 @@ class Excerpt:
     absent: str = ""  # what the text read does not contain, of the words a question names
     note: str = ""  # how the reply was chosen, when it is not the usual way
     update_omission: str = ""
+    clipped: bool = False  # A character cut can divide a single word.
 
 
 @dataclass(frozen=True, slots=True)
