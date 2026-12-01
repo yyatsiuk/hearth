@@ -6,7 +6,6 @@ from collections.abc import Iterator, Sequence
 from itertools import islice
 from pathlib import Path
 
-from hearth.caller import arg, words
 from hearth.engine import direct
 from hearth.engine.office import table
 from hearth.engine.table_archive import file_note, layout, size_text
@@ -87,14 +86,12 @@ def preview_lead(path: Path, transfer_limit: int) -> str:
     if size > direct.TEXT_CAP:
         why = (
             f"This data file is {size_text(size)} ({size:,} bytes), over the "
-            f"{size_text(direct.TEXT_CAP)} limit for reading a file whole, "
-            f"so {arg('offset')} cannot "
+            f"{size_text(direct.TEXT_CAP)} limit for reading a file whole, so offset cannot "
             "page it."
         )
     else:
         why = "This is a zipped data file, which is not read whole."
     return (
-        f"{why} {words('A query', '--query')} reads all of its rows "
-        f"(up to {size_text(transfer_limit)}): pass row "
+        f"{why} A query reads all of its rows (up to {size_text(transfer_limit)}): pass row "
         "values and an exact column name. Its columns and first rows:"
     )

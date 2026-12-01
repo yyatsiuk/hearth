@@ -6,8 +6,8 @@ from functools import cache
 import pytest
 from typer.testing import CliRunner
 
-from hearth.batch_output import _note
-from hearth.caller import Surface, replying
+from hearth.batch_output import _note, render_batch
+from hearth.caller import Surface, notice_budget, replying
 from hearth.changes.render import render_changes
 from hearth.cli import app
 from hearth.daemon.offer_home_check import CheckError, check_ask
@@ -134,6 +134,15 @@ def test_table_hint_fits_the_original_row_budget_and_preserves_source_cells() ->
         assert row_hints(original, record_query=True).endswith(
             "Increase max_chars for more matching rows."
         )
+    with notice_budget():
+        assert row_hints(original, record_query=True) == original
+    with replying("cli", "batch_scrape"):
+        csv = page(URL, text=original + cells).model_copy(
+            update={"meta": {"table_lookup": "true", "focused_read": "true"}}
+        )
+        reply = render_batch((csv,), query="test")
+        assert "hearth scrape URL --offset 4 --query Q" in reply
+        assert cells in reply and original not in reply
 
 
 @pytest.mark.parametrize("surface", ["cli", "mcp"])

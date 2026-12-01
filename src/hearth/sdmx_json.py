@@ -297,7 +297,12 @@ def render(table: SdmxTable, query: str | None, limit: int, offset: int) -> tupl
 
         selection = Selection(Query.parse(query), room)
         selection.scan("", iter([table.header, *table.rows]))
-        footer = f"Omit {arg('query')} to list every observation; " + data_body()
+        step = (
+            f"Omit {arg('query')} to list every observation; "
+            if command() in {"scrape", "batch_scrape"}
+            else ""
+        )
+        footer = step + data_body()
         return (
             "SDMX observations, the rows the query names:",
             _joined(lead, row_hints(selection.result(), record_query=True)),

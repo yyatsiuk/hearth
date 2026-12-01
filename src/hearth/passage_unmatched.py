@@ -95,7 +95,11 @@ def unmatched(
         return unseen_selection(Excerpt(markdown, False, total, total, ()), original, {}, max_chars)
     limit = min(MAP_CHARS, max_chars)
     if outline := page_map(original, limit):
-        return Selection(Excerpt(outline, False, word_count(outline), total, (), outline=True), ())
+        shown = word_count(outline)
+        clipped = shown == total and outline.split() != markdown.split()
+        return Selection(
+            Excerpt(outline, False, shown, total, (), outline=True, clipped=clipped), ()
+        )
     start, end = page_start(markdown, original, limit)
     received = Excerpt(
         start, False, word_count(markdown[:end]), total, (), clipped=end < len(markdown.rstrip())

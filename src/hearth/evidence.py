@@ -49,6 +49,7 @@ from hearth.passage_history import History, previously_shown, remember
 from hearth.passage_ranking import Terms, choose
 from hearth.passages import focus_or_rank, select
 from hearth.result_copies import page_key
+from hearth.table_hints import row_hints
 
 
 def _quote_text(text: str) -> str:
@@ -171,7 +172,7 @@ def _order(views: dict[int, View], items: Sequence[Source] = ()) -> list[int]:
     )
 
 
-def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
+def _sections(items: Sequence[Source], views: dict[int, View], *, render_rows: bool = False) -> str:
     """Prefer a read passage over the same snippet, regardless of which fit first."""
     sections: list[str] = []
     references: list[str] = []
@@ -185,6 +186,8 @@ def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
     for i in ordered:
         view = views[i]
         fields = [view.page[0]] if view.pieces else []
+        if fields and render_rows and items[i].lookup:
+            fields[0] = row_hints(fields[0])
         notes = []
         if view.snippet:
             owner = owners[i]
@@ -570,15 +573,18 @@ def _whole(items: Sequence[Source], room: int) -> tuple[str, int] | None:
     if not any(item.read for item in items):
         return None
     sections = []
+    reserved = 0
     for i, item in enumerate(items):
         if item.read:
-            sections.append(f"{item.header}\n{item.whole}")
+            body = row_hints(item.whole) if item.lookup else item.whole
+            reserved += max(0, len(item.whole) - len(body))
+            sections.append(f"{item.header}\n{body}")
         elif item.snippet:
             sections.append(f"{item.header}\nSnippet: {item.snippet}")
         elif item.unrequested:
             sections.append(f"[{i + 1}] {_line(item.url)}")
     body = "\n\n".join(sections)
-    return (body, len(items) - len(sections)) if len(body) <= room else None
+    return (body, len(items) - len(sections)) if len(body) + reserved <= room else None
 
 
 def _record_views(
@@ -783,8 +789,9 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     shown = sum(v.page[1] for v in views.values())
     if named and not (shown or shown_records):
         return ""
+    body = _sections(items, pack.views, render_rows=True) if pack.lookups else pack.body
     return _frame(
-        "\n\n".join(filter(None, (shown_records, note, figures, leads, pack.body))),
+        "\n\n".join(filter(None, (shown_records, note, figures, leads, body))),
         advice,
         footer(len(items) - len(views), total - shown, len(unrequested - views.keys())),
     )

@@ -101,3 +101,10 @@ def test_whole_page_has_no_save_hint_and_an_older_metadata_update_is_dropped() -
     reply = render_document(doc, query="latest release")
     assert "write the whole page" not in reply
     assert "Updated: 2025-01-16" not in reply
+
+
+def test_shortened_heading_map_can_have_the_same_word_count_as_the_page() -> None:
+    text = "# Alpha\n\nReference " + "Q" * 115 + "\n\n# Beta\n\nComplete."
+    doc = page("https://example.org/notes", text=text)
+    reply = render_document(doc, 134, query="absentunseen")
+    assert "Reference …" in reply and "write the whole page" in reply

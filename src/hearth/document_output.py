@@ -24,6 +24,7 @@ from hearth.read_timing import render_step, timeout_hint
 from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
+from hearth.table_hints import row_hints
 from hearth.temporal import document_dates, document_period, requested_period
 from hearth.warning_text import explanation
 
@@ -383,13 +384,17 @@ def render_document(
             from hearth.engine.table_excerpt import excerpt  # noqa: PLC0415 - table output only
 
             markdown = excerpt(markdown, max_chars)
-        body_lines = _sequential(markdown, max_chars, offset or 0)
+        body_lines = _sequential(
+            markdown, max_chars, offset or 0, table=doc.meta.get("table_lookup") == "true"
+        )
     return "\n".join([*lines, *body_lines])
 
 
-def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:
+def _sequential(markdown: str, max_chars: int, offset: int, *, table: bool = False) -> list[str]:
     lines = []
     body, end = _slice(markdown, max_chars, offset)
+    if table and not offset:
+        body = row_hints(body)
     total = len(markdown)
     if offset or end < total:
         showing = (

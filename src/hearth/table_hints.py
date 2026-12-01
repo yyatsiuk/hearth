@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.caller import arg, command, scrape_step, words
+from hearth.caller import arg, command, sizing, words
 
 # Match only the scanner's count and its own instructions. Column labels, missing values,
 # archive member names and data rows can contain the same words and stay verbatim.
@@ -20,7 +20,19 @@ _COUNT = re.compile(
 
 
 def row_hints(body: str, *, record_query: bool = False) -> str:
-    match = _COUNT.match(body)
+    if sizing():
+        return body
+    first, newline, rest = body.partition("\n")
+    if first.startswith(("This data file is ", "This is a zipped data file,")):
+        # Only the scanner's preview lead, before the archive description and source cells.
+        line = first.replace("so offset cannot page it", f"so {arg('offset')} cannot page it")
+        line = line.replace(
+            "A query reads all of its rows", words("A query", "--query") + " reads all of its rows"
+        )
+        return line + newline + rest
+    prefix = first + newline if first.startswith("File: ") else ""
+    count = body[len(prefix) :]
+    match = _COUNT.match(count)
     if not match:
         return body
     size = arg(
@@ -40,11 +52,18 @@ def row_hints(body: str, *, record_query: bool = False) -> str:
                 f"; {arg('save_to')} with this query writes every matched row (CSV for a .csv path)"
             )
         if command() != "scrape":
-            step = "Next rows: " + scrape_step(
-                f'offset={start}, query="WORDS"', f"--offset {start} --query WORDS"
+            step = words(
+                f"Next: scrape(url, query, offset={start})",
+                f"hearth scrape URL --offset {start} --query Q",
             )
     elif (past := match["past"]) is not None:
         step = f"{arg('offset', past)} is past the last match"
     else:
-        step = f"Increase {size}" + (match["row"] or "")
-    return match[1] + step + "." + body[match.end() :]
+        step = words("Increase", "Raise") + f" {size}" + (match["row"] or "")
+    if (
+        len(step) > match.end() - len(match[1]) - 1
+        and (record_query or not match["next"])
+        and not match["past"]
+    ):
+        step = f"Use {size}" + (match["row"] or "")
+    return prefix + match[1] + step + "." + count[match.end() :]

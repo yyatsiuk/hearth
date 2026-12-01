@@ -14,11 +14,9 @@ from functools import partial
 from pathlib import Path
 from typing import IO, cast
 
-from hearth.caller import replying
 from hearth.engine.table_archive import file_note, gzipped, layout, member_stream
 from hearth.engine.table_query import Query
 from hearth.engine.table_selection import Selection
-from hearth.table_hints import row_hints
 
 __all__ = ["Opener", "Scan", "Selection", "scan", "select", "select_bound"]
 
@@ -144,22 +142,19 @@ def scan(
     room = limit - len(note) - 1 if note else limit
     selection = select_bound(path, parsed, room, encoding, Scan(start, stop_at=stop_at))
     selection.can_export = can_export
-    return _with_note(note, row_hints(selection.result()))
+    return _with_note(note, selection.result())
 
 
 if __name__ == "__main__":
-    query, limit, encoding, budget, start, export, can_export, source, tool = json.load(sys.stdin)
+    query, limit, encoding, budget, start, export, can_export = json.load(sys.stdin)
     if export:
         from hearth.engine.table_export import export_rows
 
         sys.stdout.write(export_rows(Path(sys.argv[1]), query, encoding, budget, *export))
     elif query:
-        with replying(source, tool):
-            sys.stdout.write(
-                scan(
-                    Path(sys.argv[1]), query, limit, encoding, budget, start, can_export=can_export
-                )
-            )
+        sys.stdout.write(
+            scan(Path(sys.argv[1]), query, limit, encoding, budget, start, can_export=can_export)
+        )
     else:
         from hearth.engine.table_preview import preview
 

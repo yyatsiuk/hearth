@@ -144,10 +144,12 @@ def render_crawl_report(report: CrawlReport, *, inline: int | None = None) -> st
     if report.outside and report.scope:
         links = "1 same-site link" if report.outside == 1 else f"{report.outside:,} same-site links"
         option = arg("include")
+        scope = "the start URL's folder"
         if command() == "crawl_status":
             option = words("crawl with include", "hearth crawl with --include")
+            scope = "folder"
         note = (
-            f"Scope: {_line(report.scope)}, the start URL's folder. {links} outside it "
+            f"Scope: {_line(report.scope)}, {scope}. {links} outside it "
             f'were not followed; {option} widens it ("/*" is the whole site).'
         )
     return render_crawl(report.result, inline=inline, note=note)
