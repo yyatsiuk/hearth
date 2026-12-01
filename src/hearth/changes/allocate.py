@@ -48,6 +48,7 @@ class Item:
     kind: ReleaseKind
     full_chars: int = 0
     changelog_url: str | None = None
+    notes_error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +109,11 @@ def _listing_parts(
         for i, item in enumerate(items)
         if i not in kept_indices and i not in collapsed_set and not item.blocks
     ]
+    unread: dict[str, list[int]] = {}
+    for i in left_without:
+        if reason := items[i].notes_error:
+            unread.setdefault(reason, []).append(i)
+    left_without = [i for i in left_without if not items[i].notes_error]
     parts: list[str] = []
     if left_with:
         shown = [items[i].version for i in sorted(kept_indices)]
@@ -119,6 +125,13 @@ def _listing_parts(
         parts.append(LEFT_OUT + ", ".join(collapsed_runs))
     if left_without:
         parts.append(NO_NOTES + ", ".join(items[i].entry for i in left_without))
+    for reason, indices in unread.items():
+        entries = collapse_versions(
+            [items[i].version for i in indices],
+            [items[i].entry for i in indices],
+            shown=[item.version for item in items if item.notes_error != reason],
+        )
+        parts.append(f"Release notes could not be read ({reason}): " + ", ".join(entries))
     if text := summary(items, collapsed):
         parts.append(text)
     return parts

@@ -40,6 +40,7 @@ class Release(Frozen):
     tag: str | None = None
     notes: str | None = None
     url: str | None = None
+    notes_error: str | None = Field(default=None, exclude_if=lambda value: value is None)
     changelog_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
     prerelease: bool = False
     # npm marks some versions deprecated; the version is still installable.
@@ -55,6 +56,7 @@ class ChangesReport(Frozen):
     # Releases on or after `since`, newest first, pre-releases and yanked versions removed.
     releases: tuple[Release, ...] = ()
     prereleases_included: bool = False
+    inherited_notes: bool = Field(default=False, exclude_if=lambda value: not value)
     skipped_prereleases: int = 0
     skipped_yanked: int = 0
     sources: tuple[str, ...] = ()

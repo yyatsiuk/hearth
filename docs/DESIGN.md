@@ -604,7 +604,7 @@ route, field and limit.
 page (any status but 404 or 410, a timeout, a network error, an unparsable payload), the
 router continues down the ladder within what is left of the deadline, and an `ok` page is
 returned with `site_api_unavailable`. Any other outcome returns the adapter's own failure,
-because it is the more accurate report: an exhausted anonymous quota says when to retry. A
+because it is the more accurate report: a GitHub quota refusal names the credential setting and any failed lookup. A
 404 or 410 from the endpoint is the site's answer: `not_found`, no second read.
 
 **Cool-down.** An endpoint that says it is out of quota is not asked again for a while
@@ -1075,10 +1075,10 @@ from the registry, the project’s GitHub releases and changelogs they link with
 `github:<owner>/<repo>` or their page URLs; a bare name is refused, because the same name
 exists in several registries. A runtime named alone (`python`, `node`, `go`, `rust`,
 `postgresql`, `kubernetes`, `php`, `ruby`) gets its release record (section 10, Publisher
-records named by the question). Without `since` the reply is four lines: the current version
-and date, the previous release and date, the source, and the call that gives the notes.
-Versions and dates come from the registry. Notes come from the matching GitHub release or changelog section.
-Pre-releases and yanked versions are left out. Fitting `max_chars` ranks newest,
+records named by the question). Without `since` the reply gives the current and previous versions with dates,
+the source and the call for notes. Versions are ordered within a line. Other lines released the same day are named separately.
+Registry versions are joined to GitHub releases and linked changelogs. A capped listing allows four priority tag reads and marks unread notes.
+Yanked versions are omitted. A final can carry missing migration notes labelled with their pre-release of origin. Fitting `max_chars` ranks newest,
 major, minor and patch releases, keeps breaking/migration sections under parent headings, and
 collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com` and `raw.githubusercontent.com` are asked.
 
@@ -1205,10 +1205,10 @@ alternates the lists (`search/comparison.py`).
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.
 - **Off-topic engines** (`search/topic.py`). An engine none of whose results shares a topic word
-  with the query, while another engine's do, is reported `off-topic for this query` and its
-  pages go below the others. Topic words are four characters or more, or a character pair; a
-  five-letter prefix or a transliterated address counts. There is no list of sites or
-  languages. `evals/tools/multilingual_search.py` measures it (12 questions, 11 languages).
+  with the query, while another engine's do, is `off-topic for this query`; pages only such engines listed are left out
+  (shared pages stay), with a count and a next step when under three remain. Topic words are four
+  NFD base letters or more, or a character pair; a five-letter prefix or a transliterated address
+  counts. No list of sites or languages; `evals/tools/multilingual_search.py` measures it.
 
 ### Deep search
 

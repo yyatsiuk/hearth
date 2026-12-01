@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -33,7 +32,9 @@ from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown, endpoint_host
 from hearth.engine.adapters.reddit_auth import application_token
 from hearth.engine.direct import DirectClient, RawResource, content_kind
+from hearth.github_auth import api_origin, github_credentials
 from hearth.models import ScrapeOptions
+from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 
@@ -58,8 +59,9 @@ class _More(BaseModel):
 class AdapterEndpointError(ValueError):
     """Keep the endpoint response available to classify without a misleading fallback."""
 
-    def __init__(self, resource: RawResource) -> None:
-        super().__init__(f"Adapter endpoint returned HTTP {resource.status}")
+    def __init__(self, resource: RawResource, *, quota: str | None = None) -> None:
+        super().__init__(quota or f"Adapter endpoint returned HTTP {resource.status}")
+        self.quota = quota
         self.resource = resource
 
 
@@ -143,6 +145,31 @@ class FetchContext:
             raise AdapterEndpointError(resource)
         self.resources.append(resource)
         return resource
+
+    async def github_api(
+        self, url: str, *, headers: Mapping[str, str] | None = None, max_bytes: int | None = None
+    ) -> RawResource:
+        if not api_origin(url):
+            raise ValueError("GitHub request left its API host")
+        settings = self.gate.settings if isinstance(self.gate, PolicyGate) else self.settings
+        auth = github_credentials(settings.adapters.github)
+        token = await auth.get()
+        for attempt in range(2):
+            request_headers = dict(headers or {})
+            if token.value:
+                request_headers["Authorization"] = "Bearer " + token.value.get_secret_value()
+            try:
+                return await self.fetch(url, headers=request_headers, max_bytes=max_bytes)
+            except AdapterEndpointError as exc:
+                raw = exc.resource
+                if not api_origin(raw.final_url):
+                    raise
+                if raw.status in {403, 429} and raw.headers.get("x-ratelimit-remaining") == "0":
+                    raise AdapterEndpointError(raw, quota=token.quota_message(raw.headers)) from exc
+                if attempt or raw.status != 401 or not token.value:
+                    raise
+                token = await auth.get(rejected=token)
+        raise AssertionError("GitHub retry exhausted")
 
     async def _fetch(
         self, url: str, browser: bool, headers: Mapping[str, str] | None, max_bytes: int | None
@@ -266,30 +293,27 @@ def _stack_exhausted(
     return ctx.cooldown.exhausted(STACK_API, error, envelope.backoff or None)
 
 
-def _github_headers(ctx: FetchContext) -> Mapping[str, str]:
-    variable = ctx.settings.adapters.github.token_env
-    token = os.environ.get(variable, "") if variable else ""
-    return {"Authorization": "Bearer " + token} if token else {}
-
-
 async def _github_pages(ctx: FetchContext, url: str) -> None:
     for _ in range(100):
-        raw = await ctx.fetch(url, headers=_github_headers(ctx))
+        raw = await ctx.github_api(url)
         await asyncio.to_thread(TypeAdapter(tuple[dict[str, object], ...]).validate_json, raw.body)
         next_link = re.search(r'<([^>]+)>;\s*rel="next"', raw.headers.get("link", ""))
         if not next_link:
             return
         url = next_link[1]
-        if urlsplit(url).scheme != "https" or urlsplit(url).netloc != "api.github.com":
+        if not api_origin(url):
             raise ValueError("GitHub pagination left its API host")
     raise ValueError("GitHub pagination limit reached")
 
 
 async def _github(ctx: FetchContext, match: tuple[str, str]) -> str:
     kind, endpoint = match
-    await ctx.fetch(endpoint, headers=_github_headers(ctx) if kind != "blob" else None)
-    if kind in {"blob", "readme"}:
-        return "github_" + kind
+    if kind == "blob":
+        await ctx.fetch(endpoint)
+        return "github_blob"
+    await ctx.github_api(endpoint)
+    if kind == "readme":
+        return "github_readme"
     await _github_pages(ctx, endpoint + "/comments?per_page=100")
     if kind == "pull":
         pull = endpoint.replace("/issues/", "/pulls/")

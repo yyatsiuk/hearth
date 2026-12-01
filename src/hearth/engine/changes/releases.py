@@ -6,12 +6,12 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, TypeAdapter
 
 from hearth.changes.versions import looks_prerelease
 from hearth.engine.changes.registry import when
+from hearth.github_auth import api_origin
 
 PER_PAGE = 100
 
@@ -47,30 +47,37 @@ def releases_url(repo: str) -> str:
 def parse_page(payload: bytes) -> tuple[GitHubRelease, ...]:
     result = []
     for item in _PAGE.validate_json(payload):
-        stamp = item.published_at or item.created_at
-        if item.draft or not stamp:
-            continue
-        result.append(
-            GitHubRelease(
-                tag=item.tag_name,
-                name=item.name or "",
-                published=when(stamp),
-                notes=clean_notes(item.body or ""),
-                url=item.html_url,
-                # Maintainers sometimes publish `v2.0.0-rc.1` without the pre-release flag.
-                prerelease=item.prerelease or looks_prerelease(item.tag_name),
-            )
-        )
+        if release := _parsed(item):
+            result.append(release)
     return tuple(result)
+
+
+def parse_tag(payload: bytes, tag: str) -> GitHubRelease | None:
+    item = _Release.model_validate_json(payload)
+    return _parsed(item) if item.tag_name == tag else None
+
+
+def _parsed(item: _Release) -> GitHubRelease | None:
+    stamp = item.published_at or item.created_at
+    if item.draft or not stamp:
+        return None
+    return GitHubRelease(
+        tag=item.tag_name,
+        name=item.name or "",
+        published=when(stamp),
+        notes=clean_notes(item.body or ""),
+        url=item.html_url,
+        # Maintainers sometimes publish v2.0.0-rc.1 without the pre-release flag.
+        prerelease=item.prerelease or looks_prerelease(item.tag_name),
+    )
 
 
 def next_page(headers: Mapping[str, str]) -> str | None:
     match = re.search(r'<([^>]+)>;\s*rel="next"', headers.get("link", ""))
     if not match:
         return None
-    parts = urlsplit(match[1])
     # Paging must stay on the API origin; any other host is refused, not followed.
-    if parts.scheme != "https" or parts.hostname != "api.github.com":
+    if not api_origin(match[1]):
         raise ValueError("GitHub pagination left its API host")
     return match[1]
 

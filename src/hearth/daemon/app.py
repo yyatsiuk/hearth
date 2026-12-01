@@ -46,6 +46,7 @@ from hearth.daemon.stopping import (
     presented_by,
     stop_reason,
 )
+from hearth.github_auth import GitHubAuthStatus, github_credentials
 from hearth.models import Document, SearchResponse
 from hearth.policy import PolicyGate
 from hearth.search import SearxngClient
@@ -169,7 +170,8 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         # Health reads nothing. Under the lease it queued behind Chrome launches and context
         # setup on the browser lock, past the client's 1 s limit (2026-11-18 load runs).
         leased = not native and not (
-            request.url.path == "/v1/health" or request.url.path.startswith("/v1/reply/catalog/")
+            request.url.path in {"/v1/health", "/v1/github/auth"}
+            or request.url.path.startswith("/v1/reply/catalog/")
         )
         started = time.monotonic()
         # An evidence call's deadline counts from here, queue time included (evidence.py).
@@ -211,6 +213,11 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     @app.get("/v1/health")
     async def health() -> Health:
         return await service.health(identity)
+
+    @app.get("/v1/github/auth")
+    async def github_auth() -> GitHubAuthStatus:
+        auth = github_credentials(service.gate.settings.adapters.github)
+        return await auth.status()
 
     reads = Reads(service, logger)
     register_browser(app, service.connected)

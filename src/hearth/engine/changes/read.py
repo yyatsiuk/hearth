@@ -19,9 +19,10 @@ from pydantic import ValidationError
 
 from hearth.changes.changelog import Changelog, sections
 from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Target
-from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext, _github_headers
+from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.changes.assemble import Notes, github_report, registry_report, start_of
 from hearth.engine.changes.changelogs import FILE_CAP, FileResult, expand
+from hearth.engine.changes.prereleases import inherit, preview_start
 from hearth.engine.changes.registry import (
     PYPI_INDEX_ACCEPT,
     Package,
@@ -34,7 +35,14 @@ from hearth.engine.changes.registry import (
     pypi_index_url,
     pypi_metadata_url,
 )
-from hearth.engine.changes.releases import GitHubRelease, next_page, parse_page, releases_url
+from hearth.engine.changes.releases import (
+    GitHubRelease,
+    next_page,
+    parse_page,
+    parse_tag,
+    releases_url,
+)
+from hearth.engine.changes.tags import TagFailure, recover_tags
 from hearth.engine.direct import BodyTooLarge
 from hearth.request_budget import RequestBudget
 
@@ -45,6 +53,7 @@ BUDGET_S = 60.0
 # of 100 releases 0.3 MB (fastapi, vite, kubernetes).
 REGISTRY_CAP = 64 * 1024 * 1024
 GITHUB_PAGE_CAP = 16 * 1024 * 1024
+GITHUB_JSON = {"Accept": "application/vnd.github+json", "Accept-Encoding": "gzip"}
 # 300 releases; an anonymous client has 60 GitHub requests an hour for every tool.
 MAX_PAGES = 3
 # Measured 2026-11-18 on vite, kubernetes and fastapi: the listing is ordered by creation,
@@ -80,46 +89,71 @@ class ChangesReader:
         key = (target.label, since, changelogs)
         if (hit := self._cache.get(key)) and self._clock() - hit.stored < CACHE_TTL_S:
             return hit.report.model_copy(update={"cached": True})
-        report = await _read(ctx, target, since)
+        reading = await _read(ctx, target, since, changelogs)
+        report = reading.report
         cacheable = True
         if changelogs:
             report, cacheable = await expand(report, lambda link: _changelog(ctx, link))
+            report = await _with_previews(ctx, report, reading)
         # A failure or a missing GitHub answer is not kept: the next call asks again.
-        if cacheable and report.error is None and report.notes_status != "unavailable":
+        if (
+            cacheable
+            and report.error is None
+            and report.notes_status != "unavailable"
+            and not report.notes_detail
+            and reading.cacheable
+        ):
             fresh = {k: v for k, v in self._cache.items() if self._clock() - v.stored < CACHE_TTL_S}
             kept = sorted(fresh.items(), key=lambda item: item[1].stored)[-(CACHE_ENTRIES - 1) :]
             self._cache = {**dict(kept), key: _Cached(self._clock(), report)}
         return report
 
 
-async def _read(ctx: FetchContext, target: Target, since: date) -> ChangesReport:
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    report: ChangesReport
+    notes: Notes
+    package: Package | None = None
+    cacheable: bool = True
+
+
+async def _read(ctx: FetchContext, target: Target, since: date, changelogs: bool) -> _Reading:
     fetched_at = datetime.now(UTC)
     sources: list[str] = []
     try:
         async with RequestBudget(BUDGET_S, exclude_queue=False):
-            return await _collect(ctx, target, since, sources, fetched_at)
+            return await _collect(ctx, target, since, sources, fetched_at, changelogs)
     except Unavailable as exc:
         error = str(exc)
     except TimeoutError:
         error = f"The registry and GitHub did not answer within {BUDGET_S:.0f} s"
     except ValueError as exc:
         error = _refused(exc)
-    return ChangesReport(
-        target=target, since=since, fetched_at=fetched_at, sources=tuple(sources), error=error
+    return _Reading(
+        ChangesReport(
+            target=target, since=since, fetched_at=fetched_at, sources=tuple(sources), error=error
+        ),
+        Notes("not_needed"),
     )
 
 
 async def _collect(
-    ctx: FetchContext, target: Target, since: date, sources: list[str], fetched_at: datetime
-) -> ChangesReport:
+    ctx: FetchContext,
+    target: Target,
+    since: date,
+    sources: list[str],
+    fetched_at: datetime,
+    changelogs: bool,
+) -> _Reading:
     if target.ecosystem == "github":
         notes = await _github(ctx, target.name, since, sources)
-        return github_report(target, since, notes, sources=tuple(sources), fetched_at=fetched_at)
+        report = github_report(target, since, notes, sources=tuple(sources), fetched_at=fetched_at)
+        return _Reading(report, notes)
     read_package = _pypi if target.ecosystem == "pypi" else _npm
     package = await read_package(ctx, target, since, sources)
     repo = github_repo(package.repository)
     notes = await _registry_notes(ctx, package, repo, since, sources)
-    return registry_report(
+    report = registry_report(
         target,
         since,
         package,
@@ -128,6 +162,29 @@ async def _collect(
         repository=f"https://github.com/{repo}" if repo else package.repository,
         fetched_at=fetched_at,
     )
+    cacheable = True
+    if changelogs and repo and notes.read_back_to:
+        report, cacheable = await recover_tags(
+            report, notes.releases, repo, lambda url, tag: _tag(ctx, repo, url, tag)
+        )
+    return _Reading(report, notes, package, cacheable)
+
+
+async def _tag(ctx: FetchContext, repo: str, url: str, tag: str) -> GitHubRelease | TagFailure:
+    try:
+        async with ctx.companion_budget(BUDGET_S, reserve_s=0.5):
+            raw = await ctx.github_api(url, headers=GITHUB_JSON, max_bytes=GITHUB_PAGE_CAP)
+            return parse_tag(raw.body, tag) or TagFailure(
+                "GitHub returned no published release for this tag"
+            )
+    except AdapterEndpointError as exc:
+        if exc.resource.status in {404, 410}:
+            return TagFailure(f"release tag not found (HTTP {exc.resource.status})")
+        return TagFailure(_explain(exc, Target(ecosystem="github", name=repo)), stop=True)
+    except ValidationError as exc:
+        return TagFailure(_refused(exc))
+    except _FAILURES as exc:
+        return TagFailure(_explain(exc, Target(ecosystem="github", name=repo)), stop=True)
 
 
 async def _registry_notes(
@@ -180,28 +237,79 @@ async def _npm(ctx: FetchContext, target: Target, since: date, sources: list[str
     return await asyncio.to_thread(parse_npm, raw)
 
 
-async def _github(ctx: FetchContext, repo: str, since: date, sources: list[str]) -> Notes:
-    url: str | None = releases_url(repo)
+async def _github(
+    ctx: FetchContext,
+    repo: str,
+    since: date,
+    sources: list[str],
+    *,
+    first: str | None = None,
+    limit: int | None = None,
+) -> Notes:
+    url: str | None = first or releases_url(repo)
     found: list[GitHubRelease] = []
     target = Target(ecosystem="github", name=repo)
-    for _ in range(MAX_PAGES):
-        if url is None:
-            break
-        headers = {
-            "Accept": "application/vnd.github+json",
-            "Accept-Encoding": "gzip",
-            **_github_headers(ctx),
-        }
-        response = await _resource(ctx, url, sources, headers, GITHUB_PAGE_CAP, target)
-        page = await asyncio.to_thread(parse_page, response.body)
+    cutoff = start_of(since) - ORDER_SLACK
+    remaining = MAX_PAGES if limit is None else limit
+    while url and remaining:
+        remaining -= 1
+        try:
+            async with ctx.companion_budget(BUDGET_S, reserve_s=0.5):
+                response = await _resource(ctx, url, sources, GITHUB_JSON, GITHUB_PAGE_CAP, target)
+                page = await asyncio.to_thread(parse_page, response.body)
+            url = next_page(response.headers)
+        except (Unavailable, ValueError, TimeoutError) as exc:
+            reason = (
+                _refused(exc) if isinstance(exc, ValueError) else str(exc)
+            ) or "GitHub did not answer in time"
+            if not found:
+                raise Unavailable(reason) from exc
+            return Notes("unavailable", releases=tuple(found), detail=reason)
         found.extend(page)
-        url = next_page(response.headers)
-        if not page or min(r.published for r in page) < start_of(since) - ORDER_SLACK:
-            url = None
+        if page and min(r.published for r in page) < cutoff:
+            break
     if not found:
         return Notes("no_releases")
-    back_to = min(r.published for r in found) if url is not None else None
-    return Notes("ok", releases=tuple(found), read_back_to=back_to)
+    oldest = min(r.published for r in found)
+    return Notes(
+        "ok",
+        tuple(found),
+        read_back_to=oldest if url and oldest >= cutoff else None,
+        next_url=url,
+        pages_left=remaining,
+    )
+
+
+async def _with_previews(
+    ctx: FetchContext, report: ChangesReport, reading: _Reading
+) -> ChangesReport:
+    notes = reading.notes
+    listing = notes.releases
+    repo = github_repo(report.repository)
+    if reading.package and notes.next_url and not notes.read_back_to and repo:
+        since = preview_start(reading.package.versions, report, listing)
+        if since and start_of(since) - ORDER_SLACK <= min(r.published for r in listing):
+            reason = None
+            if notes.pages_left:
+                try:
+                    older = await _github(
+                        ctx, repo, since, [], first=notes.next_url, limit=notes.pages_left
+                    )
+                    listing += older.releases
+                    reason = older.detail or (
+                        "GitHub release-list page limit" if older.read_back_to else None
+                    )
+                except Unavailable as exc:
+                    reason = str(exc)
+            else:
+                reason = "GitHub release-list page limit"
+            if reason:
+                report = report.model_copy(
+                    update={
+                        "notes_detail": f"earlier pre-release notes could not be read: {reason}"
+                    }
+                )
+    return inherit(report, listing)
 
 
 async def _changelog(ctx: FetchContext, link: Changelog) -> FileResult:
@@ -245,7 +353,8 @@ async def _resource(
 ) -> _Response:
     sources.append(url)
     try:
-        raw = await ctx.fetch(url, headers=headers, max_bytes=cap)
+        fetch = ctx.github_api if target.ecosystem == "github" else ctx.fetch
+        raw = await fetch(url, headers=headers, max_bytes=cap)
     except _FAILURES as exc:
         raise Unavailable(_explain(exc, target)) from exc
     return _Response(raw.body, raw.headers)
@@ -268,7 +377,7 @@ def _refused(exc: ValueError) -> str:
 def _explain(exc: BaseException, target: Target) -> str:
     source = "GitHub" if target.ecosystem == "github" else ECOSYSTEM_NAMES[target.ecosystem]
     if isinstance(exc, AdapterEndpointError):
-        return _status(exc.resource.status, exc.resource.headers, source, target)
+        return exc.quota or _status(exc.resource.status, source, target)
     if isinstance(exc, PermissionError):
         return f"{source} was not asked: {exc}"
     if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
@@ -278,19 +387,8 @@ def _explain(exc: BaseException, target: Target) -> str:
     return f"{source} could not be read ({kind}: {' '.join(str(exc).split())[:200]})"
 
 
-def _status(status: int, headers: Mapping[str, str], source: str, target: Target) -> str:
+def _status(status: int, source: str, target: Target) -> str:
     if status in {404, 410}:
         kind = "repository" if target.ecosystem == "github" else "package"
         return f"{source} has no public {kind} named {target.name} (HTTP {status})"
-    if source == "GitHub" and status in {403, 429} and headers.get("x-ratelimit-remaining") == "0":
-        reset = headers.get("x-ratelimit-reset", "")
-        when = (
-            datetime.fromtimestamp(int(reset), UTC).strftime(" until %H:%M UTC")
-            if reset.isdigit()
-            else ""
-        )
-        return (
-            f"the GitHub API quota is used up{when} (60 requests an hour without a token; "
-            "[adapters.github] token_env in config raises it)"
-        )
     return f"{source} answered HTTP {status}"

@@ -13,9 +13,10 @@ import json
 import shlex
 from datetime import UTC, datetime
 
-from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport
+from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Release
 from hearth.changes.render import Surface, render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS
+from hearth.changes.versions import ordered_version
 from hearth.document_output import _line
 from hearth.runtime_reading import RuntimeReport
 
@@ -49,14 +50,19 @@ def render_latest(
     target = report.target
     name = f"{_line(target.name)} ({ECOSYSTEM_NAMES[target.ecosystem]})"
     released = f", released {_day(report.current_published)}" if report.current_published else ""
-    previous = next(
-        (r for r in report.releases if r.version != report.current and not r.prerelease), None
-    )
+    previous, same_day = _previous(report)
     before = (
         f"Previous release: {_line(previous.version)[:80]}, released {_day(previous.published)}"
         if previous
         else f"Previous release: none since {report.since}"
     )
+    if (
+        previous is None
+        and (key := ordered_version(report.current))
+        and any(not r.prerelease and r.version != report.current for r in report.releases)
+    ):
+        line = f"{key[1].major}.{key[1].minor}"
+        before = f"Previous release: none on the {line} line since {report.since}"
     since = _day(previous.published) if previous else "YYYY-MM-DD"
     read = report.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     source_url = _line(report.sources[0]) if report.sources else "none"
@@ -68,12 +74,58 @@ def render_latest(
     lines = [
         f"Changes: {name} · current {_line(report.current)[:80]}{released}",
         before,
+        *([f"Also released on {_day(report.current_published)}: {same_day}"] if same_day else []),
         f"Source: {source_url} · read {read}" + (" (cached)" if report.cached else ""),
         f"Release notes: {read_notes} for each release since then with its notes.",
     ]
     if max_chars is not None:
         lines.append(_latest_max_chars_note(target.label, since, max_chars, source))
     return "\n".join(lines)
+
+
+def _previous(report: ChangesReport) -> tuple[Release | None, str]:
+    current = ordered_version(report.current or "")
+    if current is None:
+        # Opaque GitHub release names have no numeric line; keep the repository's listing.
+        return next(
+            (r for r in report.releases if r.version != report.current and not r.prerelease), None
+        ), ""
+    prefix, version = current
+    same_line_lower = []
+    earlier_lines = []
+    concurrent = []
+    for release in report.releases:
+        key = ordered_version(release.version)
+        if release.prerelease or key is None or key[0] != prefix:
+            continue
+        candidate = key[1]
+        same_line = (candidate.epoch, candidate.major, candidate.minor) == (
+            version.epoch,
+            version.major,
+            version.minor,
+        )
+        if not same_line and _day(release.published) == _day(report.current_published):
+            concurrent.append(_line(release.version)[:80])
+        if candidate >= version:
+            continue
+        if same_line:
+            same_line_lower.append((candidate, release))
+        elif (
+            report.current_published and release.published.date() < report.current_published.date()
+        ):
+            earlier_lines.append((candidate, release))
+    # A line debut can follow another line. A concurrent backport is reported separately.
+    # A literal publication date (e.g. certifi 2026.11.20) does not start a branch each month.
+    dated = (
+        report.current_published and version.release == report.current_published.utctimetuple()[:3]
+    )
+    debut = not any(version.release[2:]) and not version.is_postrelease
+    lower = same_line_lower or (earlier_lines if (debut or dated) and not concurrent else [])
+    previous = max(lower, key=lambda pair: pair[0])[1] if lower else None
+    also = ", ".join(concurrent[:5])
+    if len(concurrent) > 5:
+        also += f" and {len(concurrent) - 5} more"
+    return previous, also
 
 
 def render_runtime(
