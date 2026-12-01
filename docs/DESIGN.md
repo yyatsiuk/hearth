@@ -800,7 +800,7 @@ left alone, because it is a file name and a registrable domain at once.
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `save_to`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages, values or rows; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (6 s when unset), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
 | `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters |
 | `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `out_dir` | One outcome per URL, bounded to 60,000 characters; `out_dir` writes whole pages and an index |
@@ -1273,7 +1273,7 @@ rank. The reply spends one character limit across all sources, the receipt inclu
 
 #### Reading the pages
 
-The pages share one wall-clock deadline, `wait_s` (6 s) from receipt, queue included, less
+The pages share one wall-clock deadline, `wait_s` from receipt, queue included, less
 0.25 s for the reply: reads composed by the client from one-page batches had kept running
 after the caller left. Each page is read as a glance with the paid fallback refused, and a
 page HTTP first may ask is also asked over plain HTTP at once, as an urgent request
@@ -1342,11 +1342,11 @@ calls that already reached the deadline.
 
 #### Pages the caller names
 
-For `evidence(urls=…)` the time a named page waits in hearth's own queues (host admission,
+Named URLs default to the single-read budget (30 s). Time in hearth's own queues (host admission,
 spacing, an API's pacing, a reader; `ReadTiming.queue`) does not count against its window,
 up to 8 s, the longest interval adaptive pacing puts between two starts at one host, for each
-named page of its host (`read_window.named_until`). Otherwise three papers on one host, whose
-API is asked every 3 s, could not all be read in 6 s. Only an unset `wait_s` gets this.
+named page of its host (`read_window.named_until`). An explicit `wait_s` is a hard limit. Unread
+named pages get a separate scrape command. A call that returns no passages fails.
 
 ### Publisher records named by the question
 

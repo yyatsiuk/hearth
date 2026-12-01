@@ -323,7 +323,6 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
 
     # Left unset, the window may stretch for the first results or named pages; set, it holds.
     default = wait_s is None
-    wait = DEFAULT_EVIDENCE_WAIT_S if wait_s is None else wait_s
 
     call = current.get()
     request = SearchRequest(
@@ -333,18 +332,22 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
         options=SearchOptions(time_range=time_range, site=site, lang=lang),
     )
     if urls:
-        text = await answer_pages(
+        return await answer_pages(
             replace(call, named_question=question),
             request,
             tuple(urls),
-            wait_s=wait,
+            wait_s=ScrapeOptions().budget_s if wait_s is None else wait_s,
             max_chars=max_chars,
             named=default,
         )
-    else:
-        text = await answer(
-            call, request, pages=pages, wait_s=wait, max_chars=max_chars, extend=default
-        )
+    text = await answer(
+        call,
+        request,
+        pages=pages,
+        wait_s=DEFAULT_EVIDENCE_WAIT_S if wait_s is None else wait_s,
+        max_chars=max_chars,
+        extend=default,
+    )
     return Reply(text=text)
 
 

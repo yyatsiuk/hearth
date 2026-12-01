@@ -1,13 +1,17 @@
 """What a caller can cite, what was read, and what fits in one reply."""
 
 import asyncio
+import json
 import re
+import shlex
 import time
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
+from typer.testing import CliRunner
 
-from hearth import evidence_client, mcp_server
+from hearth import cli, evidence_client, mcp_server
 from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import (
@@ -16,10 +20,12 @@ from hearth.daemon.schemas import (
     EvidenceRead,
     EvidenceReadRequest,
     EvidenceRequest,
+    ScrapeRequest,
     SearchRequest,
 )
 from hearth.daemon.tool_support import ToolCall
 from hearth.evidence import render
+from hearth.evidence_named import named_reply
 from hearth.evidence_query import parse
 from hearth.models import (
     Document,
@@ -486,6 +492,13 @@ async def test_urls_are_read_without_a_search_in_the_order_given(
     assert sorted(daemon.calls) == [URL + "7", URL + "8", URL + "9"]
     assert "The lunar relay is copper." in text and "2 pages read" in text and "timeout" in text
     assert text.index(URL + "7") < text.index(URL + "8")
+    retry = next(line for line in text.splitlines() if line.startswith("scrape {"))
+    assert json.loads(retry.removeprefix("scrape ")) == {
+        "url": URL + "9",
+        "query": QUESTION,
+        "timeout_s": 120,
+        "fallback": False,
+    }
 
 
 async def test_more_than_five_urls_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -512,7 +525,9 @@ async def test_only_a_wait_the_caller_left_unset_may_stretch(
         _: object, request: EvidenceReadRequest, enough: bool = False
     ) -> EvidenceRead:
         sent.append(request)
-        return EvidenceRead(pages=tuple(EvidencePage(url=u) for u in request.urls), elapsed_ms=0)
+        return EvidenceRead(
+            pages=tuple(EvidencePage(url=u, document=page(u)) for u in request.urls), elapsed_ms=0
+        )
 
     installed_replies(monkeypatch)
     monkeypatch.setattr(ToolCall, "evidence", evidence)
@@ -524,5 +539,80 @@ async def test_only_a_wait_the_caller_left_unset_may_stretch(
         assert isinstance(reply, CallToolResult) and not reply.is_error
     searched, named = sent
     assert isinstance(searched, EvidenceRequest) and isinstance(named, EvidenceReadRequest)
-    assert searched.wait_s == named.wait_s == 6
+    assert searched.wait_s == 6
+    assert named.wait_s == (ScrapeOptions().budget_s if stretch else 6)
     assert searched.extend is stretch and named.named is stretch
+
+
+@pytest.mark.parametrize("read_status", ["timeout", "ok without text"])
+def test_no_named_passages_fail_with_a_runnable_cli_retry(
+    monkeypatch: pytest.MonkeyPatch, read_status: str
+) -> None:
+    url = URL + "report.pdf?view=full&edition=2"
+    question = "What is the relay's alloy?"
+    reads: list[ScrapeRequest] = []
+
+    async def evidence_read(
+        _: object, request: EvidenceReadRequest, enough: bool = False
+    ) -> EvidenceRead:
+        assert request.urls == (url,)
+        doc = page(url, text="   ")
+        if read_status == "timeout":
+            doc = doc.model_copy(update={"status": "error", "error": "timeout"})
+        return EvidenceRead(pages=(EvidencePage(url=url, document=doc),), elapsed_ms=0)
+
+    async def scrape(request: ScrapeRequest) -> Document:
+        assert request.url == url and request.options.fallback is False
+        reads.append(request)
+        return page(url, text="The relay uses copper.")
+
+    installed_replies(monkeypatch, scrape=scrape)
+    monkeypatch.setattr(ToolCall, "evidence_read", evidence_read)
+    runner = CliRunner()
+    failed = runner.invoke(cli.app, ["evidence", "--url", url, question])
+    assert failed.exit_code == 1 and "--- evidence" not in failed.output
+    assert "0 pages read" in failed.output
+    assert ("timeout" if read_status == "timeout" else "no readable text") in failed.output
+    hint = next(line for line in failed.output.splitlines() if line.startswith("hearth scrape "))
+    command = shlex.split(hint)
+    assert command[command.index("--query") + 1] == question
+    assert url in command and "--no-fallback" in command
+    retry = runner.invoke(cli.app, command[1:])
+    assert retry.exit_code == 0 and "The relay uses copper." in retry.output
+    assert len(reads) == 1
+
+
+async def test_mcp_reports_named_read_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    daemon = _Daemon(results())
+    daemon.stuck = {URL + "9"}
+    with pytest.raises(ToolError, match="scrape"):
+        await _evidence(daemon, monkeypatch, urls=[URL + "9"])
+
+
+def test_mixed_named_reads_count_only_pages_with_text() -> None:
+    response = results("", "")
+    good, empty = (r.url for r in response.results)
+    docs = [page(good, text="The lunar relay uses copper."), page(empty, text="  ")]
+    reply = named_reply(response, docs, 1000, source="cli")
+    assert not reply.failed and "The lunar relay uses copper." in reply.text
+    assert "1 page read" in reply.text and "[2] example.com no readable text" in reply.text
+    assert "1 source omitted" in reply.text and "snippet only" not in reply.text
+    assert len(reply.text) <= 1000 and empty in reply.text.split("hearth scrape ")[-1]
+
+
+def test_long_named_retry_fits_without_cutting_a_shell_argument() -> None:
+    url = URL + "panel?" + "a" * 150
+    response = SearchResponse(query=QUESTION * 75, results=(SearchResult(url=url, title="Panel"),))
+    reply = named_reply(response, [page(url, text="")], 1000, source="cli")
+    assert reply.failed and len(reply.text) <= 1000
+    command = shlex.split(reply.text.splitlines()[-1])
+    assert command[:2] == ["hearth", "scrape"] and command[-1] == url
+
+
+def test_read_named_page_with_no_room_for_a_quote_reports_the_budget() -> None:
+    url = URL + "a" * 1300
+    response = SearchResponse(query=QUESTION, results=(SearchResult(url=url, title="Report"),))
+    reply = named_reply(response, [page(url, text="Copper.")], 1000, source="cli")
+    assert reply.failed and len(reply.text) <= 1000 and "--- evidence" not in reply.text
+    assert "1 page read" in reply.text and "1,000-character reply limit" in reply.text
+    assert "unread" not in reply.text

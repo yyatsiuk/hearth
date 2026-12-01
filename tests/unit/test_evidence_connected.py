@@ -46,7 +46,8 @@ class Spy:
     async def __call__(
         self, url: str, options: ScrapeOptions, *, automatic: bool, after: str = "login"
     ) -> Document:
-        assert automatic and not self.reading and options.timeout_s and options.timeout_s <= 6
+        assert automatic and not self.reading
+        assert options.timeout_s and options.timeout_s <= ScrapeOptions().budget_s
         self.calls.append(url)
         self.reading = True
         try:
@@ -89,13 +90,13 @@ async def tool(
         yield http, connected
 
 
-async def ask(http: httpx.AsyncClient, **args: Any) -> str:
+async def ask(http: httpx.AsyncClient, *, failed: bool = False, **args: Any) -> str:
     response = await http.post(
         "/v1/reply/tools/evidence", json={"cwd": "/", "source": "mcp", "arguments": args}
     )
     response.raise_for_status()
     reply = Reply.model_validate(response.json())
-    assert not reply.failed and not reply.tool_error, reply.text
+    assert reply.failed is failed and reply.tool_error is failed, reply.text
     return reply.text
 
 
@@ -124,7 +125,7 @@ async def test_modes_that_keep_named_pages_public(
         connected,
     ):
         monkeypatch.setattr(connected, "scrape", spy)
-        text = await ask(http, question=QUESTION, urls=[url])
+        text = await ask(http, failed=True, question=QUESTION, urls=[url])
         assert "0 pages read" in text and "waf_generic" in text and spy.calls == []
 
 
@@ -214,7 +215,7 @@ async def test_hourly_ceiling_is_shared_across_named_calls(monkeypatch: pytest.M
 
         monkeypatch.setattr(connected, "_send", send)
         first = await ask(http, question=QUESTION, urls=[URLS[0]])
-        second = await ask(http, question=QUESTION, urls=[URLS[1]])
+        second = await ask(http, failed=True, question=QUESTION, urls=[URLS[1]])
     assert opened == [URLS[0]]
     assert TEXT in first and "connected_browser" in first
     assert "0 pages read" in second and "waf_generic" in second

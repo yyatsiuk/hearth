@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from hearth.daemon.client import ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable
+from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import (
     EvidenceAnswer,
     EvidencePage,
@@ -23,6 +24,7 @@ from hearth.daemon.schemas import (
 )
 from hearth.engine.urls import with_https
 from hearth.evidence import render
+from hearth.evidence_named import named_reply
 from hearth.evidence_official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.read_window import NAMED_PACING_S
@@ -123,26 +125,29 @@ async def answer_pages(
     wait_s: float,
     max_chars: int,
     named: bool = False,
-) -> str:
-    """The same reply for pages the caller names: no search, the given order is the rank.
-
-    `named`: the caller left `wait_s` at its default, so hearth's own queueing between the
-    pages does not count against it (`EvidenceReadRequest.named`).
-    """
-    named_response = SearchResponse(
+) -> Reply:
+    """Read every distinct named address. Only a default wait excludes local queueing."""
+    results = collapse(tuple(SearchResult(title=url, url=url) for url in map(with_https, urls)))
+    read = await _read(
+        client,
+        request,
+        tuple(r.url for r in results),
+        len(results),
+        wait_s,
+        enough=False,
+        named=named,
+    )
+    distinct = [
+        (r.url, p.document or _unread(r.url, "error"))
+        for r, p in zip(results, read, strict=True)
+        if p.copy_of is None
+    ]
+    response = SearchResponse(
         query=request.query,
-        results=tuple(SearchResult(title=url, url=url) for url in map(with_https, urls)),
+        results=tuple(SearchResult(title=doc.title or url, url=url) for url, doc in distinct),
     )
-    shown, documents = await read_results(
-        client, request, named_response, pages=len(urls), wait_s=wait_s, named=named
-    )
-    results = tuple(
-        SearchResult(title=document.title or result.url, url=result.url)
-        for result, document in zip(shown.results, documents, strict=False)
-    )
-    response = SearchResponse(query=request.query, results=results)
     return await asyncio.to_thread(
-        render, response, documents, request.query, max_chars, named=True
+        named_reply, response, tuple(doc for _, doc in distinct), max_chars, source=request.source
     )
 
 
