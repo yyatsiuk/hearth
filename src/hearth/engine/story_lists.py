@@ -199,7 +199,13 @@ def _link(anchor: Node, page: _Page) -> _Link | None:
     target = clean_url(anchor.attrs.get("href", ""), page.base)
     words = _words(anchor, page)
     link = None
-    if target and words and _page_key(target) != page.key:
+    # A publisher-declared attachment is reading material, even when four linked forms
+    # look like a list of headlines (USCIS I-9).
+    mime = anchor.attrs.get("type", "").partition(";")[0].strip().lower()
+    attachment = "download" in anchor.attrs or (
+        mime.startswith("application/") and mime != "application/xhtml+xml"
+    )
+    if target and words and not attachment and _page_key(target) != page.key:
         titled = id(anchor) in page.in_heading or any(n.tag in _HEADINGS for n in walk(anchor))
         link = _Link(target, words, titled)
     page.links[id(anchor)] = link
