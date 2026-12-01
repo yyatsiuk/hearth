@@ -3,12 +3,16 @@
 from pathlib import Path
 
 import pytest
+from mcp.types import CallToolResult
 
-from hearth.models import BlockInfo
+from hearth import mcp_server
+from hearth.daemon.schemas import ScrapeRequest
+from hearth.models import BlockInfo, Document
 from hearth.output import render_document, render_outline_document, save_document
 from hearth.read_timing import ReadTiming, timeout_step
 from hearth.sections import section_document
 from tests.support.fake_engine import page
+from tests.support.reply_service import installed_replies
 
 
 def test_headingless_read_points_only_to_reading_text() -> None:
@@ -47,7 +51,7 @@ def test_outline_timeout_names_the_command_that_accepts_the_longer_deadline() ->
         }
     )
     text = render_outline_document(doc)
-    assert "scrape(url, timeout_s=120)" in text and "--timeout" not in text
+    assert "allow more time with timeout_s" in text and "--timeout" not in text
     assert (
         "two minutes" in text
         and "allow more time with timeout_s, up to 120 s" in render_document(doc)
@@ -108,3 +112,24 @@ def test_shortened_heading_map_can_have_the_same_word_count_as_the_page() -> Non
     doc = page("https://example.org/notes", text=text)
     reply = render_document(doc, 134, query="absentunseen")
     assert "Reference …" in reply and "write the whole page" in reply
+
+
+async def test_installed_outline_accepts_the_scrape_deadline_and_old_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[float | None] = []
+
+    async def scrape(request: ScrapeRequest) -> Document:
+        seen.append(request.options.timeout_s)
+        return page(request.url, text="# An example")
+
+    installed_replies(monkeypatch, scrape=scrape)
+    url = "https://example.org/manual.pdf"
+    for args in ({"url": url}, {"url": url, "timeout_s": 90}):
+        result = await mcp_server.server.call_tool("outline", args)
+        assert isinstance(result, CallToolResult) and not result.is_error
+        assert any("An example" in item.text for item in result.content if item.type == "text")
+    assert seen == [None, 90]
+    for invalid in (0, 121):
+        with pytest.raises(Exception, match="timeout_s"):
+            await mcp_server.server.call_tool("outline", {"url": url, "timeout_s": invalid})
