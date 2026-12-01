@@ -1,0 +1,159 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from hearth.engine.direct import RawResource
+from hearth.engine.documents import from_snapshot
+from hearth.engine.http_first.extract import layout_free_snapshot
+from hearth.models import Document, Mode, ScrapeOptions
+
+
+def read(html: str, mode: Mode = "main") -> Document:
+    url = "https://example.org/report"
+    snapshot = layout_free_snapshot(
+        RawResource(url, url, 200, {}, html.encode(), datetime.now(UTC))
+    )
+    return from_snapshot(snapshot, ScrapeOptions(mode=mode))
+
+
+@pytest.mark.parametrize("mode", ["main", "full"])
+def test_hidden_answers_follow_their_own_controls_without_furniture(mode: Mode) -> None:
+    doc = read(
+        """
+        <main><h1>Field guide</h1>
+        <h2><button aria-expanded="false" aria-controls="soil">Which soil?</button></h2>
+        <div hidden id="soil"><p>Use fine sand.<span class="sr-only">Use fine sand.</span></p>
+        <div role="dialog">Panel preferences</div><template>Stub content</template>
+        <nav><a href="/index">Related destinations</a></nav></div>
+        <a role="button" aria-expanded="false" aria-controls="depth" href="#depth"
+           data-toggle="collapse">Depth</a>
+        <section id="depth" style="display:none"><p>Dig two metres.</p></section>
+        <h2><button aria-expanded="false" aria-controls="opts" aria-haspopup="menu">
+          Options</button></h2>
+        <div id="opts" role="menu" hidden><p>Account options</p></div>
+        <dialog><h3><button aria-expanded="false" aria-controls="empty">
+          Settings</button></h3></dialog>
+        </main>""",
+        mode,
+    )
+    text = doc.markdown
+    assert text.index("Which soil?") < text.index("Use fine sand.") < text.index("Depth")
+    assert text.index("Depth") < text.index("Dig two metres.")
+    assert text.count("Use fine sand.") == 1
+    assert all(
+        word not in text
+        for word in ("Stub content", "destinations", "preferences", "Account options")
+    )
+    assert not any("collapsed" in w for w in doc.diagnostics.warnings)
+
+
+def test_parallel_tab_bodies_keep_their_headings_and_skip_the_duplicate_selector() -> None:
+    doc = read("""
+        <main><h1>Field methods</h1><div class="reading-tabs">
+        <ul><li><a href="#one">Totals</a></li><li><a href="#two">Notes</a></li></ul>
+        <div class="tab-page" id="one"><h2 hidden>Totals</h2><p>Twenty samples.</p></div>
+        <div class="tab-page" id="two" hidden><h2>Notes</h2><p>Sampled weekly.</p></div>
+        </div></main>""")
+    assert doc.markdown.count("Totals") == doc.markdown.count("Notes") == 1
+    assert "## Totals\n\nTwenty samples." in doc.markdown
+    assert "## Notes\n\nSampled weekly." in doc.markdown
+
+
+def test_missing_panels_report_the_count_once_excluding_controls_and_loaded_answers() -> None:
+    doc = read("""
+        <main><h1>Methods</h1>
+        <h2><button aria-expanded="false" aria-controls="one">First answer</button></h2>
+        <div id="one" hidden><template>Available later</template></div>
+        <h2><button aria-expanded="false" aria-controls="two">Another answer</button></h2>
+        <h2><button aria-expanded="false" aria-controls="three">Third answer</button></h2>
+        <div id="three" hidden><p>Ready now.</p></div>
+        <button aria-expanded="false" aria-controls="menu">Share</button>
+        </main>""")
+    messages = [w for w in doc.diagnostics.warnings if "collapsed" in w]
+    assert len(messages) == 1 and "2 collapsed sections" in messages[0]
+    assert "First answer" in messages[0] and "Another answer" in messages[0]
+    assert "Ready now." in doc.markdown
+
+
+def test_tablike_classes_without_independent_headed_bodies_do_not_reveal_menus() -> None:
+    doc = read(
+        """
+        <main><h1>A report</h1><p>Public material.</p>
+        <nav><div class="tabs"><div class="tab" hidden><h2>Help</h2><p>Hidden link.</p></div>
+        <div class="tab" hidden><h2>Tools</h2><p>Hidden tools.</p></div></div></nav>
+        <div class="tab-set"><div hidden class="tab">Hidden menu item</div>
+        <div hidden class="tab">Another hidden menu item</div></div></main>""",
+        "full",
+    )
+    assert "Hidden" not in doc.markdown
+
+
+def test_empty_native_disclosures_and_named_tabs_but_not_illustrations_are_reported() -> None:
+    doc = read("""
+        <main><h1>Handbook</h1><details><summary>Notes</summary></details>
+        <div role="tabpanel" hidden aria-label="Data"><h2>Data</h2></div>
+        <details><summary>Diagram</summary><img src="/a.png" alt="A figure"></details>
+        <div role="tabpanel" hidden aria-label="Gallery"><img src="/b.png"></div>
+        <div class="private-content"><div class="report-tabs">
+          <div class="tab" hidden><h2>Trial</h2><p>Private manuscript.</p></div>
+          <div class="tab" hidden><h2>Work</h2><p>Private methods.</p></div>
+        </div></div></main>""")
+    (message,) = (w for w in doc.diagnostics.warnings if "collapsed" in w)
+    assert "2 collapsed sections" in message and "Notes" in message and "Data" in message
+    assert "Gallery" not in message and "Diagram" not in message
+    assert "Private manuscript" not in doc.markdown
+
+
+def test_existing_tab_text_keeps_its_own_caption_and_selection_controls() -> None:
+    doc = read("""
+        <main><h1>Budget tiers</h1><div role="tablist">
+        <button role="tab" aria-selected="false" aria-controls="preview">Preview</button>
+        </div><div role="tabpanel" id="preview" hidden><div><p>Preview</p>
+        <input type="checkbox" checked>Apply discount</div></div></main>""")
+    assert doc.markdown.count("Preview") == 1
+    assert "[x]" in doc.markdown
+
+
+def test_linkonly_navigation_is_left_closed_and_file_links_are_retained() -> None:
+    doc = read(
+        """
+        <main><h1>Published report</h1>
+        <h2><a role="button" data-toggle="collapse" aria-controls="places" aria-expanded="false"
+        href="#places">Places</a></h2><section hidden id="places">
+        <a href="/home">Landing page</a><a href="/events">Event calendar</a></section>
+        <h2><button aria-expanded="false" aria-controls="docs">Downloads</button></h2>
+        <div id="docs" hidden><a href="/study.pdf">Study design</a>
+          <a href="/data.csv">Results</a></div></main>""",
+        "full",
+    )
+    assert "Landing page" not in doc.markdown and "Event calendar" not in doc.markdown
+    assert "[Study design]" in doc.markdown and "[Results]" in doc.markdown
+
+
+@pytest.mark.parametrize("mode", ["main", "full"])
+def test_bound_aria_panel_drops_its_unrelated_hidden_widgets_and_duplicate_labels(
+    mode: Mode,
+) -> None:
+    doc = read(
+        """
+        <main><h2><button aria-expanded="false" aria-controls="soil">Soil</button></h2>
+        <div role="tabpanel" id="soil" hidden><p>Use sand.<i class="sr-only">Use sand.</i></p>
+        <div hidden><p>Mobile duplicate.</p></div><nav>Submenu links</nav>
+        <div role="dialog">Account dialog</div></div>
+        <h2><button aria-expanded="false" aria-controls="salt">Salt</button></h2>
+        <div id="salt" hidden><nav>Actions</nav><div hidden>Widget template</div></div></main>""",
+        mode,
+    )
+    assert doc.markdown.count("Use sand.") == 1
+    assert all(x not in doc.markdown for x in ("Mobile duplicate", "Submenu", "Account dialog"))
+    assert any("Salt" in warning and "collapsed" in warning for warning in doc.diagnostics.warnings)
+
+
+def test_separate_controls_name_their_own_bodies_once_in_body_order() -> None:
+    doc = read("""
+        <main><h1>Conditions</h1><h2><button aria-expanded="false" aria-controls="a">
+        Coast</button></h2><h2><button aria-expanded="false" aria-controls="b">Valley</button></h2>
+        <div id="a" hidden><p>Windy afternoon.</p></div>
+        <div id="b" hidden><p>Still morning.</p></div></main>""")
+    assert "## Coast\n\nWindy afternoon.\n\n## Valley\n\nStill morning." in doc.markdown
+    assert doc.markdown.count("Coast") == doc.markdown.count("Valley") == 1
