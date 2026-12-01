@@ -206,10 +206,10 @@ async def test_paging_uses_the_downloaded_type(daemon_with: dict[str, tuple[byte
     daemon_with[url] = (data.encode(), "text/csv")
     first = await _tool(url=url, query="blue rate", max_chars=350)
     hint = re.search(r"Next rows: offset=(\d+)", first)
-    assert hint
+    assert hint and "save_to" not in first
     start = int(hint[1])
     page = await _tool(url=url, query="blue rate", max_chars=350, offset=start)
     assert f"rows {start + 1}-" in page and f"| S{start} | blue | {start} |" in page
-    plain = url + "?plain"
+    plain = url + "?view=plain"
     daemon_with[plain] = (b"The blue station opens soon.", "text/plain")
     assert "offset and query cannot" in await _tool(url=plain, query="blue", offset=1)

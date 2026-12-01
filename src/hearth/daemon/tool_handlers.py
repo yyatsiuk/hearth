@@ -187,7 +187,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         doc = await call.scrape(request)
     preview = doc.meta.get("table_preview") == "true"
     row_page = query is not None and doc.meta.get("table_lookup") == "true"
-    paged = None if preview or row_page else offset
+    paged = None if preview or row_page or not doc.ok else offset
     validate_offset(query, paged)
     return await call.model_reply(
         doc,
