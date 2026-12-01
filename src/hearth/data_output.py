@@ -20,6 +20,7 @@ from hearth.data_tree import (
     fields,
     parse,
     project,
+    requested_path,
     resolve_path,
 )
 from hearth.json_terms import singular
@@ -592,7 +593,7 @@ def named_value(source: bytes, query: str, limit: int) -> str | None:
     if parsed is None:
         return None
     tree = parsed[0]
-    path = (query,) if isinstance(tree, dict) and query in tree else exact_path(query)
+    path = requested_path(tree, query)
     if not path or resolve_path(tree, path) is None:
         return None
     budget = min(limit, PREVIEW_CHARS)

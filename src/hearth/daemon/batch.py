@@ -19,6 +19,7 @@ from hearth.crawl import page_filename
 from hearth.daemon.batch_protocol import BATCH_LIMIT_S
 from hearth.daemon.documents import failed_document, save_page, scrape_page
 from hearth.daemon.schemas import BatchRequest, BatchRowRequest
+from hearth.engine.adapters.registries import record_address
 from hearth.engine.sibling_refusals import HostRefusals, host_refusals, sibling_answer
 from hearth.engine.signed_in import SignedIn, noted, signed_in_scope
 from hearth.engine.urls import clean_url
@@ -187,14 +188,14 @@ async def _read(
 async def _read_public(
     engine: ScrapeEngine, request: BatchRequest, url: str, deadline: float
 ) -> Document:
-    if isinstance(request, BatchRowRequest) and table_url(url):
+    if isinstance(request, BatchRowRequest) and (table_url(url) or record_address(url)):
         with focused(
             request.query if not request.out_dir else None,
             request.max_chars_each,
             deadline=deadline,
         ):
             doc = await scrape_page(engine, url, request.options)
-        if request.out_dir and doc.block and doc.block.kind == "size_limit":
+        if request.out_dir and table_url(url) and doc.block and doc.block.kind == "size_limit":
             step = "For matching rows, omit out_dir" + (
                 "."
                 if request.query

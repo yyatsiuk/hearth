@@ -112,9 +112,10 @@ class AdapterCapture:
 
     def native_body(self) -> bytes | None:
         # Only the record at the requested URL can answer for itself.
+        address = registries.record_address(self.url) or self.url
         for raw in self.resources:
             if (
-                raw.url == self.url
+                raw.url == address
                 and raw.status == 200
                 and raw.body[:256].lstrip().startswith(b"{")
             ):
