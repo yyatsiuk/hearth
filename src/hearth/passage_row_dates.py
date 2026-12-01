@@ -81,6 +81,7 @@ _LATEST = re.compile(
     re.I,
 )
 _EXPLICIT = re.compile(rf"(?<![\w.]){YEAR}(?![\w.])|\b\d{{1,2}}/\d{{1,2}}\b|\b{MONTH}\b", re.I)
+_HISTORY = re.compile(r"\b(?:history|timeline|all\s+updates|since\s+\w+)\b", re.I)
 _ASKED_DATE = re.compile(
     rf"(?<![\w/.-])(?:{YEAR}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/{YEAR}"
     rf"|{MONTH}\s+\d{{1,2}},?\s+{YEAR}|\d{{1,2}}\s+{MONTH}\s+{YEAR})(?![\w/]|[-.]\d)",
@@ -91,6 +92,10 @@ _ASKED_DATE = re.compile(
 def names_period(query: str) -> bool:
     """An explicit date, English month name, or year takes precedence over recency."""
     return bool(_EXPLICIT.search(query))
+
+
+def asks_for_history(query: str) -> bool:
+    return bool(_HISTORY.search(query))
 
 
 def latest_words(query: str) -> tuple[str, ...]:

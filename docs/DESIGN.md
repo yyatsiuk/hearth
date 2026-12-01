@@ -855,7 +855,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 
 - **Compact answers first.** A table row the question identifies by its label, columns or
   caption (a code or number in the label wins), with its headers, units and continuation
-  rows. Tied labels keep a fitting table. Current questions can select an update log with its opening state or the newest rows of a dated table
+  rows. Tied labels keep a fitting table. Current questions keep the state and up to three newest entries per matching log, with a count and retrieval hint for older updates, or the newest rows of a dated table
   (`passage_latest_rows.py`, `passage_row_dates.py`); a row keyed by a name, code or number
   unique in its column (`passage_row_keys.py`); a table named by its subject
   (`passage_subjects.py`); a list question's first rows; card grids as compact records;

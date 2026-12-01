@@ -1,6 +1,7 @@
 """A current-state question reads date-led updates with the state printed above them."""
 
 import re
+from bisect import bisect_left
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -9,7 +10,8 @@ from itertools import pairwise
 from hearth.engine.content import word_count
 from hearth.passage_blocks import Block, assemble, prefix, prose_parts
 from hearth.passage_budget import Budget
-from hearth.passage_row_dates import Key, cell_date, latest_words, names_period
+from hearth.passage_excerpt import Selection
+from hearth.passage_row_dates import Key, asks_for_history, cell_date, latest_words, names_period
 from hearth.period_text import MONTH, YEAR
 from hearth.search.words import tokens
 
@@ -28,6 +30,8 @@ _STATE_WORDS = {
     "open", "events", "event", "incident", "incidents", "state", "status", "updates", "update",
     "today", "now", "which", "any", "right", "there", "happening",
 }  # fmt: skip
+# A current-state read shows the last change and two preceding updates per incident.
+_CURRENT_ENTRIES = 3
 # RFC 5322's North American named offsets; every other abbreviation can only
 # be compared to itself. A numeric offset is unambiguous across midnight, too.
 _ZONE_HOURS = {
@@ -133,7 +137,7 @@ def _runs(page: Sequence[Block]) -> Iterator[tuple[list[_Entry], tuple[int, ...]
 
 
 def update_words(query: str) -> tuple[str, ...]:
-    if names_period(query):
+    if names_period(query) or asks_for_history(query):
         return ()
     return latest_words(query) or tuple(
         m[0].casefold() for m in re.finditer(r"\b(?:today|right now)\b", query, re.I)
@@ -176,13 +180,10 @@ def _first_piece(
     return ()
 
 
-def dated_updates(
-    page: Sequence[Block], query: str, cues: tuple[str, ...], limit: int
-) -> tuple[Block, ...]:
-    """Reserve the newest entries across relevant runs, then print them in source order."""
+def _matching_runs(
+    page: Sequence[Block], query: str, cues: tuple[str, ...]
+) -> Iterator[tuple[list[_Entry], tuple[int, ...]]]:
     subject = set(tokens(query)) - set(tokens(" ".join(cues))) - _STATE_WORDS
-    options: list[tuple[_Entry, tuple[int, ...]]] = []
-    calendars: set[tuple[bool, str]] = set()
     for run, lead in _runs(page):
         start = run[0].start
         if subject:
@@ -191,21 +192,103 @@ def dated_updates(
             text = " ".join(b.text for b in page[lead[0] if lead else start : run[-1].end])
             if not subject.issubset(tokens(topic + " " + text)):
                 continue
-        calendars.update((bool(e.stamp.day[0]), e.stamp.basis) for e in run)
-        options.extend((e, lead) for e in _calendar(run))
-    # An unstated year cannot be compared to an explicit year in another entry.
-    if len(calendars) != 1:
-        return ()
+        # Relative dates or an unrecognized zone can still be ordered within a run.
+        if len({(bool(e.stamp.day[0]), e.stamp.basis) for e in run}) == 1:
+            yield run, lead
+
+
+@dataclass(frozen=True, slots=True)
+class _UpdateSpan:
+    first_word: int
+    end_word: int
+    newest: bool
+
+
+@dataclass(frozen=True, slots=True)
+class UpdatePick:
+    blocks: tuple[Block, ...]
+    spans: tuple[_UpdateSpan, ...]  # all matching entries, in source order
+
+    def describe(self, chosen: Selection, limit: int) -> Selection:
+        """Count authored entries after packing and deduplication, not their split blocks."""
+        # If every selected passage was already quoted, the earlier-source reference
+        # accounts for those entries. Keep the cap on the rest of the log.
+        starts = [b.word_start for b in chosen.visible or self.blocks]
+        missing = [
+            s
+            for s in self.spans
+            if (i := bisect_left(starts, s.first_word)) == len(starts) or starts[i] >= s.end_word
+        ]
+        if not missing:
+            return chosen
+        count = len(missing)
+        label = "update" if any(s.newest for s in missing) else "older update"
+        note = f"{count:,} {label}{'s' if count != 1 else ''} omitted."
+        chosen = replace(chosen, excerpt=replace(chosen.excerpt, update_omission=note))
+        if not chosen.visible:
+            return chosen
+        first, last = chosen.visible[0], chosen.visible[-1]
+        # assemble() already marks interior gaps. Only the open edges need markers.
+        before = first.word_start - self.spans[0].first_word
+        after = self.spans[-1].end_word - last.word_start - last.words
+        lead = f"[… {before:,} words skipped …]" if before > 0 else ""
+        tail = f"[… {after:,} words skipped …]" if after > 0 else ""
+        text = chosen.excerpt.text
+        if lead:
+            header = prefix(None, first)
+            text = f"{header}{lead}\n\n{text[len(header) :]}"
+        if tail:
+            text += "\n\n" + tail
+        if len(text) > limit:
+            # A tiny limit may fit the answer or an edge marker alone. Keep the answer
+            # inside the budget and print the markers immediately outside its delimiters.
+            chosen = replace(chosen, outside_gaps=(lead, tail))
+            text = chosen.excerpt.text
+        return replace(chosen, excerpt=replace(chosen.excerpt, text=text))
+
+
+def dated_updates(
+    page: Sequence[Block], query: str, cues: tuple[str, ...], limit: int
+) -> UpdatePick | None:
+    """Fund one update per run before its second or third, then display in page order."""
+    runs = list(_matching_runs(page, query, cues))
+    calendars = {(bool(run[0].stamp.day[0]), run[0].stamp.basis) for run, _ in runs}
+    options = []
+    spans = []
+    for index, (run, _lead) in enumerate(runs):
+        recent = sorted(_calendar(run), key=lambda e: e.stamp.instant(), reverse=True)[
+            :_CURRENT_ENTRIES
+        ]
+        for e in run:
+            last = page[e.end - 1]
+            spans.append(
+                _UpdateSpan(
+                    page[e.start].word_start,
+                    last.word_start + last.words,
+                    e.start == recent[0].start,
+                )
+            )
+        for depth, e in enumerate(recent):
+            # When two logs use different calendars, fund each turn in page order.
+            time = -e.stamp.instant() if len(calendars) == 1 else 0
+            options.append((depth, time, index, e))
     budget = Budget(tuple(page), limit)
-    started: set[tuple[int, ...]] = set()
-    for entry, lead in sorted(options, key=lambda pair: pair[0].stamp.instant(), reverse=True):
-        state = () if lead in started else lead
+    closed: set[int] = set()
+    partial: tuple[Block, ...] = ()
+    for depth, _, index, entry in sorted(options, key=lambda item: item[:3]):
+        if index in closed:
+            continue
+        state = runs[index][1] if depth == 0 else ()
         if not budget.add(*state, entry.start):
             if not budget.chosen:
-                return _first_piece(page, entry.start, state, limit)
-            break
-        started.add(lead)
+                partial = _first_piece(page, entry.start, state, limit)
+                if partial:
+                    break
+            closed.add(index)
+            continue
         for i in range(entry.start + 1, entry.end):
             if not budget.add(i):
-                return tuple(page[i] for i in budget.chosen)
-    return tuple(page[i] for i in budget.chosen)
+                closed.add(index)
+                break
+    visible = partial or tuple(page[i] for i in budget.chosen)
+    return UpdatePick(visible, tuple(spans)) if visible else None

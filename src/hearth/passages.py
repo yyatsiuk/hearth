@@ -490,7 +490,11 @@ def _selection(
     if pick := dated_pick(original, query, max_chars):
         # The newest rows of a dated table, or the row a full date names
         # (passage_latest_rows.py); the rest of the page is one save_to away.
-        chosen = _focused_selection(pick.blocks, seen, total)
+        chosen = _focused_selection(
+            pick.blocks, seen, total, limit=max_chars if pick.updates and seen else None
+        )
+        if pick.updates:
+            return pick.updates.describe(chosen, max_chars)
         if not _bare(chosen.excerpt):
             excerpt = replace(chosen.excerpt, note=pick.note, omitted_rows=pick.omitted)
             return replace(chosen, excerpt=excerpt)

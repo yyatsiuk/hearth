@@ -17,6 +17,7 @@ class Excerpt:
     outline: bool = False  # nothing matched: the text maps the page's headings
     absent: str = ""  # what the text read does not contain, of the words a question names
     note: str = ""  # how the reply was chosen, when it is not the usual way
+    update_omission: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,3 +25,4 @@ class Selection:
     excerpt: Excerpt
     visible: tuple[Block, ...]
     earlier: tuple[str, ...] = ()
+    outside_gaps: tuple[str, str] = ("", "")  # edge markers too wide to fit beside the answer

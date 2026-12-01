@@ -2,9 +2,12 @@
 
 import pytest
 
+from hearth.document_output import render_document
 from hearth.passage_blocks import blocks
+from hearth.passage_history import History, remember
 from hearth.passage_latest_rows import dated_pick
-from hearth.passages import select
+from hearth.passages import select, selection
+from tests.support.fake_engine import page as document
 
 
 def test_a_present_question_keeps_the_state_and_the_newest_updates() -> None:
@@ -126,3 +129,86 @@ def test_a_named_month_stays_explicit_when_a_prose_run_also_looks_like_table_row
 def test_invalid_calendar_day_is_not_a_dated_entry() -> None:
     page = "# Clock\n\n2026-11-00 Invalid day.\n\n2026-11-02 Valid day."
     assert dated_pick(blocks(page, 90), "current status", 90) is None
+
+
+def test_current_status_caps_each_run_in_source_order_and_marks_its_history() -> None:
+    def run(month: str, days: list[int]) -> str:
+        return "\n\n".join(f"{month} {day} Crews checked the gate." for day in days)
+
+    # No lead above the first (ascending) log: the gap still belongs below its heading.
+    page = "# North gate\n\n" + run("Apr", [1, 3, 2, 4, 5])
+    page += "\n\n# East gate\n\nSeverity\n\nClosed\n\n" + run("May", [4, 3, 2, 1])
+    reply = render_document(
+        document("https://example.org/gates", text=page), 3000, query="current status"
+    )
+    assert "Apr 1 " not in reply and "Apr 2 " not in reply and "May 1 " not in reply
+    assert "# North gate\n\n[… 6 words skipped …]\n\nApr 3" in reply
+    assert "Apr 3 Crews checked the gate.\n\n[… 6 words skipped …]\n\nApr 4" in reply
+    assert "Apr 5" in reply and "Severity\n\nClosed\n\nMay 4" in reply
+    assert "May 2 Crews checked the gate.\n\n[… 6 words skipped …]" in reply
+    assert reply.count("3 older updates omitted.") == 1
+    assert reply.endswith(
+        "Use save_to without section or query (CLI: -o FILE) to write every update."
+    )
+
+
+@pytest.mark.parametrize(
+    "scope", ["history", "timeline", "all updates", "since opening", "in May", "in 2026", "on 6/1"]
+)
+def test_history_requests_leave_a_fitting_log_uncapped(scope: str) -> None:
+    # Twelve short paragraphs could also qualify for the dated-table shortcut.
+    page = "# Gate status\n\n" + "\n\n".join(
+        f"2026-06-{day:02} Current gate status and all updates since opening, history and timeline."
+        for day in range(1, 13)
+    )
+    reply = select(page, f"current gate status {scope}", 3000)
+    assert "2026-06-01" in reply.text and "2026-06-12" in reply.text
+
+
+def test_independent_logs_do_not_need_to_share_a_calendar() -> None:
+    first = "\n\n".join(f"Jun {day} Crews inspected the lock." for day in range(1, 7))
+    second = "\n\n".join(f"2026-07-{day:02} Crews inspected the gate." for day in range(1, 7))
+    reply = select(
+        f"# North\n\nClosed\n\n{first}\n\n# East\n\nOpen\n\n{second}", "current status", 1200
+    )
+    assert "Jun 6" in reply.text and "2026-07-06" in reply.text
+    assert "Jun 3" not in reply.text and "2026-07-03" not in reply.text
+    assert reply.update_omission == "6 older updates omitted."
+
+
+def test_log_left_out_under_a_tight_limit_is_counted_and_marked() -> None:
+    short = "\n\n".join(f"Aug {day} Cleared." for day in (19, 18, 17))
+    long = "\n\n".join(
+        f"Aug {day} The eastern gate remains closed pending inspection." for day in (18, 17, 16)
+    )
+    page = document("https://example.org/gates", text=f"# A\n\n{short}\n\n# B\n\nClosed\n\n{long}")
+    reply = render_document(page, 63, query="current status")
+    assert "Aug 17 Cleared." in reply
+    assert "words skipped …]" in reply and "3 updates omitted." in reply
+    assert "older updates omitted" not in reply
+
+
+def test_repeated_middle_update_cannot_push_gaps_over_budget() -> None:
+    page = "# Gate\n\n" + "\n\n".join(f"Jun {day} OK." for day in range(6, 0, -1))
+    seen: History = {}
+    remember(seen, blocks("Jun 5 OK.", 39), "https://example.org/other")
+    reply = selection(page, "current status", 39, seen=seen)
+    assert len(reply.excerpt.text) <= 39 and "Jun 6 OK." in reply.excerpt.text
+    assert reply.excerpt.update_omission == "5 older updates omitted."
+
+
+def test_latest_price_in_a_history_table_still_gets_the_latest_row() -> None:
+    page = "# Oil price history\n\n| Date | Oil price |\n|---|---|\n" + "\n".join(
+        f"| 2026-11-{day:02} | {100 + day}.50 |" for day in range(1, 29)
+    )
+    reply = select(page, "what is the latest price in the oil price history?", 170)
+    assert "128.50" in reply.text and "101.50" not in reply.text
+
+
+def test_previously_quoted_updates_never_make_room_for_stale_history() -> None:
+    entries = [f"Jun {day} Gate status confirmed." for day in range(9, 0, -1)]
+    seen: History = {}
+    remember(seen, blocks("\n\n".join(entries[:3]), 2000), "https://example.org/other")
+    reply = selection("# Gate status\n\n" + "\n\n".join(entries), "current status", 2000, seen=seen)
+    assert not reply.visible and reply.earlier == ("https://example.org/other",)
+    assert reply.excerpt.update_omission == "6 older updates omitted."
