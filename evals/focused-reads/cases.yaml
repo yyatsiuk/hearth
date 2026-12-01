@@ -499,3 +499,24 @@
   needles: ["## Article 1240", "Tout fait quelconque de l'homme", "à le réparer."]
   absent: ["Rechercher dans le texte", "words skipped"]
   max_reply: 1700
+
+- id: wholesale-bottle-lead-time
+  pages: [wholesale-vacuum-bottle]
+  query: lead time
+  needles: ["What is the production lead time?", "30 days for orders meeting the MOQ."]
+  absent: ["a clock time", "Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
+
+- id: wholesale-bottle-order-quantity
+  pages: [wholesale-vacuum-bottle]
+  query: minimum order quantity
+  needles: ["What is the minimum order quantity (MOQ)?", "Our standard MOQ is 500 pieces."]
+  absent: ["Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
+
+- id: wholesale-bottle-identity-fields
+  pages: [wholesale-vacuum-bottle]
+  query: model number place of origin
+  needles: ["Key attributes", "Model Number", "HJT-001", "Place of Origin", "Zhejiang, China"]
+  absent: ["Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600

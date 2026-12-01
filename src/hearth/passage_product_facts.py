@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from hearth.passage_blocks import Block, is_list_item
+from hearth.passage_blocks import Block, Heading, is_list_item
 
 MAX_LINES = 12
 _FACTS_END = re.compile(r"\*Product facts from [^*\n]+\.\*")
@@ -174,3 +174,47 @@ def facts_block(facts: ProductFacts, page: Sequence[Block]) -> str:
     if note:
         parts.append(note)
     return "\n".join([*([facts.lead] if facts.lead else []), *parts, "", facts.source])
+
+
+def _field_words(text: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"[^\W_]+", _shown(text).casefold()))
+
+
+def product_detail(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
+    """A named specification table, complete set of field labels, or printed question and answer."""
+    terms = _field_words(query)
+    if len(terms) < 2:
+        return ()
+    tables = [
+        b for b in page if b.kind == "table" and b.path and _field_words(b.path[-1].title) == terms
+    ]
+    if tables and all(b.path == tables[0].path for b in tables):
+        return tuple(tables)
+
+    # Only fields from a single section may collectively answer a compound question.
+    sections: dict[tuple[Heading, ...], list[tuple[Block, tuple[str, ...]]]] = {}
+    answers: list[tuple[Block, ...]] = []
+    for i, block in enumerate(page):
+        if block.kind != "prose" or "](" in block.text:
+            continue
+        if match := re.fullmatch(r"- ([^:\n]+):\s+\S[^\n]*", block.text):
+            label = _field_words(match[1])
+            if label and any(terms[j : j + len(label)] == label for j in range(len(terms))):
+                sections.setdefault(block.path, []).append((block, label))
+        elif block.text.rstrip().endswith("?") and i + 1 < len(page):
+            question = _field_words(block.text)
+            following = page[i + 1]
+            if (
+                any(question[j : j + len(terms)] == terms for j in range(len(question)))
+                and following.path == block.path
+                and following.kind == "prose"
+                and following.words >= 2
+                and not following.text.endswith("?")
+                and not is_list_item(following.text)
+                and "](" not in following.text
+            ):
+                answers.append((block, following))
+    for fields in sections.values():
+        if {w for _, label in fields for w in label} == set(terms):
+            answers.append(tuple(b for b, _ in fields))
+    return answers[0] if len(answers) == 1 else ()

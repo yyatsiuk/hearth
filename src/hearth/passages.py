@@ -36,7 +36,7 @@ from hearth.passage_page_map import asks_for_images, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.passage_preformatted import prepare_preformatted
-from hearth.passage_product_facts import facts_block, product_facts
+from hearth.passage_product_facts import facts_block, product_detail, product_facts
 from hearth.passage_quantity_item import quantity_item
 from hearth.passage_ranking import (
     Candidate,
@@ -418,9 +418,21 @@ def _with_product_facts(
     seen: History | None,
 ) -> Selection | None:
     """On a product page cut to passages, the buyer's facts come first, whatever was asked."""
-    if len(markdown) <= max_chars or not (facts := product_facts(markdown)):
+    if not (facts := product_facts(markdown)):
         return None
-    block = facts_block(facts, blocks(facts.rest, max_chars))
+    page = blocks(facts.rest, max_chars)
+    answer = product_detail(page, query)
+    if len(markdown) <= max_chars:
+        return (
+            _focused_selection(answer, seen, word_count(markdown), limit=max_chars)
+            if answer
+            else None
+        )
+    block = facts_block(facts, page)
+    room = max_chars - len(block) - 2
+    if answer and len(assemble(answer)[0]) <= room:
+        chosen = _focused_selection(answer, seen, word_count(markdown), limit=room)
+        return _with_lead(block, markdown, chosen)
     return _led(block, facts.rest, markdown, query, max_chars, names, seen)
 
 
@@ -476,6 +488,10 @@ def _led(
     if room < len(block):
         return None
     chosen = _selection(rest, query, room, names=names, seen=seen)
+    return _with_lead(block, markdown, chosen)
+
+
+def _with_lead(block: str, markdown: str, chosen: Selection) -> Selection:
     excerpt = chosen.excerpt
     text = block + ("\n\n" + excerpt.text if excerpt.text else "")
     excerpt = replace(
