@@ -29,7 +29,7 @@ from hearth.passage_table_blocks import (
     Table,
     parse_tables,
 )
-from hearth.passage_table_headers import NUMBER_CELL, cells, uniform_cells
+from hearth.passage_table_headers import NUMBER_CELL, cells, explicit_caption, uniform_cells
 from hearth.passage_timetables import timetable
 from hearth.period_text import DATE as _PERIOD_DATE
 from hearth.period_text import DAY as _PERIOD_DAY
@@ -218,7 +218,11 @@ def _latest_dated(tables: Sequence[Table], q: Question) -> Iterator[Match]:
 
 
 def _row_match(
-    row: Row, q: Question, qualifier: tuple[str, ...]
+    row: Row,
+    q: Question,
+    qualifier: tuple[str, ...],
+    caption: frozenset[str],
+    column: frozenset[str],
 ) -> tuple[float, frozenset[str], bool]:
     strength, terms, exact = _label_match(row.label, q)
     qualified = (*qualifier, *_words(row.label))
@@ -240,6 +244,11 @@ def _row_match(
         terms = q.words.intersection(_words(row.label))
         if terms:
             strength, exact = 8 + len(terms), True
+    if caption and strength and q.words <= (caption | column | terms):
+        # A comma can introduce the measurement basis after the named series.
+        name = _words(row.label.split(",", 1)[0])
+        if terms and q.words - terms - column and (exact or _phrase(name, q.phrase)):
+            return max(strength, 8 + min(5, len(terms))), q.words, True
     return strength, terms, exact
 
 
@@ -296,6 +305,14 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     project = column if age or len(headers) > 20 else None
     labels = []
     qualifier = _words(headers[0]) if uniform_cells(headers) else ()
+    # A statistical series is identified jointly by its caption (basis and units),
+    # column (period), and row (measure). A superscript footnote is not part of a unit.
+    caption_terms = (
+        frozenset(_words(re.sub("[⁰¹²³⁴⁵⁶⁷⁸⁹]+", "", table.caption)))
+        if column is not None and explicit_caption(table.caption)
+        else frozenset()
+    )
+    column_terms = frozenset(_words(headers[column])) if column is not None else frozenset()
     large = sum(len(r.lines) for r in table.rows) > _MAX_COHORT_ROWS
     keys = key_rows(
         [[cells(line) for line in r.lines] for r in table.rows],
@@ -305,7 +322,7 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
         q.names,
     )
     for n, row in enumerate(table.rows):
-        strength, terms, exact = _row_match(row, q, qualifier)
+        strength, terms, exact = _row_match(row, q, qualifier, caption_terms, column_terms)
         if not strength and n in keys and (large or keys[n][0] >= _DATE_KEY):
             # A name, symbol, code or date in another cell keys the row (passage_row_keys).
             # A short table shows whole, with the rows around the named one, unless a full

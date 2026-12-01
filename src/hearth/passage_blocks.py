@@ -8,7 +8,13 @@ from typing import Literal
 
 from hearth.engine.content import word_count
 from hearth.engine.pdf_table_text import ALIGNMENT_NOTE
-from hearth.passage_table_headers import cells, is_table_qualifier, table_caption, table_header_end
+from hearth.passage_table_headers import (
+    cells,
+    explicit_caption,
+    is_table_qualifier,
+    table_caption,
+    table_header_end,
+)
 from hearth.sections import encloses, fence_after_line, heading
 
 type Kind = Literal["prose", "code", "table", "row"]
@@ -251,7 +257,9 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
             )
         source = " ".join(text.split()) if kind == "prose" else text
         block = Block(text, kind, start, word_start, word_count(text), path, source=source)
-        if kind == "prose" and (before_example or len(text) > limit):
+        if kind == "prose" and (
+            (before_example and not explicit_caption(text)) or len(text) > limit
+        ):
             result.extend(_split_prose(block, limit, before_example))
         else:
             result.append(block)

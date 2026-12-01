@@ -246,7 +246,11 @@ class _Emitter:
                 and (blocks := equation_blocks(node, self.render)) is not None
             ):
                 return blocks
-            return "\n\n" + table(node, self.render) + "\n\n"
+            body = table(node, self.render)
+            caption = next((c for c in node.children if c.tag == "caption"), None)
+            if caption and (title := " ".join(self.children(caption).split())):
+                body = f"Table: {title}\n\n{body}"
+            return "\n\n" + body + "\n\n"
         if tag == "img":
             return self._image(node)
         if tag == "input":

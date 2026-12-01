@@ -63,6 +63,31 @@ def _text_rows(rows: list[ContentNode], render: Callable[[ContentNode], str]) ->
     )
 
 
+def _cell_text(cell: ContentNode, render: Callable[[ContentNode], str]) -> str:
+    return re.sub(r"(?<!\\)\|", r"\\|", render(cell).strip()).replace("\n", "<br>")
+
+
+def _source_table(rows: list[ContentNode], render: Callable[[ContentNode], str]) -> str:
+    """Write a rectangular source table without allocating its expanded span grid."""
+    width = sum(c.tag in {"td", "th"} for c in rows[0].children)
+    if not width:
+        return ""
+    lines = []
+    for row in rows:
+        cells = [c for c in row.children if c.tag in {"td", "th"}]
+        # A footnote can span an arbitrary width. GFM pads its single cell on the right.
+        # All other cells must already correspond one-to-one to the source headings.
+        note = len(cells) == 1 and _span(cells[0].attrs.get("colspan", "1"), 1000) >= width
+        if any(c.attrs.get("rowspan", "1") != "1" for c in cells) or (
+            not note
+            and (len(cells) != width or any(c.attrs.get("colspan", "1") != "1" for c in cells))
+        ):
+            return ""
+        lines.append("| " + " | ".join(_cell_text(c, render) for c in cells) + " |")
+    lines.insert(1, "| " + " | ".join(["---"] * width) + " |")
+    return "\n".join(lines)
+
+
 def _grid(
     rows: list[ContentNode], remaining: list[int], render: Callable[[ContentNode], str]
 ) -> list[list[Cell | None]] | None:
@@ -75,7 +100,7 @@ def _grid(
                 continue
             while (y, x) in grid:
                 x += 1
-            value = re.sub(r"(?<!\\)\|", r"\\|", render(cell).strip()).replace("\n", "<br>")
+            value = _cell_text(cell, render)
             cols = _span(cell.attrs.get("colspan", "1"), 1000)  # HTML's maximum colspan.
             # HTML rowspan zero covers the rest of this row group.
             row_span = _span(cell.attrs.get("rowspan", "1"), remaining[y], zero=remaining[y])
@@ -164,7 +189,7 @@ def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
     remaining = [count for group in groups for count in range(len(group), 0, -1)]
     grid = _grid(rows, remaining, render)
     if grid is None:
-        return _text_rows(rows, render)
+        return _source_table(rows, render) or _text_rows(rows, render)
     view = project(_count_repeated_descriptions(rows, grid))
     if not view.once:
         return ""
