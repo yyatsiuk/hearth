@@ -484,7 +484,7 @@ def _fit_conflicts(
     return "\n".join(lines), tuple(witnesses)
 
 
-def _whole(items: Sequence[Source], room: int) -> str | None:
+def _whole(items: Sequence[Source], room: int) -> tuple[str, int] | None:
     """Every reading in full, in rank order, when they fit the reply together.
 
     One named page that fits was cut to a few passages: a fee schedule of 985 words came back
@@ -503,10 +503,8 @@ def _whole(items: Sequence[Source], room: int) -> str | None:
             sections.append(f"{item.header}\nSnippet: {item.snippet}")
         elif item.unrequested:
             sections.append(f"[{i + 1}] {_line(item.url)}")
-        else:
-            sections.append(item.header)
     body = "\n\n".join(sections)
-    return body if len(body) <= room else None
+    return (body, len(items) - len(sections)) if len(body) <= room else None
 
 
 def _record_views(
@@ -588,7 +586,7 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     `named`: the caller named the pages; those that fit together are shown whole."""
     # A record the call named that is not what was asked is never a source (evidence_checks).
     response, documents = drop_unmatched(response, documents)
-    docs = usable(documents[: min(page_limit, len(response.results))])
+    docs = usable(documents[: min(page_limit, len(response.results))], named=named)
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))
     items = sources(response, docs, limit, max_chars=max_chars, question=question)
@@ -605,19 +603,26 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     unrequested = {i for i, item in enumerate(items) if item.unrequested}
 
     def footer(omitted: int, words: int, omitted_urls: int = 0) -> str:
-        text = f"{read}\n{omitted} sources omitted · {words:,} page words omitted"
+        noun = "source" if named and omitted == 1 else "sources"
+        text = f"{read}\n{omitted} {noun} omitted · {words:,} page words omitted"
         if omitted_urls:
             text += f" · {omitted_urls} unrequested URLs omitted"
         return text + health(response)
 
     empty = footer(len(items), total, len(unrequested))
     overhead = len(_frame("", advice, empty))
+    if named and len(items) == 1:
+        # "0 sources omitted" takes one more character than "1 source omitted".
+        overhead += 1
     if max_chars < overhead:
-        return empty[: max(0, max_chars)]
+        return "" if named else empty[: max(0, max_chars)]
     room = max_chars - overhead
 
+    if named and not any(item.whole for item in items):
+        return ""
     if named and (whole := _whole(items, room)) is not None:
-        return _frame(whole, advice, footer(0, 0))
+        body, omitted = whole
+        return _frame(body, advice, footer(omitted, 0))
 
     if view := _focus_page(items, docs, question, room, limit, amounts=amounts):
         return _frame(_sections(items, {0: view}), advice, footer(0, max(0, total - view.page[1])))
@@ -687,6 +692,8 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
             pack = original
     views = pack.views | records
     shown = sum(v.page[1] for v in views.values())
+    if named and not (shown or shown_records):
+        return ""
     return _frame(
         "\n\n".join(filter(None, (shown_records, note, figures, leads, pack.body))),
         advice,

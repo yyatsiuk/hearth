@@ -341,8 +341,8 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
         typer.Option(
             min=1,
             max=30,
-            help="Seconds for the reads after the search (default 6). Unset, the reply may "
-            "wait up to 6 s more for a top-three result still being read and asks every --url "
+            help="Seconds for reads (default 6 after search, 30 for named URLs). Unset, the reply "
+            "may wait up to 6 s more for a top-three result still being read and asks every --url "
             "despite hearth's own pacing; set, it is a hard limit.",
         ),
     ] = None,

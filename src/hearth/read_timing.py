@@ -142,6 +142,18 @@ _MORE_TIME = "allow more time with timeout_s (CLI --timeout), up to 120 s"
 _MEMORY = " An immediate retry answers from memory for two minutes; fresh=true asks again."
 
 
+def outline_timeout_step(suggestion: str) -> str:
+    """Outline shares the fetcher's timeout receipt, but only scrape accepts a deadline."""
+    explicit = suggestion.replace(
+        _MORE_TIME, "read with scrape(url, timeout_s=120) (CLI: hearth scrape URL --timeout 120)"
+    )
+    return explicit.replace(
+        _MEMORY,
+        " An immediate retry answers from memory for two minutes. To ask the site again, use "
+        "outline(url, fresh=true) (CLI: hearth outline URL --fresh).",
+    )
+
+
 def timeout_step(timing: ReadTiming | None, *, remembered: bool = False) -> str:
     """What a timeout saw and what is worth trying (docs/DESIGN.md section 5, Wording)."""
     memory = _MEMORY if remembered else ""

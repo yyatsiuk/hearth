@@ -128,7 +128,8 @@ _SAMPLE = """() => {
         && element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
     return {length: text.length, ready: document.readyState,
         emptyResults: new RegExp(__EMPTY_RESULT__, 'im').test(main?.innerText || text),
-        height: document.documentElement.scrollHeight, viewport: innerHeight,
+        // A page can have no root at all during replacement; it is still pending below.
+        height: document.documentElement?.scrollHeight ?? 0, viewport: innerHeight,
         // Lazy syntax editors may still show only a prompt after scrolling (Stripe article).
         pendingCode: root && [...root.querySelectorAll('pre')].some(element =>
             isDisplayed(element) && element.textContent.trim().length > 0
@@ -260,7 +261,7 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
 _STEP = """timeout => new Promise(resolve => {
     // Smooth CSS scrolling can keep the pass from reaching later viewports.
     window.scrollBy({top: innerHeight, behavior: 'instant'});
-    const atBottom = () => scrollY + innerHeight >= document.documentElement.scrollHeight;
+    const atBottom = () => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0);
     const before = atBottom();
     // Loading another page of a thread can move the bottom after the scroll event.
     const done = () => resolve(before && atBottom());
@@ -333,7 +334,9 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
         stop_on_check=stop_on_check,
         data_pending=data_pending,
     )
-    taller = await page.evaluate("() => document.documentElement.scrollHeight > innerHeight")
+    taller = await page.evaluate(
+        "() => (document.documentElement?.scrollHeight ?? 0) > innerHeight"
+    )
     if not taller:
         return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
     scroll_start = time.monotonic()
@@ -373,7 +376,7 @@ async def _scroll(
             bottom = await page.evaluate("""() => {
                 // Smooth CSS scrolling can keep the pass from reaching later viewports.
                 window.scrollBy({top: innerHeight, behavior: 'instant'});
-                return scrollY + innerHeight >= document.documentElement.scrollHeight;
+                return scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0);
             }""")
             if await tracker.needs_grace(scroll_deadline):
                 # Debounced reveals/virtualized posts need time inside each viewport;
@@ -384,7 +387,7 @@ async def _scroll(
             await tracker.observe(scroll_deadline)
             # Loading another page of a thread can move the bottom after the scroll event.
             bottom = bottom and await page.evaluate(
-                "() => scrollY + innerHeight >= document.documentElement.scrollHeight"
+                "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
             )
             if bottom:
                 break
@@ -398,7 +401,7 @@ async def _scroll(
         await tracker.observe(deadline)
         # A delayed infinite-scroll response can extend the page during final quiescence.
         bottom = bottom and await page.evaluate(
-            "() => scrollY + innerHeight >= document.documentElement.scrollHeight"
+            "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
         )
         await page.evaluate("window.scrollTo({top: 0, left: 0, behavior: 'instant'})")
         scroll_ms = int((time.monotonic() - scroll_start) * 1000)

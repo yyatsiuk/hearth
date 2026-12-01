@@ -147,14 +147,20 @@ def _missing(document_sections: tuple[Section, ...], query: str) -> ValueError:
     )
 
 
-def _upper_levels(scope: tuple[Section, ...]) -> tuple[Section, ...]:
+def _upper_levels(scope: tuple[Section, ...], *, later_window: bool) -> tuple[Section, ...]:
     """The whole scope when it is short, else its sections down to the deepest level that fits."""
     if len(scope) <= OUTLINE_MAX:
         return scope
     levels = sorted({s.level for s in scope})
     fitting = [lv for lv in levels if sum(s.level <= lv for s in scope) <= OUTLINE_MAX]
     deepest = fitting[-1] if fitting else levels[0]
-    return tuple(s for s in scope if s.level <= deepest)
+    upper = tuple(s for s in scope if s.level <= deepest)
+    # A PDF window can start mid-chapter, before the first upper-level heading. These
+    # opening entries have no listed parent under which the caller could find them.
+    prefix = upper[0].number - scope[0].number
+    if later_window and prefix and prefix + len(upper) <= OUTLINE_MAX:
+        return scope[:prefix] + upper
+    return upper
 
 
 def render_outline(
@@ -163,6 +169,10 @@ def render_outline(
     """The page's outline, or the outline of one section's subsections (`within`)."""
     total = max(1, len(doc.markdown) // _CHARS_PER_TOKEN)
     lines = [f"Outline: {len(document_sections)} sections · ≈{_size(total)} tokens in the page."]
+    first = doc.meta.get("pdf_first_page", "1") if doc.content_type == "pdf" else "1"
+    later = first.isascii() and first.isdecimal() and 0 < len(first) <= 12 and int(first) > 1
+    mcp_page = f", first_page={first}" if later else ""
+    cli_page = f" --first-page {first}" if later else ""
     scope = document_sections
     if within is not None:
         parent = find(document_sections, within)
@@ -170,13 +180,24 @@ def render_outline(
             raise _missing(document_sections, within)
         scope = tuple(s for s in document_sections if parent.start <= s.start < parent.end)
         lines.append(f"Inside section {parent.number}: " + " > ".join(parent.path))
-    lines += [
-        'Read one with scrape(url, section="<number or title>"); sizes include subsections.',
-        "",
-    ]
     if not document_sections:
-        lines.append("The page has no headings; read it with scrape and offset.")
-    shown = _upper_levels(scope)
+        lines.append(
+            "The page has no headings. Read it with scrape and offset, "
+            "or use scrape with a query to find passages."
+        )
+        if later:
+            lines.append(f"For this page window, keep first_page={first} (CLI:{cli_page}).")
+        return "\n".join(lines)
+    read = f'Read one with scrape(url, section="<number or title>"{mcp_page})'
+    if later:
+        read += f' (CLI: hearth scrape URL --section "<number or title>"{cli_page})'
+    lines += [read + "; sizes include subsections.", ""]
+    shown = _upper_levels(scope, later_window=later)
+    if later and shown[0].number > scope[0].number:
+        lines.append(
+            f"Sections {scope[0].number}-{shown[0].number - 1} are deeper headings before "
+            "the first listed heading. Read them by number."
+        )
     listed = {s.number for s in shown}
     hidden: dict[int, int] = {}
     for section in scope:
@@ -196,10 +217,13 @@ def render_outline(
             f"  ≈{_size(section.tokens)}{more}"
         )
     if len(shown) < len(scope):
+        drill = f'call outline again with section="<number or title>"{mcp_page}'
+        if later:
+            drill += f' (CLI: hearth outline URL --section "<number or title>"{cli_page})'
         lines += [
             "",
             f"Showing {len(shown)} of {len(scope)} sections. To list a section's "
-            'subsections, call outline again with section="<number or title>".',
+            f"subsections, {drill}.",
         ]
     return "\n".join(lines)
 

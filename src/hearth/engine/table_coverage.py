@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from urllib.parse import unquote
 
 from hearth.engine.drawn_tables import (
     empty_table,
@@ -14,6 +15,7 @@ from hearth.engine.drawn_tables import (
 )
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.snapshot import Node, text_content
+from hearth.engine.urls import clean_url
 
 _NUMBER = r"[0-9][0-9,]{0,10}"
 _RANGE = re.compile(
@@ -29,6 +31,7 @@ _EMPTY_BENCHMARK = "no benchmark data available"
 _SKIP = frozenset({"head", "script", "style", "template", "noscript", "svg", "footer"})
 _SKIP_ROLES = frozenset({"banner", "contentinfo", "dialog", "alertdialog"})
 _MAX_NOTICES = 3
+_PAGER_HINT = "; use the source pager or filter for the rest"
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +114,19 @@ def _control(node: Node) -> bool:
     )
 
 
+def _section_jump(node: Node, page_url: str, anchors: set[str]) -> bool:
+    # Single-page manuals use rel=next for chapter links. A jump to an existing
+    # anchor doesn't page a nearby list; hash-based result pagers can still qualify.
+    href = node.attrs.get("href", "")
+    if "#" not in href or node.attrs.get("aria-controls"):
+        return False
+    target = clean_url(href, page_url)
+    if not target:
+        return False
+    address, _, fragment = target.partition("#")
+    return address == page_url.partition("#")[0] and unquote(fragment) in anchors
+
+
 def _related(
     node: Node, parents: tuple[Node, ...], collections: dict[int, tuple[Node, _Coverage]]
 ) -> int | None:
@@ -143,15 +159,22 @@ def _notice(counts: _Coverage, paged: bool) -> str:
         message = f"{counts.count:,} of {counts.total:,} {counts.label} captured"
     else:
         message = f"{counts.count:,} {noun} captured; total unknown"
-    rest = "use the source pager or filter" if paged else "open the source and scroll or filter"
-    return f"{message}; {rest} for the rest"
+    return message + (
+        _PAGER_HINT if paged else "; open the source and scroll or filter for the rest"
+    )
 
 
-def drawing_warnings(root: Node) -> tuple[str, ...]:
+def drawing_warnings(root: Node, page_url: str) -> tuple[str, ...]:
+    page_url = clean_url(page_url) or page_url
     collections: dict[int, tuple[Node, _Coverage]] = {}
     controls, ranges = [], []
+    anchors: set[str] = set()
     empty = False
     for node, parents in _walk(root):
+        if anchor := node.attrs.get("id"):
+            anchors.add(anchor)
+        if node.tag == "a" and (name := node.attrs.get("name")):
+            anchors.add(name)
         if not _drawn(node):
             continue
         if is_table(node) and node.attrs.get("role") not in {"none", "presentation"}:
@@ -174,9 +197,18 @@ def drawing_warnings(root: Node) -> tuple[str, ...]:
     paged = {
         key
         for node, parents in controls
-        if (key := _related(node, parents, collections)) is not None
+        if not _section_jump(node, page_url, anchors)
+        and (key := _related(node, parents, collections)) is not None
     }
-    totals = _range_totals(ranges, collections)
+    return _notices(collections, paged, _range_totals(ranges, collections), empty)
+
+
+def _notices(
+    collections: dict[int, tuple[Node, _Coverage]],
+    paged: set[int],
+    totals: dict[int, int],
+    empty: bool,
+) -> tuple[str, ...]:
     notices = (
         [INCOMPLETE + "Table not captured; open the source to inspect the data"] if empty else []
     )
@@ -193,7 +225,12 @@ def drawing_warnings(root: Node) -> tuple[str, ...]:
             )
             if notice not in notices:
                 notices.append(notice)
-    return tuple(notices[:_MAX_NOTICES])
+    shown = notices[:_MAX_NOTICES]
+    # Keep distinct counts, with one instruction after the last paged collection.
+    last_paged = max((i for i, line in enumerate(shown) if line.endswith(_PAGER_HINT)), default=-1)
+    return tuple(
+        line.removesuffix(_PAGER_HINT) if i < last_paged else line for i, line in enumerate(shown)
+    )
 
 
 def _range_totals(
