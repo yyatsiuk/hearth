@@ -8,12 +8,13 @@ order is the starting point; `ranker.py` reorders it from the per-engine ranks k
 import logging
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from hearth.models import SearchResult
 from hearth.policy import normalize_url
 from hearth.search.parsing import RawResult, SiteFilter, on_site
+from hearth.search.versions import families
 
 logger = logging.getLogger(__name__)
 # Engines open a snippet with when they last saw the page ("4 days ago · ..."). It reads as
@@ -65,7 +66,11 @@ def _site_allows(url: str, site: str | SiteFilter | None) -> bool:
 
 
 def fuse(
-    lists: Sequence[EngineList], limit: int | None = None, site: str | SiteFilter | None = None
+    lists: Sequence[EngineList],
+    limit: int | None = None,
+    site: str | SiteFilter | None = None,
+    *,
+    query: str | None = None,
 ) -> tuple[FusedResult, ...]:
     """Merge engine lists given in requested engine order, best first.
 
@@ -76,11 +81,39 @@ def fuse(
     for item in lists:
         for rank, (url, raw) in enumerate(_engine_pages(item), start=1):
             pages.setdefault(url, []).append(_Listing(item.engine, rank, raw))
-    # Engines that ignore `site:` or receive plain words (DuckDuckGo) still return off-site
-    # pages; the host restriction is enforced here.
+    pages, display = _editions(pages, query, order) if query else (pages, {})
+    # Engines that ignore site restrictions can still return off-site pages.
     kept = [(url, ls) for url, ls in pages.items() if _site_allows(url, site)]
     ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], order))
-    return tuple(_merge(url, listings) for url, listings in ranked[:limit])
+    return tuple(_merge(url, listings, display.get(url)) for url, listings in ranked[:limit])
+
+
+def _editions(
+    pages: dict[str, list[_Listing]], query: str, order: dict[str, int]
+) -> tuple[dict[str, list[_Listing]], dict[str, list[_Listing]]]:
+    rows = ((url, next((x.raw.title for x in ls if x.raw.title), "")) for url, ls in pages.items())
+    representative: dict[str, str] = {}
+    display = {}
+    for chosen, urls in families(rows, query):
+        display[chosen] = pages[chosen]
+        representative.update(dict.fromkeys(urls, chosen))
+    if not representative:
+        return pages, display
+
+    # Rank every document once per engine, exactly as for repeated literal URLs.
+    # Otherwise five editions in one list would penalize every document below them.
+    engines: dict[str, list[tuple[str, _Listing]]] = {name: [] for name in order}
+    for url, listings in pages.items():
+        for listing in listings:
+            engines[listing.engine].append((representative.get(url, url), listing))
+    merged: dict[str, list[_Listing]] = {}
+    for entries in engines.values():
+        seen: set[str] = set()
+        for url, listing in sorted(entries, key=lambda row: row[1].rank):
+            if url not in seen:
+                seen.add(url)
+                merged.setdefault(url, []).append(replace(listing, rank=len(seen)))
+    return merged, display
 
 
 def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
@@ -119,17 +152,20 @@ def _sort_key(
     return (-_score(listings), best_rank, first_engine, url)
 
 
-def _merge(url: str, listings: Sequence[_Listing]) -> FusedResult:
+def _merge(
+    url: str, listings: Sequence[_Listing], display: Sequence[_Listing] | None = None
+) -> FusedResult:
     # max keeps the first engine on a tie, including when its quote has a UI suffix.
+    edition = display or listings
     snippet, engine = max(
-        ((_CRAWL_AGE.sub("", x.raw.content), x.engine) for x in listings),
+        ((_CRAWL_AGE.sub("", x.raw.content), x.engine) for x in edition),
         key=lambda pair: len(pair[0]),
     )
     result = SearchResult(
-        title=next((x.raw.title for x in listings if x.raw.title), ""),
+        title=next((x.raw.title for x in edition if x.raw.title), ""),
         url=url,
         snippet=snippet,
-        published=next((x.raw.publishedDate for x in listings if x.raw.publishedDate), None),
+        published=next((x.raw.publishedDate for x in edition if x.raw.publishedDate), None),
         engines=tuple(sorted({x.engine for x in listings})),
         score=float(_score(listings)),
     )

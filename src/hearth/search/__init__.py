@@ -306,7 +306,7 @@ class SearxngClient:
             # the lists in its own engine order.
             lists.sort(key=lambda item: model.engines.index(item.engine))
         active_site = site_filter(query, options.site)
-        all_fused = fuse(lists, None)
+        all_fused = fuse(lists, None, query=sent)
         if active_site.active:
             fused = tuple(item for item in all_fused if active_site.allows(item.result.url))
             dropped = len(
