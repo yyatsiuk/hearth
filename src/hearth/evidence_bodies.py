@@ -9,11 +9,11 @@ The body's own page is decided from the result alone, never from a list of sites
 - the publisher matching that already marked named publishers (`named_publisher`): the
   question spells the site's domain or its name;
 - a capitalised acronym of three to six letters in the question equal to the site's name
-  (CMS, CDC, USPS), unless it is an acronym for a thing (`_THINGS`);
+  (CMS, CDC, USPS), unless it is an acronym for a thing;
 - the page's own site name, the last part of its title, written out in the question
   ("| Washington Department of Revenue").
-A name counts only on an ordinary domain (.com, .org, .net, .edu, .gov, .mil, .int, .us or a
-government suffix): `sales.tax` and `medicare.tools` spell a word of the question and are
+A name counts only on an ordinary or country-code domain: `sales.tax` and `medicare.tools`
+spell a word of the question and are
 third parties. An archive host is never the live body's page.
 
 A government site for a question about a figure or rule a government sets (a tax, rate, fee,
@@ -26,16 +26,18 @@ goes first only when its reading states an answer (evidence._order).
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
+from enum import IntEnum
 
-from hearth.evidence_official import named_publisher, publisher
+from hearth.evidence_official import body_acronyms, domain_named, named_publisher, publisher
 from hearth.result_copies import page_key
 
 # Ordinary domains for a body's own site; "test" is reserved for testing (RFC 6761) and
 # never appears in live results, so synthetic publishers keep their names.
 _ORDINARY = frozenset({"com", "org", "net", "edu", "gov", "mil", "int", "us", "test"})
-_GOVERNMENT = re.compile(r"(?:^|\.)(?:gov|mil)(?:\.[a-z]{2})?$")
+_GOVERNMENT = re.compile(r"(?:^|\.)(?:(?:gov|mil)(?:\.[a-z]{2})?|(?:go|lg)\.jp)$")
 _ARCHIVES = frozenset(
     {"web.archive.org", "archive.org", "archive.ph", "archive.today", "archive.is"}
 )
@@ -43,20 +45,9 @@ _ARCHIVES = frozenset(
 _OFFICIAL = re.compile(
     r"\b(?:tax(?:es)?|rates?|fees?|premiums?|deductibles?|rules?|regulations?|guidance"
     r"|guidelines?|recommend\w*|laws?|schedules?|holidays?|deadlines?|wages?|benefits?"
-    r"|eligib\w*|requirements?|inspections?|permits?|limits?|isolat\w*|quarantine)\b",
+    r"|eligib\w*|requirements?|inspections?|permits?|limits?|isolat\w*|quarantine|VAT)\b|手数料",
     re.I,
 )
-# Two letters are too short for a name (AI, TV, US, EU, UK, IT).
-_ACRONYM = re.compile(r"\b[A-Z]{3,6}\b")
-# Acronyms for things, not bodies: each word is also a site about the thing (etf.com, vpn.com,
-# seo.com, api.com), so a question that says ETF does not name etf.com.
-_THINGS = frozenset(
-    {
-        "ETF", "VPN", "SEO", "API", "SQL", "CEO", "FAQ", "PDF", "CSV", "GPU", "CPU", "LLM",
-        "SUV", "USA", "RAM", "SSD", "IRA", "HSA", "APR", "APY", "GDP", "CPI", "ATM", "GPS",
-        "LED", "USB", "URL", "DNS", "SDK", "REIT", "IPO",
-    }
-)  # fmt: skip
 _SEPARATORS = re.compile(r"\s+[|\u2013\u2014-]\s+")
 _CURRENT = re.compile(
     r"\b(?:current(?:ly)?|latest|today|tonight|right now|now|next|upcoming|this year)\b", re.I
@@ -100,24 +91,72 @@ def government(url: str) -> bool:
 
 def own_body(url: str, title: str, question: str) -> bool:
     """Whether the result is a page on the site of the body the question names."""
-    if archived(url):
+    host, path, _ = page_key(url)
+    domain = publisher(host)
+    suffix = domain.rsplit(".", 1)[-1]
+    if archived(url) or "." not in domain:
         return False
-    domain = publisher(page_key(url)[0])
-    if "." not in domain:
+    if domain_named(host, domain, question):
+        return True
+    if suffix not in _ORDINARY and len(suffix) != 2:
         return False
-    if domain.rsplit(".", 1)[-1] not in _ORDINARY and not government(url):
-        return False
+    acronyms = body_acronyms(question)
+    if named_publisher(url, question, acronyms=acronyms) or _site_named(title, question):
+        return True
+    return _agency_or_store(host, path, domain, title, question, acronyms)
+
+
+def _agency_or_store(
+    host: str,
+    path: str,
+    domain: str,
+    title: str,
+    question: str,
+    acronyms: frozenset[str],
+) -> bool:
     name = domain.split(".", 1)[0].upper()
-    if named_publisher(url, question):
+    root = path.strip("/").split("/", 1)[0].upper()
+    # A long agency domain may spell out the acronym used as its root directory.
+    if name in acronyms or (root in acronyms and re.match(".*".join(root), name)):
         return True
-    if name not in _THINGS and name in _ACRONYM.findall(question):
-        return True
-    return _site_named(title, question)
+    if host.startswith(("stores.", "locations.")):
+        # Store locators sign the title with the chain's name even when the domain is
+        # romanized. A review of the same branch has only the subject name (L14).
+        brand = re.search(r"【([^【】]{2,40})】$", title)
+        if brand and brand[1] in question and brand[1] in _SEPARATORS.split(title)[0]:
+            return True
+    # The agency can sit below a region in a government namespace (metro.sp.gov.br).
+    agency = host.removeprefix("www.").split(".", 1)[0]
+    if not _GOVERNMENT.search(host) or len(agency) < 4:
+        return False
+    plain = "".join(
+        ch for ch in unicodedata.normalize("NFD", question) if not unicodedata.combining(ch)
+    )
+    return re.search(rf"\b{re.escape(agency)}\b", plain, re.I) is not None
 
 
 def government_page(url: str, question: str) -> bool:
     """A live government page for a question about a figure or rule a government sets."""
-    return not archived(url) and government(url) and bool(_OFFICIAL.search(question))
+    return not archived(url) and government(url) and government_question(question)
+
+
+def government_question(question: str) -> bool:
+    return bool(_OFFICIAL.search(question))
+
+
+class ReadPriority(IntEnum):
+    SECONDARY = 0
+    GOVERNMENT = 1
+    OWNER = 2
+
+
+def read_priority(url: str, title: str, question: str) -> ReadPriority:
+    """A named body's own page has a stronger claim than a government page about the topic."""
+    if own_body(url, title, question):
+        return ReadPriority.OWNER
+    if government_page(url, question):
+        return ReadPriority.GOVERNMENT
+    return ReadPriority.SECONDARY
 
 
 def _site_named(title: str, question: str) -> bool:

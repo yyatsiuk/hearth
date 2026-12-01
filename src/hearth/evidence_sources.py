@@ -12,10 +12,13 @@ from hearth.document_output import _line, _source, archive_label, cache_age
 from hearth.engine.adapters.official_view import record_view
 from hearth.engine.content import word_count
 from hearth.engine.empty_app import WARNING as EMPTY_APP
-from hearth.evidence_bodies import standing
+from hearth.engine.recovery.wayback import snapshot_of
+from hearth.evidence_bodies import Standing, standing
+from hearth.evidence_kinds import page_kind
 from hearth.evidence_official import PRIMARY_MARK, publisher
 from hearth.evidence_section import section_quote
 from hearth.evidence_subjects import Witness
+from hearth.evidence_value_blocks import amount_lists, related_hours_link
 from hearth.evidence_values import (
     Amount,
     Figure,
@@ -24,6 +27,7 @@ from hearth.evidence_values import (
     figure_target,
     has_amount,
 )
+from hearth.evidence_works import work_groups, work_keys
 from hearth.host_pause import pause_receipt
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
@@ -77,6 +81,16 @@ def _archive_marks(marks: str, doc: Document | None, url: str) -> str:
     return marks.replace(" · archived copy", "") + " · " + label if label else marks
 
 
+def _landed_publisher(doc: Document | None, url: str) -> bool:
+    if not doc or not doc.ok:
+        return True
+    landed = doc.meta.get("read_instead") or doc.final_url
+    if capture := snapshot_of(landed):
+        # Recovery checks the original address when it accepts an archive (L11b).
+        landed = capture.original
+    return publisher(page_key(landed)[0]) == publisher(page_key(url)[0])
+
+
 # Match code spans first so a link written as an example stays literal. An API
 # link can itself have a code-formatted label, e.g. [`MissingAlias`](...).
 _INLINE_LINK = re.compile(
@@ -85,18 +99,24 @@ _INLINE_LINK = re.compile(
 )
 
 
-def _visible_links(markdown: str) -> str:
+def _visible_links(markdown: str, question: str = "") -> str:
     # Keep the label as read and the source URL in its header.
     if "](" not in markdown:
         return markdown
     parts: list[str] = []
     prose: list[str] = []
 
+    previous = ""
+
     def flush() -> None:
+        nonlocal previous
         paragraph = "".join(prose)
-        if "](" in paragraph:
+        if "](" in paragraph and not (
+            question and related_hours_link(paragraph, previous, question)
+        ):
             paragraph = _INLINE_LINK.sub(lambda m: m["label"] or m[0], paragraph)
         parts.append(paragraph)
+        previous = paragraph
         prose.clear()
 
     fence = None
@@ -231,12 +251,21 @@ class Source:
     government: bool = False  # a government page for a government figure, not named
     later: str = ""  # after fresher pages: "archived", "past" or "old" (evidence_bodies.py)
     section_quote: bool = False
+    work: int | None = None
 
-    @property
-    def missing_primary(self) -> str:
-        if self.primary and self.unread:
-            return f"Primary page unread ({self.unread}) · {_line(self.url)}"
+
+def missing_primary(items: Sequence[Source]) -> str:
+    """Name one unread owning page, preferring the named publisher to a government listing."""
+    missing = [
+        i for i, item in enumerate(items) if item.unread and (item.primary or item.government)
+    ]
+    if not missing:
         return ""
+    i = min(missing, key=lambda index: not items[index].primary)
+    item = items[i]
+    url = _line(item.url)
+    ref = url if len(url) <= 160 else f"[{i + 1}] {_short(page_key(url)[0], 60)}"
+    return f"Primary page unread ({item.unread}) · {ref}"
 
 
 def _dates(
@@ -271,6 +300,35 @@ def _dates(
     )
 
 
+def _standing(
+    item: SearchResult,
+    doc: Document | None,
+    question: str,
+    page_date: str,
+    today: Day,
+    unlabeled: str,
+) -> tuple[Standing, bool]:
+    same = _landed_publisher(doc, item.url)
+    marked = same and item.title.startswith(PRIMARY_MARK)
+    read = doc if doc and doc.ok else None
+    stand = standing(
+        read.final_url if read and not same else item.url,
+        (item.title if same else "") or (read.title or "" if read else ""),
+        question,
+        record=marked,
+        page_date=page_date,
+        markdown=read.markdown if read else "",
+        today=today,
+    )
+    primary = stand.own or marked
+    marks = _archive_marks(stand.marks, doc, item.url)
+    if not (primary or stand.government) and (read or item.snippet):
+        kind = page_kind(item, read) or unlabeled
+        if kind:
+            marks += " · " + kind
+    return replace(stand, marks=marks), primary
+
+
 def sources(
     response: SearchResponse,
     docs: Sequence[Document],
@@ -288,26 +346,28 @@ def sources(
     request = requested_period(question)
     figure = figure_target(question)
     amount = amount_request(question) if amounts else None
+    unlabeled = (
+        "ownership unverified"
+        if not figure and (amount or re.search(r"\bhours?\b", question, re.I))
+        else ""
+    )
     rows_query = figure.row_query() if figure else question
     # Structured answers need room for the row and its labels; leave space for other readings.
     share = max_chars // max(1, sum(doc.ok for doc in docs))
+    works = work_groups(
+        {
+            i: work_keys(item.url, docs[i] if i < len(docs) else None, item.snippet)
+            for i, item in enumerate(response.results)
+        }
+    )
     for i, item in enumerate(response.results):
         doc = docs[i] if i < len(docs) else None
         markdown = doc.markdown if doc and doc.ok else ""
         date, page_date, snippet_date = _dates(doc, item, request)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
         unrequested = bool(doc and doc.block and doc.block.kind in _UNREQUESTED)
-        # The body's own page, an archived or stale copy, a past event (evidence_bodies.py).
-        stand = standing(
-            item.url,
-            item.title or (doc.title or "" if doc and doc.ok else ""),
-            question,
-            record=item.title.startswith(PRIMARY_MARK),
-            page_date=page_date,
-            markdown=markdown,
-            today=today,
-        )
-        marks = _archive_marks(stand.marks, doc, item.url)
+        stand, primary = _standing(item, doc, question, page_date, today, unlabeled)
+        marks = stand.marks
         head = f"[{i + 1}] {title}{date}{marks} · {_method(doc)}\n{_line(item.url)}"
         record = record_view(doc) if doc and doc.ok else None
         partial_record = record is not None and not record.body
@@ -319,10 +379,14 @@ def sources(
         heading = markdown.partition("\n")[0].lstrip("# ") if markdown.startswith("#") else ""
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
         lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
-        original = blocks(_visible_links(markdown), limit) if not lookup else ()
-        wanted = amount
+        visible = lookup or _visible_links(markdown, question)
+        original = (
+            tuple(amount_lists(blocks(visible, limit), question, limit, money=amount == "money"))
+            if not lookup
+            else ()
+        )
         page = _page(
-            original, rows_query, limit, max_chars, dated=figure is not None, amount=wanted
+            original, rows_query, limit, max_chars, dated=figure is not None, amount=amount
         )
         room = max(0, share - len(head) - 2)
         focused, page = focus_or_rank(original, question, room, ranked_page=page)
@@ -331,17 +395,16 @@ def sources(
             focused = plan_cards(original, question, room, price_lead=3) or focused
         if focused and figure and figure.kind in {"bag", "holdings", "stores"}:
             focused = _focused_figures(focused, figure)
-        if wanted and focused and not has_amount(wanted, assemble(focused)[0]):
+        if amount and focused and not has_amount(amount, assemble(focused)[0]):
             focused = ()
         # A selected column or row is more precise than the whole table under its heading.
         section = (
-            section_quote(original, question, max_chars, exact=bool(focused))
-            if not (figure or wanted)
+            section_quote(
+                original, question, max_chars, exact=bool(focused), field_room=min(limit, room)
+            )
+            if not (figure or amount)
             else ()
         )
-        primary = item.title.startswith(PRIMARY_MARK) or stand.own
-        if primary and doc and doc.ok:
-            primary = publisher(page_key(doc.final_url)[0]) == publisher(page_key(item.url)[0])
         if doc is None:
             unread = "outside page limit"
         elif not doc.ok:
@@ -367,11 +430,12 @@ def sources(
                 unread,
                 page_date,
                 snippet_date,
-                whole=(lookup or _visible_links(markdown).strip()) if doc and doc.ok else "",
+                whole=visible.strip() if doc and doc.ok else "",
                 own=stand.own,
                 government=stand.government,
                 later=stand.later,
                 section_quote=bool(section),
+                work=works[i],
             )
         )
     return _bodies_without_amounts(result, docs, question, limit, max_chars, amount)
@@ -425,6 +489,7 @@ def disagreement_witnesses(items: Sequence[Source]) -> dict[int, Witness]:
             about=f"{item.title} {item.url}",
             date=item.page_date or item.snippet_date,
             own=item.primary,
+            work=item.work,
         )
         for i, item in enumerate(items)
     }
