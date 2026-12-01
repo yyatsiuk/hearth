@@ -16,6 +16,7 @@ from hearth.evidence_bodies import standing
 from hearth.evidence_official import PRIMARY_MARK, publisher
 from hearth.evidence_section import section_quote
 from hearth.evidence_subjects import Witness
+from hearth.evidence_value_blocks import amount_lists, related_hours_link
 from hearth.evidence_values import (
     Amount,
     Figure,
@@ -86,18 +87,24 @@ _INLINE_LINK = re.compile(
 )
 
 
-def _visible_links(markdown: str) -> str:
+def _visible_links(markdown: str, question: str = "") -> str:
     # Keep the label as read and the source URL in its header.
     if "](" not in markdown:
         return markdown
     parts: list[str] = []
     prose: list[str] = []
 
+    previous = ""
+
     def flush() -> None:
+        nonlocal previous
         paragraph = "".join(prose)
-        if "](" in paragraph:
+        if "](" in paragraph and not (
+            question and related_hours_link(paragraph, previous, question)
+        ):
             paragraph = _INLINE_LINK.sub(lambda m: m["label"] or m[0], paragraph)
         parts.append(paragraph)
+        previous = paragraph
         prose.clear()
 
     fence = None
@@ -327,10 +334,14 @@ def sources(
         heading = markdown.partition("\n")[0].lstrip("# ") if markdown.startswith("#") else ""
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
         lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
-        original = blocks(_visible_links(markdown), limit) if not lookup else ()
-        wanted = amount
+        visible = lookup or _visible_links(markdown, question)
+        original = (
+            tuple(amount_lists(blocks(visible, limit), question, limit, money=amount == "money"))
+            if not lookup
+            else ()
+        )
         page = _page(
-            original, rows_query, limit, max_chars, dated=figure is not None, amount=wanted
+            original, rows_query, limit, max_chars, dated=figure is not None, amount=amount
         )
         room = max(0, share - len(head) - 2)
         focused, page = focus_or_rank(original, question, room, ranked_page=page)
@@ -339,12 +350,14 @@ def sources(
             focused = plan_cards(original, question, room, price_lead=3) or focused
         if focused and figure and figure.kind in {"bag", "holdings", "stores"}:
             focused = _focused_figures(focused, figure)
-        if wanted and focused and not has_amount(wanted, assemble(focused)[0]):
+        if amount and focused and not has_amount(amount, assemble(focused)[0]):
             focused = ()
         # A selected column or row is more precise than the whole table under its heading.
         section = (
-            section_quote(original, question, max_chars, exact=bool(focused))
-            if not (figure or wanted)
+            section_quote(
+                original, question, max_chars, exact=bool(focused), field_room=min(limit, room)
+            )
+            if not (figure or amount)
             else ()
         )
         primary = item.title.startswith(PRIMARY_MARK) or stand.own
@@ -375,7 +388,7 @@ def sources(
                 unread,
                 page_date,
                 snippet_date,
-                whole=(lookup or _visible_links(markdown).strip()) if doc and doc.ok else "",
+                whole=visible.strip() if doc and doc.ok else "",
                 own=stand.own,
                 government=stand.government,
                 later=stand.later,
