@@ -102,8 +102,7 @@ _WARNING_NOTES = {
     # A rescue is the page's markup, not what Chrome would have shown (docs/DESIGN.md 5).
     "browser_timeout": (
         "Chrome did not finish this page in time. This is its HTML read over plain HTTP, "
-        "not rendered: content that scripts draw may be missing. Call again with {fresh} "
-        "to try Chrome again."
+        "not rendered: content that scripts draw may be missing. {retry_browser}"
     ),
 }
 # Recoveries the read had no time left for, in the order the ladder tries them.
@@ -143,9 +142,13 @@ def _fresh(*, outline: bool = False) -> str:
 
 def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
     meta = doc.meta
+    embedded = not outline and command() not in {"scrape", "outline"}
+    fresh = _fresh(outline=outline)
     fields: dict[str, object] = {
         "words": doc.stats.words,
-        "fresh": _fresh(outline=outline),
+        "retry_browser": f"Retry Chrome with {fresh}."
+        if embedded
+        else f"Call again with {fresh} to try Chrome again.",
         "more_time": (
             f"Retry with {_fresh(outline=True)}."
             if outline
@@ -167,9 +170,14 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
         int(meta[key]) for key in ("pdf_first_page", "pdf_last_page", "pdf_pages")
     )
     if "pdf_time_limit" in doc.diagnostics.warnings:
-        why = "; parsing stopped at the time limit."
+        why = "; parsing timed out." if embedded else "; parsing stopped at the time limit."
     elif last < total:
-        why = f"; hearth reads at most {last - first + 1:,} pages per request."
+        count = last - first + 1
+        why = (
+            f"; {count:,} pages per read."
+            if embedded
+            else f"; hearth reads at most {count:,} pages per request."
+        )
     else:
         why = (
             f" (from page {first})."
@@ -182,7 +190,7 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
             if outline or command() in {"scrape", "outline"}
             else scrape_step(f"first_page={last + 1}", f"--first-page {last + 1}")
         )
-        why += f" Continue with {step}."
+        why += f" Next: {step}." if embedded else f" Continue with {step}."
     return fields | {"first": first, "last": last, "total": total, "why": why}
 
 
@@ -471,22 +479,26 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
+    fresh = _fresh(outline=outline)
+    embedded = not outline and command() not in {"scrape", "outline"}
     if doc.cached and doc.meta.get("host_refused"):
         # Another address of this host was refused in the same call (sibling_refusals.py).
         status += (
-            f" (the same host refused another address {cache_age(doc)} ago; "
-            f"{_fresh(outline=outline)} asks this address)"
+            f" (host refused another URL {cache_age(doc)} ago; try {fresh})"
+            if embedded
+            else f" (the same host refused another address {cache_age(doc)} ago; "
+            f"{fresh} asks this address)"
         )
     elif doc.cached and doc.meta.get("recent_failure"):
         # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
         status += (
-            f" (remembered, {cache_age(doc)} old; {_fresh(outline=outline)}"
+            f" (remembered, {cache_age(doc)} old; {fresh}"
             + (
                 words(" or a longer timeout", " or a longer --timeout")
                 if not outline and command() == "scrape"
                 else ""
             )
-            + " asks the site again)"
+            + (")" if embedded else " asks the site again)")
         )
     elif doc.cached:
         # A block or a 404 is remembered for minutes (cache.py); the caller may not want that.
@@ -494,7 +506,9 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
         refresh = (
             ""
             if doc.meta.get("host_pause_until")
-            else f"; {_fresh(outline=outline)} asks the site again"
+            else f"; {fresh}"
+            if embedded
+            else f"; {fresh} asks the site again"
         )
         status += f" (remembered, {age // 60} min old{refresh})"
     steps = {

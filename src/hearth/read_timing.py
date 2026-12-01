@@ -155,7 +155,11 @@ def timeout_hint(*, outline: bool = False) -> str:
 def render_step(suggestion: str, *, outline: bool) -> str:
     # These are hearth's generated BlockInfo suggestions, also found in older cache entries.
     if suggestion.startswith("For matching rows, "):
-        if command() in {"scrape", "batch_scrape"}:
+        if command() == "batch_scrape":
+            return (
+                f"For matching rows, pass {arg('query')} with row values and an exact column name."
+            )
+        if command() == "scrape":
             for name in ("out_dir", "save_to", "section", "query"):
                 suggestion = suggestion.replace(name, arg(name))
             return suggestion
@@ -167,6 +171,7 @@ def render_step(suggestion: str, *, outline: bool) -> str:
     fresh = words("fresh=true", "--fresh")
     if not outline and command() not in {"outline", "scrape"}:
         fresh = scrape_step("fresh=true", "--fresh")
+        suggestion = suggestion.replace(_MEMORY, f" Cached for two minutes. Retry with {fresh}.")
     return suggestion.replace(_MORE_TIME, timeout_hint(outline=outline)).replace(
         "fresh=true asks", fresh + " asks"
     )

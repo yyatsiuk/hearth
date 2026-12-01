@@ -167,3 +167,35 @@ def test_collection_and_release_instructions_match_the_named_commands(surface: S
         if line.startswith("Cut to fit")
     )
     _check(surface, "changes", cut)
+
+
+def test_mcp_batch_retry_and_pdf_continuation_fit_the_original_notice_widths() -> None:
+    doc = page(URL, text="A full sentence.")
+    with replying("mcp", "batch_scrape"):
+        rescue = doc.model_copy(update={"diagnostics": Diagnostics(warnings=("browser_timeout",))})
+        note = next(
+            line
+            for line in render_document(rescue).splitlines()
+            if line.startswith("Chrome did not")
+        )
+        assert "scrape(url, fresh=true)" in note
+        assert len(note) <= len(
+            "Chrome did not finish this page in time. This is its HTML read over plain HTTP, "
+            "not rendered: content that scripts draw may be missing. Call again with fresh=true "
+            "to try Chrome again."
+        )
+        pdf = doc.model_copy(
+            update={
+                "content_type": "pdf",
+                "meta": {"pdf_pages": "63", "pdf_first_page": "1", "pdf_last_page": "50"},
+                "diagnostics": Diagnostics(warnings=("pdf_partial",)),
+            }
+        )
+        note = next(
+            line for line in render_document(pdf).splitlines() if line.startswith("Partial PDF:")
+        )
+        assert "scrape(url, first_page=51)" in note
+        assert len(note) <= len(
+            "Partial PDF: only pages 1-50 of 63 were read; hearth reads at most "
+            "50 pages per request. Continue with first_page=51."
+        )
