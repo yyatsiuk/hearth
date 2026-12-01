@@ -45,11 +45,23 @@ def _wrap(children: tuple[ContentNode, ...], left: str, right: str, *, html: boo
 
 
 def note_context(node: ContentNode) -> bool:
+    if node.tag == "a" and "#" in node.attrs.get("href", ""):
+        if _NOTE_ANCHOR.search(node.attrs["href"]):
+            return True
+        # A lone raised label is also a reference when the publisher uses opaque
+        # fragment IDs. A link around an entire expression, such as x², is not.
+        label = node
+        while label.tag in {"a", "span", "b", "strong", "i", "em"}:
+            children = [c for c in label.children if c.tag != "#text" or c.text.strip()]
+            if len(children) != 1:
+                break
+            label = children[0]
+        if label.tag == "sup":
+            return True
     return (
         node.tag == "dt-fn"
         or node.attrs.get("role") in {"doc-noteref", "doc-biblioref"}
         or not _NOTE_CLASSES.isdisjoint(node.attrs.get("class", "").split())
-        or (node.tag == "a" and bool(_NOTE_ANCHOR.search(node.attrs.get("href", ""))))
     )
 
 
@@ -61,9 +73,13 @@ def _digits(node: ContentNode, tag: str) -> ContentNode:
 
 def _note_label(node: ContentNode, core: str, note: bool) -> ContentNode | None:
     children = node.children
-    if (core.startswith("[") and core.endswith("]")) or _NOTE_SYMBOLS.fullmatch(core):
+    if (core.startswith("[") and core.endswith("]")) or core in {"®", "™", "$", ","}:
         return node
     if note or any(n.tag == "a" and "#" in n.attrs.get("href", "") for n in _walk(node)):
+        # A dagger or star can mark an adjoint or dual. Drop its raised styling
+        # only when the surrounding markup identifies a note.
+        if _NOTE_SYMBOLS.fullmatch(core):
+            return node
         # Existing linked/bracketed notes keep their label. A bare number needs brackets
         # even when the caller turns links off (LaTeXML footnotes, wiki table notes).
         if core.endswith(",") and len(children) == 1 and children[0].tag == "#text":

@@ -43,11 +43,14 @@ def test_note_links_and_labels_remain_notes_with_links_disabled() -> None:
     html = (
         '<p>one<sup><a href="#fn1">1</a></sup>, two<a href="#fn2"><sup>2</sup></a>, '
         'three<sup>[3]</sup>, four<sup class="ltx_note_mark">4</sup>, '
-        "symbol<sup>†</sup>, square x<sup>2</sup>.</p>"
+        'symbol<sup role="doc-noteref">†</sup>, square x<sup>2</sup>, '
+        'adjoint H<sup>†</sup>, dual V<sup>*</sup>, p<a href="#t004fn006"><sup>*</sup></a>, '
+        'note<a href="#t004fn007"><b><sup>1</sup></b></a>, <a href="#section">x<sup>2</sup></a>.</p>'
     )
     tree = html_tree(html, BASE)
     assert to_markdown(tree, ScrapeOptions(include_links=False)) == (
-        r"one\[1\], two\[2\], three\[3\], four\[4\], symbol†, square x²."
+        r"one\[1\], two\[2\], three\[3\], four\[4\], symbol†, square x², "
+        r"adjoint H<sup>†</sup>, dual V<sup>\*</sup>, p\*, note**\[1\]**, x²."
     )
     linked = to_markdown(tree)
     assert f"({BASE}#fn1)" in linked and f"({BASE}#fn2)" in linked
