@@ -21,6 +21,7 @@ from hearth.engine.drawn_tables import (
 )
 from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
+from hearth.engine.main_table import table_landmark
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
@@ -401,11 +402,13 @@ def _reading_flow(node: Node, snapshot: PageSnapshot, flow: _Flow) -> tuple[_Flo
 
 
 def _prune_chrome(
-    node: Node, snapshot: PageSnapshot, flow: _Flow = _Flow()
+    node: Node, snapshot: PageSnapshot, table_aside: Node | None, flow: _Flow = _Flow()
 ) -> tuple[Node | None, int]:
     if node.attrs.get(CARD_LIST) == "true":
         return node, 0
-    if _boilerplate(node, snapshot, flow.state == "anchored", flow.rect):
+    if node is not table_aside and _boilerplate(
+        node, snapshot, flow.state == "anchored", flow.rect
+    ):
         return None, 1
     flow, principal = _reading_flow(node, snapshot, flow)
     children: list[Node] = []
@@ -416,7 +419,7 @@ def _prune_chrome(
             child_flow = (
                 _Flow("searching", child.rect or flow.rect) if child is principal else _Flow()
             )
-        kept, count = _prune_chrome(child, snapshot, child_flow)
+        kept, count = _prune_chrome(child, snapshot, table_aside, child_flow)
         removed += count
         if kept:
             children.append(kept)
@@ -558,7 +561,7 @@ def distill(
         # Stories an infinite scroll appended below the page asked for (news-techcrunch-k8s).
         root, appended = prune_appended_pages(root)
         removed += appended
-        pruned, count = _prune_chrome(root, snapshot)
+        pruned, count = _prune_chrome(root, snapshot, table_landmark(root))
         root, removed = pruned or Node("body"), removed + count
         unique, count, _ = _deduplicate_details(root, base)
         root, removed = unique or Node("body"), removed + count

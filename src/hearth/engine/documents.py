@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 
 from hearth.connected_browser.catalog import public_listing, public_shop
+from hearth.engine.consent_dialog import has_page_body, without_consent
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect, rendered_nothing
 from hearth.engine.distill import distill
@@ -110,6 +111,11 @@ def from_snapshot(
     # Before every reader below: a shop page's own choice of the reader's store or ZIP.
     snapshot, withheld = _without_own_place(snapshot)
     nodes = tuple(walk(snapshot.root))
+    cleaned = without_consent(snapshot, nodes)
+    had_dialog = cleaned is not snapshot
+    if had_dialog:
+        snapshot = cleaned
+        nodes = tuple(walk(snapshot.root))
     visible = " ".join(n.text for n in nodes if n.rect is not None)
     markers = " ".join(" ".join(n.attrs.values()) for n in nodes)
     result = distill(
@@ -132,6 +138,7 @@ def from_snapshot(
         rendered=True,
         content=readable,
         button_prompt=prompt,
+        consent_only=not has_page_body(result.tree.root) if had_dialog else None,
         requested_url=snapshot.url,
         snapshot=snapshot,
     )

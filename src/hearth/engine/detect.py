@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 from hearth.engine.content import content_units
 from hearth.engine.unauthorized import REFUSAL, bare_401
 from hearth.engine.urls import clean_url, home_landing
+from hearth.engine.verification_widget import timed_check
 from hearth.models import BlockInfo, Document, Status
 
 if TYPE_CHECKING:
@@ -378,6 +379,7 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     rendered: bool = False,
     content: str = "",
     button_prompt: str | None = None,
+    consent_only: bool | None = None,
     requested_url: str = "",
     snapshot: "PageSnapshot | None" = None,
 ) -> Verdict:
@@ -445,6 +447,10 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     # traffic-statistics site served it to the public reader as a 29-word 200 page that was
     # returned as content, while a person's browser got the page (2026-11-23).
     human_title = _HUMAN_TITLE.fullmatch(_TITLE_PARTS.split(heading.strip())[0]) is not None
+    if short and snapshot and http_status in {200, 403} and timed_check(snapshot, text):
+        return _blocked(
+            "verification_widget", "The page asks the visitor to complete a verification check."
+        )
     if short and (
         (button_prompt and http_status in {200, 403})
         or "prove your humanity" in text
@@ -479,9 +485,13 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
                 suggestion="Use an account-specific tool or your own browser.",
             ),
         )
-    if short and (
-        "consent required" in heading
-        or ("before you continue" in text and "consent" in text and "dialog" in dom)
+    if consent_only or (
+        consent_only is None
+        and short
+        and (
+            "consent required" in heading
+            or ("before you continue" in text and "consent" in text and "dialog" in dom)
+        )
     ):
         return Verdict(
             "consent_wall",
