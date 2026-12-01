@@ -814,7 +814,7 @@ A batch fails (CLI exit 1) only when no URL was read. A batch reply that does no
 each page in order an equal part of the room left and says that `out_dir` writes them whole.
 A long page is read like a file: `outline` costs a few hundred tokens, then `section` (number,
 title, `A > B` breadcrumb, prefix) returns one section from the cached reading. Headings in code fences are ignored.
-When the other view needs a different PDF range or a native JSON field, its cached input supplies it. Paging hints carry the original view.
+A query beyond the ordinary PDF window or into a native JSON record uses the cached input. Paging hints carry the original view.
 
 #### Tool definitions are kept lean
 
