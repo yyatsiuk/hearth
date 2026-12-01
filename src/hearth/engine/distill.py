@@ -19,6 +19,7 @@ from hearth.engine.code_fields import (
     promote_textarea,
 )
 from hearth.engine.code_lines import code_lines
+from hearth.engine.collapsed_panels import Panels, reading_panels
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.drawn_tables import (
     citation_summary,
@@ -336,6 +337,7 @@ def _disclosure(node: Node, heading: bool) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class _VisibleContext:
+    panels: Panels | None = None
     reveal: bool = False
     deferred_layout: bool = False
     heading: bool = False
@@ -348,10 +350,20 @@ class _VisibleContext:
 def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     node: Node, ctx: _VisibleContext = _VisibleContext()
 ) -> tuple[Node | None, int]:
-    reveal = ctx.reveal or (
-        _details_rendered(node, deferred_layout=ctx.deferred_layout)
-        if node.tag == "details"
-        else _revealable(node)
+    panel = ctx.panels is not None and id(node) in ctx.panels.bodies
+    if ctx.panels is not None and panel:
+        body = ctx.panels.bodies[id(node)]
+        if body is None:
+            return None, 1
+        node = body
+    reveal = (
+        ctx.reveal
+        or panel
+        or (
+            _details_rendered(node, deferred_layout=ctx.deferred_layout)
+            if node.tag == "details"
+            else _revealable(node)
+        )
     )
     if (opened := weekday_rows(node)) is not None:
         # A week of hours showing only today's row keeps every day (schedule_rows.py).
@@ -396,6 +408,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     children, removed = _visible_children(
         node,
         _VisibleContext(
+            panels=ctx.panels,
             reveal=reveal or semantic,
             deferred_layout=deferred_layout,
             heading=heading,
@@ -607,7 +620,8 @@ def distill(
     base = _base(snapshot.root, snapshot.final_url)
     links = _links(snapshot.root, base)
     # Choose content only after hidden and noncontent subtrees have been removed.
-    root, removed = _visible_tree(snapshot.root)
+    panels = reading_panels(snapshot.root)
+    root, removed = _visible_tree(snapshot.root, _VisibleContext(panels=panels))
     root = root or Node("body")
     summary = citation_summary(root) if mode == "main" else None
     root = bind_result_cards(root, base, include_images)
@@ -636,7 +650,11 @@ def distill(
             selected = replace(selected, children=(*selected.children, summary))
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
     remaining = len(text_content(selected))
-    warnings = ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
+    warnings: tuple[str, ...] = (
+        ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
+    )
+    if notice := panels.warning():
+        warnings += (notice,)
     if include_selections:
         selected = with_selected_state(snapshot, selected)
     selected = normalize_code_blocks(selected)

@@ -2,7 +2,10 @@
 
 import re
 
+ABSTRACT_PREVIEW = "abstract_access_required"
+
 _NOTES = {
+    ABSTRACT_PREVIEW: "The abstract is shown. The full article requires access.",
     "distill_low_confidence": "Content selection kept less than a quarter of the visible text.",
     "virtualized_content_limit": "Some items loaded during scrolling could not be retained.",
     "empty_search_app": "The page contains a search form. No results were available to read.",

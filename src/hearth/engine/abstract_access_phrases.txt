@@ -1,0 +1,4 @@
+# Abstract heading | access heading | visible notice. Match headings and the complete notice.
+# Science, doi:10.1126/science.ade2574, observed 2026-12-01
+# https://www.science.org/doi/10.1126/science.ade2574
+Abstract|Access the full article|View all access options to continue reading this article.

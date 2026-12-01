@@ -30,6 +30,7 @@ from hearth.engine.signed_in import AfterCheck as CheckHook
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
 from hearth.request_budget import request_deadline
+from hearth.warning_text import ABSTRACT_PREVIEW
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +160,9 @@ class AfterCheck:
     async def __call__(  # noqa: PLR0911 - each refusal preserves the public result
         self, url: str, options: ScrapeOptions, public: Document, deadline: float
     ) -> SignedIn | None:
+        # The publisher explicitly limits this public reading to its abstract.
+        if ABSTRACT_PREVIEW in public.diagnostics.warnings:
+            return None
         settings = self.browser.gate.settings
         any_site = settings.connected_any_site.enabled
         if any_site:
