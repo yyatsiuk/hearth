@@ -43,6 +43,7 @@ from hearth.passage_ranking import (
     supporting_facts,
 )
 from hearth.passage_records import product_price_history, product_prices
+from hearth.passage_repeats import repeated
 from hearth.passage_subjects import subject_tables
 from hearth.passage_tables import Question, focus
 from hearth.passage_unmatched import literal_selection, unmatched, unseen_selection
@@ -110,7 +111,7 @@ def _choose(
     *,
     pinned: tuple[tuple[int, ...], ...] = (),
 ) -> tuple[list[int], set[int], tuple[str, ...]]:
-    budget = _Budget(page, limit)
+    budget = _Budget(page, limit, repeated(page))
     omitted: set[int] = set()
     for group in pinned:
         if fresh := tuple(i for i in group if i not in copies):
@@ -510,6 +511,11 @@ def _ranked(
         # Every line holding the reference was already shown in this conversation.
         required = None
         ranked, evidence = rank(page, query, max_chars, copies, phrases=True)
+    # A second copy of the page's own text is never shown (passage_repeats.py).
+    repeats = repeated(page)
+    if repeats:
+        pinned = tuple(g for group in pinned if (g := tuple(i for i in group if i not in repeats)))
+        ranked = [c for c in ranked if not repeats.issuperset(c.unit.indices)]
     matched = bool(ranked or pinned)
     # The word is there, only where ranking does not look (a caption, a heading).
     found = literal_selection(original, asked, total, max_chars) if not matched and asked else None
