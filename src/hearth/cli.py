@@ -36,6 +36,7 @@ from hearth.models import (
     BrowserChoice,
     DocStats,
     Document,
+    ScrapeOptions,
     TimeRange,
 )
 from hearth.output import (
@@ -44,6 +45,7 @@ from hearth.output import (
     save_section,
 )
 from hearth.policy_files import PolicyError
+from hearth.read_continuation import paginating
 from hearth.tool_sets import ToolSet
 
 app = typer.Typer(
@@ -137,6 +139,20 @@ def _local_document(url: str) -> Document:
     )
 
 
+def _positive_timeout(value: float | None) -> float | None:
+    if value is not None and value <= 0:
+        raise typer.BadParameter("timeout must be greater than zero")
+    return value
+
+
+ReadTimeout = Annotated[
+    float | None,
+    typer.Option(
+        max=120, callback=_positive_timeout, help="Hard read deadline in seconds, above 0"
+    ),
+]
+
+
 # None keeps the config's [fallback.firecrawl] enabled setting.
 Fallback = Annotated[
     bool | None,
@@ -194,9 +210,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
             ),
         ),
     ] = None,
-    timeout: Annotated[
-        float | None, typer.Option(min=0, max=120, help="Hard read deadline in seconds")
-    ] = None,
+    timeout: ReadTimeout = None,
     query: Annotated[
         str | None,
         typer.Option(
@@ -206,8 +220,6 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     ] = None,
 ) -> None:
     """Read a URL as Markdown (HTTPS if omitted), or save the complete document with -o."""
-    if timeout is not None and timeout <= 0:
-        raise typer.BadParameter("timeout must be greater than zero")
     if urlsplit(url).scheme != "file":
         _reply(
             "scrape",
@@ -250,7 +262,12 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     if json_output:
         typer.echo(document.model_dump_json(indent=2))
     else:
-        with replying("cli", "scrape"):
+        with (
+            replying("cli", "scrape"),
+            paginating(
+                url, ScrapeOptions(), section=section, query=query, max_chars=max_chars, local=True
+            ),
+        ):
             typer.echo(
                 _guard(lambda: render_document(document, max_chars, offset, section, query=query))
             )
@@ -267,6 +284,7 @@ def outline(
         str | None, typer.Option(help="List only this section's subsections")
     ] = None,
     first_page: FirstPage = 1,
+    timeout: ReadTimeout = None,
 ) -> None:
     """Show a page's numbered sections with token sizes; read one with scrape --section."""
     _reply(
@@ -277,6 +295,7 @@ def outline(
             "fresh": fresh,
             "section": section,
             "first_page": first_page,
+            "timeout_s": timeout,
         },
     )
 

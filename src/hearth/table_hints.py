@@ -19,7 +19,13 @@ _COUNT = re.compile(
 )
 
 
-def row_hints(body: str, *, record_query: bool = False) -> str:
+def next_row(body: str) -> int | None:
+    count = body.partition("\n")[2] if body.startswith("File: ") else body
+    match = _COUNT.match(count)
+    return int(match["next"]) if match and match["next"] else None
+
+
+def row_hints(body: str, *, record_query: bool = False, separate_step: bool = False) -> str:
     if sizing():
         return body
     first, newline, rest = body.partition("\n")
@@ -38,6 +44,11 @@ def row_hints(body: str, *, record_query: bool = False) -> str:
     size = arg(
         "max_chars_each" if command() in {"batch_scrape", "search", "batch_search"} else "max_chars"
     )
+    if separate_step and match["next"]:
+        save = (
+            f" {arg('save_to')} with this query writes every matched row." if match["save"] else ""
+        )
+        return prefix + match[1].rstrip() + save + count[match.end() :]
     if record_query and match["next"]:
         step = f"Increase {size} for more matching rows"
     elif (start := match["next"]) is not None:

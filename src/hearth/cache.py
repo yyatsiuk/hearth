@@ -17,6 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
+from hearth import cache_inputs
 from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
@@ -48,6 +49,13 @@ def document_key(url: str, options: ScrapeOptions) -> str:
             *(["browser_recovery"] if options.browser_recovery else []),
             *(["browser_http"] if options.browser_http else []),
         ]
+    )
+
+
+def _free_success(document: Document) -> bool:
+    # The opt-in can change the answer to a block. It cannot change a free, successful read.
+    return (
+        document.ok and document.tier != "fallback" and document.meta.get("provider") != "firecrawl"
     )
 
 
@@ -140,35 +148,72 @@ class SQLiteCache:
                 "(key TEXT PRIMARY KEY, payload TEXT NOT NULL, "
                 "created REAL NOT NULL, expires REAL NOT NULL)"
             )
+        cache_inputs.ensure_schema(conn)
         conn.commit()
         return conn
 
-    def _read(self, table: Table, key: str, max_age: int | None = None) -> str | None:
+    def _read[T: BaseModel](
+        self, table: Table, key: str, model: type[T], max_age: int | None, alternate: str | None
+    ) -> T | None:
+        now = self._clock()
         with self._lock, closing(self._connect()) as conn:
-            row = conn.execute(
+            rows = conn.execute(
                 {
-                    "documents": "SELECT payload, created, expires FROM documents WHERE key=?",
-                    "searches": "SELECT payload, created, expires FROM searches WHERE key=?",
+                    "documents": "SELECT key, payload, created, expires FROM documents "
+                    "WHERE key IN (?, ?) ORDER BY created DESC, key=? DESC",
+                    "searches": "SELECT key, payload, created, expires FROM searches WHERE key=?",
                 }[table],
-                (key,),
-            ).fetchone()
-            if row is None:
-                return None
-            payload, created, expires = row
-            now = self._clock()
-            if now >= expires or (max_age is not None and now - created >= max_age):
-                return None
-            return str(payload)
+                (key, alternate, key) if table == "documents" else (key,),
+            )
+            for stored_key, payload, created, expires in rows:
+                if now >= expires or (max_age is not None and now - created >= max_age):
+                    continue
+                result = model.model_validate_json(payload)
+                if stored_key == key or (isinstance(result, Document) and _free_success(result)):
+                    return result
+        return None
 
-    def _write(self, table: Table, key: str, payload: str, created: float, ttl: int) -> None:
+    def _write(
+        self,
+        table: Table,
+        key: str,
+        payload: str,
+        created: float,
+        ttl: float,
+        source: bytes | None = None,
+        sibling: str | None = None,
+    ) -> None:
         with self._lock, closing(self._connect()) as conn:
-            conn.execute(
+            # An offline projection may finish after a concurrent fresh read.
+            if sibling is not None:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT created FROM documents WHERE key=?", (sibling,)
+                ).fetchone()
+                if row and row[0] > created:
+                    return
+            written = conn.execute(
                 {
-                    "documents": "INSERT OR REPLACE INTO documents VALUES (?, ?, ?, ?)",
+                    "documents": "INSERT INTO documents VALUES (?, ?, ?, ?) ON CONFLICT(key) "
+                    "DO UPDATE SET payload=excluded.payload, created=excluded.created, "
+                    "expires=excluded.expires WHERE excluded.created >= documents.created",
                     "searches": "INSERT OR REPLACE INTO searches VALUES (?, ?, ?, ?)",
                 }[table],
                 (key, payload, created, created + ttl),
             )
+            if table == "documents" and written.rowcount:
+                # An expired 404 must not expose a PDF from before the file disappeared.
+                if sibling is not None:
+                    conn.execute(
+                        "DELETE FROM documents WHERE key=? AND created<?", (sibling, created)
+                    )
+                if source is None:
+                    conn.execute("DELETE FROM document_inputs WHERE key=?", (key,))
+                else:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO document_inputs VALUES (?, ?, ?)",
+                        (key, created, source),
+                    )
             conn.commit()
             self._prune(conn)
 
@@ -215,36 +260,94 @@ class SQLiteCache:
             )
 
     async def _load[T: BaseModel](
-        self, table: Table, key: str, model: type[T], max_age: int | None = None
+        self,
+        table: Table,
+        key: str,
+        model: type[T],
+        max_age: int | None = None,
+        alternate: str | None = None,
     ) -> T | None:
         try:
-            payload = await asyncio.to_thread(self._read, table, key, max_age)
-            return model.model_validate_json(payload) if payload is not None else None
+            return await asyncio.to_thread(self._read, table, key, model, max_age, alternate)
         except (sqlite3.DatabaseError, ValidationError) as exc:
             self._warn_once(exc)
             return None
 
-    async def _store(self, table: Table, key: str, payload: str, created: float, ttl: int) -> None:
+    async def _store(
+        self,
+        table: Table,
+        key: str,
+        payload: str,
+        created: float,
+        ttl: float,
+        source: bytes | None = None,
+        sibling: str | None = None,
+    ) -> None:
         try:
-            await asyncio.to_thread(self._write, table, key, payload, created, ttl)
+            await asyncio.to_thread(self._write, table, key, payload, created, ttl, source, sibling)
         except sqlite3.DatabaseError as exc:
             self._warn_once(exc)
 
     async def _reading(self, url: str, options: ScrapeOptions) -> Document | None:
         """The stored reading; with a query, the PDF searched for it, never a page window."""
-        if not searching_pdf():
+        alternate = options.model_copy(update={"fallback": not options.fallback})
+
+        async def lookup(key: Callable[[str, ScrapeOptions], str]) -> Document | None:
             return await self._load(
-                "documents", document_key(url, options), Document, options.max_age_s
+                "documents", key(url, options), Document, options.max_age_s, key(url, alternate)
             )
-        searched = await self._load(
-            "documents", _searched_key(url, options), Document, options.max_age_s
-        )
-        if searched is not None:
-            return searched
-        document = await self._load(
-            "documents", document_key(url, options), Document, options.max_age_s
-        )
-        return None if document is not None and _page_window(document) else document
+
+        window = await lookup(document_key)
+        search = searching_pdf()
+        expanded = await lookup(_searched_key)
+        # A fresh acquisition supersedes both views; equally old views are the same file.
+        if expanded and window and expanded.fetched_at != window.fetched_at:
+            if expanded.fetched_at > window.fetched_at:
+                window = None
+            else:
+                expanded = None
+        if search and expanded is not None:
+            return expanded
+        if window is not None and (not search or not _page_window(window)):
+            return window
+        other = window if search else expanded
+        if (
+            other is None
+            or other.url != url
+            or (source := await self.input_for(url, options, other)) is None
+        ):
+            return None
+        body, expires = source
+        view = await asyncio.to_thread(cache_inputs.pdf_view, other, body, options, search)
+        if view.ok:
+            await self.put(url, options, view, expires=expires)
+        return view
+
+    def _input(self, key: str, created: float, max_age: int | None) -> tuple[bytes, float] | None:
+        now = self._clock()
+        if max_age is not None and now - created >= max_age:
+            return None
+        with self._lock, closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT body, expires FROM document_inputs JOIN documents USING (key, created) "
+                "WHERE key=? AND created=? AND expires>?",
+                (key, created, now),
+            ).fetchone()
+            return (bytes(row[0]), float(row[1])) if row else None
+
+    async def input_for(
+        self, url: str, options: ScrapeOptions, document: Document
+    ) -> tuple[bytes, float] | None:
+        # Only free successful readings have inputs. No paid or signed-in response is retained.
+        opts = options.model_copy(update={"fallback": False})
+        key = _searched_key if document.meta.get(PDF_SEARCH) == "true" else document_key
+        try:
+            return await asyncio.to_thread(
+                self._input, key(url, opts), document.fetched_at.timestamp(), options.max_age_s
+            )
+        except sqlite3.DatabaseError as exc:
+            self._warn_once(exc)
+            return None
 
     async def get(self, url: str, options: ScrapeOptions) -> Document | None:
         if options.fresh:
@@ -269,7 +372,15 @@ class SQLiteCache:
         )
         return document.model_copy(update={"cached": True, "tier": tier})
 
-    async def put(self, url: str, options: ScrapeOptions, document: Document) -> None:
+    async def put(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        document: Document,
+        *,
+        source: bytes | None = None,
+        expires: float | None = None,
+    ) -> None:
         # A copy read instead of the page stands in for it only as long as a block is
         # remembered; after that the live page is asked again.
         if document.status == "blocked" or {"archived_copy", "open_copy"} & set(
@@ -310,14 +421,18 @@ class SQLiteCache:
             ttl = min(ttl, int(limit))
         if stock_bearing(document):
             ttl = min(ttl, STOCK_TTL_S)
+        if options.fallback and _free_success(document):
+            options = options.model_copy(update={"fallback": False})
+        ordinary, expanded = document_key(url, options), _searched_key(url, options)
+        searching = document.meta.get(PDF_SEARCH) == "true"
         await self._store(
             "documents",
-            _searched_key(url, options)
-            if document.meta.get(PDF_SEARCH) == "true"
-            else document_key(url, options),
+            expanded if searching else ordinary,
             document.model_dump_json(),
             document.fetched_at.timestamp(),
-            ttl,
+            min(ttl, expires - document.fetched_at.timestamp()) if expires is not None else ttl,
+            source,
+            ordinary if searching else expanded,
         )
 
     async def get_search(self, query: str, options: SearchOptions) -> SearchResponse | None:
