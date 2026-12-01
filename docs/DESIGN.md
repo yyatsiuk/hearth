@@ -1346,7 +1346,7 @@ Named URLs default to the single-read budget (30 s). Time in hearth's own queues
 spacing, an API's pacing, a reader; `ReadTiming.queue`) does not count against its window,
 up to 8 s, the longest interval adaptive pacing puts between two starts at one host, for each
 named page of its host (`read_window.named_until`). An explicit `wait_s` is a hard limit. Unread
-named pages get a scrape command. A named PDF is searched past the page cap; no passages is a failure.
+named pages get a scrape command. Direct PDF reads search past the page cap. A call with no passages fails.
 
 ### Publisher records named by the question
 
