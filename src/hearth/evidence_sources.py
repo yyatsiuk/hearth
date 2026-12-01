@@ -412,31 +412,44 @@ def disagreement_witnesses(items: Sequence[Source]) -> dict[int, Witness]:
     }
 
 
-def usable(docs: Sequence[Document]) -> list[Document]:
+_EMPTY_TEXT = BlockInfo(
+    kind="empty_text", evidence="No readable text.", suggestion="Read separately."
+)
+
+
+def usable(docs: Sequence[Document], *, named: bool = False) -> list[Document]:
     """A search app read before anything was searched is no reading (engine/empty_app.py).
 
     Its "no results" line was nearly reported as "no 24-hour pharmacy in Denver"
     (2026-11-26); an evidence reply lists such a page as unread instead of quoting it.
     """
-    return [
-        doc.model_copy(update={"status": "error", "block": _UNSEARCHED})
-        if doc.ok and EMPTY_APP in doc.diagnostics.warnings
-        else doc
-        for doc in docs
-    ]
+    readings = []
+    for doc in docs:
+        problem = None
+        if doc.ok and EMPTY_APP in doc.diagnostics.warnings:
+            problem = _UNSEARCHED
+        elif named and doc.ok and not doc.markdown.strip():
+            problem = _EMPTY_TEXT
+        readings.append(
+            doc.model_copy(update={"status": "error", "block": problem}) if problem else doc
+        )
+    return readings
+
+
+_READ_REASONS = {
+    **_UNREQUESTED,
+    "daemon_reply_timeout": "timeout waiting for hearth's reply",
+    # "Enough sources" described the call's decision to stop waiting, not the page.
+    "enough_sources": "not waited for",
+    "empty_text": "no readable text",
+    EMPTY_APP: "search app, nothing searched",
+}
 
 
 def _reason(doc: Document) -> str:
     kind = _short(doc.block.kind, 28) if doc.block else ""
-    if kind in _UNREQUESTED:
-        return _UNREQUESTED[kind]
-    if kind == "daemon_reply_timeout":
-        return "timeout waiting for hearth's reply"
-    if kind == "enough_sources":
-        # "enough sources" read as a property of the page; the call simply stopped waiting.
-        return "not waited for"
-    if kind == EMPTY_APP:
-        return "search app, nothing searched"
+    if kind in _READ_REASONS:
+        return _READ_REASONS[kind]
     if doc.status == "error" and (
         kind == "timeout"
         or any(w in (doc.error or "").lower() for w in ("timeout", "timed out", "deadline"))

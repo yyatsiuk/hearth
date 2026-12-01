@@ -227,3 +227,34 @@ def test_schedule_rows_with_text_remain_readable_in_tabs() -> None:
     )
     reply = read(el("main", el("div", table(schedule), role="tabpanel")))
     assert "| Broadway | 7:51am |" in reply
+
+
+def test_manual_chapter_links_do_not_page_the_nearby_lists() -> None:
+    def chapter(name: str, destination: str) -> Node:
+        return el(
+            "section",
+            el("div", el("a", "Next page", href=destination, rel="next")),
+            el("ul", el("li", "One"), el("li", "Two")),
+            id=name,
+        )
+
+    reply = read(
+        el("h1", "Guide"),
+        chapter("intro", "#usage"),
+        chapter("usage", URL + "#examples"),
+        chapter("examples", "records#intro"),
+    )
+    assert "source pager" not in reply
+
+
+def test_two_paged_lists_get_one_pager_hint_without_merging_their_counts() -> None:
+    def results(*names: str) -> Node:
+        return el(
+            "section",
+            el("ul", *(el("li", name) for name in names)),
+            el("a", "Next page", href="?page=2", rel="next"),
+        )
+
+    reply = read(el("main", el("h1", "Listings"), results("One"), results("Two", "Three")))
+    assert reply.count("use the source pager") == 1
+    assert "3 items captured" not in reply

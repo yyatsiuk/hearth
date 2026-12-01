@@ -1,11 +1,23 @@
 """Which saved files hold the source's own body rather than the Markdown reading."""
 
 from pathlib import PurePath
+from urllib.parse import urlsplit
 
 from hearth.models import Document
 
 # The file extensions that ask for each kind of answer as received.
 _BODY_SUFFIXES = {"json": {".json"}, "xml": {".xml", ".atom", ".rss"}}
+
+
+def html_at_pdf_address(doc: Document) -> bool:
+    """A .pdf address can lead to a landing page whose text needs its own attribution."""
+    return (
+        doc.ok
+        and doc.content_type == "html"
+        and not doc.meta.get("read_instead")
+        and doc.tier != "fallback"
+        and urlsplit(doc.url).path.lower().endswith(".pdf")
+    )
 
 
 def writes_body(doc: Document, path: str | PurePath, section: str | None = None) -> bool:

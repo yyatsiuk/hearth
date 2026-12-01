@@ -11,6 +11,31 @@ from hearth.models import ScrapeOptions
 pytestmark = pytest.mark.browser
 
 
+@pytest.mark.parametrize("restore", [True, False], ids=["restored", "empty"])
+async def test_page_without_a_document_element(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch, restore: bool
+) -> None:
+    restore_root = "setTimeout(() => document.append(root), 500);" if restore else ""
+    monkeypatch.setitem(
+        PAGES,
+        "/rootless",
+        """<!doctype html><title>Field guide</title><main><h1>Field guide</h1>
+        <p>The north bank walk starts at the footbridge and follows the river upstream.</p>
+        </main><script>addEventListener('DOMContentLoaded', () => {
+            const root = document.documentElement;
+            root.remove();
+        """
+        + restore_root
+        + "});</script>",
+    )
+    async with Engine(Settings(settle=SettleSettings(max_s=1.5))) as engine:
+        doc = await engine.scrape(fixture_server + "/rootless")
+    if restore:
+        assert doc.ok and "north bank walk" in doc.markdown, doc.block
+    else:
+        assert doc.status == "error" and doc.block and doc.block.kind == "not_rendered", doc.block
+
+
 async def test_smooth_scroll_visits_each_viewport_for_lazy_content(
     fixture_server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

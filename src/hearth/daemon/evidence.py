@@ -9,6 +9,7 @@ plain request or a place in a host's queue.
 
 import asyncio
 import logging
+from contextvars import copy_context
 from functools import partial
 
 from fastapi import FastAPI, Request
@@ -29,6 +30,7 @@ from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
+from hearth.read_focus import named_pdf_query
 from hearth.read_set import PageRead, ReadSet, _Page
 
 log = logging.getLogger(__name__)
@@ -148,7 +150,9 @@ async def run(  # noqa: PLR0913 - services and per-call read policy
         after_public=_NamedPages(connected) if connected is not None else None,
         named=body.named,
     )
-    reading = asyncio.ensure_future(reads.read())
+    context = copy_context()
+    context.run(named_pdf_query.set, question is not None)
+    reading = asyncio.create_task(reads.read(), context=context)
     gone = asyncio.ensure_future(_disconnected(request))
     try:
         await asyncio.wait({reading, gone}, return_when=asyncio.FIRST_COMPLETED)
