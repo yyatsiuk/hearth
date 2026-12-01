@@ -84,7 +84,8 @@ def _page_markdown(
     result = []
     words = 0
     offset = 0
-    for item in join_display_lines(items, body, title):
+    displayed = join_display_lines(items, body, title)
+    for index, item in enumerate(displayed):
         level = 0
         if isinstance(item, Heading):
             floor = level = item.level
@@ -99,7 +100,8 @@ def _page_markdown(
             if text and level:
                 text = "#" * level + " " + text
         if text:
-            series.observe(page_index, offset, item, text, body, level)
+            following = displayed[index + 1] if index + 1 < len(displayed) else None
+            series.observe(page_index, offset, item, text, body, level, following)
             offset += len(text) + 2
             words += content_units(text)
             result.append(text)
