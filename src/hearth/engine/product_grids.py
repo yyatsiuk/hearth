@@ -1,5 +1,6 @@
 """Move the linked, priced cards of a product's secondary grids after its own sections."""
 
+import re
 from collections.abc import Iterator
 from dataclasses import replace
 from itertools import groupby, pairwise
@@ -116,9 +117,77 @@ def _card_key(node: Node, base: str) -> str:
     return ""
 
 
-def _card_runs(node: Node, base: str) -> Iterator[tuple[Node, ...]]:
+# A pictured carousel need not expose a link. A recommendation heading distinguishes
+# these cards from equally well illustrated, priced variants of the primary product.
+_RELATED = re.compile(
+    r"\b(?:recommendations?|(?:recommended|related|similar) (?:items|products)"
+    r"|you may also like)\b",
+    re.I,
+)
+
+
+def _pictured_name(card: Node) -> str:
+    nodes = tuple(walk(card))
+    images = [n for n in nodes if n.tag == "img"]
+    if (
+        card.tag not in _CARDS
+        or len(images) != 1
+        or any(
+            n.tag in _SKIP | {"button", "input", "h1"}
+            or n.attrs.get("role") in {"radio", "option"}
+            or "hasVariant" in n.attrs.get("itemprop", "").split()
+            for n in nodes
+        )
+    ):
+        return ""
+    name = " ".join(images[0].attrs.get("alt", "").casefold().split())
+    labels = [" ".join(n.text.casefold().split()) for n in nodes if n.text.strip()]
+    return name if name in labels and any(amounts(label) for label in labels) else ""
+
+
+def _pictured_carousel(node: Node, parents: dict[int, Node]) -> tuple[Node, ...]:
+    slides = _children(node)
+    if len(slides) > 1 and slides[1].attrs.get("role") == "group" and _grid_title(slides[0]):
+        slides = slides[1:]
+    if not slides or not all(slide.attrs.get("role") == "group" for slide in slides):
+        return ()
+    heading = _heading_before(slides[0], parents)
+    if heading is None or not _RELATED.search(text_content(heading)):
+        return ()
+    cards: list[Node] = []
+    names: set[str] = set()
+    for slide in slides:
+        batch = _children(slide)
+        if (
+            len(batch) == 1
+            and batch[0].tag == "div"
+            and not batch[0].attrs.get("role")
+            and "itemprop" not in batch[0].attrs
+            and not _pictured_name(batch[0])
+        ):
+            batch = _children(batch[0])
+        for card in batch:
+            # An incomplete last slide pads its row with empty, unlabelled layout boxes.
+            if (
+                card.tag == "div"
+                and not card.children
+                and not any(card.attrs.get(k) for k in ("role", "title", "aria-label"))
+            ):
+                continue
+            name = _pictured_name(card)
+            if not name or name in names:
+                return ()
+            names.add(name)
+            cards.append(card)
+    return tuple(cards) if len(cards) >= 3 else ()
+
+
+def _card_runs(node: Node, base: str, parents: dict[int, Node]) -> Iterator[tuple[Node, ...]]:
     """Contiguous same-tag, individually priced records with distinct destinations."""
     children = _children(node)
+    if pictured := _pictured_carousel(node, parents):
+        yield pictured
+        return
     if node.tag not in _CONTAINERS or len(children) < 2:
         return
     for tag, group in groupby(children, key=lambda child: child.tag):
@@ -192,7 +261,7 @@ def reorder_and_cap_product_grids(root: Node, base_url: str, *, declared: bool) 
         node = stack.pop()
         if id(node) in claimed or node.tag in _SKIP:
             continue
-        for cards in _card_runs(node, base_url):
+        for cards in _card_runs(node, base_url, parents):
             heading = _heading_before(cards[0], parents)
             if heading is None or id(heading) in claimed or id(cards[0]) in claimed:
                 continue

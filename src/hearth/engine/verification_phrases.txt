@@ -14,3 +14,16 @@ nl|bevestig dat je een mens bent|controleer of u een mens bent
 pl|potwierdź, że jesteś człowiekiem|sprawdź, czy jesteś człowiekiem
 # Chinese is additional. The puzzle heading is from the recorded X2 reply.
 zh|请完成拼图验证|请验证您是真人|请完成验证
+# Title and two instructions observed on a marketplace's puzzle screen, 2026-12-01. Labels marked screen are sufficient only in the absence of other content.
+# The remaining labels are authored equivalents, not observed translations.
+screen.en|captcha interception|captcha verification|captcha challenge|human verification|drag the slider to verify|verify to ensure normal access|slide to verify|complete the puzzle to verify
+screen.es|verificación captcha|arrastra el control deslizante para verificar|completa el rompecabezas para verificar
+screen.de|captcha-überprüfung|ziehen sie den schieberegler zur bestätigung|lösen sie das puzzle zur bestätigung
+screen.ja|captcha認証|スライダーをドラッグして認証してください|パズルを完成させて認証してください
+screen.fr|vérification captcha|faites glisser le curseur pour vérifier|complétez le puzzle pour vérifier
+screen.pt|verificação captcha|arraste o controle deslizante para verificar|complete o quebra-cabeça para verificar
+screen.ru|проверка captcha|перетащите ползунок для проверки|соберите пазл для проверки
+screen.it|verifica captcha|trascina il cursore per verificare|completa il puzzle per verificare
+screen.nl|captcha-verificatie|sleep de schuifregelaar om te verifiëren|voltooi de puzzel om te verifiëren
+screen.pl|weryfikacja captcha|przeciągnij suwak, aby przejść weryfikację|ułóż układankę, aby przejść weryfikację
+screen.zh|验证码验证|请拖动滑块完成验证|拖动滑块进行验证

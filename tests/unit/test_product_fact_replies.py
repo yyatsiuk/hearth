@@ -84,3 +84,14 @@ def test_questions_read_the_products_fields_or_its_own_answer() -> None:
     answer = select(_PREFIX + table + detail, "lead time", 30_000)
     assert "| 1-4 | 12 |" in answer.text and "MOQ: 3 pieces" not in answer.text
     assert not answer.absent
+
+    assert "What is the production lead time?" in answer.text and "thirty days" in answer.text
+
+
+def test_recommendations_cannot_supply_the_primary_products_field() -> None:
+    page = (
+        _PREFIX + "## Specifications\n\nLead time: 30 days\n\n"
+        "## Other recommendations\n\n### Spare cap\n\nLead time: 2 days"
+    )
+    answer = select(page, "lead time", 10000)
+    assert "Lead time: 30 days" in answer.text and "2 days" not in answer.text

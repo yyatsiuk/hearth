@@ -240,3 +240,85 @@ def test_unmarked_catalogue_with_adjacent_amount_and_only_one_grid_stays_whole()
         <section><h2>Available items</h2><ul>{cards}</ul></section></main>""")
     assert "Vacuum Tumbler Model 5" in doc.markdown
     assert "more product cards not shown" not in doc.markdown
+
+
+@pytest.mark.parametrize("title,cap", [("Other recommendations", True), ("Custom finishes", False)])
+def test_unlinked_pictured_products_in_wrapped_slides(title: str, cap: bool) -> None:
+    def tile(i: int) -> str:
+        return f'<div><img alt="Flask {i}" src="/f{i}.png"><p>Flask {i}</p><p>${i}.20</p></div>'
+
+    slides = "".join(
+        '<div role="group"><div>' + "".join(tile(i) for i in batch) + "</div></div>"
+        for batch in ((1, 2, 3), (4, 5), (6,))
+    )
+    doc = read(
+        f"<main><h1>Camp lantern</h1><p>$12</p><section><h2>{title}</h2>{slides}"
+        "</section><h2>Warranty</h2><p>Two years.</p></main>"
+    )
+    assert ("Flask 4" not in doc.markdown) == cap
+    if cap:
+        assert doc.markdown.index("Two years") < doc.markdown.index("Flask 1")
+        assert doc.markdown.endswith("3 more product cards not shown.")
+
+
+def test_product_heading_above_collapsed_table_reads_only_its_static_cells() -> None:
+    doc = read("""
+        <main><h1>Jug</h1><p>$20</p><div><h2>Dispatch time</h2><div style="display:none">
+        <div><table><tr><td>Units</td><td>2-10</td></tr>
+        <tr><td>Days</td><td>12<span hidden>999</span></td></tr>
+        </table></div></div></div><h2>Notes</h2><p>Made to order.</p></main>""")
+    assert "## Dispatch time" in doc.markdown and "| Days | 12 |" in doc.markdown
+
+
+def test_single_pressed_option_beside_a_plain_caption() -> None:
+    doc = read("""
+        <main><h1>Jug</h1><p>$20</p><div><div><span>Capacity</span></div>
+        <div><button aria-pressed="true" aria-label="17 oz">17 oz</button></div></div>
+        <h2>Details</h2><p>Vacuum insulated.</p></main>""")
+    assert "Capacity: 17 oz" in doc.markdown
+
+
+def test_matched_seller_card_and_duplicate_attribute_preview() -> None:
+    rows = (
+        "<div><span title='Alloy'>Alloy</span><span title='Steel'>Steel</span></div>"
+        "<div><span title='Lid'>Lid</span><span title='Cork'>Cork</span></div>"
+    )
+    doc = read(f"""<main><section><a href="/maker">Example Works</a>
+        <a href="/history">Supplier profile</a><p>Open since 1982</p></section>
+        <h1>Jug</h1><p>$20</p><div><h3>Attributes</h3>{rows}</div>
+        <section><h2>Attributes</h2>{rows}<div><span title="Volume">Volume</span>
+        <span title="2 L">2 L</span></div></section><h2>Reviews</h2><p>Sturdy.</p>
+        <div><h3>About the supplier</h3><a href="/maker">Example Works</a></div></main>""")
+    assert doc.markdown.count("Attributes") == 1
+    assert (
+        doc.markdown.index("# Jug")
+        < doc.markdown.index("Sturdy.")
+        < doc.markdown.index("Open since 1982")
+    )
+
+
+def test_tab_with_visible_named_section_is_loaded_but_missing_tab_is_named() -> None:
+    doc = read("""
+        <main><h1>Jug</h1><p>$20</p><div><div role="tablist">
+        <button role="tab" aria-selected="false" aria-controls="tabs-content-care">Care</button>
+        <button role="tab" aria-selected="false" aria-controls="tabs-content-sizes">Sizes</button>
+        </div></div><section data-section="care"><h2>Care instructions</h2><p>Hand wash.</p>
+        </section><section data-section="sizes"><h2>Sizes</h2><h3>Sizes in inches</h3></section>
+        </main>""")
+    notice = next(w for w in doc.diagnostics.warnings if w.startswith("incomplete:"))
+    assert "Sizes" in notice and "Care" not in notice
+
+
+@pytest.mark.parametrize("role", ["", 'role="radio"'])
+def test_one_pictured_card_per_slide_preserves_variants(role: str) -> None:
+    slides = "".join(
+        f'<div role="group"><div {role}><img src="/{i}.jpg" alt="Finish {i}">'
+        f"<p>Finish {i}</p><p>${i}.50</p></div></div>"
+        for i in range(1, 6)
+    )
+    doc = read(
+        f"<main><h1>Jug</h1><p>$20</p><h2>Recommendations</h2><div>{slides}</div>"
+        "<h2>Specifications</h2><p>Double walled</p></main>"
+    )
+    assert ("Finish 5" in doc.markdown) == bool(role)
+    assert ("2 more product cards" in doc.markdown) == (not role)

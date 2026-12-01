@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
+from hearth.caller import Surface, replying
 from hearth.config import RecoverySettings, Settings
 from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE, AfterCheck
 from hearth.connected_browser.protocol import Hello, SiteAccess
@@ -26,6 +27,7 @@ from hearth.output import render_document
 from hearth.policy import PolicyGate
 from hearth.request_context import glance, live_only, request_scope
 from tests.support.engine_defaults import SchemeGate
+from tests.support.shop_page import reading
 from tests.unit.engine.test_recovery_router import (
     BODY,
     PAGE,
@@ -404,3 +406,25 @@ async def test_any_site_reads_a_loading_shell_once_and_keeps_the_fuller_reading(
     listed = Spy()
     await scrape(monkeypatch, FakeBrowser({PAGE: shell()}), connected_browser(monkeypatch, listed))
     assert listed.calls == []
+
+
+@pytest.mark.parametrize("source", ["cli", "mcp"])
+async def test_puzzle_notice_is_terminal_even_for_a_listed_origin(
+    monkeypatch: pytest.MonkeyPatch, source: Surface
+) -> None:
+    wall = reading("<title>Captcha Interception</title><footer>© Example</footer>", url=PAGE)
+    spy, services, order = Spy(), Services(captures={PAGE: RECENT}), list[str]()
+    browser = FakeBrowser({PAGE: wall})
+    result = await scrape(
+        monkeypatch,
+        browser,
+        connected_browser(monkeypatch, spy),
+        services=services,
+        order=order,
+        unlock_available=True,
+    )
+    with replying(source, "scrape"):
+        reply = render_document(result)
+    assert "Status: BLOCKED (verification_widget)" in reply
+    assert "open it in your own browser" in reply and "hearth unlock" not in reply
+    assert browser.calls == [PAGE] and order == [] and spy.calls == [] and services.requests == []
