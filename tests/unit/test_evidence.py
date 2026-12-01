@@ -616,3 +616,11 @@ def test_read_named_page_with_no_room_for_a_quote_reports_the_budget() -> None:
     assert reply.failed and len(reply.text) <= 1000 and "--- evidence" not in reply.text
     assert "1 page read" in reply.text and "1,000-character reply limit" in reply.text
     assert "unread" not in reply.text
+
+
+def test_named_single_source_receipt_fits_at_the_whole_page_boundary() -> None:
+    response = results("")
+    docs = [page(response.results[0].url, text="Key " + "x" * 1100)]
+    full = named_reply(response, docs, 4000, source="cli")
+    budget = len(full.text) - 1
+    assert len(named_reply(response, docs, budget, source="cli").text) <= budget

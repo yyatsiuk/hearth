@@ -611,6 +611,9 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
 
     empty = footer(len(items), total, len(unrequested))
     overhead = len(_frame("", advice, empty))
+    if named and len(items) == 1:
+        # "0 sources omitted" takes one more character than "1 source omitted".
+        overhead += 1
     if max_chars < overhead:
         return "" if named else empty[: max(0, max_chars)]
     room = max_chars - overhead
