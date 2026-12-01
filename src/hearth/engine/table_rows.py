@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from hearth.engine.office import table
+from hearth.engine.table_header import observation, with_unit
 from hearth.engine.table_query import Columns, RowMatch, year_column
 
 MAX_COLUMNS = 12
@@ -38,11 +39,16 @@ class Match:
             chosen=chosen,
         )
 
-    def lines(self, *, whole: bool = False) -> tuple[str, str]:
+    def lines(self, *, whole: bool = False, unit: str = "") -> tuple[str, str]:
         if whole and self.whole:
             header, rows = self.whole[0], [self.whole[1]]
         else:
             header, rows = self.header, [self.cells, *self.more]
+        if unit and self.whole and observation(self.whole[1][0]) and (whole or 1 in self.chosen):
+            column = 1 if whole else self.chosen.index(1)
+            header = tuple(
+                with_unit(name, unit) if i == column else name for i, name in enumerate(header)
+            )
         top, rule, *body = table([header, *rows]).split("\n")
         heading = f"{top}\n{rule}"
         return (f"{self.sheet}\n{heading}" if self.sheet else heading), "\n".join(body)
