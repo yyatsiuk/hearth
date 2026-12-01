@@ -7,7 +7,7 @@ import pytest
 from hearth.document_output import render_document
 from hearth.models import Document
 from hearth.passage_blocks import blocks
-from hearth.passage_literal import absent_values
+from hearth.passage_literal import absent_values, asked_terms, literal_blocks, terms_pattern
 from hearth.passage_ranking import rank
 from hearth.passages import select
 
@@ -195,3 +195,21 @@ def test_plain_numbers_under_a_price_title_state_a_price() -> None:
     assert absent_values(f"# Rates\n\n{rates}", "price") == ("a price",)
     tickets = "# Ticket prices\n\nOn sale Friday, December 11.\n"
     assert absent_values(tickets, "price") == ("a price",)
+
+
+@pytest.mark.parametrize("term", ["10月", "3站", "2セット", "3ค่า", "2ຄ່າ", "2ខ្មែរ", "3ပြင်"])
+def test_unspaced_literals_keep_digits_and_vowel_marks_inside_a_run(term: str) -> None:
+    printed = f"前{term}後"
+    page = f"## 指図\n\n[Image: {printed}]"
+    assert asked_terms(term).terms == (term,)
+    assert not select(page, term, 400).absent
+    assert literal_blocks(blocks(page, 400), (term,)) == (0,)
+    pattern = terms_pattern((term,))
+    assert pattern and pattern.search(printed)
+    # A link target alone is outside the read text.
+    assert term in select(f"## 指図\n\n[画像](/img/{term})", term, 400).absent
+
+
+def test_a_mixed_script_literal_must_appear_contiguously() -> None:
+    page = "# Calendar\n\nThe label 10 is printed beside 月."
+    assert '"10月"' in select(page, "10月", 400).absent
