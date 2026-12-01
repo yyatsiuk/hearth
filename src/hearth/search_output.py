@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from hearth.caller import notice_budget, words
+from hearth.caller import arg, notice_budget, words
 from hearth.document_output import _bounded, _delimiters, _line, aggregate_document
 from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
 from hearth.passage_history import History
@@ -74,7 +74,27 @@ def _listing(index: int, result: SearchResult, request: RequestPeriod | None) ->
     return "\n".join(lines)
 
 
-def _warning(text: str) -> str:
+def _degraded_warning(engines: Sequence[EngineHealth]) -> str:
+    """State why the search is degraded in the same terms the engine health line uses."""
+    unresponsive = sum(1 for e in engines if not e.ok and e.reason != OFF_TOPIC)
+    off_topic = sum(1 for e in engines if not e.ok and e.reason == OFF_TOPIC)
+    total = len(engines)
+    if not off_topic:
+        return "WARNING: search is degraded; at least half the requested engines failed."
+    if not unresponsive:
+        if off_topic == total:
+            return f"WARNING: search is degraded; every requested engine was {OFF_TOPIC}."
+        verb = "was" if off_topic == 1 else "were"
+        return f"WARNING: search is degraded; {off_topic} of {total} engines {verb} {OFF_TOPIC}."
+    u_verb = "was" if unresponsive == 1 else "were"
+    o_verb = "was" if off_topic == 1 else "were"
+    return (
+        f"WARNING: search is degraded; {unresponsive} of {total} engines {u_verb} unresponsive "
+        f"and {off_topic} {o_verb} {OFF_TOPIC}."
+    )
+
+
+def format_warning(text: str) -> str:
     if text.startswith("Deep search read "):
         text = text.replace(
             "Use scrape on queued URLs separately.",
@@ -83,14 +103,17 @@ def _warning(text: str) -> str:
                 "Run hearth scrape URL for each queued URL.",
             ),
         )
+    for phrase in ("Try a lang value,", "Try a different lang value,"):
+        if phrase in text:
+            text = text.replace(phrase, phrase.replace("lang", arg("lang")))
     return _line(text)
 
 
 def _header(response: SearchResponse, bounded: bool) -> str:
     lines: list[str] = []
     if response.degraded:
-        lines.append("WARNING: search is degraded; at least half the requested engines failed.")
-    lines.extend(_bounded(f"Warning: {_warning(w)}") for w in response.warnings)
+        lines.append(_degraded_warning(response.engines))
+    lines.extend(_bounded(f"Warning: {format_warning(w)}") for w in response.warnings)
     lines.append(
         f"Search: {_bounded(_line(response.query), 320)}" + (" (cached)" if response.cached else "")
     )
@@ -98,7 +121,7 @@ def _header(response: SearchResponse, bounded: bool) -> str:
         lines.append("Zero results.")
     header = "\n".join(lines)
     if bounded and len(header) > 1000:
-        warnings = " ".join(_warning(w) for w in response.warnings)[:400]
+        warnings = " ".join(format_warning(w) for w in response.warnings)[:400]
         header = (
             ("WARNING: search is degraded.\n" if response.degraded else "")
             + (f"Warning: {warnings}\n" if warnings else "")
