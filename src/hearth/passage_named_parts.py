@@ -9,6 +9,7 @@ two or more days and each is a section's heading, the opening of each section is
 import re
 from collections.abc import Sequence
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, is_list_item
 
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -20,7 +21,7 @@ _OPENING_CHARS = 600
 
 
 def _days(text: str) -> set[str]:
-    return {m[1].lower() for m in _WEEKDAY.finditer(text)}
+    return {m[1].lower() for m in _WEEKDAY.finditer(compatible(text))}
 
 
 def _opening(page: Sequence[Block], heading: Heading) -> tuple[int, ...]:

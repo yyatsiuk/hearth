@@ -2,6 +2,8 @@
 
 import re
 
+from hearth.match_text import compatible
+
 # A record states a price or a distance as the value itself ("$22,326", "46,691 mi."),
 # without the word the question used for it (cars.com results, 2026-11-25). Listing
 # cards state beds, baths, area and a street address the same way (zumper.com,
@@ -43,6 +45,7 @@ _RANGE = r"(?:(\d{1,2}|studio)\s*[-\u2013]\s*)?(\d{1,2}|studio)\s*"
 
 def stated(text: str) -> frozenset[str]:
     """Question words answered by the values a text states."""
+    text = compatible(text)
     return frozenset().union(*(words for pattern, words in _STATED if pattern.search(text)))
 
 
@@ -58,7 +61,7 @@ def asked_values(query: str) -> dict[str, int]:
 def satisfied(text: str, label: str, value: int) -> bool:
     """Does a card state the asked value, or a range ("Studio-2 beds") that includes it?"""
     field = _BEDS if re.fullmatch(rf"\d+ {_BEDS}", label, re.I) else _BATHS
-    for match in re.finditer(rf"{_RANGE}{field}\b", text, re.I):
+    for match in re.finditer(rf"{_RANGE}{field}\b", compatible(text), re.I):
         low = _count(match[1] or match[2])
         if low <= value <= _count(match[2]):
             return True

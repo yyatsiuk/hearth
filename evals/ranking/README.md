@@ -88,3 +88,62 @@ Models are downloaded from Hugging Face into `~/.hearth/ranking/models/<name>`.
   what the fallback is worth. hearth's search does the same (`search/parsing.py`).
 - **The daemon refuses connections when it is busy.** `fetch_pages.py` retries those and
   does not record them as page failures.
+
+## Compare the listing order shipped by two checkouts
+
+Run from the branch containing the replay driver. Both arms use that driver and import
+Hearth from the specified checkout. Run both on the same day because “latest” uses the
+local date. The public collection stores each engine's ordered rows, including its
+plain-word DuckDuckGo list, but predates collection of SearXNG's optional positions and
+attribution fields. An exact capture can also supply the requested engines and their full
+outcomes. Replay calls the daemon's listing pipeline offline. It preserves the full order
+for scoring and compares the displayed first ten before excluding unknown volume failures.
+This measures listing-only search from the supplied answers. Page reads, publisher API
+lookups and the acquisition of comparison subqueries are outside a stored engine pool.
+
+```sh
+kit=$PWD
+work=$(mktemp -d)
+git archive origin/main | tar -xf - -C "$work"
+python="$HOME/.hearth/ranking/venv/bin/python"
+unset HEARTH_HOME
+split=held-out
+# For the public copy instead:
+# export HEARTH_HOME="$HOME/.hearth/evals/ranking-public"; split=public
+for arm in aliases period; do
+  mkdir "$work/$arm"
+  git archive origin/main src | tar -xf - -C "$work/$arm"
+done
+git archive HEAD src/hearth/search/page_alias.py src/hearth/search/same_page.py |
+  tar -xf - -C "$work/aliases"
+git archive HEAD src/hearth/search/freshness.py | tar -xf - -C "$work/period"
+for arm in main aliases period branch; do
+  case "$arm" in
+    main) src="$work/src" ;;
+    branch) src="$kit/src" ;;
+    *) src="$work/$arm/src" ;;
+  esac
+  PYTHONPATH="$src:$kit" "$python" -m evals.ranking.replay run \
+    --split "$split" --output "$work/$arm.json"
+done
+for arm in aliases period branch; do
+  PYTHONPATH="$kit/src:$kit" "$python" -m evals.ranking.replay compare \
+    --before "$work/main.json" --after "$work/$arm.json" --changed "$work/$arm-changed.jsonl"
+done
+```
+
+Each comparison prints URL nDCG@10 and distinct-text nDCG@10, overall and by category,
+with 95% paired query-bootstrap intervals for the differences. The second metric awards
+the first occurrence of a text its own URL's grade. Each later copy occupies its scored
+position with zero gain. For its ideal order, each text can earn its highest judged grade
+once. Missing or blank Markdown leaves each URL independent. Text equality uses the pair
+audit's normalization of whitespace, Mermaid IDs and Markdown link destinations.
+The two intermediate arms apply each production change separately to main.
+
+Each JSONL file contains query IDs and both top tens, including changes with identical
+grades. Both scores count a known unreadable page as zero and exclude unknown volume failures
+before assigning positions or detecting copies. Both displayed orders must
+have judgments for a query to be scored under the default complete-case rule. Add
+`--judged-only` to the comparison for a sensitivity analysis across partial pools as well.
+This removes missing judgments from both lists before scoring. The changed-order file
+always records the actual first ten.

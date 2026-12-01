@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, assemble
 from hearth.passage_forms import is_pdf_page
 from hearth.passage_records import _record
@@ -65,8 +66,8 @@ def timetable(page: Sequence[Block], phrase: str, limit: int) -> tuple[Block, ..
     counts: dict[tuple[str, ...], int] = defaultdict(int)
     for scope, name, code, row in _station_rows(page):
         counts[scope] += 1
-        key = " ".join(_WORD.findall(name.casefold()))
-        if f" {key} " in phrase or f" {code.casefold()} " in phrase:
+        key = " ".join(_WORD.findall(compatible(name).casefold()))
+        if f" {key} " in phrase or f" {compatible(code).casefold()} " in phrase:
             groups[scope].append((key, row))
     # Prefer a service that contains both named stops, even across printed pages.
     # If the caller specified a service number, its rows take precedence.
@@ -81,7 +82,8 @@ def timetable(page: Sequence[Block], phrase: str, limit: int) -> tuple[Block, ..
         key=lambda item: (
             len({name for name, _ in item[1]}),
             sum(
-                f" {' '.join(_WORD.findall(title.casefold()))} " in phrase for title in item[0][2:]
+                f" {' '.join(_WORD.findall(compatible(title).casefold()))} " in phrase
+                for title in item[0][2:]
             ),
         ),
         default=((), []),

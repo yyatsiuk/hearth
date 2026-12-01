@@ -5,6 +5,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from itertools import pairwise
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, is_list_item
 
 _PDF_PAGE = re.compile(r"<!-- page \d+(?: \(OCR\))? -->")
@@ -58,13 +59,16 @@ def form_headings(block: Block, labels: Sequence[str]) -> Block:
 def _fee_variant(
     block: Block, label: str, marker: str, query: frozenset[str]
 ) -> tuple[str, Block, float] | None:
-    match = _FORM_LABEL.match(label)
+    match = _FORM_LABEL.match(compatible(label))
     if not match or match[0].lower() not in query:
         return None
     matches = []
     for line in block.text.splitlines():
         if row := _FEE_VARIANT.fullmatch(line):
-            hits = query.intersection(_CONDITION_WORD.findall(row[1].lower())) - _CONDITION_COMMON
+            hits = (
+                query.intersection(_CONDITION_WORD.findall(compatible(row[1]).lower()))
+                - _CONDITION_COMMON
+            )
             if len(hits) >= 3:
                 matches.append((len(hits), line))
     if not matches:
@@ -221,7 +225,7 @@ def _cards(page: Sequence[Block]) -> Iterator[tuple[str, Block, float]]:
 
 def _release_paragraph(text: str, subject: frozenset[str]) -> str:
     def support(paragraph: str) -> int:
-        words = set(re.findall(r"\w+", paragraph.lower()))
+        words = set(re.findall(r"\w+", compatible(paragraph).lower()))
         return len(subject & words) if len(paragraph) <= 550 else 0
 
     paragraphs = (" ".join(part.split()) for part in re.split(r"\n\s*\n", text.strip()))
@@ -242,7 +246,7 @@ def _releases(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[st
         if not release or not title_index:
             continue
         title = lines[title_index].strip()
-        subject = query.difference(re.findall(r"\w+", title.lower()))
+        subject = query.difference(re.findall(r"\w+", compatible(title).lower()))
         paragraph = _release_paragraph("\n".join(lines[title_index + 1 :]), subject)
         if not paragraph or (
             not query.intersection({"release", "released", "embargoed"})

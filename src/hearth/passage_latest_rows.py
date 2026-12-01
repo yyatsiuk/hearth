@@ -19,6 +19,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
+from hearth.match_text import compatible
 from hearth.passage_blocks import Block, assemble, is_list_item, table_rows
 from hearth.passage_dated_updates import UpdatePick, dated_updates, update_words
 from hearth.passage_row_dates import (
@@ -74,7 +75,7 @@ class Pick:
 
 
 def _words(text: str) -> frozenset[str]:
-    words = (w.casefold() for w in _WORD.findall(text))
+    words = (w.casefold() for w in _WORD.findall(compatible(text)))
     return frozenset(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words) - _STOP
 
 
@@ -255,7 +256,7 @@ def dated_pick(page: Sequence[Block], query: str, limit: int) -> Pick | None:
     if (named := asked_date(query)) is None:
         return None
     written, key = named
-    if any(written.casefold() in block.text.casefold() for block in page):
+    if any(written.casefold() in compatible(block.text).casefold() for block in page):
         return None
     dated = _dated_table(page, query, frozenset(_words(written)))
     return _on_date(dated, written, key, limit) if dated else None
