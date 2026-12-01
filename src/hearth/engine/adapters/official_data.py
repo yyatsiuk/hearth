@@ -10,8 +10,9 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
-from hearth.engine.adapters.official_text import Summary, excerpt, flat
+from hearth.engine.adapters.official_text import FIELD_CHARS, Summary, excerpt, flat
 from hearth.engine.adapters.official_urls import Record, target
+from hearth.engine.adapters.trial_outcomes import outcome_fields
 from hearth.request_context import original_redirect
 from hearth.text_cut import sentence_cut
 
@@ -50,18 +51,18 @@ def trial(record: Record, body: bytes) -> Summary:
         fields.append(f"Enrollment: {n['count']} {n.get('type', '')}")
     if isinstance(source.get("hasResults"), bool):
         fields.append("Study results posted: " + ("yes" if source["hasResults"] else "no"))
-    for outcome in p.get("outcomesModule", {}).get("primaryOutcomes", [])[:4]:
-        fields.append(
-            "Primary outcome: "
-            + excerpt(outcome["measure"], 180)
-            + " · "
-            + excerpt(outcome.get("timeFrame", ""), 160)
-        )
-    if abstract := p.get("descriptionModule", {}).get("briefSummary"):
-        fields.append(excerpt(abstract, 900))
-    fields.append(
+    note = (
         "Selected registry fields. Long descriptions shortened. Check the study record for updates."
     )
+    room = FIELD_CHARS - sum(len(field) + 2 for field in (*fields, note))
+    results = source.get("resultsSection", {}).get("outcomeMeasuresModule", {})
+    outcomes = outcome_fields(p.get("outcomesModule", {}), results, room)
+    fields.extend(outcomes)
+    if abstract := p.get("descriptionModule", {}).get("briefSummary"):
+        room -= sum(len(field) + 2 for field in outcomes)
+        if summary := sentence_cut(excerpt(abstract, 900), max(0, room - 2)):
+            fields.append(summary)
+    fields.append(note)
     return Summary(ident["briefTitle"], tuple(fields), tuple(k.removesuffix("Module") for k in p))
 
 

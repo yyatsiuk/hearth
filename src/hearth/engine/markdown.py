@@ -12,7 +12,14 @@ from hearth.engine.code_diff import (
 )
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.image_alts import repeated_descriptions
-from hearth.engine.markdown_math import equation_blocks, inline_math, is_equation_table, tex
+from hearth.engine.markdown_math import (
+    equation_blocks,
+    inline_math,
+    is_equation_table,
+    is_math_node,
+    tex,
+)
+from hearth.engine.markdown_scripts import ScriptDelimiter, mark_scripts
 from hearth.engine.markdown_tables import table
 from hearth.engine.urls import clean_url
 from hearth.models import ScrapeOptions
@@ -163,11 +170,7 @@ class _Emitter:
             return not self.options.include_links or not clean_url(
                 node.attrs.get("href", ""), self.base
             )
-        if (
-            node.tag in {"math", "mjx-container"}
-            or "data-tex" in node.attrs
-            or "katex" in node.attrs.get("class", "").split()
-        ) and tex(node) is not None:
+        if is_math_node(node) and tex(node) is not None:
             return False
         return node.tag not in _FORMATTED
 
@@ -238,7 +241,10 @@ class _Emitter:
         if tag in {"ul", "ol"}:
             return "\n" + self._list(node) + "\n"
         if tag == "table":
-            if is_equation_table(node) and (blocks := equation_blocks(node)) is not None:
+            if (
+                is_equation_table(node)
+                and (blocks := equation_blocks(node, self.render)) is not None
+            ):
                 return blocks
             return "\n\n" + table(node, self.render) + "\n\n"
         if tag == "img":
@@ -249,15 +255,7 @@ class _Emitter:
             return "\n"
         if tag == "hr":
             return "\n\n---\n\n"
-        source = (
-            tex(node)
-            if (
-                tag in {"math", "mjx-container"}
-                or "katex" in node.attrs.get("class", "").split()
-                or "data-tex" in node.attrs
-            )
-            else None
-        )
+        source = tex(node) if is_math_node(node) else None
         if source is not None:
             block = node.attrs.get("display") in {"block", "true"}
             return f"\n\n$$\n{source}\n$$\n\n" if block else inline_math(source)
@@ -265,7 +263,7 @@ class _Emitter:
 
     def render(self, node: ContentNode) -> str:  # noqa: PLR0911 - semantic tag dispatch
         if node.tag == "#text":
-            return _escape(node.text)
+            return node.text if isinstance(node, ScriptDelimiter) else _escape(node.text)
         special = self._special(node)
         if special is not None:
             return special
@@ -337,5 +335,16 @@ def _without_templates(text: str) -> str:
     return "\n".join(kept)
 
 
-def to_markdown(tree: ContentTree, options: ScrapeOptions | None = None) -> str:
-    return _tidy(_without_templates(_Emitter(tree, options or ScrapeOptions()).render(tree.root)))
+def render_marked_inline(node: ContentNode, tree: ContentTree) -> str:
+    """A classified inline fragment inside Markdown, including its boundary whitespace."""
+    return _Emitter(ContentTree(node, tree.base_url, tree.diagrams), ScrapeOptions()).render(node)
+
+
+def to_markdown(
+    tree: ContentTree,
+    options: ScrapeOptions | None = None,
+    *,
+    language: str = "",
+) -> str:
+    root = mark_scripts(tree.root, language=language)
+    return _tidy(_without_templates(_Emitter(tree, options or ScrapeOptions()).render(root)))

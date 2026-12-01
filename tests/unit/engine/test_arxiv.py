@@ -71,13 +71,12 @@ def test_paper_reads_metadata_full_text_math_figures_and_citations() -> None:
     doc = parse("https://arxiv.org/abs/1706.03762", resources, ScrapeOptions())
     markdown = doc.markdown
     assert markdown.startswith("# Attention Is All You Need")
-    assert "Ashish Vaswani, Noam Shazeer · arXiv:1706.03762 · 2017-06-12 (updated 2023-08-02)" in (
-        markdown
-    )
+    assert "Authors: Ashish Vaswani, Noam Shazeer" in markdown
+    assert "Submitted: 2017-06-12 · Updated: 2023-08-02" in markdown
     # The metadata gives title, authors and abstract once; the HTML copies are removed.
     assert markdown.count("dominant sequence transduction") == 1 and "Google" not in markdown
     assert "arXiv menu" not in markdown and "## 1 Introduction" in markdown
-    assert "$h_{t}$" in markdown
+    assert "h<sub>t</sub>" in markdown
     assert "Figure 1: The Transformer model architecture." in markdown
     # Citations come before the full text, inside the first page of tool output.
     assert markdown.index("## Cited by (136431 works") < markdown.index("## 1 Introduction")
@@ -187,7 +186,7 @@ def test_numbers_set_as_math_read_as_text() -> None:
     # pdf-arxiv-attention: "Training took 3.5 days on 8 P100 GPUs" is typeset as $3.5$ and $8$.
     html = _raw(Paper("1706.03762").html_url, AUTHORS_AND_EQUATIONS)
     markdown = _paper("https://arxiv.org/abs/1706.03762", html)
-    assert "Training took 3.5 days on 8 P100 GPUs, with $d_{k}$ fixed." in markdown
+    assert "Training took 3.5 days on 8 P100 GPUs, with d<sub>k</sub> fixed." in markdown
 
 
 def test_display_equations_are_math_blocks_not_table_cells() -> None:
@@ -223,6 +222,9 @@ def test_a_pdf_link_reads_the_pdf_and_an_abstract_link_reads_the_html() -> None:
     assert "## 1 Introduction" not in doc.markdown
     # An asked-for PDF is not the fallback for a paper without an HTML edition.
     assert "arxiv_pdf_only" not in doc.diagnostics.warnings
+    fallback = parse("https://arxiv.org/abs/1706.03762", [resources[0], pdf], ScrapeOptions())
+    assert "arxiv_pdf_only" in fallback.diagnostics.warnings
+    assert "[HTML](" not in fallback.markdown
 
 
 def test_a_long_arxiv_pdf_says_which_pages_were_read() -> None:

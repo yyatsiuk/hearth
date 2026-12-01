@@ -1,12 +1,15 @@
 """TeX from math markup, and LaTeXML's equation tables as display math blocks."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from hearth.engine.content import ContentNode, plain
 
 # LaTeXML lays out numbered and aligned equations as tables (ar5iv, arXiv HTML editions).
 _EQUATION_TABLES = frozenset({"ltx_eqn_table", "ltx_equation", "ltx_equationgroup"})
+_TEX_ENCODINGS = frozenset(
+    {"application/x-tex", "application/x-latex", "text/tex", "text/latex", "tex", "latex"}
+)
 _NUMBER = re.compile(r"-?\d+(?:[.,]\d+)*")
 
 
@@ -16,10 +19,22 @@ def _walk(node: ContentNode) -> Iterator[ContentNode]:
         yield from _walk(child)
 
 
+def is_math_node(node: ContentNode) -> bool:
+    return (
+        node.tag in {"math", "mjx-container"}
+        or "data-tex" in node.attrs
+        or "katex" in node.attrs.get("class", "").split()
+    )
+
+
 def tex(node: ContentNode) -> str | None:
     for child in _walk(node):
-        if child.tag == "annotation" and "tex" in child.attrs.get("encoding", ""):
-            return plain(child)
+        if (
+            child.tag == "annotation"
+            and child.attrs.get("encoding", "").lower() in _TEX_ENCODINGS
+            and (source := plain(child)).strip()
+        ):
+            return source
     return node.attrs.get("data-tex") or node.attrs.get("alttext")
 
 
@@ -44,8 +59,20 @@ def _cell_tex(cell: ContentNode) -> str:
     return f"\\text{{{text}}}" if text else ""
 
 
-def _row_block(row: ContentNode) -> str:
+def _untranslated_script(node: ContentNode) -> bool:
+    # A presentation-only script has no TeX for the display block. Render the row as inline
+    # math and text so an authored equation in the same cell cannot hide the missing operand.
+    if is_math_node(node) and tex(node) is not None:
+        return False
+    return node.tag in {"sub", "sup", "msub", "msup", "msubsup"} or any(
+        _untranslated_script(c) for c in node.children
+    )
+
+
+def _row_block(row: ContentNode, render: Callable[[ContentNode], str]) -> str:
     cells = [c for c in row.children if c.tag in {"td", "th"}]
+    if any(_untranslated_script(cell) for cell in cells):
+        return " ".join(part for cell in cells if (part := render(cell).strip()))
     numbers = [c for c in cells if "ltx_eqn_eqno" in c.attrs.get("class", "").split()]
     parts = [part for c in cells if c not in numbers for part in [_cell_tex(c)] if part]
     if not parts:
@@ -55,9 +82,13 @@ def _row_block(row: ContentNode) -> str:
     return f"$$\n{' '.join(parts)}{tag}\n$$"
 
 
-def equation_blocks(node: ContentNode) -> str | None:
+def equation_blocks(node: ContentNode, render: Callable[[ContentNode], str]) -> str | None:
     """One display block per equation row, with its number as a TeX tag; never a GFM table."""
     blocks = [
-        block for row in _walk(node) if row.tag == "tr" for block in [_row_block(row)] if block
+        block
+        for row in _walk(node)
+        if row.tag == "tr"
+        for block in [_row_block(row, render)]
+        if block
     ]
     return "\n\n" + "\n\n".join(blocks) + "\n\n" if blocks else None

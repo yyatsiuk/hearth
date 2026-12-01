@@ -23,6 +23,7 @@ from hearth.engine.adapters import (
     official_register,
     reddit,
     registries,
+    rxiv,
     stackexchange,
 )
 from hearth.engine.adapters.official_view import SUMMARY_CHARS, record_view
@@ -98,7 +99,16 @@ class AdapterCapture:
             except TimeoutError:
                 logging.getLogger(__name__).info("Federal Register full text exceeded parse budget")
                 capture = replace(self, resources=self.resources[:1])
-        return await asyncio.to_thread(capture.parse, options), capture
+        try:
+            return await asyncio.to_thread(capture.parse, options), capture
+        except rxiv.UnverifiedPage:
+            # A 200 landing page may describe another version. Save the publisher's
+            # revision list as well so offline replay makes the same identity check.
+            item = rxiv.record(capture.url)
+            assert item is not None
+            details = await ctx.fetch(item.details)
+            capture = replace(capture, resources=(*capture.resources, details))
+            return await asyncio.to_thread(capture.parse, options), capture
 
     def parse(self, options: ScrapeOptions) -> Document:
         doc = self._summary(options)
@@ -193,6 +203,7 @@ class AdapterCapture:
             "pypi_record": registries.pypi_record,
             "npm": registries.parse_npm,
             "arxiv": arxiv.parse,
+            "rxiv": rxiv.parse,
             "huggingface": huggingface.parse,
         }
         if parser := parsers.get(self.name):

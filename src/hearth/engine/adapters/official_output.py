@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.adapters import official_releases, research_access
 from hearth.engine.adapters.common import document
-from hearth.engine.adapters.official_text import Summary, excerpt
+from hearth.engine.adapters.official_text import FIELD_CHARS, Summary, excerpt
 from hearth.engine.adapters.official_urls import Record
 from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.direct import RawResource
@@ -124,7 +124,7 @@ def render(
     complete = record.kind == "vehicle" and original_redirect.get() is not None
     for field in summary.fields:
         if (
-            sum(map(len, fields)) + len(field) > 4950
+            sum(map(len, fields)) + len(field) > FIELD_CHARS
             and record.kind not in _UNCAPPED
             and not complete
         ):

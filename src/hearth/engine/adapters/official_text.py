@@ -9,7 +9,9 @@ from defusedxml.ElementTree import fromstring
 from hearth.engine.adapters.official_queries import Summary
 from hearth.engine.adapters.official_urls import Record
 
-__all__ = ["Summary", "excerpt", "flat", "label", "pubmed", "text", "treasury"]
+FIELD_CHARS = 4950
+
+__all__ = ["FIELD_CHARS", "Summary", "excerpt", "flat", "label", "pubmed", "text", "treasury"]
 
 
 def flat(value: str) -> str:

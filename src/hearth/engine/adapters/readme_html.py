@@ -19,11 +19,13 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 from hearth.engine.adapters.common import html_tree
 from hearth.engine.content import ContentNode, ContentTree
-from hearth.engine.markdown import to_markdown
+from hearth.engine.markdown import render_marked_inline, to_markdown
+from hearth.engine.markdown_math import is_math_node, tex
+from hearth.engine.markdown_scripts import SCRIPT_TAGS, mark_scripts
 from hearth.models import ScrapeOptions
 
 # CommonMark 0.31 HTML block start condition 6.
@@ -56,7 +58,7 @@ _TAG = re.compile(
 _ATTRIBUTES = re.compile(r"""([A-Za-z_:][\w.:-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+)""")
 # Code spans are set aside behind private-use characters while tags are converted.
 _MASK_OPEN, _MASK_CLOSE = "\ue000", "\ue001"
-_MASKED = re.compile("\ue000(\\d+)\ue001")
+_MASKED = re.compile("\ue000([0-9]{1,9})\ue001")
 _CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)", re.S)
 _EMPHASIS = {"b": "**", "strong": "**", "i": "*", "em": "*", "s": "~~", "del": "~~"}
 _EMPHASIS |= {"strike": "~~", "code": "`", "kbd": "`", "samp": "`", "tt": "`"}
@@ -76,7 +78,7 @@ def readme_markdown(markdown: str, base: str, *, include_images: bool) -> str:
 
     def flush() -> None:
         if paragraph:
-            output.append(_inline("\n".join(paragraph), include_images))
+            output.append(_inline("\n".join(paragraph), include_images, base))
             paragraph.clear()
 
     while i < len(lines):
@@ -181,7 +183,7 @@ def _prepare(node: ContentNode, include_images: bool, *, hidden: bool) -> Conten
         node = ContentNode("div", children=children)
     else:
         node = ContentNode(tag, node.text, children, node.attrs)
-    if tag in _STRUCTURAL or _has_content(node):
+    if tag in _STRUCTURAL or _has_content(node) or (is_math_node(node) and tex(node)):
         return node
     return None
 
@@ -204,16 +206,90 @@ def _mask_code(text: str) -> tuple[str, list[str]]:
 
 
 def _unmask(text: str, spans: list[str]) -> str:
-    return _MASKED.sub(lambda match: spans[int(match[1])], text)
+    return _MASKED.sub(lambda m: spans[i] if (i := int(m[1])) < len(spans) else m[0], text)
 
 
-def _inline(text: str, include_images: bool) -> str:
+def _math_fragments(text: str) -> Iterator[tuple[int, int]]:
+    """Offsets of complete outer scripts or math objects; ordinary markup stays in place."""
+    tag = ""
+    depth = start = 0
+    for match in _TAG.finditer(text):
+        if match[2] is None:
+            continue
+        name = match[2].lower()
+        if (
+            not tag
+            and not match[1]
+            and (
+                name in SCRIPT_TAGS or is_math_node(ContentNode(name, attrs=_attributes(match[3])))
+            )
+        ):
+            start, tag = match.start(), name
+        if name != tag:
+            continue
+        depth += -1 if match[1] else (0 if match[4] else 1)
+        if depth == 0:
+            yield start, match.end()
+            tag = ""
+    if tag:
+        yield start, len(text)
+
+
+# Paired Markdown emphasis around a price or variable changes its styling, not its base.
+_EMPHASIZED = re.compile(r"(?<!\\)(\*{1,3}|_{1,3})([^\s*_](?:[^*_\n]*?[^\s*_])?)\1")
+
+
+def _marked_fragments(node: ContentNode, tree: ContentTree) -> Iterator[tuple[int, str]]:
+    if match := _MASKED.fullmatch(node.attrs.get("data-hearth-fragment", "")):
+        yield int(match[1]), render_marked_inline(node, tree)
+    else:
+        for child in node.children:
+            yield from _marked_fragments(child, tree)
+
+
+def _inline_math_tags(text: str, spans: list[str], base: str) -> str:
+    fragments = list(_math_fragments(text))
+    if not fragments:
+        return text
+
+    # Classify each fragment inside the complete paragraph: the anchor's whole label,
+    # the language of a parent, and operators on either side can decide its meaning.
+    # Only the marked fragments' renderings are copied back into the original Markdown.
+    context = []
+    position = 0
+    for i, (start, end) in enumerate(fragments):
+        context.append(_EMPHASIZED.sub(r"\2", text[position:start]))
+        context.append(
+            f'<span data-hearth-fragment="{_MASK_OPEN}{i}{_MASK_CLOSE}">{text[start:end]}</span>'
+        )
+        position = end
+    context.append(_EMPHASIZED.sub(r"\2", text[position:]))
+    tree = html_tree("".join(context), base)
+    rendered = dict(_marked_fragments(mark_scripts(tree.root), tree))
+
+    parts = []
+    position = 0
+    for i, (start, end) in enumerate(fragments):
+        parts.append(text[position:start])
+        # Malformed outer HTML or the parser's depth cap can hide a marker.
+        part = rendered[i] if i in rendered else to_markdown(html_tree(text[start:end], base))
+        parts.append(f"{_MASK_OPEN}{len(spans)}{_MASK_CLOSE}")
+        spans.append(_unmask(part, spans))
+        position = end
+    return "".join((*parts, text[position:]))
+
+
+def _inline(text: str, include_images: bool, base: str) -> str:
     """Inline HTML in a Markdown paragraph as Markdown; the Markdown and code spans unchanged."""
-    if "<" not in text or _MASK_OPEN in text or _MASK_CLOSE in text:
+    if "<" not in text:
+        return text
+    decoded = html.unescape(text)
+    if _MASK_OPEN in decoded or _MASK_CLOSE in decoded:
         # No tag to convert; or the text itself holds the marks code is set aside behind
         # (private-use characters), and is then left exactly as it is.
         return text
     masked, spans = _mask_code(text)
+    masked = _inline_math_tags(masked, spans, base)
     result: list[str] = []
     links: list[tuple[str | None, int]] = []
     position = 0

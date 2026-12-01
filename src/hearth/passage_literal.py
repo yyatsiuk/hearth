@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from hearth.match_text import compatible
+from hearth.match_text import LINK_TARGET, compatible
 from hearth.passage_blocks import Block
 from hearth.passage_table_headers import NUMBER_CELL, cells
 from hearth.search.words import has_unspaced
@@ -31,7 +31,6 @@ _STOP = frozenset(
      "there", "can", "could", "should", "would", "will", "my", "your", "me", "i", "s",
      "show", "list", "find", "get", "give", "tell")
 )  # fmt: skip
-_LINK_TARGET = re.compile(r"\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)")
 _ESCAPE = re.compile(r"\\([^\w\s]|_)")
 _WORDS = re.compile(r"[^\W_]+")
 _SEPARATED = re.compile(r"\d{1,3}(?:,\d{3})+")
@@ -50,7 +49,7 @@ class Asked:
 
 def text_read(markdown: str) -> str:
     """The page's words as a reader sees them: link labels kept, their addresses dropped."""
-    return compatible(_ESCAPE.sub(r"\1", _LINK_TARGET.sub("]", markdown)))
+    return _ESCAPE.sub(r"\1", LINK_TARGET.sub("]", compatible(markdown)))
 
 
 def _content(words: Sequence[str]) -> list[str]:
