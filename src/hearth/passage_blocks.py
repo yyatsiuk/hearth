@@ -9,7 +9,7 @@ from typing import Literal
 from hearth.engine.content import word_count
 from hearth.engine.pdf_table_text import ALIGNMENT_NOTE
 from hearth.passage_table_headers import cells, is_table_qualifier, table_caption, table_header_end
-from hearth.sections import fence_after_line, heading
+from hearth.sections import encloses, fence_after_line, heading
 
 type Kind = Literal["prose", "code", "table", "row"]
 _TABLE_CELL = re.compile(r":?-+:?")
@@ -166,9 +166,9 @@ def _heading_path(
 ) -> tuple[Heading, ...]:
     level, title = parsed
     current = Heading(number, level, title, "#" * level + " " + title, word_start, word_count(text))
-    if not parents or level <= parents[0].level:
+    if not parents or not encloses(parents[0].level, parents[0].title, level, title):
         return (current,)
-    return (*(h for h in parents if h.level < level), current)
+    return (*(h for h in parents if encloses(h.level, h.title, level, title)), current)
 
 
 def _split_prose(block: Block, limit: int, before_example: bool) -> Iterator[Block]:
@@ -232,11 +232,7 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
         if isinstance(kind, tuple):
             number += 1
             new_path = _heading_path(path, kind, number, text, word_start)
-            if (
-                path
-                and new_path[-1].level <= path[-1].level
-                and (not result or result[-1].path != path)
-            ):
+            if path and path[-1] not in new_path and (not result or result[-1].path != path):
                 result.append(Block("", "prose", start, word_start, 0, path))
             word_start += new_path[-1].words
             path = new_path
