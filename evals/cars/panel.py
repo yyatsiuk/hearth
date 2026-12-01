@@ -14,7 +14,6 @@ from hearth.cars.contracts import CarQuery, ReadTarget
 Mode = Literal["live", "snapshot", "stable"]
 Scalar = str | int | float | bool | None
 GoldValue = Scalar | list[Scalar]
-PLAN = Path.home() / ".hearth" / "research" / "cars-plan"
 
 _ALIASES = {
     "cars": "cars_com",

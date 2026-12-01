@@ -1,4 +1,4 @@
-"""PR #2 PDF malformed-input, page-limit and hard-timeout regressions."""
+"""Regressions for malformed PDFs, page-cap limits and parser subprocess timeouts."""
 
 import subprocess
 import sys

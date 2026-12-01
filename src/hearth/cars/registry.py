@@ -39,7 +39,7 @@ def _load(*, require_all: bool) -> tuple[Provider, ...]:
 
 
 def providers() -> tuple[Provider, ...]:
-    """Allow absent families on intermediate worktrees."""
+    """Allow absent families when only a subset of provider modules is present."""
     return _load(require_all=False)
 
 

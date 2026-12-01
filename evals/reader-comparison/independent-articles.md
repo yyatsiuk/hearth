@@ -4,17 +4,17 @@ Removing what follows an article's named body, leaving out image lines that repe
 
 | Extractor | F1 | Precision | Recall | Exact article match |
 | --- | ---: | ---: | ---: | ---: |
-| Hearth, article tail, repeated image lines, separate main regions (`9b6aa34`) | **89.95%** | **82.36%** | **99.07%** | 1.66% |
-| Hearth, gallery captions and suggested posts (`2a60dc2`) | 88.31% | 80.06% | 98.46% | 1.66% |
-| Hearth, page title protection (`5dd0579`) | 87.79% | 79.20% | 98.46% | 1.66% |
-| Hearth, publisher controls (`380b9b5`) | 87.78% | 79.19% | 98.46% | 1.66% |
-| Hearth, story-list and SVG fixes (`a6b1274`) | 87.03% | 77.98% | 98.46% | 1.66% |
-| Hearth, original baseline (`50087cd`) | 82.90% | 71.59% | 98.46% | 1.66% |
+| Hearth, article tail, repeated image lines, separate main regions (build of 2026-11-19) | **89.95%** | **82.36%** | **99.07%** | 1.66% |
+| Hearth, gallery captions and suggested posts (build of 2026-11-17) | 88.31% | 80.06% | 98.46% | 1.66% |
+| Hearth, page title protection (build of 2026-11-17) | 87.79% | 79.20% | 98.46% | 1.66% |
+| Hearth, publisher controls (build of 2026-11-17) | 87.78% | 79.19% | 98.46% | 1.66% |
+| Hearth, story-list and SVG fixes (build of 2026-11-17) | 87.03% | 77.98% | 98.46% | 1.66% |
+| Hearth, original baseline (build of 2026-11-17) | 82.90% | 71.59% | 98.46% | 1.66% |
 | Mozilla Readability.js 0.6.0 | 94.67% | 91.39% | 98.20% | 16.57% |
 | Trafilatura 2.0.0 | 95.75% | 93.83% | 97.75% | 29.28% |
 | html-text 0.7.0, whole-page text baseline | 66.49% | 49.95% | 99.42% | 0.00% |
 
-The story-list change alone (`f1440d2`) reached 86.99% F1 and 77.91% precision. The story-list and SVG run differed from that version on one article, where the SVG fix removed icon labels. This public corpus was also used to develop the story-list rule. [Story-list fix](https://github.com/yyatsiuk/hearth/pull/24) · [SVG fix](https://github.com/yyatsiuk/hearth/pull/23)
+The story-list change alone (dropping lists of other stories and unmarked site menus around an article; a build of 2026-11-17) reached 86.99% F1 and 77.91% precision. The story-list and SVG run differed from that version on one article, where ignoring definition-only SVG icon sprites removed icon labels. This public corpus was also used to develop the story-list rule.
 
 Hearth's separate offline regression suite gave the same scores on all 129 cases before and after both fixes. Eleven Markdown outputs changed. The same 104 of 108 expected-readable pages passed every check. Both revisions had the same two failures against the older accepted record, a timeout on Blind and missing passages on TechCrunch.
 
@@ -22,9 +22,9 @@ The benchmark publisher supplied the saved HTML, reference article bodies, rival
 
 The scorer matches ordered four-word sequences and averages precision and recall across documents, then computes their harmonic mean for F1. Precision measures how much of the returned text belongs to the reference. Recall measures how much of the reference survives. Exact match requires the whole token sequence to agree. This makes extra sentences count even when nobody chose them as boilerplate markers in Hearth's own regression suite. The independent corpus evaluates article bodies only. Engineering docs, forum comments, code blocks and PDF layout have separate requirements. [Scorer](https://github.com/scrapinghub/article-extraction-benchmark/blob/4a3bc979f76c0df73cb95fe272e2fc1b96f9f010/evaluate.py)
 
-## Where the extra text was, and what `9b6aa34` removed
+## Where the extra text was, and what the 2026-11-19 changes removed
 
-Before this round the 181 pages were split once, by SHA-256 of the item ID: the first 121 in that order are the development pages, the last 60 are held out. Only development pages were read and debugged. The held-out pages were scored once, for the table below. The comparison is with `4b5833d` on `main`, whose 181 predictions are byte-identical to the `2a60dc2` export.
+Before this round the 181 pages were split once, by SHA-256 of the item ID: the first 121 in that order are the development pages, the last 60 are held out. Only development pages were read and debugged. The held-out pages were scored once, for the table below. The comparison is with the earlier build of 2026-11-19 on `main`, whose 181 predictions are byte-identical to the gallery-captions build of 2026-11-17.
 
 | Pages | Precision before → after | Recall before → after | F1 before → after |
 | --- | ---: | ---: | ---: |
@@ -47,7 +47,7 @@ The body rule applies on 71 of the 121 development pages and 30 of the 60 held-o
 
 For each development page, the words Hearth returned outside the matched four-word sequences were traced to the element they came from and grouped by kind. The grouping uses each element's tag, class, ID, role and `itemprop`, and its position before, inside or after the matched text. Then 191 groups on 74 pages were corrected by hand after reading every group of eight or more words on the first 43 pages and ten or more on the rest. Shorter groups keep their automatic label. Shares are of all 18,273 extra words and 19,234 unmatched four-word sequences. "Precision if removed" re-scores each development page without that kind's words.
 
-| Kind | Pages | Extra words | Unmatched sequences | Precision if removed | Removed by `9b6aa34` |
+| Kind | Pages | Extra words | Unmatched sequences | Precision if removed | Removed (2026-11-19) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Wrong region read (digg.com returned its feed, not the story) | 1 | 14.8% | 14.0% | 80.08% | 0 words, story now read |
 | Related and recommended stories, next and previous links | 56 | 13.6% | 12.9% | 82.26% | 997 of 2,479 |
@@ -100,7 +100,7 @@ Tried and not kept: leaving out an image line whose words appear anywhere on the
 
 ## Gallery captions, suggested posts and comments
 
-The comparison uses the main branch after its title-protection change (`5dd0579`) as the baseline and `2a60dc2` for the new reader. We used the four named pages to develop and check these changes.
+The comparison uses the page-title-protection build of 2026-11-17 as the baseline and the gallery-captions and suggested-posts build of 2026-11-17 for the new reader. We used the four named pages to develop and check these changes.
 
 | Page | Precision, before → after | Recall, before → after | F1, before → after |
 | --- | ---: | ---: | ---: |
@@ -118,11 +118,11 @@ Six additional archived stories gained precision through the same gallery rule, 
 
 In Hearth's separate 129-case offline suite, every Markdown output and score matched the baseline. Both revisions passed all checks on 104 of 108 expected-readable cases. The accepted-record comparison reported the same two earlier failures on Blind and TechCrunch.
 
-## The ten low-precision articles at `380b9b5`
+## The ten low-precision articles after filtering publisher controls (2026-11-17)
 
 Filtering publisher controls raised Hearth’s F1 from **87.03% to 87.78%** across Scrapinghub’s 181 archived articles. Precision rose from 77.98% to **79.19%**, with recall holding at 98.46%. Precision improved on 9 articles. No article lost measured precision or recall. The count with precision below 50% and recall of at least 95% fell from **10 to 4**.
 
-These are the ten articles selected on the previous reader (`a6b1274`) using precision below 50% and recall of at least 95%. The same ten are scored before and after. Six had site-wide controls around the story. Two included substantive discussions, one repeated gallery captions, and one appended other posts in full.
+These are the ten articles selected on the previous reader (the story-list and SVG build of 2026-11-17) using precision below 50% and recall of at least 95%. The same ten are scored before and after. Six had site-wide controls around the story. Two included substantive discussions, one repeated gallery captions, and one appended other posts in full.
 
 | Reader on the fixed ten | Precision | Recall | F1 |
 | --- | ---: | ---: | ---: |
@@ -150,7 +150,7 @@ The new pass matches the publisher’s Open Graph title to a visible headline an
 
 ## Reproduce
 
-Run the commands below from a Hearth checkout at `9b6aa34` with its development dependencies installed. For the recorded browser version, pass its executable path to the exporter with `--chrome`. The default uses Playwright's installed Chromium. The final command runs the publisher's scorer. Keep the predictions outside Hearth's repository because they contain third-party article text.
+The published numbers were measured on the builds of 2026-11-17 and 2026-11-19, which are older than the public repository's first commit, so the commands below reproduce the method on any Hearth revision you have. Run them from a Hearth checkout with its development dependencies installed. For the recorded browser version, pass its executable path to the exporter with `--chrome`. The default uses Playwright's installed Chromium. The final command runs the publisher's scorer. Keep the predictions outside Hearth's repository because they contain third-party article text.
 
 ```sh
 dataset="$HOME/.hearth/evals/reader-comparison/scrapinghub-articles-4a3bc97"
@@ -158,28 +158,28 @@ mkdir -p "$(dirname "$dataset")"
 git clone https://github.com/scrapinghub/article-extraction-benchmark.git "$dataset"
 git -C "$dataset" checkout 4a3bc979f76c0df73cb95fe272e2fc1b96f9f010
 uv run python evals/tools/article_benchmark.py "$dataset" \
-  --version "$(git rev-parse --short=7 HEAD)" --out "$dataset/output/hearth-2a60dc2.json"
+  --version "$(git rev-parse --short=7 HEAD)" --out "$dataset/output/hearth-$(git rev-parse --short=7 HEAD).json"
 (cd "$dataset" && python3 evaluate.py --n-bootstrap 100)
 ```
 
-The development and held-out pages of the `9b6aa34` round are the first 121 and the last 60 item IDs when sorted by the SHA-256 of the ID:
+The development and held-out pages of the 2026-11-19 article-tail round are the first 121 and the last 60 item IDs when sorted by the SHA-256 of the ID:
 
 ```sh
 python3 -c 'import hashlib, json, sys; ids = sorted(json.load(open(sys.argv[1])), key=lambda i: hashlib.sha256(i.encode()).hexdigest()); print(json.dumps({"dev": ids[:121], "held": ids[121:]}))' "$dataset/ground-truth.json"
 ```
 
-The original Hearth baseline used engine commit `50087cd`. Two complete offline runs produced byte-identical predictions on all 181 articles. The baseline export with version label `50087cd` had SHA-256 `4c1744b96a87c35b61ba0379bf46d480912043e3974d012fdc9952b366a259f9`.
+The original Hearth baseline used the first build of 2026-11-17. Two complete offline runs produced byte-identical predictions on all 181 articles. That baseline export had SHA-256 `4c1744b96a87c35b61ba0379bf46d480912043e3974d012fdc9952b366a259f9`.
 
-The export for merged Hearth commit `a6b1274` contained 181 nonempty predictions and had SHA-256 `64762662114a95300cb38115dcad94edcff2810d84714a4cb6f8b2afa5a3cb3f`.
+The export for the story-list and SVG build of 2026-11-17 contained 181 nonempty predictions and had SHA-256 `64762662114a95300cb38115dcad94edcff2810d84714a4cb6f8b2afa5a3cb3f`.
 
-The export for `380b9b5` contained 181 nonempty predictions and had SHA-256 `40539b95e7e54c41874ae5c7f85577efe6e5ca11cddfc5cfba7794fe140cbf24`.
+The export for the publisher-controls build of 2026-11-17 contained 181 nonempty predictions and had SHA-256 `40539b95e7e54c41874ae5c7f85577efe6e5ca11cddfc5cfba7794fe140cbf24`.
 
-The paired exports for `5dd0579` and `2a60dc2` each contained 181 nonempty predictions. Their SHA-256 digests were `93e213f1356dc55d3d502d0d84304cb0cecb83dece54c7c5f3dd61796739734c` and `6c58abc0521c3fffc1e75454622d4f9cb3b267c8132a22f67c694701f34efaec`, respectively.
+The paired exports for the page-title-protection build and the gallery-captions and suggested-posts build of 2026-11-17 each contained 181 nonempty predictions. Their SHA-256 digests were `93e213f1356dc55d3d502d0d84304cb0cecb83dece54c7c5f3dd61796739734c` and `6c58abc0521c3fffc1e75454622d4f9cb3b267c8132a22f67c694701f34efaec`, respectively.
 
-Chrome for Testing 156 was no longer installed for the `9b6aa34` round, so both of its exports used Playwright's headless shell, Chromium 151.0.7922.34. The `4b5833d` export on that browser matched the `2a60dc2` predictions on all 181 articles. The `9b6aa34` export contained 181 nonempty predictions and had SHA-256 `f5d7b89744a8843e9d8c79e4ae1011cda86e24e36044db4602bd1a3ea3ec2dd9`. The publisher's scorer gave 0.899 ± 0.007 F1, 0.824 ± 0.011 precision and 0.991 ± 0.001 recall with 100 bootstrap samples.
+Chrome for Testing 156 was no longer installed for the 2026-11-19 article-tail round, so both of its exports used Playwright's headless shell, Chromium 151.0.7922.34. The earlier 2026-11-19 baseline export on that browser matched the gallery-captions build of 2026-11-17 on all 181 articles. The article-tail build of 2026-11-19 contained 181 nonempty predictions and had SHA-256 `f5d7b89744a8843e9d8c79e4ae1011cda86e24e36044db4602bd1a3ea3ec2dd9`. The publisher's scorer gave 0.899 ± 0.007 F1, 0.824 ± 0.011 precision and 0.991 ± 0.001 recall with 100 bootstrap samples.
 
-Re-run on 2026-11-19 at `2a2208f` with the commands above, passing Google Chrome 158.0.8127.36 with `--chrome` (Playwright's headless shell was not installed for that checkout): 181 nonempty predictions, export SHA-256 `2bc4efd5a65b08063baa6e252697b74ae89b69a44a0d1cd54f4e6ec047752f49`. The publisher's scorer gave 90.18% F1, 82.75% precision, 99.07% recall and 1.66% exact article match (0.902 ± 0.007, 0.828 ± 0.011, 0.991 ± 0.002 with 100 bootstrap samples). Readability.js 0.6.0 and Trafilatura 2.0.0 scored as in the table above.
+Re-run on a later build of 2026-11-19 with the commands above, passing Google Chrome 158.0.8127.36 with `--chrome` (Playwright's headless shell was not installed for that checkout): 181 nonempty predictions, export SHA-256 `2bc4efd5a65b08063baa6e252697b74ae89b69a44a0d1cd54f4e6ec047752f49`. The publisher's scorer gave 90.18% F1, 82.75% precision, 99.07% recall and 1.66% exact article match (0.902 ± 0.007, 0.828 ± 0.011, 0.991 ± 0.002 with 100 bootstrap samples). Readability.js 0.6.0 and Trafilatura 2.0.0 scored as in the table above.
 
 ## SVG change in isolation
 
-The archived RT article included the names of 47 icons defined in an inline SVG. At `71b4469`, ignoring definition-only SVGs shortened that extraction from 804 to 647 whitespace-delimited words. Four-word precision on that article rose from 29.00% to 34.82%. Recall held at 98.54%. The other 180 article bodies and all 129 Markdown outputs from the same Hearth offline captures were byte-identical to the original baseline. [SVG fix](https://github.com/yyatsiuk/hearth/pull/23)
+The archived RT article included the names of 47 icons defined in an inline SVG. On the SVG-fix build of 2026-11-17, recognizing definition-only SVG icon sprites (including sprites containing markup comments) shortened that extraction from 804 to 647 whitespace-delimited words. Four-word precision on that article rose from 29.00% to 34.82%. Recall held at 98.54%. The other 180 article bodies and all 129 Markdown outputs from the same Hearth offline captures were byte-identical to the original baseline.

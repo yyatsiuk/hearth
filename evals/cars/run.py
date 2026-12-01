@@ -18,7 +18,6 @@ from methodology import variants, verify_variant
 from offer_replay import offer_part
 from panel import (
     FAMILY,
-    PLAN,
     Case,
     Probe,
     check_addresses,
@@ -133,7 +132,7 @@ def _options() -> argparse.Namespace:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--offline", action="store_true")
     mode.add_argument("--live", action="store_true")
-    parser.add_argument("--panel", type=Path, default=PLAN / "questions.yaml")
+    parser.add_argument("--panel", type=Path, required=True)
     parser.add_argument("--probes", type=Path)
     parser.add_argument("--captures", type=Path)
     parser.add_argument("--only", action="append", metavar="Cnn")
@@ -152,10 +151,10 @@ def _options() -> argparse.Namespace:
 
 
 def _live_reader(cases: tuple[Case, ...]) -> LiveBudget:
-    # This entry point must return the brief-08 constrained original-public reader.
-    # Fail closed on intermediate branches; ordinary scrape can try recovery.
+    # Fail closed when the constrained original-public reader is unavailable; ordinary scrape
+    # can try recovery.
     if find_spec("hearth.cars.reader") is None:
-        raise SystemExit("Live evaluation requires the brief-08 constrained reader")
+        raise SystemExit("Live evaluation requires hearth.cars.reader")
     module = import_module("hearth.cars.reader")
     reader = getattr(module, "eval_reader", None)
     if not callable(reader):
@@ -245,8 +244,6 @@ def _show(
 def main() -> int:
     options = _options()
     panel_path: Path = options.panel
-    if panel_path == Path("plans/cars/questions.yaml") and not panel_path.exists():
-        panel_path = PLAN / "questions.yaml"
     panel = load_panel(panel_path)
     probes = load_probes(options.probes or panel_path.with_name("probes.tsv"))
     check_addresses(panel, probes)

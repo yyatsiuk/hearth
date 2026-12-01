@@ -100,8 +100,8 @@
   needles: ["7:15pm", "10:30pm"]
   max_reply: 7000
 
-# Shopping, 2026-11-26 (program-2026-11-26/shopping). Product pages are read again from
-# their stored snapshots so the product facts come from this checkout's reader.
+# Shopping, 2026-11-26. Product pages are read again from their stored snapshots
+# so the product facts come from this checkout's reader.
 
 - id: [private text removed]       # item 1: "No identifiable price", buy box before the h1
   pages: [newegg-s85h]
@@ -140,8 +140,8 @@
   needles: ["| [private text removed] |"]
   max_reply: 8600
 
-# Round 3, 2026-11-26: the asked row, table, word, price and date (program-2026-11-26
-# civic, finance, events, research, health and fresh ledgers), re-read that day.
+# Round 3, 2026-11-26: the asked row, table, word, price and date (civic, finance,
+# events, research, health and fresh ledgers), re-read that day.
 
 - id: [private text removed]    # civic G6: I-140 row inside "5,191 words skipped"
   pages: [uscis-g1055]
@@ -249,8 +249,8 @@
   needles: ["FOMC's target federal funds rate or range", "[private text removed]"]
   max_reply: 8000
 
-# Round 4, 2026-11-26: small pages at small budgets (program-2026-11-26 events/after and
-# local/after2), re-read that day; each at --max-chars 3000 or the batch budget.
+# Round 4, 2026-11-26: small pages at small budgets (events and local pages),
+# re-read that day; each at --max-chars 3000 or the batch budget.
 
 - id: [private text removed]      # events E1: "145 of 1,273 words", every date and time skipped
   pages: [[private text removed]]
@@ -324,3 +324,68 @@
   max_chars: 3000
   needles: ["This page is a booking app"]
   max_reply: 4000
+
+# Capture each URL with hearth scrape <url> --no-fallback --json > <page>.json.
+# https://www.rfc-editor.org/rfc/rfc9110.html
+- id: rfc-idempotent-methods
+  pages: [rfc9110-http-semantics]
+  query: idempotent methods
+  needles:
+    - 'A request method is considered "idempotent"'
+    - "A proxy MUST NOT automatically retry non-idempotent requests."
+  absent: ["Normalization and Comparison", "Determining the Target Resource", "Max-Forwards"]
+  max_reply: 4000
+
+# https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html
+- id: java-map-compute-if-absent
+  pages: [java21-map]
+  query: computeIfAbsent signature parameters return type
+  needles:
+    - "### computeIfAbsent"
+    - "the mapping function to compute a value"
+    - "the current (existing or computed) value associated with the specified key, or null if the computed value is null"
+    - "or the mappingFunction is null"
+  max_reply: 6000
+
+# https://github.com/elixir-lang/elixir/releases/tag/v1.20.0
+- id: elixir-release-version
+  pages: [elixir-v1-20-release]
+  query: breaking changes deprecations Elixir 1.20
+  needles: ["v1.20", "Hard deprecations"]
+  absent: ["does not contain"]
+  max_reply: 25000
+
+# https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html
+- id: pico-wireless-flash
+  pages: [raspberry-pi-pico-series]
+  query: In the board comparison, how much Flash memory is listed for Raspberry Pi Pico 2 W?
+  max_chars: 4500
+  needles: ["### Wireless Raspberry Pi Pico 2 boards", "4 MB of on-board flash memory."]
+  max_reply: 1500
+
+# https://docs.python.org/3/library/json.html
+- id: python-json-pretty-print
+  pages: [python-json]
+  query: how to pretty print with indent
+  needles:
+    - "print(json.dumps({'6': 7, '4': 5}, sort_keys=True, indent=4))"
+    - "JSON array elements and object members will be pretty-printed with that indent level."
+  max_reply: 7000
+
+# https://en.wikipedia.org/wiki/HTTP
+- id: http2-standardization-year
+  pages: [wikipedia-http]
+  query: what year was HTTP/2 standardized
+  needles: ["In May 2015, HTTP/2 was published as RFC [7540]"]
+  absent: ["**2XX successful**"]
+  max_reply: 26000
+
+# https://www.postgresql.org/docs/16/transaction-iso.html
+- id: postgres-phantom-read-definition
+  pages: [postgres-transaction-isolation]
+  query: What is a phantom read in a database transaction?
+  needles:
+    - "**phantom read**"
+    - "the set of rows satisfying the condition has changed"
+  max_chars: 4000
+  max_reply: 4800

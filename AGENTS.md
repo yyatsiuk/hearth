@@ -70,7 +70,7 @@ copyleft package, an import of one or a home-directory path in a tracked file.
    platforms' own clients do: captions and metadata only, never media, no login, and every
    request still goes through host admission and pacing. A video without captions has no
    transcript; there is no speech-to-text.
-3. **Stay inside the repository.** Do not edit files outside this worktree. Do not change
+3. **Stay inside the repository.** Do not edit files outside this checkout. Do not change
    agent configuration (`~/.claude`, `~/.codex`, `~/.mcp.json`), Docker stacks or system
    settings. Runtime state belongs under `~/.hearth` and nowhere else.
 4. **Network discipline.** Live requests go only to URLs in `evals/cases`, to public test

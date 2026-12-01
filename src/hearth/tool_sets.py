@@ -4,7 +4,7 @@ from typing import Literal
 
 ToolSet = Literal["core", "small", "research", "all"]
 TOOL_SETS: tuple[ToolSet, ...] = ("core", "small", "research", "all")
-# The default since 2026-11-30, a maintainer decision (docs/DESIGN.md section 8, Tool sets):
+# Default since 2026-11-30 (docs/DESIGN.md section 8, Tool sets):
 # the default listing is lean, and the priced-offer tool is listed only on request (`all`).
 DEFAULT_TOOL_SET: ToolSet = "core"
 

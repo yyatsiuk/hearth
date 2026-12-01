@@ -1,4 +1,4 @@
-"""PR #2 regressions for faithful adapter text and URL scope."""
+"""Regressions for faithful adapter text, URL scope and comment attachment."""
 
 import pytest
 

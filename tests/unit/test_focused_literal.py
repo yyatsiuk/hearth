@@ -2,6 +2,8 @@
 
 from datetime import UTC, datetime
 
+import pytest
+
 from hearth.document_output import render_document
 from hearth.models import Document
 from hearth.passage_blocks import blocks
@@ -129,6 +131,39 @@ def test_a_short_or_long_form_of_a_word_is_not_stated_absent() -> None:
     assert select(page, "Offices R and B Paragraphs 8am", 1500).absent == ""
     assert select("# A\n\nThe fee is 1,726 dollars.", "Fee 1726", 1500).absent == ""
     assert '"Wednesday"' in select(page, "Wednesday", 1500).absent
+
+
+@pytest.mark.parametrize("printed", ["1.20", "v1.20", "v1.20.4", "1.20-rc.1", "v1.20.4-rc.1"])
+def test_a_release_number_matches_whole_leading_components(printed: str) -> None:
+    page = f"# Migration notes\n\nSupport for `{printed}` starts here."
+    assert select(page, "breaking changes since 1.20", 1500).absent == ""
+    assert select(page, "1.20", 1500).matched
+
+
+@pytest.mark.parametrize(
+    ("term", "printed", "near_misses"),
+    [
+        ("1.20", "v1.20", "11.20, v1.201, 2.1.20 and 1/20"),
+        ("v1.20.4-rc.1", "v1.20.4-rc.1", "v1.20.4-rc.10 and an unrelated rc.1"),
+        ("1.20.4", "v1.20.4", "v1.20 and 1.20.40"),
+        ("C++", "C++", "C, C+ and C+++"),
+        (".NET", ".NET", "the net, Planet.NET and .network"),
+        ("node.js", "Node.js", "node js, node-js, node.jsx and cache.node.js.map"),
+        ("--flag", "--flag=yes", "flag, -flag, --flagship and --flag-name"),
+        ("foo_bar", r"foo\_bar", "foo bar, foo-bar and foo_bar_baz"),
+        ("Map.of", "Map.of()", "map of places and Map.ofEntries()"),
+    ],
+)
+def test_a_technical_term_keeps_its_spelling_in_presence_and_absence_checks(
+    term: str, printed: str, near_misses: str
+) -> None:
+    query = f"which builds support {term} today?"
+    page = f"# Builds\n\nThese builds support {printed} today."
+    assert not select(page, query, 1500).absent
+    # A link destination alone cannot prove the page prints the name.
+    other = f"# Builds\n\nThese builds support {near_misses} today. [Guide](/docs/{term})"
+    assert f'does not contain "{term}".' in select(other, query, 1500).absent
+    assert not select(other, term, 1500).matched
 
 
 def test_a_kind_of_value_the_page_never_states_is_said_once() -> None:
