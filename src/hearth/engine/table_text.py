@@ -41,6 +41,6 @@ async def delimited_rows(
         directory = stack.enter_context(tempfile.TemporaryDirectory(dir=root))
         path = Path(directory) / "input"
         await asyncio.to_thread(path.write_text, document.markdown, encoding="utf-8")
-        result = await table_read._worker(path, focus, "utf-8", deadline)
+        result = await table_read._worker(path, focus, "utf-8", deadline, can_export=False)
     meta = {**document.meta, "focused_read": "true", "table_lookup": "true"}
     return document.model_copy(update={"markdown": result, "stats": stats(result), "meta": meta})

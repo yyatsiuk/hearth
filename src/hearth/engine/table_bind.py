@@ -79,6 +79,8 @@ def bindings(
     words: Sequence[str],
     dropped: frozenset[str] = frozenset(),
     source: str = "",
+    *,
+    question: bool = False,
 ) -> tuple[Binding, ...]:
     """Each column the question names with a value right after it.
 
@@ -92,6 +94,10 @@ def bindings(
     named = {i for start, end, _ in spans for i in range(start, end)}
     found = []
     for start, end, column in spans:
+        # In "mag for the first reviewed quake", "for" introduces the row
+        # selector. Do not bind that selector to the requested measure.
+        if question and end < len(words) and words[end] == "for" and spelled.get("for") == "for":
+            continue
         values: list[str] = []
         numeric = False
         for position in range(end, min(end + _RUN, len(words))):
