@@ -17,6 +17,11 @@ from hearth.search.words import unspaced
 
 _QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
+_IDENTIFIER = re.compile(
+    r"--\w+(?:-\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[A-Za-z][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
+)
+_ASKED_TOKEN = re.compile(r"(?:--|\.)?[^\W_]+(?:(?:[-./'\u2019]|_+)[^\W_]+)*(?:\+\+)?")
+_VERSION = re.compile(r"v?(\d+(?:\.\d+)+(?:-[a-z\d]+(?:[.-][a-z\d]+)*)?)", re.I)
 _STOP = frozenset(
     ("a", "an", "the", "of", "for", "is", "are", "was", "were", "be", "does", "do", "did",
      "how", "what", "which", "when", "where", "who", "why", "at", "on", "in", "and", "or",
@@ -25,7 +30,7 @@ _STOP = frozenset(
      "show", "list", "find", "get", "give", "tell")
 )  # fmt: skip
 _LINK_TARGET = re.compile(r"\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)")
-_ESCAPE = re.compile(r"\\([^\w\s])")
+_ESCAPE = re.compile(r"\\([^\w\s]|_)")
 _WORDS = re.compile(r"[^\W_]+")
 _SEPARATED = re.compile(r"\d{1,3}(?:,\d{3})+")
 _MAX_SHOWN = 6
@@ -63,10 +68,10 @@ def distinctive(word: str) -> bool:
 
 def asked_terms(query: str) -> Asked:
     quoted = tuple(p for m in _QUOTED.finditer(query) if (p := (m[1] or m[2]).strip()))
-    words = _content(_TOKEN.findall(_QUOTED.sub(" ", query)))
+    words = _content(_ASKED_TOKEN.findall(_QUOTED.sub(" ", query)))
     if not quoted and 0 < len(words) <= _SHORT_WORDS:
         return Asked(tuple(dict.fromkeys(words)), True)
-    keys = [w for w in words if distinctive(w)]
+    keys = [w for w in words if distinctive(w) or _technical_pattern(w)]
     return Asked(tuple(dict.fromkeys((*quoted, *keys))), False)
 
 
@@ -126,8 +131,28 @@ def _word_forms(word: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(forms))
 
 
-def found_form(text: str, term: str) -> str | None:
-    """The form of the term the text holds: itself, a short or long form, a plural."""
+def _technical_pattern(term: str) -> re.Pattern[str] | None:
+    if version := _VERSION.fullmatch(term):
+        # A release family starts at the first component: 1.20 includes v1.20.3-rc.1.
+        return re.compile(r"(?<![\w.])v?" + re.escape(version[1]) + r"(?!\w)", re.I)
+    if not _IDENTIFIER.fullmatch(term) or re.fullmatch(r"(?:[A-Za-z]\.)+[A-Za-z]", term):
+        return None  # Ordinary initialisms such as U.S. keep their punctuation-free forms.
+    # Signs belong to an identifier: "--flag-name" and "C+++" are different names.
+    boundary = r"\w"
+    if term.startswith("--"):
+        boundary = r"[\w-]"
+    elif term.endswith("++"):
+        boundary = r"[\w+]"
+    elif "." in term:
+        # Adjacent dotted components name another identifier; sentence-ending dots do not.
+        return re.compile(r"(?<![\w.])" + re.escape(term) + r"(?!\w|\.\w)", re.I)
+    return re.compile(rf"(?<!{boundary}){re.escape(term)}(?!{boundary})", re.I)
+
+
+def _found_form(read: str, text: str, term: str) -> str | None:
+    """Use printed punctuation for code; ordinary words can have short and plural forms."""
+    if pattern := _technical_pattern(term):
+        return term if pattern.search(read) else None
     if unspaced(term):
         # Written without spaces, a word sits inside a run of letters ("料金" in "料金相場").
         return term if term.casefold() in text else None
@@ -144,6 +169,8 @@ def found_form(text: str, term: str) -> str | None:
 
 
 def _pattern(term: str) -> re.Pattern[str]:
+    if technical := _technical_pattern(term):
+        return technical
     if unspaced(term):
         return re.compile(re.escape(term), re.I)
     parts = (re.escape(p) for p in _WORDS.findall(term))
@@ -165,7 +192,7 @@ def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
     return tuple(
         t
         for t in asked.terms
-        if found_form(text, t) is None
+        if _found_form(read, text, t) is None
         and not any(_VALUE_ASKS[kind].fullmatch(t) for kind in stated)
     )
 
@@ -175,12 +202,13 @@ def heading_matches(page: Sequence[Block], query: str, asked: Asked) -> bool:
     terms = (
         asked.terms
         if len(asked.terms) >= 2
-        else tuple(dict.fromkeys(_content(_TOKEN.findall(query))))
+        else tuple(dict.fromkeys(_content(_ASKED_TOKEN.findall(query))))
     )
     titles = {h.title for block in page for h in block.path if not h.table and not h.caption}
     for title in titles:
-        text = _words(text_read(title))
-        if 2 * sum(found_form(text, term) is not None for term in terms) > len(terms):
+        read = text_read(title)
+        text = _words(read)
+        if 2 * sum(_found_form(read, text, term) is not None for term in terms) > len(terms):
             return True
     return False
 
@@ -259,8 +287,9 @@ def priced_numbers(text: str) -> bool:
 
 def other_forms(markdown: str, asked: Asked) -> tuple[str, ...]:
     """Forms the page prints for asked words it does not print as asked ("Sun", "Nov")."""
-    text = _words(text_read(markdown))
-    found = (found_form(text, t) for t in asked.terms)
+    read = text_read(markdown)
+    text = _words(read)
+    found = (_found_form(read, text, t) for t in asked.terms)
     return tuple(f for t, f in zip(asked.terms, found, strict=True) if f and f != t)
 
 
