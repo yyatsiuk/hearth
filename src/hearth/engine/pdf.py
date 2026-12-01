@@ -19,6 +19,7 @@ from hearth.engine.content import content_units
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.engine.markdown import fence
+from hearth.engine.pdf_columns import ordered as _ordered
 from hearth.engine.pdf_ocr_layout import ocr_blocks
 from hearth.engine.pdf_outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
 from hearth.engine.pdf_source import PageContent, PdfSource, Rejected, opened
@@ -26,7 +27,7 @@ from hearth.engine.pdf_structure import TextBlock as _TextBlock
 from hearth.engine.pdf_structure import body_size as _body_size
 from hearth.engine.pdf_structure import (
     combine_table_blocks,
-    numbered_heading,
+    heading_level,
     split_headings,
     structured_text,
 )
@@ -42,55 +43,8 @@ from hearth.read_focus import PDF_SEARCH
 PDF_PAGE_CAP = 300
 PDF_TIMEOUT_S = 15.0
 _STOP_MARGIN_S = 0.5  # Parse time kept back to assemble and write a document stopped early.
-_ROW = 0.25  # Body sizes within which block tops count as one row.
 logger = logging.getLogger(__name__)
 _SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)+\.?\s+[^\W\d_]")
-
-
-def _heading(block: _TextBlock, body: float) -> int:
-    # Only short text substantially larger than the body font is a heading.
-    text = block.text
-    if numbered_heading(block, body):
-        return 2
-    prose = re.search(r"[^\W\d_]{3,}", text) and not re.search(r"[=∑∫≤≥]", text)
-    if not block.code and prose and len(text.split()) <= 25 and block.size >= body * 1.3:
-        return 1 if block.size >= body * 1.7 else 2
-    return 0
-
-
-def _top_down(blocks: list[_TextBlock], body: float) -> list[_TextBlock]:
-    """Blocks top to bottom; blocks whose tops share a row read left to right."""
-    rows: list[list[_TextBlock]] = []
-    for block in sorted(blocks, key=lambda b: (b.bbox[1], b.bbox[0])):
-        # Fonts differ in ascent, so a bullet's top can sit below its item's (RFC 9110 13.2.2).
-        if rows and block.bbox[1] - rows[-1][0].bbox[1] < body * _ROW:
-            rows[-1].append(block)
-        else:
-            rows.append([block])
-    return [block for row in rows for block in sorted(row, key=lambda b: b.bbox[0])]
-
-
-def _ordered(blocks: tuple[_TextBlock, ...], width: float, body: float) -> tuple[_TextBlock, ...]:
-    # Split reading bands at full-width text/headings, then read each column top to bottom.
-    middle = width / 2
-    right = [b for b in blocks if b.bbox[0] >= middle * 0.95]
-    left = [b for b in blocks if b.bbox[2] < middle * 1.05 and not _heading(b, body)]
-    if not right or not left:
-        return tuple(_top_down(list(blocks), body))
-    dividers = sorted(
-        (b for b in blocks if b.bbox[0] < middle < b.bbox[2]),
-        key=lambda b: b.bbox[1],
-    )
-    remaining = [b for b in blocks if b not in dividers]
-    result: list[_TextBlock] = []
-    for divider in [*dividers, None]:
-        band = [b for b in remaining if divider is None or b.bbox[1] < divider.bbox[1]]
-        result.extend(_top_down([b for b in band if b.bbox[0] < middle * 0.95], body))
-        result.extend(_top_down([b for b in band if b.bbox[0] >= middle * 0.95], body))
-        remaining = [b for b in remaining if b not in band]
-        if divider:
-            result.append(divider)
-    return tuple(result)
 
 
 def _page_items(page: PageContent, marks: tuple[Bookmark, ...]) -> tuple[tuple[Item, ...], float]:
@@ -131,7 +85,7 @@ def _page_markdown(
             text = fence(item.text)
         else:
             text = structured_text(item, body)
-            level = _nested(_heading(item, body), text, floor)
+            level = _nested(heading_level(item, body), text, floor)
             if text and level:
                 text = "#" * level + " " + text
         if text:
