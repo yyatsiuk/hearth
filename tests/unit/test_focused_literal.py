@@ -223,3 +223,54 @@ def test_plain_formula_finds_marked_subscripts_and_keeps_powers_distinct() -> No
         assert source in excerpt.text and not excerpt.absent
     assert literal_blocks(blocks(page, 1200), ("CH4",))
     assert 'does not contain "107"' in select(page, "107", 1200).absent
+
+
+@pytest.mark.parametrize("query", ["xn+1", "Kzz"])
+def test_plain_spelling_selects_the_passage_with_its_script_markup(query: str) -> None:
+    source = "The model uses x<sup>n+1</sup> and K<sub>zz</sub> for diffusion."
+    page = _listing(source)
+    excerpt = select(page, query, 1200)
+    assert excerpt.matched and not excerpt.absent and source in excerpt.text
+
+
+@pytest.mark.parametrize("query", ["sup", "sub", "107", "107.5"])
+def test_script_delimiters_do_not_supply_printed_words_or_numbers(query: str) -> None:
+    page = "Compute x<sup>n+1</sup> using K<sub>zz</sub> at 10⁷ and 10<sup>7.5</sup>."
+    excerpt = select(page, query, 1200)
+    assert not excerpt.matched and f'does not contain "{query}"' in excerpt.absent
+
+
+@pytest.mark.parametrize(
+    "printed",
+    [r"K\<sub\>zz\</sub\>", "```K<sub>zz</sub>```", "~~~html\nK<sub>zz</sub>\n~~~"],
+)
+def test_literal_html_examples_keep_the_tag_name_in_their_spelling(printed: str) -> None:
+    page = f"{printed}\n\nThe second variable is P<sub>avg</sub>."
+    for query, matched in [("sub", True), ("Kzz", False), ("Pavg", True)]:
+        excerpt = select(page, query, 1200)
+        assert excerpt.matched == matched
+        assert bool(excerpt.absent) != matched
+
+
+@pytest.mark.parametrize(
+    ("written", "query"),
+    [
+        ("*K*<sub>zz</sub>", "Kzz"),
+        ("K<sub>*zz*</sub>", "Kzz"),
+        ("K<sub>[zz](https://example.org/index)</sub>", "Kzz"),
+        ("1*st*", "1st"),
+        ("K<sub>*[zz](https://example.org/index)*</sub>", "Kzz"),
+    ],
+)
+def test_script_lookup_uses_visible_emphasis_and_link_labels(written: str, query: str) -> None:
+    source = f"The entry is {written}."
+    excerpt = select(_listing(source), query, 1200)
+    assert excerpt.matched and not excerpt.absent and source in excerpt.text
+
+
+def test_quoted_fence_preserves_tags_and_formatted_power_keeps_numeric_boundary() -> None:
+    page = "> ~~~html\n>K<sub>zz</sub>\n> ~~~\n\nPower: 10<sup>*7.5*</sup>."
+    assert select(page, "sub", 1200).matched
+    assert not select("1[details](https://example.org/)", "1details", 1200).matched
+    for term in ("Kzz", "107.5"):
+        assert not select(page, term, 1200).matched
