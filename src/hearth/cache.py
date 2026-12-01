@@ -78,6 +78,7 @@ def _page_window(document: Document) -> bool:
 # Reader inputs not covered by the Python source scan under engine/.
 _READER_FILES = (
     "engine/verification_phrases.txt",
+    "engine/footer_phrases.txt",
     "connected_browser/catalog.py",
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",
