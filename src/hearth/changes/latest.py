@@ -9,10 +9,13 @@ A runtime (`changes go`) gets its release record (records_runtime.py) the same w
 
 from __future__ import annotations
 
+import json
+import shlex
 from datetime import UTC, datetime
 
 from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport
-from hearth.changes.render import render_changes
+from hearth.changes.render import Surface, render_changes
+from hearth.changes.target import DEFAULT_MAX_CHARS
 from hearth.document_output import _line
 from hearth.runtime_reading import RuntimeReport
 
@@ -28,12 +31,21 @@ NOTES = {
     "php": "https://www.php.net/ChangeLog-8.php",
     "ruby": "https://www.ruby-lang.org/en/downloads/releases/",
 }
+_RUNTIME_REPOS = {
+    "node": "github:nodejs/node",
+    "kubernetes": "github:kubernetes/kubernetes",
+}
 
 
-def render_latest(report: ChangesReport) -> str:
+def render_latest(
+    report: ChangesReport,
+    *,
+    max_chars: int | None = None,
+    source: Surface = "mcp",
+) -> str:
     """Current and previous release with their dates, and how to get the notes."""
     if report.error or not report.current:
-        return render_changes(report)
+        return render_changes(report, max_chars or DEFAULT_MAX_CHARS, source=source)
     target = report.target
     name = f"{_line(target.name)} ({ECOSYSTEM_NAMES[target.ecosystem]})"
     released = f", released {_day(report.current_published)}" if report.current_published else ""
@@ -47,21 +59,88 @@ def render_latest(report: ChangesReport) -> str:
     )
     since = _day(previous.published) if previous else "YYYY-MM-DD"
     read = report.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
-    source = _line(report.sources[0]) if report.sources else "none"
-    return "\n".join(
-        [
-            f"Changes: {name} · current {_line(report.current)[:80]}{released}",
-            before,
-            f"Source: {source} · read {read}" + (" (cached)" if report.cached else ""),
-            f"Release notes: call changes again with since={since} for each release since "
-            "then with its notes.",
-        ]
+    source_url = _line(report.sources[0]) if report.sources else "none"
+    lines = [
+        f"Changes: {name} · current {_line(report.current)[:80]}{released}",
+        before,
+        f"Source: {source_url} · read {read}" + (" (cached)" if report.cached else ""),
+        f"Release notes: call changes again with since={since} for each release since "
+        "then with its notes.",
+    ]
+    if max_chars is not None:
+        lines.append(_latest_max_chars_note(target.label, since, max_chars, source))
+    return "\n".join(lines)
+
+
+def render_runtime(
+    report: RuntimeReport,
+    *,
+    since: str | None = None,
+    max_chars: int | None = None,
+    source: Surface = "mcp",
+) -> str:
+    """`changes go`: the release record, and where the project writes its notes."""
+    base = f"{report.text()}\n\nRelease notes: {NOTES[report.name]}"
+    if note := _runtime_option_note(report.name, since, max_chars, source):
+        return f"{base}\n\n{note}"
+    return base
+
+
+def _latest_max_chars_note(target: str, since: str, max_chars: int, source: Surface) -> str:
+    """Notice when `max_chars` was passed without `since` (D5 audit of ignored options)."""
+    if source == "cli":
+        cmd = shlex.join(
+            ["hearth", "changes", target, "--since", since, "--max-chars", str(max_chars)]
+        )
+        return (
+            f"Note: --max-chars {max_chars} was not applied "
+            f"(without --since, only the current and previous releases are shown). Instead: {cmd}"
+        )
+    args = json.dumps(
+        {"target": target, "since": since, "max_chars": max_chars}, ensure_ascii=False
+    )
+    return (
+        f"Note: max_chars={max_chars} was not applied "
+        f"(without since, only the current and previous releases are shown). "
+        f"Instead: changes {args}"
     )
 
 
-def render_runtime(report: RuntimeReport) -> str:
-    """`changes go`: the release record, and where the project writes its notes."""
-    return f"{report.text()}\n\nRelease notes: {NOTES[report.name]}"
+def _runtime_option_note(
+    name: str, since: str | None, max_chars: int | None, source: Surface
+) -> str | None:
+    """One-line notice when `--since` or `--max-chars` cannot be applied to a runtime (D5)."""
+    if since is None and max_chars is None:
+        return None
+    opts: list[str] = []
+    if since is not None:
+        opts.append(f"--since {since}" if source == "cli" else f"since={since}")
+    if max_chars is not None:
+        opts.append(f"--max-chars {max_chars}" if source == "cli" else f"max_chars={max_chars}")
+    joined = " and ".join(opts)
+    verb = "were not applied" if len(opts) > 1 else "was not applied"
+    if since is None:
+        return f"Note: {joined} {verb} (release records are short summaries of current lines)."
+    instead = _runtime_instead(name, since, max_chars, source)
+    return f"Note: {joined} {verb} (release records list current lines only). Instead: {instead}"
+
+
+def _runtime_instead(name: str, since: str, max_chars: int | None, source: Surface) -> str:
+    if repo := _RUNTIME_REPOS.get(name):
+        if source == "cli":
+            argv = ["hearth", "changes", repo, "--since", since]
+            if max_chars is not None:
+                argv.extend(["--max-chars", str(max_chars)])
+            return shlex.join(argv)
+        payload: dict[str, object] = {"target": repo, "since": since}
+        if max_chars is not None:
+            payload["max_chars"] = max_chars
+        return "changes " + json.dumps(payload, ensure_ascii=False)
+    url = NOTES[name]
+    query = f"changes since {since}"
+    if source == "cli":
+        return shlex.join(["hearth", "scrape", "--query", query, url])
+    return "scrape " + json.dumps({"url": url, "query": query}, ensure_ascii=False)
 
 
 def _day(value: datetime | None) -> str:

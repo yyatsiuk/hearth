@@ -373,3 +373,34 @@ def test_releases_of_one_day_list_the_highest_version_first() -> None:
         fetched_at=datetime.now(UTC),
     )
     assert [r.version for r in report.releases] == ["19.3.1", "19.2.9", "19.1.10", "19.3.0"]
+
+
+def test_superseded_prereleases_dropped_when_current_is_a_prerelease() -> None:
+    document = {
+        "dist-tags": {"latest": "3.0.0-beta.1"},
+        "versions": {
+            "3.0.0-beta.1": {},
+            "2.0.0": {},
+            "2.0.0-rc.1": {},
+            "2.0.0-beta.1": {},
+        },
+        "time": {
+            "3.0.0-beta.1": "2026-04-01T00:00:00Z",
+            "2.0.0": "2026-03-01T00:00:00Z",
+            "2.0.0-rc.1": "2026-02-20T00:00:00Z",
+            "2.0.0-beta.1": "2026-02-10T00:00:00Z",
+        },
+    }
+    package = parse_npm(json.dumps(document).encode())
+    report = registry_report(
+        Target(ecosystem="npm", name="demo"),
+        SINCE,
+        package,
+        Notes("not_needed"),
+        sources=(),
+        repository=None,
+        fetched_at=datetime.now(UTC),
+    )
+    assert report.prereleases_included
+    assert [r.version for r in report.releases] == ["3.0.0-beta.1", "2.0.0"]
+    assert report.skipped_prereleases == 2

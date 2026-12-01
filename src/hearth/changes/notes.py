@@ -1,22 +1,38 @@
-"""Release notes as Markdown blocks, with the blocks that announce breaking changes marked.
+"""Release notes as Markdown blocks with full parent heading ancestry.
 
 A block is what trimming keeps or drops whole: a list item with its continuation lines,
-a paragraph, or a fenced code block (never cut, so no fence is left open), each with the
-headings right above it. A block is a key block when it mentions a breaking change, a removal or a
-deprecation, or sits under a heading that does ("### Breaking changes" followed by
-bullets that never say "breaking"). Key blocks are kept before ordinary ones.
+a paragraph, or a fenced code block (never cut, so no fence is left open). Each block
+records the chain of headings it sits under so that whenever a subset of blocks is shown,
+every shown line still stands under its original parent headings (D4).
+
+Priority inside an entry:
+1. `section_key`: blocks under a heading announcing breaking changes, migration/upgrade,
+   removals/dropped support, deprecations or end-of-life (`HEADING_KEY_WORDS`);
+2. `key` (without `section_key`): blocks whose own text announces a breaking change,
+   removal or deprecation (`KEY_WORDS`);
+3. ordinary blocks, in document order.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
+# Headings whose entire section is kept first when an entry is cut (D4).
+HEADING_KEY_WORDS = re.compile(
+    r"\bbreaking\b|\bbreaks\b|incompatib"
+    r"|\bmigrat(?:ion|ing|e)\b|\bupgrad(?:e(?!\s+dependenc)|ing)\b"
+    r"|\bremoved\b|\bremovals?\b|\bdropped\b"
+    r"|\b(?:drop|remove)(?:s|d|ped|ping)?\b[^\n]{0,40}\bsupport"
+    r"|\bdeprecat|\bend[- ]of[- ]life\b",
+    re.I,
+)
 # Words that announce what a caller of the library must change. The imperative "remove"
 # is left out: in vite's and fastapi's notes it named internal clean-ups ("Remove obsolete
-# docs snippet commands"); "removed", "removal" and "remove support" announce removals.
+# docs snippet commands"); "removed", "removal(s)" and "remove support" announce removals.
 KEY_WORDS = re.compile(
-    r"\bbreaking\b|\bbreaks\b|incompatib|\bdeprecat|\bremoved\b|\bremoval\b"
+    r"\bbreaking\b|\bbreaks\b|incompatib|\bdeprecat|\bremoved\b|\bremovals?\b"
     r"|\b(?:drop|remove)(?:s|d|ped|ping)?\b[^\n]{0,40}\bsupport|\bno longer\b"
     r"|\bend[- ]of[- ]life\b",
     re.I,
@@ -30,32 +46,73 @@ BOLD_LEVEL = 7
 
 
 @dataclass(frozen=True, slots=True)
+class Heading:
+    id: int
+    level: int
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class Block:
     text: str
     key: bool
+    headings: tuple[Heading, ...] = ()
+    section_key: bool = False
 
 
 def blocks(notes: str) -> tuple[Block, ...]:
-    result = []
-    key_level: int | None = None
-    # Headings travel with the block after them, so no heading is kept without content.
-    pending: list[str] = []
+    result: list[Block] = []
+    # Stack of (Heading, matches_priority_heading) from outermost to innermost.
+    stack: list[tuple[Heading, bool]] = []
+    heading_id = 0
     for text, level in _split(notes):
         if level is not None:
-            # A heading at the same or a higher level ends the key section above it.
-            if key_level is not None and level <= key_level:
-                key_level = None
-            if key_level is None and KEY_WORDS.search(text):
-                key_level = level
-            pending.append(text)
+            while stack and stack[-1][0].level >= level:
+                stack.pop()
+            stack.append((Heading(heading_id, level, text), bool(HEADING_KEY_WORDS.search(text))))
+            heading_id += 1
             continue
-        joined = "\n".join([*pending, text])
-        pending = []
-        result.append(Block(joined, key_level is not None or bool(KEY_WORDS.search(joined))))
-    if pending:
-        joined = "\n".join(pending)
-        result.append(Block(joined, bool(KEY_WORDS.search(joined))))
+        ancestors = tuple(h for h, _ in stack)
+        in_key_section = any(flag for _, flag in stack)
+        result.append(
+            Block(
+                text=text,
+                key=in_key_section or bool(KEY_WORDS.search(text)),
+                headings=ancestors,
+                section_key=in_key_section,
+            )
+        )
+    if not result and stack:
+        joined = "\n".join(h.text for h, _ in stack)
+        in_key = any(flag for _, flag in stack)
+        result.append(Block(text=joined, key=in_key, headings=(), section_key=in_key))
     return tuple(result)
+
+
+def render_blocks(item_blocks: Sequence[Block], kept: Sequence[int]) -> list[str]:
+    """Kept blocks in order, emitting every ancestor heading not already open."""
+    lines: list[str] = []
+    open_path: tuple[Heading, ...] = ()
+    for index in kept:
+        block = item_blocks[index]
+        common = 0
+        for prev, curr in zip(open_path, block.headings, strict=False):
+            if prev.id != curr.id:
+                break
+            common += 1
+        for heading in block.headings[common:]:
+            lines.append(heading.text)
+        open_path = block.headings
+        lines.append(block.text)
+    return lines
+
+
+def rendered_chars(item_blocks: Sequence[Block], kept: Sequence[int]) -> int:
+    """Exact character count of `\"\\n\".join(render_blocks(item_blocks, kept))`."""
+    if not kept:
+        return 0
+    lines = render_blocks(item_blocks, kept)
+    return sum(map(len, lines)) + len(lines) - 1
 
 
 def _split(text: str) -> list[tuple[str, int | None]]:
