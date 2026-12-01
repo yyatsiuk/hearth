@@ -224,3 +224,35 @@ def test_matching_the_shorter_address_also_matches_its_publisher_alias() -> None
             )
             == 1
         )
+
+
+def test_dated_category_copy_with_different_excerpts_prefers_the_article() -> None:
+    article = _listing(
+        "https://example.org/releases.html",
+        "Active widget releases",
+        "Feb 25, 2026 · Each widget receives maintenance and a stable release.",
+    )
+
+    def wrapper(day: int, extra: str = "") -> FusedResult:
+        return _listing(
+            "https://example.org/category/releases.html" + extra,
+            "Widget archive - Releases",
+            f"Feb {day}, 2026 · A widget release has a stable maintenance phase.",
+            "two",
+        )
+
+    for order in ((wrapper(25), article), (article, wrapper(25))):
+        (merged,) = merge_same_pages(order)
+        assert merged.result.url == article.result.url
+        assert merged.result.title == article.result.title
+        assert merged.result.engines == ("one", "two")
+    for other in (
+        wrapper(24),
+        wrapper(25, "?page=2"),
+        _listing(
+            "https://example.org/category/releases.html",
+            "Harbor archive - Releases",
+            "Feb 25, 2026 · The current shipping schedule.",
+        ),
+    ):
+        assert len(merge_same_pages((other, article))) == 2

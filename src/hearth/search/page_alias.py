@@ -8,6 +8,8 @@ from urllib.parse import parse_qsl
 
 from hearth.models import SearchResult
 from hearth.search.public_suffix import publisher
+from hearth.search.words import STOP, tokens
+from hearth.temporal import listing_dates
 
 _NUMBERS = re.compile(r"\d+")
 
@@ -99,3 +101,36 @@ class Alias:
         # A matching SKU at two regional storefronts can carry a different local offer.
         both_regional = all(len(suffix.rsplit(".", 1)[-1]) == 2 for suffix in (left[1], right[1]))
         return not both_regional or self.snippet == other.snippet
+
+
+def category_file(path: str) -> str | None:
+    """A root article or a category wrapper can share a document filename."""
+    name = (
+        path.removeprefix("/category/") if path.startswith("/category/") else path.removeprefix("/")
+    )
+    return name if "/" not in name and name.endswith((".htm", ".html")) else None
+
+
+def dated_category_copy(article: SearchResult, category: SearchResult, filename: str) -> bool:
+    """A category can reprint its one article under a different search excerpt.
+
+    The kernel release captures shared the release day, filename, topic and vocabulary.
+    Reading both full documents confirmed that only the category's pagination differed.
+    """
+    topic = filename.partition(".")[0].casefold()
+    if not category.title.casefold().endswith((" - " + topic, " | " + topic)):
+        return False
+    common = (set(tokens(article.title)) & set(tokens(category.title))) - STOP
+    if topic not in common or len(common) < 2:
+        return False
+    excerpts = [set(tokens(r.snippet.partition(" · ")[-1])) - STOP for r in (article, category)]
+    shared = {w for w in excerpts[0] & excerpts[1] if len(w) >= 4}
+    if not (shared & (common - {topic})) or len(shared - common) < 2:
+        return False
+    dates = [listing_dates(r)[1] for r in (article, category)]
+    return bool(
+        dates[0]
+        and dates[1]
+        and dates[0].period.first == dates[0].period.last
+        and dates[0].period == dates[1].period
+    )
