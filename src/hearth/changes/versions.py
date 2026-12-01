@@ -41,7 +41,7 @@ def looks_prerelease(tag: str) -> bool:
     return bool(_PRE_WORDS.search(re.sub(r"^\d+(?:\.\d+)*", "", version)))
 
 
-def tag_version(tag: str, package: str | None) -> str | None:
+def tag_version(tag: str, package: str | None, *, pypi: bool = True) -> str | None:
     """The version a tag names for `package`; None when it belongs to a sibling package.
 
     A monorepo tags other packages as `name@1.2.3` (vite's `create-vite@9.3.4`); a tag
@@ -53,8 +53,10 @@ def tag_version(tag: str, package: str | None) -> str | None:
     prefix, version = split
     if not prefix or package is None:
         return version
-    names = {_normal(package), _normal(package.rsplit("/", 1)[-1])}
-    return version if _normal(prefix) in names else None
+    names = {package, package.rsplit("/", 1)[-1]}
+    if pypi:
+        return version if _normal(prefix) in {_normal(name) for name in names} else None
+    return version if prefix in names else None
 
 
 def ordered_version(tag: str) -> tuple[str, Version] | None:

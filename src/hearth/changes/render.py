@@ -150,7 +150,8 @@ def _header(report: ChangesReport, shown: int) -> list[str]:
     with_notes = sum(1 for r in report.releases if r.notes)
     total = (
         f"at least {count}"
-        if report.target.ecosystem == "github" and report.github_read_back_to
+        if report.target.ecosystem == "github"
+        and (report.github_read_back_to or report.notes_status == "unavailable")
         else f"{count}"
     )
     fetched = report.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
@@ -262,7 +263,10 @@ def _changelog_next_step(report: ChangesReport, items: list[Item], source: Surfa
 def _not_available(report: ChangesReport, items: list[Item]) -> str:
     facts = []
     if report.skipped_prereleases:
-        facts.append(f"{report.skipped_prereleases} pre-releases left out")
+        facts.append(
+            f"{report.skipped_prereleases} pre-releases left out"
+            + (" as separate entries" if report.inherited_notes else "")
+        )
     if report.skipped_yanked:
         facts.append(f"{report.skipped_yanked} yanked versions left out")
     facts.extend(_notes_facts(report, items))
@@ -273,13 +277,16 @@ def _notes_facts(report: ChangesReport, items: list[Item]) -> list[str]:
     repo = _url(report.repository) or "the repository"
     changelog = _url(report.changelog)
     status = report.notes_status
+    reason = _line(report.notes_detail or "GitHub did not answer")
     facts = {
         "no_releases": f"{repo} publishes no GitHub releases",
         "no_repository": "the registry names no source repository",
         "not_github": f"{repo} is not on GitHub, so its release notes were not read",
-        "unavailable": f"release notes: {_line(report.notes_detail or 'GitHub did not answer')}",
+        "unavailable": f"release notes could not be read: {reason}",
     }
     found = [facts[status]] if status in facts else []
+    if status == "ok" and report.notes_detail:
+        found.append(_line(report.notes_detail))
     if status == "ok" and (
         missing := sum(1 for item in items if not item.blocks and not item.notes_error)
     ):

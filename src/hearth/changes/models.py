@@ -56,6 +56,7 @@ class ChangesReport(Frozen):
     # Releases on or after `since`, newest first, pre-releases and yanked versions removed.
     releases: tuple[Release, ...] = ()
     prereleases_included: bool = False
+    inherited_notes: bool = Field(default=False, exclude_if=lambda value: not value)
     skipped_prereleases: int = 0
     skipped_yanked: int = 0
     sources: tuple[str, ...] = ()

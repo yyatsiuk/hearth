@@ -27,6 +27,7 @@ class Notes:
     detail: str | None = None
     # The oldest release read when paging stopped before reaching `since`.
     read_back_to: datetime | None = None
+    earlier_previews: tuple[GitHubRelease, ...] = ()
 
 
 def start_of(since: date) -> datetime:
@@ -41,13 +42,23 @@ def newest_first(published: datetime, version: str) -> tuple[date, tuple[int, ..
     return published.astimezone(UTC).date(), numbers(version), published
 
 
-def _match(version: str, package: str, releases: tuple[GitHubRelease, ...]) -> GitHubRelease | None:
+def _match(
+    version: str, target: Target, releases: tuple[GitHubRelease, ...]
+) -> GitHubRelease | None:
     # The tag first; some projects tag `release-2.0` and title the release `v2.0.0`.
     for by_name in (False, True):
         for release in releases:
-            if by_name and split_tag(release.tag) and not tag_version(release.tag, package):
+            if (
+                by_name
+                and split_tag(release.tag)
+                and not tag_version(release.tag, target.name, pypi=target.ecosystem == "pypi")
+            ):
                 continue  # a sibling package may title its release with just the version
-            tagged = tag_version(release.name if by_name else release.tag, package)
+            tagged = tag_version(
+                release.name if by_name else release.tag,
+                target.name,
+                pypi=target.ecosystem == "pypi",
+            )
             if tagged is not None and same_version(tagged, version):
                 return release
     return None
@@ -82,7 +93,7 @@ def registry_report(
         current=package.current,
         current_published=current.published if current else None,
         releases=tuple(
-            _release(p, target.name, notes) for p in order_within_lines(kept, lambda p: p.version)
+            _release(p, target, notes) for p in order_within_lines(kept, lambda p: p.version)
         ),
         prereleases_included=include_pre,
         skipped_prereleases=skipped_pre,
@@ -96,8 +107,8 @@ def registry_report(
     )
 
 
-def _release(published: Published, package: str, notes: Notes) -> Release:
-    found = _match(published.version, package, notes.releases)
+def _release(published: Published, target: Target, notes: Notes) -> Release:
+    found = _match(published.version, target, notes.releases)
     reason = None
     if not found:
         if notes.status == "unavailable":

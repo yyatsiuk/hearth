@@ -25,18 +25,19 @@ async def recover_tags(
     listing: tuple[GitHubRelease, ...],
     repo: str,
     read: Callable[[str, str], Awaitable[GitHubRelease | TagFailure]],
-) -> ChangesReport:
+) -> tuple[ChangesReport, bool]:
     # Reuse the actual package tag spelling, including any scope or monorepo prefix.
     prefix = next(
         (
             r.tag.removesuffix(v)
             for r in listing
-            if (v := tag_version(r.tag, report.target.name)) and r.tag.endswith(v)
+            if (v := tag_version(r.tag, report.target.name, pypi=report.target.ecosystem == "pypi"))
+            and r.tag.endswith(v)
         ),
         None,
     )
     if prefix is None:
-        return report
+        return report, True
     releases = list(report.releases)
     missing = [i for i, r in enumerate(releases) if r.notes_error and not r.prerelease]
     priority = {"major": 0, "minor": 1, "patch": 2, "prerelease": 3}
@@ -47,6 +48,7 @@ async def recover_tags(
         )
     )
     sources = list(report.sources)
+    cacheable = True
     for i in missing[:MAX_TAGS]:
         release = releases[i]
         tag = prefix + release.version
@@ -56,6 +58,7 @@ async def recover_tags(
         if isinstance(found, TagFailure):
             releases[i] = release.model_copy(update={"notes_error": found.reason})
             if found.stop:
+                cacheable = False
                 break
         else:
             releases[i] = release.model_copy(
@@ -66,4 +69,6 @@ async def recover_tags(
                     "notes_error": None,
                 }
             )
-    return report.model_copy(update={"releases": tuple(releases), "sources": tuple(sources)})
+    return report.model_copy(
+        update={"releases": tuple(releases), "sources": tuple(sources)}
+    ), cacheable

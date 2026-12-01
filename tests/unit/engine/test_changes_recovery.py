@@ -64,3 +64,17 @@ async def test_failed_later_page_keeps_notes_already_read() -> None:
     assert "## 2.0.0 · 2026-04-01\nPublished notes" in text
     assert "could not be read (GitHub answered HTTP 503)" in text
     assert "Without release notes" not in text
+
+
+async def test_partial_repository_listing_is_a_lower_bound() -> None:
+    api = _pypi_api(
+        _json(
+            json.dumps([_release("v2.0", "2026-04-01T00:00:00Z", "Published notes")]).encode(),
+            {"link": f'<{PAGES}2>; rel="next"'},
+        )
+    )
+    api.answers[PAGES + "2"] = lambda: httpx.Response(503)
+    async with await _engine(api) as engine:
+        report = await engine.changes(Target(ecosystem="github", name="demo-org/demo-lib"), SINCE)
+    assert "at least 1" in render_changes(report)
+    assert "HTTP 503" in render_changes(report)

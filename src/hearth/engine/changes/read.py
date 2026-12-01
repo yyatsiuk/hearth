@@ -22,6 +22,7 @@ from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Target
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext, _github_headers
 from hearth.engine.changes.assemble import Notes, github_report, registry_report, start_of
 from hearth.engine.changes.changelogs import FILE_CAP, FileResult, expand
+from hearth.engine.changes.prereleases import inherit, preview_start
 from hearth.engine.changes.registry import (
     PYPI_INDEX_ACCEPT,
     Package,
@@ -87,19 +88,18 @@ class ChangesReader:
         key = (target.label, since, changelogs)
         if (hit := self._cache.get(key)) and self._clock() - hit.stored < CACHE_TTL_S:
             return hit.report.model_copy(update={"cached": True})
-        report = await _read(ctx, target, since, changelogs)
+        reading = await _read(ctx, target, since, changelogs)
+        report = reading.report
         cacheable = True
         if changelogs:
             report, cacheable = await expand(report, lambda link: _changelog(ctx, link))
+            report = inherit(report, reading.listing)
         # A failure or a missing GitHub answer is not kept: the next call asks again.
         if (
             cacheable
             and report.error is None
             and report.notes_status != "unavailable"
-            and not any(
-                r.notes_error and r.notes_error != "GitHub release-list page limit"
-                for r in report.releases
-            )
+            and reading.cacheable
         ):
             fresh = {k: v for k, v in self._cache.items() if self._clock() - v.stored < CACHE_TTL_S}
             kept = sorted(fresh.items(), key=lambda item: item[1].stored)[-(CACHE_ENTRIES - 1) :]
@@ -107,7 +107,14 @@ class ChangesReader:
         return report
 
 
-async def _read(ctx: FetchContext, target: Target, since: date, changelogs: bool) -> ChangesReport:
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    report: ChangesReport
+    listing: tuple[GitHubRelease, ...] = ()
+    cacheable: bool = True
+
+
+async def _read(ctx: FetchContext, target: Target, since: date, changelogs: bool) -> _Reading:
     fetched_at = datetime.now(UTC)
     sources: list[str] = []
     try:
@@ -119,8 +126,10 @@ async def _read(ctx: FetchContext, target: Target, since: date, changelogs: bool
         error = f"The registry and GitHub did not answer within {BUDGET_S:.0f} s"
     except ValueError as exc:
         error = _refused(exc)
-    return ChangesReport(
-        target=target, since=since, fetched_at=fetched_at, sources=tuple(sources), error=error
+    return _Reading(
+        ChangesReport(
+            target=target, since=since, fetched_at=fetched_at, sources=tuple(sources), error=error
+        )
     )
 
 
@@ -131,14 +140,15 @@ async def _collect(
     sources: list[str],
     fetched_at: datetime,
     changelogs: bool,
-) -> ChangesReport:
+) -> _Reading:
     if target.ecosystem == "github":
         notes = await _github(ctx, target.name, since, sources)
-        return github_report(target, since, notes, sources=tuple(sources), fetched_at=fetched_at)
+        report = github_report(target, since, notes, sources=tuple(sources), fetched_at=fetched_at)
+        return _Reading(report, notes.releases)
     read_package = _pypi if target.ecosystem == "pypi" else _npm
     package = await read_package(ctx, target, since, sources)
     repo = github_repo(package.repository)
-    notes = await _registry_notes(ctx, package, repo, since, sources)
+    notes = await _registry_notes(ctx, target, package, repo, since, sources, changelogs)
     report = registry_report(
         target,
         since,
@@ -148,11 +158,12 @@ async def _collect(
         repository=f"https://github.com/{repo}" if repo else package.repository,
         fetched_at=fetched_at,
     )
+    cacheable = True
     if changelogs and repo and notes.read_back_to:
-        return await recover_tags(
+        report, cacheable = await recover_tags(
             report, notes.releases, repo, lambda url, tag: _tag(ctx, repo, url, tag)
         )
-    return report
+    return _Reading(report, notes.releases + notes.earlier_previews, cacheable and not notes.detail)
 
 
 async def _tag(ctx: FetchContext, repo: str, url: str, tag: str) -> GitHubRelease | TagFailure:
@@ -173,7 +184,13 @@ async def _tag(ctx: FetchContext, repo: str, url: str, tag: str) -> GitHubReleas
 
 
 async def _registry_notes(
-    ctx: FetchContext, package: Package, repo: str | None, since: date, sources: list[str]
+    ctx: FetchContext,
+    target: Target,
+    package: Package,
+    repo: str | None,
+    since: date,
+    sources: list[str],
+    changelogs: bool,
 ) -> Notes:
     if not any(p.published >= start_of(since) for p in package.versions):
         return Notes("not_needed")
@@ -182,7 +199,17 @@ async def _registry_notes(
     if repo is None:
         return Notes("not_github" if package.repository else "no_repository")
     try:
-        return await _github(ctx, repo, since, sources)
+        return await _github(
+            ctx,
+            repo,
+            since,
+            sources,
+            preview_since=(
+                (lambda listing: preview_start(package.versions, target, since, listing))
+                if changelogs
+                else None
+            ),
+        )
     except Unavailable as exc:
         # The versions and dates still stand on the registry's word; only notes are missing.
         return Notes("unavailable", detail=str(exc))
@@ -230,17 +257,31 @@ def _github_json(ctx: FetchContext) -> dict[str, str]:
     }
 
 
-async def _github(ctx: FetchContext, repo: str, since: date, sources: list[str]) -> Notes:
+async def _github(
+    ctx: FetchContext,
+    repo: str,
+    since: date,
+    sources: list[str],
+    *,
+    preview_since: Callable[[list[GitHubRelease]], date] | None = None,
+) -> Notes:
     url: str | None = releases_url(repo)
     found: list[GitHubRelease] = []
     target = Target(ecosystem="github", name=repo)
+    cutoff = start_of(since) - ORDER_SLACK
+    earlier: list[GitHubRelease] | None = None
     for _ in range(MAX_PAGES):
         if url is None:
             break
         try:
             async with ctx.companion_budget(BUDGET_S, reserve_s=0.5):
                 response = await _resource(
-                    ctx, url, sources, _github_json(ctx), GITHUB_PAGE_CAP, target
+                    ctx,
+                    url,
+                    sources if earlier is None else [],
+                    _github_json(ctx),
+                    GITHUB_PAGE_CAP,
+                    target,
                 )
                 page = await asyncio.to_thread(parse_page, response.body)
             url = next_page(response.headers)
@@ -250,18 +291,46 @@ async def _github(ctx: FetchContext, repo: str, since: date, sources: list[str])
                     raise Unavailable("GitHub did not answer in time") from exc
                 raise
             reason = _refused(exc) if isinstance(exc, ValueError) else str(exc)
-            return Notes(
-                "unavailable",
-                releases=tuple(found),
-                detail=reason or "GitHub did not answer in time",
-            )
-        found.extend(page)
-        if not page or min(r.published for r in page) < start_of(since) - ORDER_SLACK:
+            reason = reason or "GitHub did not answer in time"
+            if earlier is not None:
+                return Notes(
+                    "ok",
+                    tuple(found),
+                    detail=f"earlier pre-release notes could not be read: {reason}",
+                    earlier_previews=tuple(earlier),
+                )
+            return Notes("unavailable", releases=tuple(found), detail=reason)
+        if earlier is None:
+            found.extend(page)
+        else:
+            earlier.extend(r for r in page if r.prerelease)
+        if not page:
+            break
+        oldest = min(r.published for r in page)
+        if url and oldest < cutoff and preview_since:
+            cutoff = start_of(preview_since(found)) - ORDER_SLACK
+            preview_since = None
+            # Additional pages supply only preview excerpts, cited by their release URL.
+            if oldest >= cutoff:
+                earlier = []
+        if oldest < cutoff:
             url = None
     if not found:
         return Notes("no_releases")
-    back_to = min(r.published for r in found) if url is not None else None
-    return Notes("ok", releases=tuple(found), read_back_to=back_to)
+    oldest_read = min(r.published for r in found)
+    back_to = oldest_read if url and oldest_read >= start_of(since) - ORDER_SLACK else None
+    detail = (
+        "earlier pre-release notes could not be read: GitHub release-list page limit"
+        if url and earlier is not None
+        else None
+    )
+    return Notes(
+        "ok",
+        releases=tuple(found),
+        read_back_to=back_to,
+        earlier_previews=tuple(earlier or ()),
+        detail=detail,
+    )
 
 
 async def _changelog(ctx: FetchContext, link: Changelog) -> FileResult:
