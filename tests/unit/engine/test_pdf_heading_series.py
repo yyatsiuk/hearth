@@ -1,5 +1,7 @@
 """Printed headings can correct an incomplete or misnested PDF bookmark tree."""
 
+import pytest
+
 from hearth.engine.pdf import read_pdf
 from hearth.sections import sections
 from tests.support.pdf_builder import PdfBuilder
@@ -13,6 +15,32 @@ def _body(pdf: PdfBuilder, y: int) -> None:
         "This longer ordinary paragraph establishes the body font and gives context.",
         size=10,
     )
+
+
+@pytest.mark.parametrize(
+    ("label", "y", "bookmarked", "on_outline"),
+    [
+        ("2028", 90, False, False),
+        ("2028", 180, False, True),
+        ("2028", 90, True, True),
+        ("Winter", 90, False, True),
+    ],
+)
+def test_only_an_unbookmarked_year_line_attached_to_the_cover_title_is_plain_text(
+    label: str, y: int, bookmarked: bool, on_outline: bool
+) -> None:
+    pdf = PdfBuilder().page()
+    pdf.text(72, 60, "Annual field handbook", size=28, font="hebo")
+    pdf.text(72, y, "Edition for ", size=14)
+    pdf.text(136, y, label, size=22, font="hebo")
+    _body(pdf, 240)
+    if bookmarked:
+        pdf.bookmark(1, f"Edition for {label}", 1, y - 14)
+    doc = read_pdf(resource(pdf.build()))
+    title = f"Edition for {label}"
+    assert title in doc.markdown
+    expected = ["Annual field handbook", title] if on_outline else ["Annual field handbook"]
+    assert [s.title for s in sections(doc.markdown)] == expected
 
 
 def test_peers_with_matching_numbering_and_face_take_the_same_bookmark_level() -> None:

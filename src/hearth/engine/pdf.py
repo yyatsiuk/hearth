@@ -21,7 +21,7 @@ from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.engine.markdown import fence
 from hearth.engine.pdf_columns import ordered as _ordered
-from hearth.engine.pdf_heading_series import HeadingSeries, join_display_lines
+from hearth.engine.pdf_heading_series import HeadingSeries, cover_year_line, join_display_lines
 from hearth.engine.pdf_ocr_layout import ocr_blocks
 from hearth.engine.pdf_outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
 from hearth.engine.pdf_source import PageContent, PdfSource, Rejected, opened
@@ -78,6 +78,7 @@ def _page_markdown(
     *,
     series: HeadingSeries,
     page_index: int,
+    cover: bool,
     title: str,
 ) -> tuple[str, int, int, PageTables | None]:
     """Page Markdown, its word count, and the level of the last bookmarked heading so far."""
@@ -98,6 +99,8 @@ def _page_markdown(
         else:
             text = structured_text(item, body)
             level = _nested(heading_level(item, body), text, floor)
+            if level and cover and index == 1 and cover_year_line(displayed[0], item, body):
+                level = 0
             if text and level:
                 text = "#" * level + " " + text
         if text:
@@ -179,7 +182,13 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
                     ocr.append(number)
                 page = recognised
         markdown, count, floor, edges = _page_markdown(
-            page, marks.get(number, ()), floor, series=series, page_index=len(pages), title=title
+            page,
+            marks.get(number, ()),
+            floor,
+            series=series,
+            page_index=len(pages),
+            cover=number == 0,
+            title=title,
         )
         table_edges.append(edges)
         pages.append(markdown)

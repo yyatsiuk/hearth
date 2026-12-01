@@ -6,7 +6,8 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from hearth.engine.pdf_outline import Heading, Item, split_block
-from hearth.engine.pdf_structure import Line, TextBlock, clean_text, structured_text
+from hearth.engine.pdf_structure import Line, TextBlock, clean_text, heading_level, structured_text
+from hearth.period_text import YEAR
 
 _NUMBER = re.compile(r"^(\d+(?:\.\d+)*)(\.|\s+[-\u2013\u2014])?\s+(?=[^\W\d_])")
 _BARE_NUMBER = re.compile(r"\d+(?:\.\d+)*\.?$")
@@ -80,6 +81,22 @@ def join_display_lines(items: tuple[Item, ...], body: float, title: str) -> tupl
         else:
             result.append(item)
     return tuple(result)
+
+
+def cover_year_line(title: Item, label: TextBlock, body: float) -> bool:
+    """A smaller line under the cover title with just the year in display type."""
+    block = title.source if isinstance(title, Heading) else title
+    if not isinstance(block, TextBlock) or heading_level(block, body) != 1 or len(label.lines) != 1:
+        return False
+    spans = [s for s in label.lines[0].spans if s.text.strip()]
+    if len(spans) < 2 or not re.fullmatch(YEAR, spans[-1].text.strip()):
+        return False
+    year = spans[-1]
+    return (
+        max(s.size for s in spans[:-1]) * 1.3 <= year.size < block.size
+        and abs(label.bbox[0] - block.bbox[0]) <= body * 0.5
+        and 0 <= label.bbox[1] - block.bbox[3] <= body * 0.5
+    )
 
 
 @dataclass(frozen=True, slots=True)
