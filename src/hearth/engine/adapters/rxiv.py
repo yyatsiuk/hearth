@@ -61,7 +61,7 @@ def _publication(item: Record, body: bytes, options: ScrapeOptions) -> tuple[str
         data = _Record.model_validate_json(body)
     except ValidationError:
         log.info("No usable publication record for %s", item.doi)
-        return "", ""
+        return "Publication lookup unavailable.", ""
     for row in data.collection:
         doi = doi_name(row.published_doi)
         if (
@@ -118,7 +118,9 @@ def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) ->
     if not doc.ok:
         raise ValueError("The preprint page was unreadable")
     publication, link = (
-        _publication(item, resources[1].body, options) if len(resources) > 1 else ("", "")
+        _publication(item, resources[1].body, options)
+        if len(resources) > 1
+        else ("Publication lookup unavailable.", "")
     )
     facts = f"Version: {own.version}" + (f" · {publication}" if publication else "")
     markdown = facts + "\n\n" + doc.markdown

@@ -172,6 +172,7 @@ def _header(
     authors = ", ".join(names[:10]) + (f" (+{len(names) - 10} more)" if len(names) > 10 else "")
     version = _version(entry) or item.version
     revised = _text(entry, "a:updated")[:10]
+    publication = _publication_fields(item, entry, latest, work)
     details = [
         ("Authors", authors),
         ("Submitted", _text(entry, "a:published")[:10]),
@@ -180,12 +181,14 @@ def _header(
             _version_text(version, _version(latest) if latest is not None else "", revised),
         ),
         ("Updated", revised if not version else ""),
-        *_publication_fields(item, entry, latest, work),
+        *publication,
     ]
     # One paragraph keeps the version, dates and authors with the DOI in a focused reading.
     facts = " · ".join(
         [f"arXiv:{item.identifier}{version}", *(f"{k}: {v}" for k, v in details if v)]
     )
+    if work is None and not any(value for _, value in publication):
+        facts += " · Publication lookup unavailable (OpenAlex)."
     links = [
         f"[Abstract](https://arxiv.org/abs/{item.identifier}{item.version})",
         f"[PDF]({item.pdf_url})",

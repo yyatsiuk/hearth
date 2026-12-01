@@ -137,6 +137,7 @@ async def test_missing_publication_record_keeps_the_identified_article_column() 
     doc = capture.parse(ScrapeOptions())
     assert doc.title == "Sample | bioRxiv" and doc.tier == doc.content_type == "adapter"
     assert "Version: v3" in doc.markdown and "Authors and disclosures" in doc.markdown
+    assert "Publication lookup unavailable" in doc.markdown
     assert "Now published" not in doc.markdown and "social media" not in doc.markdown
 
 
@@ -150,4 +151,5 @@ def test_unusable_latest_entry_does_not_corrupt_a_pinned_read(companion: bytes) 
     ]
     doc = arxiv.parse("https://arxiv.org/abs/2401.01234v2", resources, ScrapeOptions())
     assert "Version: v2 (2024-01-02)" in doc.markdown and "of 1" not in doc.markdown
+    assert "Publication lookup unavailable" in doc.markdown
     assert "Published DOI" not in doc.markdown and "Cited by" not in doc.markdown

@@ -318,9 +318,13 @@ async def _npm_readme(ctx: FetchContext, raw: RawResource) -> None:
         raise ValueError("npm README endpoint did not return readable Markdown")
 
 
-async def _optional_record(ctx: FetchContext, endpoint: str) -> RawResource | None:
+async def _optional_record(
+    ctx: FetchContext, endpoint: str, *, limit_s: float = float("inf")
+) -> RawResource | None:
     try:
-        async with ctx.companion_budget(5.0, reserve_s=0.5):
+        # Publication metadata is part of the answer. Give it the remaining request
+        # time, reserving a little to return the original record if the lookup times out.
+        async with ctx.companion_budget(limit_s, reserve_s=0.5):
             return await ctx.fetch(endpoint)
     except (ValueError, OSError, httpx.HTTPError) as exc:
         logging.getLogger(__name__).info("Preprint companion unavailable: %s", type(exc).__name__)
@@ -342,7 +346,7 @@ async def _arxiv(ctx: FetchContext, item: arxiv.Paper) -> str:
     # An unavailable journal/citation index must not cost the paper its own record.
     work = arxiv.index_object(await _optional_record(ctx, item.work_url))
     if work and (work_id := re.fullmatch(r"https://openalex.org/(W[0-9]+)", str(work.get("id")))):
-        await _optional_record(ctx, arxiv.citing_url(work_id[1]))
+        await _optional_record(ctx, arxiv.citing_url(work_id[1]), limit_s=5.0)
     return "arxiv"
 
 
