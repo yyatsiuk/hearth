@@ -6,6 +6,7 @@ import re
 from datetime import date
 from urllib.parse import unquote, urlsplit
 
+from hearth.caller import arg
 from hearth.changes.models import Target
 from hearth.engine.urls import with_https
 
@@ -80,15 +81,16 @@ def parse_since(text: str | None, today: date) -> date:
     try:
         since = date.fromisoformat(text.strip())
     except ValueError as exc:
-        raise ValueError(f"since must be a date as YYYY-MM-DD, not {text!r}") from exc
+        raise ValueError(f"{arg('since')} must be a date as YYYY-MM-DD, not {text!r}") from exc
     if since > today:
-        raise ValueError(f"since ({since}) is after today ({today})")
+        raise ValueError(f"{arg('since')} ({since}) is after today ({today})")
     return since
 
 
 def check_max_chars(value: int) -> int:
     if not MIN_MAX_CHARS <= value <= MAX_MAX_CHARS:
         raise ValueError(
-            f"max_chars must be between {MIN_MAX_CHARS:,} and {MAX_MAX_CHARS:,}, not {value:,}"
+            f"{arg('max_chars')} must be between {MIN_MAX_CHARS:,} and {MAX_MAX_CHARS:,}, "
+            f"not {value:,}"
         )
     return value

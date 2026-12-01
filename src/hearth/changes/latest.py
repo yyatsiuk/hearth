@@ -60,12 +60,16 @@ def render_latest(
     since = _day(previous.published) if previous else "YYYY-MM-DD"
     read = report.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     source_url = _line(report.sources[0]) if report.sources else "none"
+    read_notes = (
+        f"hearth changes {shlex.quote(target.label)} --since {since}"
+        if source == "cli"
+        else f"call changes again with since={since}"
+    )
     lines = [
         f"Changes: {name} · current {_line(report.current)[:80]}{released}",
         before,
         f"Source: {source_url} · read {read}" + (" (cached)" if report.cached else ""),
-        f"Release notes: call changes again with since={since} for each release since "
-        "then with its notes.",
+        f"Release notes: {read_notes} for each release since then with its notes.",
     ]
     if max_chars is not None:
         lines.append(_latest_max_chars_note(target.label, since, max_chars, source))
@@ -80,7 +84,14 @@ def render_runtime(
     source: Surface = "mcp",
 ) -> str:
     """`changes go`: the release record, and where the project writes its notes."""
-    base = f"{report.text()}\n\nRelease notes: {NOTES[report.name]}"
+    notes = NOTES[report.name]
+    if repo := _RUNTIME_REPOS.get(report.name):
+        notes = (
+            f"hearth changes {repo} --since YYYY-MM-DD"
+            if source == "cli"
+            else f"target={repo}, since=YYYY-MM-DD"
+        )
+    base = f"{report.text()}\n\nRelease notes: {notes}"
     if note := _runtime_option_note(report.name, since, max_chars, source):
         return f"{base}\n\n{note}"
     return base

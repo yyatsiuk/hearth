@@ -46,7 +46,9 @@ def render_changes(
         return full_text
     # Reserve the longest possible header count and cut line before allocating notes.
     with_notes = sum(1 for item in items if item.blocks)
-    reserve = len(_cut_line(report, items, max_chars, len(items), len(items), source)) + 1
+    reserve = (
+        len(_cut_line(report, items, max_chars, len(items), len(items), source, budget=True)) + 1
+    )
     longest = _header(report, max(0, with_notes - 1))
     fixed = len("\n".join([*longest, opening, closing, *tail])) + 1
     budget = max_chars - fixed - reserve
@@ -203,6 +205,8 @@ def _cut_line(
     left_out: int,
     shortened: int,
     source: Surface,
+    *,
+    budget: bool = False,
 ) -> str:
     if source == "cli":
         size_opt, since_opt = "--max-chars", "--since"
@@ -220,9 +224,12 @@ def _cut_line(
             if source == "cli"
             else f", or call scrape on {template}"
         )
+    cli = source == "cli" and not budget
+    bound = f"--max-chars {max_chars}" if cli else f"max_chars={max_chars:,}"
+    marked = "as marked" if cli else "as marked above"
     return (
-        f"Cut to fit max_chars={max_chars:,}: notes of {left_out} releases left out and "
-        f"{shortened} shortened, as marked above; {more}{one}."
+        f"Cut to fit {bound}: notes of {left_out} releases left out and "
+        f"{shortened} shortened, {marked}; {more}{one}."
     )
 
 

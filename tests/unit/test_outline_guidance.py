@@ -32,7 +32,7 @@ def test_later_pdf_window_keeps_the_first_headings_and_the_window_in_its_hints()
     hints = [line for line in text.splitlines() if "Read one" in line or "call outline" in line]
     assert len(hints) == 2
     for line in hints:
-        assert "first_page=301" in line and "--first-page 301" in line
+        assert "first_page=301" in line and "--first-page" not in line
     assert section_document(doc, "1")[0].markdown.strip() == parts[0]
     ordinary = render_outline_document(page(doc.url, text="\n".join(parts)))
     assert "first_page" not in ordinary and "### Prior finding" not in ordinary
@@ -47,8 +47,11 @@ def test_outline_timeout_names_the_command_that_accepts_the_longer_deadline() ->
         }
     )
     text = render_outline_document(doc)
-    assert "scrape(url, timeout_s=120)" in text and "hearth scrape URL --timeout 120" in text
-    assert "two minutes" in text and suggestion in render_document(doc)
+    assert "scrape(url, timeout_s=120)" in text and "--timeout" not in text
+    assert (
+        "two minutes" in text
+        and "allow more time with timeout_s, up to 120 s" in render_document(doc)
+    )
     for seen in ("no_response", "no_text", None):
         timing = ReadTiming()
         timing.seen = seen
@@ -56,7 +59,7 @@ def test_outline_timeout_names_the_command_that_accepts_the_longer_deadline() ->
             kind="timeout", evidence="Timed out", suggestion=timeout_step(timing, remembered=True)
         )
         receipt = render_outline_document(doc.model_copy(update={"block": block}))
-        assert "outline(url, fresh=true)" in receipt and "hearth outline URL --fresh" in receipt
+        assert "fresh=true asks again" in receipt and "--fresh" not in receipt
         assert ("timeout_s" in receipt) == (seen != "no_response")
     other = BlockInfo(kind="timeout", evidence="Queue full", suggestion="Wait for the host.")
     assert "timeout_s" not in render_outline_document(doc.model_copy(update={"block": other}))
@@ -81,3 +84,27 @@ def test_pdf_address_that_returns_html_names_the_observed_url(final: str, tmp_pa
     copy = doc.model_copy(update={"meta": {"read_instead": "https://example.org/archive"}})
     assert "Final URL:" not in render_outline_document(copy)
     assert "Final URL:" not in render_outline_document(doc.model_copy(update={"tier": "fallback"}))
+
+
+def test_cached_outline_and_scrape_share_the_age_and_original_fetch_time() -> None:
+    doc = page("https://example.org/notes", text="# Example").model_copy(update={"cached": True})
+    outline = render_outline_document(doc).splitlines()
+    scrape = render_document(doc).splitlines()
+    assert outline[0] == scrape[0] and outline[0].startswith("Cached · ")
+    assert next(x for x in outline if x.startswith("Status:")) in scrape
+
+
+def test_whole_page_has_no_save_hint_and_an_older_metadata_update_is_dropped() -> None:
+    doc = page("https://example.org/news", text="Latest release: 2025-11-25.").model_copy(
+        update={"meta": {"modified_time": "2025-01-16"}}
+    )
+    reply = render_document(doc, query="latest release")
+    assert "write the whole page" not in reply
+    assert "Updated: 2025-01-16" not in reply
+
+
+def test_shortened_heading_map_can_have_the_same_word_count_as_the_page() -> None:
+    text = "# Alpha\n\nReference " + "Q" * 115 + "\n\n# Beta\n\nComplete."
+    doc = page("https://example.org/notes", text=text)
+    reply = render_document(doc, 134, query="absentunseen")
+    assert "Reference …" in reply and "write the whole page" in reply

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
+from hearth.caller import arg, command, words
 from hearth.cars.contracts import CarQuery, Provider, ReadTarget
 from hearth.cars.marketplaces.structured import project
 from hearth.cars.official.common import record_query
@@ -44,11 +45,19 @@ def argument_error(error: ValidationError) -> str:
     path = issue["loc"]
     if path and isinstance(path[0], str) and path[0] in CarQuery.model_fields:
         name = path[0]
+        if command() == "offers" and name == "zip":
+            return f"Use a five-digit {arg('destination')}."
+        if command() == "offers" and name == "price_usd":
+            return f"Check {arg('min_price')} and {arg('max_price')}."
         suffix = "".join(f"[{index + 1}]" for index in path[1:] if isinstance(index, int))
-        return f"Check {name}{suffix}: {issue['msg']}."
+        return f"Check {arg(name)}{suffix}: {issue['msg']}."
     if issue["type"] == "value_error" and not path:
         # The model-level validators emit only known fields, topics and kinds.
-        return issue["msg"].removeprefix("Value error, ") + "."
+        message = issue["msg"].removeprefix("Value error, ")
+        if command() == "offers" and message == "radius_mi requires zip":
+            return words("Set destination first.", "Set --destination before --radius-mi.")
+        selectors = r"\b(?:radius_mi|zip|sort|topic|urls|vin|make|model|trim)\b"
+        return re.sub(selectors, lambda m: arg(m[0]), message) + "."
     return "Use the documented car query arguments."
 
 

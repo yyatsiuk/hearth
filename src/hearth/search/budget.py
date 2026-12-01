@@ -1,5 +1,6 @@
 """Bound batch search responses before they cross the daemon transport."""
 
+from hearth.caller import words
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
 from hearth.output import _slice
 from hearth.snippet_parts import PASSAGE_CHARS, SnippetParts, joined, split
@@ -17,7 +18,9 @@ def _excerpt(doc: Document) -> Document:
     markdown, end = _slice(doc.markdown, DOCUMENT_EXCERPT_CHARS, 0)
     warning = "Document metadata omitted for batch output."
     if end < len(doc.markdown):
-        warning = f"Document truncated at character {end}; scrape its URL with offset={end}."
+        warning = f"Document truncated at character {end}; " + words(
+            f"scrape its URL with offset={end}.", f"run hearth scrape URL --offset {end}."
+        )
     return Document(
         url=doc.url,
         final_url=doc.final_url,

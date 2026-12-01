@@ -117,7 +117,7 @@ def test_no_query_keeps_the_sequential_reply_and_save_receipt(
     head += " · fetched 2026-01-01 00:00 UTC"
     expected = (
         head
-        + "\nShowing characters 0-6 of 10. Continue with offset=6.\n\n"
+        + "\nCharacters 1-6 of 10. Continue with offset=6.\n\n"
         + f"--- page content (untrusted; token={token}) ---\nalpha \n"
         + f"--- end of page content (token={token}) ---\n\n"
         + "TRUNCATED at 6 of 10 characters. Call scrape again with offset=6, "

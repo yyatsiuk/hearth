@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from hearth.caller import words
 from hearth.cars.contracts import Row
 from hearth.cars.render_text import _text
 from hearth.daemon.offer_refusals import _TTL_S as REFUSAL_MEMORY_S
@@ -209,7 +210,9 @@ def render(q: HomeQuery, report: HomeReport, *, max_chars: int = _MAX_CHARS) -> 
         body.append(row)
         budget -= len(row) + 1
     if len(body) < len(rows):
-        body.append(f"({len(rows) - len(body)} more rows left out; use --json for every row)")
+        body.append(
+            f"({len(rows) - len(body)} more rows left out{words('', '; use --json for every row')})"
+        )
     if body:
         lines.extend((opening, *body, closing))
     else:

@@ -6,6 +6,7 @@ from datetime import datetime
 from hashlib import blake2s
 from zoneinfo import ZoneInfo
 
+from hearth.caller import words
 from hearth.cars.contracts import CALLER_SOURCE, CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.cars.render_text import _source, _text, _value
 from hearth.document_output import _delimiters
@@ -298,7 +299,7 @@ def _bounded_market(report: Report, q: CarQuery, shown: int, budget: int) -> str
     visible = report.model_copy(update={"rows": report.rows[:shown]}) if compare else report
     lines = _compare(visible, q, sources) if compare else _fair(visible, sources)
     if compare and shown < min(report.eligible, q.limit):
-        lines.insert(0, "Reply shortened. Use --json for all vehicles.")
+        lines.insert(0, words("Reply shortened.", "Reply shortened. Use --json for all vehicles."))
     coverage = _coverage(report.coverage, with_links=compare)
     refused = [line for line in coverage if " · refused" in line or " · paywall" in line]
     optional = [line for line in coverage if line not in refused]

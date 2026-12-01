@@ -87,6 +87,8 @@ def for_caller(document: Document) -> Document:
         return document
     call = current.get(None)
     names = listed(call.body.tool_set) if call and call.body.source == "mcp" else frozenset()
+    if call and call.body.source == "mcp" and names is not None and "offers" not in names:
+        return document
     return with_pointer(document, tool=names is None or "offers" in names)
 
 

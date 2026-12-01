@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.parse import urlsplit
 
+from hearth.caller import arg, command, scrape_step, sizing, words
+
 HOST_QUEUE = "host_queue"
 READER_QUEUE = "reader_queue"
 NOT_STARTED = "not_started"
@@ -142,15 +144,38 @@ _MORE_TIME = "allow more time with timeout_s (CLI --timeout), up to 120 s"
 _MEMORY = " An immediate retry answers from memory for two minutes; fresh=true asks again."
 
 
-def outline_timeout_step(suggestion: str) -> str:
-    """Outline shares the fetcher's timeout receipt, but only scrape accepts a deadline."""
-    explicit = suggestion.replace(
-        _MORE_TIME, "read with scrape(url, timeout_s=120) (CLI: hearth scrape URL --timeout 120)"
-    )
-    return explicit.replace(
-        _MEMORY,
-        " An immediate retry answers from memory for two minutes. To ask the site again, use "
-        "outline(url, fresh=true) (CLI: hearth outline URL --fresh).",
+def timeout_hint(*, outline: bool = False) -> str:
+    if sizing():
+        return _MORE_TIME
+    if outline or command() != "scrape":
+        return "read with " + scrape_step("timeout_s=120", "--timeout 120")
+    return f"allow more time with {arg('timeout_s')}, up to 120 s"
+
+
+def render_step(suggestion: str, *, outline: bool) -> str:
+    # These are hearth's generated BlockInfo suggestions, also found in older cache entries.
+    if suggestion.startswith("For matching rows, "):
+        if command() == "batch_scrape" and "save_to" in suggestion:
+            return (
+                f"For matching rows, pass {arg('query')} with row values and an exact column name."
+            )
+        if command() == "scrape" and "out_dir" in suggestion:
+            return f"For matching rows, pass {arg('query')}."
+        if command() in {"scrape", "batch_scrape"}:
+            for name in ("out_dir", "save_to", "section", "query"):
+                suggestion = suggestion.replace(name, arg(name))
+            return suggestion
+        return (
+            "For matching rows, use "
+            + scrape_step('query="ROW COLUMN"', '--query "ROW COLUMN"')
+            + "."
+        )
+    fresh = words("fresh=true", "--fresh")
+    if not outline and command() not in {"outline", "scrape"}:
+        fresh = scrape_step("fresh=true", "--fresh")
+        suggestion = suggestion.replace(_MEMORY, f" Cached for two minutes. Retry with {fresh}.")
+    return suggestion.replace(_MORE_TIME, timeout_hint(outline=outline)).replace(
+        "fresh=true asks", fresh + " asks"
     )
 
 

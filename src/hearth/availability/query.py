@@ -14,6 +14,7 @@ from hearth.availability.compare import google_url
 from hearth.availability.places import StayPlace, endpoint, station, stay_place
 from hearth.availability.rail import STATIONS
 from hearth.availability_types import CarClassInput, Kind, Order
+from hearth.caller import arg, words
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import ScrapeOptions
 
@@ -115,22 +116,25 @@ class Lookup(BaseModel):
         if self.kind == "train":
             issue = self._train_limit()
             if issue:
-                return (
-                    f"Train lookup unsupported: {issue} "
-                    "Alternatively, scrape the operator's timetable or fare page."
+                return f"Train lookup unsupported: {issue} " + words(
+                    "Alternatively, scrape the operator's timetable or fare page.",
+                    "Read the operator's timetable or fares with hearth scrape URL.",
                 )
         if self.kind == "car":
             if not self.end:
-                return "Car lookup unsupported without end. Provide the return date."
+                return f"Car lookup unsupported without {arg('end')}. Provide the return date."
             if self.start == self.end and self.pickup_hour >= self.dropoff_hour:
-                return "For a same-day car return, dropoff_hour must be later than pickup_hour."
+                return (
+                    f"For a same-day car return, {arg('dropoff_hour')} must be later "
+                    f"than {arg('pickup_hour')}."
+                )
             return self._unsupported_filters("origin", "compare", "max_stops")
         return ""
 
     def _unsupported_filters(self, *fields: str) -> str:
         for field in fields:
             if getattr(self, field) != type(self).model_fields[field].default:
-                return f"Omit {field} for a {self.kind} lookup."
+                return f"Omit {arg(field)} for a {self.kind} lookup."
         return ""
 
     def _train_limit(self) -> str:
@@ -138,18 +142,18 @@ class Lookup(BaseModel):
             route = f"{self.origin or 'unspecified origin'} to {self.destination}"
             return f"{route} is outside the direct London-Paris route (either direction)."
         if self.adults != 1:
-            return "use adults=1."
+            return f"use {arg('adults', 1)}."
         if self.end:
-            return "omit end for a one-way fare."
+            return f"omit {arg('end')} for a one-way fare."
         if self.compare:
-            return "omit compare."
+            return f"omit {arg('compare')}."
         if self.max_stops not in (None, 0):
-            return "use max_stops=0 for a direct train."
+            return f"use {arg('max_stops', 0)} for a direct train."
         return ""
 
     def _calendar_limits(self) -> str:
         if not self.end or (self.end - self.start).days >= 31:
-            return "Provide end for a calendar interval of at most 31 consecutive days."
+            return f"Provide {arg('end')} for a calendar interval of at most 31 consecutive days."
         return self._unsupported_filters("compare", "max_stops", "max_price", "limit", "sort")
 
     @property

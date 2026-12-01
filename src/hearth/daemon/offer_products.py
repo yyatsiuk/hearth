@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
+from hearth.caller import arg, words
 from hearth.cars.contracts import LIMIT_CAP
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
@@ -50,7 +51,7 @@ def _features(value: Any) -> tuple[str, ...]:
         return ()
     items = [value] if isinstance(value, str) else value
     if not isinstance(items, (list, tuple)) or not all(isinstance(i, str) for i in items):
-        raise ProductArgumentError("Check features: use a list of short words.")
+        raise ProductArgumentError(f"Check {arg('features')}: use a list of short words.")
     return tuple(part.strip() for item in items for part in item.split(",") if part.strip())
 
 
@@ -58,7 +59,7 @@ def _price(value: Any, name: str) -> Decimal | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ProductArgumentError(f"Check {name}: use a number of US dollars.")
+        raise ProductArgumentError(f"Check {arg(name)}: use a number of US dollars.")
     return Decimal(str(value))
 
 
@@ -74,16 +75,27 @@ def product_query(arguments: dict[str, Any]) -> tuple[ProductQuery | CategoryQue
     model, kind_of = _text(arguments.get("model")), _text(arguments.get("query"))
     if model and kind_of:
         raise ProductArgumentError(
-            "product takes model (one product) or query (a kind of product), not both."
+            f"product takes {arg('model')} (one product) or {arg('query')} "
+            "(a kind of product), not both."
         )
     if not model and not kind_of:
-        raise ProductArgumentError(_NEEDS)
+        raise ProductArgumentError(
+            words(
+                _NEEDS, "Use --model MODEL for one product or --query WORDS for a kind of product."
+            )
+        )
     if (market := arguments.get("market") or "new") not in ("new", "used"):
         raise ProductArgumentError(
-            "Check market: product takes new or used (used includes refurbished and open box)."
+            f"Check {arg('market')}: product takes new or used "
+            "(used includes refurbished and open box)."
         )
     if (sort := arguments.get("sort") or "price") != "price":
-        raise ProductArgumentError("Check sort: product offers are sorted by price.")
+        raise ProductArgumentError(
+            words(
+                "Check sort: product offers are sorted by price.",
+                "Product offers are sorted by price.",
+            )
+        )
     limit = arguments.get("limit")
     capped = type(limit) is int and limit > LIMIT_CAP
     features = _features(arguments.get("features"))
@@ -119,7 +131,7 @@ def _argument_error(error: ValidationError) -> str:
     message = issue["msg"].removeprefix("Value error, ")
     if path and path[0] == "destination":
         message = "use a five-digit US ZIP"
-    return f"Check {path[0]}: {message}." if path else f"{message}."
+    return f"Check {arg(path[0])}: {message}." if path else f"{message}."
 
 
 async def product_offers(body: ReplyCall) -> Reply:
@@ -148,5 +160,5 @@ async def product_offers(body: ReplyCall) -> Reply:
         text = await asyncio.to_thread(report_json if body.json_output else render, report)
     if capped and not body.json_output:
         first, newline, rest = text.partition("\n")
-        text = f"{first} · limit capped at {LIMIT_CAP}{newline}{rest}"
+        text = f"{first} · {arg('limit')} capped at {LIMIT_CAP}{newline}{rest}"
     return Reply(text=text, failed=failed)

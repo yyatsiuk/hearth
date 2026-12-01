@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, get_args
 
 from hearth.availability_types import Kind as TravelKind
+from hearth.caller import arg, words
 from hearth.cars.contracts import Kind as CarKind
 from hearth.tool_schema import lean_schema
 
@@ -89,9 +90,11 @@ def offer_arguments(family: str, arguments: dict[str, Any]) -> dict[str, Any]:
     distance = arguments.get("distance_m")
     low, high = arguments.get("min_price"), arguments.get("max_price")
     if destination is not None and arguments.get("zip") is not None:
-        raise ToolError("Use destination or zip once for the US ZIP code.")
+        raise ToolError(f"Use {arg('destination')} or {arg('zip')} once for the US ZIP code.")
     if (low is not None or high is not None) and arguments.get("price_usd") is not None:
-        raise ToolError("Use min_price and max_price or the legacy price_usd range.")
+        raise ToolError(
+            f"Use {arg('min_price')} and {arg('max_price')} or the legacy {arg('price_usd')} range."
+        )
     selectors = {
         name: value
         for name, value in arguments.items()
@@ -101,9 +104,16 @@ def offer_arguments(family: str, arguments: dict[str, Any]) -> dict[str, Any]:
         selectors["zip"] = destination
     if distance is not None:
         if arguments.get("radius_mi") is not None:
-            raise ToolError("Use distance_m or the legacy radius_mi once.")
+            raise ToolError(
+                words("Use distance_m or the legacy radius_mi once.", "Use --radius-mi for cars.")
+            )
         if type(distance) is not int or distance * 1000 < _MILLIMETRES_PER_MILE:
-            raise ToolError("Provide distance_m as a whole number of metres allowing one mile.")
+            raise ToolError(
+                words(
+                    "Provide distance_m as a whole number of metres allowing one mile.",
+                    "Use --radius-mi for cars.",
+                )
+            )
         selectors["radius_mi"] = distance * 1000 // _MILLIMETRES_PER_MILE
     if low is not None or high is not None:
         selectors["price_usd"] = (low, high)

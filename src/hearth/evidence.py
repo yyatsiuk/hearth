@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 
+from hearth.caller import replying, words
 from hearth.document_output import _delimiters, _line
 from hearth.engine.content import word_count
 from hearth.engine.table_excerpt import excerpt as table_excerpt
@@ -48,6 +49,7 @@ from hearth.passage_history import History, previously_shown, remember
 from hearth.passage_ranking import Terms, choose
 from hearth.passages import focus_or_rank, select
 from hearth.result_copies import page_key
+from hearth.table_hints import row_hints
 
 
 def _quote_text(text: str) -> str:
@@ -170,7 +172,7 @@ def _order(views: dict[int, View], items: Sequence[Source] = ()) -> list[int]:
     )
 
 
-def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
+def _sections(items: Sequence[Source], views: dict[int, View], *, render_rows: bool = False) -> str:
     """Prefer a read passage over the same snippet, regardless of which fit first."""
     sections: list[str] = []
     references: list[str] = []
@@ -184,6 +186,8 @@ def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
     for i in ordered:
         view = views[i]
         fields = [view.page[0]] if view.pieces else []
+        if fields and render_rows and items[i].lookup:
+            fields[0] = row_hints(fields[0])
         notes = []
         if view.snippet:
             owner = owners[i]
@@ -460,27 +464,37 @@ def _advice(
     items: Sequence[Source],
     index_results: bool,
 ) -> str:
+    scrape = words("scrape(url, query)", "hearth scrape URL --query WORDS")
     read = any(doc.ok for doc in docs)
     prefix = "Search snippets only. " if not read and any(item.snippet for item in items) else ""
     paused = any(doc.block and doc.block.kind == "rate_limited" for doc in docs)
     if any(item.unrequested for item in items):
-        retry = "Use scrape(url, query) separately on unrequested addresses shown."
+        retry = words(
+            "Use scrape(url, query) separately on unrequested addresses shown.",
+            f"Unrequested URLs: {scrape}.",
+        )
         return prefix + retry + (" For rate limits, wait for the reset." if paused else "")
     if paused:
         return prefix + "Use another source or come back after the rate limit resets."
     if docs and all(d.meta.get("table_lookup") == "true" for d in docs):
         return ""
     if index_results:
-        return (
-            prefix
-            + "If needed, read the snippet-only subject pages together with evidence(urls=…)."
+        return prefix + words(
+            "If needed, read the snippet-only subject pages together with evidence(urls=…).",
+            "Read the snippet pages: hearth evidence QUESTION --url URL (repeat --url).",
         )
     if read:
-        return "Missing a fact? Use scrape(url, query) on the best source below."
+        return words(
+            "Missing a fact? Use scrape(url, query) on the best source below.",
+            f"Missing a fact? {scrape}.",
+        )
     return prefix + (
         "If needed, try a shorter search with the publisher's wording."
         if sparse_listings(response, question)
-        else "If needed, use scrape(url, query) on a promising snippet."
+        else words(
+            "If needed, use scrape(url, query) on a promising snippet.",
+            f"Follow a snippet: {scrape}.",
+        )
     )
 
 
@@ -559,15 +573,18 @@ def _whole(items: Sequence[Source], room: int) -> tuple[str, int] | None:
     if not any(item.read for item in items):
         return None
     sections = []
+    reserved = 0
     for i, item in enumerate(items):
         if item.read:
-            sections.append(f"{item.header}\n{item.whole}")
+            body = row_hints(item.whole) if item.lookup else item.whole
+            reserved += max(0, len(item.whole) - len(body))
+            sections.append(f"{item.header}\n{body}")
         elif item.snippet:
             sections.append(f"{item.header}\nSnippet: {item.snippet}")
         elif item.unrequested:
             sections.append(f"[{i + 1}] {_line(item.url)}")
     body = "\n\n".join(sections)
-    return (body, len(items) - len(sections)) if len(body) <= room else None
+    return (body, len(items) - len(sections)) if len(body) + reserved <= room else None
 
 
 def _record_views(
@@ -676,7 +693,10 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
         return text + health(response)
 
     empty = footer(len(items), total, len(unrequested))
-    overhead = len(_frame("", advice, empty))
+    # Keep the same passage budget for both spellings of the advice.
+    with replying("mcp", "evidence"):
+        budget_advice = _advice(response, docs, question, items, bool(indexes))
+    overhead = len(_frame("", budget_advice, empty))
     if named and len(items) == 1:
         # "0 sources omitted" takes one more character than "1 source omitted".
         overhead += 1
@@ -769,8 +789,9 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     shown = sum(v.page[1] for v in views.values())
     if named and not (shown or shown_records):
         return ""
+    body = _sections(items, pack.views, render_rows=True) if pack.lookups else pack.body
     return _frame(
-        "\n\n".join(filter(None, (shown_records, note, figures, leads, pack.body))),
+        "\n\n".join(filter(None, (shown_records, note, figures, leads, body))),
         advice,
         footer(len(items) - len(views), total - shown, len(unrequested - views.keys())),
     )

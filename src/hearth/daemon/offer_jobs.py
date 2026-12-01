@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
+from hearth.caller import arg
 from hearth.cars.contracts import LIMIT_CAP, ReadTarget
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
@@ -44,7 +45,7 @@ def _features(value: Any) -> tuple[str, ...]:
         return ()
     items = [value] if isinstance(value, str) else value
     if not isinstance(items, (list, tuple)) or not all(isinstance(i, str) for i in items):
-        raise JobArgumentError("Check features: use a list of short words.")
+        raise JobArgumentError(f"Check {arg('features')}: use a list of short words.")
     return tuple(part.strip() for item in items for part in item.split(",") if part.strip())
 
 
@@ -52,7 +53,7 @@ def _pay(value: Any) -> Decimal | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise JobArgumentError("Check min_price: use yearly pay in whole US dollars.")
+        raise JobArgumentError(f"Check {arg('min_price')}: use yearly pay in whole US dollars.")
     return Decimal(str(value))
 
 
@@ -62,7 +63,7 @@ def _start(value: Any) -> date | None:
     try:
         return date.fromisoformat(str(value))
     except ValueError:
-        raise JobArgumentError("Check start: use a date such as 2026-11-01.") from None
+        raise JobArgumentError(f"Check {arg('start')}: use a date such as 2026-11-01.") from None
 
 
 def job_query(arguments: dict[str, Any]) -> tuple[JobQuery, bool]:
@@ -73,20 +74,20 @@ def job_query(arguments: dict[str, Any]) -> tuple[JobQuery, bool]:
     text = arguments.get("query")
     if not isinstance(text, str) or not text.strip():
         raise JobArgumentError(
-            "job needs query: the title or keywords as a person types them, "
+            f"job needs {arg('query')}: the title or keywords as a person types them, "
             'such as "data engineer".'
         )
     where = arguments.get("destination")
     if where is not None and not isinstance(where, str):
-        raise JobArgumentError("Check destination: use City, ST, a state or remote.")
+        raise JobArgumentError(f"Check {arg('destination')}: use City, ST, a state or remote.")
     try:
         place = destination(where) if where else None
     except ValueError:
         raise JobArgumentError(
-            "Check destination: use City, ST, a state, remote, or City, ST or remote."
+            f"Check {arg('destination')}: use City, ST, a state, remote, or City, ST or remote."
         ) from None
     if (sort := arguments.get("sort") or "newest") not in ("newest", "pay"):
-        raise JobArgumentError("Check sort: job postings sort by newest or pay.")
+        raise JobArgumentError(f"Check {arg('sort')}: job postings sort by newest or pay.")
     limit = arguments.get("limit")
     capped = type(limit) is int and limit > LIMIT_CAP
     query = JobQuery.model_validate(
@@ -113,7 +114,7 @@ def _argument_error(error: ValidationError) -> str:
     message = issue["msg"].removeprefix("Value error, ")
     if name in {"query", "employer"} and "pattern" in message:
         message = "use up to 80 letters, digits and ordinary punctuation"
-    return f"Check {name}: {message}." if name else f"{message}."
+    return f"Check {arg(name)}: {message}." if name else f"{message}."
 
 
 async def job_offers(body: ReplyCall) -> Reply:
@@ -138,5 +139,5 @@ async def job_offers(body: ReplyCall) -> Reply:
     text = await asyncio.to_thread(render, report)
     if capped:
         first, newline, rest = text.partition("\n")
-        text = f"{first} · limit capped at {LIMIT_CAP}{newline}{rest}"
+        text = f"{first} · {arg('limit')} capped at {LIMIT_CAP}{newline}{rest}"
     return Reply(text=text, failed=not report.jobs)

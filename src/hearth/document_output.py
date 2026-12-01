@@ -3,9 +3,11 @@
 import json
 import re
 import secrets
+import shlex
 from dataclasses import replace
 from datetime import UTC, datetime
 
+from hearth.caller import arg, command, scrape_step, sizing, words
 from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.content import has_cjk
 from hearth.engine.recovery.wayback import snapshot_of
@@ -18,10 +20,11 @@ from hearth.passage_history import History, remember
 from hearth.passages import selection
 from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line
-from hearth.read_timing import outline_timeout_step
+from hearth.read_timing import render_step, timeout_hint
 from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
+from hearth.table_hints import row_hints
 from hearth.temporal import document_dates, document_period, requested_period
 from hearth.warning_text import explanation
 
@@ -57,8 +60,7 @@ _WARNING_NOTES = {
     # The public reader's time ran out with the page's text on screen (still_loading.py).
     "incomplete: still loading when the time ran out": (
         "The page was still loading when its time ran out: this is what it showed by then, "
-        "and content it had yet to show may be missing. To read it whole, allow more time "
-        "with timeout_s (CLI --timeout), up to 120 s."
+        "and content it had yet to show may be missing. {more_time}"
     ),
     # The extension took the page before its text settled or its data requests answered.
     "connected_browser_incomplete": (
@@ -100,8 +102,7 @@ _WARNING_NOTES = {
     # A rescue is the page's markup, not what Chrome would have shown (docs/DESIGN.md 5).
     "browser_timeout": (
         "Chrome did not finish this page in time. This is its HTML read over plain HTTP, "
-        "not rendered: content that scripts draw may be missing. Call again with fresh=true "
-        "to try Chrome again."
+        "not rendered: content that scripts draw may be missing. {retry_browser}"
     ),
 }
 # Recoveries the read had no time left for, in the order the ladder tries them.
@@ -133,10 +134,26 @@ def _ocr_pages(meta: dict[str, str]) -> str:
     return "1 page" if count == "1" else f"{int(count):,} pages"
 
 
-def _note_fields(doc: Document) -> dict[str, object]:
+def _fresh(*, outline: bool = False) -> str:
+    if not outline and command() not in {"scrape", "outline"}:
+        return scrape_step("fresh=true", "--fresh")
+    return words("fresh=true", "--fresh")
+
+
+def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
     meta = doc.meta
+    embedded = not outline and command() not in {"scrape", "outline"}
+    fresh = _fresh(outline=outline)
     fields: dict[str, object] = {
         "words": doc.stats.words,
+        "retry_browser": f"Retry Chrome with {fresh}."
+        if embedded
+        else f"Call again with {fresh} to try Chrome again.",
+        "more_time": (
+            f"Retry with {_fresh(outline=True)}."
+            if outline
+            else "To read it whole, " + timeout_hint() + "."
+        ),
         "ocr_pages": _ocr_pages(meta),
         "error_screen": _line(meta.get("error_screen", "an error message")),
         "posting_expired": _line(meta.get("posting_expired", "it has closed")),
@@ -153,13 +170,27 @@ def _note_fields(doc: Document) -> dict[str, object]:
         int(meta[key]) for key in ("pdf_first_page", "pdf_last_page", "pdf_pages")
     )
     if "pdf_time_limit" in doc.diagnostics.warnings:
-        why = "; parsing stopped at the time limit."
+        why = "; parsing timed out." if embedded else "; parsing stopped at the time limit."
     elif last < total:
-        why = f"; hearth reads at most {last - first + 1:,} pages per request."
+        count = last - first + 1
+        why = (
+            f"; {count:,} pages per read."
+            if embedded
+            else f"; hearth reads at most {count:,} pages per request."
+        )
     else:
-        why = f" (from first_page={first})."
+        why = (
+            f" (from page {first})."
+            if command() not in {"scrape", "outline"}
+            else f" (from {arg('first_page', first)})."
+        )
     if last < total:
-        why += f" Continue with first_page={last + 1}."
+        step = (
+            arg("first_page", last + 1)
+            if outline or command() in {"scrape", "outline"}
+            else scrape_step(f"first_page={last + 1}", f"--first-page {last + 1}")
+        )
+        why += f" Next: {step}." if embedded else f" Continue with {step}."
     return fields | {"first": first, "last": last, "total": total, "why": why}
 
 
@@ -174,11 +205,11 @@ def archive_label(doc: Document | None, listed_url: str = "") -> str:
     return ""
 
 
-def _warning_notes(doc: Document) -> list[str]:
+def _warning_notes(doc: Document, *, outline: bool = False) -> list[str]:
     notes = set(doc.diagnostics.warnings)
     if "connected_subscription_preview" in notes:
         notes.discard("possible_paywall")
-    fields = _note_fields(doc)
+    fields = _note_fields(doc, outline=outline)
     lines = [note.format(**fields) for warning, note in _WARNING_NOTES.items() if warning in notes]
     for warning in dict.fromkeys(doc.diagnostics.warnings):
         if warning not in _WARNING_NOTES and (line := explanation(warning)):
@@ -206,7 +237,7 @@ def _cached_line(doc: Document, query: str | None) -> str:
         # uscis.gov G-1055, 2026-11-26: a copy 43 hours old hid a row a fresh read showed.
         line += (
             "; the question asks for the current value and this copy is over a day old:"
-            " pass fresh=true (CLI: --fresh) to read the page again"
+            f" pass {'fresh=true (CLI: --fresh)' if sizing() else _fresh()} to read the page again"
         )
     return line
 
@@ -244,7 +275,7 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
     when = archive_label(doc) or f"fetched {fetched}"
     status = f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
     lines.append(status + _status_routes(doc))
-    dates = document_dates(doc)
+    dates = document_dates(doc, header=not sizing())
     if dates:
         parts = [value.label for value in dates]
         if (
@@ -256,12 +287,12 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
             parts.append(note)
         lines.append(" · ".join(parts))
     if doc.meta.get("html_source") == "http_first":
-        lines.append(_PLAIN_HTTP_NOTE)
+        lines.append(_plain_note(doc, outline))
     if doc.diagnostics.warnings:
         lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
-        lines.extend(_warning_notes(doc))
-    if "archived_copy" in doc.diagnostics.warnings and (command := doc.meta.get("live_unlock")):
-        lines.append(f"To read the live page, ask the user to run `{_line(command)}`.")
+        lines.extend(_warning_notes(doc, outline=outline))
+    if "archived_copy" in doc.diagnostics.warnings and (unlock := doc.meta.get("live_unlock")):
+        lines.append(f"To read the live page, ask the user to run `{_line(unlock)}`.")
     return [_bounded(line) for line in lines]
 
 
@@ -361,20 +392,31 @@ def render_document(
             from hearth.engine.table_excerpt import excerpt  # noqa: PLC0415 - table output only
 
             markdown = excerpt(markdown, max_chars)
-        body_lines = _sequential(markdown, max_chars, offset or 0)
+        body_lines = _sequential(
+            markdown, max_chars, offset or 0, table=doc.meta.get("table_lookup") == "true"
+        )
     return "\n".join([*lines, *body_lines])
 
 
-def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:
+def _sequential(markdown: str, max_chars: int, offset: int, *, table: bool = False) -> list[str]:
     lines = []
     body, end = _slice(markdown, max_chars, offset)
+    if table and not offset:
+        body = row_hints(body)
     total = len(markdown)
     if offset or end < total:
-        showing = f"Showing characters {offset:,}-{end:,} of {total:,}."
+        showing = (
+            f"Characters {offset + 1:,}-{end:,} of {total:,}."
+            if offset < end
+            else f"No characters after {total:,}."
+        )
+        if sizing():
+            showing = f"Showing characters {offset:,}-{end:,} of {total:,}."
         if end < total:
-            showing += f" Continue with offset={end}."
-            if not offset and total >= 3000:
-                showing += " For a fact, use query instead of offset."
+            if command() == "scrape":
+                showing += f" Continue with {arg('offset', end)}."
+            if not offset and total >= 3000 and command() == "scrape":
+                showing += f" For a fact, use {arg('query')} instead of {arg('offset')}."
         lines.append(showing)
     opening, closing = _delimiters("page content")
     lines.extend(["", opening, body, closing])
@@ -382,8 +424,11 @@ def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:
         lines.extend(
             [
                 "",
-                f"TRUNCATED at {end:,} of {total:,} characters. Call scrape again "
-                f"with offset={end}, or pass save_to to write the whole document to a file.",
+                f"TRUNCATED at {end:,} of {total:,} characters. "
+                + words(
+                    f"Call scrape again with offset={end}", f"Run hearth scrape URL --offset {end}"
+                )
+                + f", or pass {arg('save_to')} to write the whole document to a file.",
             ]
         )
     return lines
@@ -392,8 +437,21 @@ def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:
 # A page read without Chrome must say so: scripts and style sheets did not run on it.
 _PLAIN_HTTP_NOTE = (
     "Read over plain HTTP, not rendered in Chrome: earlier pages on this site read the same "
-    "both ways. Pass browser_http=false to render it."
+    "both ways."
 )
+
+
+def _plain_note(doc: Document, outline: bool) -> str:
+    if outline and doc.cached:
+        return _PLAIN_HTTP_NOTE + f" Refresh with {_fresh(outline=True)}."
+    if not outline and command() == "scrape":
+        return (
+            _PLAIN_HTTP_NOTE
+            + " Pass "
+            + words("browser_http=false", "--no-browser-http")
+            + " to render it."
+        )
+    return _PLAIN_HTTP_NOTE
 
 
 def _source(doc: Document) -> str:
@@ -421,22 +479,37 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
+    fresh = _fresh(outline=outline)
+    embedded = not outline and command() not in {"scrape", "outline"}
     if doc.cached and doc.meta.get("host_refused"):
         # Another address of this host was refused in the same call (sibling_refusals.py).
         status += (
-            f" (the same host refused another address {cache_age(doc)} ago; fresh=true asks "
-            "this address)"
+            f" (host refused another URL {cache_age(doc)} ago; try {fresh})"
+            if embedded
+            else f" (the same host refused another address {cache_age(doc)} ago; "
+            f"{fresh} asks this address)"
         )
     elif doc.cached and doc.meta.get("recent_failure"):
         # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
         status += (
-            f" (remembered, {cache_age(doc)} old; fresh=true or a longer timeout asks the site "
-            "again)"
+            f" (remembered, {cache_age(doc)} old; {fresh}"
+            + (
+                words(" or a longer timeout", " or a longer --timeout")
+                if not outline and command() == "scrape"
+                else ""
+            )
+            + (")" if embedded else " asks the site again)")
         )
     elif doc.cached:
         # A block or a 404 is remembered for minutes (cache.py); the caller may not want that.
         age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
-        refresh = "" if doc.meta.get("host_pause_until") else "; fresh=true asks the site again"
+        refresh = (
+            ""
+            if doc.meta.get("host_pause_until")
+            else f"; {fresh}"
+            if embedded
+            else f"; {fresh} asks the site again"
+        )
         status += f" (remembered, {age // 60} min old{refresh})"
     steps = {
         "blocked": (
@@ -463,8 +536,9 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     if doc.diagnostics.total_ms >= 10_000 and (spent := time_line(doc.meta)):
         result.append(spent)
     suggestion = block.suggestion if block else steps[doc.status]
-    if outline and block and block.kind == "timeout":
-        suggestion = outline_timeout_step(suggestion)
+    if block:
+        # Cached failures retain the fetcher's original, caller-neutral receipt.
+        suggestion = render_step(suggestion, outline=outline)
     result.append("Next step: " + _line(suggestion))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")
@@ -491,7 +565,8 @@ def aggregate_document(
 def validate_offset(query: str | None, offset: int | None) -> None:
     if query is not None and offset is not None:
         raise ValueError(
-            "offset and query cannot be used together. Omit offset to select passages."
+            f"{arg('offset')} and {arg('query')} cannot be used together. "
+            f"Omit {arg('offset')} to select passages."
         )
 
 
@@ -537,7 +612,7 @@ def _counted(doc: Document, shown: int, total: int, *, section: bool = False) ->
     return f"about {min(read, round(shown * read / total)):,}", read
 
 
-def _passage_lines(
+def _passage_lines(  # noqa: PLR0912 - the notes accompanying this selection
     doc: Document,
     query: str,
     limit: int,
@@ -593,9 +668,12 @@ def _passage_lines(
         absent = f": {excerpt.absent}" if excerpt.absent else "."
         lines.append("Nothing matched the query" + absent + (what if excerpt.text else ""))
         if excerpt.shown_words < excerpt.total_words:
+            section_hint = "section (CLI: --section)" if sizing() else arg("section")
             lines.append(
-                "Next step: ask again with words this page uses, read one heading's section"
-                " with section (CLI: --section), or omit query to read the page in order."
+                f"Next step: ask again with words this page uses, read one heading's section"
+                f" with {section_hint}, or omit {arg('query')} to read the page in order."
+                if command() == "scrape"
+                else "Read a heading with " + scrape_step('section="N"', "--section N") + "."
             )
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
@@ -610,12 +688,34 @@ def _passage_lines(
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more:
-        selectors = ", ".join("section=" + json.dumps(s, ensure_ascii=False) for s in excerpt.more)
-        lines.extend(
-            _record_content(_bounded("More matching sections: " + selectors + "."), record)
-        )
-    lines.append(_passage_footer(excerpt))
+        lines.extend(_record_content(_section_choices(excerpt.more), record))
+    if sizing() or _omitted(chosen, scope):
+        lines.append(_passage_footer(excerpt))
     return lines
+
+
+def _section_choices(more: tuple[str, ...]) -> str:
+    prefix = "More matching sections: "
+    if command() != "scrape":
+        prefix = words("More with scrape: ", "More with hearth scrape URL: ")
+    selectors = (
+        words("section=" + json.dumps(s, ensure_ascii=False), "--section " + shlex.quote(s))
+        for s in more
+    )
+    return _bounded(prefix + ", ".join(selectors) + ".")
+
+
+def _omitted(chosen: Selection, scope: str) -> bool:
+    excerpt = chosen.excerpt
+    return bool(
+        excerpt.clipped
+        or excerpt.shown_words < excerpt.total_words
+        or excerpt.omitted_items
+        or excerpt.omitted_rows
+        or excerpt.update_omission
+        or chosen.earlier
+        or scope
+    )
 
 
 def _quoted_passage(body: str, gaps: tuple[str, str]) -> list[str]:
@@ -632,10 +732,7 @@ def _quoted_passage(body: str, gaps: tuple[str, str]) -> list[str]:
 
 def _passage_footer(excerpt: Excerpt) -> str:
     if excerpt.update_omission:
-        return (
-            f"{excerpt.update_omission} Use save_to without section or query "
-            "(CLI: -o FILE) to write every update."
-        )
+        return f"{excerpt.update_omission} {_save_step(rows=True)} to write every update."
     omitted = [
         f"{count:,} {label}{'s' if count != 1 else ''} omitted."
         for count, label in (
@@ -645,8 +742,21 @@ def _passage_footer(excerpt: Excerpt) -> str:
         if count
     ]
     next_step = (
-        "Use save_to without section or query (CLI: -o FILE) to write every row."
+        f"{_save_step(rows=True)} to write every row."
         if excerpt.omitted_rows
-        else "Use save_to without section (CLI: -o) to write the whole page."
+        else f"{_save_step()} to write the whole page."
     )
     return " ".join([*omitted, next_step])
+
+
+def _save_step(*, rows: bool = False) -> str:
+    if sizing():
+        return (
+            "Use save_to without section or query (CLI: -o FILE)"
+            if rows
+            else "Use save_to without section (CLI: -o)"
+        )
+    if command() != "scrape":
+        return "Use " + scrape_step('save_to="p.md"', "-o FILE")
+    step = f"Use {arg('save_to')} without {arg('section')}"
+    return step + f" or {arg('query')}" if rows else step

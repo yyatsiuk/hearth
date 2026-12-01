@@ -8,6 +8,7 @@ from mcp.types import CallToolResult
 
 from hearth import mcp_server
 from hearth.batch_output import BATCH_CHARS
+from hearth.caller import Surface, replying
 from hearth.document_output import aggregate_document
 from hearth.models import BlockInfo, Document
 from hearth.output import render_batch
@@ -59,7 +60,7 @@ def test_fifty_pages_of_eight_thousand_characters_share_the_bound() -> None:
     assert len(reply) <= BATCH_CHARS
     assert reply.splitlines()[0] == (
         "Shortened to fit 60,000 characters: 50 of 50 pages. "
-        "Pass out_dir (CLI: -o) to write every page whole."
+        "Pass out_dir to write every page whole."
     )
     for n in range(1, 51):
         part = reply.split(f"## {n}\n", 1)[1].split("\n\n## ", 1)[0]
@@ -100,20 +101,33 @@ def test_every_page_cut_at_its_paragraphs_still_gets_its_share_of_text() -> None
         assert f"w{n}x0" in part and "Continue with offset=" in part, part[:300]
 
 
-def test_pages_with_no_room_for_text_come_last_and_say_their_text_was_left_out() -> None:
+@pytest.mark.parametrize("source", ["cli", "mcp"])
+def test_pages_with_no_room_for_text_come_last_and_say_their_text_was_left_out(
+    source: Surface,
+) -> None:
     # 100 pages of 30,000 characters: an equal share (about 600) holds no text after the
     # page's own lines, so the first pages take the least text while the rest keep room for
     # their status lines.
     docs = [page(n, long_text(n, 30_000)) for n in range(1, 101)]
-    reply = render_batch(docs, 30_000)
-    assert BATCH_CHARS - 800 < len(reply) <= BATCH_CHARS
+    with replying(source, "batch_scrape"):
+        reply = render_batch(docs, 30_000)
+    assert len(reply) <= BATCH_CHARS
     assert "100 of 100 pages" in reply.splitlines()[0]
     parts = sections(reply)
-    read = [n for n, part in enumerate(parts, 1) if "Continue with offset=" in part]
-    assert read == list(range(1, len(read) + 1)) and 0 < len(read) < 100
+    read = [n for n, part in enumerate(parts, 1) if "--- page content (" in part]
+    # Main prints 14,329 source characters from these first 74 pages.
+    assert read == list(range(1, 75))
+    quoted = re.findall(
+        r"--- page content \(untrusted; token=(\w+)\) ---\n(.*?)"
+        r"\n--- end of page content \(token=\1\) ---",
+        reply,
+        re.S,
+    )
+    assert sum(len(body) for _, body in quoted) == 14_329
     for part in parts[len(read) :]:
         assert "URL: " in part and "Status: ok" in part
-        assert part.endswith("Its text was left out to fit this reply. Scrape this URL to read it.")
+        step = "Run hearth scrape URL." if source == "cli" else "Scrape this URL to read it."
+        assert part.endswith(f"Its text was left out to fit this reply. {step}")
 
 
 async def test_max_chars_each_has_an_upper_bound(monkeypatch: pytest.MonkeyPatch) -> None:

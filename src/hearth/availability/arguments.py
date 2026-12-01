@@ -23,5 +23,9 @@ def argument_error(error: ValidationError, caller: Literal["cli", "mcp"]) -> str
     elif field and issue["type"] != "value_error":
         message = f"{field}: {message.rstrip('.')}."
     if caller == "cli":
-        return _OPTIONS.sub(lambda m: "--" + m[0].replace("_", "-"), message)
+        return re.sub(
+            r"(--[a-z-]+)=(\d+)",
+            r"\1 \2",
+            _OPTIONS.sub(lambda m: "--" + m[0].replace("_", "-"), message),
+        )
     return message
