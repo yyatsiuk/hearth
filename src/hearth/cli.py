@@ -465,14 +465,24 @@ def changes(
         typer.Option(help="YYYY-MM-DD; without it, the current and previous release only"),
     ] = None,
     max_chars: Annotated[
-        int, typer.Option(min=MIN_MAX_CHARS, max=MAX_MAX_CHARS, help="Size of the whole reply")
-    ] = CHANGES_MAX_CHARS,
+        int | None,
+        typer.Option(
+            min=MIN_MAX_CHARS,
+            max=MAX_MAX_CHARS,
+            show_default=str(CHANGES_MAX_CHARS),
+            help="Size of the whole reply",
+        ),
+    ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Releases since a date with their release notes, or a language's latest release."""
     _reply(
         "changes",
-        {"target": target, "since": since, "max_chars": max_chars},
+        {
+            "target": target,
+            "since": since,
+            **({"max_chars": max_chars} if max_chars is not None else {}),
+        },
         json_output=json_output,
     )
 
