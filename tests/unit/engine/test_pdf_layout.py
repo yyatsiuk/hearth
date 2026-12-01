@@ -116,9 +116,7 @@ def test_separate_columns_with_matching_baselines_keep_their_reading_order() -> 
 
 def test_later_painted_word_at_the_end_of_a_wrapping_line() -> None:
     glyphs = (
-        run("The reader ", 50, 100)
-        + run("retry.", 50, 112)
-        + run("MAY", 105, 100, size=8, style=1)
+        run("The reader ", 50, 100) + run("retry.", 50, 112) + run("MAY", 105, 100, size=8, style=1)
     )
     (block,) = text_blocks(glyphs, STYLES)
     assert [line.text for line in block.lines] == ["The reader MAY", "retry."]
