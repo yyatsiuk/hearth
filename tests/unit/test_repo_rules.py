@@ -99,7 +99,7 @@ def test_ci_runs_the_frozen_install_on_a_supported_platform() -> None:
     ), f"{runner} is outside the platforms required by the lock"
 
 
-# The priced-offer kinds (docs/OFFERS_BOUNDARY.md). Everything else under src/hearth is the
+# The priced-offer kinds (hearth/registry.py). Everything else under src/hearth is the
 # core: it imports none of them, and hearth/registry.py loads them by one module name.
 OFFER_PACKAGES = (
     "hearth.availability",

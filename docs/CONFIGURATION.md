@@ -519,7 +519,7 @@ and progress update as each page finishes. A failed page is recorded while the r
 continue, and a crawl never fetches more than its limit. "Same site" means the exact
 hostname and non-default port of the first page's final URL; HTTP and HTTPS are equivalent.
 
-Sitemap indexes are limited to 20 files and 50,000 URLs, with bounded compressed and
+Sitemap indexes are limited to 50 files and 50,000 URLs, with bounded compressed and
 decompressed sizes. Robots redirects may cross hosts (up to five), with policy checked at
 every hop. A robots 4xx response permits crawling; 5xx or a transport failure prevents it
 and appears as an error entry. Wildcards, `$` anchors, longest match and allow-on-tie are

@@ -80,7 +80,7 @@ in seconds.
 - A local documentation library (`library_*`) and release notes for packages (`changes`).
 - Site adapters that use a site's public API or data endpoint (section 6).
 - Optional structured lookups (`offers`): priced travel, cars, products, job postings and
-  rental listings, each an installable part (section 8).
+  rental listings; the core runs without them (section 8, The offer kinds are optional).
 - Per-host policy: deny rules, pacing, concurrency, the private-network guard (section 7).
 - Fixed named egress routes for every fetch path.
 - `hearth unlock <url>`: a person passes a site's check once in an ordinary Chrome window;
@@ -945,7 +945,7 @@ index longer than 30 pages comes back as counts, failures and the path of the fu
 ### The offer kinds are optional
 
 The priced-offer kinds (`cars/`, `homes/`, `jobs/`, `products/`, `availability/`, `offers.py`,
-`cli_cars.py`, `cli_offers.py`, `daemon/offer_*.py`; map in `docs/OFFERS_BOUNDARY.md`) sit
+`cli_cars.py`, `cli_offers.py`, `daemon/offer_*.py`, `availability_types.py`) sit
 behind one seam. The rest of `src/hearth`, the core, imports none of them, and
 `tests/unit/test_repo_rules.py` fails on such an import. `registry.py` imports `hearth.offers`
 by name and keeps what its `register()` returns: the `offers` tool and its dispatch, the
