@@ -4,16 +4,51 @@ from io import BytesIO
 
 import pytest
 from pypdf import PdfReader, PdfWriter
+from pypdf.errors import PdfReadError
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
+from hearth.engine.pdf import _parse_pdf
 from hearth.engine.pdf_source import Rejected, opened
 from tests.support.pdf_builder import remapped_text_pdf
+from tests.unit.engine.test_pdf import resource
 
 
 def text(body: bytes) -> str:
     with opened(body) as pdf:
         assert not isinstance(pdf, Rejected)
         return "\n".join(block.text for block in pdf.page(0).blocks)
+
+
+@pytest.mark.parametrize("failure", [PdfReadError, TypeError])
+def test_font_error_keeps_prior_corrections_and_reads_remaining_pages_with_pdfium(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: type[Exception]
+) -> None:
+    writer = PdfWriter()
+    for label in (b"First", b"Second", b"Third"):
+        body = remapped_text_pdf(label + b" 1\xb13", {177: "00B1"})
+        writer.add_page(PdfReader(BytesIO(body)).pages[0])
+    buffer = BytesIO()
+    writer.write(buffer)
+    attempts = 0
+    original_write = PdfWriter.write
+
+    def fail_second_probe(probe: PdfWriter, stream: BytesIO) -> object:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            raise failure("untrusted input from a font")
+        return original_write(probe, stream)
+
+    monkeypatch.setattr(PdfWriter, "write", fail_second_probe)
+    doc = _parse_pdf(resource(buffer.getvalue()))
+    assert doc.status == "ok" and doc.stats.pages == 3
+    assert "First 1\u20133" in doc.markdown
+    assert "Second 1±3" in doc.markdown
+    assert "Third 1±3" in doc.markdown
+    assert attempts == 2
+    assert caplog.messages == [
+        f"PDF font inspection disabled on page 2 ({failure.__name__}); using PDFium glyphs"
+    ]
 
 
 def test_one_font_can_map_a_dash_and_a_real_sign_to_the_same_unicode() -> None:

@@ -4,6 +4,7 @@ PDFium is not thread-safe; callers run this inside the dedicated parser subproce
 """
 
 import ctypes
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -16,13 +17,15 @@ from hearth.engine.pdf_accents import compose_accents
 from hearth.engine.pdf_font_codes import SUSPECTS
 from hearth.engine.pdf_frame import Frame
 from hearth.engine.pdf_glyphs import Styles, page_glyphs
-from hearth.engine.pdf_layout import text_blocks
+from hearth.engine.pdf_layout import Glyph, text_blocks
 from hearth.engine.pdf_outline import OutlineEntry
 from hearth.engine.pdf_shapes import Shape, page_shapes
 from hearth.engine.pdf_structure import TextBlock
 
 if TYPE_CHECKING:
     from hearth.engine.pdf_font_encodings import FontEncodings
+
+logger = logging.getLogger(__name__)
 
 _HEAD = 1024  # The header may follow up to 1 KiB of junk, as readers allow.
 _TAIL = 2048  # A complete file ends with %%EOF; readers look for it near the end.
@@ -149,6 +152,7 @@ class PdfSource:
         self._document = document
         self._body = body
         self._encodings: FontEncodings | None = None
+        self._font_inspection_failed = False
         self._styles = Styles()
         self.page_count = len(document)
 
@@ -182,6 +186,27 @@ class PdfSource:
         finally:
             page.close()
 
+    def _recover_glyphs(self, number: int, frame: Frame, glyphs: list[Glyph]) -> list[Glyph]:
+        if self._font_inspection_failed or not any(g.text in SUSPECTS for g in glyphs):
+            return glyphs
+        # PDFium has already read this page. Keep its glyphs if the optional inspector
+        # fails to load or handle the input, and skip the inspector for the rest of the read.
+        try:
+            if self._encodings is None:
+                from hearth.engine.pdf_font_encodings import FontEncodings  # noqa: PLC0415
+
+                self._encodings = FontEncodings(self._body)
+            return self._encodings.recover(number, frame, glyphs)
+        except Exception as exc:
+            self._font_inspection_failed = True
+            self._encodings = None
+            logger.warning(
+                "PDF font inspection disabled on page %d (%.80s); using PDFium glyphs",
+                number + 1,
+                type(exc).__name__,
+            )
+            return glyphs
+
     def page(self, number: int) -> PageContent:
         page = self._document[number]
         try:
@@ -191,12 +216,7 @@ class PdfSource:
                 glyphs = page_glyphs(page.raw, textpage.raw, frame, self._styles)
             finally:
                 textpage.close()
-            if any(g.text in SUSPECTS for g in glyphs):
-                if self._encodings is None:
-                    from hearth.engine.pdf_font_encodings import FontEncodings  # noqa: PLC0415
-
-                    self._encodings = FontEncodings(self._body)
-                glyphs = self._encodings.recover(number, frame, glyphs)
+            glyphs = self._recover_glyphs(number, frame, glyphs)
             blocks = text_blocks(compose_accents(glyphs), self._styles.styles)
             shapes = page_shapes(page.raw, frame) if blocks else ()
             links = _links(page.raw, self._document.raw)

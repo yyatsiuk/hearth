@@ -6,7 +6,6 @@ labels at the painted positions.
 """
 
 import ctypes
-import logging
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing
@@ -16,8 +15,6 @@ from typing import Any
 
 import pypdfium2 as pdfium
 from pypdf import PdfReader, PdfWriter
-from pypdf._cmap import get_encoding
-from pypdf.errors import PyPdfError
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject
 from pypdfium2 import raw
 
@@ -25,7 +22,6 @@ from hearth.engine.pdf_font_codes import ENCODINGS, GLYPHS, NAMES, SUSPECTS
 from hearth.engine.pdf_frame import Frame
 from hearth.engine.pdf_layout import Glyph
 
-logger = logging.getLogger(__name__)
 _STANDARD_FACES = {
     "Times-Roman",
     "Times-Bold",
@@ -99,7 +95,11 @@ def _painted_codes(font: DictionaryObject) -> dict[int, int]:
 def _conflicts(font: DictionaryObject) -> dict[int, int]:
     if "/ToUnicode" not in font or not (painted := _painted_codes(font)):
         return {}
-    # Only an explicit map to that glyph's StandardEncoding slot is evidence of this bug.
+    # pypdf 7.2 has no public decoder for the explicit per-code ToUnicode entries.
+    # Its text extractor also applies encoding fallbacks, which cannot prove a conflict.
+    # Load its CMap decoder only here, inside PdfSource's per-document failure guard.
+    from pypdf._cmap import get_encoding  # noqa: PLC0415
+
     _, mapped = get_encoding(font)
     return {code: slot for code, slot in painted.items() if mapped.get(chr(code)) == chr(slot)}
 
@@ -141,7 +141,8 @@ def _label_conflicts(writer: PdfWriter, page: DictionaryObject, marker: int) -> 
             + labels
             + b"]\nendbfrange\nendcmap"
         )
-        font[NameObject("/ToUnicode")] = writer._add_object(cmap)
+        # Clone the dictionary so pypdf registers the new stream as an indirect object.
+        font.update(DictionaryObject({NameObject("/ToUnicode"): cmap}).clone(writer))
         changed = True
     return changed
 
@@ -227,20 +228,7 @@ class FontEncodings:
         )
         if marker is None:
             return glyphs
-        try:
-            labels = self._positions(number, frame, marker)
-        except (
-            PyPdfError,
-            pdfium.PdfiumError,
-            KeyError,
-            ValueError,
-            TypeError,
-            IndexError,
-            OverflowError,
-            RecursionError,
-        ) as exc:
-            logger.debug("Cannot verify font encodings on PDF page %d: %s", number + 1, exc)
-            return glyphs
+        labels = self._positions(number, frame, marker)
         if not labels:
             return glyphs
         # Do not transfer evidence between two glyphs overprinted at the same origin and box.

@@ -1,13 +1,17 @@
 """Regressions for malformed PDFs, page-cap limits and parser subprocess timeouts."""
 
+import os
 import subprocess
 import sys
 import time
 from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
 
 from hearth.engine.direct import RawResource
 from hearth.engine.pdf import PDF_PAGE_CAP, read_pdf
-from tests.support.pdf_builder import PdfBuilder
+from tests.support.pdf_builder import PdfBuilder, remapped_text_pdf
 
 
 def resource(body: bytes) -> RawResource:
@@ -39,6 +43,29 @@ def test_html_served_as_pdf_is_invalid(tmp_path, monkeypatch) -> None:
     document = read_pdf(resource(b"<!doctype html><title>Not found</title><p>Gone</p>"))
     assert document.status == "error"
     assert document.block is not None and document.block.kind == "invalid_pdf"
+
+
+@pytest.mark.parametrize(
+    ("filename", "fault"),
+    [
+        ("pypdf.py", "raise ImportError('inspection unavailable')"),
+        ("sitecustomize.py", "from pypdf import _cmap\ndel _cmap.get_encoding"),
+    ],
+)
+def test_missing_font_inspector_keeps_pdfium_text_and_logs_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    filename: str,
+    fault: str,
+) -> None:
+    (tmp_path / filename).write_text(fault)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path), prepend=os.pathsep)
+    body = remapped_text_pdf(b"1\xb13", {177: "00B1"}, encoding=b"/StandardEncoding")
+    document = read_pdf(resource(body))
+    assert document.status == "ok", document.error
+    assert "1±3" in document.markdown
+    assert len([msg for msg in caplog.messages if "font inspection disabled" in msg]) == 1
 
 
 def test_complete_pdf_with_broken_xref_offsets_is_read(tmp_path, monkeypatch) -> None:

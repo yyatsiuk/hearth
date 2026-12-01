@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -392,6 +393,10 @@ def read_pdf(
                 process.kill()
                 process.wait()
                 return _failure(base, "timeout", "PDF parsing timed out")
+        # A successful parse can still have fallen back to PDFium's original glyphs.
+        notice = directory / "font-warning.txt"
+        if notice.is_file():
+            logger.warning("%s", notice.read_text(encoding="utf-8").rstrip())
         output = directory / "document.json"
         if process.returncode or not output.is_file():
             kind, reason = _exit_reason(process.returncode, directory / "stderr.txt")
@@ -402,7 +407,18 @@ def read_pdf(
 
 def _worker(directory: Path, stop: float, first_page: int, *, searching: bool) -> None:
     raw = RawResource.load(directory / "input")
-    document = _parse_pdf(raw, first_page, stop - time.time(), searching=searching)
+    # Carry only the reader's own diagnostic across the process boundary. Native stderr
+    # can contain arbitrary messages from the PDF and is reserved for process failures.
+    source_log = logging.getLogger(PdfSource.__module__)
+    with closing(
+        logging.FileHandler(directory / "font-warning.txt", encoding="utf-8", delay=True)
+    ) as notice:
+        notice.setLevel(logging.WARNING)
+        source_log.addHandler(notice)
+        try:
+            document = _parse_pdf(raw, first_page, stop - time.time(), searching=searching)
+        finally:
+            source_log.removeHandler(notice)
     (directory / "document.json").write_text(document.model_dump_json())
 
 
