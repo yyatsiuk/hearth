@@ -607,7 +607,10 @@ def _passage_lines(
         )
         if count
     ]
-    lines.append(
-        " ".join([*omitted, "Use save_to without section (CLI: -o) to write the whole page."])
+    next_step = (
+        "Use save_to without section or query (CLI: -o FILE) to write every row."
+        if excerpt.omitted_rows
+        else "Use save_to without section (CLI: -o) to write the whole page."
     )
+    lines.append(" ".join([*omitted, next_step]))
     return lines
