@@ -134,6 +134,7 @@ def test_omitted_rows_point_to_the_real_table_section() -> None:
 
     assert "showed cracking after frost" in selected.excerpt.text
     assert "Trials" in selected.excerpt.more
+    assert selected.excerpt.more_sections == 1
     assert len(selected.excerpt.text) <= 135
 
 

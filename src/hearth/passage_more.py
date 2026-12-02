@@ -40,16 +40,21 @@ def matching_sections(
     visible: tuple[Block, ...],
     eligible: Iterable[int],
     names: dict[int, str] | None,
+    *,
+    partial: bool = False,
 ) -> tuple[tuple[str, ...], int]:
     paths = {b.path: tuple(h.number for h in b.path if not h.caption and not h.table) for b in page}
     roots = {path[0] for path in paths.values() if path}
-    # The page title encloses everything. A section shown already, even as an
-    # ancestor's breadcrumb, is not a separate unseen section to read next.
-    shown = {h.number for b in visible for h in b.path if not h.caption and not h.table}
+    # A named or fitting selection points to other sections. When the budget
+    # rejects a match, a partly shown section can still supply its remaining rows.
+    shown = {h.number for b in visible for h in b.path} if not partial else set()
     if len(roots) == 1:
         shown.update(roots)
+    delivered = set(visible) if partial else set()
     other = dict.fromkeys(
-        path[-1] for i in eligible if (path := paths[page[i].path]) and path[-1] not in shown
+        path[-1]
+        for i in eligible
+        if page[i] not in delivered and (path := paths[page[i].path]) and path[-1] not in shown
     )
     if not other:
         return (), 0

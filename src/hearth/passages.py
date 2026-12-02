@@ -685,7 +685,7 @@ def _ranked(
         for i in c.unit.indices
         if evidence.body[i] and i not in repeats and i not in copies
     )
-    more, count = matching_sections(markdown, page, visible, eligible, names)
+    more, count = matching_sections(markdown, page, visible, eligible, names, partial=True)
     ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
     reserved_copies = (copies[i] for group in pinned for i in group if i in copies)
     earlier = tuple(dict.fromkeys(chain(ranked_copies, reserved_copies, neighbors_seen)))

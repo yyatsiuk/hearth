@@ -797,7 +797,10 @@ def _passage_lines(
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more or excerpt.more_sections:
-        lines.extend(_record_content(_section_choices(excerpt.more, excerpt.more_sections), record))
+        choices = _section_choices(
+            excerpt.more, excerpt.more_sections, partial=excerpt.budget_limited
+        )
+        lines.extend(_record_content(choices, record))
     if sizing() or (not whole and _omitted(chosen, scope)):
         lines.append(_passage_footer(excerpt))
     return lines
@@ -830,12 +833,14 @@ def _match_notes(chosen: Selection, absence: str) -> list[str]:
     return lines
 
 
-def _section_choices(more: tuple[str, ...], count: int) -> str:
+def _section_choices(more: tuple[str, ...], count: int, *, partial: bool = False) -> str:
     label = (
         f"{count} more matching section{'s' if count != 1 else ''}"
         if count
         else "More matching sections"
     )
+    if partial and count:
+        label = f"More matches in {count} section{'s' if count != 1 else ''}"
     if not more:
         return label + "."
     if command() != "scrape":
