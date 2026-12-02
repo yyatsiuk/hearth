@@ -58,7 +58,7 @@ def _searched(r: ProductReport) -> str:
     if len(r.searched) > 1:
         first, second = r.searched[0], r.searched[1]
         stores = f"{r.second_stores} store{'s' if r.second_stores != 1 else ''}"
-        return f' · searched "{first}", then "{second}" at {stores}: no store page had the first'
+        return f' · searched "{first}", then "{second}" at {stores}: no store confirmed the first'
     if r.searched and (r.searched[0] != r.query.search_text or r.second_skipped):
         why = f" ({r.second_skipped})" if r.second_skipped else ""
         return f' · searched "{r.searched[0]}"{why}'
@@ -113,7 +113,7 @@ def _summary(s: Summary, r: ProductReport) -> str:
         parts.append(_unconfirmed(s))
     if s.list_price is not None:
         parts.append(f"list price {_usd(s.list_price)} ({s.list_price_store})")
-    flagged = sum(1 for o in r.offers if o.flags)
+    flagged = sum(1 for o in r.offers if o.flags and o.unconfirmed_reason is None)
     if flagged:
         parts.append(f"{flagged} offer{'s' if flagged > 1 else ''} with a check not counted")
     return "Summary · " + " · ".join(parts)
@@ -137,11 +137,13 @@ def _condition(o: Offer) -> str | None:
     return text
 
 
-def _row(index: int, o: Offer, variants: bool) -> str:
+def _row(index: int, o: Offer, variants: bool, *, label_via: bool = False) -> str:
     """Only what the page states; the JSON names what it did not (`not_stated`)."""
     row = o.listing
     price = f"from {_usd(row.price)}" if row.price_range else _usd(row.price)
     store = row.store + (f", {THROUGH}" if row.owner else "")
+    if label_via and row.via:
+        store += f" via {row.via}"
     store += f" (also on {', '.join(o.also_via)})" if o.also_via else ""
     seller = {"store": "sold by the store", "marketplace seller": "marketplace seller"}
     seller_label = seller.get(row.sold_by or "")
@@ -158,6 +160,7 @@ def _row(index: int, o: Offer, variants: bool) -> str:
         " · ".join(v for _, v in o.variant) if variants and o.variant else None,
         *o.flags,
         o.note,
+        o.unconfirmed_reason,
     ]
     return f"{index}. " + " · ".join(f for f in fields if f) + f" · <{row.url}>"
 
@@ -174,13 +177,18 @@ def _legend(shown: tuple[Offer, ...]) -> str | None:
 def _rows(r: ProductReport) -> list[str]:
     shown = r.offers[: r.query.limit]
     variants = bool(r.variants)
+    mixed = any(o.unconfirmed_reason and o.listing.via is None for o in shown)
     lines: list[str] = []
     for index, offer in enumerate(shown, 1):
-        via = offer.listing.via
-        if via and (index == 1 or shown[index - 2].listing.via is None):
-            vias = ", ".join(dict.fromkeys(o.listing.via for o in shown if o.listing.via))
-            lines.append(f"Through {vias} only, not confirmed on a store page:")
-        lines.append(_row(index, offer, variants))
+        if not offer.confirmed_on_store_page and (
+            index == 1 or shown[index - 2].confirmed_on_store_page
+        ):
+            if mixed:
+                lines.append("Offers not confirmed on a store page:")
+            else:
+                vias = ", ".join(dict.fromkeys(o.listing.via for o in shown if o.listing.via))
+                lines.append(f"Through {vias} only, not confirmed on a store page:")
+        lines.append(_row(index, offer, variants, label_via=mixed))
     if len(r.offers) > len(shown):
         lines.append(f"{len(r.offers) - len(shown)} more offers in the JSON reply.")
     if legend := _legend(shown):
@@ -201,7 +209,7 @@ def _sources(r: ProductReport) -> list[str]:
         f"{_name(s.source)}{f', {THROUGH},' if s.owner else ''} {s.read} offers, "
         f"{s.matched} for this product"
         + (f" ({s.ranges} with only a range, no selected-item price)" if s.ranges else "")
-        + (f" ({s.unstated_condition} with no stated condition)" if s.unstated_condition else "")
+        + (f" ({s.unconfirmed_terms} unconfirmed)" if s.unconfirmed_terms else "")
         for s in r.sources
     ]
     seen = {s.source for s in r.sources}
@@ -232,10 +240,10 @@ def _sources(r: ProductReport) -> list[str]:
 def render(r: ProductReport) -> str:
     q = r.query
     lines = [_header(r)]
-    if r.summary is None:
+    if r.summary is None and not r.offers:
         lines.append(f"No offer for {q.search_text} at the stores read.")
     else:
-        lines.append(_summary(r.summary, r))
+        lines.append(_summary(r.summary, r) if r.summary else "No confirmed store price.")
         lines.extend(_rows(r))
         if r.variants:
             lines.append(_variants(r.variants))

@@ -82,7 +82,7 @@ def _exclusion(q: ProductQuery, offer: Offer) -> str | None:
     low, high = q.min_price, q.max_price
     if (low is not None and row.price < low) or (high is not None and row.price > high):
         return "outside the price bounds"
-    return unpriced_reason(row) or condition_exclusion(q.market, row)
+    return unpriced_reason(row) or condition_exclusion(q.market, row, allow_unstated=True)
 
 
 def _pinned(q: ProductQuery) -> frozenset[str]:
@@ -125,14 +125,19 @@ def _compatible(a: Offer, b: Offer) -> bool:
     return all(right[k] == v for k, v in left.items() if k in right)
 
 
-def _join_aggregators(offers: list[Offer]) -> list[Offer]:
+def _join_aggregators(q: ProductQuery, offers: list[Offer]) -> list[Offer]:
     """An aggregator row joins the merchant's own row at the same price and a compatible
     variant; the store's own row, with its condition and seller, is the one kept."""
     joined = list(offers)
     dropped: set[int] = set()
     for index, offer in enumerate(offers):
         row = offer.listing
-        if row.via is None or offer.verdict != "match":
+        if (
+            row.via is None
+            or offer.verdict != "match"
+            or condition_exclusion(q.market, row, allow_unstated=True)
+            or unpriced_reason(row)
+        ):
             continue
         match = next(
             (
@@ -141,6 +146,12 @@ def _join_aggregators(offers: list[Offer]) -> list[Offer]:
                 if own.listing.via is None
                 and own.verdict == "match"
                 and (condition(own.listing) is not None or condition(row) is None)
+                and (
+                    own.listing.sold_by is not None
+                    or row.sold_by is None
+                    or condition_exclusion(q.market, own.listing, allow_unstated=True)
+                    or unpriced_reason(own.listing)
+                )
                 and (own.listing.store, own.listing.price) == (row.store, row.price)
                 and _compatible(own, offer)
             ),
@@ -157,12 +168,13 @@ def _join_aggregators(offers: list[Offer]) -> list[Offer]:
 def _flag(offers: list[Offer], pinned: frozenset[str]) -> list[Offer]:
     """Each offer against its variant's median, or the product's when the variant is thin."""
     groups: dict[Variant, list[Decimal]] = {}
-    for offer in offers:
+    sample = [o for o in offers if o.unconfirmed_reason is None]
+    for offer in sample:
         groups.setdefault(_key(offer, pinned), []).append(offer.listing.price)
-    every = [o.listing.price for o in offers]
+    every = [o.listing.price for o in sample]
     flagged = []
     for offer in offers:
-        prices = groups[_key(offer, pinned)]
+        prices = groups.get(_key(offer, pinned), [])
         prices = prices if len(prices) >= 3 else every
         far = len(prices) >= 3 and offer.listing.price < _FAR_BELOW * median(prices)
         regular = offer.listing.regular
@@ -197,7 +209,7 @@ def _differs(offers: list[Offer]) -> list[Offer]:
         own = [
             i
             for i, o in enumerate(kept)
-            if o.listing.via is None and o.listing.store == row.store and _compatible(o, offer)
+            if o.confirmed_on_store_page and o.listing.store == row.store and _compatible(o, offer)
         ]
         if not own:
             continue
@@ -218,7 +230,55 @@ def _not_stated(offer: Offer) -> Offer:
         "shipping": row.shipping,
         "sold_by": row.sold_by,
     }
-    return offer.model_copy(update={"not_stated": tuple(k for k, v in fields.items() if v is None)})
+    missing = tuple(k for k, v in fields.items() if v is None)
+    # The store's own stock defaults to new. Every other missing sale term needs verification.
+    terms = []
+    if row.condition is None and not (row.sold_by == "store" and row.via is None):
+        terms.append("condition")
+    if row.sold_by is None:
+        terms.append("seller")
+    return offer.model_copy(
+        update={
+            "not_stated": missing,
+            "unconfirmed_reason": f"{' and '.join(terms)} not stated" if terms else None,
+        }
+    )
+
+
+def _already_verified(lead: Offer, verified: list[Offer]) -> bool:
+    """Target can repeat a selected item's card with only the same-tab navigation fragment."""
+    row = lead.listing
+    if row.source != "target" or row.via:
+        return False
+    url = row.url.removesuffix("#lnk=sametab")
+    for offer in verified:
+        own = offer.listing
+        if (
+            own.source == row.source
+            and own.via is None
+            and own.sold_by == "store"  # Marketplace labels can refer to different merchants.
+            and own.url != row.url
+            and own.url.removesuffix("#lnk=sametab") == url
+            and own.price == row.price
+            and _compatible(offer, lead)
+            and row.sold_by in {None, own.sold_by}
+            and row.condition in {None, own.condition or "new"}
+            and row.membership == own.membership
+            and all(
+                given is None or given == covered
+                for given, covered in (
+                    (row.stock, own.stock),
+                    (row.stock_where, own.stock_where),
+                    (row.shipping, own.shipping),
+                    (row.regular, own.regular),
+                    (row.sale_end, own.sale_end),
+                    (row.list_price, own.list_price),
+                )
+            )
+            and (not row.sale or own.sale)
+        ):
+            return True
+    return False
 
 
 def _summary(offers: list[Offer], groups: int, by_version: bool = False) -> Summary | None:
@@ -332,29 +392,39 @@ def assemble(
     notes: tuple[str, ...],
 ) -> ProductReport:
     # Joined before the filters, so an aggregator row takes the store row's condition.
-    offers = _join_aggregators(_verdicts(q, rows))
+    offers = _join_aggregators(q, _verdicts(q, rows))
     pinned = _pinned(q)
     left: Counter[str] = Counter()
-    unstated: Counter[str] = Counter()
-    confirmed: list[Offer] = []
+    eligible: list[Offer] = []
     for offer in offers:
         if reason := _exclusion(q, offer):
             left[reason] += 1
-            if reason.endswith("with no stated condition"):
-                unstated[offer.listing.source] += 1
         else:
-            confirmed.append(offer)
+            eligible.append(_not_stated(offer))
+    confirmed = _differs([o for o in eligible if o.unconfirmed_reason is None])
     pinned = _single_valued(confirmed, pinned)
-    confirmed = [_not_stated(o) for o in _flag(_differs(confirmed), pinned)]
-    # Store-page rows first, then rows seen only through an aggregator; in each, offers with
-    # a check follow the trusted ones, cheapest first.
-    confirmed.sort(
-        key=lambda o: (o.listing.via is not None, bool(o.flags), o.listing.price, o.listing.store)
+    leads = [
+        o
+        for o in eligible
+        if o.unconfirmed_reason is not None and not _already_verified(o, confirmed)
+    ]
+    ranked = sorted(
+        _flag([*confirmed, *leads], pinned),
+        key=lambda o: (
+            not o.confirmed_on_store_page,
+            o.listing.via is not None,
+            bool(o.flags),
+            o.listing.price,
+            o.listing.store,
+        ),
     )
+    confirmed = [o for o in ranked if o.unconfirmed_reason is None]
     variants = _variant_lines(confirmed, pinned)
     sources = Counter(r.source for r in rows)
     through = {r.source for r in rows if r.owner}
-    matched = Counter(o.listing.source for o in confirmed)
+    matched = Counter(o.listing.source for o in ranked)
+    unresolved = Counter(o.listing.source for o in leads)
+    unstated = Counter(o.listing.source for o in leads if o.listing.condition is None)
     ranged = Counter(
         o.listing.source for o in offers if o.verdict == "match" and o.listing.price_range
     )
@@ -362,9 +432,9 @@ def assemble(
         query=q,
         offers_read=len(rows),
         products=_products(offers, pinned),
-        matched=len(confirmed),
-        stores=len({o.listing.store for o in confirmed}),
-        offers=tuple(confirmed),
+        matched=len(ranked),
+        stores=len({o.listing.store for o in ranked}),
+        offers=tuple(ranked),
         summary=_summary(
             confirmed,
             max(1, len(variants)),
@@ -380,6 +450,7 @@ def assemble(
                 owner=s in through,
                 ranges=ranged[s],
                 unstated_condition=unstated[s],
+                unconfirmed_terms=unresolved[s],
             )
             for s, n in sources.items()
         ),

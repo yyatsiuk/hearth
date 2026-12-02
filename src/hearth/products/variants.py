@@ -26,16 +26,19 @@ def condition(listing: ProductIdentity) -> Condition | None:
     return None
 
 
-def condition_exclusion(market: Market, row: Listing) -> str | None:
+def condition_exclusion(
+    market: Market, row: Listing, *, allow_unstated: bool = False
+) -> str | None:
     stated = condition(row)
     if stated is None:
         if row.condition_text:
             return "offers with an unrecognized condition"
         if row.sold_by == "store" and row.via is None:
             return None if market == "new" else "new"
-        if row.sold_by == "marketplace seller":
-            return "marketplace offers with no stated condition"
-        return "offers with no stated condition"
+        if allow_unstated:
+            return None
+        prefix = "marketplace " if row.sold_by == "marketplace seller" else ""
+        return f"{prefix}offers with no stated condition"
     used = stated != "new"
     if used != (market == "used"):
         return "refurbished, open box or used" if used else "new"

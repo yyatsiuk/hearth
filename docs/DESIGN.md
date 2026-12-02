@@ -1011,7 +1011,7 @@ again with a second wording only when none showed the product. Identity decides 
 stated model number must agree, otherwise the title must hold every word of the make and
 model; accessories, bundles, parts, other tiers ("Pro", "Max") and carrier-locked phones are
 counted and left out. Store prices require the requested variant and condition. Unstated condition counts as new only for the store’s own stock and is labelled. Unresolved ranges and withdrawn offers are excluded.
-A lower aggregator price is shown separately, and an offer far below its variant's median
+Matching offers with an unverified condition or seller appear with aggregator leads, outside store-price statistics. A lower aggregator price is shown separately, and an offer far below its variant's median
 is flagged. Pickup and store stock are left out: each page answers them for a store it chose
 itself. A kind of product (`query`) names the cheapest three distinct products, never one. A store whose search refuses the public reader can be read once through
 the user's connected browser only when its origin is in `[connected_offers_search]`, off by
