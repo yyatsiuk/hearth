@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import pytest
 
 from hearth.engine.scroll_activity import ScrollActivity
+from hearth.engine.scroll_items import ScrollGrowth
 
 
 @pytest.mark.parametrize("signal", ["text", "height", "section"])
@@ -118,3 +119,24 @@ def test_response_grace_only_follows_responses_that_carry_data(
         assert activity.pending(1000, 6000, False) is grace
         # Any request means the scroll stirred the page: the final window stays full.
         assert not activity.inert
+
+
+@pytest.mark.parametrize(
+    ("initial", "end", "viewport", "count", "text", "expected"),
+    [
+        (1200, 2500, 1400, 6, True, "6 items observed"),
+        (1200, 2500, 1400, 0, True, "90 words read"),
+        (1200, 2500, 1400, 0, False, None),  # an image moved the end
+        (1200, 2500, 2500, 6, True, None),  # reached the new end
+        (8000, 8000, 1400, 6, True, None),  # within a long, fixed layout
+    ],
+)
+def test_scroll_warning_uses_observed_growth_and_the_new_page_end(
+    initial: int, end: int, viewport: int, count: int, text: bool, expected: str | None
+) -> None:
+    sample = ScrollGrowth(initial, end, viewport, count, text)
+    warnings = sample.warnings(90)
+    if expected:
+        assert len(warnings) == 1 and expected in warnings[0]
+    else:
+        assert not warnings
