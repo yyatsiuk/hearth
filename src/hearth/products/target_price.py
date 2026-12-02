@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
-from hearth.products.contracts import ProductPage
+from hearth.models import Document
 from hearth.products.text import money
 
 # Target's selected item heading is followed by an optional ratings/questions link, the
@@ -27,7 +27,7 @@ def selected_id(url: str) -> str | None:
     return child[0] if len(child) == 1 and child[0].isdigit() else None
 
 
-def online_terms(page: ProductPage, name: str) -> tuple[Decimal | None, str | None]:
+def online_terms(page: Document, name: str) -> tuple[Decimal | None, str | None]:
     headings = list(re.finditer(r"^# (.+)$", page.markdown, flags=re.M))
     if len(headings) != 1 or headings[0][1].strip().casefold() != name.casefold():
         return None, None

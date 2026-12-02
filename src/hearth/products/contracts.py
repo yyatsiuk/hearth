@@ -116,6 +116,7 @@ class SourceLine(Frozen):
     read: int
     matched: int
     ranges: int = 0
+    unstated_condition: int = 0
     owner: bool = False
 
 

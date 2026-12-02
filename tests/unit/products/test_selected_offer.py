@@ -1,5 +1,6 @@
 """A family card's low endpoint and a different SKU are not a selected offer."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -21,7 +22,9 @@ def card(name: str, price: str, url: str = ITEM, *labels: str) -> Card:
     return Card(href=url, labels=(name,), texts=(price, name, *labels))
 
 
-async def result(cards: tuple[Card, ...], detail: str = "", final: str = ITEM) -> str:
+async def result(
+    cards: tuple[Card, ...], detail: str = "", final: str = ITEM, *, state: tuple[str, ...] = ()
+) -> str:
     async def read(target: ReadTarget) -> ProductPage:
         details = target.role == "detail"
         return ProductPage(
@@ -32,6 +35,7 @@ async def result(cards: tuple[Card, ...], detail: str = "", final: str = ITEM) -
             cards=() if details else cards,
             markdown=detail if details else "",
             title=f"{NAME} - Black : Target" if details else "Search",
+            state=state if details else (),
         )
 
     return render(await service.research(Q, read, shops={"target": SHOPS["target"]}))
@@ -46,7 +50,13 @@ async def test_range_needs_the_selected_items_own_price(monkeypatch: pytest.Monk
         f"# {NAME} - Black\n\n[2 Questions]({ITEM})\n\n$240.00\n\nWhen purchased online\n"
         "\n---\n\n2 Year Protection Plan\n\n$12.00\n"
     )
-    reply = await result((family, wrong, used), detail)
+    selected = {
+        "@type": "Product",
+        "sku": "40002",
+        "name": f"{NAME} - Black",
+        "itemCondition": "https://schema.org/NewCondition",
+    }
+    reply = await result((family, wrong, used), detail, state=(json.dumps(selected),))
     assert "lowest $240.00 at Target" in reply
     assert "online price" in reply
     for price in ("125.00", "95.00", "85.00", "12.00"):
@@ -84,7 +94,7 @@ async def test_unavailable_and_unpriced_matching_cards_explain_a_store_zero() ->
 async def test_the_requested_pack_is_not_a_bundle_or_a_different_part() -> None:
     q = ProductQuery(model="Luma Pebble 4 pack ZZ4100/A")
     cards = tuple(
-        card(f"Luma Pebble {n}-Pack {part}", price, ITEM.replace("40001", str(i)))
+        card(f"Luma Pebble {n}-Pack {part}", price, ITEM.replace("40001", str(i)), "New")
         for i, (n, part, price) in enumerate(
             [(4, "ZZ4100/A", "$74.00"), (8, "ZZ4100/A", "$60.00"), (4, "ZZ4100/AB", "$50.00")],
             start=45000,
@@ -103,8 +113,10 @@ async def test_the_requested_pack_is_not_a_bundle_or_a_different_part() -> None:
 async def test_jacket_and_hooded_jacket_are_distinct_named_styles() -> None:
     name = "Lumen Ridge Insulated Jacket"
     cards = (
-        card(name, "$190.00"),
-        card("Lumen Ridge Hooded Insulated Jacket", "$128.00", ITEM.replace("40001", "40004")),
+        card(name, "$190.00", ITEM, "New"),
+        card(
+            "Lumen Ridge Hooded Insulated Jacket", "$128.00", ITEM.replace("40001", "40004"), "New"
+        ),
     )
 
     async def read(target: ReadTarget) -> ProductPage:
@@ -147,6 +159,7 @@ async def test_stock_at_one_store_does_not_withdraw_a_shippable_offer() -> None:
                 "Out of stock",
                 "at Example Store",
                 "Free shipping",
+                "New",
             ),
         )
     )
@@ -167,3 +180,32 @@ async def test_a_marketplace_condition_badge_overrides_an_unqualified_title() ->
     )
     assert "0 for this product" in reply and "lowest" not in reply
     assert "refurbished, open box or used" in reply
+
+
+async def test_an_unmarked_store_price_is_not_a_new_price() -> None:
+    reply = await result((card(f"{NAME} Black", "$129.00"),))
+    assert "1 with no stated condition" in reply and "0 for this product" in reply
+    assert "$129.00" not in reply
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+async def test_a_different_priced_offer_cannot_supply_the_displayed_condition(
+    multiple: bool,
+) -> None:
+    new = {
+        "@type": "Offer",
+        "priceCurrency": "USD",
+        "price": 240,
+        "itemCondition": "https://schema.org/NewCondition",
+    }
+    cheaper = {**new, "price": 129, "itemCondition": "https://schema.org/RefurbishedCondition"}
+    selected = {
+        "@type": "Product",
+        "sku": "40002",
+        "name": f"{NAME} - Black",
+        "itemCondition": "https://schema.org/NewCondition",
+        "offers": [new, cheaper] if multiple else new,
+    }
+    body = f"# {NAME} - Black\n\n$129.00\n\nWhen purchased online"
+    reply = await result((card(NAME, "$125.00 - $240.00"),), body, state=(json.dumps(selected),))
+    assert "$129.00" not in reply and "1 with no stated condition" in reply

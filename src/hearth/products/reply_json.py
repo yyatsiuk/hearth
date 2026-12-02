@@ -75,6 +75,7 @@ def report_json(r: ProductReport) -> str:
             s.source: {"read": s.read, "matched": s.matched}
             | ({"owner_browser": True} if s.owner else {})
             | ({"price_range_only": s.ranges} if s.ranges else {})
+            | ({"condition_unstated": s.unstated_condition} if s.unstated_condition else {})
             for s in r.sources
         },
         "sources": coverage,

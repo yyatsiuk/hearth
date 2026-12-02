@@ -17,10 +17,11 @@ from hearth.models import Frozen
 from hearth.products.contracts import Listing
 from hearth.products.identity import part_number, with_add_on
 from hearth.products.labels import label
-from hearth.products.lexicon import BUNDLE, CONDITIONS, CONNECTORS, MEASURE, PARTS
-from hearth.products.query import _Feature, _Price, _selector
+from hearth.products.lexicon import BUNDLE, CONNECTORS, MEASURE, PARTS
+from hearth.products.query import Market, _Feature, _Price, _selector
 from hearth.products.stock import unpriced_reason
 from hearth.products.text import compact, has_phrase, normalize, words
+from hearth.products.variants import condition_exclusion
 
 # Words before the brand in a title ("Restored", "65 Inch Class LG ...").
 _SKIP = frozenset(
@@ -45,7 +46,7 @@ class CategoryQuery(Frozen):
 
     query: Annotated[StrictStr, AfterValidator(_selector)]
     features: Annotated[tuple[_Feature, ...], Field(max_length=6)] = ()
-    market: str = "new"
+    market: Market = "new"
     min_price: _Price | None = None
     max_price: _Price | None = None
     limit: Annotated[int, Field(ge=1, le=LIMIT_CAP)] = 10
@@ -105,13 +106,10 @@ def _excluded(q: CategoryQuery, row: Listing) -> str | None:
         return "accessories"
     if BUNDLE.search(normalize(row.title)) or with_add_on(row.title):
         return "bundles"
-    used = any(p.search(row.title) for p, value in CONDITIONS)
-    if used != (q.market == "used"):
-        return "refurbished, open box or used" if used else "new"
     low, high = q.min_price, q.max_price
     if (low is not None and row.price < low) or (high is not None and row.price > high):
         return "outside the price bounds"
-    return unpriced_reason(row)
+    return unpriced_reason(row) or condition_exclusion(q.market, row)
 
 
 def _identity(row: Listing) -> tuple[str, str | None, str | None, str | None]:

@@ -25,6 +25,8 @@ _SINGULAR = {
     "bundles": "bundle",
     "accessories": "accessory",
     "other products": "other product",
+    "offers with no stated condition": "offer with no stated condition",
+    "marketplace offers with no stated condition": "marketplace offer with no stated condition",
     "price ranges without a selected-item price": "price range without a selected-item price",
 }
 
@@ -196,6 +198,7 @@ def _sources(r: ProductReport) -> list[str]:
         f"{_name(s.source)}{f', {THROUGH},' if s.owner else ''} {s.read} offers, "
         f"{s.matched} for this product"
         + (f" ({s.ranges} with only a range, no selected-item price)" if s.ranges else "")
+        + (f" ({s.unstated_condition} with no stated condition)" if s.unstated_condition else "")
         for s in r.sources
     ]
     seen = {s.source for s in r.sources}

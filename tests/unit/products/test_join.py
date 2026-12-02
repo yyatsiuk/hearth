@@ -19,6 +19,7 @@ def _row(source: str, store: str, title: str, price: str, **extra: object) -> Li
         "store": store,
         "title": title,
         "price": Decimal(price),
+        "condition_text": "New",
         "url": f"https://{source}.example.com/p/{abs(hash((title, price, store)))}",
         "ref": ref,
     }
@@ -217,3 +218,11 @@ def test_a_console_with_a_game_the_call_also_found_is_a_bundle() -> None:
     report = assemble(switch, rows, (), ())
     assert [o.listing.price for o in report.offers] == [Decimal("499.00")]
     assert dict(report.left_out) == {"bundles": 1, "other products": 1}
+
+
+def test_a_store_with_no_condition_cannot_consume_a_labeled_aggregator_lead() -> None:
+    own = _row("shop", "Shop", BLACK, "199.99", condition_text=None)
+    via = _row("bing", "Shop", BLACK, "199.99", condition="new", via="Bing Shopping")
+    report = assemble(SONY, (own, via), (), ())
+    assert report.matched == 1 and report.offers[0].listing.via == "Bing Shopping"
+    assert report.summary is not None and report.summary.lowest is None

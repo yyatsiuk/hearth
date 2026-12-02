@@ -39,8 +39,9 @@ class Shop:
     def origin(self) -> str:
         return f"https://{self.host}"
 
-    def search_url(self, text: str) -> str:
-        return f"https://{self.host}{self.search}{quote_plus(text)}"
+    def search_url(self, text: str, *, new_only: bool = False) -> str:
+        facet = "&N=4814" if new_only and self.key == "newegg" else ""
+        return f"https://{self.host}{self.search}{quote_plus(text)}{facet}"
 
     def matches(self, url: str) -> bool:
         parts = urlsplit(url)

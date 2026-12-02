@@ -22,7 +22,7 @@ from hearth.products.owner import FAILED
 from hearth.products.query import ProductQuery
 from hearth.products.stock import unpriced_reason
 from hearth.products.text import normalize, words
-from hearth.products.variants import condition, missing_feature, variant
+from hearth.products.variants import condition, condition_exclusion, missing_feature, variant
 
 # An offer under 60% of its variant's median is more often a part, a used unit or a wrong
 # listing than a deal (the Restored XM6 at $266 against $348 new, 2026-11-26), so it is shown
@@ -36,13 +36,14 @@ _LEFT_OUT = {
     "other": "other products",
     "unconfirmed": "unconfirmed",
 }
-_USED = frozenset(("refurbished", "open box", "used"))
 _UNSTATED = {"region": "not marked international"}
 
 
 def _verdicts(q: ProductQuery, rows: Iterable[Listing]) -> list[Offer]:
     offers = []
-    for row in rows:
+    for raw in rows:
+        stated = condition(raw)
+        row = raw.model_copy(update={"condition": stated}) if raw.condition != stated else raw
         verdict, reason = classify(q, row)
         offers.append(Offer(listing=row, verdict=verdict, reason=reason, variant=variant(q, row)))
     return _with_named(q, offers)
@@ -68,23 +69,10 @@ def _with_named(q: ProductQuery, offers: list[Offer]) -> list[Offer]:
     return marked
 
 
-def _condition_reason(q: ProductQuery, row: Listing) -> str | None:
-    # A secondary-market search result can describe either a new or a used item.
-    stated = condition(row)
-    if row.via and row.sold_by == "marketplace seller" and stated is None:
-        return "marketplace offers with no stated condition"
-    used = stated in _USED
-    if used != (q.market == "used"):
-        return "refurbished, open box or used" if used else "new"
-    return None
-
-
 def _exclusion(q: ProductQuery, offer: Offer) -> str | None:
     row = offer.listing
     if offer.verdict != "match":
         return _LEFT_OUT[offer.verdict]
-    if why := _condition_reason(q, row):
-        return why
     if feature := missing_feature(q, row, offer.variant):
         return f"without {feature!r}"
     carrier = dict(offer.variant).get("carrier")
@@ -94,7 +82,7 @@ def _exclusion(q: ProductQuery, offer: Offer) -> str | None:
     low, high = q.min_price, q.max_price
     if (low is not None and row.price < low) or (high is not None and row.price > high):
         return "outside the price bounds"
-    return unpriced_reason(row)
+    return unpriced_reason(row) or condition_exclusion(q.market, row)
 
 
 def _pinned(q: ProductQuery) -> frozenset[str]:
@@ -152,6 +140,7 @@ def _join_aggregators(offers: list[Offer]) -> list[Offer]:
                 for i, own in enumerate(offers)
                 if own.listing.via is None
                 and own.verdict == "match"
+                and (condition(own.listing) is not None or condition(row) is None)
                 and (own.listing.store, own.listing.price) == (row.store, row.price)
                 and _compatible(own, offer)
             ),
@@ -346,10 +335,13 @@ def assemble(
     offers = _join_aggregators(_verdicts(q, rows))
     pinned = _pinned(q)
     left: Counter[str] = Counter()
+    unstated: Counter[str] = Counter()
     confirmed: list[Offer] = []
     for offer in offers:
         if reason := _exclusion(q, offer):
             left[reason] += 1
+            if reason.endswith("with no stated condition"):
+                unstated[offer.listing.source] += 1
         else:
             confirmed.append(offer)
     pinned = _single_valued(confirmed, pinned)
@@ -381,7 +373,14 @@ def assemble(
         variants=variants,
         left_out=tuple(sorted(left.items(), key=lambda item: -item[1])),
         sources=tuple(
-            SourceLine(source=s, read=n, matched=matched[s], owner=s in through, ranges=ranged[s])
+            SourceLine(
+                source=s,
+                read=n,
+                matched=matched[s],
+                owner=s in through,
+                ranges=ranged[s],
+                unstated_condition=unstated[s],
+            )
             for s, n in sources.items()
         ),
         coverage=coverage,

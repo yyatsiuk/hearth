@@ -66,10 +66,14 @@ def _same_page(row: Listing, doc: Document) -> bool:
 
 def refine(listing: Listing, doc: Document) -> Listing:
     """Never attach a newly identified variant to its family card's terms."""
-    if not isinstance(doc, ProductPage) or not doc.ok or not _same_page(listing, doc):
+    if not doc.ok or not _same_page(listing, doc):
         return listing
     title = _text(_STORE_SUFFIX.sub("", doc.title or ""))
-    items = [item for item in _products(doc) if _text(item.get("name")) == title]
+    items = (
+        [item for item in _products(doc) if _text(item.get("name")) == title]
+        if isinstance(doc, ProductPage)
+        else []
+    )
     item = items[0] if len(items) == 1 else {}
     if not title:
         return listing
@@ -82,11 +86,30 @@ def refine(listing: Listing, doc: Document) -> Listing:
     if listing.source == "target":
         displayed, stated = online_terms(doc, title)
         if displayed is not None:
+            if price != displayed:
+                # A different-priced offer may have another seller, condition and stock.
+                offer = {}
+                stock = None
             price, label = displayed, "online price"
         stock = stated or stock
+    elif listing.source == "bhphoto":
+        # The store can leave a new Offer in JSON-LD after withdrawing its retail listing.
+        heading = re.search(r"^# .+$", doc.markdown, re.M)
+        if heading:
+            primary = re.split(r"^#{1,6} ", doc.markdown[heading.end() :], maxsplit=1, flags=re.M)[
+                0
+            ]
+            if re.search(
+                r"^Discontinued\s*\n\s*This item is only available in our used inventory\b",
+                primary,
+                re.M | re.I,
+            ):
+                stock = "Discontinued"
+                title = heading[0][2:].strip()
     if price is None and not unavailable(stock):
         return listing
-    condition = str(offer.get("itemCondition", "")).rsplit("/", 1)[-1]
+    item_condition = item.get("itemCondition") if offer or "offers" not in item else None
+    condition = str(offer.get("itemCondition") or item_condition or "").rsplit("/", 1)[-1]
     seller = _text(offer.get("seller"))
     return Listing(
         source=listing.source,

@@ -2,23 +2,37 @@
 
 import re
 
-from hearth.products.contracts import Condition, ProductIdentity, Variant
+from hearth.products.contracts import Condition, Listing, ProductIdentity, Variant
 from hearth.products.identity import model_span, model_words
 from hearth.products.lexicon import CARRIER, COLOUR_PHRASES, COLOURS, CONDITIONS, VERSIONS
-from hearth.products.query import ProductQuery
+from hearth.products.query import Market, ProductQuery
 from hearth.products.text import compact, has_phrase, normalize, words
 
 
 def condition(listing: ProductIdentity) -> Condition | None:
-    if listing.condition is not None:
+    if listing.condition is not None and listing.condition != "new":
         return listing.condition
     text = " ".join(filter(None, (listing.condition_text, listing.title)))
     if marked := next((value for pattern, value in CONDITIONS if pattern.search(text)), None):
         return marked
+    if listing.condition == "new":
+        return "new"
     if listing.condition_text and re.search(r"\bnew$", listing.condition_text, re.I):
         return "new"
     if re.search(r"\b(?:brand new|new sealed|new in box|new with tags|nwt)\b", listing.title, re.I):
         return "new"
+    return None
+
+
+def condition_exclusion(market: Market, row: Listing) -> str | None:
+    stated = condition(row)
+    if stated is None:
+        if row.sold_by == "marketplace seller":
+            return "marketplace offers with no stated condition"
+        return "offers with no stated condition"
+    used = stated != "new"
+    if used != (market == "used"):
+        return "refurbished, open box or used" if used else "new"
     return None
 
 

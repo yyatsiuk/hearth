@@ -21,7 +21,9 @@ async def research_category(
     """One search page per store for the words (through the user's browser for a configured
     store the public reader missed); no product pages, no single answer."""
     queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
-    rows, coverage, searched = await search_stores(q.query, read, shops, queue, owner)
+    rows, coverage, searched = await search_stores(
+        q.query, read, shops, queue, owner, new_only=q.market == "new"
+    )
     every = tuple(coverage)
     report = group(q, tuple(rows), every, notes(None, searched, every))
     return report.model_copy(update={"owner_hint": hint(owner, shops, every)})
