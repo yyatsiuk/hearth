@@ -10,7 +10,7 @@ from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median, quantiles
 
-from hearth.cars.analysis.evidence import claims, model_year, number
+from hearth.cars.analysis.evidence import claims, labels, model_year, number
 from hearth.cars.contracts import Row
 
 _FEW = 5  # under this many cars the line gives the count and the cheapest only
@@ -90,7 +90,13 @@ def ask_summary(
         return None
     asks = sorted(ask for _, ask in cars)
     unit = "car" if len(cars) == 1 else "cars"
-    line = f"Asks in bounds · {len(cars):,} {unit}"
+    delivery = any(claims(row, "location_scope") and claims(row, "fulfillment") for row, _ in cars)
+    scope = (
+        "Listed asks including delivery offers, before shipping" if delivery else "Asks in bounds"
+    )
+    if not delivery and any("search from zip" in labels(row, "location_scope") for row, _ in cars):
+        scope = "Listed asks from the ZIP search"
+    line = f"{scope} · {len(cars):,} {unit}"
     if len(cars) < _FEW:
         return f"{line} · from {_usd(asks[0])}"
     low, _, high = quantiles([float(ask) for ask in asks], n=4, method="inclusive")

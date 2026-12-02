@@ -100,7 +100,7 @@ def test_joined_delivery_does_not_certify_the_dealers_distance_or_source_receipt
     fulfillment = tuple(c for c in car.claims if c.field == "fulfillment")
     assert len(fulfillment) == 1 and fulfillment[0].refs == shipped.rows[0].refs
     assert {
-        c.source: (c.in_bounds, c.unchecked)
+        c.source: (c.in_bounds, c.unchecked, c.delivery_zip_unconfirmed)
         for c in result.coverage
         if isinstance(c, InventoryCoverage)
-    } == {"lithia": (0, 1), "carvana": (1, 0)}
+    } == {"lithia": (0, 1, 0), "carvana": (0, 0, 1)}

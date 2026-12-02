@@ -272,6 +272,13 @@ async def research(
     if q.urls and q.kind == "compare" and subjects.supports_market(q):
         return await market_research.research_compare(q, reads)
     targets = _explicit(q, providers) if q.urls else _generated(providers, q)
+    if not targets and not q.urls and q.kind == "listings" and q.effective_market == "new":
+        return listings(q, ()).model_copy(
+            update={
+                "message": "No sources were asked. The car sources do not support a generated "
+                "new-car inventory search."
+            }
+        )
     if subjects.supports_market(q):
         found = tuple(vin for vin in vins if vin)
         return await market_research.research_market(q, reads, targets, found)
