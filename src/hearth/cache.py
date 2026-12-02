@@ -11,13 +11,14 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
+from contextvars import Context
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from hearth import cache_inputs
+from hearth import cache_inputs, cache_maintenance
 from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
@@ -33,6 +34,7 @@ type Table = Literal["documents", "searches"]
 # 5: the same for PDFs cached before financial statements became tables.
 CACHE_SCHEMA_VERSION = 5
 logger = logging.getLogger(__name__)
+_MAINTENANCE_INTERVAL_S = 30.0
 
 
 def document_key(url: str, options: ScrapeOptions) -> str:
@@ -139,6 +141,9 @@ class SQLiteCache:
         self._clock = clock
         self._lock = threading.Lock()
         self._warned = False
+        self._timer: asyncio.TimerHandle | None = None
+        self._maintenance: asyncio.Task[None] | None = None
+        self._closed = False
 
     def _connect(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -185,7 +190,7 @@ class SQLiteCache:
         source: bytes | None = None,
         sibling: str | None = None,
     ) -> None:
-        with self._lock, closing(self._connect()) as conn:
+        with self._lock, cache_maintenance.writing(self.path), closing(self._connect()) as conn:
             # An offline projection may finish after a concurrent fresh read.
             if sibling is not None:
                 conn.execute("BEGIN IMMEDIATE")
@@ -217,24 +222,64 @@ class SQLiteCache:
                         (key, created, source),
                     )
             conn.commit()
-            self._prune(conn)
 
-    def _prune(self, conn: sqlite3.Connection) -> None:
+    def schedule_maintenance(self) -> None:
+        """One timer for any number of commits. A new daemon also checks the previous file."""
+        if self._timer is None and not self._closed:
+            self._timer = asyncio.get_running_loop().call_later(
+                _MAINTENANCE_INTERVAL_S, self._start_maintenance, context=Context()
+            )
+
+    def _start_maintenance(self) -> None:
+        self._timer = None
+        if self._maintenance is not None and not self._maintenance.done():
+            # A write during a long pass needs another check, never a queued worker.
+            self.schedule_maintenance()
+        else:
+            self._maintenance = asyncio.create_task(self.maintain())
+
+    def _maintain(self) -> bool:
+        # A WAL reader can use another connection while this one evicts rows.
+        with cache_maintenance.maintenance_turn(self.path) as acquired:
+            if not acquired:
+                return False
+            with closing(self._connect()) as conn:
+                return self._prune(conn)
+
+    async def maintain(self) -> None:
+        try:
+            if not await asyncio.to_thread(self._maintain):
+                self.schedule_maintenance()
+        except (OSError, sqlite3.DatabaseError) as exc:
+            self._warn_once(exc)
+
+    async def close(self) -> None:
+        """All acknowledged writes are committed. Join a running pass; defer an unstarted one."""
+        self._closed = True
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        if self._maintenance is not None:
+            await self._maintenance
+
+    def _prune(self, conn: sqlite3.Connection) -> bool:
         page_size = conn.execute("PRAGMA page_size").fetchone()[0]
         target = self.settings.max_bytes // page_size
-        deleted = False
+        limit = target
         while True:
             pages = conn.execute("PRAGMA page_count").fetchone()[0]
             free = conn.execute("PRAGMA freelist_count").fetchone()[0]
             live = pages - free
-            if live <= target:
+            if live <= limit:
                 break
+            # Free 1% at capacity so small writes do not rebuild a full database each pass.
+            limit = target - target // 100
             count = conn.execute(
                 "SELECT (SELECT count(*) FROM documents) + (SELECT count(*) FROM searches)"
             ).fetchone()[0]
             if not count:
                 break  # Empty SQLite files have a minimum page footprint.
-            batch = max(1, math.ceil(count * (live - target) / live))
+            batch = min(128, max(1, math.ceil(count * (live - limit) / live)))
             rows = conn.execute(
                 "SELECT 'documents', key, created FROM documents UNION ALL "
                 "SELECT 'searches', key, created FROM searches ORDER BY created LIMIT ?",
@@ -243,16 +288,16 @@ class SQLiteCache:
             for table in ("documents", "searches"):
                 conn.executemany(
                     {
-                        "documents": "DELETE FROM documents WHERE key=?",
-                        "searches": "DELETE FROM searches WHERE key=?",
+                        "documents": "DELETE FROM documents WHERE key=? AND created=?",
+                        "searches": "DELETE FROM searches WHERE key=? AND created=?",
                     }[table],
-                    [(row[1],) for row in rows if row[0] == table],
+                    [(key, created) for name, key, created in rows if name == table],
                 )
             conn.commit()
-            deleted = True
-        if deleted or free:
-            conn.execute("VACUUM")
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        # SQLite reuses free pages. Compact only to return excess disk space.
+        if pages > target and free:
+            return cache_maintenance.compact(conn, self.path, self._lock.locked)
+        return True
 
     def _warn_once(self, exc: Exception) -> None:
         if not self._warned:
@@ -287,7 +332,8 @@ class SQLiteCache:
     ) -> None:
         try:
             await asyncio.to_thread(self._write, table, key, payload, created, ttl, source, sibling)
-        except sqlite3.DatabaseError as exc:
+            self.schedule_maintenance()
+        except (OSError, sqlite3.DatabaseError) as exc:
             self._warn_once(exc)
 
     async def _reading(self, url: str, options: ScrapeOptions) -> Document | None:
