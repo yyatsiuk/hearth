@@ -1,7 +1,9 @@
 """Keep the requested values with their labels on pages of examples and records."""
 
 import re
+from bisect import bisect_left
 from calendar import month_abbr, month_name
+from collections import Counter
 from collections.abc import Iterator
 from itertools import groupby
 
@@ -16,7 +18,7 @@ from hearth.search.words import tokens
 type Group = tuple[int, ...]
 _VERSION = re.compile(r"\bv?(\d+(?:\.\d+)+)\b", re.I)
 _ITEM = re.compile(r"^\s*-\s+\*\*([^*\n]+)\*\*\s*\(")
-_TIME = re.compile(r"\b\d{1,2}:\d\d\s*[ap]m", re.I)
+_TIME = re.compile(r"\b(?:1[0-2]|0?[1-9]):[0-5]\d\s*[ap]m", re.I)
 _MONEY = re.compile(r"[$€£¥]\s?\d")
 _NUMBERED = re.compile(r"\b(?:figure|fig\.|exhibit)\s+\d+\b", re.I)
 _UNIT = re.compile(r"\b\d+(?:\.\d+)?\s+([a-z]+)\b", re.I)
@@ -29,32 +31,43 @@ def whole_release(page: tuple[Block, ...], query: str) -> bool:
     if not versions:
         return False
     scopes: dict[tuple[int, ...], set[str]] = {}
+    owned = 0
     for b in page:
         if not b.path or not (title := _VERSION.fullmatch(b.path[0].title)):
             continue
         if not any((title[1] + ".").startswith(v + ".") for v in versions):
             continue
+        owned += 1
         for depth, h in enumerate(b.path[1:], 1):
             key = tuple(parent.number for parent in b.path[:depth])
             scopes.setdefault(key, set()).add(h.title)
-    asked = set(tokens(query))
+    if owned * 2 <= len(page):
+        return False
+    asked = set(tokens(query)) - set(versions)
     # Two independently named sibling categories ("breaking changes", "deprecations")
     # request the notes across the release. A single category still gets passages.
     for titles in scopes.values():
-        hits = [asked.intersection(tokens(h)) for h in titles]
-        if any(len(a) >= 2 and b and b.isdisjoint(a) for a in hits for b in hits):
+        hits = [words for title in titles if (words := asked.intersection(tokens(title)))]
+        counts = Counter(word for words in hits for word in words)
+        named = [words for words in hits if any(counts[w] == 1 for w in words)]
+        if len(named) >= 2 and any(len(words) >= 2 for words in named):
             return True
     return False
 
 
 def _labelled(page: tuple[Block, ...], query: str) -> Iterator[Group]:
     # An exact multiword glossary term, whether asked alone or in a sentence.
+    folded = query.casefold()
     for name, start, end in definitions(page):
+        if name.casefold() not in folded:
+            continue
         if len(tokens(name)) >= 2 and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", query, re.I):
             yield tuple(range(start, min(end, start + 2)))
     for i, block in enumerate(page):
         label = _ITEM.match(block.text)
-        if not label or not re.search(rf"(?<!\w){re.escape(label[1])}(?!\w)", query, re.I):
+        if not label or label[1].casefold() not in folded:
+            continue
+        if not re.search(rf"(?<!\w){re.escape(label[1])}(?!\w)", query, re.I):
             continue
         example = re.compile(rf"(?<!\w){re.escape(label[1])}\s*=")
         # Only an actual use corroborates the parameter label. The list item
@@ -89,10 +102,38 @@ def _dated_items(page: tuple[Block, ...], query: str) -> Iterator[Group]:
     yield from (pair[1] for pair in winners.values())
 
 
+def _minutes(time: str) -> int:
+    value = time.replace(" ", "").lower()
+    hour, minute = value[:-2].split(":")
+    return int(hour) % 12 * 60 + (720 if value.endswith("pm") else 0) + int(minute)
+
+
+def _named_times(page: tuple[Block, ...], asked: set[int]) -> Iterator[Group]:
+    slots: dict[int, list[int]] = {}
+    for i, b in enumerate(page):
+        label = text_read(b.text).lstrip(" *-[")
+        if time := _TIME.match(label):
+            slots.setdefault(_minutes(time[0]), []).append(i)
+    available = sorted(slots)
+    for target in sorted(asked):
+        if target in slots:
+            matches = [target]
+        else:
+            # An unavailable departure can be bracketed by the previous and next
+            # service. Do not return a day's timetable for one missing time.
+            at = bisect_left(available, target)
+            matches = available[max(0, at - 1) : at + 1]
+        for nearest in matches:
+            yield from ((i,) for i in slots[nearest])
+
+
 def _value_lines(page: tuple[Block, ...], query: str) -> Iterator[Group]:
-    times = _TIME.findall(query)
+    times = {_minutes(time) for time in _TIME.findall(query)}
+    if times:
+        yield from _named_times(page, times)
+        return
     slots = bool(
-        times or re.search(r"\b(?:available|wait)\b.*\btime\b|\btime\b.*\bavailable\b", query, re.I)
+        re.search(r"\b(?:available|wait)\b.*\btime\b|\btime\b.*\bavailable\b", query, re.I)
     )
     prices = bool(re.search(r"\b(?:price|rent|cost)s?\b", query, re.I))
     if not slots and not prices:
@@ -102,12 +143,10 @@ def _value_lines(page: tuple[Block, ...], query: str) -> Iterator[Group]:
         run: list[int] = []
         for i, b in items:
             label = text_read(b.text).lstrip(" *-[")
-            if slots and _TIME.match(label):
-                if times:
-                    yield (i,)
-                else:
-                    run.append(i)
-            elif prices and b.text.startswith("  ") and len(label) < 100 and _MONEY.search(label):
+            priced = (
+                prices and b.text.startswith("  ") and len(label) < 100 and _MONEY.search(label)
+            )
+            if priced or (slots and _TIME.match(label)):
                 run.append(i)
             else:
                 if len(run) > 1:

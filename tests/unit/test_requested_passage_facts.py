@@ -2,6 +2,7 @@
 
 from hearth.passage_blocks import assemble, blocks
 from hearth.passage_requested_facts import requested_facts, whole_release
+from hearth.passages import select
 
 
 def _facts(text: str, query: str) -> str:
@@ -52,3 +53,17 @@ def test_whole_release_is_only_for_separately_named_sibling_categories() -> None
     assert whole_release(page, "4.2 breaking changes removals")
     assert not whole_release(page, "4.2 breaking changes")
     assert not whole_release(page, "7.2 breaking changes removals")
+
+
+def test_one_requested_time_keeps_only_that_slot_or_the_two_bracketing_it() -> None:
+    page = "# Daily service\n\n" + "\n\n".join(
+        f"{hour}:{minute:02d} {period} shuttle via the central station"
+        for period in ("am", "pm")
+        for hour in range(1, 13)
+        for minute in range(0, 60, 10)
+    )
+    exact = select(page, "What is scheduled at 3:30 pm?", 30_000).text
+    assert "3:30 pm shuttle" in exact and exact.count("shuttle") == 1
+    between = select(page, "Is there a 3:15 pm shuttle?", 30_000).text
+    assert "3:10 pm shuttle" in between and "3:20 pm shuttle" in between
+    assert between.count("shuttle") == 2

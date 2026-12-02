@@ -807,6 +807,14 @@ def _match_notes(chosen: Selection, absence: str) -> list[str]:
             )
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
+    if excerpt.weak or (not excerpt.matched and not chosen.earlier):
+        lines.append(
+            "No passage matched well. "
+            + words(
+                "Use outline(url) to see the headings.",
+                "Run hearth outline URL to see the headings.",
+            )
+        )
     if excerpt.matched and absence:
         lines.append(absence[0].upper() + absence[1:])
     return lines
@@ -818,6 +826,8 @@ def _section_choices(more: tuple[str, ...], count: int) -> str:
         if count
         else "More matching sections"
     )
+    if count > len(more) and more:
+        label = f"{len(more)} more matching sections ({count} total)"
     if not more:
         return label + "."
     if command() != "scrape":

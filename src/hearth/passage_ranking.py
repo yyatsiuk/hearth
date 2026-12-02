@@ -69,6 +69,7 @@ _REFERENCE = re.compile(
 )
 
 
+_OPTION = re.compile(r"(?<![\w-])--[a-z][\w-]*")
 _UPPER_PHRASE = re.compile(r"(?<!\w)[A-Z]{2,}(?:[ \t]+[A-Z]{2,})+(?!\w)")
 
 
@@ -101,10 +102,11 @@ def _pattern(query: str, *, focused: bool = False) -> re.Pattern[str]:
         plain = " ".join(w for w in words if not substring_word(w))
     # The shared tokenizer preserves C++ and dotted names. Also search the component words,
     # except a short number: "10" of "10-Q" matched milestone 10 in a filing's tables.
-    terms = set(tokens(plain))
-    if focused:
-        terms.update(re.findall(r"(?<!\w)--[\w-]+", plain))
-    else:
+    # An option is an exact name, including its hyphens. Its interior words must
+    # not vote for an option with a different prefix or suffix.
+    options = _OPTION.findall(plain) if focused else []
+    terms = set(tokens(_OPTION.sub(" ", plain) if options else plain))
+    if not focused:
         terms.update(
             w for w in tokens(re.sub(r"[.-]", " ", plain)) if not (w.isdecimal() and len(w) < 3)
         )
@@ -114,7 +116,7 @@ def _pattern(query: str, *, focused: bool = False) -> re.Pattern[str]:
         # Single-letter variables beside a subscripted name ("h and d_model")
         # are part of the question even though the search tokenizer drops them.
         terms.update(re.findall(r"\b[b-hj-z]\b", plain))
-    if not terms and not runs:
+    if not terms and not runs and not options:
         return re.compile(r"(?!)")
     ordered = sorted(terms, key=lambda w: (-len(w), w))
     # A word of a script written without spaces sits inside a run of letters ("地址" in
@@ -128,6 +130,7 @@ def _pattern(query: str, *, focused: bool = False) -> re.Pattern[str]:
         for w in ordered
         if not substring_word(w)
     ]
+    bare.extend(r"(?<![\w-])" + re.escape(option) + r"(?![\w-])" for option in options)
     edge = WORD_OR_MARK if not plain.isascii() else r"\w"
     around = f"(?<!{edge})(?:" + "|".join(bounded) + f")(?!{edge})"
     return re.compile("|".join(([around] if bounded else []) + bare))

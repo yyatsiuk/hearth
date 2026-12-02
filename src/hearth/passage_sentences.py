@@ -15,7 +15,7 @@ _BREAK = re.compile(r"[()\[\]{}]|\s+")
 _CLOSE = {"(": ")", "[": "]", "{": "}"}
 
 
-def _breaks(text: str) -> Iterator[tuple[int, int, bool]]:
+def prose_breaks(text: str) -> Iterator[tuple[int, int, bool]]:
     closing: list[str] = []
     for token in _BREAK.finditer(text):
         mark = token[0]
@@ -36,7 +36,7 @@ def prose_parts(text: str, limit: int, before_example: bool = False) -> Iterator
         if text:
             yield 0, text
         return
-    boundaries = list(_breaks(text))
+    boundaries = list(prose_breaks(text))
     words = [at for at, _, _ in boundaries]
     sentences = [(end, at) for at, end, sentence in boundaries if sentence]
     # Reserve the last sentence introducing an example, even when the paragraph fits.

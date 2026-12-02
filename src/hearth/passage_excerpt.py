@@ -21,6 +21,8 @@ class Excerpt:
     clipped: bool = False  # A character cut can divide a single word.
     more_sections: int = 0  # All other matching sections, even when only four selectors fit.
 
+    weak: bool = False  # Only partial evidence on a longer page.
+
 
 @dataclass(frozen=True, slots=True)
 class Selection:

@@ -79,3 +79,17 @@ def test_named_versions_question_selects_the_matching_list_in_its_body() -> None
     text = select(page, "Which new handle and spindle came with 2.0.0?", 4000).text
     assert "handle folds" in text and "spindle locks" in text
     assert "brakes squeaked" not in text and "packaging details" not in text
+
+
+def test_named_answer_counts_other_matching_outline_sections() -> None:
+    markdown = (
+        "# Manual\n\n## Controls 2.9\n\nSet the spindle pressure to two bar.\n\n"
+        "## Maintenance\n\nPeriodic checks include spindle pressure.\n\n"
+        "### Bearings\n\nGrease their outer races.\n\n"
+        "## Shipping\n\nReduce spindle pressure before packing.\n\n"
+        "## Other\n\n" + "Packaging details. " * 200
+    )
+    result = select(markdown, "Controls 2.9 spindle pressure", 4000)
+    assert result.more_sections == 2
+    assert set(result.more) == {"Maintenance", "Shipping"}
+    assert "Set the spindle pressure" in result.text and "Periodic checks" not in result.text

@@ -165,7 +165,7 @@ def _numeric_sample(group: tuple[Block, ...]) -> tuple[Block, ...]:
             and all(_NUMERIC_CELL.fullmatch(cell) for cell in block.text.split())
         )
 
-    result = []
+    result: list[Block] = []
     for (_, numbers), items in groupby(group, key=lambda b: (b.path, numeric(b))):
         run = tuple(items)
         if numbers and sum(len(b.text.split()) >= 3 for b in run) >= 5:

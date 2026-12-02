@@ -94,6 +94,7 @@ def test_literal_flag_and_name_survive_question_grammar() -> None:
         "## Drying\n\nDry the second plate with a towel.\n\n"
         "## Settings\n\nEnable `--with-shim` before attaching the plate."
     )
+    assert _chosen(page.replace("--with-shim", "--with-shim-extra"), "--with-shim") == []
     assert _chosen(page, "die") == ["The die presses the plate into a curve."]
     assert _chosen(page, "How do I use --with-shim?") == [
         "Enable `--with-shim` before attaching the plate."

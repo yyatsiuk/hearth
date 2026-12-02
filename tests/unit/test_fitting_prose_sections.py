@@ -52,23 +52,27 @@ The copper sleeve alignment after repair uses the same gauge.
 """
 
 
-def test_fitting_prose_returns_complete_strong_sections_and_counts_other_matches() -> None:
+def test_fitting_prose_returns_the_answer_and_counts_other_matches() -> None:
     manual = guide("The copper and sleeve are shipped in separate crates.")
     doc = page("https://example.org/manual", text=manual)
     for surface in ("cli", "mcp"):
         with replying(surface, "scrape"):
             text = render_document(doc, query=QUERY)
-        assert "thirty degrees" in text and "reverse for the final position" in text
-        assert "after repair uses the same gauge" in text
+        assert "thirty degrees" in text
+        assert "after repair uses the same gauge" not in text
         assert "maintenance ledger" not in text
-        assert "3 more matching sections" in text
+        assert "4 more matching sections" in text
         assert ("--section" if surface == "cli" else "section=") in text
 
 
-def test_equally_good_matches_and_simple_queries_keep_the_fitting_guide() -> None:
+def test_equally_good_matches_and_simple_queries_keep_one_answer() -> None:
     manual = guide("The copper sleeve alignment must be checked in the crate.")
-    assert select(manual, QUERY, 30_000).text == manual
-    assert select(manual, "sleeve", 30_000).text == manual
+    for query in (QUERY, "sleeve"):
+        excerpt = select(manual, query, 30_000)
+        assert (
+            "copper sleeve alignment" in excerpt.text and "maintenance ledger" not in excerpt.text
+        )
+        assert excerpt.more_sections == 4
 
 
 def test_distinct_part_of_question_in_intro_survives_without_all_sibling_sections() -> None:
@@ -81,13 +85,15 @@ def test_distinct_part_of_question_in_intro_survives_without_all_sibling_section
     assert "maintenance ledger" not in excerpt.text
 
 
-def test_grouped_directory_of_links_keeps_its_other_entries() -> None:
+def test_grouped_directory_of_links_offers_the_other_entries_by_section() -> None:
     manual = "\n\n".join(
         f"## Volume {i}\n\n"
         + "\n".join(f"- [{label} part {j}](https://example.org/archive/{i}/{j})" for j in range(20))
         for i, label in enumerate((QUERY, "copper sleeve", "copper"))
     )
-    assert select(manual, QUERY + " supply", 30_000).text == manual
+    excerpt = select(manual, QUERY + " supply", 30_000)
+    assert QUERY in excerpt.text and len(excerpt.text) < len(manual)
+    assert excerpt.more_sections >= 1
 
 
 @pytest.mark.parametrize("source", ["cli", "mcp"])
@@ -108,9 +114,11 @@ async def test_explicit_full_request_preserves_the_fitting_page_with_a_query(
     assert manual.rstrip() in text
 
 
-def test_independent_requests_without_a_shared_topic_keep_the_whole_guide() -> None:
+def test_independent_requests_without_a_shared_topic_get_both_passages() -> None:
     manual = (
         guide("The copper sleeve travels in crates.")
         + "\n## Warranty\n\nKeep the invoice for your warranty.\n"
     )
-    assert select(manual, QUERY + " warranty", 30_000).text == manual
+    text = select(manual, QUERY + " warranty", 30_000).text
+    assert "copper sleeve alignment" in text and "invoice for your warranty" in text
+    assert "maintenance ledger" not in text
