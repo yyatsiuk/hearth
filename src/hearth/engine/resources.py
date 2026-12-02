@@ -1,5 +1,6 @@
 """Route already-fetched bytes; reused by offline evals."""
 
+import mimetypes
 import re
 
 from hearth.data_tree import compact, parse
@@ -98,7 +99,18 @@ def from_raw(
         block=verdict.block,
         diagnostics=Diagnostics(warnings=verdict.warnings),
     )
-    if verdict.status != "ok":
+    if base.ok and 200 <= raw.status < 300 and not raw.body:
+        base = base.model_copy(
+            update={
+                "status": "error",
+                "block": BlockInfo(
+                    kind="empty_body",
+                    evidence=f"The server returned HTTP {raw.status} with an empty body.",
+                    suggestion="Use another address if you need page content.",
+                ),
+            }
+        )
+    if not base.ok:
         if (
             kind == "json"
             and verdict.block
@@ -143,10 +155,14 @@ def from_raw(
     if kind == "binary" and (table := _table_text(raw)) is not None:
         kind, text = "text", table
     if kind == "binary":
+        media_type = raw.headers.get("content-type", "").partition(";")[0].strip().lower()
+        extension = (
+            mimetypes.guess_extension(media_type) if media_type.startswith("image/") else None
+        )
         return base.model_copy(
             update={
                 "status": "unsupported",
-                "saved_path": str(save_bytes(raw, ".bin")),
+                "saved_path": str(save_bytes(raw, extension or ".bin")),
                 "block": BlockInfo(
                     kind="binary",
                     evidence="Unsupported binary content",

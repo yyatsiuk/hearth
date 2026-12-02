@@ -480,6 +480,7 @@ def test_successful_empty_read_requires_a_matching_snippet() -> None:
     )
     reply = render(response, (page(URL, text=""),), QUESTION, 1000)
     assert "1 page read" in reply and "Read the full article." not in reply
+    assert "No page passage is shown." in reply.partition("--- evidence")[0]
 
 
 async def test_urls_are_read_without_a_search_in_the_order_given(

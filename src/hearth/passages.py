@@ -323,7 +323,7 @@ def selection(
         absent = tuple(t for t in absent if t.casefold() not in pick.answered)
     values = absent_values(markdown, query)
     words = word_count(markdown)
-    note = absent_line(absent, asked, original_query, words, values) if absent or values else ""
+    note = absent_line(absent, asked, original_query, words, values, markdown)
     forms, compounds = other_forms(markdown, asked)
     if compounds:
         asked = replace(asked, compounds=compounds)

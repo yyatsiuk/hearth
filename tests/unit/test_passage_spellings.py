@@ -22,8 +22,10 @@ def test_grouped_number_is_one_term_for_ranking_and_notices(written: str) -> Non
         excerpt = select(markdown, query, 220)
         assert excerpt.matched and line in excerpt.text and not excerpt.absent
         assert literal_blocks(blocks(markdown, 220), (term,))
-    miss = select(_page("There were 21,699 samples and 699 sheets."), written, 220)
-    assert not miss.matched and f'"{written}"' in miss.absent
+    larger = "There were 21,699 samples and 699 sheets."
+    miss = select(_page(larger), written, 220)
+    assert not miss.matched
+    assert (f'"{written}"' in miss.absent) == (written not in larger)
     assert not select(_page("Total: 1 699 000."), written, 220).matched
 
 
@@ -63,7 +65,8 @@ def test_a_short_stem_or_scattered_script_fragment_does_not_match(
     term: str, near_miss: str
 ) -> None:
     excerpt = select(_page(near_miss), term, 200)
-    assert not excerpt.matched and f'"{term}"' in excerpt.absent
+    assert not excerpt.matched
+    assert (f'"{term}"' in excerpt.absent) == (term not in near_miss)
 
 
 def test_matching_pdf_menu_entry_stands_on_its_own_when_its_price_is_in_the_heading() -> None:

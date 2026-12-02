@@ -346,7 +346,7 @@ a challenge by waiting (`engine/refusal_exit.py`).
 A navigation unfinished 2.5 s before the deadline is captured as it stands (`engine/still_loading.py`).
 With 50 or more units of main text it returns `incomplete: still loading when the time ran out`.
 Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 600 s, subject to shorter freshness limits); a thin one is not kept and is asked again.
-`fresh` asks the site again. Without readable text, the timeout says whether the site sent anything.
+`fresh` asks the site again. Without readable text, the timeout reports the observed response or the dominant host wait.
 
 #### Two-minute memory
 
@@ -358,9 +358,9 @@ A blocked batch page’s retries and queue waits end at its original wall-clock 
 
 #### Wording
 
-A timeout's next step names what was seen and what is worth trying: "The site sent no
-response in time; use another source." or "The page was still loading and showed no text;
-use another source, or allow more time with timeout_s (CLI --timeout), up to 120 s."
+When waiting for hearth's turn on a host took most of a timed-out read, the headline says so
+and suggests waiting or sending fewer requests at once. Otherwise the next step names the
+observed response and, for a page still loading, how to give it more time.
 
 #### Steps
 
@@ -488,7 +488,7 @@ Sample text length every 100 ms by default (250 ms during a check). Once loaded 
 three samples within 1% suffice for quiet text, or two around a scroll. A rewriting number keeps the read pending. If the counter remains unresolved, the reader marks it and names it in a warning.
 Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. An interstitial is
 waited for up to 15 s unless it is a certain refusal. Then one scroll pass: at most 12 steps
-and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. A glance (deep search, `evidence`)
+and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. Text appended beyond the old end gets a count when scrolling stops short of the new end. A glance (deep search, `evidence`)
 cuts the waits to 2 s, skips the scroll and is not cached. Skipping the scroll on static-looking
 pages was measured and not built: it lost content.
 
@@ -569,7 +569,7 @@ jobs than were read says so (`board_list_not_read`).
 | `consent_wall` | — | Needs a consent choice |
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `empty_body`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content, warning on top |
 
 A wall's body is empty. A 401 page with no sign-in form or scheme is `blocked` (`http_401`).

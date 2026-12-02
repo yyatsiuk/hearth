@@ -149,6 +149,16 @@ class _Emitter:
         while pending:
             child = pending.pop()
             if self._transparent(child):
+                # Adjacent labels name separate controls even when the served HTML has
+                # no intervening whitespace (the tab selectors in the uv install guide).
+                if (
+                    child.tag == "label"
+                    and child.attrs.get("for")
+                    and pending
+                    and pending[-1].tag == "label"
+                    and pending[-1].attrs.get("for")
+                ):
+                    pending.append(Inline("#text", " "))
                 pending.extend(reversed(child.children))
                 continue
             rendered = self.render(child)

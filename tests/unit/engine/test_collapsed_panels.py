@@ -310,3 +310,12 @@ def test_collapsed_section_count_can_be_beside_its_button() -> None:
     assert [w for w in doc.diagnostics.warnings if w.startswith("incomplete:")] == [
         "incomplete: 1 collapsed section had no text in the captured page (“Errata (12)”)."
     ]
+
+
+def test_adjacent_control_labels_are_separate_without_splitting_inline_words() -> None:
+    doc = read(
+        '<main><h1>Deck guide</h1><div><label for="left">Fore<span>deck</span></label>'
+        '<label for="right">Afterdeck</label></div><p>Fore<span>castle</span>.</p></main>'
+    )
+    assert "Foredeck Afterdeck" in doc.markdown
+    assert "Forecastle." in doc.markdown

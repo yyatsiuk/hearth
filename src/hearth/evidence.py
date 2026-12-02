@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 
@@ -47,7 +47,7 @@ from hearth.passage_announced import first_item, list_quote, tail_marker
 from hearth.passage_blocks import Block, assemble, blocks
 from hearth.passage_budget import opening
 from hearth.passage_history import History, previously_shown, remember
-from hearth.passage_ranking import Terms, choose
+from hearth.passage_ranking import Terms, choose, lexical_matcher
 from hearth.passages import focus_or_rank, select
 from hearth.result_copies import page_key
 from hearth.table_hints import row_hints
@@ -503,6 +503,37 @@ def _frame(body: str, advice: str, note: str) -> str:
     return "\n".join((advice, start, body, end, note)).lstrip("\n")
 
 
+_NO_MATCH = "No passage shown contains all the question's keywords together."
+_NO_PASSAGE = "No page passage is shown."
+_SKIP_MARKER = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
+
+
+def _passage_advice(question: str, pages: Iterable[str], advice: str, *, read: bool) -> str:
+    """Check only quoted reading content, with the headings shown beside each passage."""
+    match = lexical_matcher(question)
+    terms = match(question).terms
+    if not read:
+        return advice
+    has_passages = False
+    for page in pages:
+        for block in blocks(_SKIP_MARKER.sub("", page), len(page)):
+            # The ranker may split one displayed paragraph into 1,000-character pieces.
+            # Its source here is the paragraph from the reply, never the unquoted reading.
+            content = block.source if block.kind == "prose" else block.text
+            passage = "\n".join((*[h.line for h in block.path], content)).strip()
+            if passage:
+                has_passages = True
+                if terms <= match(passage).terms:
+                    return advice
+    notice = _NO_MATCH if has_passages else _NO_PASSAGE
+    # The lexical observation replaces the generic follow-up; specific next steps stay.
+    return (
+        notice
+        if advice.startswith("Missing a fact?")
+        else "\n".join(filter(None, (notice, advice)))
+    )
+
+
 def _figure_summary(
     conflicts: FigureConflicts,
     items: Sequence[Source],
@@ -665,7 +696,7 @@ def _final_sections(
     return shown_records, body
 
 
-def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatting
+def _render(  # noqa: PLR0915 - whole-reply budget, source selection and formatting
     response: SearchResponse,
     documents: Sequence[Document],
     question: str,
@@ -720,12 +751,15 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
         return ""
     if named and (whole := _whole(items, room)) is not None:
         body, omitted = whole
+        advice = _passage_advice(
+            question, (item.whole for item in items if item.read), advice, read=True
+        )
         return _frame("\n".join(filter(None, (body, unread))), advice, footer(omitted, 0))
 
     if view := _focus_page(items, docs, question, room, limit, amounts=amounts):
         return _frame(
             _sections(items, {0: view}, unread=unread),
-            advice,
+            _passage_advice(question, (view.page[0],), advice, read=True),
             footer(0, max(0, total - view.page[1])),
         )
 
@@ -808,6 +842,31 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     shown_records, body = _final_sections(pack, records, shown_records, unread)
     return _frame(
         "\n\n".join(filter(None, (shown_records, note, figures, leads, body))),
-        advice,
+        _passage_advice(
+            question,
+            (view.page[0] for view in views.values()),
+            advice,
+            read=any(d.ok for d in docs),
+        ),
         footer(len(items) - len(views), total - shown, len(unrequested - views.keys())),
     )
+
+
+def render(
+    response: SearchResponse,
+    documents: Sequence[Document],
+    question: str,
+    max_chars: int,
+    *,
+    page_limit: int = 5,
+    named: bool = False,
+) -> str:
+    def pack(limit: int) -> str:
+        return _render(response, documents, question, limit, page_limit=page_limit, named=named)
+
+    reply = pack(max_chars)
+    # The usual notice replaces the budgeted generic advice. Only recut the passages if
+    # a specific instruction (e.g. a rate-limit reset) and the new notice don't both fit.
+    if len(reply) > max_chars and reply.startswith((_NO_MATCH, _NO_PASSAGE)):
+        return pack(max_chars - len(_NO_MATCH) - 1)
+    return reply
