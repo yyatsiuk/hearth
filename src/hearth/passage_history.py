@@ -32,6 +32,8 @@ def remember(history: History, visible: tuple[Block, ...], url: str) -> None:
         # A fenced excerpt is indivisible. Its deduplication span covers both fence
         # lines even if one or both were reopened for display.
         words = len(b.text.split()) if b.kind == "code" else b.words
+        if b.linked_text:
+            words = word_count(b.linked_text)
         span = Span(b.source_word, b.source_word + max(1, words), url)
         spans = history.get(key, ())
         if span not in spans:
@@ -60,7 +62,7 @@ def _word_spans(text: str) -> Iterator[tuple[int, int]]:
 def _overlaps(block: Block, spans: tuple[Span, ...]) -> Iterator[tuple[Block, str | None]]:
     """Different budgets can divide the same prose at different words. Keep the unseen tail."""
     first = block.source_word
-    end = first + max(1, block.words)
+    end = first + max(1, word_count(block.linked_text) if block.linked_text else block.words)
     spans = tuple(s for s in spans if s.first < end and s.end > first)
     if not spans:
         yield block, None
@@ -70,6 +72,8 @@ def _overlaps(block: Block, spans: tuple[Span, ...]) -> Iterator[tuple[Block, st
             yield block, span.url
             return
     # Code and tables are stored as whole spans. Only prose has internal word cuts.
+    if block.linked_text:
+        block = replace(block, text=block.linked_text, linked_text="", source_end_word=None)
     words = _word_spans(block.text)
     cuts = sorted({first, end, *(p for s in spans for p in (s.first, s.end) if first < p < end)})
     for lo, hi in pairwise(cuts):

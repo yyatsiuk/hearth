@@ -10,6 +10,7 @@ from hearth.engine.content import has_cjk, word_count
 from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, prefix, without_captions
 from hearth.passage_literal import text_read
+from hearth.passage_script_opening import Opening, prepare_opening
 from hearth.sections import strip_links
 
 _LETTERS = (
@@ -170,6 +171,7 @@ def split_subject_lead(page: tuple[Block, ...], query: str, limit: int) -> tuple
 class ScriptMatches:
     groups: tuple[tuple[int, ...], ...] = ()
     common: frozenset[str] = frozenset()
+    common_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,6 +246,7 @@ def script_passages(page: tuple[Block, ...], query: str) -> ScriptMatches:
     root = _page_heading(page)
     subject = _visible(root.title) if root else ""
     scored = []
+    any_rare = False
     for match in matches:
         # A named section owns its text even when its title is widely mentioned in
         # prose. A heading covering most of the outline names the page subject instead.
@@ -257,6 +260,7 @@ def script_passages(page: tuple[Block, ...], query: str) -> ScriptMatches:
             default=0,
         )
         best = max(map(weight, match.hits), default=0.0)
+        any_rare |= best > 0
         if name or best:
             score = (
                 name,
@@ -267,5 +271,17 @@ def script_passages(page: tuple[Block, ...], query: str) -> ScriptMatches:
             scored.append((score, match.index))
     scored.sort(key=lambda entry: entry[0], reverse=True)
     return ScriptMatches(
-        tuple((i,) for _, i in scored), frozenset(r for r in runs if not weight(r))
+        tuple((i,) for _, i in scored),
+        frozenset(r for r in runs if not weight(r)),
+        not any_rare and any(m.hits for m in matches),
+    )
+
+
+def question_opening(
+    page: tuple[Block, ...], query: str, limit: int
+) -> tuple[tuple[Block, ...], Opening]:
+    if not _runs(query):
+        return page, Opening()
+    return prepare_opening(
+        page, query, limit, _RUN, lambda: script_passages(page, query).common_only
     )

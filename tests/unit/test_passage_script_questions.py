@@ -156,3 +156,101 @@ def test_bare_subject_keeps_the_start_of_an_indivisible_definition() -> None:
     page = "# 青河\n\n青河源於高原" + "流經盆地" * 80 + "\n\n## 交通\n\n青河有渡輪。"
     answer = select(page, "青河", 65)
     assert "青河源於高原" in answer.text and len(answer.text) <= 65
+
+
+def test_measurement_under_another_name_keeps_the_lead_and_only_the_first_box() -> None:
+    page = (
+        "# 青川湖\n\n[ ] 8种语言\n\n"
+        "| 青川湖 | 青川湖 |\n| --- | --- |\n| 岸線 | 42公里 |\n| 水面 | 17公頃 |\n\n"
+        "**青川湖**的水面距海平面八十米。\n\n"
+        "| 遊覽 | 遊覽 |\n| --- | --- |\n| 時刻 | 上午九點 |\n\n"
+        "## 航運\n\n青川湖曾有一艘小船。\n\n## 規劃\n\n高度的測量方法仍未統一。\n\n"
+        "## 設施\n\n青川湖有一座碼頭。\n\n" + "參考資料。 " * 180
+    )
+    answer = select(page, "青川湖的高度是多少\uff1f", 195)
+    assert "八十米" in answer.text and "42公里" in answer.text
+    assert "測量方法" in answer.text
+    assert "上午九點" not in answer.text and "小船" not in answer.text
+
+
+def test_only_common_overlap_can_reach_the_box_without_naming_the_subject() -> None:
+    page = (
+        "# 青橋\n\n| 架橋諸元 | 値 |\n| --- | --- |\n| 桁幅 | 37 m |\n| 支間 | 80 m |\n\n"
+        "**青橋**は港の歩道橋。\n\n## 創設\n\n橋の来歴。\n\n"
+        "## 周辺\n\n橋の近所。\n\n## 夜景\n\n橋の照明。\n\n" + "付録。 " * 120
+    )
+    answer = select(page, "橋の横幅は\uff1f", 150)
+    assert answer.matched and "37 m" in answer.text and "港の歩道橋" in answer.text
+    assert "照明" not in answer.text
+    assert not select(page, "湖畔の横幅は\uff1f", 150).matched
+    specific = select(page, "照明は何色\uff1f", 150)
+    assert "照明" in specific.text and "37 m" not in specific.text
+
+
+def test_specific_section_and_named_field_keep_their_place_as_the_box_starts_to_fit() -> None:
+    page = (
+        "# 青湖\n\n| 青湖 | 數值 |\n| --- | --- |\n| 岸線 | 42公里 |\n| 面積 | 17公頃 |\n\n"
+        "**青湖**是北方的一座湖泊。\n\n## 夜間開放\n\n夜間開放時間是晚上九點鐘。\n\n"
+        "## 生物\n\n青湖常有水鳥。\n\n" + "附錄。 " * 150
+    )
+    for budget in (60, 73, 74, 76, 80):
+        assert "九點鐘" in select(page, "青湖的夜間開放時間是多少", budget).text
+        assert "42公里" in select(page, "青湖的岸線是多少", budget).text
+    differently_headed = page.replace("## 夜間開放", "## 管理標準")
+    assert "九點鐘" in select(differently_headed, "青湖的夜間開放時間是多少", 80).text
+    for first_limit, next_limit in ((73, 80), (80, 73)):
+        history: History = {}
+        first = selection(page, "青湖的岸線是多少", first_limit)
+        remember(history, first.visible, "one")
+        second = selection(page, "青湖的岸線是多少", next_limit, seen=history)
+        assert "42公里" in first.excerpt.text and "42公里" not in second.excerpt.text
+    for budget in (73, 74, 75, 76):
+        assert "17公頃" in select(page, "青湖的高度是多少", budget).text
+
+
+def test_subsections_and_numbered_records_are_not_an_article_fact_box() -> None:
+    records = "\n".join(f"| 觀測站{i} | 第{i}號年度讀數 |" for i in range(100))
+    page = (
+        "## 古代\n\n| 項目 | 數量 |\n| --- | --- |\n| 戶籍 | 427戶 |\n| 軍隊 | 300人 |\n\n"
+        "資料記載古代有城門。\n\n## 近代\n\n資料顯示古道已消失。\n\n## 現代\n\n資料仍在整理。"
+    )
+    assert "427戶" not in select(page, "資料的寬度是多少", 125).text
+    page = (
+        f"# 青湖\n\n**青湖**是淡水湖。\n\n| 測站 | 資料 |\n| --- | --- |\n{records}\n\n"
+        "## 管理\n\n青湖管理處。\n\n" + "附錄。 " * 1000
+    )
+    assert "年度讀數" not in select(page, "青湖的高度是多少", 1000).text
+
+
+def test_compact_opening_keeps_the_authored_history_across_budgets_and_subjects() -> None:
+    link = "x" * 175
+    page = (
+        f"# 青湖\n\n**青湖**有[周長](/{link})四十二公里。\n\n"
+        "## 史料\n\n青湖的得名。\n\n## 生物\n\n青湖常有水鳥。\n\n" + "參考。 " * 300
+    )
+    for small, large in ((120, 500), (500, 120)):
+        history: History = {}
+        first = selection(page, "青湖的高度是多少", small)
+        assert "四十二公里" in first.excerpt.text
+        remember(history, first.visible, "one")
+        assert (
+            "四十二公里"
+            not in selection(page, "青湖的高度是多少", large, seen=history).excerpt.text
+        )
+
+    def readings(name: str) -> str:
+        extra = "\n".join(f"| 水位{i} | 第{i}號讀數 |" for i in range(30))
+        return (
+            f"# {name}\n\n| {name} | 參數 |\n| --- | --- |\n"
+            f"| [水面](/{name}{link}) | 42平方公里 |\n"
+            f"{extra}\n\n**{name}**是淡水湖。\n\n## 簡史\n\n{name}有一座小橋。"
+        )
+
+    history = {}
+    first = selection(readings("青湖"), "青湖的水面是多少", 130)
+    assert "42平方公里" in first.excerpt.text
+    remember(history, first.visible, "one")
+    assert (
+        "42平方公里"
+        in selection(readings("藍湖"), "藍湖的水面是多少", 130, seen=history).excerpt.text
+    )

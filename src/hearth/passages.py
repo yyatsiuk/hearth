@@ -58,9 +58,11 @@ from hearth.passage_ranking import (
 )
 from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_repeats import repeated
+from hearth.passage_script_opening import Opening
 from hearth.passage_scripts import (
     ScriptMatches,
     missing_script_terms,
+    question_opening,
     script_passages,
     split_subject_lead,
 )
@@ -73,13 +75,17 @@ from hearth.passage_value_items import value_items
 from hearth.read_continuation import full_requested
 
 
-def _add_neighbors(budget: _Budget, evidence: Evidence, copies: dict[int, str]) -> tuple[str, ...]:
+def _add_neighbors(
+    budget: _Budget, evidence: Evidence, copies: dict[int, str], context: frozenset[int]
+) -> tuple[str, ...]:
     page = budget.page
     frequencies = Counter(block.text for block in page)
     anchors = tuple(budget.chosen)
     shown = set(anchors)
     earlier = []
     for i in anchors:
+        if i in context:
+            continue
         block = page[i]
         if not evidence.body[i] or block.kind != "prose" or is_list_item(block.text):
             continue
@@ -113,16 +119,16 @@ class _Topic:
 
 
 def _choose(
-    page: tuple[Block, ...],
+    budget: _Budget,
     ranked: list[Candidate],
     evidence: Evidence,
-    limit: int,
     copies: dict[int, str],
     topic: _Topic | None = None,
     *,
     pinned: tuple[tuple[int, ...], ...] = (),
+    context: frozenset[int] = frozenset(),
 ) -> tuple[tuple[Block, ...], set[int], tuple[str, ...]]:
-    budget = _Budget(page, limit, repeated(page))
+    page = budget.page
     omitted: set[int] = set()
     for group in pinned:
         if fresh := tuple(i for i in group if i not in copies):
@@ -196,7 +202,7 @@ def _choose(
         choose(rest, topic.evidence.weights, taker(topic.evidence, set()), answered=answered)
     for group in nearby_addresses(page, budget.chosen):
         budget.add(*group)
-    earlier = _add_neighbors(budget, evidence, copies)
+    earlier = _add_neighbors(budget, evidence, copies, context)
     return tuple(budget.page[i] for i in budget.chosen), omitted, earlier
 
 
@@ -646,10 +652,10 @@ def _rank_inputs(
     max_chars: int,
     seen: History | None,
     required: re.Pattern[str] | None,
-) -> tuple[tuple[Block, ...], dict[int, str], _Groups, _Groups]:
+) -> tuple[tuple[Block, ...], dict[int, str], _Groups, _Groups, Opening]:
     if source.reserve:
         page, copies = previously_shown(source.original, seen)
-        return page, copies, (source.reserve,), ()
+        return page, copies, (source.reserve,), (), Opening()
     # A table larger than the budget can never be shown whole. Its rows compete one by
     # one, each under the table's column headings.
     candidates = (
@@ -657,12 +663,15 @@ def _rank_inputs(
         if reading_size(source.markdown) > max_chars
         else source.candidates
     )
+    opening = Opening()
+    if required is None:
+        candidates, opening = question_opening(candidates, query, max_chars)
     page = answering_rows(split_subject_lead(candidates, query, max_chars), query, max_chars)
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
     page, records = value_items(page, query, max_chars)
     priority = _numbered_entry(page, query, max_chars) if required is None else ()
-    return page, copies, priority, subjects + records
+    return page, copies, priority, subjects + records, opening
 
 
 def _distinct_matches(
@@ -686,9 +695,11 @@ def _ranked(
     asked: Asked | None = None,
 ) -> Selection:
     markdown, original, total = source.markdown, source.original, source.total
-    page, copies, priority, table_groups = _rank_inputs(source, query, max_chars, seen, required)
+    page, copies, priority, table_groups, opening = _rank_inputs(
+        source, query, max_chars, seen, required
+    )
     scripts = script_passages(page, query) if required is None else ScriptMatches()
-    shared = scripts.groups
+    shared = opening.rank(page, scripts.groups)
     pinned = (
         priority
         + shared
@@ -759,13 +770,15 @@ def _ranked(
     if ranked and not (copies or required) and set(pinned).issubset(shared):
         pinned += example_section(page, ranked[0])
     visible, omitted, neighbors_seen = _choose(
-        page,
+        _Budget(page, max_chars, repeats),
         ranked,
         evidence,
-        max_chars,
         copies,
         _topic(page, query, max_chars, copies, required),
         pinned=pinned,
+        context=frozenset(i for (i,) in set(shared).difference(scripts.groups))
+        if opening.lead or opening.box
+        else frozenset(),
     )
     delivered = set(visible)
     shared_left = [
@@ -810,6 +823,14 @@ def _ranked(
         omitted_items=left,
         budget_limited=bool(omitted or shared_left),
         more_sections=count,
+        note=(
+            "Only common wording matched. Showing the article opening for context."
+            if scripts.common_only
+            and not scripts.groups
+            and not ranked
+            and (opening.lead or opening.box)
+            else ""
+        ),
     )
     return Selection(excerpt, visible, earlier)
 

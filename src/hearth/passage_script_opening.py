@@ -1,0 +1,174 @@
+"""The defining prose and first labelled fact table before an article's first subsection."""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from itertools import takewhile
+
+from hearth.engine.content import word_count
+from hearth.match_text import compatible
+from hearth.passage_blocks import Block, is_list_item, table_rows, without_captions
+from hearth.passage_budget import Budget
+from hearth.passage_table_headers import cells
+from hearth.sections import strip_links
+
+_SENTENCE = re.compile(r"[。\uff01\uff1f]|[.!?](?:\s|$)")
+# An article without an H1 can introduce the subject before its parenthesized name or gloss.
+_INTRO = re.compile(r"^([^\W\d_]+?)(?:\*\*|[(,])")
+
+
+@dataclass(frozen=True, slots=True)
+class Opening:
+    lead: frozenset[int] = frozenset()
+    box: frozenset[int] = frozenset()
+
+    def rank(
+        self, page: tuple[Block, ...], groups: tuple[tuple[int, ...], ...]
+    ) -> tuple[tuple[int, ...], ...]:
+        if not (self.lead or self.box):
+            return groups
+        leads = [(i,) for i, b in enumerate(page) if b.start in self.lead]
+        box = {(i,) for i, b in enumerate(page) if b.start in self.box}
+        # Within a box offered row by row, a field matching the question comes first.
+        ranked_box = [g for g in groups if g in box]
+        # A direct answer can live below the introduction. Give the strongest distinct
+        # passage a place alongside the lead before filling with the other box rows.
+        return tuple(
+            dict.fromkeys(
+                (*ranked_box[:1], *leads, *groups[:1], *ranked_box, *sorted(box), *groups)
+            )
+        )
+
+
+def _plain(text: str) -> str:
+    return strip_links(without_captions(text)).strip()
+
+
+def _display(block: Block, text: str) -> Block:
+    if text == block.text:
+        return block
+    # Keep the owning row or paragraph and its authored span across display budgets.
+    return replace(
+        block,
+        text=text,
+        linked_text=block.text,
+        words=word_count(text),
+        source_end_word=block.source_end_word or block.word_start + block.words,
+    )
+
+
+def _labelled(table: Block) -> bool:
+    rows = [cells(line) for line in table.text.splitlines()[2:]]
+    return (
+        bool(rows)
+        and all(len(row) == 2 for row in rows)
+        and len(
+            {
+                re.sub(r"\d+", "", _plain(label)).strip()
+                for label, value in rows
+                if label and value and label != value
+            }
+            - {""}
+        )
+        >= 2
+    )
+
+
+def _intro(
+    page: tuple[Block, ...], query: str, runs: re.Pattern[str]
+) -> tuple[list[int], int | None, bool]:
+    # A masthead may precede the H1. With no H1 the introduction ends at the first
+    # section; an H2 heading and its records cannot stand in for a page title.
+    heading = next((h for b in page for h in b.path if not h.caption and not h.table), None)
+    root = heading if heading and heading.level == 1 else None
+    start = next((i for i, b in enumerate(page) if root in b.path), 0) if root else 0
+    top = tuple(
+        takewhile(lambda b: all(h == root or h.table or h.caption for h in b.path), page[start:])
+    )
+    box = next((i for i, b in enumerate(top, start) if b.kind == "table" and _labelled(b)), None)
+    title = compatible(root.title) if root else ""
+    names = set(runs.findall(title))
+    prose = {}
+    for i, b in enumerate(top, start):
+        if b.kind != "prose" or is_list_item(b.text):
+            continue
+        text = compatible(_plain(b.text))
+        if _SENTENCE.search(text) or any(
+            text.startswith(f"**{name}**") and text.removeprefix(f"**{name}**").strip()
+            for name in names
+        ):
+            prose[i] = text
+    definitions = {}
+    for i, text in prose.items():
+        m = _INTRO.match(text.removeprefix("**"))
+        if m and runs.fullmatch(m[1]) and (m[1] in title if root else i == next(iter(prose))):
+            definitions[i] = m[1]
+            names.add(m[1])
+    named = any(n in query for n in names)
+    if not root and not definitions:
+        return [], box, named
+    if not prose:
+        return [], box, named
+    # The full subject's definition precedes a shorter bold name (which can be a redirect).
+    lead = max(
+        prose,
+        key=lambda i: (
+            definitions.get(i) == title and bool(title),
+            i in definitions and prose[i].startswith("**"),
+            any(prose[i].startswith(n) for n in names),
+        ),
+    )
+    leads = [lead]
+    # In an unheaded article the subject can introduce consecutive defining paragraphs.
+    if not root and named:
+        while (next_i := leads[-1] + 1) in prose and any(
+            prose[next_i].startswith(n) for n in names if n in query
+        ):
+            leads.append(next_i)
+    return leads, box, named
+
+
+def _compact_row(row: Block) -> Block:
+    header = row.path[-1]
+    line = _plain(header.line)
+    header = replace(header, line=line, words=word_count(line))
+    return replace(_display(row, _plain(row.text)), path=(*row.path[:-1], header))
+
+
+def prepare_opening(
+    page: tuple[Block, ...],
+    query: str,
+    limit: int,
+    runs: re.Pattern[str],
+    common_only: Callable[[], bool],
+) -> tuple[tuple[Block, ...], Opening]:
+    if not page:
+        return page, Opening()
+    leads, box, named = _intro(page, query, runs)
+    if (not leads and box is None) or (not named and not common_only()):
+        return page, Opening()
+    prepared = list(page)
+    lead_starts = frozenset(page[i].start for i in leads)
+    indices = [*leads] if box is None else [*leads, box]
+    indices.sort()
+    compact = not Budget(page, limit).add(*indices)
+    if compact:
+        for i in leads:
+            prepared[i] = _display(page[i], _plain(page[i].text))
+    if box is None:
+        return tuple(prepared), Opening(lead_starts)
+    # The same source row owns its history whether the whole box fits or just a
+    # few fields do. When links consume the space, display their printed labels.
+    rows = tuple(_compact_row(row) if compact else row for row in table_rows(page[box]))
+    if not rows:
+        return tuple(prepared), Opening(lead_starts)
+    prepared[box : box + 1] = rows
+    # Keep one-cell captions and group labels with a fitting box. When only individual
+    # fields fit, offer its labelled values ahead of display furniture.
+    keep_all = Budget(tuple(prepared), limit).add(
+        *(i for i, b in enumerate(prepared) if b.start in lead_starts or box <= i < box + len(rows))
+    )
+    facts = frozenset(
+        row.start for row in rows if keep_all or (len(parts := cells(row.text)) == 2 and all(parts))
+    )
+    return tuple(prepared), Opening(lead_starts, facts)

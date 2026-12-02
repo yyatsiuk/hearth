@@ -72,6 +72,8 @@ class Block:
     source_end_word: int | None = None
     # Display context for an orphaned description; the source block keeps its identity.
     definition: Heading | None = field(default=None, compare=False)
+    # Authored text when a focused excerpt displays a link by its label alone.
+    linked_text: str = field(default="", repr=False)
 
 
 def is_list_item(text: str) -> bool:
