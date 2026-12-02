@@ -185,6 +185,7 @@ class Engine:
             sys.platform == "darwin" and self.settings.browser.mode != "headless"
         )
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
+        self._owns_cache = cache is None
         self.gate = gate if gate is not None else PolicyGate(self.settings)
         self._checks = (
             recent_checks(self.gate) if isinstance(self.gate, PolicyGate) else RecentChecks()
@@ -231,6 +232,8 @@ class Engine:
         await self._api_data.close()
         await self._public_html.close()
         await self._fallback.close()
+        if self._owns_cache and isinstance(self.cache, SQLiteCache):
+            await self.cache.close()
 
     @asynccontextmanager
     async def operation(self) -> AsyncIterator[None]:

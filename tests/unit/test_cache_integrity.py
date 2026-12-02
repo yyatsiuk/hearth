@@ -1,4 +1,6 @@
+import asyncio
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -43,9 +45,50 @@ async def test_prune_reclaims_once_after_bulk_eviction(
     monkeypatch.setattr(small, "_connect", traced)
     latest = page("https://example.com/latest", text="y" * 8000)
     await small.put(latest.url, ScrapeOptions(), latest)
-    assert sum(sql == "VACUUM" for sql in statements) <= 1
+    assert "VACUUM" not in statements
+    await small.maintain()
+    assert sum(sql == "VACUUM" for sql in statements) == 1
     assert path.stat().st_size <= 64_000
     assert await small.get(latest.url, ScrapeOptions()) is not None
+
+
+async def test_writes_commit_while_one_scheduled_pass_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = SQLiteCache(tmp_path / "cache.db")
+    entered, release = threading.Event(), threading.Event()
+    passes = 0
+
+    def slow_prune(conn: sqlite3.Connection) -> bool:
+        nonlocal passes
+        passes += 1
+        entered.set()
+        assert release.wait(5)
+        return True
+
+    monkeypatch.setattr(cache_module, "_MAINTENANCE_INTERVAL_S", 0.01)
+    monkeypatch.setattr(cache, "_prune", slow_prune)
+    first, second = (page(f"https://example.com/{i}") for i in range(2))
+    opts = ScrapeOptions()
+    try:
+        await asyncio.wait_for(cache.put(first.url, opts, first), 1)
+        assert await asyncio.to_thread(entered.wait, 1)
+        await asyncio.wait_for(cache.put(second.url, opts, second), 1)
+        # A separate connection can already continue both reads.
+        other = SQLiteCache(cache.path)
+        for doc in (first, second):
+            assert await other.get(doc.url, opts) is not None
+        await asyncio.sleep(0.04)
+        assert passes == 1
+        closing = asyncio.create_task(cache.close())
+        await asyncio.sleep(0)
+        assert not closing.done()
+    finally:
+        release.set()
+        await cache.close()
+    await closing
+    assert passes == 1
+    assert await other.get(second.url, opts) is not None
 
 
 async def test_damaged_cache_is_a_miss_and_logs_once(
