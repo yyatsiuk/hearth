@@ -150,6 +150,7 @@ async def test_empty_results_preserve_failed_engine_health() -> None:
     try:
         result = await client.search("q", SearchOptions(engines="a,b"))
         assert result.degraded and not result.results
+        assert result.status == "empty"
         assert [(engine.name, engine.ok) for engine in result.engines] == [
             ("a", True),
             ("b", False),
@@ -158,14 +159,20 @@ async def test_empty_results_preserve_failed_engine_health() -> None:
         await client.close()
 
 
-async def test_connection_failure_is_a_value() -> None:
+@pytest.mark.parametrize(
+    "failure", [httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError]
+)
+async def test_connection_failure_is_a_value(failure: type[httpx.TransportError]) -> None:
     def broken(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused", request=request)
+        raise failure("backend did not answer", request=request)
 
     client = SearxngClient(transport=httpx.MockTransport(broken))
     try:
         result = await client.search("q", SearchOptions(engines="a"))
         assert not result.results
+        assert result.status == "error"
+        assert "Status: ERROR" in render_search(result)
+        assert "Zero results." not in render_search(result)
         warning = " ".join(result.warnings)
         assert "start Docker Desktop or Docker Engine and run hearth setup" in warning
         assert "SearXNG, start that server" in warning

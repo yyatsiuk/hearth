@@ -15,7 +15,7 @@ from hearth.daemon.reads import Reads
 from hearth.daemon.schemas import SearchRequest
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search import SearxngClient
-from hearth.search_output import render_search, reported_search
+from hearth.search_output import render_search, render_search_json
 from tests.unit.test_search_stragglers import STALLED, TimedBackend
 from tests.unit.test_search_topic import _mock_client
 
@@ -153,7 +153,7 @@ async def _check_report(
     finally:
         await client.close()
 
-    warnings = json.loads(reported_search(response).model_dump_json())["warnings"]
+    warnings = json.loads(render_search_json(response))["warnings"]
     json_headlines = [w for w in warnings if w.startswith("WARNING:")]
     for surface in ("cli", "mcp"):
         with replying(surface, "search"):

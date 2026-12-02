@@ -511,9 +511,11 @@ class SearxngClient:
             return tuple(
                 task.result()
                 if task in done
-                else SearchResponse(query=query, warnings=("Batch search timed out.",)).for_limit(
-                    (options or SearchOptions()).max_results
-                )
+                else SearchResponse(
+                    query=query,
+                    error="Batch search timed out.",
+                    warnings=("Batch search timed out.",),
+                ).for_limit((options or SearchOptions()).max_results)
                 for query, task in zip(queries, tasks, strict=True)
             )
         finally:
@@ -757,7 +759,16 @@ def _failure(engine: str, exc: Exception) -> EngineOutcome:
             "reason": type(exc).__name__,
         }
     )
-    connection = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+    connection = isinstance(
+        exc,
+        (
+            httpx.NetworkError,
+            httpx.ConnectTimeout,
+            httpx.ReadTimeout,
+            httpx.WriteTimeout,
+            httpx.RemoteProtocolError,
+        ),
+    )
     return EngineOutcome(engine, reason=type(exc).__name__, connection_failed=connection)
 
 
@@ -765,7 +776,8 @@ def _failed_search(
     query: str, requested: tuple[str, ...], failures: tuple[EngineOutcome, ...]
 ) -> SearchResponse:
     """Every request failed: the backend, not one engine, is the problem."""
-    if all(f.connection_failed for f in failures):
+    unavailable = all(f.connection_failed for f in failures)
+    if unavailable:
         warning = (
             "Search backend unavailable. For local search, start Docker Desktop or Docker Engine"
             " and run hearth setup. For your own SearXNG, start that server."
@@ -784,4 +796,5 @@ def _failed_search(
             for name in requested
         ),
         warnings=(warning,),
+        error=warning if unavailable else None,
     )

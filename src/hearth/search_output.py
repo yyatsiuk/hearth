@@ -2,9 +2,16 @@
 
 from collections.abc import Sequence
 
+from pydantic import TypeAdapter
+
 from hearth.caller import arg, notice_budget, words
 from hearth.document_output import _bounded, _delimiters, _line, aggregate_document
-from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
+from hearth.models import (
+    EngineHealth,
+    PageRead,
+    SearchResponse,
+    SearchResult,
+)
 from hearth.passage_history import History
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE
 from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX
@@ -95,11 +102,25 @@ def _coverage_warning(response: SearchResponse) -> str:
     return "WARNING: search is degraded; " + "; ".join(issues) + "." if issues else ""
 
 
-def reported_search(response: SearchResponse) -> SearchResponse:
-    """Give JSON callers the same headline using the existing warnings field."""
+type _SearchReport = SearchResponse | dict[str, object]
+_JSON_REPORT = TypeAdapter(_SearchReport | tuple[_SearchReport, ...])
+
+
+def _reported_search(response: SearchResponse) -> _SearchReport:
+    if response.failed:
+        return {**response.model_dump(mode="json"), "status": "error"}
     if warning := _coverage_warning(response):
         return response.model_copy(update={"warnings": (warning, *response.warnings)})
     return response
+
+
+def render_search_json(response: SearchResponse | Sequence[SearchResponse]) -> str:
+    report = (
+        _reported_search(response)
+        if isinstance(response, SearchResponse)
+        else tuple(_reported_search(item) for item in response)
+    )
+    return _JSON_REPORT.dump_json(report, indent=2).decode()
 
 
 def _header(response: SearchResponse, bounded: bool) -> str:
@@ -164,6 +185,9 @@ def _body(response: SearchResponse, limit: int, seen: History, room: int | None)
 
 
 def _render(response: SearchResponse, limit: int, seen: History, budget: int | None) -> str:
+    if response.failed:
+        query = _bounded(_line(response.query), 320)
+        return f"Status: ERROR\n{response.error}\nSearch: {query}"
     header = _header(response, budget is not None)
     opening, closing = _delimiters("search results")
     health = "; ".join(_line(e.name) + _health(e) for e in response.engines)
@@ -184,6 +208,8 @@ def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
 
 def render_batch_search(responses: Sequence[SearchResponse], max_chars_each: int = 6000) -> str:
     """Keep every query's health visible while limiting the whole batch to 60,000 chars."""
+    if responses and all(r.failed and r.error == responses[0].error for r in responses):
+        return f"Status: ERROR\n{responses[0].error}"
     seen: History = {}
     return "\n\n".join(
         _render(r, max_chars_each, seen, 59_000 // len(responses)) for r in responses
