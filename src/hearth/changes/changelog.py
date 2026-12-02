@@ -9,13 +9,18 @@ from urllib.parse import SplitResult, quote, unquote, urlsplit
 
 # Match the whole note. Arbitrary prose, list entries or substantive link labels are notes.
 _NAME = r"(?:change[-_ ]?log|changes|history|news|release[-_ ]?notes)"
-_FILE = re.compile(_NAME + r"(?:\.(?:md|markdown|rst|txt))?", re.I)
+_FILENAME = _NAME + r"(?:[-_]v?\d+(?:\.\d+)+)?(?:\.(?:md|markdown|rst|txt))?"
+_FILE = re.compile(_FILENAME, re.I)
+# Kubernetes releases precede the changelog link with the announcement list and a
+# binary-download pointer. Match the complete referral, never skip arbitrary prose.
+_ANNOUNCE = re.compile(r"^See \[[\w.+-]*announce(?:ments)?@?\]\(https://[^()\s]+\)\.\s+", re.I)
+_DOWNLOADS = re.compile(r"(?:Additional )?binary downloads are linked in the ", re.I)
 _POINTER = re.compile(
     r"(?:#{1,6} (?:change\s?log|release notes)\s*\n+)?"
     r"(?:[-*] )?(?:for (?:more |full )?details,? )?"
     r"(?:(?:please )?(?:see|refer to|read|check out|view) (?:the )?(?:full )?)?"
     r"(?:(?:\*\*)?(?:full )?(?:changelog|release notes)(?:\*\*)?:\s*)?"
-    rf"(?:\[(?:(?:the |full )?(?:[\w./-]+/)?{_NAME}(?:\.(?:md|markdown|rst|txt))?|here)\]"
+    rf"(?:\[(?:(?:the |full )?(?:[\w./-]+/)?{_FILENAME}|here)\]"
     r"\(([^()\s]+)\)"
     r"|<(https://[^<>\s]+)>|(https://[^\s]+?))"
     r"(?: for (?:more |full |all |the full |a full |a complete )?"
@@ -44,7 +49,19 @@ class Changelog:
 
 
 def pointer(notes: str, repo: str, tag: str) -> Changelog | None:
-    match = _POINTER.fullmatch(notes.strip())
+    note = _ANNOUNCE.sub("", notes.strip(), count=1)
+    if downloads := _DOWNLOADS.match(note):
+        # Follow a single file only. A second referral must agree with the first.
+        first, _, rest = note[downloads.end() :].partition("\n")
+        file = _pointer_file(first.strip(), repo, tag)
+        if rest.strip() and _pointer_file(rest.strip(), repo, tag) != file:
+            return None
+        return file
+    return _pointer_file(note, repo, tag)
+
+
+def _pointer_file(note: str, repo: str, tag: str) -> Changelog | None:
+    match = _POINTER.fullmatch(note)
     if not match:
         return None
     url = next(value for value in match.groups() if value)

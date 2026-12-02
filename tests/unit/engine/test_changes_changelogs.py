@@ -170,3 +170,45 @@ async def test_major_uses_breaking_section_later_read_for_another_tag() -> None:
     major = report.releases[2]
     assert major.notes == "### Breaking changes\n* remove old API"
     assert major.changelog_url == "https://github.com/demo-org/demo-lib/blob/v2.1.0/CHANGES"
+
+
+async def test_announcement_and_download_pointer_reads_one_file_for_the_minor() -> None:
+    base = "https://github.com/demo-org/demo-lib"
+    link = f"[CHANGELOG]({base}/blob/main/changes/CHANGELOG-1.2.md)"
+    pointer = (
+        f"See [project-announce@](https://example.org/list). "
+        f"Additional binary downloads are linked in the {link}.\n\nSee the {link} for more details."
+    )
+    notes = [
+        ("1.2.4", pointer),
+        ("1.2.3", pointer),
+        ("1.2.2", pointer),  # absent from the file
+        ("1.2.1", pointer.replace(base, "https://github.com/other-org/demo-lib")),
+        ("1.2.0", pointer + "\n\n- Fix the scheduler."),
+    ]
+    raw = "https://raw.githubusercontent.com/demo-org/demo-lib/main/changes/CHANGELOG-1.2.md"
+    page = [_release(f"v{v}", "2026-03-01T00:00:00Z", note) for v, note in notes]
+    api = Api(
+        {
+            RELEASES: _json(json.dumps(page).encode()),
+            raw: _json(b"# v1.2.4\n## Fixes\n- First fix.\n# v1.2.3\n- Second fix."),
+        }
+    )
+    target = Target(ecosystem="github", name="demo-org/demo-lib")
+    async with await _engine(api) as engine:
+        report = await engine.changes(target, SINCE)
+        assert (await engine.changes(target, SINCE)).cached
+    assert api.requests == {RELEASES: 1, raw: 1}
+    first, second, missing, external, substantive = report.releases
+    assert first.notes == "## Fixes\n- First fix."
+    assert second.notes == "- Second fix."
+    assert (
+        first.changelog_url == second.changelog_url == f"{base}/blob/main/changes/CHANGELOG-1.2.md"
+    )
+    assert (
+        missing.notes
+        and missing.notes.startswith(pointer)
+        and "no section for v1.2.2" in missing.notes
+    )
+    assert external.notes == notes[3][1]
+    assert substantive.notes == notes[4][1]
