@@ -64,7 +64,7 @@ async def _chrome_check(settings: Settings) -> Check:
     if settings.browser.chrome_app is not None:
         remedy = "Set browser.chrome_app to an installed Chrome in Hearth config.toml."
     elif sys.platform == "darwin" and settings.browser.mode != "headless":
-        remedy = "Install Google Chrome in /Applications, then run hearth setup."
+        remedy = "Install Google Chrome in /Applications to read pages that need a browser."
     else:
         remedy = f"Run {install}, then run hearth setup."
     try:
@@ -108,7 +108,7 @@ async def _chrome_check(settings: Settings) -> Check:
     return Check(
         name="Chrome",
         passed=selected is not None,
-        detail=str(selected) if selected else remedy,
+        detail=str(selected) if selected else f"No browser found. {remedy}",
     )
 
 
@@ -345,7 +345,7 @@ async def _scrape_canary() -> Check:
         passed = False
     elapsed = int((time.monotonic() - started) * 1000)
     if not passed:
-        detail += ". Run hearth daemon logs --lines 50."
+        detail = detail.rstrip(".") + ". Run hearth daemon logs --lines 50."
     return Check(name="Scrape canary", passed=passed, detail=f"{detail} ({elapsed} ms)")
 
 
@@ -494,6 +494,7 @@ async def diagnose(
     quick: bool = False,
     exhaustive: bool = False,
     optional_search: str | None = None,
+    skip_search: bool = False,
 ) -> DoctorReport:
     if settings is None:
         settings = await asyncio.to_thread(Settings)
@@ -507,7 +508,7 @@ async def diagnose(
         or not canary.passed
         or any(not c.passed for c in checks if c.name in {"Chrome", "Cache"})
     )
-    if daemon_ok:
+    if daemon_ok and not skip_search:
         checks.extend(
             await _search_check(
                 settings, quick=quick, exhaustive=exhaustive, optional_search=optional_search
@@ -532,7 +533,9 @@ def render_doctor(report: DoctorReport, *, compact: bool = False) -> str:
     reader_ok = all(c.passed for c in report.checks if c.name in {"Chrome", "Daemon", "Cache"})
     for check in report.checks:
         if compact and check.passed and not check.warning:
-            if check.name == "Scrape canary" and reader_ok:
+            if check.name == "Chrome":
+                lines.append(f"Reader browser: {check.detail}")
+            elif check.name == "Scrape canary" and reader_ok:
                 lines.append("Reader ready for scrape, map, crawl and library.")
             elif check.name == "Web search":
                 lines.append(f"Web search ready. {check.detail}.")

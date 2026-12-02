@@ -6,8 +6,11 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
+
+import httpx
 
 from hearth import registry
 from hearth.config import Settings, hearth_home
@@ -15,6 +18,12 @@ from hearth.daemon.lifecycle import DaemonUnavailable, stop_daemon
 from hearth.doctor import diagnose, render_doctor
 from hearth.setup_agents import offer_registration
 from hearth.setup_files import SearchPlan, apply_plan, docker_problem, plan_search, setup_lock
+
+_SEARCH_COST = (
+    "Local search uses Docker with Compose and downloads about 100 MB if the SearXNG image "
+    "is missing. Skip it with --no-search."
+)
+_SKIP_SEARCH = "Skipping web search (--no-search)."
 
 
 def _registration(emit: Callable[[str], None]) -> None:
@@ -48,14 +57,23 @@ def _compose(plan: SearchPlan) -> list[str]:
         plan.project,
         "up",
         "-d",
-        "--wait",
-        "--wait-timeout",
-        "120",
         "searxng",
     ]
 
 
-def _start_search() -> None:
+async def _wait_for_search(url: str, wait_s: float) -> None:
+    # Docker's first scheduled probe is at 30 s. Check the published loopback port directly.
+    async with asyncio.timeout(wait_s), httpx.AsyncClient(trust_env=False, timeout=1) as client:
+        while True:
+            try:
+                if (await client.get(f"{url}/healthz")).is_success:
+                    return
+            except httpx.TransportError:
+                pass  # The port can refuse or reset connections while SearXNG starts.
+            await asyncio.sleep(0.25)
+
+
+def _start_search() -> SearchPlan:
     home = hearth_home()
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     with setup_lock(home.resolve()):
@@ -74,6 +92,7 @@ def _start_search() -> None:
         # a retry recreate the container after an interrupted settings upgrade.
         settings = plan.directory / "searxng/settings.yml"
         env["HEARTH_SETTINGS_SHA256"] = hashlib.sha256(settings.read_bytes()).hexdigest()
+        deadline = time.monotonic() + 145
         try:
             subprocess.run(  # noqa: S603
                 _compose(plan),
@@ -89,14 +108,26 @@ def _start_search() -> None:
                 f"To change ports, update HEARTH_SEARXNG_PORT in {plan.directory / '.env'} "
                 f"and search.searxng_url in {plan.config}, then rerun hearth setup."
             ) from exc
+        try:
+            asyncio.run(_wait_for_search(plan.url, min(120, deadline - time.monotonic())))
+        except TimeoutError as exc:
+            raise ValueError(
+                f"{plan.project} did not answer at {plan.url}/healthz in time."
+            ) from exc
+        return plan
 
 
-def _preview(emit: Callable[[str], None], doctor: str) -> None:
+def _preview(emit: Callable[[str], None], doctor: str, *, no_search: bool) -> None:
+    if no_search:
+        emit(_SKIP_SEARCH)
+        emit("Check the reader.")
+        return
     if _configured_backend():
         emit("Use the configured SearXNG. Docker is not needed on this machine.")
         emit(f"Run {doctor}.")
         return
     emit("Check Chrome, Docker Compose and Docker Engine.")
+    emit(_SEARCH_COST)
     emit("Without running Docker and Compose: skip the local search service and check the reader.")
     plan = _plan()
     emit(f"With Docker: prepare {plan.directory} for {plan.url}")
@@ -110,6 +141,7 @@ def _preview(emit: Callable[[str], None], doctor: str) -> None:
         if asset.action == "Keep":
             emit(f"Keep {asset.path}")
     emit(shlex.join(_compose(plan)))
+    emit(f"Wait for {plan.url}/healthz (up to 120 seconds).")
     emit(f"Run {doctor} (daemon, cache, test read, PDF OCR and search checks).")
 
 
@@ -137,7 +169,12 @@ def _offer(emit: Callable[[str], None], *, dry_run: bool) -> None:
 
 
 def run_setup(
-    *, dry_run: bool, quick: bool, emit: Callable[[str], None], register: bool = False
+    *,
+    dry_run: bool,
+    quick: bool,
+    emit: Callable[[str], None],
+    register: bool = False,
+    no_search: bool = False,
 ) -> int:
     if register:
         _offer(emit, dry_run=dry_run)
@@ -146,19 +183,22 @@ def run_setup(
         raise ValueError("Run hearth on macOS or try the experimental Linux installation.")
     doctor = "hearth doctor --quick" if quick else "hearth doctor"
     if dry_run:
-        _preview(emit, doctor)
+        _preview(emit, doctor, no_search=no_search)
         _offer(emit, dry_run=True)
         return 0
     problem = None
-    if not _configured_backend():
+    if no_search:
+        emit(_SKIP_SEARCH)
+    elif not _configured_backend():
+        emit(_SEARCH_COST)
         problem = docker_problem()
         if problem is None:
-            emit("Starting local web search (SearXNG).")
             try:
-                _start_search()
+                plan = _start_search()
+                emit(f"SearXNG is listening at {plan.url} (Compose project {plan.project}).")
             except ValueError as exc:
                 problem = str(exc)
-    report = asyncio.run(diagnose(quick=quick, optional_search=problem))
+    report = asyncio.run(diagnose(quick=quick, optional_search=problem, skip_search=no_search))
     emit(render_doctor(report, compact=True))
     emit("Optional: hearth browser access on enables signed-in reads through your Chrome.")
     if not report.exit_code:

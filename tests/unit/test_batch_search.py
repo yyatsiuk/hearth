@@ -3,15 +3,46 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
 import hearth.search as search_module
+from hearth import mcp_server
 from hearth.config import SearchSettings
 from hearth.daemon.schemas import BatchSearchRequest
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.output import render_batch_search
 from hearth.search import SearxngClient
 from hearth.search.budget import bound_batch_response
+from tests.support.reply_service import installed_replies
+
+
+async def test_mcp_batch_fails_when_backend_drops_connection_and_other_queries_time_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(search_module, "BATCH_TIMEOUT_S", 0.1)
+    calls = 0
+
+    async def backend(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        assert request.url.path == "/config"
+        calls += 1
+        if calls > 1:
+            await asyncio.Event().wait()
+        raise httpx.RemoteProtocolError("backend closed before headers", request=request)
+
+    client = SearxngClient(transport=httpx.MockTransport(backend))
+
+    async def batch(body: BatchSearchRequest) -> tuple[SearchResponse, ...]:
+        return await client.batch_search(body.queries, body.options)
+
+    installed_replies(monkeypatch, batch_search=batch)
+    try:
+        with pytest.raises(ToolError, match="hearth setup") as error:
+            await mcp_server.server.call_tool("batch_search", {"queries": ["one", "two"]})
+        assert "Batch search timed out" in str(error.value)
+    finally:
+        await client.close()
 
 
 async def test_shared_search_limit_spacing_and_cancellation_release(
