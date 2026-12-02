@@ -43,10 +43,10 @@ async def test_routing_dedup_health_and_scrape_top() -> None:
     try:
         result = await client.search("异步", SearchOptions(site="example.com", scrape_top=1))
         assert len(result.results) == 1
-        # Engine a was requested first, so its title stands; b's longer snippet and date fill in.
+        # Engine a was requested first, so its title stands; b's longer snippet fills in.
         assert result.results[0].title == "low 异步"
         assert result.results[0].snippet == "snippet"
-        assert result.results[0].published == "2026-11-01"
+        assert result.results[0].published is None
         assert result.results[0].engines == ("a", "b")
         assert result.results[0].document is not None
         assert [(e.name, e.ok) for e in result.engines] == [("a", True), ("b", True), ("c", False)]

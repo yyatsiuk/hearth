@@ -28,8 +28,9 @@ from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from urllib.parse import unquote, urlsplit
 
+from hearth.models import SearchResult
 from hearth.search.fusion import EngineList, FusedResult
-from hearth.search.parsing import RawResult
+from hearth.search.parsing import RawResult, site_content_words, site_word_match
 from hearth.search.same_page import merge_same_pages
 from hearth.search.words import fold, tokens, unspaced
 
@@ -165,3 +166,16 @@ def keep_on_topic(
     kept = tuple(item for item in merged if not only_off_topic(item, off_topic))
     omitted = tuple(item for item in merged if only_off_topic(item, off_topic))
     return kept, omitted
+
+
+def identifier_miss(query: str, results: Sequence[SearchResult]) -> bool:
+    """Flag apparent identifier lookups with no whole-word match in the visible listings.
+
+    An identifier's first five letters can match unrelated words (F11). A missing
+    word in the listing tells us nothing about the page or the engine's health.
+    """
+    if not results or not any(c.isdigit() for c in query):
+        return False
+    terms = site_content_words(query)
+    has_identifier = any(any(c.isdigit() for c in term) for term in terms)
+    return has_identifier and not any(site_word_match(r, terms) for r in results)

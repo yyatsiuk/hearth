@@ -1,12 +1,13 @@
 """Apply explicit search constraints to complete, ranked listings before taking the top N."""
 
-import re
 from calendar import monthrange
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 
-from hearth.models import SearchOptions, SearchResponse, SearchResult, TimeRange
+from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
 from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
-from hearth.temporal import listing_dates
+from hearth.snippet_parts import DATES, split
+from hearth.temporal import search_dates
 
 
 def window_start(window: TimeRange, today: date) -> date:
@@ -21,50 +22,55 @@ def window_start(window: TimeRange, today: date) -> date:
     return date(year, month, min(today.day, monthrange(year, month)[1]))
 
 
-def _in_window(result: SearchResult, start: date, end: date) -> SearchResult | None:
-    # The renderer's Date, including its precedence over a snippet prefix. A year in
-    # a path is a listing period; Published/Updated/Page dates have their own labels.
-    _, stated = listing_dates(result)
-    if stated is None and result.published:
-        # The renderer otherwise prints even a malformed raw engine date verbatim.
-        # Try an ordinal day, then leave unknown metadata undated. Recheck because a
-        # leading snippet date becomes visible once the unusable field is gone.
-        ordinal = re.sub(r"(?i)\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", result.published)
-        if ordinal != result.published:
-            result = result.model_copy(update={"published": ordinal})
-            _, stated = listing_dates(result)
-        if stated is None:
-            result = result.model_copy(update={"published": None})
-            _, stated = listing_dates(result)
-    if (
-        stated
-        and stated.kind == "Date"
-        and (stated.period.last < start or stated.period.first > end)
-    ):
-        return None
-    return result
+def site_listings(
+    query: str, results: tuple[SearchResult, ...], site: SiteFilter
+) -> tuple[SearchResult, ...]:
+    if site.active and (terms := site_content_words(query)):
+        return tuple(r for r in results if site_word_match(r, terms))
+    return results
 
 
-def restrict_listings(
-    query: str,
-    options: SearchOptions,
+def restrict_time(
     results: tuple[SearchResult, ...],
-    site: SiteFilter,
+    window: TimeRange,
+    documents: Mapping[str, Document],
     *,
     today: date | None = None,
 ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
-    notes: list[str] = []
-    if site.active and (terms := site_content_words(query)):
-        results = tuple(r for r in results if site_word_match(r, terms))
-    if options.time_range:
-        end = today or datetime.now(UTC).date()
-        start = window_start(options.time_range, end)
-        kept = tuple(row for r in results if (row := _in_window(r, start, end)) is not None)
-        if dropped := len(results) - len(kept):
-            noun = "result" if dropped == 1 else "results"
-            notes.append(f"Dropped {dropped} {noun} with Date outside {start} to {end} UTC.")
-        results = kept
-    return results, tuple(notes)
+    """An index date, a subject period or an HTTP cache date cannot date the page."""
+    end = today or datetime.now(UTC).date()
+    start = window_start(window, end)
+    kept = []
+    unknown = outside = 0
+    for result in results:
+        doc = documents.get(result.url)
+        dates = search_dates(doc) if doc and doc.ok else ()
+        # A new edit to an old article does not make it newly published. Use a
+        # labelled update only if the page has no publication date.
+        dated = next((v for v in dates if v.kind in {"Published", "Updated"}), None)
+        if dated is None:
+            unknown += 1
+        elif dated.period.first > end or dated.period.last < start:
+            outside += 1
+        elif dated.period.first < start or dated.period.last > end:
+            # A bare year that overlaps the week cannot establish the page is from this week.
+            unknown += 1
+        elif dated.kind == "Published":
+            kept.append(result.model_copy(update={"published": dated.period.label}))
+        else:
+            line = DATES + dated.label
+            snippet = result.snippet
+            if not result.page or split(snippet).dates.partition(" · ")[0] != dated.label:
+                snippet = (snippet + "\n" + line).lstrip()
+            kept.append(result.model_copy(update={"snippet": snippet}))
+    notes = []
+    for count, reason in (
+        (unknown, "without a verified page date in the requested window"),
+        (outside, f"with a page date outside {start} to {end} UTC"),
+    ):
+        if count:
+            notes.append(f"Dropped {count} {'result' if count == 1 else 'results'} {reason}.")
+    return tuple(kept), tuple(notes)
 
 
 def final_filter_notes(response: SearchResponse, options: SearchOptions) -> SearchResponse:

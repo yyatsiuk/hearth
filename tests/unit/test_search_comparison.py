@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 
 import httpx
 
@@ -6,6 +7,7 @@ from hearth.config import SearchSettings
 from hearth.models import SearchOptions
 from hearth.search import SearxngClient
 from hearth.search.comparison import comparison_queries
+from tests.support.fake_engine import FakeEngine, page
 
 
 async def test_explicit_comparison_keeps_each_rows_first_source_and_search_restrictions() -> None:
@@ -24,7 +26,14 @@ async def test_explicit_comparison_keeps_each_rows_first_source_and_search_restr
         ]
         return httpx.Response(200, json={"results": hits})
 
-    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    today = datetime.now(UTC).date().isoformat()
+    urls = [
+        f"https://example.org/{color}/{i}" for color in ("Red", "Green", "Blue") for i in range(3)
+    ]
+    engine = FakeEngine({url: page(url, text="Published: " + today) for url in urls})
+    client = SearxngClient(
+        SearchSettings(min_interval_s=0), engine=engine, transport=httpx.MockTransport(backend)
+    )
     try:
         response = await client.search(
             question,

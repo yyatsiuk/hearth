@@ -370,3 +370,32 @@ async def test_deep_batch_and_evidence_leave_out_off_topic_only_pages(tmp_path: 
     with replying("mcp", "evidence"):
         ev_mcp = render_evidence(ev_reply.search, docs, QUERY, 4000)
     assert "Try a lang value," in ev_mcp and "--lang" not in ev_mcp
+
+
+async def test_identifier_miss_warns_about_visible_words_and_keeps_the_single_engine() -> None:
+    def backend(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": "Keyboard notes",
+                        "url": "https://example.org/keyboard",
+                        "content": "abcedf",
+                    }
+                ]
+            },
+        )
+
+    client = SearxngClient(transport=httpx.MockTransport(backend))
+    try:
+        for query, warn in (
+            ("abcedf721zyx jklmnop", True),
+            ("abcedf721zyx keyboard", False),
+            ("a multilingual question", False),
+        ):
+            result = await client.search(query, SearchOptions(engines="one"))
+            assert len(result.results) == 1 and result.engines[0].ok
+            assert ("as a whole word" in " ".join(result.warnings)) == warn
+    finally:
+        await client.close()
