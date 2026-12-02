@@ -1,0 +1,7 @@
+# Path | Why the whole file belongs to the optional edition
+docs/evals/availability-2026-11-20.md | Measurements of the travel lookup and its fare comparison.
+docs/evals/availability-2026-11-23.md | Measurements of dated fares, hotels and rental lookups.
+docs/evals/availability-round3.md | Follow-up measurements of travel lookups and their limits.
+tests/support/without_offers.py | Simulates uninstalling the optional packages for integration tests.
+tests/browser/test_without_offers.py | Tests the removal simulation in Chrome.
+tests/unit/test_offers_seam.py | Compares the complete and simulated-uninstalled command and tool surfaces.
