@@ -112,6 +112,10 @@ class AdmittedEngine:
             except PermissionError as exc:
                 admission = admission.model_copy(update={"allowed": False, "reason": str(exc)})
             else:
+                # Map and crawl construct new page reads, including in child tasks.
+                # Apply the initiating CLI restriction before the engine resolves its cache key.
+                if (call := current.get(None)) and call.body.no_fallback:
+                    options = (options or ScrapeOptions()).model_copy(update={"fallback": False})
                 document = for_caller(await scrape_page(self._engine, url, options))
                 return (
                     document

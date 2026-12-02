@@ -221,10 +221,17 @@ async def outline(
         cwd=call.body.cwd,
         source=call.body.source,
         url=url,
-        options=ScrapeOptions(mode=mode, fresh=fresh, first_page=first_page, timeout_s=timeout_s),
+        options=ScrapeOptions(
+            mode=mode,
+            fresh=fresh,
+            first_page=first_page,
+            timeout_s=timeout_s,
+            fallback=False if call.body.no_fallback else None,
+        ),
     )
     doc = await call.scrape(request)
-    with paginating(url, request.options, section=section):
+    browser = "public" if call.body.public_only else "auto"
+    with paginating(url, request.options, section=section, browser=browser):
         return await call.model_reply(
             doc, lambda: render_outline_document(doc, section), failed=not doc.ok
         )
