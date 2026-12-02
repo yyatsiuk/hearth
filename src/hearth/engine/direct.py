@@ -161,8 +161,9 @@ def content_kind(body: bytes, content_type: str) -> ResourceKind:
     prefix = body[:1024].lstrip().lower()
     if prefix.startswith(b"%pdf-") or content_type == "application/pdf":
         return "pdf"
-    if content_type in {"text/html", "application/xhtml+xml"} or prefix.startswith(
-        (b"<!doctype html", b"<html")
+    # Plain text can itself be an HTML source example. Chrome shows its literal characters.
+    if content_type in {"text/html", "application/xhtml+xml"} or (
+        content_type != "text/plain" and prefix.startswith((b"<!doctype html", b"<html"))
     ):
         return "html"
     if content_type.endswith("+json") or content_type == "application/json":
