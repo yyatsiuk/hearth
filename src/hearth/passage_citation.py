@@ -19,17 +19,18 @@ def passage_question(question: str, markdown: str, title: str = "") -> str:
         (label.strip().casefold(), strip_links(value).strip().casefold())
         for label, value in _FIELD.findall(front)
     ]
-    ids = {f"{label} {value}" for label, value in fields}
+    ids = [f"{label} {value}" for label, value in fields]
     # A colon can introduce a review of the cited work. Only a complete document
     # title (apart from a site suffix) or a printed identifier establishes the match.
-    titles = {
+    titles = [
         name
         for name in (title.casefold(), title.partition(" | ")[0].casefold())
         if not any(name.startswith(label + " ") for label, _ in fields)
-    }
+    ]
     query = question.strip().rstrip("?!.").strip()
     folded = query.casefold()
-    for name in sorted(ids | titles, key=len, reverse=True):
+    # On equal lengths, keep the printed order of the identifiers.
+    for name in sorted(dict.fromkeys([*ids, *titles]), key=len, reverse=True):
         if not name or name not in folded:
             continue
         literal = re.escape(name)

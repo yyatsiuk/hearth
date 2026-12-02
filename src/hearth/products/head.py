@@ -113,11 +113,12 @@ def label_name(required: tuple[str, ...], brand: str, title: tuple[str, ...]) ->
 
 
 def holds_name(title: tuple[str, ...], names: frozenset[tuple[str, ...]]) -> str | None:
-    """One of the call's other products named inside a title: the product with a game."""
-    for name in names:
-        size = len(name)
-        if any(title[i : i + size] == name for i in range(1, len(title) - size + 1)):
-            return " ".join(name)
+    """The first other product in the title, preferring its full name at the same position."""
+    sizes = sorted({len(name) for name in names}, reverse=True)
+    for i in range(1, len(title)):
+        for size in sizes:
+            if (name := title[i : i + size]) in names:
+                return " ".join(name)
     return None
 
 
