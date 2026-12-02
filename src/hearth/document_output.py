@@ -777,9 +777,10 @@ def _passage_lines(
         lines = [_whole_read_line(doc, section, total, copy, why)]
     else:
         counted = _excerpt_count(quoted, chosen, total)
+        budget = f" Passage budget {limit:,} characters." if excerpt.budget_limited else ""
         lines = [
             f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-            f"showing {counted}{scope}{copy}."
+            f"showing {counted}{scope}{copy}.{budget}"
         ]
         lines.extend(_match_notes(chosen, absence))
     # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).

@@ -684,7 +684,10 @@ def _ranked(
     earlier = tuple(dict.fromkeys(chain(ranked_copies, reserved_copies, neighbors_seen)))
     text, shown = assemble(visible)
     left = sum(b.omitted_records for b in visible if b.kind == "prose")
-    return Selection(Excerpt(text, True, shown, total, more, omitted_items=left), visible, earlier)
+    excerpt = Excerpt(
+        text, True, shown, total, more, omitted_items=left, budget_limited=bool(omitted)
+    )
+    return Selection(excerpt, visible, earlier)
 
 
 def select(markdown: str, query: str, max_chars: int) -> Excerpt:
