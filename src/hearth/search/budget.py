@@ -110,6 +110,7 @@ def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False
         warnings=warnings,
         cached=response.cached,
         requested_results=response.requested_results,
+        disabled_engines=response.disabled_engines,
     )
     if _fits(limited, engine_ranks):
         return limited
@@ -130,4 +131,5 @@ def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False
         warnings=warnings,
         cached=response.cached,
         requested_results=response.requested_results,
+        disabled_engines=response.disabled_engines,
     )

@@ -65,6 +65,12 @@ def packaged_model() -> TreeModel | None:
     return _load(path, _stamp(path))
 
 
+def model_for_choice(model: TreeModel | None, disabled: tuple[str, ...]) -> TreeModel | None:
+    # Only the historical missing engine is represented as a failure in the default mix.
+    # A deliberate opt-out supplies no failure observation to the trained model.
+    return None if model and set(model.engines).intersection(disabled) else model
+
+
 def model_applies(
     model: TreeModel | None, requested: Sequence[str], failed: frozenset[str]
 ) -> bool:

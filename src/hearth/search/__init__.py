@@ -22,6 +22,7 @@ from hearth.models import (
     SearchResult,
     TimeRange,
 )
+from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
@@ -32,6 +33,7 @@ from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.listing_filters import final_filter_notes, restrict_time, site_listings
 from hearth.search.parsing import (
     ConfigPayload,
+    EngineChoiceMismatch,
     SearchPayload,
     SiteFilter,
     engine_language,
@@ -42,7 +44,7 @@ from hearth.search.parsing import (
     site_content_words,
     site_filter,
 )
-from hearth.search.ranker import model_applies, packaged_model, rank
+from hearth.search.ranker import model_applies, model_for_choice, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
 from hearth.search.topic import keep_on_topic, listing_word_warning
 from hearth.search.trees import TreeModel
@@ -68,7 +70,7 @@ type AugmentSearch = Callable[
 
 
 class SearxngClient:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - injectable I/O, ranking and the daemon's live opt-out
         self,
         settings: SearchSettings | None = None,
         *,
@@ -78,9 +80,11 @@ class SearxngClient:
         clock: Callable[[], float] = time.monotonic,
         model: Callable[[], TreeModel | None] = packaged_model,
         augment: AugmentSearch | None = None,
+        gate: PolicyGate | None = None,
     ) -> None:
         self.settings = settings or SearchSettings()
         self._engine, self._cache, self._clock = engine, cache, clock
+        self._gate = gate
         self._model = model
         self._augment = augment
         self._http = httpx.AsyncClient(
@@ -104,9 +108,25 @@ class SearxngClient:
     async def close(self) -> None:
         await self._http.aclose()
 
+    def _disabled(self) -> tuple[str, ...]:
+        settings = self._gate.settings.search if self._gate else self.settings
+        return settings.disabled_engines
+
+    async def _current_disabled(self) -> tuple[str, ...]:
+        if self._gate and not await self._gate.refresh_policy():
+            raise EngineChoiceMismatch(
+                "Search configuration is unavailable. Check config.toml and retry."
+            )
+        return self._disabled()
+
     async def enabled_engines(
         self, categories: str | None = None, *, fresh: bool = False
     ) -> tuple[str, ...]:
+        config = await self._inventory(fresh=fresh)
+        config.verify_exclusions(await self._current_disabled())
+        return config.enabled(categories)
+
+    async def _inventory(self, *, fresh: bool) -> ConfigPayload:
         async with self._config_lock:
             if fresh or self._config is None or self._clock() - self._config_at >= 600:
                 async with self._query_slots:
@@ -114,12 +134,22 @@ class SearxngClient:
                 response.raise_for_status()
                 self._config = ConfigPayload.model_validate(response.json())
                 self._config_at = self._clock()
-        selected = set((categories or "general").split(","))
-        return tuple(
-            e.name
-            for e in self._config.engines
-            if e.enabled and not e.disabled and selected.intersection(e.categories)
+            return self._config
+
+    async def _requested_engines(
+        self, options: SearchOptions, disabled: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        explicit = tuple(
+            dict.fromkeys(e.strip() for e in (options.engines or "").split(",") if e.strip())
         )
+        if options.engines and not disabled:
+            return explicit
+        config = await self._inventory(fresh=bool(disabled))
+        config.verify_exclusions(disabled)
+        if options.engines:
+            installed = {e.name for e in config.engines}
+            return tuple(e for e in explicit if e in installed)
+        return config.enabled(options.categories)
 
     async def search(
         self,
@@ -132,10 +162,24 @@ class SearxngClient:
     ) -> SearchResponse:
         """`on_answer` sees the engines' lists so far each time one answers (agreement.py)."""
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
-        search = self._search(
-            query, options, fresh=fresh, on_answer=on_answer, single_form=single_form
-        )
-        response = await self._augment(query, options, search) if self._augment else await search
+        try:
+            disabled = await self._current_disabled()
+            search = self._search(
+                query,
+                options,
+                disabled=disabled,
+                fresh=fresh,
+                on_answer=on_answer,
+                single_form=single_form,
+            )
+            response = (
+                await self._augment(query, options, search) if self._augment else await search
+            )
+        except EngineChoiceMismatch as exc:
+            disabled = self._disabled()
+            response = SearchResponse(query=query, error=str(exc), warnings=(str(exc),))
+        if disabled:
+            response = response.model_copy(update={"disabled_engines": disabled})
         response = final_filter_notes(response.for_limit(options.max_results), options)
         if warning := listing_word_warning(query, response.results):
             response = response.model_copy(update={"warnings": (*response.warnings, warning)})
@@ -157,15 +201,15 @@ class SearxngClient:
         options: SearchOptions,
         *,
         fresh: bool,
+        disabled: tuple[str, ...],
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
         comparison_candidates: bool = False,
         single_form: bool = False,
     ) -> SearchResponse:
-        sent = engine_query(query, options)
         cacheable = not fresh and not comparison_candidates and not single_form
         cache_day = datetime.now(UTC).date() if options.time_range else None
         if self._cache and cacheable:
-            cached = await self._cache.get_search(query, options)
+            cached = await self._cache.get_search(query, options, disabled=disabled)
             # Older deep listings used a whole-file refusal to rank and annotate tables.
             if cached is not None and not (
                 options.deep
@@ -186,6 +230,7 @@ class SearxngClient:
                             row_query,
                             routed_options(row_query, listings, self.settings.cjk_engines),
                             fresh=fresh,
+                            disabled=disabled,
                             on_answer=None,
                             comparison_candidates=options.time_range is not None,
                         )
@@ -196,46 +241,65 @@ class SearxngClient:
             if any(r.results for r in reports):
                 response = await self._comparison(query, options, reports)
                 if self._cache and cacheable:
-                    await self._cache.put_search(query, options, response, day=cache_day)
+                    await self._cache.put_search(
+                        query, options, response, day=cache_day, disabled=disabled
+                    )
                 return response
             # All row searches were empty; the original wording still gets a chance.
-        requested: tuple[str, ...] = ()
+        response = await self._engine_search(
+            query, options, disabled, on_answer, comparison_candidates
+        )
+        if self._cache and cacheable:
+            await self._cache.put_search(query, options, response, day=cache_day, disabled=disabled)
+        return response
+
+    async def _engine_search(
+        self,
+        query: str,
+        options: SearchOptions,
+        disabled: tuple[str, ...],
+        on_answer: Callable[[tuple[EngineList, ...]], None] | None,
+        comparison_candidates: bool,
+    ) -> SearchResponse:
         try:
-            if options.engines:
-                requested = tuple(
-                    dict.fromkeys(e.strip() for e in options.engines.split(",") if e.strip())
-                )
-            else:
-                requested = await self.enabled_engines(options.categories)
+            requested = await self._requested_engines(options, disabled)
+        except EngineChoiceMismatch as exc:
+            return SearchResponse(query=query, error=str(exc), warnings=(str(exc),))
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
-            return _failed_search(query, requested, (_failure("", exc),))
+            return _failed_search(query, (), (_failure("", exc),))
         if not requested:
+            if disabled:
+                detail = (
+                    "No eligible search engines for this request after applying disabled_engines."
+                )
+                return SearchResponse(query=query, error=detail, warnings=(detail,))
             return SearchResponse(
                 query=query, warnings=("Engine inventory is empty; search health is unknown.",)
             )
         deadline = asyncio.get_running_loop().time() + self.settings.timeout_s
-        outcomes = await self._ask_engines(sent, options, requested, on_answer)
+        outcomes = await self._ask_engines(
+            engine_query(query, options), options, requested, disabled, on_answer
+        )
         additional: tuple[EngineOutcome, ...] = ()
         if options.site:
             # A site operator can change page-one recall in either direction (R02/R03).
             # Run the other form directly, preserving the original page if time runs out.
             engines = tuple(o.engine for o in outcomes if o.may_ask_again)
             if engines and asyncio.get_running_loop().time() < deadline:
-                additional = await self._ask_engines(query, options, engines, deadline=deadline)
+                additional = await self._ask_engines(
+                    query, options, engines, disabled, deadline=deadline
+                )
         if all(o.payload is None for o in (*outcomes, *additional)):
             return _failed_search(query, requested, outcomes)
-        response = await self._fused_response(
+        return await self._fused_response(
             query,
-            sent,
             options,
             requested,
             outcomes,
             comparison_candidates=comparison_candidates,
             additional=additional,
+            disabled=disabled,
         )
-        if self._cache and cacheable:
-            await self._cache.put_search(query, options, response, day=cache_day)
-        return response
 
     async def _comparison(
         self, query: str, options: SearchOptions, reports: list[SearchResponse]
@@ -294,14 +358,15 @@ class SearxngClient:
     async def _fused_response(
         self,
         query: str,
-        sent: str,
         options: SearchOptions,
         requested: tuple[str, ...],
         outcomes: tuple[EngineOutcome, ...],
         *,
         comparison_candidates: bool = False,
         additional: tuple[EngineOutcome, ...] = (),
+        disabled: tuple[str, ...] = (),
     ) -> SearchResponse:
+        sent = engine_query(query, options)
         lists, extra = engine_lists(outcomes), engine_lists(additional)
         off_topic = topicality(query, lists, extra)
         health, failed = form_health(
@@ -318,7 +383,7 @@ class SearxngClient:
             and has_site_results(lists, active_site)
             and has_site_results(extra, active_site)
         )
-        model = None if combined else self._model()
+        model = None if combined else model_for_choice(self._model(), disabled)
         if model_applies(model, requested, failed) and model is not None:
             lists.sort(key=lambda item: model.engines.index(item.engine))
             extra.sort(key=lambda item: model.engines.index(item.engine))
@@ -511,6 +576,7 @@ class SearxngClient:
                 else SearchResponse(
                     query=query,
                     error="Batch search timed out.",
+                    disabled_engines=self._disabled(),
                     warnings=("Batch search timed out.",),
                 ).for_limit((options or SearchOptions()).max_results)
                 for query, task in zip(queries, tasks, strict=True)
@@ -538,6 +604,7 @@ class SearxngClient:
             )
             return SearchResponse(
                 query=query,
+                disabled_engines=self._disabled(),
                 warnings=(f"Search query failed ({type(exc).__name__}); check daemon logs.",),
             ).for_limit((options or SearchOptions()).max_results)
 
@@ -546,6 +613,7 @@ class SearxngClient:
         query: str,
         options: SearchOptions,
         engines: tuple[str, ...],
+        disabled: tuple[str, ...],
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
         *,
         deadline: float | None = None,
@@ -566,7 +634,7 @@ class SearxngClient:
                 await self._pace()
                 tasks = [
                     asyncio.create_task(
-                        self._ask_engine(queries[engine], language, options, engine)
+                        self._ask_engine(queries[engine], language, options, engine, disabled)
                     )
                     for engine in engines
                 ]
@@ -586,7 +654,7 @@ class SearxngClient:
                     late = [task for task in tasks if not task.done()]
                     for task in late:
                         task.cancel()
-                    await asyncio.gather(*late, return_exceptions=True)
+                    await asyncio.gather(*tasks, return_exceptions=True)
         except TimeoutError:
             if not tasks:
                 return ()  # The shared queue or start pacing used the remaining budget.
@@ -651,13 +719,28 @@ class SearxngClient:
         return cutoff
 
     async def _ask_engine(
-        self, query: str, language: str | None, options: SearchOptions, engine: str
+        self,
+        query: str,
+        language: str | None,
+        options: SearchOptions,
+        engine: str,
+        disabled: tuple[str, ...],
     ) -> EngineOutcome:
         params = {"format": "json", "q": query, "pageno": "1", "engines": engine}
         # No categories: SearXNG adds every engine of a named category to an engines= list.
         optional = {"language": language, "time_range": options.time_range}
         params.update({name: value for name, value in optional.items() if value is not None})
+        # A search may have waited behind other searches since it checked the inventory.
+        if await self._current_disabled() != disabled:
+            raise EngineChoiceMismatch(
+                "Engine choices changed while this search was running. Retry the search."
+            )
         try:
+            if disabled:
+                # Keep the opt-out auditable without logging search terms or result URLs.
+                logger.info(
+                    {"operation": "diagnostic", "event": "search_engine_request", "engine": engine}
+                )
             response = await self._http.get("/search", params=params)
             response.raise_for_status()
             return EngineOutcome(engine, SearchPayload.model_validate(response.json()))

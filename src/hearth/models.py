@@ -208,6 +208,8 @@ class SearchResponse(Frozen):
     # Request context, restored by the receiver of a raw reply. Old clients validate
     # the wire format with extra="forbid", so keep it out of JSON and the cache.
     requested_results: int | None = Field(default=None, exclude=True)
+    # Rendered by the daemon, separate from outcomes of engines actually asked.
+    disabled_engines: tuple[str, ...] = Field(default=(), exclude=True)
     # Produced by an individual engine search; shown only if the final answer needs them.
     topic_notes: tuple[str, ...] = Field(default=(), exclude=True)
     # The installed daemon renders the error. Legacy raw clients still get it in warnings.

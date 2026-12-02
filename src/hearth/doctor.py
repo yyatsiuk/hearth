@@ -26,7 +26,7 @@ from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
 from hearth.github_auth import GitHubAuthStatus
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
-from hearth.search.ranker import model_applies, packaged_model
+from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup_agents import pinned_set, registered_tool_sets
 from hearth.setup_files import docker_problem
 from hearth.stray_chrome import stray_pids
@@ -349,12 +349,12 @@ async def _scrape_canary() -> Check:
     return Check(name="Scrape canary", passed=passed, detail=f"{detail} ({elapsed} ms)")
 
 
-def _search_order(engines: tuple[str, ...]) -> Check:
+def _search_order(engines: tuple[str, ...], disabled: tuple[str, ...] = ()) -> Check:
     """Say which order default searches get, so a changed engine list is not silent."""
     model = packaged_model()
     if model is None:
         detail = "Formula order; the ranking model is missing"
-    elif model_applies(model, engines, frozenset()):
+    elif model_applies(model_for_choice(model, disabled), engines, frozenset()):
         detail = f"Learned order (model trained {model.payload.trained})"
     else:
         detail = (
@@ -410,14 +410,17 @@ async def _search_check(
                 Check(
                     name="SearXNG", passed=True, detail=f"Reachable; {len(engines)} general engines"
                 ),
-                _search_order(engines),
+                _search_order(engines, settings.search.disabled_engines),
             ]
-            if len(engines) < 2:
+            minimum = 1 if settings.search.disabled_engines and len(engines) == 1 else 2
+            if len(engines) < minimum:
                 checks.append(
                     Check(
                         name="Web search",
                         passed=False,
-                        detail="Enable two general engines in SearXNG, then run hearth doctor.",
+                        detail="No eligible general engines after applying disabled_engines."
+                        if settings.search.disabled_engines
+                        else "Enable two general engines in SearXNG, then run hearth doctor.",
                     )
                 )
             elif quick:
@@ -430,8 +433,8 @@ async def _search_check(
                 checks.append(
                     Check(
                         name="Web search",
-                        passed=working >= 2,
-                        detail=f"{working} working engines; need at least 2. "
+                        passed=working >= minimum,
+                        detail=f"{working} working engines; need at least {minimum}. "
                         "Run hearth setup to refresh the packaged engine list.",
                     )
                 )
@@ -460,6 +463,15 @@ async def _search_check(
                 )
             return checks
     except (DaemonUnavailable, ServiceError, OSError, ValidationError, ValueError) as exc:
+        if isinstance(exc, ServiceError) and exc.status == 412:
+            return [
+                Check(
+                    name="Web search",
+                    passed=False,
+                    detail="Could not verify the engine exclusions. Run hearth setup, or remove the "
+                    "excluded engine definitions from your own SearXNG and restart it.",
+                )
+            ]
         if (
             settings.search.searxng_url.rstrip("/") == "http://127.0.0.1:8081"
             or (hearth_home() / "search/.env").exists()
@@ -508,6 +520,14 @@ async def diagnose(
         or not canary.passed
         or any(not c.passed for c in checks if c.name in {"Chrome", "Cache"})
     )
+    if settings.search.disabled_engines and not skip_search:
+        checks.append(
+            Check(
+                name="Engine choice",
+                passed=True,
+                detail="Off by choice: " + ", ".join(settings.search.disabled_engines),
+            )
+        )
     if daemon_ok and not skip_search:
         checks.extend(
             await _search_check(
@@ -541,7 +561,7 @@ def render_doctor(report: DoctorReport, *, compact: bool = False) -> str:
                 lines.append(f"Web search ready. {check.detail}.")
             elif check.name == "GitHub API":
                 lines.append(check.detail)
-            elif check.name in {"MCP tools", "Offer kinds"}:
+            elif check.name in {"MCP tools", "Offer kinds", "Engine choice"}:
                 lines.append(f"{check.detail}.")
             continue
         label = "WARN" if check.warning else "PASS" if check.passed else "FAIL"

@@ -18,6 +18,12 @@ PARTIAL_PREFIX = "incomplete comparison searches: "
 FORM_PARTIAL_PREFIX = "one search form incomplete: "
 
 
+def engine_choice_note(response: SearchResponse) -> str:
+    if response.disabled_engines:
+        return "off by choice: " + ", ".join(response.disabled_engines)
+    return ""
+
+
 def _script_engines(query: str) -> set[str]:
     scripts = {
         unicodedata.name(c, "").partition(" ")[0]
