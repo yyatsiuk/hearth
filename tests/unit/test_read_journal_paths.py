@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
+from hearth import read_journal
 from hearth.cache import SQLiteCache
 from hearth.config import PolicySettings, Settings, hearth_home
 from hearth.connected_browser.protocol import Capture, Hello, SiteAccess
@@ -332,3 +333,22 @@ async def test_journal_counts_batch_timeout_only_when_the_read_started(
     assert [(r["host"], r["status"], r["block"]) for r in rows()] == [
         ("slow.test", "error", "timeout")
     ]
+
+
+async def test_closing_a_batch_stream_does_not_invent_a_timeout(tmp_path: Path) -> None:
+    writer = read_journal.ReadJournal(tmp_path / "logs" / "reads")
+    token = read_journal._caller.set(read_journal.Caller(writer, "cli", "batch_scrape", None, 0))
+    running: batch.BatchTasks = set()
+    body = batch.BatchRequest(cwd=str(tmp_path), urls=URLS[:2])
+    try:
+        async with aclosing(
+            batch.batch_pages(MixedReads(), body, None, asyncio.get_running_loop().time(), running)
+        ) as stream:
+            index, doc = await anext(stream)
+            assert index == 0 and doc.ok
+        await asyncio.gather(*running, return_exceptions=True)
+        await writer.drain()
+    finally:
+        read_journal._caller.reset(token)
+    lines = next(writer.folder.glob("*.jsonl")).read_text().splitlines()
+    assert [(row["host"], row["status"]) for row in map(json.loads, lines)] == [("fast.test", "ok")]

@@ -174,7 +174,15 @@ async def _read(
         try:
             return page.returned(await _attempt(engine, request, i, timing, connected))
         except asyncio.CancelledError:
-            if timing.site.started and page.document is None:
+            # Only the batch deadline returns a synthetic timeout for an unfinished read.
+            # Closing a stream early cancels work without returning another document.
+            deadline = timing.call_deadline
+            if (
+                deadline is not None
+                and asyncio.get_running_loop().time() >= deadline
+                and timing.site.started
+                and page.document is None
+            ):
                 page.returned(_expired(url, timing, started=True, batch=request.urls))
             raise
 
