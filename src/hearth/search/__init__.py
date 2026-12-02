@@ -776,8 +776,7 @@ def _failed_search(
     query: str, requested: tuple[str, ...], failures: tuple[EngineOutcome, ...]
 ) -> SearchResponse:
     """Every request failed: the backend, not one engine, is the problem."""
-    unavailable = all(f.connection_failed for f in failures)
-    if unavailable:
+    if all(f.connection_failed for f in failures):
         warning = (
             "Search backend unavailable. For local search, start Docker Desktop or Docker Engine"
             " and run hearth setup. For your own SearXNG, start that server."
@@ -796,5 +795,6 @@ def _failed_search(
             for name in requested
         ),
         warnings=(warning,),
-        error=warning if unavailable else None,
+        # No request was answered, so nothing was searched: an error, not an empty web.
+        error=warning,
     )

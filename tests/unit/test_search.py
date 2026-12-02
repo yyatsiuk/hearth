@@ -180,6 +180,22 @@ async def test_connection_failure_is_a_value(failure: type[httpx.TransportError]
         await client.close()
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.Response(500, text="boom"), httpx.Response(200, text="<html>not json</html>")],
+)
+async def test_a_backend_that_answers_no_request_is_an_error(answer: httpx.Response) -> None:
+    client = SearxngClient(transport=httpx.MockTransport(lambda request: answer))
+    try:
+        result = await client.search("q", SearchOptions(engines="a,b"))
+        assert result.status == "error"
+        rendered = render_search(result)
+        assert rendered.startswith("Status: ERROR\nSearch backend returned an invalid or failed")
+        assert "Zero results." not in rendered
+    finally:
+        await client.close()
+
+
 def test_cjk_queries_use_the_default_engines_unless_a_cjk_set_is_configured() -> None:
     default = SearchOptions()
     assert routed_options("分布式锁", default, "").engines is None
