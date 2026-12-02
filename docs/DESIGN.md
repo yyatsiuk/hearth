@@ -477,9 +477,9 @@ seen. A thin page asking for its ads back is read once more with them (`engine/a
 
 ### Unlock and passes
 
-`hearth unlock <url>` opens an ordinary Chrome window hearth does not drive
-(`engine/plain_window.py`), because a check refuses an automated browser whoever clicks. The
-cookies the person's pass leaves are stored in `$HEARTH_HOME/passes.json` (mode 0600) and added
+`hearth unlock <url>` opens an ordinary Chrome window for a person to pass a check, including
+a slider or puzzle (`verification_widget`). Hearth does not drive this window (`engine/plain_window.py`).
+The cookies the site sets are stored in `$HEARTH_HOME/passes.json` (mode 0600) and added
 to that site's fresh contexts on the direct route until the check cookie expires; a read that
 meets the check again removes the pass. Values never reach a document, the cache or a log.
 

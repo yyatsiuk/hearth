@@ -54,9 +54,14 @@ def settings(*origins: str, **extra: object) -> Settings:
     )
 
 
-def test_the_passable_kinds_are_the_unlock_checks() -> None:
-    # The fallback qualifies exactly the checks `hearth unlock` offers to pass.
+def test_checks_eligible_for_connected_fallback() -> None:
     assert {"cloudflare_challenge", "datadome", "perimeterx", "waf_generic"} == PASSABLE_KINDS
+
+
+@pytest.mark.parametrize("any_site", [False, True])
+def test_puzzle_is_ineligible_for_connected_fallback(any_site: bool) -> None:
+    config = settings(connected_any_site={"enabled": any_site})
+    assert listed_origin(URL, ScrapeOptions(), checked("verification_widget"), config) == ""
 
 
 @pytest.mark.parametrize("kind", sorted(PASSABLE_KINDS))

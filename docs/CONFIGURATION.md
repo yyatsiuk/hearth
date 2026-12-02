@@ -361,8 +361,8 @@ lists them without values; `--forget <site>` and `--forget-all` remove them. A h
 
 ## Cache
 
-Only successful, non-thin documents and short-lived block results are cached. A block cached
-before a pass was stored for its site is not served again. Files get the
+Only successful, non-thin documents and short-lived block results are cached. When policy
+allows a retry, a newer pass for the site supersedes its cached passable check. Files get the
 longer TTL. `fresh` bypasses the cache; `max_age_s` can shorten freshness. Search results are
 keyed by every search option; empty, degraded or warning-bearing responses are not stored.
 SQLite runs in WAL mode and prunes the oldest entries to stay under `max_bytes`. Firecrawl
