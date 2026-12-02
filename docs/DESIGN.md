@@ -78,8 +78,8 @@ in seconds.
 - `crawl`: a bounded breadth-first crawl of one site into a directory of Markdown files.
 - A local documentation library (`library_*`) and release notes for packages (`changes`).
 - Site adapters that use a site's public API or data endpoint (section 6).
-- Optional structured lookups (`offers`): priced travel, cars, products, job postings and
-  rental listings; the core runs without them (section 8, The offer kinds are optional).
+- The public distribution includes `offers` for travel, cars, products, jobs and US housing
+  listings; the core runs without them (section 8, The offer kinds are optional).
 - Per-host policy: deny rules, pacing, concurrency, the private-network guard (section 7).
 - Fixed named egress routes for every fetch path.
 - `hearth unlock <url>`: a person passes a site's check once in an ordinary Chrome window;
@@ -972,10 +972,10 @@ shared fields.
 | `product` | `model` (or `query` for a kind of product); one product's offers across stores |
 | `job` | `query` as a title, `employer`, place, pay floor; postings across job sites and the employer's board |
 
-Every kind reads through the public reader with paid fallback off, in a shared read pool
-(`daemon/offer_reads.PublicReads`: two reads at a time, two per host, spaced, a refusal
-remembered ten minutes) under a per-call read cap and deadline. A row shows only what its page
-states, with its source and read time. Contacts (agents, landlords, recruiters, sellers) are
+The offer kinds read public pages and site data with paid fallback off. They never log in,
+book, add to a cart or submit forms. Requests are paced per host and back off on rate limits.
+Car, housing, job and public product reads share a bounded pool per call (`daemon/offer_reads.PublicReads`);
+travel builds dated public requests. A row cites its source and read time. Contacts (agents, landlords, recruiters, sellers) are
 never kept. Add a kind in `offers.py`, map it in its daemon module and test it through
 `server.call_tool`. [USAGE.md](USAGE.md#travel-availability) shows calls.
 
