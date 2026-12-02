@@ -962,3 +962,256 @@
   - built by Philadelphia cabinet maker Benjamin Randolph
   - Jefferson gave it to Joseph Coolidge, Jr.
   max_reply: *focused_budget_reply
+
+# Questions sharing a run of Han, Kana or Hangul with the page
+
+# https://ja.wikipedia.org/wiki/新幹線
+- id: ja-rail-speed
+  pages: [miss-shinkansen-ja]
+  query: "最高速度は何km/hですか"
+  needles: ["### 最高速度", "盛岡駅間の320 km/h"]
+  absent: ["Nothing matched the query"]
+  max_reply: 31500
+
+# https://www.jma.go.jp/jma/kishou/know/shindo/index.html
+- id: ja-intensity-scale
+  pages: [miss-jma-shindo]
+  query: "震度階級はいくつありますか"
+  needles: ["「震度７」の１０階級"]
+  absent: ["Nothing matched the query"]
+  max_reply: 31500
+
+# https://www.ruby-lang.org/ja/about/
+- id: ja-objects
+  pages: [miss-ruby-ja]
+  query: "すべてがオブジェクトなのですか"
+  needles: ["すべての型がメソッドやインスタンス変数を与えられる"]
+  absent: ["Nothing matched the query"]
+  max_reply: 31500
+
+# https://zh.wikipedia.org/wiki/台灣高速鐵路
+- id: zh-train-speed
+  pages: [miss-taiwan-rail]
+  query: "最高營運速度是多少"
+  needles: ["最高營運速度300公里每小時"]
+  absent: ["Nothing matched the query"]
+  max_reply: 31500
+
+# https://docs.python.org/zh-cn/3/tutorial/classes.html
+- id: zh-multiple-bases
+  pages: [miss-zh-python]
+  query: "多重继承的定义语法是什么"
+  needles: ["class DerivedClassName(Base1, Base2, Base3):"]
+  absent: ["Nothing matched the query"]
+  max_reply: 31500
+
+# https://ko.wikipedia.org/wiki/서울특별시
+- id: ko-capital-area
+  pages: [miss-seoul]
+  query: "서울의 면적은"
+  needles: ["605.25"]
+  absent: ["Nothing matched the query"]
+  max_reply: 31500
+
+# https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Global_Objects/Map
+- id: ko-map-equality
+  pages: [miss-ko-mdn]
+  query: "키 동일성은 어떻게 판단하나요"
+  needles: ["SameValueZero", "NaN !== NaN"]
+  absent: ["Nothing matched the query"]
+  max_reply: 31500
+
+
+# Article names and printed numeral forms
+
+# https://www.boe.es/buscar/act.php?id=BOE-A-1978-31229
+- id: es-article-abbreviation
+  pages: [miss-es-boe]
+  query: "art. 14"
+  needles: ["Los españoles son iguales ante la ley"]
+  absent: ["##### Artículo 13\n", "##### Artículo 15\n"]
+  max_reply: 31500
+
+# https://www.un.org/es/about-us/universal-declaration-of-human-rights
+- id: es-article-width
+  pages: [miss-es-un]
+  query: "art. ７"
+  needles: ["Todos son iguales ante la ley"]
+  absent: ["## Artículo 6\n", "## Artículo 8\n"]
+  max_reply: 31500
+
+# https://www.gesetze-im-internet.de/gg/BJNR000010949.html
+- id: de-article-name
+  pages: [miss-de-gg]
+  query: "Artikel 5"
+  needles: ["### Art 5", "Eine Zensur findet nicht statt."]
+  absent: ["### Art 6\n"]
+  max_reply: 31500
+
+# https://www.bundestag.de/gg/grundrechte
+- id: de-article-abbreviation
+  pages: [miss-de-bundestag]
+  query: "Art. １４"
+  needles: ["## Artikel 14", "Das Eigentum und das Erbrecht werden gewährleistet."]
+  absent: ["## Artikel 13\n", "## Artikel 15\n"]
+  max_reply: 31500
+
+# https://ja.wikisource.org/wiki/日本国憲法
+- id: ja-article-arabic
+  pages: [miss-ja-wikisource]
+  query: "第9条"
+  needles: ["**第九条**", "国の交戦権は、これを認めない。"]
+  absent: ["**第十条**"]
+  max_reply: 31500
+
+# https://www.shugiin.go.jp/internet/itdb_annai.nsf/html/statics/shiryo/dl-constitution.htm
+- id: ja-article-width
+  pages: [miss-ja-shugiin]
+  query: "第１４条"
+  needles: ["第十四条 すべて国民は、法の下に平等であつて", "華族その他の貴族の制度は、これを認めない。"]
+  absent: ["第十五条 公務員"]
+  max_reply: 31500
+
+# https://www.archives.gov/founding-docs/constitution-transcript
+- id: en-article-roman-heading
+  pages: [miss-us-archives]
+  query: "Article 6"
+  needles: ["## Article. VI.", "shall be the supreme Law of the Land"]
+  absent: ["## Article. VII."]
+  max_reply: 31500
+
+# https://www.senate.gov/about/origins-foundations/senate-and-constitution/constitution.htm
+- id: en-article-roman-label
+  pages: [miss-us-senate]
+  query: "Article ６"
+  needles: ["Article VI\n", "shall be the supreme Law of the Land"]
+  absent: ["Article VII\n"]
+  max_reply: 31500
+
+
+# Page maps with the first prose under a heading
+
+# https://en.wikipedia.org/wiki/Shinkansen
+- id: en-rail-map
+  pages: [miss-shinkansen-en]
+  query: "quorvex"
+  needles: ["## Etymology", "literally means"]
+  absent: ["[edit]", "[ ] 74 languages"]
+  max_reply: 31500
+
+# https://ja.wikipedia.org/wiki/新幹線
+- id: ja-rail-map
+  pages: [miss-shinkansen-ja]
+  query: "quorvex"
+  needles: ["### 建設", "新幹線建設の"]
+  absent: ["[編集]", "[ ] 74 個の言語版"]
+  max_reply: 31500
+
+# https://ja.wikisource.org/wiki/日本国憲法
+- id: ja-constitution-map
+  pages: [miss-ja-wikisource]
+  query: "quorvex"
+  needles: ["## 常用漢字版", "朕は、日本国民の総意に基いて"]
+  absent: ["[編集]", "[ ] 7 個の言語版"]
+  max_reply: 31500
+
+
+# Defaults in directive records and configuration examples, and rules in prose
+
+# https://httpd.apache.org/docs/2.4/mod/core.html
+- id: core-limit-fields
+  pages: [miss-httpd-core]
+  query: "What is the default of LimitRequestFieldSize?"
+  needles: ["LimitRequestFieldSize 8190"]
+  max_reply: 31500
+
+# https://httpd.apache.org/docs/2.4/mod/core.html
+- id: core-xml-bytes
+  pages: [miss-httpd-core]
+  query: "Default of LimitXMLRequestBody"
+  needles: ["LimitXMLRequestBody 1000000"]
+  max_reply: 31500
+
+# https://varnish-cache.org/docs/7.6/reference/varnishd.html
+- id: varnish-idle-default
+  pages: [miss-varnish-params]
+  query: "What is the default of backend_idle_timeout?"
+  needles: ["backend\\_idle\\_timeout", "Default: 60.000"]
+  max_reply: 31500
+
+# https://en.angie.software/angie/docs/configuration/modules/http/http_proxy/
+- id: angie-read-default
+  pages: [miss-angie-cache]
+  query: "What is the default of proxy_read_timeout?"
+  needles: ["proxy_read_timeout 60s;"]
+  max_reply: 31500
+
+# https://httpd.apache.org/docs/2.4/mod/mod_reqtimeout.html
+- id: reqtimeout-handshake
+  pages: [miss-reqtimeout]
+  query: "What is the default handshake timeout?"
+  needles: ["RequestReadTimeout handshake=0 header=20-40,MinRate=500"]
+  max_reply: 31500
+
+# https://gohugo.io/configuration/markup/
+- id: goldmark-protocol
+  pages: [miss-hugo-markup]
+  query: "What is the default linkifyProtocol in markup.goldmark.extensions?"
+  needles: ["[markup.goldmark.extensions]", "linkifyProtocol = 'https'"]
+  max_reply: 31500
+
+# https://raw.githubusercontent.com/nextest-rs/nextest/main/nextest-runner/default-config.toml
+- id: nextest-default-threads
+  pages: [miss-nextest-default]
+  query: "What is the test-threads default for profile.default?"
+  needles: ["[profile.default]", "test-threads = \"num-cpus\""]
+  max_reply: 31500
+
+# https://git-scm.com/docs/git-config
+- id: git-diff-example
+  pages: [miss-git-config]
+  query: "Which external command is configured in the diff section of the example?"
+  needles: ["[diff]", "external = /usr/local/bin/diff-wrapper"]
+  max_reply: 31500
+
+# https://google.github.io/styleguide/javaguide.html
+- id: java-line-length
+  pages: [miss-google-style]
+  query: "What is the maximum line length?"
+  needles: ["Java code has a column limit of 100 characters."]
+  max_reply: 31500
+
+# https://www.kernel.org/doc/html/latest/process/coding-style.html
+- id: linux-line-length
+  pages: [miss-kernel-style]
+  query: "What is the maximum line length?"
+  needles: ["The preferred limit on the length of a single line is 80 columns."]
+  max_reply: 31500
+
+# https://eslint.org/docs/latest/rules/max-len
+- id: eslint-line-width
+  pages: [miss-eslint-length]
+  query: "How many columns are allowed by default?"
+  needles: ["(default `80`) enforces a maximum line length"]
+  max_reply: 31500
+
+# https://httpd.apache.org/docs/2.4/mod/core.html
+- id: core-default-allow-override
+  pages: [miss-httpd-core]
+  query: "What is the default of AllowOverride?"
+  needles: ["## AllowOverride Directive", "AllowOverride None"]
+  max_reply: 31500
+
+# https://httpd.apache.org/docs/2.4/mod/core.html
+- id: core-default-options
+  pages: [miss-httpd-core]
+  query: "What is the default of Options?"
+  needles: ["## Options Directive", "Options FollowSymlinks"]
+  max_reply: 31500
+
+# https://httpd.apache.org/docs/2.4/mod/core.html
+- id: core-default-path-info
+  pages: [miss-httpd-core]
+  query: "What is the default of AcceptPathInfo?"
+  needles: ["## AcceptPathInfo Directive", "AcceptPathInfo Default"]
+  max_reply: 31500

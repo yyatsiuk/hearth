@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 
 from hearth.engine.content import word_count
-from hearth.match_text import compatible
+from hearth.match_text import LINK_TARGET, compatible
 from hearth.passage_blocks import Block, Heading, without_captions
 from hearth.passage_spelling import grouped_digits
 from hearth.sections import fence_after_line
@@ -18,15 +18,35 @@ _LIST_MARK = re.compile(r"^\s*(?:[-+*]|\d{1,9}[.)])\s*")
 _IMAGES_ASKED = re.compile(
     r"\b(?:images?|photos?|pictures?|screenshots?|logos?|thumbnails?)\b", re.I
 )
+_EDIT = re.compile(r"^\[(?:edit|編集|编辑|編輯|편집)\]", re.I)
+_CONTROL = re.compile(
+    r"\[\s*\](?:\s*\d+\s*(?:languages?|個の言語版|種語言|种语言|개 언어))?",
+    re.I,
+)
+
+
+def _preview_line(line: str) -> str:
+    text = line.strip()
+    if _CONTROL.fullmatch(text):
+        return ""
+    if edit := _EDIT.match(text):
+        target = LINK_TARGET.match(text, edit.end() - 1)
+        rest = text[target.end() if target else edit.end() :].strip()
+        if not rest or rest.startswith("["):
+            return rest
+    return text
 
 
 def _first_line(block: Block) -> str:
-    text = " ".join(block.text.split())
+    # A wiki puts a section-edit link in its own paragraph, before the first sentence.
+    text = next((s for line in block.text.splitlines() if (s := _preview_line(line))), "")
+    text = " ".join(text.split())
     if len(text) <= _FIRST_LINE:
         return text
     if (end := _SENTENCE.search(text, 0, _FIRST_LINE)) and end.start() >= 24:
         return text[: end.start()]
-    return text[: text.rfind(" ", 0, _FIRST_LINE)] + " …"
+    end_at = text.rfind(" ", 0, _FIRST_LINE)
+    return text[: end_at if end_at > 0 else _FIRST_LINE] + " …"
 
 
 def page_map(page: Sequence[Block], limit: int) -> str:

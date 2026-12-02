@@ -3,6 +3,7 @@
 import re
 
 from hearth.engine.content import word_count
+from hearth.passage_article import article_id, before_next_article, printed_article
 from hearth.passage_blocks import blocks
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_unmatched import page_start
@@ -38,7 +39,7 @@ def _leading_regulation(markdown: str, outline: tuple[Section, ...], number: str
 
 
 def provision(markdown: str, query: str, limit: int) -> Selection | None:
-    wanted = requested(query)
+    wanted = requested(query) or article_id(query)
     if wanted is None:
         return None
     outline = sections(markdown)
@@ -52,6 +53,8 @@ def provision(markdown: str, query: str, limit: int) -> Selection | None:
     provisions = 0
     for section in outline:
         ref = heading_id(section.title, top=section.level == 1)
+        if wanted[0] == "article" and (ref is None or section.title.startswith("第")):
+            ref = article_id(section.title, heading=True)
         if wanted[0] in {"", "section"} and grouped_sections(section.title, wanted[1]):
             ref = "section", wanted[1]
         if ref is None:
@@ -67,6 +70,12 @@ def provision(markdown: str, query: str, limit: int) -> Selection | None:
         provisions += operative
         if number == wanted[1]:
             matches.append(((operative, numbered, bool(unit)), section))
+    if (
+        not matches
+        and wanted[0] == "article"
+        and (body := printed_article(markdown, query, wanted[1]))
+    ):
+        return _selection(body, markdown, limit)
     if not matches or (not wanted[0] and provisions != 1):
         return None
     best = max(score for score, _ in matches)
@@ -75,6 +84,8 @@ def provision(markdown: str, query: str, limit: int) -> Selection | None:
         return None
     section = winners[0]
     body = markdown[section.start : section.end].rstrip()
+    if wanted[0] == "article":
+        body = before_next_article(body)
     if nav := _NAVIGATION.search(body):
         # Previous/Next inside the text is not the end of the law. Only trim a
         # navigational footer made of links, its linked captions and copyright.
