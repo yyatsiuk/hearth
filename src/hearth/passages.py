@@ -34,6 +34,7 @@ from hearth.passage_literal import (
 )
 from hearth.passage_named_parts import named_parts
 from hearth.passage_named_section import named_section
+from hearth.passage_numbered_heading import numbered_heading
 from hearth.passage_page_map import asks_for_images, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
@@ -594,15 +595,21 @@ def _ranked(
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
     page, records = value_items(page, query, max_chars)
+    priority: tuple[tuple[int, ...], ...] = ()
+    if required is None and (entry := numbered_heading(page, query)):
+        group = tuple(i for i, block in enumerate(page) if entry in block.path)
+        if _Budget(page, max_chars).add(*group):
+            priority = (group,)
     pinned = (
-        tuple((i,) for i in product_prices(page, query))
+        priority
+        + tuple((i,) for i in product_prices(page, query))
         + hours_lists(page, query, max_chars)
         + subjects
         + records
         + named_parts(page, query, max_chars)
         + headed_sections(page, query, max_chars)
     )
-    if required is None:
+    if required is None and not priority:
         section = named_section(original, query, max_chars, exact=bool(pinned))
         if section:
             named = _focused_selection(section, seen, total, limit=max_chars)
