@@ -169,6 +169,9 @@ def render_blocks(
             if prev.id != curr.id:
                 break
             common += 1
+        if block.headings and common == len(block.headings) < len(open_path):
+            # A deferred table can return from a child section to its parent. Reopen the parent.
+            common -= 1
         for heading in block.headings[common:]:
             lines.append(heading.text)
         open_path = block.headings
@@ -187,7 +190,7 @@ def _inventory_columns(text: str) -> tuple[str, ...]:
     return cells(header.casefold()) if "|" in data.partition("\n")[0] else ()
 
 
-def order_downloads(parsed: tuple[Block, ...]) -> tuple[tuple[Block, ...], frozenset[int]]:
+def split_downloads(parsed: tuple[Block, ...]) -> tuple[tuple[Block, ...], tuple[Block, ...]]:
     """Show confirmed Downloads sections last. Only artifact tables lose allocation priority."""
     sections: set[int] = set()
     tables: set[int] = set()
@@ -206,17 +209,18 @@ def order_downloads(parsed: tuple[Block, ...]) -> tuple[tuple[Block, ...], froze
         elif columns == ("name", "architectures"):
             tables.add(i)
     if not sections:
-        return parsed, frozenset()
-    changes, downloads = [], []
-    inventory: list[int] = []
+        return parsed, ()
+    changes: list[Block] = []
+    download_notes: list[Block] = []
+    tables_last: list[Block] = []
     for i, block in enumerate(parsed):
-        if any(h.id in sections for h in block.headings):
-            if i in tables:
-                inventory.append(len(downloads))
-            downloads.append(block)
-        else:
+        if not any(h.id in sections for h in block.headings):
             changes.append(block)
-    return (*changes, *downloads), frozenset(len(changes) + i for i in inventory)
+        elif i in tables:
+            tables_last.append(block)
+        else:
+            download_notes.append(block)
+    return (*changes, *download_notes), tuple(tables_last)
 
 
 def rendered_chars(

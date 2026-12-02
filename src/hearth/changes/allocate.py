@@ -53,7 +53,7 @@ class Item:
     entry: str  # "1.2.3 (2026-01-02)" in the version lists
     url: str | None
     blocks: tuple[Block, ...]
-    download_tables: frozenset[int]
+    download_start: int  # first deferred table, or len(blocks)
     kind: ReleaseKind
     full_chars: int = 0
     changelog_url: str | None = None
@@ -158,10 +158,10 @@ def _body_len(entry_lens: Mapping[int, int], listing_len: int) -> int:
 
 
 def _block_groups(item: Item) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
-    changes = [(i, blk) for i, blk in enumerate(item.blocks) if i not in item.download_tables]
-    section = tuple(b for b, blk in changes if blk.section_key)
-    inline = tuple(b for b, blk in changes if blk.key and not blk.section_key)
-    ordinary = tuple(b for b, blk in changes if not blk.key)
+    changes = item.blocks[: item.download_start]
+    section = tuple(b for b, blk in enumerate(changes) if blk.section_key)
+    inline = tuple(b for b, blk in enumerate(changes) if blk.key and not blk.section_key)
+    ordinary = tuple(b for b, blk in enumerate(changes) if not blk.key)
     return section, inline, ordinary
 
 
@@ -303,14 +303,14 @@ def allocate(items: Sequence[Item], budget: int) -> Plan:
         alloc.fill(i, groups[i])
     for i in (newest, *majors, *minors, *patches, *prereleases):
         item = items[i]
-        if item.download_tables:
-            alloc.fill(i, (sorted(item.download_tables),))
+        if item.download_start < len(item.blocks):
+            alloc.fill(i, (range(item.download_start, len(item.blocks)),))
     return alloc.plan()
 
 
 def _newest_need(items: Sequence[Item]) -> int:
     """Room for the newest release with notes to show its highest-priority first block."""
-    with_notes = [i for i, item in enumerate(items) if len(item.blocks) > len(item.download_tables)]
+    with_notes = [i for i, item in enumerate(items) if item.download_start]
     if not with_notes:
         return 0
     stable = [i for i in with_notes if items[i].kind != "prerelease"]

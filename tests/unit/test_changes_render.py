@@ -563,5 +563,8 @@ def test_upgrade_instructions_in_downloads_keep_their_priority() -> None:
         f"## Downloads\n{table}\n\n### Breaking changes\n- Replace the old signing key.\n"
         f"## Fixes\n{changes}"
     )
-    notes = _notes(render_changes(_report(_release("2.0.1", 2, body)), 1500))
+    report = _report(_release("2.0.1", 2, body))
+    full = _notes(render_changes(report))
+    assert full.index("- Replace the old signing key.") < full.index("## Downloads\nFile | SHA256")
+    notes = _notes(render_changes(report, 1500))
     assert "## Downloads\n### Breaking changes\n- Replace the old signing key." in notes
