@@ -265,3 +265,28 @@ def test_explicit_hidden_option_group_supplies_its_buttons_inert_names(wrapped: 
         {target}<h2>Shipping</h2><p>One crate.</p></main>""")
     assert "Color: Blue, Red" in doc.markdown
     assert not any("collapsed" in warning for warning in doc.diagnostics.warnings)
+
+
+@pytest.mark.parametrize(
+    ("heading", "body", "missing"),
+    [
+        ("Product reviews (0)", "", False),
+        ("Comments (12)", "", True),
+        ("Comments (0)", "Comments are closed.", False),
+        ("Chapter 10", "", True),
+    ],
+)
+def test_empty_panel_respects_its_stated_count(heading: str, body: str, missing: bool) -> None:
+    doc = read(f"""
+        <main><h1>Field notes</h1><p>A report from the April survey.</p>
+        <h2><button aria-expanded="false" aria-controls="notes">{heading}</button></h2>
+        <div id="notes" hidden><p>{body}</p></div></main>""")
+    assert doc.ok
+    warnings = [w for w in doc.diagnostics.warnings if w.startswith("incomplete:")]
+    assert warnings == (
+        [f"incomplete: 1 collapsed section had no text in the captured page (“{heading}”)."]
+        if missing
+        else []
+    )
+    if body:
+        assert heading in doc.markdown and body in doc.markdown

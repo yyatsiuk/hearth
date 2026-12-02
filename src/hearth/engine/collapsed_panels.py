@@ -46,6 +46,8 @@ _ROLES = {
 _TAB = re.compile(r"(?:^|[\s_-])tab(?!le)", re.I)
 _SR_ONLY = {"sr-only", "visually-hidden", "screen-reader-only", "screen-reader-text"}
 _SKIPPED = {"input", "button", "select", "textarea", "option"}
+# A heading's trailing count of zero explains an empty body.
+_ZERO_COUNT = re.compile(r"\(\s*0\s*\)$")
 
 
 _FURNITURE = re.compile(
@@ -126,7 +128,11 @@ class Panels:
     missing: tuple[str, ...]
 
     def warning(self, empty_sections: tuple[str, ...] = ()) -> str | None:
-        missing = (*empty_sections, *self.missing)
+        empty_sections = tuple(name for name in empty_sections if not _ZERO_COUNT.search(name))
+        missing = (
+            *empty_sections,
+            *(name for name in self.missing if not _ZERO_COUNT.search(name)),
+        )
         if not missing:
             return None
         count = len(missing)
