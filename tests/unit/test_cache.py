@@ -140,6 +140,7 @@ async def test_capacity_prunes_oldest_and_wal(tmp_path: Path) -> None:
         await cache.put(
             f"https://example.com/{i}", ScrapeOptions(), document(markdown=str(i) * 8000)
         )
+    await cache.maintain()
     assert await cache.get("https://example.com/0", ScrapeOptions()) is None
     assert await cache.get("https://example.com/5", ScrapeOptions()) is not None
     assert path.stat().st_size <= 40_000

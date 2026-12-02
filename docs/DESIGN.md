@@ -321,12 +321,12 @@ mammoth, PowerPoint as `## Slide N` sections with speaker notes, Excel as one ta
 
 ### Failing fast
 
-A read that fails fails within its deadline; a slow read returns what it has. A failed read
-costs an agent its time and then a second read, so failure must not cost more.
+At the deadline a slow read returns what it has, or a timeout. The daemon records how long
+the read actually took, including any cleanup the caller waited for.
 
 #### One budget
 
-Wall time, every tier included, stays within 30 s or the caller's `timeout_s`, up to 120.
+All tiers share a 30 s read budget or the caller's `timeout_s`, up to 120 s. Cancellation and reply delivery can take additional time.
 Recoveries run likeliest first: the user's browser for a listed site, the recovery browser
 (the time left less its close and a copy's share, at most 40 s, not started under 10 s,
 waiting at most 8 s for a check, `reader.RECOVERY_CHECK_S`), then a copy (not under
@@ -364,9 +364,9 @@ use another source, or allow more time with timeout_s (CLI --timeout), up to 120
 
 #### Steps
 
-Each read keeps the seconds of its steps (`read_steps.py`: plain HTTP, render, settling,
-recovery, the user's browser, copy, paid fallback, host pacing) in `meta.read_steps` and the
-daemon log; a reply that did not end `ok` after 10 s or more states them in one line.
+`hearth scrape --json URL` includes browser stages in milliseconds under `diagnostics` and route steps lasting at least 1 ms in `meta.read_steps` (JSON text, seconds). Host pacing overlaps the routes.
+`diagnostics.total_ms` and the log's `read_ms` count from daemon receipt through the cache commit and any requested save. A failure taking at least 10 s shows this total on its `Time:` line.
+The log's `milliseconds` also includes preparing the reply. CLI startup, socket transfer and printing add to the caller's wait.
 
 ### Optional HTTP reading
 
@@ -414,7 +414,7 @@ into a layout-free `PageSnapshot` and read by the same `from_snapshot`.
 reading (`http_first/rescue.py`). Timed-out pages often pass the plain checks, blocked pages
 rarely, so only timeouts are rescued. When the browser read on an untrusted host has run
 `after_s` (or 40% of its time), the page is also asked over plain HTTP; if Chrome then times
-out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeout`).
+out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeout`). At the read deadline, pending browser cleanup can finish after the reply; at the cleanup limit it is joined.
 
 ### Browser recovery
 
@@ -484,11 +484,11 @@ meets the check again removes the pass. Values never reach a document, the cache
 
 ### Settle
 
-Sample `innerText.length` after `domcontentloaded`; settled when unchanged within 1% for three
-samples and `readyState` is `complete` or 2.5 s passed (once per read); cap 8 s. Skeletons,
-loading placeholders, spinners and an empty live list keep sampling. An interstitial is
+Sample text length every 100 ms by default (250 ms during a check). Once loaded or after 2.5 s,
+three stable samples within 1% suffice, or two before a needed scroll or after an inert one.
+Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. An interstitial is
 waited for up to 15 s unless it is a certain refusal. Then one scroll pass: at most 12 steps
-and 4 s, two animation frames a step, then 600 ms of quiet. A glance (deep search, `evidence`)
+and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. A glance (deep search, `evidence`)
 cuts the waits to 2 s, skips the scroll and is not cached. Skipping the scroll on static-looking
 pages was measured and not built: it lost content.
 
@@ -801,7 +801,7 @@ left alone, because it is a file name and a registrable domain at once.
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
-| `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters |
+| `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters. Both search tools return an error when the backend answered no request for any query (unreachable, or every response failed). |
 | `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `out_dir` | One outcome per URL, bounded to 60,000 characters; `out_dir` writes whole pages and an index |
 | `outline` | `url`, `mode`, `fresh`, `section`, `first_page`, `timeout_s` (up to 120 s) | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Counts, discovery notes, up to 100 URLs inline, the rest in a file (section 4, Map and sitemaps) |
@@ -1111,7 +1111,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   for the reply. They watch their connection: when the caller goes away, the search and the
   reads are cancelled (section 10, Evidence for a question). A streamed batch does the same.
   Other requests can finish after their caller leaves, and a finished read answers a retry
-  from the cache.
+  from the cache. SQLite commits before the reply and checks capacity on a 30 s timer.
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.
@@ -1464,11 +1464,11 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth && hearth setup` installs from Git.
+`uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth` installs the reader. Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
 The wheel carries the Compose inputs; setup copies them to `$HEARTH_HOME/search`, writes a
 private secret once, uses a Compose project derived from that directory, and labels the
 service with the digest of the engine settings so a settings change recreates the container.
-It picks an unused loopback port when 8081 is taken, waits for health, and tests one read and
+It picks an unused loopback port when 8081 is taken, waits for `/healthz` there, prints the address and project, and tests one read and
 one search. A configured SearXNG elsewhere can serve search without Docker; without a backend,
 setup says how to add one. Interactive setup shows each detected agent client's hearth entry
 and path before writing it. On Linux reader-only setup works with headless Chromium; OCR,

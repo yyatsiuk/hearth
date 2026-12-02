@@ -358,7 +358,10 @@ Only successful, non-thin documents and short-lived block results are cached. Wh
 allows a retry, a newer pass for the site supersedes its cached passable check. Files get the
 longer TTL. `fresh` bypasses the cache; `max_age_s` can shorten freshness. Search results are
 keyed by every search option; empty, degraded or warning-bearing responses are not stored.
-SQLite runs in WAL mode and prunes the oldest entries to stay under `max_bytes`. Firecrawl
+SQLite commits each reading before replying. A timer checks capacity 30 seconds after the first write
+in a group. Above `max_bytes`, it evicts the oldest entries with 1% headroom and compacts the file.
+Compaction yields to foreground cache work and resumes on a later check. The file can exceed
+the cap meanwhile. A restarted daemon also checks its existing cache. Firecrawl
 results never outlive the HTML TTL and keep their provider attribution on cache hits.
 Product reads and stock-bearing shop listings expire after 60 seconds or the configured
 HTML TTL, whichever is shorter. A successful cached read opens with its age in seconds, minutes or hours.

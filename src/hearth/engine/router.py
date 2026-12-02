@@ -93,8 +93,7 @@ from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import PDF_SEARCH, current_focus, table_export, table_url
-from hearth.read_steps import META as STEPS_META
-from hearth.read_steps import encoded, note_pacing, read_steps, timed
+from hearth.read_steps import finish_read, note_pacing, read_steps, step, timed
 from hearth.read_timing import ReadTiming, timeout_step, timing_scope
 from hearth.registry import before_snapshot, observe_session
 from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
@@ -185,6 +184,7 @@ class Engine:
             sys.platform == "darwin" and self.settings.browser.mode != "headless"
         )
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
+        self._owns_cache = cache is None
         self.gate = gate if gate is not None else PolicyGate(self.settings)
         self._checks = (
             recent_checks(self.gate) if isinstance(self.gate, PolicyGate) else RecentChecks()
@@ -231,6 +231,8 @@ class Engine:
         await self._api_data.close()
         await self._public_html.close()
         await self._fallback.close()
+        if self._owns_cache and isinstance(self.cache, SQLiteCache):
+            await self.cache.close()
 
     @asynccontextmanager
     async def operation(self) -> AsyncIterator[None]:
@@ -259,19 +261,13 @@ class Engine:
     async def scrape_with_artifact(
         self, url: str, options: ScrapeOptions | None = None
     ) -> ScrapeResult:
-        async with self.operation():
-            return await self._scrape_with_artifact(url, options)
-
-    async def _scrape_with_artifact(
-        self, url: str, options: ScrapeOptions | None = None
-    ) -> ScrapeResult:
-        # Which step took the time travels with the reply, never into the cache (read_steps.py).
+        started = time.monotonic()
         with read_steps() as steps:
-            result = await self._scrape_once(url, options)
-        record_refusal(result.document)
-        document = result.document
-        meta = {**document.meta, STEPS_META: encoded(steps, steps.pop("pacing", 0.0))}
-        return replace(result, document=document.model_copy(update={"meta": meta}))
+            async with self.operation():
+                result = await self._scrape_once(url, options)
+                record_refusal(result.document)
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        return replace(result, document=finish_read(result.document, elapsed_ms, steps))
 
     async def _scrape_once(self, url: str, options: ScrapeOptions | None = None) -> ScrapeResult:
         options = options or ScrapeOptions()
@@ -425,13 +421,13 @@ class Engine:
         # Screenshot files are written per read; a cached document would point at old images.
         reuse = not options.fresh and not options.screenshots
         cache_options = self._browser_http.options(self._recovery.options(options), url)
-        cached = await self.cache.get(url, cache_options) if reuse else None
+        cached = await timed("cache_read", self.cache.get(url, cache_options)) if reuse else None
         if cached is None and reuse and cache_options.browser_recovery:
             # A batch, evidence or deep-search read is taken with recovery off and cached
             # under that key. Its ok reading is what this read would get: recovery acts
             # only on a block (browser_recovery/controller.py).
             unrecovered = cache_options.model_copy(update={"browser_recovery": False})
-            earlier = await self.cache.get(url, unrecovered)
+            earlier = await timed("cache_read", self.cache.get(url, unrecovered))
             if earlier is not None and same_with_recovery(earlier):
                 cached, cache_options = earlier, unrecovered
         incomplete_copy = cached is not None and cached.ok and marked_incomplete(cached)
@@ -571,7 +567,7 @@ class Engine:
             and (not marked_incomplete(remembered) or (remembered.ok and result.replaced is None))
             and remembered.tier != "connected_browser"
         ):
-            await self._store_read(url, options, remembered, result)
+            await timed("cache_write", self._store_read(url, options, remembered, result))
         document = noted(self._hint(document, url, retry_on_block), result.note)
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
@@ -878,8 +874,8 @@ class Engine:
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         if video.handles(url):
-            return ScrapeResult(await video.read(url, self.gate, deadline))
-        adapted = await self._adapter(url, options, deadline)
+            return ScrapeResult(await timed("video", video.read(url, self.gate, deadline)))
+        adapted = await timed("adapter", self._adapter(url, options, deadline))
         if adapted is None and retry_on_block and api_data.eligible(url, options):
             data = await timed("plain", self._api_data.read(url, options, deadline))
             if data is not None and data.document is not None:
@@ -943,21 +939,25 @@ class Engine:
         prefetched: RawResource | None = None
         refused: int | None = None  # the status of a plain request the site refused
         if looks_direct(url):
-            download = await fetch_table(
-                self.direct,
-                url,
-                current_focus.get(),
-                options,
-                request_deadline(deadline),
-                self.settings.cache,
-                slots=self._table_slots,
-            )
-            if isinstance(download, Document):
-                return ScrapeResult(download)
-            raw = download
-            document = await asyncio.to_thread(
-                from_raw, raw, deadline=request_deadline(deadline), first_page=options.first_page
-            )
+            with step("direct"):
+                download = await fetch_table(
+                    self.direct,
+                    url,
+                    current_focus.get(),
+                    options,
+                    request_deadline(deadline),
+                    self.settings.cache,
+                    slots=self._table_slots,
+                )
+                if isinstance(download, Document):
+                    return ScrapeResult(download)
+                raw = download
+                document = await asyncio.to_thread(
+                    from_raw,
+                    raw,
+                    deadline=request_deadline(deadline),
+                    first_page=options.first_page,
+                )
             if retry_on_block:
                 recovered = await self._browser_http.recover(document, raw, options, deadline)
                 if recovered is not None:

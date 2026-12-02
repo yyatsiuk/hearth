@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from hearth.cache_maintenance import writing
 from hearth.config import paths
 from hearth.fallback.dispatch_gate import DispatchGate, DispatchGateError
 from hearth.throttle import retry_after_seconds
@@ -204,7 +205,7 @@ class CreditLedger:
         return CreditUsage(month, *(int(value) for value in row))
 
     def _attempt(self, cap: int, credits: int) -> CreditReservation | float | None:
-        with closing(self._connect()) as connection, connection:
+        with writing(self.path), closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             now = self._clock()
             month = datetime.fromtimestamp(now, UTC).strftime("%Y-%m")
@@ -264,7 +265,7 @@ class CreditLedger:
             return None
 
     def _authorize(self, reservation: CreditReservation, cap: int) -> CreditReservation | None:
-        with closing(self._connect()) as connection, connection:
+        with writing(self.path), closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             month = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m")
             self._reconcile(connection, month)
@@ -308,7 +309,7 @@ class CreditLedger:
             raise CreditLedgerError("Credit ledger unavailable") from None
 
     def _cooldown_delay(self) -> float:
-        with closing(self._connect()) as connection:
+        with writing(self.path), closing(self._connect()) as connection:
             row = connection.execute(
                 "SELECT ready_at FROM firecrawl_credit_cooldown WHERE id = 1"
             ).fetchone()
@@ -325,7 +326,7 @@ class CreditLedger:
     def _defer(self, value: str) -> None:
         now = self._clock()
         delay = retry_after_seconds(value, now=datetime.fromtimestamp(now, UTC))
-        with closing(self._connect()) as connection, connection:
+        with writing(self.path), closing(self._connect()) as connection, connection:
             connection.execute(
                 "UPDATE firecrawl_credit_cooldown SET ready_at = MAX(ready_at, ?) WHERE id = 1",
                 (now + delay,),
@@ -347,7 +348,7 @@ class CreditLedger:
         recovered: bool | None,
         attributed: bool,
     ) -> None:
-        with closing(self._connect()) as connection, connection:
+        with writing(self.path), closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT state FROM firecrawl_credit_calls WHERE id = ?",
@@ -405,7 +406,7 @@ class CreditLedger:
             self._release_owner(reservation.id)
 
     def _read_usage(self) -> CreditUsage:
-        with closing(self._connect()) as connection, connection:
+        with writing(self.path), closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             month = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m")
             self._reconcile(connection, month)

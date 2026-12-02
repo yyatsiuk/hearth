@@ -89,6 +89,7 @@ class Service:
         await self.search_sources.close()
         await self.reader.close()
         await self.engine.close()
+        await self.cache.close()
 
     async def usage(self, days: int) -> UsageStats:
         await self.gate.refresh_policy()
@@ -152,6 +153,8 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if service.cache.path.is_file():
+            service.cache.schedule_maintenance()
         watcher = asyncio.create_task(service.idle_watch(shutdown))
         try:
             yield

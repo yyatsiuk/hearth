@@ -208,6 +208,8 @@ class SearchResponse(Frozen):
     requested_results: int | None = Field(default=None, exclude=True)
     # Produced by an individual engine search; shown only if the final answer needs them.
     topic_notes: tuple[str, ...] = Field(default=(), exclude=True)
+    # The installed daemon renders the error. Legacy raw clients still get it in warnings.
+    error: str | None = Field(default=None, exclude=True)
 
     def for_limit(self, limit: int) -> SearchResponse:
         return self.model_copy(update={"requested_results": limit})
@@ -223,7 +225,14 @@ class SearchResponse(Frozen):
         return bool(self.coverage_issues)
 
     @property
-    def status(self) -> Literal["empty", "degraded", "ok"]:
+    def failed(self) -> bool:
+        # An independent publisher record can still answer when the backend is down.
+        return not self.results and self.error is not None
+
+    @property
+    def status(self) -> Literal["error", "empty", "degraded", "ok"]:
+        if self.failed:
+            return "error"
         return ("degraded" if self.degraded else "ok") if self.results else "empty"
 
 
