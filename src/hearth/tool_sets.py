@@ -4,7 +4,7 @@ from typing import Literal
 
 ToolSet = Literal["core", "small", "research", "all"]
 TOOL_SETS: tuple[ToolSet, ...] = ("core", "small", "research", "all")
-# See docs/DESIGN.md section 8, Tool sets for the measured cost of each listing.
+# The cost of each listing is measured in docs/DESIGN.md section 8, Tool sets.
 DEFAULT_TOOL_SET: ToolSet = "core"
 
 # `search` is kept although it was called 6 times in 208 questions: it is the only listed
