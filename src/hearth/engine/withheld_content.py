@@ -27,6 +27,7 @@ def _placeholder_fields(markdown: str) -> bool:
     if not _PLACEHOLDER.search(markdown):
         return False
     labels: set[str] = set()
+    section_values: int | None = None
     previous = ""
     fence = None
     for raw in markdown.splitlines():
@@ -38,6 +39,8 @@ def _placeholder_fields(markdown: str) -> bool:
         line = raw.strip()
         if not line:
             continue
+        if heading := re.match(r"^#{1,6} (.+)", line):
+            section_values = 0 if _FIELD.search(heading[1]) else None
         # A value may be the next paragraph, or a cell beside its row label.
         label = previous
         value = line
@@ -46,14 +49,16 @@ def _placeholder_fields(markdown: str) -> bool:
             if len(row) == 2:
                 label, value = row
         label = label.strip("*# :")
-        if (
-            _PLACEHOLDER.fullmatch(value.strip("*"))
-            and re.fullmatch(r"[\w -]{1,60}", label)
-            and _FIELD.search(label)
-        ):
-            labels.add(label.casefold())
-            if len(labels) > 1:
-                return True
+        if _PLACEHOLDER.fullmatch(value.strip("*")):
+            if section_values is not None:
+                # The heading can label an entire column or group of repeated records.
+                section_values += 1
+                if section_values >= 2:
+                    return True
+            if re.fullmatch(r"[\w -]{1,60}", label) and _FIELD.search(label):
+                labels.add(label.casefold())
+                if len(labels) > 1:
+                    return True
         previous = line
     return False
 
@@ -95,6 +100,6 @@ def access_warnings(markdown: str) -> tuple[str, ...]:
     if _placeholder_fields(markdown):
         return (
             *notes,
-            INCOMPLETE + "field values withheld: several labelled fields show placeholders.",
+            INCOMPLETE + "field values withheld: multiple values are printed as placeholders.",
         )
     return notes

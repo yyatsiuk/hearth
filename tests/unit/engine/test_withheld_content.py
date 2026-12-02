@@ -24,6 +24,13 @@ def test_distinct_labelled_fields_with_explicit_placeholders() -> None:
     assert len(notices(table)) == 1
 
 
+def test_repeated_placeholder_values_in_one_labelled_section() -> None:
+    rows = "<p>First survey</p><p>obfuscation</p><p>Second survey</p><p>obfuscation</p>"
+    assert len(notices("<h2>Sample count</h2>" + rows)) == 1
+    assert not notices("<h2>Vocabulary</h2>" + rows)
+    assert not notices("<h2>Sample count</h2><p>obfuscated</p><h2>Glossary</h2><p>obfuscated</p>")
+
+
 @pytest.mark.parametrize(
     "body",
     [
