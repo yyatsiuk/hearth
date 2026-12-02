@@ -64,7 +64,6 @@ from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.navigation_check import PendingCheck, navigate
-from hearth.engine.page_completeness import marked_incomplete
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recent_failures import RecentFailures
@@ -108,6 +107,7 @@ from hearth.request_context import (
     standing_in,
 )
 from hearth.shopping import mark_remote_shopping
+from hearth.warning_text import marked_incomplete
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.

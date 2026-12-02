@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 
 from hearth.caller import arg, command, scrape_step, sizing, words
 from hearth.engine.adapters.official_view import RecordView, record_view
-from hearth.engine.page_completeness import marked_incomplete
 from hearth.engine.recovery.wayback import snapshot_of
 from hearth.host_pause import reported_pause
 from hearth.models import Document
@@ -29,7 +28,7 @@ from hearth.sections import locate, render_outline, section_names, section_view,
 from hearth.shopping import remote_shop_note
 from hearth.table_hints import next_row, row_hints
 from hearth.temporal import document_dates, document_period, requested_period
-from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation
+from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation, marked_incomplete
 
 
 def _line(value: str) -> str:

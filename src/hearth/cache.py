@@ -21,12 +21,12 @@ from hearth import cache_inputs
 from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
-from hearth.engine.page_completeness import marked_incomplete
 from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.policy import normalize_url
 from hearth.read_focus import PDF_SEARCH, searching_pdf
 from hearth.shopping import STOCK_TTL_S, stock_bearing
+from hearth.warning_text import marked_incomplete
 
 type Table = Literal["documents", "searches"]
 # 4: PDFs cached before open tables and scripts were kept would stay flattened for a week.
