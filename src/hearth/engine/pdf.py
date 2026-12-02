@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -365,6 +366,25 @@ def _exit_reason(returncode: int, stderr: Path) -> tuple[str, str]:
     return "invalid_pdf", f"PDF parser failed: {last}"
 
 
+def _wait_for_parser(process: subprocess.Popen[bytes], deadline: float) -> None:
+    # On macOS, Popen.wait(timeout) sleeps up to 50 ms between exit checks.
+    # Observe exit without reaping; Popen still owns the PID and its return code.
+    if sys.platform == "darwin":
+        try:
+            with closing(select.kqueue()) as queue:
+                event = select.kevent(
+                    process.pid,
+                    filter=select.KQ_FILTER_PROC,
+                    flags=select.KQ_EV_ADD,
+                    fflags=select.KQ_NOTE_EXIT,
+                )
+                queue.control([event], 1, max(0, deadline - time.monotonic()))
+        except OSError as exc:
+            # A worker can already have exited, or the OS can refuse a new queue.
+            logger.debug("Using timed wait for PDF parser: %s", exc)
+    process.wait(timeout=max(0, deadline - time.monotonic()))
+
+
 def read_pdf(
     raw: RawResource,
     *,
@@ -409,7 +429,7 @@ def read_pdf(
             ) as process,
         ):
             try:
-                process.wait(timeout=max(0, deadline - time.monotonic() - 0.05))
+                _wait_for_parser(process, deadline - 0.05)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
