@@ -7,7 +7,7 @@ from hearth.engine.content import word_count
 from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, without_captions
 from hearth.passage_spelling import grouped_digits
-from hearth.sections import fence_after_line
+from hearth.sections import fence_after_line, strip_links
 
 MAP_CHARS = 1500
 _FIRST_LINE = 120
@@ -21,12 +21,24 @@ _IMAGES_ASKED = re.compile(
 
 
 def _first_line(block: Block) -> str:
-    text = " ".join(block.text.split())
+    lines = block.text.splitlines()
+    # Edit controls or navigation links may precede the prose in the same block.
+    first = next(
+        (
+            i
+            for i, line in enumerate(lines)
+            if "](" not in line
+            or re.search(r"\w", _LIST_MARK.sub("", strip_links(line, keep_labels=False)))
+        ),
+        len(lines),
+    )
+    text = " ".join(" ".join(lines[first:]).split())
     if len(text) <= _FIRST_LINE:
         return text
     if (end := _SENTENCE.search(text, 0, _FIRST_LINE)) and end.start() >= 24:
         return text[: end.start()]
-    return text[: text.rfind(" ", 0, _FIRST_LINE)] + " …"
+    split = text.rfind(" ", 0, _FIRST_LINE)
+    return text[: split if split > 0 else _FIRST_LINE] + " …"
 
 
 def page_map(page: Sequence[Block], limit: int) -> str:

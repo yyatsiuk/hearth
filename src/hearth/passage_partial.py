@@ -1,0 +1,181 @@
+"""Read on in a matched subject when the first passages leave a question open."""
+
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+
+from hearth.engine.content import word_count
+from hearth.passage_blocks import Block, assemble
+from hearth.passage_budget import Budget
+from hearth.passage_field_values import stated
+from hearth.passage_page_map import MAP_CHARS
+from hearth.passage_prose_sections import ordinary_paragraph
+from hearth.passage_ranking import Candidate, Hit, _matcher
+from hearth.passage_row_dates import cell_date
+from hearth.passage_sentences import prose_breaks
+from hearth.passage_worked_example import explained_example
+
+_AUTHORSHIP = re.compile(
+    r"\b(?:author(?:ed|s)?|wrote|written by|published|publication date)\b", re.I
+)
+_PERSON = re.compile(r"\bwho\b", re.I)
+
+
+def article_byline(page: Sequence[Block], query: str) -> tuple[Block, ...]:
+    """An article's title followed by its writer and date answers a question about publication."""
+    if not _AUTHORSHIP.search(query):
+        return ()
+    first = next((b for b in page if b.text), None)
+    if not first or not first.path or first.kind != "prose" or first.words > 28:
+        return ()
+    match = _matcher(query, focused=True)
+    title = first.path[-1].title
+    if not match(title).terms and not re.search(
+        r"\b(?:this|the) (?:article|post|paper)\b", query, re.I
+    ):
+        return ()
+    lines = first.text.strip().splitlines()
+    if len(lines) != 2 or not cell_date(lines[1].strip()):
+        return ()
+    # A navigation label beside a date (such as "last updated") is not a byline.
+    words = lines[0].removeprefix("By ").split()
+    return (first,) if 2 <= len(words) <= 16 and sum(w[:1].isupper() for w in words) >= 2 else ()
+
+
+def _subject_lead(page: Sequence[Block], query: str) -> int | None:
+    """Find the opening prose about a named subject, skipping an infobox or link strip."""
+    if not _PERSON.search(query):
+        return None
+    match = _matcher(query, focused=True)
+    for i, b in enumerate(page):
+        if not ordinary_paragraph(b):
+            continue
+        if not b.path or len(b.path) > 1:
+            return None
+        return i if match(b.path[0].title).terms & match(b.text).terms else None
+    return None
+
+
+def _secondary_sentence(block: Block, needed: frozenset[str], match: Callable[[str], Hit]) -> Block:
+    """Keep the sentence introducing the most missing terms in a secondary, distant passage."""
+    if len(block.text) < 450 or not ordinary_paragraph(block):
+        return block
+    starts = [0, *(end for _, end, sentence in prose_breaks(block.text) if sentence)]
+    ends = [*starts[1:], len(block.text)]
+    spans = [(a, b) for a, b in zip(starts, ends, strict=True)]
+    start, end = max(spans, key=lambda span: len(needed & match(block.text[slice(*span)]).terms))
+    text = block.text[start:end].rstrip()
+    if not needed & match(text).terms:
+        return block
+    offset = word_count(block.text[:start])
+    return replace(
+        block,
+        text=text,
+        start=block.start + start,
+        words=word_count(text),
+        word_start=block.word_start + offset,
+        source_word=block.source_word + offset,
+    )
+
+
+def partial_context(
+    page: tuple[Block, ...],
+    ranked: Sequence[Candidate],
+    selected: Sequence[int],
+    query: str,
+    limit: int,
+    title: str,
+) -> tuple[tuple[Block, ...], bool]:
+    """Use the printed heading and passage to check coverage, even after taking a partial unit."""
+    visible = tuple(page[i] for i in selected)
+    if not visible:
+        return visible, False
+    match = _matcher(query, focused=True)
+    # A technical subject printed in the reply title already identifies the manual.
+    named = " ".join(re.findall(r"(?<!\w)(?:[A-Z][A-Z0-9_]+|[a-z]+[A-Z]\w*)\b", query))
+    asked = match(query).terms - (match(title).terms & match(named).terms)
+    text = assemble(visible)[0]
+    if asked <= match(text).terms | stated(text):
+        return visible, False
+    room = min(limit, MAP_CHARS)
+    chosen = Budget(page, room)
+    lead = _subject_lead(page, query)
+    anchor = next((i for c in ranked for i in c.unit.indices if i in selected), selected[0])
+    if (
+        lead is not None
+        and ranked
+        and not (set(ranked[0].terms) - match(page[lead].path[0].title).terms)
+        and chosen.add(lead)
+    ):
+        # No ranked passage supplies any fact beyond the subject's name. Introduce
+        # the subject in the author's own words before directing the reader onward.
+        return (page[lead],), True
+    if lead is not None and lead not in selected and page[lead].path == page[anchor].path:
+        # The introduction identifies the people referred to later by surname.
+        chosen.add(lead)
+        chosen.add(anchor)
+    elif len(text) > room:
+        needed = asked - match(page[anchor].text).terms
+        result = tuple(
+            _secondary_sentence(page[i], needed, match)
+            if page[i].path != page[anchor].path
+            else page[i]
+            for i in selected
+        )
+        return result, True
+    for i in selected:
+        chosen.add(i)
+    if not chosen.chosen:
+        return visible, True
+    # Read adjacent explanatory prose in the same section. A low-scoring unrelated
+    # chapter cannot explain the subject just because it happens to use another keyword.
+    for neighbor in (anchor + 1, anchor - 1):
+        if 0 <= neighbor < len(page) and page[neighbor].path == page[anchor].path:
+            block = page[neighbor]
+            if ordinary_paragraph(block) and (match(block.text).terms or neighbor == anchor + 1):
+                chosen.add(neighbor)
+    result = tuple(page[i] for i in chosen.chosen)
+    text = assemble(result)[0]
+    return result, not asked <= match(text).terms | stated(text)
+
+
+def other_clause(
+    page: tuple[Block, ...], chosen: tuple[Block, ...], query: str, limit: int
+) -> tuple[Block, ...]:
+    """When a named section answers one question, look for the other one independently."""
+    clauses = re.split(r",?\s+and\s+(?=(?:who|which|when|where|what|how|why)\b)", query, flags=re.I)
+    if len(clauses) != 2:
+        return chosen
+    text = assemble(chosen)[0]
+    shown = set(chosen)
+    for clause in clauses:
+        match = _matcher(clause, focused=True)
+        missing = match(clause).terms - match(text).terms
+        if not missing:
+            continue
+        choices = [
+            (match(b.text).terms & missing, b)
+            for b in page
+            if b not in shown and ordinary_paragraph(b)
+        ]
+        if not choices:
+            continue
+        hits, block = max(choices, key=lambda row: (len(row[0]), match(row[1].text).quality))
+        if hits and len(match(block.text).terms) > len(match(text).terms):
+            shown.add(block)
+    result = tuple(sorted(shown, key=lambda b: b.start))
+    return result if len(assemble(result)[0]) <= min(2500, limit) else chosen
+
+
+def complete_partial(
+    page: tuple[Block, ...],
+    ranked: Sequence[Candidate],
+    visible: tuple[Block, ...],
+    query: str,
+    limit: int,
+    title: str,
+) -> tuple[tuple[Block, ...], bool]:
+    if example := explained_example(page, ranked, query, min(MAP_CHARS, limit)):
+        return example, False
+    indices = {id(b): i for i, b in enumerate(page)}
+    return partial_context(page, ranked, [indices[id(b)] for b in visible], query, limit, title)

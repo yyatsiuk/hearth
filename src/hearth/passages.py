@@ -16,6 +16,7 @@ from hearth.passage_blocks import Block, assemble, blocks, is_list_item
 from hearth.passage_budget import Budget as _Budget
 from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
+from hearth.passage_comparison import compared_sections
 from hearth.passage_definitions import with_terms
 from hearth.passage_entries import entry_answer
 from hearth.passage_excerpt import Excerpt, Selection
@@ -23,6 +24,8 @@ from hearth.passage_headed import headed_sections, numbered_script_heading
 from hearth.passage_history import History, previously_shown
 from hearth.passage_hours import hours_lists, with_hours
 from hearth.passage_latest_rows import dated_pick, dated_question
+from hearth.passage_layout_prose import layout_prose
+from hearth.passage_lifecycle import lifecycle_passages
 from hearth.passage_literal import (
     Asked,
     absent_line,
@@ -31,12 +34,15 @@ from hearth.passage_literal import (
     asked_terms,
     heading_matches,
     other_forms,
+    script_question,
     terms_pattern,
 )
 from hearth.passage_more import matching_sections, with_other_matches
 from hearth.passage_named_parts import named_parts
 from hearth.passage_named_section import named_section
+from hearth.passage_number_formats import number_format_answer
 from hearth.passage_page_map import MAP_CHARS, asks_for_images, without_image_lines
+from hearth.passage_partial import article_byline, complete_partial, other_clause
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.passage_preformatted import prepare_preformatted
@@ -57,6 +63,8 @@ from hearth.passage_ranking import (
 from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_repeats import repeated
 from hearth.passage_requested_facts import requested_facts, whole_release
+from hearth.passage_script_question import script_answer
+from hearth.passage_settings import setting_passage
 from hearth.passage_spelling import substring_word
 from hearth.passage_statute import provision
 from hearth.passage_subjects import subject_tables
@@ -113,18 +121,18 @@ class _Topic:
 def _partial_matches(
     ranked: list[Candidate], budget: _Budget, take: Callable[[Candidate], Terms]
 ) -> None:
-    # Two different partial passages let the reader see what the page *does* cover.
-    samples: set[tuple[str, ...]] = set()
+    # A second partial match must answer another part. Repeating the same common
+    # word in a different section does not help locate the missing information.
+    covered: set[str] = set()
     for candidate in ranked:
-        piece = tuple(budget.page[i].text for i in candidate.unit.indices)
-        if (
-            piece not in samples
-            and set(budget.chosen).isdisjoint(candidate.unit.indices)
-            and take(candidate)
+        if covered.issuperset(candidate.terms) or not set(budget.chosen).isdisjoint(
+            candidate.unit.indices
         ):
-            samples.add(piece)
-            if len(samples) == 2:
+            continue
+        if added := take(candidate):
+            if covered:
                 break
+            covered.update(added)
 
 
 def _choose(
@@ -347,6 +355,7 @@ def selection(
     *,
     names: dict[int, str] | None = None,
     seen: History | None = None,
+    title: str = "",
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
@@ -373,6 +382,14 @@ def selection(
     if posting and answers(posting[0], query):
         # The posting's own facts hold the asked pay, date or place (passage_posting_facts.py).
         chosen, note = _posting_answer(posting, markdown, query, max_chars, names, seen), ""
+    elif (
+        script_question(original_query)
+        and seen is None
+        and not full_requested()
+        and reading_size(markdown) > _SHORT_PAGE
+        and (script := script_answer(markdown, original_query, max_chars, words, names))
+    ):
+        chosen = script
     elif asked.whole and absent and set(absent) == set(asked.terms):
         # Keep a fitting page whole, including the evidence that the word is absent.
         chosen = unmatched(
@@ -398,7 +415,9 @@ def selection(
             (_led(*posting, markdown, query, max_chars, names, seen) if posting else None)
             or _with_product_facts(markdown, query, max_chars, names, seen)
             or _with_place_facts(markdown, query, max_chars, names, seen)
-            or _selection(markdown, query, max_chars, names=names, seen=seen, asked=asked)
+            or _selection(
+                markdown, query, max_chars, names=names, seen=seen, asked=asked, title=title
+            )
         )
     if note:
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
@@ -528,6 +547,7 @@ def _selection(  # noqa: PLR0911 - each match returns its own source passages
     names: dict[int, str] | None,
     seen: History | None,
     asked: Asked | None = None,
+    title: str = "",
 ) -> Selection:
     original = _source_blocks(markdown, query, max_chars)
     total = word_count(markdown)
@@ -545,9 +565,20 @@ def _selection(  # noqa: PLR0911 - each match returns its own source passages
     # A long plain-text fence contains whole paragraphs even if the caller could fit it all.
     piece_limit = min(max_chars, 3000) if seen is None and not full_requested() else max_chars
     compact = reading_size(markdown) > _SHORT_PAGE and seen is None and not full_requested()
-    if compact and (summary := author_summary(original, query, max_chars)):
-        chosen = _focused_selection(summary, seen, total, limit=max_chars)
-        return with_other_matches(chosen, original, query, names)
+    if compact:
+        original = layout_prose(original)
+        answer = (
+            article_byline(original, query)
+            or author_summary(original, query, max_chars)
+            or compared_sections(original, query)
+            or number_format_answer(original, query)
+            or setting_passage(original, query, max_chars)
+            or lifecycle_passages(original, query, max_chars)
+        )
+        if answer:
+            chosen = _focused_selection(answer, seen, total, limit=max_chars)
+            if not _bare(chosen.excerpt):
+                return with_other_matches(chosen, original, query, names)
     expanded, required = prepare_preformatted(original, query, piece_limit)
     entire = entry_answer(original, query, max_chars) if required is None else ()
     focused, page = (
@@ -575,12 +606,17 @@ def _selection(  # noqa: PLR0911 - each match returns its own source passages
         # Never a few labels, or nothing, of a page that was read (flightaware.com,
         # 2026-11-26: "showing 0 of 655 words"). The passages are ranked instead.
         ranked = _ranked(
-            _Page(markdown, original, expanded, total), query, max_chars, names, seen, required
+            _Page(markdown, original, expanded, total, title),
+            query,
+            max_chars,
+            names,
+            seen,
+            required,
         )
         note = f"The focused pick held {chosen.excerpt.shown_words} words; ranked passages instead."
         return replace(ranked, excerpt=replace(ranked.excerpt, note=note))
     asked = asked or asked_terms(query)
-    matches = _Page(markdown, original, page, total)
+    matches = _Page(markdown, original, page, total, title)
     chosen = _ranked(matches, query, max_chars, names, seen, required, asked)
     # Preserve a reading that already quotes the value for this subject.
     if (
@@ -601,6 +637,7 @@ class _Page:
     original: tuple[Block, ...]
     candidates: tuple[Block, ...]  # the blocks eligible for ranking
     total: int
+    title: str
 
 
 def _ranked(
@@ -641,13 +678,14 @@ def _ranked(
         if not pinned:
             section = answer_to_question(original, query, section, max_chars) or section
         if section:
-            named = _focused_selection(section, seen, total, limit=max_chars)
+            group = other_clause(original, section, query, max_chars) if compact else section
+            named = _focused_selection(group, seen, total, limit=max_chars)
             if not _bare(named.excerpt):
                 return with_other_matches(named, original, query, names) if compact else named
     if asked and asked.compounds:
         # A printed alternative can rank a passage but adds no requested word to its title.
         query = " ".join((query, *asked.compounds))
-    query = _phrase_plurals(query, markdown)
+    query = query if compact else _phrase_plurals(query, markdown)
     ranked, evidence = rank(
         page, query, max_chars, copies, required=required, phrases=True, focused=compact
     )
@@ -693,6 +731,9 @@ def _ranked(
         _topic(page, query, max_chars, copies, required),
         pinned=pinned,
     )
+    weak = compact and not pinned and evidence.weak
+    if compact and not pinned and required is None:
+        visible, weak = complete_partial(page, ranked, visible, query, max_chars, source.title)
     if compact:
         visible = tuple(inline_explanation(b, query) for b in visible)
         shown_paths = {block.path for block in visible}
@@ -714,7 +755,7 @@ def _ranked(
             more,
             omitted_items=left,
             more_sections=count if compact else 0,
-            weak=compact and evidence.weak and not pinned,
+            weak=weak,
         ),
         visible,
         earlier,

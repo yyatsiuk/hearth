@@ -1,4 +1,4 @@
-"""Break oversized passages only at whitespace outside a bracketed expression."""
+"""Break oversized passages at whitespace or sentence endings outside bracketed expressions."""
 
 import re
 from bisect import bisect_right
@@ -11,7 +11,8 @@ _ABBREVIATION = re.compile(
     r"(?<!\w)(?:(?:[A-Za-z]\.){2,}|(?:approx|vs|fig|no|dr|mr|mrs|ms|prof|etc|et al)\.)\Z",
     re.I,
 )
-_BREAK = re.compile(r"[()\[\]{}]|\s+")
+_CJK_END = "。\uff01\uff1f"
+_BREAK = re.compile(r"[()\[\]{}。\uff01\uff1f]|\s+")
 _CLOSE = {"(": ")", "[": "]", "{": "}"}
 
 
@@ -23,11 +24,15 @@ def prose_breaks(text: str) -> Iterator[tuple[int, int, bool]]:
             closing.append(_CLOSE[mark])
         elif closing and mark == closing[-1]:
             closing.pop()
+        elif not closing and mark in _CJK_END and token.end() < len(text):
+            # Han and Kana sentences often meet at punctuation with no whitespace.
+            if not text[token.end()].isspace():
+                yield token.end(), token.end(), True
         elif not closing and mark.isspace() and token.start() and token.end() < len(text):
             at = token.start()
             if text[at - 1] == "." and _ABBREVIATION.search(text[max(0, at - 24) : at]):
                 continue
-            yield at, token.end(), text[at - 1] in ".!?"
+            yield at, token.end(), text[at - 1] in ".!?" + _CJK_END
 
 
 def prose_parts(text: str, limit: int, before_example: bool = False) -> Iterator[tuple[int, str]]:
