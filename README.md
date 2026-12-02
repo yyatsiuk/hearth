@@ -10,25 +10,39 @@ Version 0.1.0 is alpha.
 
 ## Quick start
 
-You need macOS, Google Chrome, Git and [uv](https://docs.astral.sh/uv/) with its tool
-directory on your `PATH`. uv installs Python 3.12 if it is not already present; the install
-takes about 0.7 GB of disk. Docker with Compose (for example Docker Desktop) is optional:
-setup uses it to run a local [SearXNG](https://github.com/searxng/searxng) for search.
-Without it, pages and files still read, but search and `evidence` without URLs do not work
-until you point hearth at a SearXNG server you run.
+On a Mac with Google Chrome, Git and [uv](https://docs.astral.sh/uv/) on your `PATH`,
+one command installs the reader. uv installs Python 3.12 if needed. Put uv's tool
+directory on your `PATH` so your shell can find `hearth`.
 
 ```bash
 uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth
-hearth setup
 ```
 
-Setup checks that a real page can be read, starts search when Docker is running, and
-offers to register hearth with each agent it finds, showing the entry and the file and
-saving only on yes. Open a new agent session afterwards. Setup leaves a local daemon and
-a hidden Chrome running while warm (Chrome closes after 2 minutes idle and the daemon
-after 30); run `hearth daemon stop` to stop both immediately, or `hearth daemon status` to
-check. To update, run `uv tool upgrade hearth && hearth setup`. Linux (Debian) works with
-limits; Windows does not. If something fails, run `hearth doctor`, then see
+You can now run `hearth scrape https://example.org`. hearth uses your installed Chrome
+in a separate profile and downloads no browser. On one Apple silicon Mac, a cold install
+from a local source copy took about 5–7 seconds, excluding the Git clone. The first page
+took 3.2 seconds with the daemon and Chrome starting, and the next uncached page took 1.2 seconds.
+
+Run `hearth setup` to add web search. With Docker and Compose running, setup starts
+SearXNG by default and prints its address and Compose project. On the same Mac the image
+was about 100 MB to download and 272 MB on disk. The reader install itself downloaded
+about 105 MiB including Python. Its files totalled 659 MB across the tool, Python and
+uv's cache. Shared APFS blocks put the estimated disk use at about 0.43 GB.
+
+`hearth setup --no-search` checks the reader and skips Docker. You can also configure
+your own SearXNG server for search and for `evidence` without URLs. Interactive setup
+shows each agent registration and saves it if you agree. Open a new agent session afterwards.
+
+Chrome closes after 2 minutes idle and the daemon after 30. Run `hearth daemon stop`
+to stop both immediately. The search container keeps running separately. To stop it,
+run the following with the project name printed by setup in place of `PROJECT`.
+
+```bash
+(cd "${HEARTH_HOME:-$HOME/.hearth}/search" && docker compose -p PROJECT stop)
+```
+
+To update, run `uv tool upgrade hearth && hearth setup`. Linux (Debian) works with
+limits. Windows is unsupported. If something fails, run `hearth doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Connect an agent
