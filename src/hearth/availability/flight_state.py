@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from hearth.availability.compare import fare_key
-from hearth.availability.dom import text_content, walk
+from hearth.availability.dom import painted_card, shown_branches, text_content, walk
 from hearth.availability.offers import Offer, OfferLink, at
 
 if TYPE_CHECKING:
@@ -243,25 +243,37 @@ def _quote(
     )
 
 
-def flight_state(root: Node, response: object, url: str) -> str:
+def completed_search(response: object, url: str) -> bool:
     if at(response, "status") != "complete" or at(response, "priceMode") != "per-person":
-        return ""
+        return False
     party = at(response, "searchStatus", "passengerDetails")
     if not isinstance(party, list) or len(party) != 1 or at(party[0], "type") != "ADT":
+        return False
+    path = urlsplit(url).path
+    try:
+        search = urlsplit(str(at(response, "searchUrl", "url")))
+    except ValueError:
+        return False
+    # KAYAK drops "-3days" from the completed poll's flexible-week address.
+    paths = {path, path.removesuffix("-3days")} if path.endswith("-flexible-3days") else {path}
+    return search.path in paths and (
+        not (search.scheme or search.netloc)
+        or (search.scheme, search.netloc) == ("https", "www.kayak.com")
+    )
+
+
+def flight_state(root: Node, response: object, url: str, *, painted_only: bool = False) -> str:
+    if not completed_search(response, url):
         return ""
     path = urlsplit(url).path
-    search = urlsplit(str(at(response, "searchUrl", "url")))
-    if search.path != path or (
-        (search.scheme or search.netloc)
-        and (search.scheme, search.netloc) != ("https", "www.kayak.com")
-    ):
-        return ""
     offers = _options(response)
     rows = []
-    for node in walk(root):
-        if (
-            m := re.fullmatch(r"Result item ([1-9]\d{0,3})", node.attrs.get("aria-label", ""))
-        ) and (row := _quote(node, response, offers, path, int(m[1]))):
+    for node in shown_branches(root) if painted_only else walk(root):
+        m = re.fullmatch(r"Result item ([1-9]\d{0,3})", node.attrs.get("aria-label", ""))
+        if not m:
+            continue
+        card = painted_card(node) if painted_only else node
+        if card is not None and (row := _quote(card, response, offers, path, int(m[1]))):
             rows.append(row)
             if len(rows) == 100:
                 break

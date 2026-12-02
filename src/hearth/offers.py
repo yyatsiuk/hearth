@@ -252,10 +252,12 @@ def _argument_error(name: str, body: "ReplyCall", error: "ToolError") -> "Reply 
     return argument_error(name, body, error)
 
 
-async def _wait_for_results(page: "Page", url: str, deadline: float, *, public: bool) -> None:
+async def _wait_for_results(
+    page: "Page", url: str, deadline: float, *, public: bool, readings: tuple["SessionReading", ...]
+) -> None:
     from hearth.availability.ready import wait_for_results  # noqa: PLC0415 - browser reads only
 
-    await wait_for_results(page, url, deadline, public=public)
+    await wait_for_results(page, url, deadline, public=public, readings=readings)
 
 
 def _observe(session: "CDPSession | None", url: str) -> "SessionReading | None":

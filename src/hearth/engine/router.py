@@ -96,7 +96,7 @@ from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import PDF_SEARCH, current_focus, table_export, table_url
 from hearth.read_steps import finish_read, note_pacing, read_steps, step, timed
 from hearth.read_timing import ReadTiming, timeout_step, timing_scope
-from hearth.registry import before_snapshot, observe_session
+from hearth.registry import PageReadings, before_snapshot, observe_session
 from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
@@ -1227,7 +1227,9 @@ class Engine:
                 if not used and original_redirect.get() is None
                 else None
             )
-            result = await self._read_page(page, reader, url, options, deadline, public=not used)
+            result = await self._read_page(
+                page, reader, url, options, deadline, public=not used, observed=observed
+            )
             block = result.document.block
             if block and block.kind == "not_rendered":
                 # An exception elsewhere on a readable page does not invalidate the reading.
@@ -1273,6 +1275,7 @@ class Engine:
         deadline: float,
         *,
         public: bool,
+        observed: PageReadings | None,
     ) -> ScrapeResult:
         budget = current_budget.get()
         navigation_start = budget.active_s if budget else time.monotonic()
@@ -1340,7 +1343,9 @@ class Engine:
                     ),
                 )
                 if original_redirect.get() is None:
-                    await before_snapshot(page, url, request_deadline(deadline), public=public)
+                    await before_snapshot(
+                        page, url, request_deadline(deadline), public=public, observed=observed
+                    )
                 snapshot_start = time.monotonic()
                 remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
                 diagrams = await svg_labels(page, page.url, remaining_ms / 4)

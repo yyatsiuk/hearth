@@ -44,7 +44,11 @@ def fares(trip: Lookup, doc: Document) -> list[Offer]:
     )
     known = {(identifier, row.price) for _, identifier, row in ranked if identifier}
     dates = _short(trip.start) + (f" \u2013 {_short(trip.end)}" if trip.end else "")
-    if doc.title == f"{origin} to {dest}, {dates}" and "Prices are per person" in doc.markdown:
+    if (
+        doc.meta.get("travel_poll_only") != "true"
+        and doc.title == f"{origin} to {dest}, {dates}"
+        and "Prices are per person" in doc.markdown
+    ):
         routes = [(o, d) for o, d, _ in itinerary]
         for rank, identifier, row in _dated_cards(trip, doc, routes, show_airports=metro):
             if (identifier, row.price) not in known:

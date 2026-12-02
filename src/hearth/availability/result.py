@@ -34,13 +34,23 @@ def primary(trip: Lookup, doc: Document) -> bool:
     return current(trip, doc, trip.url) and any(same_search(link, trip.url) for link in doc.links)
 
 
+def rate_limited(doc: Document) -> bool:
+    return (
+        doc.http_status == 429
+        or doc.meta.get("travel_poll_status") == "429"
+        or bool(doc.block and doc.block.kind == "rate_limited")
+    )
+
+
 def refusal(doc: Document) -> str:
-    if doc.http_status == 429 or (doc.block and doc.block.kind == "rate_limited"):
+    if rate_limited(doc):
         return "Rate limited. Stop lookups on this site."
     if doc.block and doc.block.kind == "not_rendered":
         return "Partial page: the source did not finish rendering. No prices confirmed."
     if not doc.ok:
         return render_header(doc)
+    if doc.meta.get("travel_poll_only") == "true":
+        return ""
     loading = re.search(r"^\s*loading[. …]*\s*$", doc.markdown, re.I | re.M)
     alert_only = doc.meta.get("travel_loading_widget") == "price_alert" and (
         doc.meta.get("travel_flights") or doc.meta.get("travel_cars")

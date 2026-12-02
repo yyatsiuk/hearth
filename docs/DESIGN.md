@@ -986,8 +986,8 @@ search state establish the request, and each card is checked before sorting and 
 Flight cards from KAYAK are verified against the page's completed response (passenger, dated
 segments, price); Google Flights answers when KAYAK has no matching card. Hotels come from
 Booking.com's search state tied to rendered cards; a named-hotel comparison follows the
-official site's booking engine when it is supported. An unfinished list, rate limit or timeout
-pauses that source for ten minutes. [Panel](evals/availability-2026-11-23.md) ·
+official site's booking engine when it is supported. For flight and calendar lookups, a rate limit pauses the source for ten minutes. An unfinished list or timeout
+pauses that search for ten minutes. [Panel](evals/availability-2026-11-23.md) ·
 [Round 3](evals/availability-round3.md).
 
 ### US car research
