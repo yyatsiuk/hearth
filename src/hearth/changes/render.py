@@ -37,7 +37,7 @@ def render_changes(
         lines = [*_header(report, 0), f"No releases since {report.since}.", *tail]
         return "\n".join(lines)[:max_chars]
     opening, closing = _delimiters(_LABEL)
-    # Return immediately when every release's notes fit untouched: zero budget lost to a cut line.
+    # When every block fits, leave the budget available for notes instead of a cut line.
     full = Plan(
         kept={i: frozenset(range(len(item.blocks))) for i, item in enumerate(items) if item.blocks}
     )
@@ -155,7 +155,7 @@ def _header(report: ChangesReport, shown: int) -> list[str]:
         else f"{count}"
     )
     fetched = report.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
-    return [
+    lines = [
         f"Changes: {name} · {current}",
         f"Releases since {report.since}: {total}"
         + (
@@ -167,6 +167,9 @@ def _header(report: ChangesReport, shown: int) -> list[str]:
         + (f" · notes shown here: {shown}" if shown < with_notes else ""),
         f"Sources: {_sources(report)} · read {fetched}" + (" (cached)" if report.cached else ""),
     ]
+    if end := report.support_end:
+        lines.append(f"Support for {end.minor} ends {end.date} · {end.source}")
+    return lines
 
 
 def _sources(report: ChangesReport) -> str:
