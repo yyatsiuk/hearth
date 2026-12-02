@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from hearth.models import EngineHealth
 from hearth.search.fusion import EngineList
 from hearth.search.health import FORM_PARTIAL_PREFIX, SLOW_PREFIX
-from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPayload, on_site
+from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPayload
 from hearth.search.topic import OFF_TOPIC, off_topic_engines
 
 
@@ -40,23 +40,18 @@ class EngineOutcome:
         )
 
 
-def follow_up_notice(site: str) -> str:
-    return f"Also searched site:{site} for the missing source."
-
-
 def engine_lists(outcomes: Sequence[EngineOutcome]) -> list[EngineList]:
     return [EngineList(o.engine, o.payload.results) for o in outcomes if o.payload is not None]
 
 
 def topicality(
-    query: str, primary: Sequence[EngineList], additional: Sequence[EngineList], site: str | None
+    query: str, primary: Sequence[EngineList], additional: Sequence[EngineList]
 ) -> frozenset[str]:
     if not additional:
         return off_topic_engines(query, primary)
     all_rows = {e.engine: e.results for e in primary}
     for extra in additional:
-        scoped = tuple(r for r in extra.results if not site or on_site(r.url, site))
-        all_rows[extra.engine] = all_rows.get(extra.engine, ()) + scoped
+        all_rows[extra.engine] = all_rows.get(extra.engine, ()) + extra.results
     return off_topic_engines(query, [EngineList(name, rows) for name, rows in all_rows.items()])
 
 

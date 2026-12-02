@@ -27,7 +27,7 @@ from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.forms import EngineOutcome as EngineOutcome
-from hearth.search.forms import engine_lists, follow_up_notice, form_health, topicality
+from hearth.search.forms import engine_lists, form_health, topicality
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.listing_filters import final_filter_notes, restrict_time, site_listings
 from hearth.search.parsing import (
@@ -44,7 +44,6 @@ from hearth.search.parsing import (
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
-from hearth.search.subject import SubjectSite, resolve_site
 from hearth.search.topic import identifier_miss, keep_on_topic
 from hearth.search.trees import TreeModel
 
@@ -161,7 +160,6 @@ class SearxngClient:
         fresh: bool,
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
         comparison_candidates: bool = False,
-        comparison_row: bool = False,
     ) -> SearchResponse:
         sent = engine_query(query, options)
         cacheable = not fresh and not comparison_candidates
@@ -190,7 +188,6 @@ class SearxngClient:
                             fresh=fresh,
                             on_answer=None,
                             comparison_candidates=options.time_range is not None,
-                            comparison_row=True,
                         )
                         for row_query in row_queries
                     )
@@ -219,18 +216,12 @@ class SearxngClient:
         deadline = asyncio.get_running_loop().time() + self.settings.timeout_s
         outcomes = await self._ask_engines(sent, options, requested, on_answer)
         additional: tuple[EngineOutcome, ...] = ()
-        follow_site = None
-        scoped = site_filter(query, options.site)
-        subject = SubjectSite() if scoped.active else resolve_site(query, engine_lists(outcomes))
-        if subject.missing and not comparison_row:
-            follow_site = subject.host
-        if options.site or follow_site:
+        if options.site:
             # A site operator can change page-one recall in either direction (R02/R03).
             # Run the other form directly, preserving the original page if time runs out.
             engines = tuple(o.engine for o in outcomes if o.may_ask_again)
-            another = query if options.site else f"site:{follow_site} {query}"
             if engines and asyncio.get_running_loop().time() < deadline:
-                additional = await self._ask_engines(another, options, engines, deadline=deadline)
+                additional = await self._ask_engines(query, options, engines, deadline=deadline)
         if all(o.payload is None for o in (*outcomes, *additional)):
             return _failed_search(query, requested, outcomes)
         response = await self._fused_response(
@@ -241,16 +232,9 @@ class SearxngClient:
             outcomes,
             comparison_candidates=comparison_candidates,
             additional=additional,
-            additional_site=follow_site,
-            subject=subject,
         )
         if self._cache and cacheable:
-            notice = (
-                follow_up_notice(follow_site)
-                if follow_site and additional and all(o.answered for o in additional)
-                else None
-            )
-            await self._cache.put_search(query, options, response, day=cache_day, notice=notice)
+            await self._cache.put_search(query, options, response, day=cache_day)
         return response
 
     async def _comparison(
@@ -307,7 +291,7 @@ class SearxngClient:
             warnings=(*warnings, *notes),
         )
 
-    async def _fused_response(  # noqa: PLR0913 - replay supplies each recorded form separately
+    async def _fused_response(
         self,
         query: str,
         sent: str,
@@ -317,16 +301,14 @@ class SearxngClient:
         *,
         comparison_candidates: bool = False,
         additional: tuple[EngineOutcome, ...] = (),
-        additional_site: str | None = None,
-        subject: SubjectSite | None = None,
     ) -> SearchResponse:
         lists, extra = engine_lists(outcomes), engine_lists(additional)
-        off_topic = topicality(query, lists, extra, additional_site)
+        off_topic = topicality(query, lists, extra)
         health, failed = form_health(
             outcomes,
             additional,
             off_topic,
-            uses_syntax=has_search_syntax(sent) or bool(additional_site and additional),
+            uses_syntax=has_search_syntax(sent),
         )
         model = self._model()
         if model_applies(model, requested, frozenset(failed)) and model is not None:
@@ -335,12 +317,9 @@ class SearxngClient:
             lists.sort(key=lambda item: model.engines.index(item.engine))
             extra.sort(key=lambda item: model.engines.index(item.engine))
         active_site = site_filter(query, options.site)
-        if subject is None:
-            subject = resolve_site(query, lists)
         all_fused = fuse(
             lists,
             additional=extra,
-            additional_site=additional_site,
             terms=site_content_words(query) if active_site.active else frozenset(),
         )
         if active_site.active:
@@ -357,7 +336,7 @@ class SearxngClient:
         # off-topic engine's pages as it was trained to; pages only off-topic engines listed
         # are then left out while shared pages keep their place.
         ordered, omitted, unread, documents = await self._ordered(
-            sent, fused, requested, frozenset(failed), options, off_topic, site=subject.host
+            sent, fused, requested, frozenset(failed), options, off_topic
         )
         # Date the combined comparison once, after interleaving distinct URLs (and any
         # deep reads). Keeping its candidates also lets later rows fill filtered slots.
@@ -374,13 +353,12 @@ class SearxngClient:
         results, warnings = await self._scrape_top(
             shown, options.scrape_top, fallback=options.fallback
         )
-        follow_note = (follow_up_notice(additional_site),) if additional and additional_site else ()
         return SearchResponse(
             query=query,
             results=results,
             engines=health,
             requested_results=options.max_results,
-            warnings=(*follow_note, *dropped_note, *constraints, *unread, *warnings),
+            warnings=(*dropped_note, *constraints, *unread, *warnings),
             topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
         )
 
@@ -409,8 +387,6 @@ class SearxngClient:
         failed: frozenset[str],
         options: SearchOptions,
         off_topic: frozenset[str] = frozenset(),
-        *,
-        site: str | None = None,
     ) -> tuple[
         tuple[SearchResult, ...],
         tuple[FusedResult, ...],
@@ -420,7 +396,7 @@ class SearxngClient:
         """Every kept result, best first; a deep search reads its first results to decide."""
         model = self._model()
         ordered, omitted = keep_on_topic(
-            rank(query, fused, requested, failed, model=model, site=site), off_topic
+            rank(query, fused, requested, failed, model=model), off_topic
         )
         if not options.deep:
             return tuple(f.listing() for f in ordered), omitted, (), None
@@ -447,7 +423,7 @@ class SearxngClient:
             )
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
-        reranked = rank(query, fused, requested, failed, pages=pages, model=model, site=site)
+        reranked = rank(query, fused, requested, failed, pages=pages, model=model)
         kept, omitted = keep_on_topic(reranked, off_topic)
         results = tuple(f.listing() for f in kept)
         return (

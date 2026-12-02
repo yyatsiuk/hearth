@@ -106,14 +106,6 @@ async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path)
     await cache.put_search("q", options, good)
     hit = await cache.get_search("q", options)
     assert hit is not None and hit.cached and hit.results[0].engine_ranks == {"a": 5, "b": 1}
-    notice = "Also searched site:manual.example for the missing source."
-    reported = good.model_copy(update={"warnings": (notice,)})
-    await cache.put_search("followed", options, reported, notice=notice)
-    followed = await cache.get_search("followed", options)
-    assert followed is not None and followed.warnings == (notice,)
-    incomplete = reported.model_copy(update={"warnings": (notice, "A search timed out.")})
-    await cache.put_search("incomplete", options, incomplete, notice=notice)
-    assert await cache.get_search("incomplete", options) is None
     for changed in (
         options.model_copy(update={"site": "example.com"}),
         options.model_copy(update={"lang": "de"}),

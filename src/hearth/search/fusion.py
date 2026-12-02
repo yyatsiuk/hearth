@@ -40,7 +40,6 @@ class FusedResult:
     # (engine, rank) for every engine that listed the page, in requested engine order.
     ranks: tuple[tuple[str, int], ...]
     snippet_engine: str = ""
-    other_snippets: tuple[str, ...] = ()
 
     def listing(self) -> SearchResult:
         """Engine dates are ranking features, never verified publication dates."""
@@ -88,24 +87,20 @@ def fuse(
     site: str | SiteFilter | None = None,
     *,
     additional: Sequence[EngineList] = (),
-    additional_site: str | None = None,
     terms: frozenset[str] = frozenset(),
 ) -> tuple[FusedResult, ...]:
-    """Best rank per engine across query forms. Only the second form can be scoped alone."""
+    """Best rank per engine across both forms of an explicitly scoped search."""
     order = dict.fromkeys(item.engine for item in (*lists, *additional))
     engine_order = {name: index for index, name in enumerate(order)}
     pages: dict[str, dict[str, _Listing]] = {}
-    for group, scope in ((lists, None), (additional, additional_site)):
-        for item in group:
-            for rank, (url, raw) in enumerate(_engine_pages(item), start=1):
-                if not _site_allows(url, scope):
-                    continue
-                engines = pages.setdefault(url, {})
-                best = _Listing(item.engine, rank, raw)
-                if old := engines.get(item.engine):
-                    excerpt = max((old.raw, raw), key=lambda row: _excerpt_key(row, terms))
-                    best = _Listing(item.engine, min(rank, old.rank), excerpt)
-                engines[item.engine] = best
+    for item in (*lists, *additional):
+        for rank, (url, raw) in enumerate(_engine_pages(item), start=1):
+            engines = pages.setdefault(url, {})
+            best = _Listing(item.engine, rank, raw)
+            if old := engines.get(item.engine):
+                excerpt = max((old.raw, raw), key=lambda row: _excerpt_key(row, terms))
+                best = _Listing(item.engine, min(rank, old.rank), excerpt)
+            engines[item.engine] = best
     kept = [(url, tuple(ls.values())) for url, ls in pages.items() if _site_allows(url, site)]
     ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], engine_order))
     return tuple(_merge(url, listings, terms) for url, listings in ranked[:limit])
@@ -174,7 +169,4 @@ def _merge(url: str, listings: Sequence[_Listing], terms: frozenset[str]) -> Fus
         result=result,
         ranks=tuple((x.engine, x.rank) for x in listings),
         snippet_engine=engine,
-        other_snippets=tuple(
-            x.raw.content for x in listings if x != source and x.raw.content != source.raw.content
-        ),
     )

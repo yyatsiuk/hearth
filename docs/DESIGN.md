@@ -1132,9 +1132,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   (`src/hearth/setup_data/searxng/settings.yml`, whose comments hold the measurement behind
   each engine). A query with CJK characters goes to `search.cjk_engines` when that is set.
 - Hearth asks each engine for its list separately and resolves `categories` locally. With `--site`
-  it combines the operator query with the original query filtered to the site. For an unscoped
-  query that identifies a missing publisher, it asks once more for that site within the original
-  deadline and reports the extra search. CLI JSON includes each engine's best rank per page.
+  it combines the operator query with the original query filtered to the site. CLI JSON includes
+  each engine's best rank per page across the two forms.
 - A search does not wait for a stalled engine: one with no answer `search.straggler_wait_s`
   (2.5 s) after the start is given up once more than half the engines have answered with
   results. Its health line gives the elapsed wait and identifies Hearth's cutoff. On a plain,
@@ -1154,7 +1153,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.
 - Warn on zero pages or failure of every requested engine with measured coverage for the script. A failed, suspended, timed-out or cut-off request also warrants a warning
-  when fewer distinct pages than requested return, or exactly one engine contributed on-topic pages and another missed its request. Cache healthy listings for 15 minutes, including those reporting a successful publisher follow-up.
+  when fewer distinct pages than requested return, or exactly one engine contributed on-topic pages and another missed its request. Cache healthy, warning-free listings for 15 minutes.
 - At most two searches are in flight per daemon, and a bucket of two starts refills every
   `search.min_interval_s` (2 s). Batch search has a 110-second deadline.
 - `scrape_top=N` reads the first N results and passes `fallback` as `scrape` takes it.
@@ -1184,7 +1183,7 @@ taken (`PARAMS`): its trees need no converter and are the smallest. A neural rer
 titles and snippets did worse than the formula, and a small language model reading the pages
 added almost nothing at tens of seconds a query, so no model runs at search time.
 
-A matching reference on the named publisher’s site can precede commentary. Dated results can then exchange places for a year, a date or
+After ranking, dated results can exchange places when a query names a year, a date or
 "latest"; results with only an engine dateline or no date keep theirs. "Compare A, B and C ..." runs one search per item and
 alternates the lists (`search/comparison.py`).
 

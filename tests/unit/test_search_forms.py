@@ -1,8 +1,5 @@
-import asyncio
-
 import httpx
 
-from hearth.config import SearchSettings
 from hearth.models import SearchOptions
 from hearth.search import SearxngClient
 
@@ -40,68 +37,6 @@ async def test_site_combines_both_forms_before_filtering_translations_and_limiti
     assert [r.url for r in reply.results] == [
         f"https://{HOST}/docs/{p}" for p in ("rebuild", "checkpoint")
     ]
-
-
-async def test_follow_up_only_adds_pages_from_the_resolved_site() -> None:
-    query = "Atlas rebuild checkpoint"
-    queries: list[str] = []
-
-    def backend(req: httpx.Request) -> httpx.Response:
-        q = req.url.params["q"]
-        queries.append(q)
-        rows = [("blog.example", "rebuild"), ("manual.example", "article")]
-        if q != query:
-            assert q == f"site:{HOST} {query}"
-            rows = [("else.example", "tutorial"), (HOST, "docs/checkpoint")]
-        return httpx.Response(
-            200,
-            json={
-                "results": [
-                    {
-                        "url": f"https://{host}/{path}",
-                        "title": query,
-                        "content": f"See https://{HOST}/ref",
-                    }
-                    for host, path in rows
-                ]
-            },
-        )
-
-    client = SearxngClient(transport=httpx.MockTransport(backend))
-    try:
-        reply = await client.search(query, SearchOptions(engines="one"))
-    finally:
-        await client.close()
-    assert queries == [query, f"site:{HOST} {query}"]
-    assert {r.url for r in reply.results} == {
-        "https://blog.example/rebuild",
-        "https://manual.example/article",
-        f"https://{HOST}/docs/checkpoint",
-    }
-    assert any(HOST in note for note in reply.warnings)
-
-
-async def test_follow_up_keeps_first_answer_when_its_time_runs_out() -> None:
-    query = f"https://{HOST} {QUERY}"
-    cancelled = asyncio.Event()
-
-    async def backend(req: httpx.Request) -> httpx.Response:
-        if req.url.params["q"] != query:
-            try:
-                await asyncio.Future[None]()
-            finally:
-                cancelled.set()
-        return httpx.Response(200, json={"results": [{"url": "https://blog.example/rebuild"}]})
-
-    client = SearxngClient(SearchSettings(timeout_s=0.08), transport=httpx.MockTransport(backend))
-    try:
-        async with asyncio.timeout(1):
-            reply = await client.search(query, SearchOptions(engines="one"))
-    finally:
-        await client.close()
-    assert reply.degraded
-    assert cancelled.is_set() and [r.url for r in reply.results] == ["https://blog.example/rebuild"]
-    assert any(HOST in note for note in reply.warnings)
 
 
 async def test_site_keeps_the_excerpt_that_matched_the_query() -> None:

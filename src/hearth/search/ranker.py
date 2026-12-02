@@ -17,7 +17,6 @@ from pydantic import ValidationError
 from hearth.search.features import PageText, listing_features, page_features, query_terms
 from hearth.search.freshness import prefer_period
 from hearth.search.fusion import FusedResult
-from hearth.search.subject import prefer_reference
 from hearth.search.trees import ModelPayload, TreeModel
 
 logger = logging.getLogger(__name__)
@@ -83,7 +82,6 @@ def rank(
     failed: frozenset[str],
     *,
     pages: Mapping[str, PageText] | None = None,
-    site: str | None = None,
     model: TreeModel | None = None,
 ) -> tuple[FusedResult, ...]:
     """Best first. `fused` is every result in the formula's order; `pages` those read.
@@ -93,7 +91,7 @@ def rank(
     """
     read = pages or {}
     ordered = _base_rank(query, fused, requested, failed, read, model)
-    return prefer_period(query, prefer_reference(query, ordered, read, site), read)
+    return prefer_period(query, ordered, read)
 
 
 def _base_rank(

@@ -3,8 +3,8 @@
 python -m evals.ranking.official --pools DIR --output panel.json [--features rows.csv]
 
 Each capture uses the exact-outcome format of ranking.replay, with SearchOptions under
-"options". The original form is CASE.json. CASE-plain.json and CASE-follow.json are
-optional alternate forms. Only a form the checked-out search requests is included.
+"options". The original form is CASE.json. CASE-plain.json is the optional
+unrestricted form of a scoped search. Only a form the checked-out search requests is included.
 The replay measures ordering on the full captured lists, independent of network timing.
 """
 
@@ -57,7 +57,7 @@ def matches(url: str, pages: Sequence[str]) -> bool:
 
 
 class RecordedSearch(SearxngClient):
-    """Run normal listing, site and follow-up selection on recorded engine answers."""
+    """Run normal listing, scoped search on recorded engine answers."""
 
     def __init__(self, forms: Sequence[dict[str, Any]]) -> None:
         def offline(_: httpx.Request) -> httpx.Response:
@@ -148,9 +148,8 @@ async def run(cases: list[dict[str, Any]], pools: Path, output: Path, table: Pat
         if (case["query"], case.get("site")) != (base["q"], options.site):
             raise ValueError(f"Query or site in capture disagrees with case {label}")
         forms = [base]
-        for suffix in ("-plain", "-follow"):
-            if (path := pools / f"{label}{suffix}.json").is_file():
-                forms.append(json.loads(path.read_text()))
+        if (path := pools / f"{label}-plain.json").is_file():
+            forms.append(json.loads(path.read_text()))
         client = RecordedSearch(forms)
         try:
             reply = await client.search(
