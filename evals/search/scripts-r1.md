@@ -160,3 +160,58 @@ env HEARTH_HOME="$HOME/.hearth/evals/ranking-public" .venv/bin/python -m evals.r
 - For all 48 public known-item cases, a transport fixture compared the actual outgoing request parameters from both the direct eval and the Hearth search client on the two checkouts. All 48 matched byte for byte. Only the two English cases have a live relevance score comparison.
 - The independent public ranking replay reported 0 changed top tens out of 299. URL nDCG@10 was 0.777075 on both revisions. Distinct-text nDCG@10 was 0.765048 on both.
 - The installer command after installing this version is `hearth setup --quick`. Setup refreshes the packaged settings and changes the Compose settings digest, which recreates the SearXNG service and waits for health. An isolated local engine confirmed a search was active, then recreation disconnected it before any response. Retrying after the new container became healthy returned HTTP 200 and the fixture result. Let active searches finish before updating or retry the interrupted searches afterward.
+
+## Why the five Chinese engines failed (2026-12-01)
+
+Keep the pinned image and leave `search.cjk_engines` empty. Only one of eight diagnostic searches produced listings. Sogou returned nine for the Simplified query and a CAPTCHA redirect for the Traditional query. Quark received two real result pages and lost both inside the parser. The earlier panel also saw Quark issue a CAPTCHA. In the earlier held-out comparison, both Chinese mixes scored 3/10 and 7/10 on topic. Both missed the Antikythera target.
+
+Both questions came from [the tuning panel](scripts-tuning.yaml). **A** was `zh-Hans-2`, 故宫博物院 数字文物库 (Palace Museum digital collection). **B** was `zh-Hant-1`, 國立故宮博物院 翠玉白菜 (National Palace Museum Jadeite Cabbage). Lengths below count decoded characters. Times are individual loopback search durations, including the deliberate pause during 360Search's warm-up.
+
+| Engine | What the upstream returned, and what SearXNG listed | Where the pinned engine handled it | Last upstream edit to this file |
+|---|---|---|---|
+| Baidu | A: 302 `text/html; charset=utf-8`, 528 characters, one link to `bioc-static.cdn.bcebos.com/pages/ds_svcp.html`, and the text `captcha` in the body. Zero rows, 0.691 s. Stopped before B. | The CAPTCHA check at line 128 recognizes a different redirect destination. Line 135 feeds the HTML anchor to `json.loads`, which fails at character zero. | [baidu.py, Sep 2](https://github.com/searxng/searxng/blob/b4f616fed70b0598a1817fb828c0cce29d0451be/searx/engines/baidu.py#L126-L140) |
+| Sogou | A: 200 `text/html; charset=utf-8`, 441,652 characters, ten `h3` headings, nine listings in 4.982 s. B: 302 of the same content type, 643 characters, `Location: https://www.sogou.com/captcha/…`. Zero rows in 0.511 s, then stopped. | Line 56 reads `resp.next_request` on the 302. The installed response class lacks that attribute. Line 57 also expects an older `/antispider` path. A redirect classification fix could report the refusal accurately. | [sogou.py, Sep 17](https://github.com/searxng/searxng/blob/274b63b677abe1dad8c7f8284a90a365b9f16658/searx/engines/sogou.py#L53-L61) |
+| Sogou WeChat | A and B: 200 `text/plain`, exactly zero characters and no Location. Zero rows in 1.494 and 0.459 s. The upstream supplied nothing to parse. Its reason is unknown. | Line 39 calls `resp.html()`. lxml raises `ParserError: Document is empty` before the first result selector. An empty-body guard could improve the error message. | [sogou_wechat.py, Sep 17](https://github.com/searxng/searxng/blob/274b63b677abe1dad8c7f8284a90a365b9f16658/searx/engines/sogou_wechat.py#L38-L45) |
+| Quark | A and B: 200 `text/html;charset=utf-8`, 263,705 and 407,810 characters. Both were result pages with 12 embedded JSON blocks marked `data-used-by="hydrate"`. Each included four `ss_pic` records and a `baike` record with an object-valued `title`. Zero rows in 2.089 and 2.292 s. | Line 129 routes `baike` through `parse_ss_doc`. Lines 330–333 pass its title to `html_to_text`, which calls `.replace` on the dict at `utils.py:195`. The exception drops the entire result list. | [quark.py, Sep 2](https://github.com/searxng/searxng/blob/b4f616fed70b0598a1817fb828c0cce29d0451be/searx/engines/quark.py#L324-L339) |
+| 360Search | A: the engine's stock warm-up received 302 `text/html`, 151 characters, back to `/s`. The actual search then received 302 `text/html; charset=UTF-8`, an empty body, and a Location pointing to `qcaptcha.so.com/noresult.html`. Zero rows, zero SearXNG errors, 8.579 s including pacing. Stopped before B. | Lines 87–88 immediately return an empty list for the zero-length body, before inspecting the redirect. This accounts for the silent empty in this run. The cause of the earlier 18/24 Chinese empties was not captured. | [360search.py, Sep 17](https://github.com/searxng/searxng/blob/274b63b677abe1dad8c7f8284a90a365b9f16658/searx/engines/360search.py#L85-L94) |
+
+**Upstream comparison.** The published image `2026.12.1-21ec6283b` corresponds to the head inspected, 39 commits after `2026.11.14-a7128d5d1`. The five engine modules downloaded at that head matched the pinned container files by SHA-256. The shared processor change replaced a guarded dictionary lookup with `.get()`. The response class, HTTP transport, `curl_cffi`, lxml, and the five engine definitions have no relevant change in the interval. None of the five observed failures has a fix commit or a first fixed dated image. The interval does contain DuckDuckGo changes, which address a different engine. [Upstream diff](https://github.com/searxng/searxng/compare/a7128d5d1...21ec6283b) · [Published image](https://hub.docker.com/v2/repositories/searxng/searxng/tags/2026.12.1-21ec6283b)
+
+**Quark repair estimate.** Handle the object-title variant in its card parser and skip an unreadable card while retaining valid siblings. Estimated scope is one engine module, roughly 5–15 production lines and a synthetic mixed-card test. The captures establish the outer title type. Which nested field is suitable for a displayed title, how many valid URLs survive and whether they improve held-out rank still need verification. No engine patch or larger panel ran.
+
+**How the responses were observed.** A private Compose project (`hearth-cn-r1-jkx`) exposed the pinned image on `127.0.0.1:18976` with just these five engines registered. Each query went through `GET /search` with `q`, one explicit `engines` value, `language=all` and `format=json`. An observer at `curl_cffi.requests.AsyncSession.request` collected the response before the stock parser, kept the path and field types, and correlated it with the engine traceback and the returned row count. A one-use reservation gated every outbound HTTP call, including the 360Search warm-up. It made nine upstream requests, at most two per engine. The shortest same-engine start interval was 7.740 s. All three CAPTCHA redirects ended that engine's run without following the redirect. No 429 occurred. The setup allowed extra time to inspect the 360Search warm-up and disabled the unrelated tracker-list download after it prevented the first startup. Teardown removed the container and network. Port 8081 received no requests from this study.
+
+**Measurement decision.** Without a fixed candidate, the runs on the full 24-question tuning panel and 12 held-out questions, the fusion trials and both general search checks were skipped. No default engine received a query. The new measurements are diagnostic timings only. Relevance, known-item ranks and median/p95 search times for a repaired route remain unmeasured.
+
+<details>
+<summary>First 400 decoded characters received for each query</summary>
+
+The observer took `response.text[:400]` before masking request IDs, addresses, keys, timestamps and signatures. Identical prefixes are shown once. The empty string is the complete body for the indicated responses.
+
+**Baidu A**
+
+```text
+<a href="https://bioc-static.cdn.bcebos.com/pages/ds_svcp.html?logid=[redacted]&amp;ak=[redacted]&amp;backurl=https%3A%2F%2Fwww.baidu.com%2Fs%3Fwd%3D%25E6%2595%2585%25E5%25AE%25AB%25E5%258D%259A%25E7%2589%25A9%25E9%2599%25A2%2B%25E6%2595%25B0%25E5%25AD%2597%25E6%2596%2587%25E7%2589%25A9%25E5%25BA%2593%26rn%3D10%26pn%3D0%26tn%3Djson&amp;ts=[redacted]&amp;sign=[redacted]
+```
+
+**Sogou A**
+
+```text
+<!DOCTYPE html><html data-vtype="default"> <!--nodeserverinfo:[address]--><!--searchhubserverinfo:[address]:11349--><!--uuid:[redacted]><!--xmlLen:94122--> <head><meta http-equiv="X-UA-Compatible" content="IE=Edge"><meta http-equiv="x-dns-prefetch-control" content="on"><meta charset="utf-8"><meta name="referrer" content="always"><meta name="viewport" content="widt
+```
+
+**Sogou B**
+
+```text
+Redirecting to <a href="https://www.sogou.com/captcha/?m=1&amp;antip=web_hd&amp;from=%2Fsogou%3Fquery%3D%25E5%259C%258B%25E7%25AB%258B%25E6%2595%2585%25E5%25AE%25AE%25E5%258D%259A%25E7%2589%25A9%25E9%2599%25A2%2B%25E7%25BF%25A0%25E7%258E%2589%25E7%2599%25BD%25E8%258F%259C%26page%3D1&amp;suuid=[redacted]">https://www.sogou.com/captcha/?m=1&amp;antip=web_hd&amp;from=%2Fsogo
+```
+
+**Quark A and B**
+
+```text
+<div ad_dot_url="" ad_display_dot="" ad_seid="" ad_aid="" class="cpc-card cpc_img c-container ad-wolong-container ad-dot-container " cpc_img="0" id="" name="cpc_img" click_area="idea_id"><style id="ad[kx]">div.cpc_img{position:relative;padding:0}div.cpc_img .pic-img{display:block;width:100%;font-size:0;line-height:0;border-radius:0}div.cpc_img .cpc-img-ad{height:18px;width:36px;opacity:.39;backgro
+```
+
+**Sogou WeChat A and B, and 360Search A after warm-up** — `""` (zero characters).
+
+</details>
