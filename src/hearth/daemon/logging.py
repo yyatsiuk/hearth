@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import stat
 from datetime import UTC, datetime
 from io import TextIOWrapper
 from logging.handlers import RotatingFileHandler
@@ -12,9 +13,15 @@ from pathlib import Path
 from hearth.config import DaemonSettings
 
 
-def private_log_opener(path: str, flags: int) -> int:
-    descriptor = os.open(path, flags | os.O_NOFOLLOW, 0o600)
-    os.fchmod(descriptor, 0o600)
+def private_log_opener(path: str, flags: int, *, dir_fd: int | None = None) -> int:
+    descriptor = os.open(path, flags | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError("Expected a regular log file")
+        os.fchmod(descriptor, 0o600)
+    except OSError:
+        os.close(descriptor)
+        raise
     return descriptor
 
 

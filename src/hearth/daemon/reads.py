@@ -33,6 +33,7 @@ from hearth.daemon.tool_support import current
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, copy_confined, preflight_output, save_section
+from hearth.read_journal import page_read
 from hearth.read_steps import decoded
 from hearth.runtime_reading import RuntimeReport
 from hearth.runtime_reading import read as read_runtime
@@ -64,21 +65,8 @@ class Reads:
             if body.save_to
             else None
         )
-        started = asyncio.get_running_loop().time()
-        # A single auto scrape checks the configured access mode before public recovery.
-        automatic = body.browser == "auto" and (
-            body.source == "cli" or self.service.gate.settings.connected_mcp
-        )
-        with signed_in_scope(AfterCheck(self.service.connected, body.url) if automatic else None):
-            document = await (
-                self.service.connected.scrape(body.url, body.options)
-                if body.browser == "connected"
-                else self.service.engine.scrape(body.url, body.options)
-            )
-        if automatic and not self.service.gate.settings.connected_any_site.enabled:
-            document = await after_login(
-                self.service.connected, body.url, body.options, document, started
-            )
+        with page_read(body.url) as page:
+            document = page.returned(await self._page(body))
         if body.browser == "connected" or document.tier == "connected_browser":
             recent_checks(self.service.gate).clear_on_success(document)
         if target and document.ok and (rows := document.meta.get("table_export")):
@@ -100,6 +88,24 @@ class Reads:
             )
             document = document.model_copy(update={"saved_path": saved})
         request.state.log_fields = _document_fields(document)
+        return document
+
+    async def _page(self, body: ScrapeRequest) -> Document:
+        started = asyncio.get_running_loop().time()
+        # A single auto scrape checks the configured access mode before public recovery.
+        automatic = body.browser == "auto" and (
+            body.source == "cli" or self.service.gate.settings.connected_mcp
+        )
+        with signed_in_scope(AfterCheck(self.service.connected, body.url) if automatic else None):
+            document = await (
+                self.service.connected.scrape(body.url, body.options)
+                if body.browser == "connected"
+                else self.service.engine.scrape(body.url, body.options)
+            )
+        if automatic and not self.service.gate.settings.connected_any_site.enabled:
+            document = await after_login(
+                self.service.connected, body.url, body.options, document, started
+            )
         return document
 
     async def search(self, body: SearchRequest, request: Request) -> SearchResponse:
