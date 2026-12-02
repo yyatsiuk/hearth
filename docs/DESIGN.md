@@ -321,12 +321,12 @@ mammoth, PowerPoint as `## Slide N` sections with speaker notes, Excel as one ta
 
 ### Failing fast
 
-A read that fails fails within its deadline; a slow read returns what it has. A failed read
-costs an agent its time and then a second read, so failure must not cost more.
+At the deadline a slow read returns what it has, or a timeout. The daemon records how long
+the read actually took, including any cleanup the caller waited for.
 
 #### One budget
 
-Wall time, every tier included, stays within 30 s or the caller's `timeout_s`, up to 120.
+All tiers share a 30 s read budget or the caller's `timeout_s`, up to 120 s. Cancellation and reply delivery can take additional time.
 Recoveries run likeliest first: the user's browser for a listed site, the recovery browser
 (the time left less its close and a copy's share, at most 40 s, not started under 10 s,
 waiting at most 8 s for a check, `reader.RECOVERY_CHECK_S`), then a copy (not under
@@ -364,7 +364,7 @@ use another source, or allow more time with timeout_s (CLI --timeout), up to 120
 
 #### Steps
 
-`hearth scrape --json URL` includes browser stages in milliseconds under `diagnostics` and route steps in seconds under `meta.read_steps` (JSON text). Host pacing overlaps the routes.
+`hearth scrape --json URL` includes browser stages in milliseconds under `diagnostics` and route steps lasting at least 1 ms in `meta.read_steps` (JSON text, seconds). Host pacing overlaps the routes.
 `diagnostics.total_ms` and the log's `read_ms` count from daemon receipt through the cache commit and any requested save. A failure taking at least 10 s shows this total on its `Time:` line.
 The log's `milliseconds` also includes preparing the reply. CLI startup, socket transfer and printing add to the caller's wait.
 
@@ -414,7 +414,7 @@ into a layout-free `PageSnapshot` and read by the same `from_snapshot`.
 reading (`http_first/rescue.py`). Timed-out pages often pass the plain checks, blocked pages
 rarely, so only timeouts are rescued. When the browser read on an untrusted host has run
 `after_s` (or 40% of its time), the page is also asked over plain HTTP; if Chrome then times
-out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeout`).
+out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeout`). At the read deadline, pending browser cleanup can finish after the reply; at the cleanup limit it is joined.
 
 ### Browser recovery
 
