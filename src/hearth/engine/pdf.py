@@ -17,9 +17,7 @@ from pypdfium2 import PdfiumError
 from hearth.config import paths
 from hearth.engine import pdf_ocr
 from hearth.engine.content import content_units
-from hearth.engine.direct import RawResource
-from hearth.engine.documents import stats
-from hearth.engine.markdown import fence
+from hearth.engine.doc_stats import stats
 from hearth.engine.pdf_columns import ordered as _ordered
 from hearth.engine.pdf_heading_series import HeadingSeries, cover_year_line, join_display_lines
 from hearth.engine.pdf_ocr_layout import ocr_blocks
@@ -36,6 +34,7 @@ from hearth.engine.pdf_structure import (
 from hearth.engine.pdf_table_continuation import PageTables, join_continuations, page_edges
 from hearth.engine.pdf_table_text import PdfTable
 from hearth.engine.pdf_tables import page_tables
+from hearth.engine.raw_resource import RawResource
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.read_focus import PDF_SEARCH
 
@@ -95,6 +94,8 @@ def _page_markdown(
         elif isinstance(item, PdfTable):
             text = item.markdown()
         elif item.code:
+            from hearth.engine.markdown import fence  # noqa: PLC0415 - only code needs the HTML emitter
+
             text = fence(item.text)
         else:
             text = structured_text(item, body)
