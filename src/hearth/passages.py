@@ -39,7 +39,7 @@ from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.passage_preformatted import prepare_preformatted
 from hearth.passage_product_facts import facts_block, product_detail, product_facts
-from hearth.passage_prose_sections import ordinary_paragraph, strongest_sections
+from hearth.passage_prose_sections import example_section, ordinary_paragraph, strongest_sections
 from hearth.passage_quantity_item import quantity_item
 from hearth.passage_ranking import (
     Candidate,
@@ -660,6 +660,8 @@ def _ranked(
         matched = True
     if not matched:
         return unmatched(markdown, original, total, max_chars, seen, whole=False)
+    if ranked and not (pinned or copies or required):
+        pinned = example_section(page, ranked[0])
     visible, omitted, neighbors_seen = _choose(
         page,
         ranked,
