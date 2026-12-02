@@ -8,7 +8,9 @@ from collections import Counter
 from datetime import UTC, datetime
 
 from hearth.caller import arg, command, scrape_step, sizing, words
+from hearth.data_tree import exact_path
 from hearth.engine.adapters.official_view import RecordView, record_view
+from hearth.engine.adapters.release_fields import release_field_answer
 from hearth.engine.recovery.wayback import snapshot_of
 from hearth.host_pause import reported_pause
 from hearth.models import Document
@@ -74,9 +76,6 @@ _WARNING_NOTES = {
     "thin_content": (
         "Thin content: only {words:,} words were found. The page may be empty, an error "
         "page, or need a login or interaction."
-    ),
-    "site_api_unavailable": (
-        "The site's API did not answer (quota or outage); this is the rendered page instead."
     ),
     # A long PDF is read a window of pages at a time; the rest needs another request.
     "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were {read}{why}",
@@ -569,8 +568,9 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     result = [status + _status_routes(doc)]
     if evidence:
         result.append(f"Evidence: {_line(evidence)}")
-    if "browser_recovery_failed" in doc.diagnostics.warnings:
-        result.extend(("Warnings: browser_recovery_failed", explanation("browser_recovery_failed")))
+    for warning in ("site_api_unavailable", "browser_recovery_failed"):
+        if warning in doc.diagnostics.warnings:
+            result.extend((f"Warnings: {warning}", explanation(warning)))
     # Each recovery runs inside the read's deadline; one that could not finish is not
     # started (docs/DESIGN.md section 5, One budget).
     if skipped := [name for key, name in _NOT_TRIED.items() if key in doc.diagnostics.warnings]:
@@ -674,6 +674,25 @@ def _with_citation(text: str, citation: str, *, section: bool) -> tuple[str, str
     return body, "\n\n".join(kept)
 
 
+def _record_field_lines(
+    doc: Document, query: str, limit: int, record: RecordView | None
+) -> list[str]:
+    if doc.meta.get("adapter_endpoint_failed") and exact_path(query):
+        # Page prose cannot establish a value at an explicit path in the failed API record.
+        return ["Warnings: site_api_unavailable", explanation("site_api_unavailable")]
+    answer = release_field_answer(doc, query)
+    if record and (identifier := record.identifier(query)):
+        answer = record.reference + "\n\n" + identifier
+        if len(answer) > limit:
+            return []
+    if not answer:
+        return []
+    opening, closing = _delimiters("page content")
+    body, end = _slice(answer, limit, 0)
+    note = ["Release fields truncated to the character limit."] if end < len(answer) else []
+    return ["", opening, body, closing, *note]
+
+
 def _passage_lines(
     doc: Document,
     query: str,
@@ -683,12 +702,9 @@ def _passage_lines(
     record: RecordView | None = None,
     section: str | None = None,
 ) -> list[str]:
+    if section is None and (field_lines := _record_field_lines(doc, query, limit, record)):
+        return field_lines
     citation = record.reference if record else ""
-    if record and section is None and (identifier := record.identifier(query)):
-        body = citation + "\n\n" + identifier
-        if len(body) <= limit:
-            opening, closing = _delimiters("page content")
-            return ["", opening, body, closing]
     if len(citation) + 2 >= limit:
         citation = ""
     chosen = _cited_selection(doc.markdown, query, limit, citation, names, seen)
