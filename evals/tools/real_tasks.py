@@ -18,6 +18,7 @@ from real_tasks_agent import MODEL, Record, ask, grade, grade_inputs
 from real_tasks_providers import ALLOWED, HEARTH_ARMS, rival_config, tavily_meter
 
 from hearth.config import paths
+from hearth.tool_sets import TOOL_SETS
 
 # A panel is a directory outside the tree: questions.jsonl, at most one noise-<N>.txt and
 # its saved runs. The example panel in the tree shows the format.
@@ -169,7 +170,7 @@ def setup_server(checkout: Path, out: Path, tools: str) -> tuple[Path, dict[str,
     server_env = {
         "HEARTH_HOME": str(out / "home"),
         "PYTHONPATH": str(checkout / "src"),
-        "HEARTH_MCP__TOOLS": "all",
+        "HEARTH_MCP__TOOLS": tools,
         "HEARTH_FALLBACK": '{"firecrawl":{"enabled":false,"monthly_credit_cap":0,"credentials":"env:HEARTH_EVAL_UNUSED_CREDENTIAL"}}',
         "HEARTH_CONNECTED_STARTUP": '{"enabled":false}',
         "HEARTH_CONNECTED_KEEPALIVE": '{"enabled":false}',
@@ -268,7 +269,7 @@ def resume_prefix(
 ) -> dict[str, list[Record]]:
     """Keep only groups with one saved answer and trace per arm. Preserve the original files."""
     old = json.loads((source / "manifest.json").read_text())
-    if any(old[k] != v for k, v in manifest.items() if k != "started"):
+    if {**old, "started": None} != {**manifest, "started": None}:
         raise ValueError("Resume source has a different panel, revision, protocol or arm order")
     prior = {a: source / a if len(dirs) > 1 else source for a in dirs}
     logs = {
@@ -325,7 +326,7 @@ def run(args: argparse.Namespace) -> list[Record]:
         if arm in HEARTH_ARMS:
             (directory / "home").mkdir(mode=0o700)
             configs[arm], server_envs[arm], target = setup_server(
-                checkout, directory, HEARTH_ARMS[arm]
+                checkout, directory, args.hearth_tools if arm == "hearth" else HEARTH_ARMS[arm]
             )
             print(f"{arm} from {target}", flush=True)
         else:
@@ -340,6 +341,8 @@ def run(args: argparse.Namespace) -> list[Record]:
         "repeat": args.noise,
         "started": now.isoformat(),
     }
+    if "hearth" in arms and args.hearth_tools != HEARTH_ARMS["hearth"]:
+        manifest["hearth_tools"] = args.hearth_tools
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
     by_arm: dict[str, list[Record]] = {a: [] for a in arms}
     if args.resume_from:
@@ -410,6 +413,8 @@ def run(args: argparse.Namespace) -> list[Record]:
             "rows": rows,
             "resumed_groups": offset,
         }
+        if arm in HEARTH_ARMS:
+            result["hearth_tools"] = args.hearth_tools if arm == "hearth" else HEARTH_ARMS[arm]
         results.append(result)
     elapsed = round(time.monotonic() - started, 2)
     for result in results:
@@ -466,6 +471,12 @@ def main() -> None:
         help="Recover completed question groups from an interrupted run into a fresh output directory",
     )
     parser.add_argument("--arms", nargs="+", choices=tuple(ALLOWED), default=["hearth"])
+    parser.add_argument(
+        "--hearth-tools",
+        choices=TOOL_SETS,
+        default=HEARTH_ARMS["hearth"],
+        help="Tool set for the hearth arm (historical runs used all)",
+    )
     parser.add_argument(
         "--tavily-key-file", type=Path, default=Path.home() / ".hearth/evals/answers/tavily.key"
     )
