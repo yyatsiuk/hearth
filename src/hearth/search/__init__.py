@@ -277,9 +277,8 @@ class SearxngClient:
                 query=query, warnings=("Engine inventory is empty; search health is unknown.",)
             )
         deadline = asyncio.get_running_loop().time() + self.settings.timeout_s
-        outcomes = await self._ask_engines(
-            engine_query(query, options), options, requested, disabled, on_answer
-        )
+        sent = engine_query(query, options)
+        outcomes = await self._ask_engines(sent, options, requested, disabled, on_answer)
         additional: tuple[EngineOutcome, ...] = ()
         if options.site:
             # A site operator can change page-one recall in either direction (R02/R03).
@@ -293,6 +292,7 @@ class SearxngClient:
             return _failed_search(query, requested, outcomes)
         return await self._fused_response(
             query,
+            sent,
             options,
             requested,
             outcomes,
@@ -355,9 +355,10 @@ class SearxngClient:
             warnings=(*warnings, *notes),
         )
 
-    async def _fused_response(
+    async def _fused_response(  # noqa: PLR0913 - shared with the offline ranking replay
         self,
         query: str,
+        sent: str,
         options: SearchOptions,
         requested: tuple[str, ...],
         outcomes: tuple[EngineOutcome, ...],
@@ -366,7 +367,6 @@ class SearxngClient:
         additional: tuple[EngineOutcome, ...] = (),
         disabled: tuple[str, ...] = (),
     ) -> SearchResponse:
-        sent = engine_query(query, options)
         lists, extra = engine_lists(outcomes), engine_lists(additional)
         off_topic = topicality(query, lists, extra)
         health, failed = form_health(
