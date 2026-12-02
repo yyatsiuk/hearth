@@ -99,6 +99,6 @@ def test_laid_out_cookie_choice_with_aria_hidden_does_not_become_article_text(
 def test_authored_instructions_keep_their_final_links_inside_main(landmark: str) -> None:
     body = (
         f"<{landmark}><h1>Close an account</h1><p>Use these pages to request removal.</p>"
-        f"{_POLICY}</{landmark.split()[0]}>"
+        f"{_POLICY}</{landmark.split(maxsplit=1)[0]}>"
     )
     assert "[Privacy]" in read(body).markdown
