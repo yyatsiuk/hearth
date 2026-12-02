@@ -36,7 +36,7 @@ from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
 from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
-from hearth.engine.markdown_headings import document_page, heading_children
+from hearth.engine.markdown_headings import clean_block_controls, document_page
 from hearth.engine.odometer import reel_value
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import explicit_option_group, with_option_groups
@@ -622,7 +622,7 @@ def _content(node: Node, base_url: str, page_url: str) -> ContentNode:
     content = cls(
         node.tag, node.text, tuple(_content(c, base_url, page_url) for c in children), attrs
     )
-    return heading_children(content, base_url, page_url)
+    return clean_block_controls(content, base_url, page_url)
 
 
 def _base(root: Node, url: str) -> str:
