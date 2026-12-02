@@ -12,6 +12,7 @@ from hearth.search.fusion import EngineList, FusedResult
 from hearth.search.page_alias import bare_host, publisher_parts
 from hearth.search.parsing import RawResult, on_site, site_content_words, site_filter
 from hearth.search.words import STOP, fold, script_words
+from hearth.temporal import without_index_dateline
 
 _SWITCH = re.compile(r"(?<![\w-])--[a-z][\w-]*", re.I)
 _CODE = re.compile(r"\b[a-z]+[0-9]{2,}\b", re.I)
@@ -194,7 +195,7 @@ def prefer_reference(
             continue
         # A mirror can use the project name as its domain. The same passage at the
         # same manual path provides no reason to move it above the earlier copy.
-        entry = urlsplit(url).path, item.result.snippet
+        entry = urlsplit(url).path, without_index_dateline(item.result.snippet)
         if entry[1] and entry in seen_entries:
             continue
         seen_entries.add(entry)

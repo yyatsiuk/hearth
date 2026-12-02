@@ -153,6 +153,6 @@ def test_a_resolved_package_host_qualifies_its_answering_manual() -> None:
 def test_a_mirror_with_the_product_name_keeps_its_place_behind_the_same_manual() -> None:
     path = "/docs/objects/branch/join"
     title, quote = "Branch.join | Parcel", "This method joins two branches and returns the result."
-    manual = row("https://developer.studio.example" + path, title, quote)
+    manual = row("https://developer.studio.example" + path, title, "Sep 1, 2026 · " + quote)
     mirror = row("https://parcel.example" + path, title, quote)
     assert order("parcel branch.join", manual, mirror) == [manual.result.url, mirror.result.url]
