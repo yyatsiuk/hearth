@@ -12,7 +12,7 @@ from hearth.data_tree import exact_path
 from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.adapters.release_fields import release_field_answer
 from hearth.engine.recovery.wayback import snapshot_of
-from hearth.host_pause import reported_pause
+from hearth.host_pause import RATE_LIMIT_STEP, reported_pause
 from hearth.models import Document
 from hearth.page_downloads import downloads_line
 from hearth.paging import _slice
@@ -21,7 +21,7 @@ from hearth.passage_counts import visible_words
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, remember
 from hearth.passages import selection
-from hearth.read_continuation import next_read
+from hearth.read_continuation import full_requested, next_read
 from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line
 from hearth.read_timing import render_step
@@ -568,6 +568,15 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     result = [status + _status_routes(doc)]
     if evidence:
         result.append(f"Evidence: {_line(evidence)}")
+    # Some readers store the response header separately from their refusal message.
+    if (
+        block
+        and block.kind in {"http_429", "rate_limited"}
+        and (retry := doc.meta.get("retry_after"))
+        and "retry-after:" not in block.evidence.lower()
+        and not doc.meta.get("host_pause_until")
+    ):
+        result.append(f"Retry-After: {_line(retry)}")
     for warning in ("site_api_unavailable", "browser_recovery_failed"):
         if warning in doc.diagnostics.warnings:
             result.extend((f"Warnings: {warning}", explanation(warning)))
@@ -580,6 +589,9 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
         result.append(spent)
     suggestion = block.suggestion if block else steps[doc.status]
     if block:
+        if block.kind == "http_429":
+            # A cached 429 can still carry the old generic human-check suggestion.
+            suggestion = RATE_LIMIT_STEP
         # Cached failures retain the fetcher's original, caller-neutral receipt.
         suggestion = render_step(suggestion, outline=outline)
     result.append("Next step: " + _line(suggestion))
@@ -637,11 +649,7 @@ _TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
 _SKIP_LINE = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
 
 
-def _counted(markdown: str, body: str, chosen: Selection, total: int, scope: str) -> str:
-    # A whole selection can reassemble blocks with different whitespace or prefix a citation.
-    # Transport clipping still makes a full quote of the received fragment a partial page.
-    if not scope and (body == markdown or body.split() == markdown.split()):
-        return f"{total:,} of {total:,} words"
+def _excerpt_count(body: str, chosen: Selection, total: int) -> str:
     quoted = _SKIP_LINE.sub("", body)
     repeated = sum(
         visible_words(heading) * copies
@@ -649,6 +657,42 @@ def _counted(markdown: str, body: str, chosen: Selection, total: int, scope: str
     )
     shown = min(total, max(0, visible_words(quoted) - repeated))
     return f"about {shown:,} of {total:,} words"
+
+
+# A query may return every word acquired from an incomplete source.
+_PARTIAL_READ = frozenset(
+    {
+        ABSTRACT_PREVIEW,
+        "possible_paywall",
+        "pdf_partial",
+        "pdf_time_limit",
+        "pdf_pages_without_text",
+        "incomplete_comments",
+        "virtualized_content_limit",
+        "connected_browser_incomplete",
+        "connected_subscription_preview",
+        "board_list_not_read",
+        "no_transcript",
+    }
+)
+
+
+def _whole_read_line(doc: Document, section: str | None, total: int, copy: str, why: str) -> str:
+    target = "the whole section" if section else "the whole document"
+    if doc.content_type == "office" and doc.markdown.startswith("## Sheet: "):
+        if not section and "the rest of the sheet is not included." in doc.markdown:
+            target = "the whole spreadsheet preview"
+        if not why:
+            why = "This format has no passages."
+    elif marked_incomplete(doc) or _PARTIAL_READ.intersection(doc.diagnostics.warnings):
+        target = "all the text read in this section" if section else "all the text read"
+    if not why:
+        why = (
+            "The full view was requested."
+            if full_requested()
+            else "No passage matched the query better than the rest."
+        )
+    return f"Showing {target} ({total:,} words){copy}. {why}"
 
 
 def _with_citation(text: str, citation: str, *, section: bool) -> tuple[str, str]:
@@ -720,18 +764,51 @@ def _passage_lines(
     body, quoted = _with_citation(excerpt.text, citation, section=section is not None)
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
     total = doc.stats.words if section is None else visible_words(doc.markdown)
-    counted = _counted(doc.markdown, quoted, chosen, total, scope)
     absence = _TEXT_READ.sub(f"the text read ({total:,} words)", excerpt.absent, count=1)
-    lines = [
-        f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-        f"showing {counted}{scope}{copy}."
-    ]
+    # Reassembled blocks may differ only in whitespace. Equal word counts alone can
+    # also describe a clipped excerpt or a fragment received on the daemon wire.
+    whole = not scope and (quoted == doc.markdown or quoted.split() == doc.markdown.split())
+    if whole:
+        why = absence[:1].upper() + absence[1:]
+        if not excerpt.matched:
+            why = (
+                f"Nothing matched the query: {absence}" if absence else "Nothing matched the query."
+            )
+        lines = [_whole_read_line(doc, section, total, copy, why)]
+    else:
+        counted = _excerpt_count(quoted, chosen, total)
+        lines = [
+            f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
+            f"showing {counted}{scope}{copy}."
+        ]
+        lines.extend(_match_notes(chosen, absence))
+    # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).
+    if (
+        (not excerpt.matched or excerpt.absent)
+        and ABSTRACT_PREVIEW not in doc.diagnostics.warnings
+        and (downloads := downloads_line(doc.markdown, doc.final_url))
+    ):
+        lines.append(_bounded(downloads))
+    if excerpt.note:
+        lines.append(excerpt.note)
+    lines.extend(_quoted_passage(body, chosen.outside_gaps))
+    if chosen.earlier:
+        lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
+    if excerpt.more or excerpt.more_sections:
+        lines.extend(_record_content(_section_choices(excerpt.more, excerpt.more_sections), record))
+    if sizing() or (not whole and _omitted(chosen, scope)):
+        lines.append(_passage_footer(excerpt))
+    return lines
+
+
+def _match_notes(chosen: Selection, absence: str) -> list[str]:
+    """What a partial selection missed and how the caller can continue."""
+    excerpt = chosen.excerpt
+    lines = []
     if not excerpt.matched:
         what = (
             " Showing the page's headings, each with its first line."
             if excerpt.outline
-            else " Showing the whole page."
-            if excerpt.absent and body == doc.markdown
             else " Showing the page start."
         )
         absent = f": {absence}" if absence else "."
@@ -748,22 +825,6 @@ def _passage_lines(
         lines.append("No matching block fits the character budget.")
     if excerpt.matched and absence:
         lines.append(absence[0].upper() + absence[1:])
-    # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).
-    if (
-        (not excerpt.matched or excerpt.absent)
-        and ABSTRACT_PREVIEW not in doc.diagnostics.warnings
-        and (downloads := downloads_line(doc.markdown, doc.final_url))
-    ):
-        lines.append(_bounded(downloads))
-    if excerpt.note:
-        lines.append(excerpt.note)
-    lines.extend(_quoted_passage(body, chosen.outside_gaps))
-    if chosen.earlier:
-        lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
-    if excerpt.more or excerpt.more_sections:
-        lines.extend(_record_content(_section_choices(excerpt.more, excerpt.more_sections), record))
-    if sizing() or _omitted(chosen, scope):
-        lines.append(_passage_footer(excerpt))
     return lines
 
 

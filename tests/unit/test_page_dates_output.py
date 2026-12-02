@@ -132,7 +132,9 @@ def test_a_cached_reading_says_its_age_where_the_reply_says_what_it_shows() -> N
     reply = render_document(doc, query="current fee")
     first = reply.splitlines()[0]
     assert first.startswith("Cached · ") and "fresh=true" in first
-    passages = next(line for line in reply.splitlines() if line.startswith("Passages for"))
+    passages = next(
+        line for line in reply.splitlines() if line.startswith("Showing the whole document")
+    )
     assert "from a copy read" in passages
 
 

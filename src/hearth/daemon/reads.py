@@ -29,6 +29,7 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     SearchRequest,
 )
+from hearth.daemon.tool_support import current
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, copy_confined, preflight_output, save_section
@@ -208,6 +209,8 @@ class Reads:
         return result
 
     def _batch_browser(self, body: BatchRequest) -> ConnectedBrowser | None:
+        if (call := current.get(None)) and call.body.public_only:
+            return None
         settings = self.service.gate.settings
         if settings.connected_any_site.enabled and (body.source == "cli" or settings.connected_mcp):
             return self.service.connected

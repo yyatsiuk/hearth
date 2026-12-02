@@ -223,3 +223,27 @@ async def test_paging_uses_the_downloaded_type(
     plain = url + "?view=plain"
     daemon_with[plain] = (b"The blue station opens soon.", "text/plain")
     assert "offset and query cannot" in await _tool(url=plain, query="blue", offset=1)
+
+
+async def test_workbook_discovered_in_a_download_can_page_query_and_save_all_rows(
+    daemon_with: dict[str, tuple[bytes, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A document URL with no table suffix can deliver a workbook. Only the preview is clipped.
+    url = "http://127.0.0.1:8000/download.txt"
+    rows: list[list[object]] = [["place", "count"], *[[f"Town {n}", n] for n in range(230)]]
+    book = _workbook(tmp_path / "input.xlsx", {"Counts": rows})
+    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 1024**2)
+    daemon_with[url] = (book.read_bytes(), "application/octet-stream")
+    first = await _tool(url=url)
+    assert "Showing the first 200 rows" in first and "Town 229" not in first
+    del daemon_with[url]  # Every subsequent view must use the same downloaded bytes.
+    late = await _tool(url=url, query="Town 229 count")
+    assert "Rows: 1 matched" in late and "| Town 229 | 229 |" in late
+    page = await _tool(url=url, query="count", offset=200, max_chars=3000)
+    assert "rows 201-" in page and "| Town 200 | 200 |" in page
+    target = tmp_path / "all.csv"
+    reply = await _tool(url=url, save_to=str(target))
+    assert "230 rows of 1 sheet" in reply
+    assert list(csv.reader(target.read_text().splitlines())) == [
+        [str(value) for value in row] for row in rows
+    ]

@@ -7,7 +7,7 @@ from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 from urllib.parse import unquote, urlsplit
 
 import typer
@@ -91,7 +91,13 @@ def _guard[T](action: Callable[[], T]) -> T:
 
 
 def _reply(
-    name: str, arguments: dict[str, Any], *, json_output: bool = False, overwrite: bool = False
+    name: str,
+    arguments: dict[str, Any],
+    *,
+    json_output: bool = False,
+    overwrite: bool = False,
+    no_fallback: bool = False,
+    public_only: bool = False,
 ) -> None:
     call = ReplyCall(
         cwd=str(Path.cwd()),
@@ -99,6 +105,8 @@ def _reply(
         source="cli",
         json_output=json_output,
         overwrite=overwrite,
+        no_fallback=no_fallback,
+        public_only=public_only,
     )
     reply = _guard(lambda: asyncio.run(reply_once(name, call)))
     if reply.tool_error:
@@ -161,6 +169,13 @@ Fallback = Annotated[
         help="Allow or refuse a paid Firecrawl read of a blocked page (default: config)",
     ),
 ]
+# These commands may restrict an existing reader. Only single-page scrape can
+# explicitly start a read in the connected browser.
+GuardBrowser = Annotated[
+    Literal["auto", "public"],
+    typer.Option(help="Use public to exclude the user's browser. Auto keeps the usual reader."),
+]
+NoFallback = Annotated[bool, typer.Option("--no-fallback", help="Never use the paid fallback.")]
 FirstPage = Annotated[
     int,
     typer.Option(min=1, help="PDF only: read the window of pages starting at this page"),
@@ -281,7 +296,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
 
 
 @app.command()
-def outline(
+def outline(  # noqa: PLR0913, PLR0917 - CLI flags
     url: str,
     full: bool = False,
     fresh: bool = False,
@@ -290,6 +305,8 @@ def outline(
     ] = None,
     first_page: FirstPage = 1,
     timeout: ReadTimeout = None,
+    no_fallback: NoFallback = False,
+    browser: GuardBrowser = "auto",
 ) -> None:
     """Show a page's numbered sections with token sizes; read one with scrape --section."""
     _reply(
@@ -302,6 +319,8 @@ def outline(
             "first_page": first_page,
             "timeout_s": timeout,
         },
+        no_fallback=no_fallback,
+        public_only=browser == "public",
     )
 
 
@@ -380,6 +399,8 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
         list[str] | None,
         typer.Option("--url", help="Ask these pages instead of searching (up to five)"),
     ] = None,
+    no_fallback: NoFallback = False,
+    browser: GuardBrowser = "auto",
 ) -> None:
     """Quote source passages. For CSV/XLSX, include row values and the exact column name."""
     if url and len(url) > 5:
@@ -396,6 +417,8 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
             "lang": lang,
             "urls": url,
         },
+        no_fallback=no_fallback,
+        public_only=browser == "public",
     )
 
 
@@ -463,6 +486,7 @@ def batch_scrape(
             help="Character budget per page (--max-chars is the same option)",
         ),
     ] = 8000,
+    browser: GuardBrowser = "auto",
 ) -> None:
     """Read several URLs, optionally replacing a previously indexed output run."""
     _reply(
@@ -475,6 +499,7 @@ def batch_scrape(
             "max_chars_each": max_chars_each,
         },
         overwrite=overwrite,
+        public_only=browser == "public",
     )
 
 
@@ -501,6 +526,8 @@ def changes(
         ),
     ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
+    no_fallback: NoFallback = False,
+    browser: GuardBrowser = "auto",
 ) -> None:
     """Releases since a date with their release notes, or a language's latest release."""
     _reply(
@@ -511,6 +538,8 @@ def changes(
             **({"max_chars": max_chars} if max_chars is not None else {}),
         },
         json_output=json_output,
+        no_fallback=no_fallback,
+        public_only=browser == "public",
     )
 
 
@@ -520,13 +549,21 @@ def site_map(
     search: str | None = None,
     limit: Annotated[int, typer.Option(min=1, max=50_000)] = 500,
     json_output: Annotated[bool, typer.Option("--json")] = False,
+    no_fallback: NoFallback = False,
+    browser: GuardBrowser = "auto",
 ) -> None:
     """List URLs from a site's sitemaps and start page."""
-    _reply("map", {"url": url, "search": search, "limit": limit}, json_output=json_output)
+    _reply(
+        "map",
+        {"url": url, "search": search, "limit": limit},
+        json_output=json_output,
+        no_fallback=no_fallback,
+        public_only=browser == "public",
+    )
 
 
 @app.command()
-def crawl(
+def crawl(  # noqa: PLR0913, PLR0917 - CLI flags
     url: str,
     output: Annotated[Path, typer.Option("-o", "--output")],
     limit: Annotated[int, typer.Option(min=1, max=500)] = 25,
@@ -537,6 +574,8 @@ def crawl(
     ] = None,
     exclude: Annotated[list[str] | None, typer.Option(help="Path glob not to follow")] = None,
     overwrite: bool = False,
+    no_fallback: NoFallback = False,
+    browser: GuardBrowser = "auto",
 ) -> None:
     """Write a robots-aware crawl of the start URL's folder and its index to a directory."""
     _reply(
@@ -550,6 +589,8 @@ def crawl(
             "exclude": exclude,
         },
         overwrite=overwrite,
+        no_fallback=no_fallback,
+        public_only=browser == "public",
     )
 
 

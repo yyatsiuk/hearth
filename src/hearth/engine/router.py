@@ -84,7 +84,7 @@ from hearth.engine.table_read import (
     size_failure,
     table_failure,
 )
-from hearth.engine.table_text import delimited_rows, has_rows
+from hearth.engine.table_text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
 from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
 from hearth.host_pause import HostCooldown
@@ -92,7 +92,7 @@ from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
-from hearth.read_focus import PDF_SEARCH, current_focus
+from hearth.read_focus import PDF_SEARCH, current_focus, table_export, table_url
 from hearth.read_steps import META as STEPS_META
 from hearth.read_steps import encoded, note_pacing, read_steps, timed
 from hearth.read_timing import ReadTiming, timeout_step, timing_scope
@@ -130,11 +130,22 @@ class ScrapeResult:
     replaced: Document | None = None
     # An exceptional failure in the optional retry must leave the original verdict in place.
     stop_recovery: bool = False
+    # Source for a row query or save from the cached workbook preview.
+    workbook: bytes | None = None
 
 
 def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
     if not doc.ok or doc.tier in {"fallback", "connected_browser"} or result.replaced is not None:
         return None
+    # A workbook delivered by a page route needs its bytes for later row queries and saves.
+    # Named data files already keep a separately admitted source in TableStore.
+    if (
+        result.raw
+        and doc.meta.get("workbook") == "xlsx"
+        and not table_url(doc.url)
+        and reusable_workbook(result.raw)
+    ):
+        return result.raw.body
     if result.adapter and doc.meta.get("native_record"):
         return result.adapter.native_body
     if (
@@ -341,6 +352,20 @@ class Engine:
 
     async def _project(self, result: ScrapeResult, deadline: float) -> ScrapeResult:
         focus = current_focus.get()
+        document = result.document
+        if document.meta.get("workbook") and (focus or table_export.get()):
+            body = result.raw.body if result.raw is not None else result.workbook
+            if body is None:
+                raise ValueError("The workbook download was unavailable for reading its rows")
+            rows = await downloaded_rows(
+                document,
+                focus,
+                deadline,
+                self._table_slots,
+                workbook=body,
+                export=table_export.get(),
+            )
+            return replace(result, document=rows)
         if focus is None:
             return result
         if (
@@ -351,7 +376,7 @@ class Engine:
             doc = await asyncio.to_thread(native_view, result.document, body)
             return replace(result, document=doc)
         if has_rows(result.document):
-            rows = await delimited_rows(result.document, focus, deadline, self._table_slots)
+            rows = await downloaded_rows(result.document, focus, deadline, self._table_slots)
             return replace(result, document=rows)
         return result
 
@@ -440,6 +465,7 @@ class Engine:
             and await self.passes.newer_than(url, cached.fetched_at)
         ):
             cached = None  # the cached block predates a pass for this site; read with it
+        cached, workbook = await cached_workbook(self.cache, self.gate, url, cache_options, cached)
         native = await self._cached_native(url, cache_options, cached)
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
@@ -473,7 +499,8 @@ class Engine:
                 else cached
             )
             reused = ScrapeResult(
-                mark_remote_shopping(read.model_copy(update={"cached": True, "tier": tier}))
+                mark_remote_shopping(read.model_copy(update={"cached": True, "tier": tier})),
+                workbook=workbook,
             )
             if incomplete_copy:
                 # The public copy already answered this URL. Even a configured second
@@ -540,6 +567,7 @@ class Engine:
             and not partial
             and not remembered.cached
             and not remembered.meta.get("focused_read")
+            and remembered.meta.get("workbook") != "session"
             and (not marked_incomplete(remembered) or (remembered.ok and result.replaced is None))
             and remembered.tier != "connected_browser"
         ):
@@ -1234,6 +1262,11 @@ class Engine:
             )
             if document is not None:
                 reader.observe(document)
+                if not public and document.meta.get("workbook"):
+                    # Use the bytes in this call only when the browser carried a pass.
+                    document = document.model_copy(
+                        update={"meta": {**document.meta, "workbook": "session"}}
+                    )
                 return ScrapeResult(document.model_copy(update={"tier": "browser"}), raw=reader.raw)
             raise ValueError("HTML attachment cannot be rendered without a page navigation")
         if (refusal := await read_at_once(page, reader, url, response, options)) is not None:

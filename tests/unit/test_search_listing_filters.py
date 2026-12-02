@@ -1,13 +1,20 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
 
 from hearth.models import EngineHealth, SearchOptions, SearchResponse, SearchResult, TimeRange
 from hearth.search import SearxngClient
-from hearth.search.listing_filters import final_filter_notes, restrict_listings, window_start
+from hearth.search.listing_filters import (
+    final_filter_notes,
+    restrict_time,
+    site_listings,
+    window_start,
+)
 from hearth.search.parsing import site_filter
 from hearth.search_output import render_search
+from hearth.temporal import search_dates
+from tests.support.fake_engine import FakeEngine, page
 
 TODAY = date(2024, 3, 31)
 
@@ -26,34 +33,89 @@ def test_inclusive_calendar_window(window: TimeRange, today: date, start: date) 
     assert window_start(window, today) == start
 
 
-def test_only_the_printed_date_is_filtered_before_the_cutoff() -> None:
-    rows = tuple(
-        SearchResult(title=title, url=f"https://example.org/2010/{i}", snippet=snippet, published=d)
-        for i, (title, snippet, d) in enumerate(
-            (
-                ("Old", "Mar 15, 2024 · cached", "2024-02-28"),
-                ("2010", "revised in 1990", None),
-                ("First day", "Feb 29, 2024 · news", None),
-                ("Future", "", "2024-04-01"),
-                ("Last day", "", "2024-03-31"),
-                ("Updated: 2010-01-01", "", "2008-01-01"),
-                ("Month precision", "", "2024-02"),
-            )
-        )
+@pytest.mark.parametrize("deep", [False, True])
+async def test_window_uses_page_dates_and_counts_undated_and_old_pages(deep: bool) -> None:
+    today = datetime.now(UTC).date().isoformat()
+    rows = [
+        {
+            "title": name,
+            "url": f"https://example.org/{name}",
+            "publishedDate": today,
+            "content": f"{today} · An engine snippet",
+        }
+        for name in ("old", "undated", "recent", "updated", "event", "blocked")
+    ]
+    old, undated, recent, updated, event, _ = (row["url"] for row in rows)
+    rows[1]["content"] = f"Published: {today}\nPage dates: Updated: {today}"
+    engine = FakeEngine(
+        {
+            old: page(old, text="Published: January 6, 2010\n\nUpdated: " + today),
+            undated: page(undated),
+            event: page(event, text="# Hearing schedule\n\n## " + today),
+            recent: page(recent).model_copy(update={"meta": {"published_time": today}}),
+            updated: page(updated, text="Updated: " + today),
+        }
     )
-    for n in (2, 10):
-        opts = SearchOptions(time_range="month", max_results=n)
-        kept, notes = restrict_listings("news", opts, rows, site_filter("news"), today=TODAY)
-        assert kept == (rows[1], rows[2], rows[4], rows[5], rows[6])
-        assert len(notes) == 1 and "2 results" in notes[0] and "2024-02-29" in notes[0]
-        response = SearchResponse(
-            query="news",
-            results=kept[:n],
-            warnings=notes,
-            engines=(EngineHealth(name="one", ok=True),),
+    client = SearxngClient(
+        engine=engine,
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"results": rows})),
+    )
+    try:
+        plain = await client.search("news", SearchOptions(engines="one"))
+        assert not engine.visited
+        assert all(row.published is None for row in plain.results)
+        assert "Date:" not in render_search(plain)
+        reply = await client.search(
+            "news", SearchOptions(engines="one", time_range="week", deep=deep)
         )
-        assert final_filter_notes(response, opts).warnings == notes
-    assert restrict_listings("news", SearchOptions(), rows, site_filter("news")) == (rows, ())
+        assert [r.url for r in reply.results] == [recent, updated]
+        assert reply.results[0].published == today and reply.results[1].published is None
+        assert f"Updated: {today}" in render_search(reply)
+        assert "3 results without a verified page date" in render_search(reply)
+        assert "1 result" in render_search(reply) and "outside" in render_search(reply)
+        assert sorted(engine.visited) == sorted(r["url"] for r in rows)
+    finally:
+        await client.close()
+
+
+def test_related_story_datelines_do_not_date_the_article() -> None:
+    url = "https://example.org/older"
+    card = "[New article](https://example.org/new-article)\n\nPublished: November 28, 2026"
+    row = SearchResult(title="An older article", url=url)
+    for sidebar, meta, reason in (
+        ("## Related stories\n\n" + card, {"published_time": "2020-03-07"}, "outside"),
+        ("## Related stories\n\n" + card, {}, "without a verified page date"),
+        (card, {}, "without a verified page date"),
+    ):
+        doc = page(url, text="An older article\n\n" + sidebar).model_copy(
+            update={"title": row.title, "meta": meta}
+        )
+        kept, notes = restrict_time((row,), "month", {url: doc}, today=date(2026, 12, 1))
+        assert not kept
+        assert len(notes) == 1 and reason in notes[0]
+
+    footer = "## About this page\n\nPublished: November 29, 2026"
+    doc = page(url, text="## Related stories\n\n" + card + "\n\n" + footer).model_copy(
+        update={"meta": {"published_time": "2020-03-07"}}
+    )
+    kept, _ = restrict_time((row,), "month", {url: doc}, today=date(2026, 12, 1))
+    assert kept[0].published == "2026-11-29"
+
+
+def test_a_dated_permalink_needs_its_matching_article_heading_and_byline() -> None:
+    address = "https://example.org/2026/11/27/announcement"
+    doc = page(address, text="## Release notes\n\nNov. 27, 2026 · The Editorial Team").model_copy(
+        update={"title": "Release notes | Project news"}
+    )
+    assert [(v.kind, v.period.label) for v in search_dates(doc)] == [("Published", "2026-11-27")]
+    for changes in (
+        {"title": "Archive"},
+        {"final_url": "https://example.org/2026/11/26/announcement"},
+        {"markdown": "## Release notes\n\nNov. 27, 2026 · Conference Hall"},
+        {"markdown": "## Nov. 27, 2026"},
+        {"meta": {"read_instead": "https://example.org/archived"}},
+    ):
+        assert not search_dates(doc.model_copy(update=changes))
 
 
 async def test_site_words_ignore_operator_numbers_and_match_the_visible_listing() -> None:
@@ -81,21 +143,6 @@ async def test_site_words_ignore_operator_numbers_and_match_the_visible_listing(
         await client.close()
 
 
-def test_raw_unparsed_date_cannot_bypass_the_date_shown() -> None:
-    def row(raw: str, snippet: str = "") -> SearchResult:
-        return SearchResult(
-            title="News", url="https://example.org/post", snippet=snippet, published=raw
-        )
-
-    unknown = row("not reported")
-    rows = (row("December 1st, 2010"), row("invalid", "Mar 1, 2010 · News"), unknown)
-    kept, notes = restrict_listings(
-        "news", SearchOptions(time_range="week"), rows, site_filter("news"), today=TODAY
-    )
-    assert kept == (unknown.model_copy(update={"published": None}),)
-    assert "2 results" in notes[0]
-
-
 async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None:
     async def backend(req: httpx.Request) -> httpx.Response:
         q = req.url.params["q"]
@@ -114,7 +161,10 @@ async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None
             },
         )
 
-    client = SearxngClient(transport=httpx.MockTransport(backend))
+    today = datetime.now(UTC).date().isoformat()
+    addresses = [f"https://example.org/{name}" for name in ("Red", "Green", "Blue")]
+    engine = FakeEngine({url: page(url, text="Published: " + today) for url in addresses})
+    client = SearxngClient(transport=httpx.MockTransport(backend), engine=engine)
     try:
         response = await client.search(
             "Compare the costs of Red, Green and Blue.",
@@ -122,6 +172,7 @@ async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None
         )
         assert [r.title for r in response.results] == ["Red", "Green", "Blue"]
         assert len(response.warnings) == 1 and "Dropped 1 result" in response.warnings[0]
+        assert sorted(engine.visited) == sorted([*addresses, "https://example.org/old"])
     finally:
         await client.close()
 
@@ -140,5 +191,5 @@ def test_one_matching_publisher_page_in_a_time_window_needs_no_warning() -> None
 def test_single_unspaced_character_matches_inside_a_title() -> None:
     result = SearchResult(title="消費税", url="https://example.org/guide")
     site = site_filter("税", "example.org")
-    kept, _ = restrict_listings("税", SearchOptions(site="example.org"), (result,), site)
+    kept = site_listings("税", (result,), site)
     assert kept == (result,)

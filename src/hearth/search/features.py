@@ -69,6 +69,7 @@ class PageText:
     words: int = 0
     period: StatedPeriod | None = None
     dated: StatedPeriod | None = None
+    published: str | None = None
 
 
 type Tokenizer = Callable[[str], list[str]]

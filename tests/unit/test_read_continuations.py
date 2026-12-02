@@ -13,6 +13,7 @@ from hearth import mcp_server
 from hearth.cli import app
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Document
+from hearth.read_focus import current_focus
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 from tests.unit.test_pdf_partial_output import partial
@@ -92,6 +93,10 @@ async def test_pdf_continuation_starts_the_next_window(
     async def scrape(request: ScrapeRequest) -> Document:
         pages.append(request.options.first_page)
         assert request.options.timeout_s == 90
+        if tool == "scrape":
+            focus = current_focus.get()
+            assert focus and focus.query == "query's text"
+            assert request.options.fallback is False
         return partial(first=pages[-1], last=min(600, pages[-1] + 299), total=600)
 
     installed_replies(monkeypatch, scrape=scrape)
@@ -103,9 +108,8 @@ async def test_pdf_continuation_starts_the_next_window(
     first = await invoke(shlex.join(cli) if source == "cli" else tool + " " + json.dumps(args))
     second = await invoke(next_step(first, "Next pages"))
     assert pages == [1, 301]
-    assert "Next pages:" not in second and (
-        "query's text" in second if tool == "scrape" else "Outline:" in second
-    )
+    assert "Next pages:" not in second
+    assert ("Showing all the text read" if tool == "scrape" else "Outline:") in second
 
 
 @pytest.mark.parametrize("source", ["cli", "mcp"])

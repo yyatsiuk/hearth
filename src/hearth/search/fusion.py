@@ -14,6 +14,8 @@ from fractions import Fraction
 from hearth.models import SearchResult
 from hearth.policy import normalize_url
 from hearth.search.parsing import RawResult, SiteFilter, on_site
+from hearth.snippet_parts import DATES, PASSAGE
+from hearth.temporal import without_index_dateline
 
 logger = logging.getLogger(__name__)
 # Engines open a snippet with when they last saw the page ("4 days ago · ..."). It reads as
@@ -40,15 +42,18 @@ class FusedResult:
     snippet_engine: str = ""
 
     def listing(self) -> SearchResult:
-        """Remove a recorded UI suffix only after its engine's snippet has won and ranked."""
+        """Engine dates are ranking features, never verified publication dates."""
+        snippet = without_index_dateline(self.result.snippet)
+        # Only Hearth may introduce these annotated lines after reading the page.
+        for marker in (DATES, PASSAGE):
+            snippet = snippet.replace("\n" + marker, " " + marker)
+        if snippet.startswith((DATES, PASSAGE)):
+            snippet = "Engine snippet: " + snippet
         if self.snippet_engine == "yandex":
             # F14 and the stored Serbian snippet both end in a separated ellipsis + control.
             for marker in (" … ещё.", " … још."):
-                if self.result.snippet.endswith(marker):
-                    return self.result.model_copy(
-                        update={"snippet": self.result.snippet.removesuffix(marker)}
-                    )
-        return self.result
+                snippet = snippet.removesuffix(marker)
+        return self.result.model_copy(update={"snippet": snippet, "published": None})
 
 
 @dataclass(frozen=True)

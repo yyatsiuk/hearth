@@ -349,3 +349,34 @@ async def test_non_workbook_at_a_table_url_keeps_its_reader_and_cache(mime: str)
             with focused(query, 300):
                 assert "## Slide 1: Quarterly plan" in (await engine.scrape(url)).markdown
     assert calls == 1
+
+
+async def test_cache_rechecks_redirects_for_a_workbook_discovered_by_content() -> None:
+    url = "https://data.example/download.txt"
+    hop = "https://example-forum.com/download"
+    final = "https://data.example/current.xlsx"
+    data = _readings("xlsx")
+
+    class Gate(SchemeGate):
+        deny_hop = False
+
+        async def allows(self, address: str) -> Admission:
+            if self.deny_hop and address == hop:
+                return Admission(allowed=False, reason="redirect denied")
+            return await super().allows(address)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == final:
+            return httpx.Response(200, content=data)
+        return httpx.Response(302, headers={"Location": {url: hop, hop: final}[str(request.url)]})
+
+    gate = Gate()
+    async with Engine(Settings(), gate=gate) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+        assert (await engine.scrape(url)).ok
+        gate.deny_hop = True
+        with focused("East Bay weekly_rate", 350):
+            denied = await engine.scrape(url)
+        assert not denied.ok and denied.block and "redirect denied" in denied.block.evidence
+        assert not denied.markdown
