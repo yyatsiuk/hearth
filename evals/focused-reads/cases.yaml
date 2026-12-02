@@ -1352,3 +1352,77 @@
   absent: ["Nothing matched the query"]
   max_chars: 1000
   max_reply: 2200
+
+# Measured properties stated in the opening under another word, including an unnamed subject.
+
+# https://ja.wikipedia.org/wiki/明石海峡大橋
+- id: opening-bridge-span
+  pages: [prop-ja-bridge]
+  query: "明石海峡大橋の端から端までの距離は？"
+  needles: ["全長3,911メートル"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://ja.wikipedia.org/wiki/明石海峡大橋
+- id: opening-bridge-width
+  pages: [prop-ja-bridge]
+  query: "橋の横幅は？"
+  needles: ["35.5 m"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://zh.wikipedia.org/wiki/太湖
+- id: opening-lake-shore
+  pages: [prop-zh-lake]
+  query: "太湖绕一圈有多远？"
+  needles: ["400千米"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://ko.wikipedia.org/wiki/소양호
+- id: opening-reservoir-volume
+  pages: [prop-ko-lake]
+  query: "소양호는 물을 얼마나 담을 수 있나요?"
+  needles: ["29억 톤"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://www.isas.jaxa.jp/missions/spacecraft/past/hayabusa.html
+- id: opening-probe-mass
+  pages: [prop-ja-hayabusa]
+  query: "はやぶさの重さは何キロですか？"
+  needles: ["約510kg"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://ko.wikipedia.org/wiki/마라톤
+- id: opening-race-distance
+  pages: [prop-ko-marathon-race]
+  query: "마라톤을 완주하려면 얼마나 뛰어야 하나요?"
+  needles: ["42.195 km"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://baike.baidu.com/item/上海中心大厦/5135128
+- id: opening-tower-height
+  pages: [prop-zh-shanghai]
+  query: "上海中心大厦的楼顶离地多少米？"
+  needles: ["632米"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://encykorea.aks.ac.kr/Article/E0058342
+- id: opening-length-unit
+  pages: [prop-ko-chi]
+  query: "한 치는 몇 센티미터에 해당하나요?"
+  needles: ["3.03cm"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
