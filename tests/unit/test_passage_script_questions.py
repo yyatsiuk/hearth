@@ -288,3 +288,25 @@ def test_a_split_mixed_script_definition_keeps_its_first_sentence() -> None:
         "\n\n## 測繪\n\n深浅的测量方法各异。\n\n" + "附錄。 " * 100
     )
     assert "水深十九米" in select(page, "银湾的深浅是多少?", 85).text
+
+
+def test_unnamed_subject_keeps_the_exact_field_among_competing_measurements() -> None:
+    page = (
+        "# 潮見台\n\n| 観測所 | 現在値 |\n| --- | --- |\n"
+        "| [水深](/gauge) | 37 m |\n| 流速 | 82 cm/s |\n\n**潮見台**は観測所。\n\n"
+        "## 水深\n\nメートルで表した古い記録は十八。\n\n"
+        "## 測器\n\nメートルで表す測量法。\n\n## 航路\n\n船が通う。\n\n" + "資料。 " * 150
+    )
+    result = select(page, "水深は何メートルですか", 110)
+    assert "37 m" in result.text and "古い記録" in result.text
+    assert "82 cm/s" not in result.text and "観測所。" not in result.text
+    for other in ("測量法は何ですか", '測量法は何ですか "水深計"'):
+        assert "37 m" not in select(page, other, 110).text
+    # A longer field name and a URL containing the term do not name the requested field.
+    different = page.replace("[水深](/gauge)", "[水深計](/水深)")
+    assert "37 m" not in select(different, "水深は何メートルですか", 70).text
+    gauge = page.replace(
+        "## 水深\n\nメートルで表した古い記録は十八。", "## 水深計\n\n水深計の最大測定距離は90 m。"
+    )
+    answer = select(gauge, "水深計の最大測定距離は何メートルですか", 85)
+    assert "90 m" in answer.text and "37 m" not in answer.text

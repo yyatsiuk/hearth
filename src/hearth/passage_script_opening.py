@@ -149,18 +149,44 @@ def _compact_row(row: Block) -> Block:
     return replace(_display(row, _plain(row.text)), path=(*row.path[:-1], header))
 
 
+def _asked_fields(
+    page: tuple[Block, ...], box: int, labels: frozenset[str], limit: int
+) -> tuple[tuple[Block, ...], Opening]:
+    # Even if the unit or a suffix is rarer, a complete property label names its value.
+    # Offer just those rows. Other fields and the lead need their own evidence.
+    rows = tuple(table_rows(page[box]))
+    fields = frozenset(
+        row.start
+        for row in rows
+        if len(parts := cells(row.text.splitlines()[0])) == 2
+        and _plain(parts[1])
+        and compatible(_plain(parts[0])).strip("*") in labels
+    )
+    if not fields:
+        return page, Opening()
+    prepared = [*page[:box], *rows, *page[box + 1 :]]
+    budget = Budget(tuple(prepared), limit)
+    for i, row in enumerate(rows, box):
+        if row.start in fields and not budget.add(i):
+            prepared[i] = _compact_row(row)
+    return tuple(prepared), Opening(box=fields)
+
+
 def prepare_opening(
     page: tuple[Block, ...],
     query: str,
     limit: int,
     runs: re.Pattern[str],
+    labels: frozenset[str],
     common_only: Callable[[], bool],
 ) -> tuple[tuple[Block, ...], Opening]:
     if not page:
         return page, Opening()
     leads, box, named = _intro(page, query, runs)
-    if (not leads and box is None) or (not named and not common_only()):
+    if not leads and box is None:
         return page, Opening()
+    if not named and not common_only():
+        return _asked_fields(page, box, labels, limit) if box is not None else (page, Opening())
     prepared = list(page)
     lead_starts = frozenset(page[i].start for i in leads)
     indices = [*leads] if box is None else [*leads, box]

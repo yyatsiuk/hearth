@@ -14,10 +14,9 @@ from hearth.passage_literal import text_read
 from hearth.passage_script_opening import Opening, names_opening, prepare_opening
 from hearth.sections import strip_links
 
-_LETTERS = (
-    "\u3041-\u3096\u30a1-\u30fa\u30fc\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff"
-    "\uf900-\ufaff\U00020000-\U0003134f\uac00-\ud7a3"
-)
+_HAN = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003134f"
+_HAN_RUN = re.compile(rf"[{_HAN}]{{2,}}")
+_LETTERS = _HAN + "\u3041-\u3096\u30a1-\u30fa\u30fc\u31f0-\u31ff\uac00-\ud7a3"
 _RUN = re.compile(rf"[{_LETTERS}]{{2,}}")
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 _PARTICLE = re.compile(r"[가-힣]{2,}(?:의|은|는|을|를|에서)(?![가-힣])")
@@ -299,8 +298,11 @@ def script_passages(page: tuple[Block, ...], query: str) -> ScriptMatches:
 def question_opening(
     page: tuple[Block, ...], query: str, limit: int
 ) -> tuple[tuple[Block, ...], Opening]:
-    if not _runs(query):
+    if not (runs := _runs(query)):
         return page, Opening()
+    # In 標高は何メートル, the change to kana ends the field. 水深計 is one
+    # Han run and must not ask for its shorter prefix 水深.
+    fields = frozenset((*runs, *(name for run in runs for name in _HAN_RUN.findall(run))))
     return prepare_opening(
-        page, query, limit, _RUN, lambda: script_passages(page, query).common_only
+        page, query, limit, _RUN, fields, lambda: script_passages(page, query).common_only
     )
