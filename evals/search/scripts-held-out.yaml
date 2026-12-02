@@ -1,0 +1,122 @@
+# A paired test across languages. Six known destinations and six topical queries.
+# Translations use common public subjects so the intent stays comparable across scripts.
+- {"id":"hold-zh-Hans-1","lang":"zh-Hans","query":"维基百科 安提基特拉机械","words":["安提基特拉","antikythera"],"expect":["zh.wikipedia.org"]}
+- {"id":"hold-zh-Hans-2","lang":"zh-Hans","query":"联合国教科文组织 佩特拉古城 世界遗产","words":["佩特拉","佩特拉古城","petra"],"expect":["unesco.org"]}
+- {"id":"hold-zh-Hans-3","lang":"zh-Hans","query":"火狐开发者文档 网格布局基础","words":["网格","網格","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-zh-Hans-4","lang":"zh-Hans","query":"派森标准库 日期和时间类型","words":["日期","时间","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-zh-Hans-5","lang":"zh-Hans","query":"国际互联网工程任务组 关于茶壶的超文本咖啡壶控制协议","words":["咖啡壶","茶壶","teapot","coffee pot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-zh-Hans-6","lang":"zh-Hans","query":"联合国 世界蜜蜂日 五月","words":["蜜蜂日","bee day"],"expect":["un.org"]}
+- {"id":"hold-zh-Hans-7","lang":"zh-Hans","query":"彩虹为什么有时会出现两道","words":["彩虹","虹霓","rainbow"]}
+- {"id":"hold-zh-Hans-8","lang":"zh-Hans","query":"自行车飞轮棘爪怎样工作","words":["飞轮","飛輪","棘爪","freewheel"]}
+- {"id":"hold-zh-Hans-9","lang":"zh-Hans","query":"怎样喂养天然酵种","words":["酵种","酵種","酵母","sourdough"]}
+- {"id":"hold-zh-Hans-10","lang":"zh-Hans","query":"真空保温瓶怎样减少热传导","words":["保温瓶","保温杯","thermos","vacuum flask"]}
+- {"id":"hold-zh-Hans-11","lang":"zh-Hans","query":"海龟怎样利用地球磁场导航","words":["海龟","海龜","sea turtle"]}
+- {"id":"hold-zh-Hans-12","lang":"zh-Hans","query":"羊毛遇到温水为何毡化","words":["羊毛","毡化","氈化","felting"]}
+- {"id":"hold-zh-Hant-1","lang":"zh-Hant","query":"維基百科 安提基特拉機械的齒輪","words":["安提基特拉","antikythera"],"expect":["zh.wikipedia.org"]}
+- {"id":"hold-zh-Hant-2","lang":"zh-Hant","query":"聯合國教科文組織 佩特拉古城 世界遺產","words":["佩特拉","貝特拉","petra"],"expect":["unesco.org"]}
+- {"id":"hold-zh-Hant-3","lang":"zh-Hant","query":"火狐開發者文件 網格排版基礎","words":["網格","格線","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-zh-Hant-4","lang":"zh-Hant","query":"派森標準函式庫 日期和時間型別","words":["日期","時間","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-zh-Hant-5","lang":"zh-Hant","query":"網際網路工程任務組 超文字咖啡壺控制協定 茶壺","words":["咖啡壺","茶壺","teapot","coffee pot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-zh-Hant-6","lang":"zh-Hant","query":"聯合國 世界蜜蜂日 日期","words":["蜜蜂日","bee day"],"expect":["un.org"]}
+- {"id":"hold-zh-Hant-7","lang":"zh-Hant","query":"為何下雨後有時能看到雙彩虹","words":["彩虹","虹霓","rainbow"]}
+- {"id":"hold-zh-Hant-8","lang":"zh-Hant","query":"自行車飛輪棘爪如何咬合","words":["飛輪","棘爪","freewheel"]}
+- {"id":"hold-zh-Hant-9","lang":"zh-Hant","query":"如何餵養天然酸種麵包酵母","words":["酸種","酵母","sourdough"]}
+- {"id":"hold-zh-Hant-10","lang":"zh-Hant","query":"真空保溫瓶如何阻止熱傳導","words":["保溫瓶","保溫杯","thermos","vacuum flask"]}
+- {"id":"hold-zh-Hant-11","lang":"zh-Hant","query":"海龜如何用地球磁場定位","words":["海龜","海龟","sea turtle"]}
+- {"id":"hold-zh-Hant-12","lang":"zh-Hant","query":"溫水中的羊毛為什麼會氈化","words":["羊毛","氈化","felting"]}
+- {"id":"hold-ja-1","lang":"ja","query":"ウィキペディア アンティキティラ島の機械","words":["アンティキティラ","antikythera"],"expect":["ja.wikipedia.org"]}
+- {"id":"hold-ja-2","lang":"ja","query":"ユネスコ世界遺産 ペトラの遺跡","words":["ペトラ","petra"],"expect":["unesco.org"]}
+- {"id":"hold-ja-3","lang":"ja","query":"モジラ開発者文書 グリッドレイアウトの基本概念","words":["グリッド","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-ja-4","lang":"ja","query":"パイソン標準ライブラリ 日付と時刻の型","words":["日付","時刻","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-ja-5","lang":"ja","query":"インターネット技術特別調査委員会 ティーポットとコーヒーポット制御プロトコル","words":["ティーポット","コーヒーポット","teapot","coffee pot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-ja-6","lang":"ja","query":"国連 世界ミツバチの日 五月","words":["ミツバチ","みつばち","bee day"],"expect":["un.org"]}
+- {"id":"hold-ja-7","lang":"ja","query":"雨上がりに二重の虹が見える理由","words":["虹","rainbow"]}
+- {"id":"hold-ja-8","lang":"ja","query":"自転車のフリーホイールの爪が噛み合う仕組み","words":["フリーホイール","ラチェット","freewheel"]}
+- {"id":"hold-ja-9","lang":"ja","query":"サワードウの元種を継ぎ足す方法","words":["サワードウ","元種","sourdough"]}
+- {"id":"hold-ja-10","lang":"ja","query":"真空の魔法瓶が熱を逃がさない理由","words":["魔法瓶","真空断熱","thermos","vacuum flask"]}
+- {"id":"hold-ja-11","lang":"ja","query":"ウミガメが地球の磁場を使って移動する仕組み","words":["ウミガメ","海亀","sea turtle"]}
+- {"id":"hold-ja-12","lang":"ja","query":"羊毛をぬるま湯でこするとフェルトになる理由","words":["羊毛","フェルト","felting"]}
+- {"id":"hold-ko-1","lang":"ko","query":"위키백과 안티키테라 기계","words":["안티키테라","antikythera"],"expect":["ko.wikipedia.org"]}
+- {"id":"hold-ko-2","lang":"ko","query":"유네스코 세계유산 요르단 페트라","words":["페트라","petra"],"expect":["unesco.org"]}
+- {"id":"hold-ko-3","lang":"ko","query":"모질라 개발자 문서 그리드 레이아웃 기본 개념","words":["그리드","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-ko-4","lang":"ko","query":"파이썬 표준 라이브러리 날짜와 시간 자료형","words":["날짜","시간","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-ko-5","lang":"ko","query":"인터넷 표준 문서 찻주전자와 커피포트 제어 프로토콜","words":["찻주전자","커피포트","teapot","coffee pot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-ko-6","lang":"ko","query":"유엔 세계 벌의 날 날짜","words":["벌의 날","꿀벌","bee day"],"expect":["un.org"]}
+- {"id":"hold-ko-7","lang":"ko","query":"비가 그친 뒤 쌍무지개가 생기는 이유","words":["무지개","rainbow"]}
+- {"id":"hold-ko-8","lang":"ko","query":"자전거 프리휠의 걸쇠가 작동하는 원리","words":["프리휠","라쳇","freewheel"]}
+- {"id":"hold-ko-9","lang":"ko","query":"사워도우 발효종에 먹이를 주는 방법","words":["사워도우","발효종","sourdough"]}
+- {"id":"hold-ko-10","lang":"ko","query":"진공 보온병이 열의 이동을 막는 원리","words":["보온병","thermos","vacuum flask"]}
+- {"id":"hold-ko-11","lang":"ko","query":"바다거북은 지구 자기장으로 어떻게 길을 찾을까","words":["바다거북","sea turtle"]}
+- {"id":"hold-ko-12","lang":"ko","query":"양모를 따뜻한 물에 문지르면 펠트가 되는 이유","words":["양모","펠트","felting"]}
+- {"id":"hold-ru-1","lang":"ru","query":"Википедия антикитерский механизм","words":["антикитер","antikythera"],"expect":["ru.wikipedia.org"]}
+- {"id":"hold-ru-2","lang":"ru","query":"ЮНЕСКО город Петра в Иордании всемирное наследие","words":["петра","petra"],"expect":["unesco.org"]}
+- {"id":"hold-ru-3","lang":"ru","query":"Документация Мозилла основные понятия сеточной раскладки","words":["сеточ","css grid","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-ru-4","lang":"ru","query":"Стандартная библиотека Питона типы даты и времени","words":["дат","времен","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-ru-5","lang":"ru","query":"Инженерный совет интернета протокол управления кофейником статус чайника","words":["кофейник","чайник","coffee pot","teapot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-ru-6","lang":"ru","query":"Организация Объединённых Наций всемирный день пчёл","words":["пчёл","пчел","bee day"],"expect":["un.org"]}
+- {"id":"hold-ru-7","lang":"ru","query":"почему после дождя видна двойная радуга","words":["радуг","rainbow"]}
+- {"id":"hold-ru-8","lang":"ru","query":"как работают собачки трещотки велосипеда","words":["трещотк","храпов","freewheel"]}
+- {"id":"hold-ru-9","lang":"ru","query":"как кормить хлебную закваску из ржаной муки","words":["закваск","sourdough"]}
+- {"id":"hold-ru-10","lang":"ru","query":"почему вакуумный термос сохраняет тепло","words":["термос","термоизоляц","vacuum flask"]}
+- {"id":"hold-ru-11","lang":"ru","query":"как морские черепахи находят путь по магнитному полю","words":["черепах","sea turtle"]}
+- {"id":"hold-ru-12","lang":"ru","query":"почему мокрая шерсть сваливается в войлок","words":["шерст","войлок","felting"]}
+- {"id":"hold-ar-1","lang":"ar","query":"ويكيبيديا العربية آلية أنتيكيثيرا","words":["أنتيكيثيرا","انتيكيثيرا","antikythera"],"expect":["ar.wikipedia.org"]}
+- {"id":"hold-ar-2","lang":"ar","query":"اليونسكو البتراء في الأردن موقع التراث العالمي","words":["البتراء","petra"],"expect":["unesco.org"]}
+- {"id":"hold-ar-3","lang":"ar","query":"وثائق موزيلا المفاهيم الأساسية لتخطيط الشبكة","words":["الشبكة","الشبكي","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-ar-4","lang":"ar","query":"مكتبة بايثون القياسية أنواع التاريخ والوقت","words":["التاريخ","الوقت","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-ar-5","lang":"ar","query":"فريق هندسة الإنترنت بروتوكول التحكم في وعاء القهوة وإبريق الشاي","words":["القهوة","إبريق","teapot","coffee pot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-ar-6","lang":"ar","query":"الأمم المتحدة اليوم العالمي للنحل في مايو","words":["للنحل","النحل","bee day"],"expect":["un.org"]}
+- {"id":"hold-ar-7","lang":"ar","query":"لماذا يظهر قوس قزح مزدوج بعد المطر","words":["قوس قزح","rainbow"]}
+- {"id":"hold-ar-8","lang":"ar","query":"كيف تعمل آلية السقاطة في العجلة الحرة للدراجة","words":["السقاطة","العجلة الحرة","freewheel"]}
+- {"id":"hold-ar-9","lang":"ar","query":"كيف أغذي خميرة العجين المخمر","words":["العجين المخمر","الخميرة","sourdough"]}
+- {"id":"hold-ar-10","lang":"ar","query":"كيف يحفظ الفراغ الحرارة في قارورة الترمس","words":["الترمس","قارورة فراغ","thermos","vacuum flask"]}
+- {"id":"hold-ar-11","lang":"ar","query":"كيف تهتدي السلاحف البحرية بالمجال المغناطيسي","words":["السلاحف","سلحفاة","sea turtle"]}
+- {"id":"hold-ar-12","lang":"ar","query":"لماذا يتلبد الصوف عند فركه بالماء الدافئ","words":["الصوف","التلبيد","felting"]}
+- {"id":"hold-he-1","lang":"he","query":"ויקיפדיה העברית מנגנון אנטיקיתרה","words":["אנטיקיתרה","אנטיקיטרה","antikythera"],"expect":["he.wikipedia.org"]}
+- {"id":"hold-he-2","lang":"he","query":"אונסקו פטרה בירדן אתר מורשת עולמית","words":["פטרה","petra"],"expect":["unesco.org"]}
+- {"id":"hold-he-3","lang":"he","query":"תיעוד מוזילה מושגי יסוד בפריסת רשת","words":["פריסת רשת","גריד","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-he-4","lang":"he","query":"ספריית התקן של פייתון טיפוסים לתאריך ושעה","words":["תאריך","שעה","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-he-5","lang":"he","query":"כוח המשימה להנדסת האינטרנט פרוטוקול בקרת קנקן קפה וקומקום תה","words":["קנקן קפה","קומקום","teapot","coffee pot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-he-6","lang":"he","query":"האומות המאוחדות יום הדבורה העולמי בחודש מאי","words":["דבור","bee day"],"expect":["un.org"]}
+- {"id":"hold-he-7","lang":"he","query":"למה לפעמים רואים קשת כפולה אחרי גשם","words":["קשת","rainbow"]}
+- {"id":"hold-he-8","lang":"he","query":"איך פועל מנגנון המחגר בגלגל חופשי באופניים","words":["מחגר","גלגל חופשי","freewheel"]}
+- {"id":"hold-he-9","lang":"he","query":"כיצד מאכילים מחמצת לאפיית לחם","words":["מחמצת","sourdough"]}
+- {"id":"hold-he-10","lang":"he","query":"איך הריק בתרמוס מבודד מחום","words":["תרמוס","בקבוק ריק","thermos"]}
+- {"id":"hold-he-11","lang":"he","query":"כיצד צבי ים מנווטים בשדה המגנטי של כדור הארץ","words":["צבי ים","צב ים","sea turtle"]}
+- {"id":"hold-he-12","lang":"he","query":"למה צמר מתלבד במים חמימים","words":["צמר","ליבוד","felting"]}
+- {"id":"hold-th-1","lang":"th","query":"วิกิพีเดียไทย กลไกแอนติคิเธียรา","words":["แอนติคิเธียรา","แอนติคีเธอรา","antikythera"],"expect":["th.wikipedia.org"]}
+- {"id":"hold-th-2","lang":"th","query":"ยูเนสโก เมืองเพตราในจอร์แดน มรดกโลก","words":["เพตรา","เปตรา","petra"],"expect":["unesco.org"]}
+- {"id":"hold-th-3","lang":"th","query":"เอกสารมอซิลลา แนวคิดพื้นฐานของการจัดวางแบบกริด","words":["กริด","ตาราง","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-th-4","lang":"th","query":"ไลบรารีมาตรฐานไพธอน ชนิดข้อมูลวันที่และเวลา","words":["วันที่","เวลา","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-th-5","lang":"th","query":"คณะทำงานวิศวกรรมอินเทอร์เน็ต โพรโทคอลควบคุมหม้อต้มกาแฟและกาน้ำชา","words":["กาแฟ","กาน้ำชา","teapot","coffee pot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-th-6","lang":"th","query":"สหประชาชาติ วันผึ้งโลก ในเดือนพฤษภาคม","words":["ผึ้งโลก","bee day"],"expect":["un.org"]}
+- {"id":"hold-th-7","lang":"th","query":"ทำไมหลังฝนตกจึงเห็นรุ้งสองชั้น","words":["รุ้ง","rainbow"]}
+- {"id":"hold-th-8","lang":"th","query":"กลไกฟรีวีลจักรยานทำงานอย่างไร","words":["ฟรีวีล","เฟืองล้อ","freewheel"]}
+- {"id":"hold-th-9","lang":"th","query":"วิธีให้อาหารหัวเชื้อขนมปังซาวร์โด","words":["ซาวร์โด","หัวเชื้อ","sourdough"]}
+- {"id":"hold-th-10","lang":"th","query":"ทำไมกระติกสุญญากาศจึงเก็บความร้อนได้","words":["กระติก","สุญญากาศ","vacuum flask"]}
+- {"id":"hold-th-11","lang":"th","query":"เต่าทะเลใช้สนามแม่เหล็กโลกนำทางอย่างไร","words":["เต่าทะเล","sea turtle"]}
+- {"id":"hold-th-12","lang":"th","query":"ทำไมขนแกะจึงเกาะเป็นสักหลาดในน้ำอุ่น","words":["ขนแกะ","สักหลาด","felting"]}
+- {"id":"hold-hi-1","lang":"hi","query":"हिन्दी विकिपीडिया एंटीकाइथेरा यंत्र","words":["एंटीकाइथेरा","एंटीकिथेरा","एंटीकाइथिरा","antikythera"],"expect":["hi.wikipedia.org"]}
+- {"id":"hold-hi-2","lang":"hi","query":"यूनेस्को विश्व धरोहर जॉर्डन का पेट्रा नगर","words":["पेट्रा","petra"],"expect":["unesco.org"]}
+- {"id":"hold-hi-3","lang":"hi","query":"मोज़िला प्रलेखन ग्रिड लेआउट की मूल अवधारणाएं","words":["ग्रिड","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-hi-4","lang":"hi","query":"पाइथन मानक पुस्तकालय तारीख और समय के प्रकार","words":["तारीख","दिनांक","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-hi-5","lang":"hi","query":"इंटरनेट इंजीनियरिंग कार्यदल चायदानी और कॉफी पॉट नियंत्रण प्रोटोकॉल","words":["चायदानी","कॉफी","coffee pot","teapot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-hi-6","lang":"hi","query":"संयुक्त राष्ट्र विश्व मधुमक्खी दिवस मई","words":["मधुमक्खी","bee day"],"expect":["un.org"]}
+- {"id":"hold-hi-7","lang":"hi","query":"बारिश के बाद दोहरा इंद्रधनुष क्यों दिखता है","words":["इंद्रधनुष","इन्द्रधनुष","rainbow"]}
+- {"id":"hold-hi-8","lang":"hi","query":"साइकिल के फ्रीव्हील में पावेल कैसे काम करते हैं","words":["फ्रीव्हील","फ्री व्हील","freewheel"]}
+- {"id":"hold-hi-9","lang":"hi","query":"खट्टी रोटी के स्टार्टर को आटा कैसे खिलाएं","words":["स्टार्टर","खमीर","sourdough"]}
+- {"id":"hold-hi-10","lang":"hi","query":"निर्वात फ्लास्क पानी को गर्म कैसे रखता है","words":["फ्लास्क","थर्मस","vacuum flask"]}
+- {"id":"hold-hi-11","lang":"hi","query":"समुद्री कछुए पृथ्वी के चुंबकीय क्षेत्र से रास्ता कैसे ढूंढते हैं","words":["कछुए","कछुआ","sea turtle"]}
+- {"id":"hold-hi-12","lang":"hi","query":"गुनगुने पानी में ऊन रगड़ने से नमदा क्यों बनता है","words":["ऊन","नमदा","felting"]}
+- {"id":"hold-el-1","lang":"el","query":"Ελληνική Βικιπαίδεια Μηχανισμός των Αντικυθήρων","words":["αντικυθήρ","antikythera"],"expect":["el.wikipedia.org"]}
+- {"id":"hold-el-2","lang":"el","query":"Ουνέσκο αρχαία Πέτρα στην Ιορδανία μνημείο παγκόσμιας κληρονομιάς","words":["πέτρα","petra"],"expect":["unesco.org"]}
+- {"id":"hold-el-3","lang":"el","query":"Τεκμηρίωση Μοζίλα βασικές έννοιες διάταξης πλέγματος","words":["πλέγμα","grid"],"expect":["developer.mozilla.org"]}
+- {"id":"hold-el-4","lang":"el","query":"Πρότυπη βιβλιοθήκη της Πάιθον τύποι ημερομηνίας και ώρας","words":["ημερομην","datetime"],"expect":["docs.python.org"]}
+- {"id":"hold-el-5","lang":"el","query":"Ομάδα μηχανικών του διαδικτύου πρωτόκολλο ελέγχου καφετιέρας και τσαγιέρα","words":["καφετιέρ","τσαγιέρ","coffee pot","teapot"],"expect":["ietf.org","rfc-editor.org"]}
+- {"id":"hold-el-6","lang":"el","query":"Ηνωμένα Έθνη παγκόσμια ημέρα μέλισσας τον Μάιο","words":["μέλισσ","bee day"],"expect":["un.org"]}
+- {"id":"hold-el-7","lang":"el","query":"γιατί φαίνεται διπλό ουράνιο τόξο μετά τη βροχή","words":["ουράνιο τόξο","rainbow"]}
+- {"id":"hold-el-8","lang":"el","query":"πώς λειτουργεί η καστάνια του ελεύθερου τροχού στο ποδήλατο","words":["καστάν","ελεύθερ","freewheel"]}
+- {"id":"hold-el-9","lang":"el","query":"πώς ταΐζουμε το προζύμι με αλεύρι","words":["προζύμ","sourdough"]}
+- {"id":"hold-el-10","lang":"el","query":"πώς το κενό στο θερμός μονώνει τη θερμότητα","words":["θερμός","θερμομον","vacuum flask"]}
+- {"id":"hold-el-11","lang":"el","query":"πώς προσανατολίζονται οι θαλάσσιες χελώνες με το μαγνητικό πεδίο","words":["χελών","χελῶν","sea turtle"]}
+- {"id":"hold-el-12","lang":"el","query":"γιατί το μαλλί γίνεται τσόχα με ζεστό νερό","words":["μαλλί","τσόχα","felting"]}

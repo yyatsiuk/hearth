@@ -7,27 +7,37 @@ Each case in evals/search/multilingual.yaml is one generic question with two or 
 of its subject. A result is on-topic when its title, snippet or address (decoded) contains
 one of them, ignoring case and accents. Per query this prints how many of the first six
 results are on-topic, the engine that listed each off-topic one, and the engines that were
-not ok. It runs live through `hearth search --json` (one search per case, 3 s apart, the
+not ok. It runs live through `hearth search --json` (one search per case, 5 s apart, the
 daemon of the HEARTH_HOME it runs under, stopped at the end) and is not a unit test.
-`--lang` also passes each case's language code to `hearth search --lang`.
+`--lang` also passes each case's language code to `hearth search --lang`. Use `--first 10`
+for a top-ten comparison or `--engine-report JOURNAL` for an offline per-engine CSV.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+import math
+import statistics
 import subprocess
 import sys
 import time
 import unicodedata
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
 import yaml
 
+if __package__:
+    from .search_eval import first_hit
+else:  # python evals/tools/multilingual_search.py
+    from search_eval import first_hit
+
 FIRST = 6
-SPACING_S = 3.0
+SPACING_S = 5.0
 
 
 def fold(text: str) -> str:
@@ -47,12 +57,28 @@ def address(url: str) -> str:
 
 
 def on_topic(result: dict[str, Any], words: list[str]) -> bool:
-    text = fold(f"{result.get('title', '')} {result.get('snippet', '')} {address(result['url'])}")
+    snippet = result.get("snippet", result.get("content", ""))
+    text = fold(f"{result.get('title', '')} {snippet} {address(result['url'])}")
     return any(fold(word) in text for word in words)
 
 
-def search(hearth: str, case: dict[str, Any], with_lang: bool) -> dict[str, Any]:
-    command = [hearth, "search", case["query"], "-n", str(FIRST), "--json"]
+def known_rank(case: dict[str, Any], rows: list[dict[str, Any]]) -> int | None:
+    """Require a subject match on the expected host, retaining its original rank."""
+    return next(
+        (
+            rank
+            for rank, row in enumerate(rows, 1)
+            if first_hit([row["url"]], case["expect"], root_ok=case.get("root_ok", False))
+            and on_topic(row, case["words"])
+        ),
+        None,
+    )
+
+
+def search(
+    hearth: str, case: dict[str, Any], with_lang: bool, first: int = FIRST
+) -> dict[str, Any]:
+    command = [hearth, "search", case["query"], "-n", str(first), "--json"]
     if with_lang:
         command += ["--lang", case["lang"]]
     out = subprocess.run(command, capture_output=True, text=True, check=False, timeout=120)
@@ -62,14 +88,18 @@ def search(hearth: str, case: dict[str, Any], with_lang: bool) -> dict[str, Any]
     return response
 
 
-def report(case: dict[str, Any], response: dict[str, Any]) -> tuple[int, int]:
-    results = response.get("results", [])[:FIRST]
+def report(case: dict[str, Any], response: dict[str, Any], first: int = FIRST) -> tuple[int, int]:
+    results = response.get("results", [])[:first]
     off = [
         f"#{place} {'+'.join(result.get('engines', [])) or '?'}"
         for place, result in enumerate(results, 1)
         if not on_topic(result, case["words"])
     ]
     hits = len(results) - len(off)
+    rank = ""
+    if case.get("expect"):
+        place = known_rank(case, results)
+        rank = f" | known item: {place or 'miss'}"
     unhealthy = [
         f"{engine['name']}: {'' if engine.get('ok') else 'failed, '}{engine.get('reason') or ''}"
         for engine in response.get("engines", [])
@@ -77,11 +107,85 @@ def report(case: dict[str, Any], response: dict[str, Any]) -> tuple[int, int]:
     ]
     print(
         f"{case['id']:18s} {case['lang']:3s} {hits}/{len(results)} on-topic"
-        f" | off-topic: {', '.join(off) or '-'}"
+        f"{rank} | off-topic: {', '.join(off) or '-'}"
         f" | engines: {'; '.join(unhealthy) or 'all ok'}",
         flush=True,
     )
     return hits, len(results)
+
+
+def engine_report(
+    cases: list[dict[str, Any]], observations: Path, first: int | None = None
+) -> None:
+    """Score each engine's own order, before SearXNG or hearth merges duplicates.
+
+    Input JSONL: one object per query with id and an answers map. Each engine has
+    rows (SearXNG results), time (seconds or null), and error (reason or null).
+    Missing observations do not count as empty answers or as zero latency.
+    """
+    by_id = {c["id"]: c for c in cases}
+    groups: dict[tuple[str, str], list[tuple[dict[str, Any], dict[str, Any]]]] = defaultdict(list)
+    seen: set[tuple[str, str]] = set()
+    with observations.open() as source:
+        for line in source:
+            row = json.loads(line)
+            if not (case := by_id.get(row["id"])):
+                continue
+            for engine, answer in row.get("answers", {}).items():
+                key = (row["id"], engine)
+                if key in seen:
+                    raise ValueError(f"Duplicate observation {key}")
+                seen.add(key)
+                groups[engine, case["lang"]].append((case, answer))
+
+    out = csv.writer(sys.stdout)
+    out.writerow(
+        (
+            "engine",
+            "language",
+            "queries",
+            "returned",
+            "on_topic",
+            "share",
+            "known_ranks",
+            "timed",
+            "median_s",
+            "p95_s",
+            "errors",
+        )
+    )
+    for (engine, lang), entries in sorted(groups.items()):
+        shown = hits = 0
+        times = []
+        ranks = []
+        failures: Counter[str] = Counter()
+        for case, answer in entries:
+            rows = answer["rows"][:first]
+            shown += len(rows)
+            hits += sum(on_topic(r, case["words"]) for r in rows)
+            if case.get("expect"):
+                rank = known_rank(case, rows)
+                ranks.append(f"{case['id']}={rank or 'miss'}")
+            if answer["time"] is not None:
+                times.append(answer["time"])
+            if answer["error"]:
+                failures[answer["error"]] += 1
+        times.sort()
+        out.writerow(
+            (
+                engine,
+                lang,
+                len(entries),
+                shown,
+                hits,
+                f"{hits / shown:.3f}" if shown else "",
+                " ".join(ranks),
+                len(times),
+                f"{statistics.median(times):.3f}" if times else "",
+                f"{times[math.ceil(0.95 * len(times)) - 1]:.3f}" if times else "",
+                json.dumps(failures, sort_keys=True),
+            )
+        )
 
 
 def main() -> int:
@@ -93,25 +197,37 @@ def main() -> int:
     parser.add_argument("--only", action="append", help="case id (repeatable)")
     parser.add_argument("--lang", action="store_true", help="pass each case's language code")
     parser.add_argument("--save", type=Path, help="write every response here as JSON")
+    parser.add_argument(
+        "--first", type=int, help="positions to score (live: six; engine report: all)"
+    )
+    parser.add_argument(
+        "--engine-report", type=Path, help="score per-engine observations offline as CSV"
+    )
     args = parser.parse_args()
 
     cases = yaml.safe_load(args.cases.read_text(encoding="utf-8"))
     cases = [c for c in cases if not args.only or c["id"] in args.only]
+    if args.first is not None and not 1 <= args.first <= 50:
+        parser.error("--first must be between 1 and 50")
+    if args.engine_report:
+        engine_report(cases, args.engine_report, args.first)
+        return 0
+    first = args.first or FIRST
     saved: dict[str, Any] = {}
     hits = shown = 0
     try:
         for index, case in enumerate(cases):
             if index:
                 time.sleep(SPACING_S)
-            response = search(args.hearth, case, args.lang)
+            response = search(args.hearth, case, args.lang, first)
             saved[case["id"]] = response
-            got, of = report(case, response)
+            got, of = report(case, response, first)
             hits, shown = hits + got, shown + of
     finally:
         subprocess.run([args.hearth, "daemon", "stop"], capture_output=True, check=False)
         if args.save:
             args.save.write_text(json.dumps(saved, ensure_ascii=False, indent=1), "utf-8")
-    print(f"\n{hits} of {shown} results on-topic in the first {FIRST} of {len(cases)} queries")
+    print(f"\n{hits} of {shown} results on-topic in the first {first} of {len(cases)} queries")
     return 0
 
 

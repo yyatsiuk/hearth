@@ -1,0 +1,86 @@
+# Public questions written for this evaluation. Each language has equal numbers
+# of known hosts and topical questions. Declare the expected answers before searching.
+- {"id":"zh-Hans-1","lang":"zh-Hans","query":"中国国家博物馆 参观须知","words":["国家博物馆","國家博物館","national museum"],"expect":["chnmuseum.cn"]}
+- {"id":"zh-Hans-2","lang":"zh-Hans","query":"故宫博物院 数字文物库","words":["故宫","故宮","palace museum"],"expect":["dpm.org.cn"]}
+- {"id":"zh-Hans-3","lang":"zh-Hans","query":"中国气象局 台风预警信号","words":["台风","颱風","typhoon"],"expect":["cma.gov.cn"]}
+- {"id":"zh-Hans-4","lang":"zh-Hans","query":"联合国 中文 世界水日","words":["世界水日","world water day"],"expect":["un.org"]}
+- {"id":"zh-Hans-5","lang":"zh-Hans","query":"中文维基百科 日全食","words":["日食","日全食","solar eclipse"],"expect":["zh.wikipedia.org"]}
+- {"id":"zh-Hans-6","lang":"zh-Hans","query":"国家图书馆 读者指南","words":["国家图书馆","國家圖書館","national library"],"expect":["nlc.cn"]}
+- {"id":"zh-Hans-7","lang":"zh-Hans","query":"陶瓷釉色是如何形成的","words":["釉","glaze"]}
+- {"id":"zh-Hans-8","lang":"zh-Hans","query":"为什么竹子生长得快","words":["竹","bamboo"]}
+- {"id":"zh-Hans-9","lang":"zh-Hans","query":"堆肥为什么要翻堆","words":["堆肥","compost"]}
+- {"id":"zh-Hans-10","lang":"zh-Hans","query":"红树林如何适应海水","words":["红树","紅樹","mangrove"]}
+- {"id":"zh-Hans-11","lang":"zh-Hans","query":"编钟怎样发出两种音高","words":["编钟","編鐘","bronze bell"]}
+- {"id":"zh-Hans-12","lang":"zh-Hans","query":"自行车轮圈如何校正","words":["轮圈","輪圈","车圈","wheel truing"]}
+- {"id":"zh-Hant-1","lang":"zh-Hant","query":"國立故宮博物院 翠玉白菜","words":["翠玉白菜","jadeite cabbage"],"expect":["npm.gov.tw"]}
+- {"id":"zh-Hant-2","lang":"zh-Hant","query":"中央氣象署 地震震度分級","words":["震度","seismic intensity"],"expect":["cwa.gov.tw"]}
+- {"id":"zh-Hant-3","lang":"zh-Hant","query":"國家圖書館 臺灣記憶資料庫","words":["臺灣記憶","台灣記憶","taiwan memory"],"expect":["ncl.edu.tw"]}
+- {"id":"zh-Hant-4","lang":"zh-Hant","query":"香港天文台 熱帶氣旋警告信號","words":["熱帶氣旋","台风","typhoon","tropical cyclone"],"expect":["hko.gov.hk"]}
+- {"id":"zh-Hant-5","lang":"zh-Hant","query":"臺北市立動物園 穿山甲館","words":["穿山甲","pangolin"],"expect":["zoo.gov.taipei"]}
+- {"id":"zh-Hant-6","lang":"zh-Hant","query":"中文維基百科 活字印刷術","words":["活字","movable type"],"expect":["zh.wikipedia.org"]}
+- {"id":"zh-Hant-7","lang":"zh-Hant","query":"豆花為什麼會凝固","words":["豆花","豆腐花","tofu pudding"]}
+- {"id":"zh-Hant-8","lang":"zh-Hant","query":"如何清潔鑄鐵鍋的鏽斑","words":["鑄鐵","铸铁","cast iron"]}
+- {"id":"zh-Hant-9","lang":"zh-Hant","query":"潮間帶招潮蟹的棲地","words":["招潮蟹","fiddler crab"]}
+- {"id":"zh-Hant-10","lang":"zh-Hant","query":"傳統藍染的發酵過程","words":["藍染","蓝染","indigo"]}
+- {"id":"zh-Hant-11","lang":"zh-Hant","query":"閃電之後多久會聽到雷聲","words":["雷聲","雷声","thunder"]}
+- {"id":"zh-Hant-12","lang":"zh-Hant","query":"雙層玻璃如何隔熱","words":["玻璃","glazing","double glazing"]}
+- {"id":"ja-1","lang":"ja","query":"気象庁 津波警報の種類","words":["津波","tsunami"],"expect":["jma.go.jp"]}
+- {"id":"ja-2","lang":"ja","query":"国立国会図書館 デジタルコレクションの使い方","words":["デジタルコレクション","digital collections"],"expect":["ndl.go.jp"]}
+- {"id":"ja-3","lang":"ja","query":"環境省 熱中症警戒アラート","words":["熱中症","heatstroke"],"expect":["env.go.jp"]}
+- {"id":"ja-4","lang":"ja","query":"日本郵便 郵便番号を調べる","words":["郵便番号","postal code"],"expect":["japanpost.jp"]}
+- {"id":"ja-5","lang":"ja","query":"国土地理院 地理院地図の使い方","words":["地理院地図","地理院マップ","gsi maps"],"expect":["gsi.go.jp"]}
+- {"id":"ja-6","lang":"ja","query":"ウィキペディア 木版画","words":["木版","woodblock"],"expect":["ja.wikipedia.org"]}
+- {"id":"ja-7","lang":"ja","query":"かつお節が揺れる理由","words":["かつお節","鰹節","bonito"]}
+- {"id":"ja-8","lang":"ja","query":"風鈴の音色が変わる仕組み","words":["風鈴","wind chime"]}
+- {"id":"ja-9","lang":"ja","query":"コンポストの水分を調節する方法","words":["コンポスト","堆肥","compost"]}
+- {"id":"ja-10","lang":"ja","query":"七宝焼の釉薬はどう発色するか","words":["七宝","釉薬","cloisonn"]}
+- {"id":"ja-11","lang":"ja","query":"雪の結晶はなぜ六角形になるのか","words":["雪の結晶","雪結晶","snow crystal","snowflake"]}
+- {"id":"ja-12","lang":"ja","query":"紙すきで繊維が絡み合う仕組み","words":["紙すき","紙漉き","抄紙","papermaking"]}
+- {"id":"ko-1","lang":"ko","query":"기상청 호우특보 발표 기준","words":["호우","heavy rain"],"expect":["weather.go.kr"]}
+- {"id":"ko-2","lang":"ko","query":"국립중앙박물관 반가사유상 전시","words":["반가사유상","pensive bodhisattva"],"expect":["museum.go.kr"]}
+- {"id":"ko-3","lang":"ko","query":"한국은행 화폐박물관 관람 안내","words":["화폐박물관","money museum"],"expect":["bok.or.kr"]}
+- {"id":"ko-4","lang":"ko","query":"국립국어원 표준국어대사전 이용 방법","words":["표준국어대사전","국어원"],"expect":["korean.go.kr"]}
+- {"id":"ko-5","lang":"ko","query":"국립생물자원관 한반도의 생물다양성","words":["생물다양성","biodiversity"],"expect":["nibr.go.kr"]}
+- {"id":"ko-6","lang":"ko","query":"위키백과 금속 활자","words":["활자","movable type"],"expect":["ko.wikipedia.org"]}
+- {"id":"ko-7","lang":"ko","query":"옹기가 숨을 쉰다고 하는 이유","words":["옹기","onggi"]}
+- {"id":"ko-8","lang":"ko","query":"단풍잎이 붉게 변하는 이유","words":["단풍","안토시아닌","autumn lea"]}
+- {"id":"ko-9","lang":"ko","query":"빗물을 모으는 정원의 원리","words":["빗물","레인가든","rain garden"]}
+- {"id":"ko-10","lang":"ko","query":"한지를 만들 때 닥나무를 쓰는 이유","words":["한지","닥나무","hanji"]}
+- {"id":"ko-11","lang":"ko","query":"자전거 타이어 공기압 확인 방법","words":["공기압","tire pressure","tyre pressure"]}
+- {"id":"ko-12","lang":"ko","query":"갯벌에서 짱뚱어가 숨 쉬는 방법","words":["짱뚱어","mudskipper"]}
+- {"id":"ru-1","lang":"ru","query":"Русская Википедия кольца Сатурна","words":["кольца сатурна","колец сатурна","saturn"],"expect":["ru.wikipedia.org"]}
+- {"id":"ru-2","lang":"ru","query":"Эрмитаж часы павлин коллекция","words":["павлин","peacock"],"expect":["hermitagemuseum.org"]}
+- {"id":"ru-3","lang":"ru","query":"Русский музей коллекция иконописи","words":["икон","иконопис","icon painting"],"expect":["rusmuseum.ru"]}
+- {"id":"ru-4","lang":"ru","query":"почему верховое болото накапливает торф","words":["торф","peat"]}
+- {"id":"ru-5","lang":"ru","query":"как настроить натяжение спиц велосипеда","words":["спиц","spoke"]}
+- {"id":"ru-6","lang":"ru","query":"почему облака серебристые после заката","words":["серебрист","noctilucent"]}
+- {"id":"ar-1","lang":"ar","query":"اليونسكو الخط العربي والتراث غير المادي","words":["الخط العربي","arabic calligraphy"],"expect":["unesco.org"]}
+- {"id":"ar-2","lang":"ar","query":"الأمم المتحدة اليوم العالمي للمحيطات","words":["المحيطات","oceans day"],"expect":["un.org"]}
+- {"id":"ar-3","lang":"ar","query":"ويكيبيديا العربية الإسطرلاب","words":["اسطرلاب","إسطرلاب","astrolabe"],"expect":["ar.wikipedia.org"]}
+- {"id":"ar-4","lang":"ar","query":"كيف تخزن شجرة النخيل الماء","words":["النخيل","النخلة","date palm"]}
+- {"id":"ar-5","lang":"ar","query":"لماذا يتغير شكل الكثبان الرملية","words":["الكثبان","كثيب","dune"]}
+- {"id":"ar-6","lang":"ar","query":"كيف يتكون الزجاج البركاني الأسود","words":["الزجاج البركاني","السبج","obsidian"]}
+- {"id":"he-1","lang":"he","query":"הספרייה הלאומית אוסף המפות","words":["מפות","maps"],"expect":["nli.org.il"]}
+- {"id":"he-2","lang":"he","query":"ויקיפדיה העברית שעון שמש","words":["שעון שמש","sundial"],"expect":["he.wikipedia.org"]}
+- {"id":"he-3","lang":"he","query":"מכון דוידסון ליקוי ירח","words":["ליקוי ירח","lunar eclipse"],"expect":["weizmann.ac.il"]}
+- {"id":"he-4","lang":"he","query":"איך נוצרות מערות נטיפים","words":["נטיפ","stalactite"]}
+- {"id":"he-5","lang":"he","query":"מדוע ציפורים נודדות במבנה חץ","words":["נדיד","ציפורים נודדות","migration"]}
+- {"id":"he-6","lang":"he","query":"איך מנקים אבנית מקומקום","words":["אבנית","limescale"]}
+- {"id":"th-1","lang":"th","query":"วิกิพีเดียภาษาไทย สุริยุปราคา","words":["สุริยุปราคา","solar eclipse"],"expect":["th.wikipedia.org"]}
+- {"id":"th-2","lang":"th","query":"กรมอุตุนิยมวิทยา มาตราวัดลมโบฟอร์ต","words":["โบฟอร์ต","beaufort"],"expect":["tmd.go.th"]}
+- {"id":"th-3","lang":"th","query":"ยูเนสโก นวดไทย มรดกภูมิปัญญา","words":["นวดไทย","thai massage","nuad thai"],"expect":["unesco.org"]}
+- {"id":"th-4","lang":"th","query":"ป่าชายเลนช่วยลดการกัดเซาะชายฝั่งอย่างไร","words":["ป่าชายเลน","mangrove"]}
+- {"id":"th-5","lang":"th","query":"ทำไมข้าวเหนียวจึงเหนียวกว่าข้าวเจ้า","words":["ข้าวเหนียว","sticky rice"]}
+- {"id":"th-6","lang":"th","query":"วิธีปลูกบัวในภาชนะตื้น","words":["ปลูกบัว","บัว","lotus"]}
+- {"id":"hi-1","lang":"hi","query":"हिन्दी विकिपीडिया प्रकाश संश्लेषण","words":["प्रकाश संश्लेषण","प्रकाशसंश्लेषण","photosynthesis"],"expect":["hi.wikipedia.org"]}
+- {"id":"hi-2","lang":"hi","query":"इसरो चंद्रयान तीन मिशन विवरण","words":["चंद्रयान","चन्द्रयान","chandrayaan"],"expect":["isro.gov.in"]}
+- {"id":"hi-3","lang":"hi","query":"यूनेस्को अजंता की गुफाएं","words":["अजंता","अजन्ता","ajanta"],"expect":["unesco.org"]}
+- {"id":"hi-4","lang":"hi","query":"मिट्टी के घड़े का पानी ठंडा कैसे होता है","words":["घड़","घड़","earthen pot"]}
+- {"id":"hi-5","lang":"hi","query":"पत्तियों में ओस की बूंदें कैसे बनती हैं","words":["ओस","dew"]}
+- {"id":"hi-6","lang":"hi","query":"कुम्हार का चाक कैसे काम करता है","words":["चाक","potter"]}
+- {"id":"el-1","lang":"el","query":"Βικιπαίδεια ηφαιστειακή τέφρα","words":["τέφρα","volcanic ash"],"expect":["el.wikipedia.org"]}
+- {"id":"el-2","lang":"el","query":"Μουσείο Ακρόπολης αίθουσα Παρθενώνα","words":["παρθενών","parthenon"],"expect":["theacropolismuseum.gr"]}
+- {"id":"el-3","lang":"el","query":"UNESCO αρχαιολογικός χώρος Δελφών","words":["δελφ","delphi"],"expect":["unesco.org"]}
+- {"id":"el-4","lang":"el","query":"πώς παράγεται η μαστίχα στη Χίο","words":["μαστίχ","mastic"]}
+- {"id":"el-5","lang":"el","query":"γιατί τα δελφίνια χρησιμοποιούν ηχοεντοπισμό","words":["ηχοεντοπισ","echolocat"]}
+- {"id":"el-6","lang":"el","query":"πώς στεγνώνουν τα σύκα στον ήλιο","words":["σύκα","σύκων","dried fig"]}
