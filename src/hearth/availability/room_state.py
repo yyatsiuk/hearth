@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from itertools import islice
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, ValidationError
 
@@ -199,6 +199,7 @@ class CardPlace(BaseModel):
     count: str
     quote: CardQuote | None = None
     unavailable: bool = False
+    url: str = Field(default="", max_length=2000)
 
 
 def place_key(url: str) -> str:
@@ -219,6 +220,29 @@ def place_key(url: str) -> str:
     if len(blocks) != 1 or not re.fullmatch(r"[0-9_]{0,120}", blocks[0]):
         return ""
     return "|".join((parsed.path, *(q[k][0] for k in keys), blocks[0]))
+
+
+def property_url(url: str) -> str:
+    if not place_key(url):
+        return ""
+    # Keep the stay, room and selected filters. Booking also puts session IDs in card URLs.
+    parsed = urlsplit(url)
+    keys = {
+        "checkin",
+        "checkout",
+        "group_adults",
+        "group_children",
+        "no_rooms",
+        "selected_currency",
+        "matching_block_id",
+        "highlighted_blocks",
+        "all_sr_blocks",
+        "sr_pri_blocks",
+        "nflt",
+    }
+    query = urlencode([(k, v) for k, v in parse_qsl(parsed.query) if k in keys])
+    link = parsed._replace(query=query, fragment="").geturl()
+    return link if len(link) <= 2000 else ""
 
 
 def _card_quote(node: Node, key: str) -> CardQuote | None:
@@ -282,6 +306,7 @@ def card_places(root: Node) -> dict[str, CardPlace]:
         )
         places[key] = CardPlace(
             name=fields.get("title", ""),
+            url=property_url(title.attrs["href"]),
             location=fields.get("address-link", ""),
             distance=fields.get("distance", ""),
             score=score[1] if score else "",

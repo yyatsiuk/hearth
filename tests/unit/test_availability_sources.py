@@ -103,7 +103,14 @@ def test_google_requires_visible_card_amount_dates_route_and_trip_basis() -> Non
     )
     doc = google(trip)
     assert "- 219" in render_lookup(trip, None, doc)
-    assert "return leg" in render_lookup(trip, None, doc)
+    result = render_lookup(trip, None, doc)
+    assert "return leg" in result
+    assert (
+        "Google Flights (return unselected) outbound airlines in readable fares "
+        "(lowest USD): Example Air 219" in result
+    )
+    assert "Other outbound airlines have no confirmed fare in this read" in result
+    assert f"Search page: {trip.comparison_url}" in result
     for bad in (
         google(trip, price=49),
         google(trip, day="Saturday, January 16"),

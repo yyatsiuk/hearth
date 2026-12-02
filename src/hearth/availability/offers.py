@@ -2,8 +2,9 @@
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal, NamedTuple
 
 from hearth.availability.compare import FareKey
 
@@ -14,6 +15,11 @@ class HotelProperty:
     name: str
 
 
+class OfferLink(NamedTuple):
+    kind: Literal["Offer page", "Property page", "Search page"]
+    url: str
+
+
 @dataclass(frozen=True)
 class Offer:
     price: Decimal
@@ -22,6 +28,8 @@ class Offer:
     key: FareKey | None = None
     carrier: str = ""
     hotel: HotelProperty | None = None
+    # Tracking parameters can vary between two cards for the same quote.
+    link: OfferLink | None = field(default=None, compare=False)
 
 
 def average(total: Decimal, nights: int) -> Decimal:

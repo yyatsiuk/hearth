@@ -146,3 +146,21 @@ def test_room_absence_distinguishes_filters_place_and_unreadable_source() -> Non
     assert "destination" in reply and "Lisbon" in reply and "free_cancellation" not in reply
     no_prices = doc.model_copy(update={"markdown": "## Property Type\n\n[x]\n\nHotels"})
     assert "source" in render_lookup(trip, no_prices).lower()
+
+
+@pytest.mark.parametrize("selector", [{"query": "Example Air"}, {"features": ["Example Air"]}])
+async def test_flight_rejects_an_airline_in_other_kinds_selectors(
+    monkeypatch: pytest.MonkeyPatch, selector: dict[str, Any]
+) -> None:
+    installed_replies(monkeypatch)
+    with pytest.raises(ToolError, match="Flights have no airline filter"):
+        await mcp_server.server.call_tool(
+            "offers",
+            {
+                "kind": "flight",
+                "origin": "SFO",
+                "destination": "JFK",
+                "start": "2027-01-15",
+                **selector,
+            },
+        )

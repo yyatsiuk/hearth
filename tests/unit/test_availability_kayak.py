@@ -104,6 +104,9 @@ def test_flight_poll_binds_opaque_price_and_keeps_independently_dated_markdown_c
     out = answer(data, markdown=md)
     assert "2 of 2" in out and out.index("- 175") < out.index("- 150")
     assert "Basic" in out and "carry-on incl." in out and "checked bag extra" in out
+    assert f"Offer page: {dated}" in out
+    assert f"Search page: {trip.url}" in out
+    assert "code=fiction" not in out
     assert "- 25" not in out
     assert "- 150" in answer(data)
     assert "- 150" not in answer(data | {"searchStatus": {"passengerDetails": [{"type": "CHD"}]}})
@@ -232,6 +235,7 @@ def test_cars_bind_vehicle_price_supplier_party_and_both_times() -> None:
     root = Node("main", children=(good, card("neighbour", "Seller", 45)))
     out = answer(data, root)
     assert "- 78" in out and "- 45" not in out and "- 48" not in out
+    assert f"Search page: {trip.url}" in out
     assert "Rental Co via Seller" in out and "5 seats" in out and "security deposit excluded" in out
     other_terms = (*good.children[:4], text("includes taxes and fees"), *good.children[4:])
     assert "taxes/fees not stated" in answer(

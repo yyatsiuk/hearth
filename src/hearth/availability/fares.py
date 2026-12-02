@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from hearth.availability.airports import selected_airports
 from hearth.availability.compare import fare_key
 from hearth.availability.flight_state import structured_fares
-from hearth.availability.offers import Offer
+from hearth.availability.offers import Offer, OfferLink
 from hearth.availability.query import Lookup
 from hearth.models import Document
 
@@ -152,5 +152,6 @@ def _offer(
             + (" · " + bags if bags else ""),
             key=key,
             carrier=first["carrier"],
+            link=OfferLink("Offer page", price[2]),
         ),
     )

@@ -150,10 +150,11 @@ def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str, str]:
         basis += " · one room" if trip.kind == "hotel" else " · entire home"
         if trip.stay_place.airport:
             basis += f" · stays in {trip.stay_place.city_state}"
-        if trip.kind == "rental" and "Prices include all fees" in doc.markdown.splitlines():
-            basis += " · fees included"
-        elif trip.kind == "rental":
-            basis += " · fees not stated"
+        if trip.kind == "rental" and trip.end:
+            nights = (trip.end - trip.start).days
+            basis += f" · Airbnb search quote for {nights} night" + ("s" if nights != 1 else "")
+            if "Prices include all fees" in doc.markdown.splitlines():
+                basis += " · fees included"
     return rows, basis, why
 
 

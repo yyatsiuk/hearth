@@ -4,7 +4,7 @@ import re
 from datetime import UTC, timedelta
 
 from hearth.availability.hotel_history import RecentListings
-from hearth.availability.offers import Offer
+from hearth.availability.offers import Offer, OfferLink
 from hearth.availability.query import Lookup, same_search
 from hearth.availability.stays import named_unavailable
 from hearth.document_output import _delimiters, render_header
@@ -63,6 +63,13 @@ def source(url: str, doc: Document) -> str:
     return f"{url} · {stamp}"
 
 
+def _link(row: Offer, trip: Lookup) -> str:
+    link = row.link
+    if link is None and trip.kind in {"flight", "car", "hotel"}:
+        link = OfferLink("Search page", trip.url)
+    return f" · {link.kind}: {link.url}" if link else ""
+
+
 def rows_reply(  # noqa: PLR0913 - rendering options are keyword-only
     trip: Lookup,
     doc: Document | None,
@@ -114,6 +121,7 @@ def rows_reply(  # noqa: PLR0913 - rendering options are keyword-only
                 + (f"{source} · " if source else "")
                 + " ".join(r.details.split())
                 + (f" · {r.tax}" if r.tax and not shared_tax else "")
+                + _link(r, trip)
                 for r in show
             ),
             end,

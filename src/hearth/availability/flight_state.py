@@ -7,13 +7,13 @@ from datetime import date, datetime
 from decimal import Decimal
 from itertools import islice
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from hearth.availability.compare import fare_key
 from hearth.availability.dom import text_content, walk
-from hearth.availability.offers import Offer, at
+from hearth.availability.offers import Offer, OfferLink, at
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot import Node
@@ -42,6 +42,7 @@ class Quote(BaseModel):
     legs: tuple[Leg, ...]
     rank: int = Field(ge=1, le=10000)
     details_id: str
+    details_url: str = Field(default="", max_length=2000)
     brand: str
     bags: str
     price: Decimal = Field(gt=0, le=1_000_000)
@@ -226,6 +227,16 @@ def _quote(
         legs=tuple(leg for leg in legs if leg),
         rank=rank,
         details_id=link[1] if link[0] == "details" else "",
+        details_url=(
+            urljoin("https://www.kayak.com", href)
+            if link[0] == "details"
+            and len(href) < 1900
+            and not (
+                set(parse_qs(urlsplit(href).query, keep_blank_values=True))
+                - {"viewId", "searchId", "sortMode", "viewRank"}
+            )
+            else ""
+        ),
         brand=brand,
         bags=", ".join(bags),
         price=price,
@@ -300,6 +311,7 @@ def structured_fares(
                     " · ".join(filter(None, [" / ".join(parts), q.brand, q.bags])),
                     key=key,
                     carrier=first.carrier,
+                    link=OfferLink("Offer page", q.details_url) if q.details_url else None,
                 ),
             )
         )

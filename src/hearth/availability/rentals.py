@@ -31,6 +31,7 @@ class Rental(BaseModel):
     cancellation: bool
     tax: str
     layout: str = ""
+    fee_items: str = ""
 
 
 _RENTALS = TypeAdapter(tuple[Rental, ...])
@@ -62,6 +63,25 @@ def _dated_link(url: str, nodes: tuple[Node, ...]) -> str | None:
                 + urlencode({k: q[k][0] for k in ("adults", "check_in", "check_out")})
             )
     return None
+
+
+def _fee_items(price: str) -> str:
+    # Only report line items attached to this listing's displayed stay total.
+    terms = [
+        line.strip()
+        for line in price.splitlines()
+        if re.fullmatch(
+            rf"(?:cleaning|(?:Airbnb )?service) fee(?:[: ]+{_PRICE}| (?:included|excluded))",
+            line.strip(),
+            re.I,
+        )
+    ]
+    if not terms:
+        return ""
+    for name in ("cleaning", "service"):
+        if not any(name in term.casefold() for term in terms):
+            terms.append(f"{name} fee not itemized")
+    return " · ".join(dict.fromkeys(terms))
 
 
 def _rent(node: Node) -> Rental | None:
@@ -123,6 +143,7 @@ def _rent(node: Node) -> Rental | None:
                 else stated
             ),
             layout=", ".join(layout),
+            fee_items=_fee_items(price),
         )
     except (ValidationError, ValueError):
         return None
@@ -181,6 +202,7 @@ def rentals(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
         return [], "The source supplied no verifiable dated vacation home offers."
     nights = (trip.end - trip.start).days
     found: list[Offer | str] = []
+    all_fees = "Prices include all fees" in doc.markdown.splitlines()
     for card in cards:
         link = urlsplit(card.url)
         if (
@@ -214,7 +236,11 @@ def rentals(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
             "free cancellation" if card.cancellation else "",
             "https://www.airbnb.com" + card.url,
         ]
-        found.append(Offer(card.total, " · ".join(filter(None, details)), card.tax))
+        tax = card.tax
+        if not all_fees and "fees" not in tax:
+            tax += " · fee inclusion not stated"
+        fees = card.fee_items or "cleaning and service fees not itemized"
+        found.append(Offer(card.total, " · ".join(filter(None, details)), f"{tax} · {fees}"))
     return select(
         trip, found, missing="The source supplied no verifiable dated vacation home offers."
     )
