@@ -27,6 +27,15 @@ def read_arm(directory: Path, arm: str, panel_dir: Path, repeat: bool) -> Record
         or run["panel_sha256"] != digest(panel_path.read_bytes())
     ):
         raise ValueError(f"Unpaired cases or protocol in {directory / arm}")
+    if arm == "hearth":
+        # Original runs used all. The manifest also survives an interruption before grading.
+        manifest_path = directory / "manifest.json"
+        if manifest_path.exists():
+            selected = json.loads(manifest_path.read_text()).get("hearth_tools", "all")
+            if run.setdefault("hearth_tools", selected) != selected:
+                raise ValueError("Saved hearth tool set differs from the manifest")
+        else:
+            run.setdefault("hearth_tools", "all")
     return run
 
 
@@ -48,14 +57,39 @@ def exact_p(wins: int, losses: int) -> float:
     return min(1.0, 2 * sum(comb(n, i) for i in range(min(wins, losses) + 1)) / (1 << n))
 
 
-def tables(base: Path, arms: list[str], panels: dict[str, Path]) -> None:
+def paired_table(groups: dict[str, list[Record]]) -> None:
+    print("\n| Pair | First only | Second only | Both right | Both missed | Exact paired p |")
+    print("|---|---:|---:|---:|---:|---:|")
+    for a, b in combinations(groups, 2):
+        pairs = []
+        for x, y in zip(groups[a], groups[b], strict=True):
+            if (x["question_hash"], x["started_question"]) != (
+                y["question_hash"],
+                y["started_question"],
+            ):
+                raise ValueError("Answers differ on question or timestamp")
+            pairs.append((correct(x), correct(y)))
+        wins, losses = (pairs.count(k) for k in ((True, False), (False, True)))
+        print(
+            f"| {a} / {b} | {wins} | {losses} | {pairs.count((True, True))} | "
+            f"{pairs.count((False, False))} | {exact_p(wins, losses):.5f} |"
+        )
+
+
+def tables(base: Path, arms: list[str], panels: dict[str, Path], full_only: bool = False) -> None:
     revisions = set()
+    hearth_tools = set()
+    combined: dict[str, list[Record]] = {arm: [] for arm in arms}
     for label in ("real", "hard"):
         runs = {}
-        for repeat in (False, True):
+        for repeat in (False,) if full_only else (False, True):
             name = label + ("-repeat" if repeat else "")
             group = {a: read_arm(base / name, a, panels[label], repeat) for a in arms}
             runs[repeat] = group
+            if "hearth" in group:
+                hearth_tools.add(group["hearth"]["hearth_tools"])
+                if len(hearth_tools) > 1:
+                    raise ValueError("Runs differ on the hearth tool set")
             for r in group.values():
                 revisions.add((r["revision"], r["protocol"], r["model"], r["grader"]))
             if len(revisions) != 1:
@@ -67,6 +101,8 @@ def tables(base: Path, arms: list[str], panels: dict[str, Path]) -> None:
             print("|---|---|---:|---:|---:|---:|---:|---:|")
             for arm, run in group.items():
                 rows = run["rows"]
+                if full_only:
+                    combined[arm].extend(rows)
                 print(f"| All | {arm} | {stats(rows)} |")
             for key in ("domain", "cause") if label == "hard" else ("domain",):
                 for value in sorted({r[key] for r in group[arms[0]]["rows"]}):
@@ -85,20 +121,9 @@ def tables(base: Path, arms: list[str], panels: dict[str, Path]) -> None:
                     f"| {arm} | {answer_cost:.4f} | {grade_cost:.4f} | {answer_cost + grade_cost:.4f} | "
                     f"{sum(r['tokens_in'] for r in rows + grades):,} | {sum(r['tokens_out'] for r in rows + grades):,} |"
                 )
-            print(
-                "\n| Pair | First only | Second only | Both right | Both missed | Exact paired p |"
-            )
-            print("|---|---:|---:|---:|---:|---:|")
-            for a, b in combinations(arms, 2):
-                pairs = [
-                    (correct(x), correct(y))
-                    for x, y in zip(group[a]["rows"], group[b]["rows"], strict=True)
-                ]
-                wins, losses = (pairs.count(k) for k in ((True, False), (False, True)))
-                print(
-                    f"| {a} / {b} | {wins} | {losses} | {pairs.count((True, True))} | "
-                    f"{pairs.count((False, False))} | {exact_p(wins, losses):.5f} |"
-                )
+            paired_table({a: r["rows"] for a, r in group.items()})
+        if full_only:
+            continue
         print("\n| Arm | Subset first | Subset second | Gained | Lost | IDs that flipped |")
         print("|---|---:|---:|---:|---:|---|")
         for a in arms:
@@ -122,13 +147,23 @@ def tables(base: Path, arms: list[str], panels: dict[str, Path]) -> None:
             first = [first_by_id[r["id"]] for r in second]
             print(f"| First | {a} | {stats(first)} |")
             print(f"| Second | {a} | {stats(second)} |")
+    if full_only:
+        print("\n## Both panels\n")
+        print("| Arm | Correct | Calls | Input | Mean s/Q | Median s/Q | Answer USD |")
+        print("|---|---:|---:|---:|---:|---:|---:|")
+        for arm, rows in combined.items():
+            print(f"| {arm} | {stats(rows)} |")
+        paired_table(combined)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("--arms", nargs="+", default=["hearth", "tavily", "ddg"])
+    parser.add_argument(
+        "--full-only", action="store_true", help="Recount two full panels without repeats"
+    )
     parser.add_argument("--real-panel", type=Path, default=default_panel(hard=False))
     parser.add_argument("--hard-panel", type=Path, default=default_panel(hard=True))
     args = parser.parse_args()
-    tables(args.base, args.arms, {"real": args.real_panel, "hard": args.hard_panel})
+    tables(args.base, args.arms, {"real": args.real_panel, "hard": args.hard_panel}, args.full_only)
