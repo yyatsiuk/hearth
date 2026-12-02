@@ -6,7 +6,7 @@ from hearth.cars.contracts import Batch, CarQuery, ReadTarget, Row
 from hearth.cars.registry import providers
 from hearth.models import Document
 
-AUTO = "https://www.autotrader.com/cars-for-sale/vehicle/794503438"
+AUTO = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
 AUTO_INDEX = (
     "https://www.autotrader.com/cars-for-sale/toyota/camry/seattle-wa?searchRadius=50&zip=98101"
 )

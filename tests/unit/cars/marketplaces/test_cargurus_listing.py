@@ -6,7 +6,7 @@ from hearth.cars.contracts import CarQuery
 from hearth.cars.registry import providers
 
 LISTING = "https://www.cargurus.com/Cars/listing/111222333"
-OTHER = "https://www.autotrader.com/cars-for-sale/vehicle/794503438"
+OTHER = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
 # A synthetic page shaped like the public listing head on 2026-11-26, then its similar cars.
 PAGE = f"""
 # 2019 Toyota Camry SE FWD

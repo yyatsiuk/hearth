@@ -176,9 +176,9 @@ qualifier failed the mileage gold. Adding a synthetic phone in the normalized qu
 privacy. All unmodified baselines passed again. The focused suite also proves the offline audit
 denies both DNS and TCP connect at the boundary.
 
-The recorded panel provides the full VIN for 284716 and only suffixes for the other two C16 cars.
-Their synthetic VINs preserve the suffixes and pass the checksum. The unrelated fixture IDs,
-mileages, dates outside the gold and locations where unspecified are synthetic. Some provider
+The VINs, auction lot numbers and listing identifiers in the bundled fixtures are synthetic.
+The three C16 VINs have valid check digits so the replay can join the repeated listing.
+Use the fixture identifiers in your panel and probe ledger for synthetic replay. Some provider
 targets emit query pairs in a different order from the ledger. Replay matches equivalent query
 pairs while keeping the source URL and timestamp on each claim. The two-trim question C24
 has no two-trim selector in the shared query. The analysis presents the low-to-high span with

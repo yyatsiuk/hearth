@@ -49,7 +49,7 @@ $350/mo.
 
 Dealer Description
 
-Stock #: ZZ1122 VIN: VINREMOVED0000000
+Stock #: ZZ1122 VIN: 000TEST02KX000371
 
 Price Drop
 
@@ -96,7 +96,7 @@ History
 
 Accident reported
 
-[View Report](https://www.carfax.com/VehicleHistory/p/Report.cfx?partner=EXAMPLE&vin=VINREMOVED0000000)
+[View Report](https://www.carfax.com/VehicleHistory/p/Report.cfx?partner=EXAMPLE&vin=000TEST02KX000371)
 
 ## More Cars You Might Like
 """,
@@ -121,6 +121,6 @@ def test_detail_reads_hero_and_cash_quote(
         assert [c.value for c in row.claims if c.field == "location_zip"] == ["98999"]
         assert [c.value for c in row.claims if c.field == "deal_label"] == ["Great Price"]
     if source == "carvana":
-        assert [c.value for c in row.claims if c.field == "vin"] == ["VINREMOVED0000000"]
+        assert [c.value for c in row.claims if c.field == "vin"] == ["000TEST02KX000371"]
         assert [c.value for c in row.claims if c.field == "drop_usd"] == [500]
         assert [c.value for c in row.claims if c.field == "accident_label"] == ["Accident reported"]

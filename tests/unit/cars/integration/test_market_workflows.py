@@ -13,7 +13,7 @@ from hearth.models import Document
 
 _EVALS = Path(__file__).resolve().parents[4] / "evals" / "cars"
 _NOW = datetime(2026, 11, 25, 21, tzinfo=UTC)
-_VIN = "VINREMOVED0000000"
+_VIN = "000TEST02KX000371"
 _TRUECAR = f"https://www.truecar.com/used-cars-for-sale/listing/{_VIN}/2020-toyota-camry/"
 
 

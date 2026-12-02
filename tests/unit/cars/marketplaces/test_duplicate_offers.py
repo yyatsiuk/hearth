@@ -10,7 +10,7 @@ from hearth.cars.marketplaces.listings import listings
 
 _QUERY = CarQuery(kind="listings", zip="98101", radius_mi=50)
 _SHARED = "https://www.autotrader.com/cars-for-sale/vehicle/899990"
-_VIN = "VINREMOVED0000000"
+_VIN = "000TEST023X000341"
 
 
 def _batch(row: Row, *, requested: str | None = None) -> Batch:

@@ -15,10 +15,10 @@ from hearth.cars.render import render
 from hearth.cars.vin import join_vin, normalize_vin
 
 VIN = "VINREMOVED0000000"
-OTHER_VIN = "VINREMOVED0000000"
+OTHER_VIN = "000TEST023X000341"
 AT = datetime.fromisoformat("2026-11-26T00:45:49.575005+00:00")
 TC = datetime.fromisoformat("2026-11-26T00:44:47.653+00:00")
-AD_URL = "https://autotrader.example.com/cars-for-sale/vehicle/794503438"
+AD_URL = "https://autotrader.example.com/cars-for-sale/vehicle/800000101"
 INDEX_URL = (
     "https://truecar.example.com/used-cars/toyota/camry/?searchRadius=50&yearHigh=2022&yearLow=2019"
 )
@@ -54,7 +54,7 @@ def _claim(
 
 
 def _c15() -> tuple[CarQuery, Row]:
-    ad = Ref(source="autotrader", url=AD_URL, read_at=AT, locator="vehicle 794503438")
+    ad = Ref(source="autotrader", url=AD_URL, read_at=AT, locator="vehicle 800000101")
     prose = ad.model_copy(update={"locator": "dealer description"})
     index = Ref(source="truecar", url=INDEX_URL, read_at=TC, locator="2019 SE card")
     row = Row(

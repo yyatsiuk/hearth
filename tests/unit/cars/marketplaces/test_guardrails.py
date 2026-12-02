@@ -142,7 +142,7 @@ def test_redirected_detail_must_still_name_the_requested_listing() -> None:
         "autotrader",
         AUTO,
         "# Used 2019 Toyota Camry LE\nPrice: $14,100",
-        final_url=AUTO.replace("794503438", "999"),
+        final_url=AUTO.replace("800000101", "999"),
     )
     assert not batch.rows
     assert batch.coverage[0].status == "partial"

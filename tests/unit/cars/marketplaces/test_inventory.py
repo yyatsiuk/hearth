@@ -137,7 +137,7 @@ Search ZIP: 98101
     assert batch.coverage[0].source_total == 18
     assert "rounded mileage" in batch.coverage[0].reason
     assert "Beyond Radius" in batch.coverage[0].reason
-    se = by_id["794503438"]
+    se = by_id["800000101"]
     (miles,) = [c for c in se.claims if c.field == "miles"]
     assert miles.value == 80000 and "rounded" in (miles.qualifier or "")
     assert values(se, "drop_usd") == [450]
@@ -419,7 +419,7 @@ Make Offer
         ),
         (
             "cargurus",
-            "https://www.cargurus.com/details/462529707",
+            "https://www.cargurus.com/details/800000201",
             200,
             "# Verification failed\n\nPlease verify you are human.",
             "refused",

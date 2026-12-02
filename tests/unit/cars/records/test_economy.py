@@ -100,13 +100,13 @@ def test_single_menu_choice_rechecks_its_vehicle_even_for_a_url_only_query():
 
 
 def test_vin_and_numbered_record_must_agree_on_engine_and_drive():
-    vin = "VINREMOVED0000000"
+    vin = "000TEST023X000341"
     url = f"https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{vin}?format=json"
     q = CarQuery(kind="facts", topic="economy", vin=vin, urls=(url, DETAIL))
     vpic = next(p for p in PROVIDERS if p.key == "vpic")
     (vt,) = vpic.targets(q)
     raw = (
-        '{"Count":1,"Results":[{"VIN":"VINREMOVED0000000","ErrorCode":"0","Make":"Demo",'
+        '{"Count":1,"Results":[{"VIN":"000TEST023X000341","ErrorCode":"0","Make":"Demo",'
         '"Model":"Example","ModelYear":"2019","DriveType":"AWD/All-Wheel Drive",'
         '"DisplacementL":"1.998","EngineCylinders":"4"}]}'
     )

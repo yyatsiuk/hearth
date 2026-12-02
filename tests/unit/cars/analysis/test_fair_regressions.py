@@ -6,7 +6,7 @@ import pytest
 from hearth.cars.analysis import analyze
 from hearth.cars.contracts import Batch, CarQuery
 
-_DETAIL = "https://www.autotrader.com/cars-for-sale/vehicle/794503438"
+_DETAIL = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
 _INDEX = "https://www.truecar.com/inventory/"
 _ROOT = Path(__file__).resolve().parents[4] / "evals" / "cars"
 

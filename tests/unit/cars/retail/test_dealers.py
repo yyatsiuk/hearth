@@ -122,12 +122,12 @@ def test_only_public_named_address_forms(bad: str) -> None:
 
 def test_c18_compares_ledger_control_to_parsed_lithia_without_inventing_history() -> None:
     # Autotrader is in the marketplaces package; supply its dated control at the contract boundary.
-    autotrader_url = "https://www.autotrader.com/cars-for-sale/vehicle/794503438"
+    autotrader_url = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
     control = Ref(
-        source="autotrader", url=autotrader_url, read_at=STAMP, locator="vehicle 794503438"
+        source="autotrader", url=autotrader_url, read_at=STAMP, locator="vehicle 800000101"
     )
     se = Row(
-        key="autotrader/794503438",
+        key="autotrader/800000101",
         kind="listing",
         refs=(control,),
         claims=tuple(
