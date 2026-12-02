@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 
@@ -42,12 +42,15 @@ from hearth.evidence_values import (
     quoted_citations,
     target,
 )
+from hearth.evidence_wording import script_notice_subject
 from hearth.models import Document, SearchResponse
 from hearth.passage_announced import first_item, list_quote, tail_marker
-from hearth.passage_blocks import Block, assemble, blocks
+from hearth.passage_blocks import Block, assemble, blocks, without_captions
 from hearth.passage_budget import opening
 from hearth.passage_history import History, previously_shown, remember
+from hearth.passage_literal import absent_terms, asked_terms
 from hearth.passage_ranking import Terms, choose, lexical_matcher
+from hearth.passage_scripts import missing_script_terms
 from hearth.passages import focus_or_rank, select
 from hearth.result_copies import page_key
 from hearth.table_hints import row_hints
@@ -508,12 +511,25 @@ _NO_PASSAGE = "No page passage is shown."
 _SKIP_MARKER = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
 
 
-def _passage_advice(question: str, pages: Iterable[str], advice: str, *, read: bool) -> str:
-    """Check only quoted reading content, with the headings shown beside each passage."""
+def _notice_matcher(question: str) -> Callable[[str], bool]:
+    if subject := script_notice_subject(question):
+        asked = asked_terms(subject)
+
+        def matches(passage: str) -> bool:
+            visible = without_captions(passage)
+            return not missing_script_terms(visible, subject, absent_terms(visible, asked))
+
+        return matches
     match = lexical_matcher(question)
     terms = match(question).terms
+    return lambda passage: terms <= match(passage).terms
+
+
+def _passage_advice(question: str, pages: Iterable[str], advice: str, *, read: bool) -> str:
+    """Check only quoted reading content, with the headings shown beside each passage."""
     if not read:
         return advice
+    matches = _notice_matcher(question)
     has_passages = False
     for page in pages:
         for block in blocks(_SKIP_MARKER.sub("", page), len(page)):
@@ -523,7 +539,7 @@ def _passage_advice(question: str, pages: Iterable[str], advice: str, *, read: b
             passage = "\n".join((*[h.line for h in block.path], content)).strip()
             if passage:
                 has_passages = True
-                if terms <= match(passage).terms:
+                if matches(passage):
                     return advice
     notice = _NO_MATCH if has_passages else _NO_PASSAGE
     # The lexical observation replaces the generic follow-up; specific next steps stay.
