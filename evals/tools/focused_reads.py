@@ -1,9 +1,10 @@
-"""Check focused replies for real questions against stored pages, offline.
+"""Check focused replies against stored pages, offline.
 
-    uv run python evals/tools/focused_reads.py [--pages DIR] [--only ID,ID] [--show ID]
+    uv run python evals/tools/focused_reads.py [--pages DIR] [--public-only] [--only ID,ID] [--show ID]
 
-Cases are in `evals/focused-reads/cases.yaml`. Each renders stored Document JSON with the
-question an agent asked, as `scrape --query` prints it, for `kind: batch` as
+Public cases are in `evals/focused-reads/cases.yaml`. An optional cases.yaml beside the
+stored pages holds private cases. Each renders stored Document JSON with its question,
+as `scrape --query` prints it, for `kind: batch` as
 `batch-scrape --query` prints those pages in order, or, for `kind: evidence`, as the
 `evidence` reply built from those pages in order. A case passes when every needle is in
 the reply, no `absent` string is, and the reply is at most `max_reply` characters. The
@@ -103,12 +104,22 @@ def check(case: Case, text: str) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--pages", type=Path, default=PAGES)
+    parser.add_argument(
+        "--public-only", action="store_true", help="run only the repository's cases"
+    )
     parser.add_argument("--only", default="", help="comma-separated case ids")
     parser.add_argument("--show", default="", help="print this case's reply")
     args = parser.parse_args()
+    public = load_cases()
+    private_file = args.pages / "cases.yaml"
+    private = [] if args.public_only or not private_file.exists() else load_cases(private_file)
+    print(f"Loaded {len(public)} public cases and {len(private)} private cases.")
+    cases = public + private
+    if len({case.id for case in cases}) != len(cases):
+        parser.error("case IDs must be unique across the loaded files")
     wanted = set(filter(None, args.only.split(",")))
     failed = 0
-    for case in load_cases():
+    for case in cases:
         if wanted and case.id not in wanted:
             continue
         missing = [p for p in case.pages if not (args.pages / f"{p}.json").exists()]
