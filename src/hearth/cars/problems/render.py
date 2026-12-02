@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from hearth.cars.contracts import Coverage
 from hearth.cars.problems.analysis import matching_campaigns
+from hearth.cars.problems.bulletins import excerpt
 from hearth.cars.problems.models import Finding, ProblemReport, Year
 from hearth.cars.render_text import _text
 
@@ -18,6 +19,7 @@ _LABELS = {
     "nhtsa": "NHTSA complaints",
     "nhtsa_campaigns": "NHTSA recalls",
     "nhtsa_investigation_release": "NHTSA investigations",
+    "nhtsa_bulletins": "NHTSA bulletins",
     "nhtsa_vehicle": "NHTSA vehicle search",
 }
 _CATALOG = "https://www.nhtsa.gov/nhtsa-datasets-and-apis"
@@ -160,6 +162,27 @@ def _table(report: ProblemReport, view: str | None, day: date | None) -> list[st
     ]
 
 
+def _bulletins(report: ProblemReport) -> list[str]:
+    # Show the first relevant bulletin per year before taking another from the same year.
+    ranked = sorted(
+        (index, year.year, record)
+        for year in report.years
+        for index, record in enumerate(year.bulletins)
+    )
+    shown = ranked[:3]
+    if not shown:
+        return []
+    lines = [
+        f"Manufacturer bulletins · showing {len(shown)} of {len(ranked)} identified"
+        + (" · all records in JSON" if len(shown) < len(ranked) else "")
+    ]
+    for _, model_year, record in shown:
+        summary, link = record.claims
+        label = _text(summary.qualifier or summary.refs[0].locator)
+        lines.append(f"{model_year} [{label}]({link.value}) · {_text(excerpt(str(summary.value)))}")
+    return lines
+
+
 def render_problems(report: ProblemReport, view: str | None = None) -> str:
     """The problem-years table; `view` keeps one record topic's columns (complaints...)."""
     if not report.years:
@@ -215,5 +238,7 @@ def render_problems(report: ProblemReport, view: str | None = None) -> str:
             more = candidate
         if more:
             lines.append(more)
+    if view is None:
+        lines.extend(_bulletins(report))
     lines.extend(footer)
     return "\n".join(lines)

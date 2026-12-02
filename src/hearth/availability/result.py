@@ -4,7 +4,7 @@ import re
 from datetime import UTC, timedelta
 
 from hearth.availability.hotel_history import RecentListings
-from hearth.availability.offers import Offer
+from hearth.availability.offers import Offer, OfferLink
 from hearth.availability.query import Lookup, same_search
 from hearth.availability.stays import named_unavailable
 from hearth.document_output import _delimiters, render_header
@@ -34,13 +34,23 @@ def primary(trip: Lookup, doc: Document) -> bool:
     return current(trip, doc, trip.url) and any(same_search(link, trip.url) for link in doc.links)
 
 
+def rate_limited(doc: Document) -> bool:
+    return (
+        doc.http_status == 429
+        or doc.meta.get("travel_poll_status") == "429"
+        or bool(doc.block and doc.block.kind == "rate_limited")
+    )
+
+
 def refusal(doc: Document) -> str:
-    if doc.http_status == 429 or (doc.block and doc.block.kind == "rate_limited"):
+    if rate_limited(doc):
         return "Rate limited. Stop lookups on this site."
     if doc.block and doc.block.kind == "not_rendered":
         return "Partial page: the source did not finish rendering. No prices confirmed."
     if not doc.ok:
         return render_header(doc)
+    if doc.meta.get("travel_poll_only") == "true":
+        return ""
     loading = re.search(r"^\s*loading[. …]*\s*$", doc.markdown, re.I | re.M)
     alert_only = doc.meta.get("travel_loading_widget") == "price_alert" and (
         doc.meta.get("travel_flights") or doc.meta.get("travel_cars")
@@ -61,6 +71,13 @@ def refusal(doc: Document) -> str:
 def source(url: str, doc: Document) -> str:
     stamp = doc.fetched_at.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
     return f"{url} · {stamp}"
+
+
+def _link(row: Offer, trip: Lookup) -> str:
+    link = row.link
+    if link is None and trip.kind in {"flight", "car", "hotel"}:
+        link = OfferLink("Search page", trip.url)
+    return f" · {link.kind}: {link.url}" if link else ""
 
 
 def rows_reply(  # noqa: PLR0913 - rendering options are keyword-only
@@ -114,6 +131,7 @@ def rows_reply(  # noqa: PLR0913 - rendering options are keyword-only
                 + (f"{source} · " if source else "")
                 + " ".join(r.details.split())
                 + (f" · {r.tax}" if r.tax and not shared_tax else "")
+                + _link(r, trip)
                 for r in show
             ),
             end,

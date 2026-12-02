@@ -14,6 +14,7 @@ from hearth.cars.contracts import Batch, CarQuery, ReadTarget
 from hearth.cars.dealers.addresses import Source, targets
 from hearth.cars.marketplaces.addresses import search_url
 from hearth.cars.marketplaces.listings import for_vehicle, listings
+from hearth.cars.marketplaces.location_counts import LocationReport
 from hearth.cars.model_variants import base_note, base_query
 
 _RETAIL: dict[str, Source] = {"lithia": "lithia", "carmax": "carmax", "carvana": "carvana"}
@@ -91,7 +92,10 @@ async def retry_missed(
 
 
 def _in_bounds(q: CarQuery, batches: tuple[Batch, ...]) -> int:
-    return sum(not claims(row, "unchecked_bound") for row in listings(q, batches).rows)
+    report = listings(q, batches)
+    if isinstance(report, LocationReport) and report.location_counts:
+        return report.location_counts.in_bounds
+    return sum(not claims(row, "unchecked_bound") for row in report.rows)
 
 
 async def model_search(q: CarQuery, pick: Pick, run: Run) -> tuple[Batch, ...]:

@@ -94,7 +94,7 @@ TARGET_SEARCH = (
 <span>Ship to {ZIP}</span></div></button></header>
 <main><h1>Results for lamp</h1><div data-test="product-grid">
 <div><a href="/p/desk-lamp/-/A-12345678" aria-label="Desk lamp in brass finish">
-<div>$12.50</div><div>Desk lamp Brass</div>
+<div>$12.50</div><div>Desk lamp Brass</div><div>Condition: New</div>
 <div data-test="text-quill"><span>Only 2 left</span> <span>at {STORE}</span></div>
 <div>Pickup ready tomorrow</div></a></div></div></main>""",
 )

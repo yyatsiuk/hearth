@@ -44,4 +44,7 @@ def offer_part(q: CarQuery) -> tuple[str, Part] | None:
     fields.update(kind=kind, topic=topic, destination=fields.pop("zip", None))
     low, high = fields.pop("price_usd", (None, None))
     parts = plan({**fields, "min_price": low, "max_price": high})
-    return kind, next(part for part in parts if part.query == q and not part.resolve_listing)
+    for part in parts:
+        if part.query == q and not part.resolve_listing:
+            return kind, part
+    return None

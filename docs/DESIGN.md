@@ -986,8 +986,8 @@ search state establish the request, and each card is checked before sorting and 
 Flight cards from KAYAK are verified against the page's completed response (passenger, dated
 segments, price); Google Flights answers when KAYAK has no matching card. Hotels come from
 Booking.com's search state tied to rendered cards; a named-hotel comparison follows the
-official site's booking engine when it is supported. An unfinished list, rate limit or timeout
-pauses that source for ten minutes. [Panel](evals/availability-2026-11-23.md) ·
+official site's booking engine when it is supported. For flight and calendar lookups, a rate limit pauses the source for ten minutes. An unfinished list or timeout
+pauses that search for ten minutes. [Panel](evals/availability-2026-11-23.md) ·
 [Round 3](evals/availability-round3.md).
 
 ### US car research
@@ -1010,8 +1010,8 @@ pages (Walmart, Best Buy, Target, Newegg, B&H, Bing Shopping's organic grid) are
 again with a second wording only when none showed the product. Identity decides every row: a
 stated model number must agree, otherwise the title must hold every word of the make and
 model; accessories, bundles, parts, other tiers ("Pro", "Max") and carrier-locked phones are
-counted and left out. The lowest price and median come only from store pages read in the call;
-an aggregator price that is lower is said apart, and an offer far below its variant's median
+counted and left out. Store prices require the requested variant and condition. Unstated condition counts as new only for the store’s own stock and is labelled. Unresolved ranges and withdrawn offers are excluded.
+A lower aggregator price is shown separately, and an offer far below its variant's median
 is flagged. Pickup and store stock are left out: each page answers them for a store it chose
 itself. A kind of product (`query`) names the cheapest three distinct products, never one. A store whose search refuses the public reader can be read once through
 the user's connected browser only when its origin is in `[connected_offers_search]`, off by

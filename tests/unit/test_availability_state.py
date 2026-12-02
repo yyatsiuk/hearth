@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from urllib.parse import urlencode
 
 from hearth.availability import Lookup, render_lookup
+from hearth.availability.diagnosis import select
 from hearth.availability.public_page import with_public_travel
 from hearth.engine.snapshot import Node, PageSnapshot
 from hearth.models import Document
@@ -111,6 +112,15 @@ def test_rental_keeps_only_the_same_dated_listing_and_current_total() -> None:
         "1 of 1" in answer and "- 894" in answer and "298.00/night" in answer and "Pine" in answer
     )
     assert "Wrong" not in answer and "1,200" not in answer and "/rooms/123" in answer
+    assert "Airbnb search quote for 3 nights" in answer
+    assert "fees included" in answer and "cleaning and service fees not itemized" in answer
+    assert "taxes not stated" in answer
+    line = cards[0].children[-1]
+    with_fee = replace(line, children=(*line.children, text("Cleaning fee: $25")))
+    itemized = replace(cards[0], children=(*cards[0].children[:-1], with_fee))
+    terms = read(trip, "Airbnb | Tahoe - Rentals", "", Node("main", children=(itemized,)))
+    assert "Cleaning fee: $25 · service fee not itemized" in terms
+    assert "fee inclusion not stated" in terms and "fees included" not in terms
     assert "2 bedrooms, 3 beds" in answer
     neighbour_price = replace(cards[2], children=(cards[2].children[-1],))
     nested = replace(cards[0], children=(*cards[0].children[:-1], neighbour_price))
@@ -301,6 +311,11 @@ def test_room_json_binds_to_rendered_room_price_dates_and_location() -> None:
             Node("main", children=(card, store)),
         )
 
+    assert f"Property page: {url}" in result
+    assert f"Property page: {url}" in structured(card)
+    missing = answer(query, request=trip.model_copy(update={"property_name": "Other Inn"}))
+    assert "Booking.com returned no dated offer for" in missing
+    assert "outside Booking.com" in missing
     assert "105.20/night" in structured(card)
     wrong = field("availability-cta-btn", href=url.replace("42_3_2", "42_6_2"))
     assert "105.20/night" not in structured(replace(card, children=(*card.children[:-1], wrong)))
@@ -336,3 +351,16 @@ def test_named_hotel_reports_only_its_own_dated_unavailability() -> None:
     assert "marks this property unavailable" not in result(
         "Sample Inn", link.replace("02-09", "02-08")
     )
+
+
+def test_empty_booking_results_scope_the_named_property() -> None:
+    trip = Lookup(
+        kind="hotel",
+        destination="Lisbon",
+        property_name="Example Lodge",
+        start="2027-01-15",
+        end="2027-01-17",
+        compare=True,
+    )
+    _, reason = select(trip, (), missing="No rooms")
+    assert "Booking.com supplied no readable dated offers" in reason and "Example Lodge" in reason

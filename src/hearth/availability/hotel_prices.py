@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from hearth.availability.dom import walk
 from hearth.availability.google import visible
 from hearth.availability.hotel_site import named, public_link
-from hearth.availability.offers import Offer, stated_taxes
+from hearth.availability.offers import Offer, OfferLink, stated_taxes
 from hearth.availability.query import same_search
 
 if TYPE_CHECKING:
@@ -127,7 +127,7 @@ def _synxis_rate(block: str, expected: str, room: str) -> Offer | None:
     tax = stated_taxes(lines)
     if "Including all fees - Excluding Taxes" in lines:
         tax = "all fees included, taxes excluded"
-    return Offer(amount, f"{room} · {m[1]}", tax)
+    return Offer(amount, f"{room} · {m[1]}", tax, link=OfferLink("Property page", m[2]))
 
 
 def direct_rates(trip: Lookup, doc: Document, expected: str) -> tuple[list[Offer], str]:
@@ -148,7 +148,10 @@ def direct_rates(trip: Lookup, doc: Document, expected: str) -> tuple[list[Offer
             cards = _RATES.validate_json(doc.meta.get("travel_direct_rooms", ""))
         except ValidationError:
             return [], ""
-        rows = [Offer(c.price, f"{c.room} · {c.plan}", c.tax) for c in cards]
+        rows = [
+            Offer(c.price, f"{c.room} · {c.plan}", c.tax, link=OfferLink("Property page", expected))
+            for c in cards
+        ]
         return list(dict.fromkeys(rows)), "USD stay total"
     label = " - Reservations - Room Availability"
     if (

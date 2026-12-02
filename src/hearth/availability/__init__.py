@@ -19,7 +19,7 @@ from hearth.availability.query import Lookup
 from hearth.availability.rail import STATIONS, rail_offers
 from hearth.availability.rentals import rentals
 from hearth.availability.result import primary as verified_primary
-from hearth.availability.result import refusal, rows_reply
+from hearth.availability.result import rate_limited, refusal, rows_reply
 from hearth.availability.result import source as source_line
 from hearth.availability.stays import stays
 from hearth.availability_types import CarClass, Kind, Order
@@ -34,25 +34,27 @@ class LookupReader(Protocol):
 
 
 # After the first unfinished poll, repeated JFK searches spent another 67 seconds each.
-# Remember the source, never a quote. The next attempt after expiry is a fresh public read.
+# An unfinished list affects that search. A rate limit applies across the source.
 _cool_until: dict[str, float] = {}
 
 
-def _unfinished(doc: Document) -> bool:
-    return (
-        doc.http_status == 429
-        or bool(doc.block and doc.block.kind in {"rate_limited", "not_rendered", "timeout"})
-        or refusal(doc).startswith("Partial page:")
-    )
-
-
-def _ready(site: str) -> bool:
-    return time.monotonic() >= _cool_until.get(site, 0)
+def _ready(site: str, url: str) -> bool:
+    return time.monotonic() >= max(_cool_until.get(site, 0), _cool_until.get(url, 0))
 
 
 def _back_off(site: str, page: Document) -> None:
-    if _unfinished(page):
-        _cool_until[site] = time.monotonic() + 600
+    if rate_limited(page):
+        key = site
+    elif (page.block and page.block.kind in {"not_rendered", "timeout"}) or refusal(
+        page
+    ).startswith("Partial page:"):
+        key = page.url
+    else:
+        return
+    now = time.monotonic()
+    for expired in [k for k, until in _cool_until.items() if until <= now]:
+        del _cool_until[expired]
+    _cool_until[key] = now + 600
 
 
 async def _read_calendar(
@@ -71,11 +73,11 @@ async def _read_calendar(
             starts[alternate] = time.monotonic()
             doc = await client.scrape(month.request(source, comparison=alternate))
             pages.append(doc)
-            if doc.http_status == 429 or (doc.block and doc.block.kind == "rate_limited"):
+            if rate_limited(doc):
                 blocked.add(alternate)
             if not alternate and set(calendar_dates(month)).issubset(alaska_prices(month, doc)):
                 break
-    if (url := trip.flexible_week_url) and _ready("KAYAK"):
+    if (url := trip.flexible_week_url) and _ready("KAYAK", url):
         request = trip.request(source)
         page = await client.scrape(
             request.model_copy(
@@ -98,10 +100,10 @@ async def read_lookup(
             return doc, *await read_direct(client, trip, source)
         return doc, None
     primary = other = None
-    if _ready("KAYAK"):
+    if _ready("KAYAK", trip.url):
         primary = await client.scrape(trip.request(source))
         _back_off("KAYAK", primary)
-    if _ready("Google Flights") and (
+    if _ready("Google Flights", trip.comparison_url) and (
         trip.compare
         or primary is None
         or refusal(primary)
@@ -150,10 +152,11 @@ def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str, str]:
         basis += " · one room" if trip.kind == "hotel" else " · entire home"
         if trip.stay_place.airport:
             basis += f" · stays in {trip.stay_place.city_state}"
-        if trip.kind == "rental" and "Prices include all fees" in doc.markdown.splitlines():
-            basis += " · fees included"
-        elif trip.kind == "rental":
-            basis += " · fees not stated"
+        if trip.kind == "rental" and trip.end:
+            nights = (trip.end - trip.start).days
+            basis += f" · Airbnb search quote for {nights} night" + ("s" if nights != 1 else "")
+            if "Prices include all fees" in doc.markdown.splitlines():
+                basis += " · fees included"
     return rows, basis, why
 
 

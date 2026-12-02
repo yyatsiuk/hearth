@@ -70,9 +70,11 @@ async def test_read_with_a_pass_after_a_cached_puzzle(
         deadline: float,
         *,
         public: bool,
+        observed: object | None,
     ) -> ScrapeResult:
         calls.append(url)
         assert not public
+        assert observed is None
         context.add_cookies.assert_awaited_once_with([cookie.to_browser()])
         return ScrapeResult(reading("<main>The lamp is in stock.</main>" if accepted else PUZZLE))
 

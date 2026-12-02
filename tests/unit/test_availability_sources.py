@@ -103,7 +103,14 @@ def test_google_requires_visible_card_amount_dates_route_and_trip_basis() -> Non
     )
     doc = google(trip)
     assert "- 219" in render_lookup(trip, None, doc)
-    assert "return leg" in render_lookup(trip, None, doc)
+    result = render_lookup(trip, None, doc)
+    assert "return leg" in result
+    assert (
+        "Google Flights (return unselected) outbound airlines in readable fares "
+        "(lowest USD): Example Air 219" in result
+    )
+    assert "Other outbound airlines have no confirmed fare in this read" in result
+    assert f"Search page: {trip.comparison_url}" in result
     for bad in (
         google(trip, price=49),
         google(trip, day="Saturday, January 16"),
@@ -245,3 +252,33 @@ def test_31_days_can_span_three_monthly_sources() -> None:
         ("2027-02-01", "2027-02-28"),
         ("2027-03-01", "2027-03-02"),
     ]
+
+
+@pytest.mark.parametrize("rate_limited", [False, True])
+async def test_an_unfinished_route_only_pauses_that_search(
+    monkeypatch: pytest.MonkeyPatch, rate_limited: bool
+) -> None:
+    monkeypatch.setattr(availability, "_cool_until", {})
+    week = Lookup(
+        kind="calendar", origin="AAA", destination="BBB", start="2027-01-11", end="2027-01-17"
+    )
+    flight = Lookup(kind="flight", origin="CCC", destination="DDD", start="2027-01-11")
+    calls: list[str] = []
+
+    class Reader:
+        async def scrape(self, req: ScrapeRequest, /) -> Document:
+            calls.append(req.url)
+            return Document(
+                url=req.url,
+                final_url=req.url,
+                status="ok",
+                fetched_at=datetime.now(UTC),
+                http_status=429 if rate_limited and req.url == week.flexible_week_url else 200,
+                markdown="25% complete.",
+            )
+
+    reader = Reader()
+    await read_lookup(reader, week, "cli")
+    await read_lookup(reader, flight, "cli")
+    assert week.flexible_week_url in calls
+    assert (flight.url in calls) is not rate_limited

@@ -17,6 +17,7 @@ def _row(source: str, store: str, title: str, price: str, via: str | None = None
         store=store,
         title=title,
         price=Decimal(price),
+        condition_text="New",
         url=f"https://{source}.example.com/p/{abs(hash(title))}",
         ref=ref,
         via=via,
@@ -141,3 +142,11 @@ def test_a_model_number_joins_the_longest_series_it_holds() -> None:
         ("samsung s85h 65", 1),
         ("samsung s85ha 65", 2),
     ]
+
+
+def test_category_quotes_require_the_requested_condition_on_the_offer() -> None:
+    item = ROWS[0]
+    unknown = item.model_copy(update={"condition_text": None})
+    used = item.model_copy(update={"condition": "used", "condition_text": None})
+    assert not group(OLED, (unknown, used), (), ()).products
+    assert group(OLED.model_copy(update={"market": "used"}), (unknown, used), (), ()).matched == 1

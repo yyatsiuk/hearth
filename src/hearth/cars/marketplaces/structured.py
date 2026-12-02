@@ -15,6 +15,7 @@ from hearth.cars.marketplaces.autotrader_state import state_cards
 from hearth.cars.marketplaces.card_vins import CardFacts, CardVinDocument, with_card_vins
 from hearth.cars.marketplaces.cards import Identity, identity
 from hearth.cars.marketplaces.truecar_state import read_state
+from hearth.cars.retailers.carvana_shipping import shipping_quotes, with_shipping
 from hearth.cars.vin import normalize_vin
 from hearth.engine.snapshot import PageSnapshot, text_content, walk
 from hearth.engine.structured_data import ld_documents, schema_types
@@ -191,6 +192,9 @@ def project(q: CarQuery, target: ReadTarget, doc: Document, snapshot: PageSnapsh
             if subject is None or row.key == f"{target.source}/{subject[1]}"
         )
     )
+    if rows and target.source == "carvana" and target.role == "inventory":
+        fees = shipping_quotes(snapshot)
+        rows = tuple(with_shipping(row, fees) for row in rows)
     # Autotrader's JSON-LD can leave cards out; its page state still names their VINs.
     facts = state_cards(snapshot, doc.final_url) if target.source == "autotrader" else CardFacts()
     extra = {"card_vins": facts.vins, "card_trims": facts.trims}

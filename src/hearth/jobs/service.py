@@ -43,6 +43,8 @@ _BEFORE_FEATURES = frozenset(
         "closed or gone",
         "elsewhere",
         "remote, not in the place",
+        "hybrid, requires office attendance",
+        "requires office attendance",
         "place not stated",
         "place not located",
     )

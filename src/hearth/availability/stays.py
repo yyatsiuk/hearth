@@ -7,10 +7,17 @@ from urllib.parse import parse_qs, unquote_plus, urlsplit
 from pydantic import TypeAdapter, ValidationError
 
 from hearth.availability.diagnosis import place_mismatch, select
-from hearth.availability.offers import HotelProperty, Offer, average, stated_taxes
+from hearth.availability.offers import HotelProperty, Offer, OfferLink, average, stated_taxes
 from hearth.availability.places import city_key, location_components, place_parts, same_locality
 from hearth.availability.query import Lookup
-from hearth.availability.room_state import CardPlace, CardQuote, RoomFact, RoomState, place_key
+from hearth.availability.room_state import (
+    CardPlace,
+    CardQuote,
+    RoomFact,
+    RoomState,
+    place_key,
+    property_url,
+)
 from hearth.models import Document
 
 _HEADER = re.compile(
@@ -198,7 +205,12 @@ def _rate(
         tax=tax,
     )
     card_place = CardPlace(
-        name=name, location=location, distance=distance, score=score, count=count
+        name=name,
+        location=location,
+        distance=distance,
+        score=score,
+        count=count,
+        url=property_url(url),
     )
     return _offer(trip, card_place, quote, fact, path, title=title, policy=policy)
 
@@ -294,6 +306,7 @@ def _offer(
         " · ".join(filter(None, detail)),
         tax,
         hotel=HotelProperty(path, place.name.casefold()),
+        link=OfferLink("Property page", place.url) if place.url else None,
     )
 
 

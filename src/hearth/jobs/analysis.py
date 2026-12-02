@@ -62,7 +62,17 @@ def _closed(postings: Sequence[Posting], today: date) -> bool:
 
 def _place(q: JobQuery, postings: Sequence[Posting]) -> str | None:
     named = tuple(dict.fromkeys(c for p in postings for c in cities(p.place)))
-    found = fit(q.place, q.area_mi, named, any(p.remote for p in postings))
+    remote = any(p.remote for p in postings)
+    remote_only = q.place is not None and q.place.remote and q.place.city is None
+    if remote_only and not remote and any((p.place or "").startswith("Hybrid") for p in postings):
+        return "hybrid, requires office attendance"
+    if (
+        remote_only
+        and not remote
+        and any((p.place or "").startswith("Office attendance required") for p in postings)
+    ):
+        return "requires office attendance"
+    found = fit(q.place, q.area_mi, named, remote)
     return None if found == "in" else _PLACE_REASONS[found]
 
 

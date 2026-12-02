@@ -17,6 +17,7 @@ from hearth.products.owner_reads import owner_pages, owner_searches
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS, Shop
+from hearth.products.stock import stock_reasons
 from hearth.products.variants import condition, feature_dimension, missing_feature, variant
 from hearth.products.wording import wordings
 
@@ -153,13 +154,16 @@ def _parsed(
 
 def _undecided(q: ProductQuery, row: Listing) -> bool:
     """A row that is the asked model but whose card does not show an asked variant."""
-    used = condition(row) in {"refurbished", "open box", "used"}
-    if classify(q, row)[0] != "match" or used != (q.market == "used"):
+    stated = condition(row)
+    used = stated in {"refurbished", "open box", "used"}
+    if classify(q, row)[0] != "match" or (stated and used != (q.market == "used")):
         return False
     dims = dict(variant(q, row))
     feature = missing_feature(q, row, tuple(dims.items()))
     dimension = feature_dimension(feature) if feature else None
-    return dimension is not None and dimension not in dims
+    return (dimension is not None and dimension not in dims) or (
+        not feature and (row.price_range or stated is None)
+    )
 
 
 def _page_url(shop: Shop, row: Listing, owner: OwnerShops | None) -> str | None:
@@ -255,7 +259,9 @@ async def _second_wording(
     if queue.deadline - asyncio.get_running_loop().time() < _SECOND_ROOM_S:
         return first, "no time left for a second wording", 0
     again = {t.source: shops[t.source] for t, doc, _ in searched if doc is not None}
-    more, more_coverage, more_searched = await search_stores(second, read, again, queue)
+    more, more_coverage, more_searched = await search_stores(
+        second, read, again, queue, new_only=q.market == "new"
+    )
     relabelled = [c.model_copy(update={"reason": _SECOND + c.reason}) for c in more_coverage]
     joined = (_unique(rows + more), coverage + relabelled, searched + more_searched)
     return joined, None, len(again)
@@ -293,6 +299,32 @@ async def _settle(
     return [refined.get(id(row), row) for row in rows], coverage
 
 
+def _stock_notes(
+    q: ProductQuery,
+    report: ProductReport,
+    searched: list[tuple[ReadTarget, Document | None, Coverage]],
+    shops: Mapping[str, Shop],
+) -> tuple[str, ...]:
+    if any(o.listing.via is None for o in report.offers):
+        return ()
+    found: dict[str, set[str]] = {}
+    for target, doc, _ in searched:
+        if target.source != "bing" and isinstance(doc, ProductPage):
+            found.setdefault(target.source, set()).update(stock_reasons(q, doc))
+    parts = [
+        f"{shops[source].name} ({', '.join(sorted(reasons))})"
+        for source, reasons in found.items()
+        if reasons
+    ]
+    no_match = [
+        shops[s.source].name for s in report.sources if s.source in found and not found[s.source]
+    ]
+    clauses = ["Matching cards: " + ", ".join(parts)] if parts else []
+    if no_match:
+        clauses.append("No matching priced offer on " + ", ".join(no_match))
+    return (" · ".join(clauses) + ".",) if clauses else ()
+
+
 async def research(
     q: ProductQuery,
     read: Read,
@@ -305,7 +337,9 @@ async def research(
     own product pages when no store page has the product yet."""
     queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
     first, second = wordings(q)
-    rows, coverage, searched = await search_stores(first, read, shops, queue, owner)
+    rows, coverage, searched = await search_stores(
+        first, read, shops, queue, owner, new_only=q.market == "new"
+    )
     rows, pages = await _settle(q, read, shops, queue, rows, owner)
     found = (rows, coverage + pages, searched)
     (joined, coverage, searched), skipped, again = await _second_wording(
@@ -318,6 +352,7 @@ async def research(
     return report.model_copy(
         update={
             "searched": used,
+            "notes": (*report.notes, *_stock_notes(q, report, searched, shops)),
             "second_skipped": skipped,
             "second_stores": again,
             "owner_hint": hint(owner, shops, every),
@@ -331,11 +366,13 @@ async def search_stores(
     shops: Mapping[str, Shop],
     queue: _Queue,
     owner: OwnerShops | None = None,
+    *,
+    new_only: bool = False,
 ) -> Searched:
     """Each store's search page for the words, read once, with its rows and coverage; a
     configured store the public reader missed is read once through the user's browser."""
     targets = tuple(
-        ReadTarget(source=s.key, url=s.search_url(text), role="inventory")
+        ReadTarget(source=s.key, url=s.search_url(text, new_only=new_only), role="inventory")
         for s in shops.values()
         if s.public
     )

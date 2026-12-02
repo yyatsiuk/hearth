@@ -46,7 +46,7 @@ def _row(index: int, p: CategoryProduct) -> str:
         else (f"{p.name} ({p.model_number})")
     )
     stores = f"{p.stores} store{'s' if p.stores != 1 else ''}"
-    fields = [name, f"{_usd(p.lowest)} at {p.store}", stores, ", ".join(p.specs)]
+    fields = [name, f"{_usd(p.lowest)} at {p.store}", stores, p.condition_note, ", ".join(p.specs)]
     return f"{index}. " + " · ".join(f for f in fields if f) + f" · <{p.url}>"
 
 

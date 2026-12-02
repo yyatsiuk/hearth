@@ -103,6 +103,7 @@ class Configuration(Payload):
     modelYear: StrictInt
     make: StrictStr
     vehicleModel: StrictStr
+    vehicleId: StrictInt | None = None
     artemisId: StrictInt | None = None
     complaintsCount: StrictInt | None = Field(None, ge=0)
     recallsCount: StrictInt | None = Field(None, ge=0)
@@ -196,6 +197,9 @@ def _overview(q: CarQuery, t: ReadTarget, doc: Document) -> Batch:
         if len(counts) == 1 and (value := counts.pop()) is not None:
             claims.append(claim(source, field, value, "count"))
     reason = "" if len(claims) == 5 else "Configurations disagree or omit a count."
+    ids = {r.vehicleId for r in matches}
+    if not alias and len(ids) == 1 and (vehicle_id := ids.pop()):
+        claims.append(claim(source, "vehicle_id", vehicle_id))
     if alias:
         claims.append(claim(source, "lookup_model", alias))
         claims.extend(

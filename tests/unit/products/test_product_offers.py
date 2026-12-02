@@ -19,6 +19,7 @@ CARD = Card(
     texts=(
         "Sony - WH-1000XM6 Headphones - Black",
         "$348.00",
+        "New",
         "Save $110",
         "Comp. Value:",
         "$458.00",
@@ -28,7 +29,7 @@ CARD = Card(
 TV_ITEM = "https://www.bestbuy.com/product/lg-65-class-c5-series-oled/JJGRF87Q6W"
 TV = Card(
     href=TV_ITEM,
-    texts=("LG - 65 inch Class C5 Series OLED 4K UHD Smart webOS TV", "$1,299.99"),
+    texts=("LG - 65 inch Class C5 Series OLED 4K UHD Smart webOS TV", "$1,299.99", "New"),
     labels=("LG - 65 inch Class C5 Series OLED 4K UHD Smart webOS TV",),
 )
 
@@ -51,7 +52,7 @@ async def test_product_goes_through_offers(monkeypatch: pytest.MonkeyPatch) -> N
     )
     text = reply.content[0].text
     assert "1 for this product at 1 store" in text
-    assert f"1. $348.00 at Best Buy · sale, comp. value $458.00 · <{ITEM}>" in text
+    assert f"1. $348.00 at Best Buy · sale, comp. value $458.00 · new · <{ITEM}>" in text
     with pytest.raises(ToolError, match="product needs model"):
         await server.call_tool("offers", {"kind": "product", "features": ["black"]})
     with pytest.raises(ToolError, match="product takes new or used"):

@@ -205,7 +205,23 @@ def card_prices(row: Row, fields: dict[str, list[Claim]]) -> list[str]:
                     ),
                     None,
                 )
-                via += f" · delivered ({fee} delivery)" if fee else " · delivered"
+                destinations = list(
+                    dict.fromkeys(
+                        _value(c)
+                        for c in fields.get("shipping_destination", ())
+                        if _card_anchor(row, c) == anchor
+                    )
+                )
+                scope = (
+                    f" to {' / '.join(destinations)}"
+                    if destinations
+                    else ", destination unconfirmed"
+                )
+                via += (
+                    f" · delivered ({fee} delivery{scope})"
+                    if fee
+                    else " · delivered (shipping fee unknown)"
+                )
             offers[f"[{name} {' / '.join(prices)}](<{url}>){via}"] = None
     return list(offers)
 
@@ -329,6 +345,10 @@ def retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
         for c in r.claims
     ):
         legend.append("USD assumed from the platform")
+    if q.zip and any(
+        c.field == "fulfillment" and c.value == "delivered" for r in rows for c in r.claims
+    ):
+        legend.append(f"delivery offers can be outside ZIP {q.zip}; confirm shipping to this ZIP")
     if note := " · ".join(filter(None, legend)):
         checked.append(note)
     return checked

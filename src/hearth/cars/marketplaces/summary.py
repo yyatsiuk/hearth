@@ -89,12 +89,30 @@ def source_lines(report: Report, base_pages: str | None = None) -> list[str]:
         name = _source(key)
         counts = [c for c in reads if isinstance(c, InventoryCoverage)]
         checked = sum(c.in_bounds for c in counts)
-        total = sum(c.unchecked for c in counts) + checked if counts else row_counts[key]
+        searched = sum(c.search_from_zip for c in counts)
+        deliveries = sum(c.delivery_to_zip + c.delivery_zip_unconfirmed for c in counts)
+        total = (
+            sum(c.unchecked for c in counts) + checked + deliveries + searched
+            if counts
+            else row_counts[key]
+        )
         if total:
             notes = [f"{checked} in bounds"] if counts and total != checked else []
+            if searched:
+                notes.append(f"{searched} search origin only")
+            if deliveries:
+                notes.append(f"{deliveries} delivery")
             # Name the base-model pages only when this source's cars came from them.
             if base_pages and any(
-                c.reason.startswith(base_pages) and c.in_bounds + c.unchecked for c in counts
+                c.reason.startswith(base_pages)
+                and (
+                    c.in_bounds
+                    + c.unchecked
+                    + c.delivery_to_zip
+                    + c.delivery_zip_unconfirmed
+                    + c.search_from_zip
+                )
+                for c in counts
             ):
                 notes.append(base_pages)
             cars.append(f"{name} {total}" + (f" ({'; '.join(notes)})" if notes else ""))

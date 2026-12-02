@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 from hearth.availability import Lookup
-from hearth.availability.flex_calendar import flex_state
+from hearth.availability.flex_calendar import flex_state, poll_grid
 from hearth.engine.snapshot import Node, Rect
 
 _BOX = Rect(0, 0, 60, 16)
@@ -113,3 +113,30 @@ def test_flexible_week_binds_each_visible_price_to_the_requested_date_and_party(
     disabled = replace(cells[0], attrs=cells[0].attrs | {"aria-disabled": "true"})
     assert "2027-01-11" not in json.loads(flex_state(grid([disabled, *cells[1:]]), url))
     assert not flex_state(grid(cells), url.replace("USD", "EUR"))
+
+    pending = grid(cells, status="25% complete.")
+    entries = {
+        f"202701{11 + i}": {
+            "departFilterValue": f"202701{11 + i}",
+            "disabled": False,
+            "placeholder": False,
+            "price": {"price": 100 + i, "currency": "USD"},
+        }
+        for i in range(7)
+    }
+    poll = {
+        "status": "complete",
+        "searchUrl": {"url": "/flights/AAA-BBB/2027-01-14-flexible"},
+        "priceMode": "per-person",
+        "searchStatus": {"passengerDetails": [{"type": "ADT"}]},
+        "flexMatrix": {"flexMatrixData": {"matrixEntries": entries}},
+    }
+    assert json.loads(poll_grid(pending, url, poll)) == json.loads(flex_state(grid(cells), url))
+    for bad in (
+        poll | {"status": "first-phase"},
+        poll | {"searchUrl": {"url": "/flights/BBB-AAA/2027-01-14-flexible"}},
+        poll | {"searchStatus": {"passengerDetails": [{"type": "CHD"}]}},
+    ):
+        assert not poll_grid(pending, url, bad)
+    entries["20270111"]["price"] = {"price": 9, "currency": "USD"}
+    assert "2027-01-11" not in json.loads(poll_grid(pending, url, poll))

@@ -10,6 +10,7 @@ from hearth.cars.analysis.presentation import render_market
 from hearth.cars.compare_gaps import render_compare
 from hearth.cars.contracts import CarQuery, Report
 from hearth.cars.history.display import HistoryReport, render_history
+from hearth.cars.marketplaces.location_counts import LocationReport
 from hearth.cars.marketplaces.summary import refused_names, retail_receipts, source_lines
 from hearth.cars.model_variants import base_note
 from hearth.cars.render_evidence import _Citations, _comparison, _coverage_line, _row_lines
@@ -62,9 +63,32 @@ def _header(report: Report, q: CarQuery, shown: int) -> str:
             if offers != report.eligible:
                 price_count = f" · {offers:,} price offers"
         refused = refused_names(report)
+        bounds = sorted(
+            {str(c.value) for row in report.rows for c in claims(row, "unchecked_bound")}
+        )
+        delivered = q.zip and any(
+            c.value == "delivered" for row in report.rows for c in claims(row, "fulfillment")
+        )
+        search_origin = (
+            isinstance(report, LocationReport)
+            and report.location_counts
+            and report.location_counts.search_from_zip
+        )
+        label = (
+            f"{unit} with a listed asking price"
+            if unchecked or delivered or search_origin
+            else f"verified {unit}"
+        )
+        counts = (
+            report.location_counts.description(q.zip)
+            if isinstance(report, LocationReport) and report.location_counts
+            else f"{report.eligible - unchecked:,} in bounds · {unchecked:,} unchecked"
+        )
         return (
-            f"Showing {shown:,} of {report.eligible:,} verified {unit}"
-            f" · {report.eligible - unchecked:,} in bounds · {unchecked:,} unchecked{price_count}"
+            f"Showing {shown:,} of {report.eligible:,} {label}"
+            f" · {counts}"
+            + (f" ({', '.join(map(_text, bounds))})" if bounds else "")
+            + price_count
             + (f" · {refused} refused" if refused else "")
         )
     header = f"Showing {shown:,} of {report.eligible:,} verified {unit}"

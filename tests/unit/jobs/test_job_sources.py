@@ -4,10 +4,12 @@ import json
 from datetime import date
 from decimal import Decimal
 
-from tests.unit.jobs.fixtures import mosaic, page, query
+from tests.unit.jobs.fixtures import TODAY, mosaic, page, query
 
+from hearth.jobs.analysis import check
 from hearth.jobs.outcome import outcome
 from hearth.jobs.reader import same_site
+from hearth.jobs.rows import compact, full
 from hearth.jobs.sites import boards, builtin, indeed, smartrecruiters, usajobs
 from hearth.jobs.sources import SOURCES
 
@@ -316,3 +318,117 @@ def test_smartrecruiters_reads_its_postings_and_an_unknown_company_is_no_board()
     target, doc = empty.target, empty.doc
     gone, item_ = outcome(query(), SOURCES["smartrecruiters"], target, doc, None)
     assert gone is None and item_.status == "not_found"
+
+
+def test_remote_board_respects_the_arrangement_in_the_posting() -> None:
+
+    url = "https://remoteok.com/api?tag=dev"
+    job = {
+        "position": "Staff Software Engineer",
+        "company": "Lantern Mill",
+        "location": "Alder Cove, OR",
+        "url": "https://remoteok.com/remote-jobs/1",
+        "description": "<p>It is a hybrid role with expectations that you are working from "
+        "our Alder Cove office at least three days per week.</p>",
+    }
+    remote = {
+        **job,
+        "url": "https://remoteok.com/remote-jobs/2",
+        "description": "This is a remote role. Help our hybrid cloud team.",
+    }
+    q = query("staff software engineer", "remote")
+    hybrid, anywhere = boards.remoteok(page("remoteok", url, data=[job, remote]), q).rows
+    assert hybrid.place == "Hybrid (at least three days per week in office) · Alder Cove, OR"
+    assert not hybrid.remote
+    excluded, matched = check(q, [(hybrid,), (anywhere,)], TODAY)
+    assert excluded.reason == "hybrid, requires office attendance" and matched.status == "match"
+
+
+def test_aggregator_names_the_employer_posting_for_this_card_only() -> None:
+
+    url = "https://careers.lanternmill.com/jobs/roster-nurse-317"
+    company = "Lantern Mill"
+    card = {"jobkey": "k1", "displayTitle": "Roster Nurse", "company": company, "viewJobLink": url}
+    fallback = [
+        "/viewjob?jk=k2",
+        "https://careers.lanternmill.com/jobs",
+        "https://jobs.lever.co/unrelated/123",
+        "https://careers.lanternmill.com/jobs/roster-nurse-317/apply",
+        "https://careers.lanternmill.com.jobs.example/jobs/317",
+    ]
+    others = [{**card, "jobkey": f"k{i}", "viewJobLink": u} for i, u in enumerate(fallback, 2)]
+    q = query("roster nurse")
+    found = indeed.indeed(page("indeed", _INDEED, scripts=(mosaic(card, *others),)), q)
+    first, *rest = check(q, [(p,) for p in found.rows], TODAY)
+    assert full(1, first, q).endswith(
+        f"<{url}> · also Indeed <https://www.indeed.com/viewjob?jk=k1>"
+    )
+    assert compact(1, first, q).endswith(f"<{url}>")
+    for i, other in enumerate(rest, 2):
+        assert compact(i, other, q).endswith(f"<https://www.indeed.com/viewjob?jk=k{i}>")
+
+
+def test_named_posting_links_stay_on_their_own_card() -> None:
+    company = "Lantern Mill"
+    url = "https://jobs.lever.co/lanternmill/roster-317"
+    bare = {"jobkey": "k1", "displayTitle": "Roster Nurse", "company": company}
+    html = f'<p><a href="{url}">View original posting</a></p>'
+    other = f'<p><a href="{url}">Our other open role</a></p>'
+    cards = ({**bare, "snippet": html}, {**bare, "jobkey": "k2", "snippet": other})
+    found = indeed.indeed(page("indeed", _INDEED, scripts=(mosaic(*cards),)), query("roster nurse"))
+    assert [p.employer_url for p in found.rows] == [url, None]
+    block = (
+        "[Lantern Mill](https://builtin.com/company/lantern)\n"
+        "## [Night Nurse](https://builtin.com/job/night-nurse/17)\n"
+        "[Lantern Mill](https://builtin.com/company/lantern)\n"
+        "## [Roster Nurse](https://builtin.com/job/roster-nurse/23)\n"
+        f"[View original posting]({url})"
+    )
+    found = builtin.builtin(page("builtin", "https://builtin.com/jobs", markdown=block), query())
+    assert [p.employer_url for p in found.rows] == [None, url]
+
+
+def test_remote_board_distinguishes_required_office_days_from_an_option() -> None:
+    cases = (
+        (
+            "Hybrid · Alder Cove, OR",
+            "Three days per week in the office are required.",
+            "Hybrid (three days per week in office) · Alder Cove, OR",
+            False,
+        ),
+        (
+            "Alder Cove, OR",
+            "This role requires three days per week in the office.",
+            "Office attendance required (three days per week in office) · Alder Cove, OR",
+            False,
+        ),
+        (
+            "Alder Cove, OR",
+            "Three days per week in the office are optional.",
+            "Remote · Alder Cove, OR",
+            True,
+        ),
+        (
+            "Alder Cove, OR",
+            "This role does not require three days per week in the office.",
+            "Remote · Alder Cove, OR",
+            True,
+        ),
+        (
+            "Alder Cove, OR",
+            "You can use our office three days a week to meet the hybrid team.",
+            "Remote · Alder Cove, OR",
+            True,
+        ),
+    )
+    for location, description, expected, remote in cases:
+        job = {
+            "position": "Staff Engineer",
+            "url": "https://remoteok.com/remote-jobs/1",
+            "location": location,
+            "description": description,
+        }
+        (row,) = boards.remoteok(
+            page("remoteok", "https://remoteok.com/api", data=[job]), query()
+        ).rows
+        assert (row.place, row.remote) == (expected, remote)

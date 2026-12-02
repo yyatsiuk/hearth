@@ -46,18 +46,19 @@ NAME, CITY, ZIP = "Alex Example", "Exampletown", "00000"
 PAGES = {
     SEARCH[WALMART]: """<title>Search</title><main><div data-item-id="123">
         <a href="/ip/sony-wh-1000xm6/123?classType=REGULAR">
-        <span data-automation-id="product-title">Sony WH-1000XM6 Headphones, Black</span></a>
+        <span data-automation-id="product-title">Sony WH-1000XM6, Black — Brand New</span></a>
         <span data-automation-id="product-price">$348.00</span>
         <span data-automation-id="badgeTagComponent">Free shipping, arrives tomorrow</span>
         </div></main>""",
     SEARCH[AMAZON]: f"""<title>Amazon.com : sony</title><header>
         <div id="glow-ingress-block">Deliver to {NAME} - {CITY} {ZIP}</div></header><main>
         <div data-component-type="s-search-result"><a href="/Sony-WH1000XM6/dp/B0F1XM6BLK">
-        <h2>Sony WH-1000XM6 Wireless Noise Canceling Headphones, Black</h2></a>
+        <h2>Sony WH-1000XM6 Wireless Noise Canceling Headphones, Black — Brand New</h2></a>
         <span class="a-price"><span class="a-offscreen">$329.99</span></span>
         <span data-cy="delivery-block">Deliver to {NAME} - {CITY} {ZIP}</span></div></main>""",
     SEARCH[TARGET]: """<title>Search</title><main><div data-test="product-grid-card">
-        <a href="/p/sony-wh-1000xm6/-/A-12345678"><h2>Sony WH-1000XM6 Headphones - Black</h2></a>
+        <a href="/p/sony-wh-1000xm6/-/A-12345678">
+        <h2>Sony WH-1000XM6 Headphones - Black — Brand New</h2></a>
         <span data-test="product-price">$349.99</span></div></main>""",
 }
 HINT = "can be read through the owner's browser once set up for product-call searches"
@@ -179,7 +180,7 @@ async def test_the_hourly_allowance_bounds_the_owners_searches(
     shops = [{"origin": WALMART, "automatic_reads_per_hour": 2}]
     browser, session = _owner(monkeypatch, shops, opted=(WALMART,), refused=("walmart.com",))
     text = await _call(browser, session, SEARCH[WALMART])
-    assert "1. $348.00 at Walmart, through the owner's browser · free shipping" in text
+    assert "1. $348.00 at Walmart, through the owner's browser · new · free shipping" in text
     await _call(browser, session, SEARCH[WALMART])  # a second call in the hour spends a slot
     assert _spent(WALMART) == 2
     # The allowance is used up: said, and no read reaches the user's browser.
@@ -194,6 +195,7 @@ async def test_amazon_rows_and_notes_never_carry_the_account(
 ) -> None:
     browser, session = _owner(monkeypatch, [{"origin": AMAZON}], opted=(AMAZON,))
     text = await _call(browser, session, SEARCH[AMAZON])
-    assert f"1. $329.99 at Amazon, through the owner's browser · <{AMAZON}/dp/B0F1XM6BLK>" in text
+    expected = f"1. $329.99 at Amazon, through the owner's browser · new · <{AMAZON}/dp/B0F1XM6BLK>"
+    assert expected in text
     assert "Amazon read through the owner's browser, which answers for the account's" in text
     assert not any(word in text for word in (NAME, CITY, ZIP, "Deliver to"))

@@ -8,7 +8,7 @@ from hearth.products.contracts import Card, ProductPage
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS
-from hearth.products.variants import missing_feature, variant
+from hearth.products.variants import condition_exclusion, missing_feature, variant
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 
@@ -256,10 +256,17 @@ def test_product_page_title_settles_the_preselected_colour() -> None:
     assert missing_feature(q, row, variant(q, row)) == "black"
     url = "https://www.target.com/p/sony-headphones/-/A-94760871?preselect=94649372"
     title = "Sony WH-1000XM6 Wireless Noise-Canceling Headphones - Black : Target"
-    page = ProductPage(url=url, final_url=url, status="ok", fetched_at=AT, title=title)
+    page = ProductPage(
+        url=url,
+        final_url=url,
+        status="ok",
+        fetched_at=AT,
+        title=title,
+        markdown=f"# {title.removesuffix(' : Target')}\n\n$379.99\n\nWhen purchased online",
+    )
     settled = refine(row, page)
     assert missing_feature(q, settled, variant(q, settled)) is None
-    assert settled.price == row.price and "product page" in settled.ref.locator
+    assert settled.price == Decimal("379.99") and settled.ref.url == url
 
 
 def test_stock_says_a_store_was_named_and_never_which() -> None:
@@ -305,8 +312,12 @@ def _bestbuy_state(bsin: str, sku: str, classification: str) -> str:
         "bsin": bsin,
         "bsinProduct": {
             "products": [
-                {"skuId": sku, "seller": {"classification": classification}},
-                {"skuId": "999", "seller": {"classification": "1P"}},
+                {
+                    "skuId": sku,
+                    "seller": {"classification": classification},
+                    "condition": {"type": "open_box"},
+                },
+                {"skuId": "999", "seller": {"classification": "1P"}, "condition": {"type": "new"}},
             ]
         },
     }
@@ -335,6 +346,8 @@ def test_each_store_says_who_sells_the_offer_from_its_own_field() -> None:
                 {
                     "ItemCell": {
                         "Item": "78-966-017",
+                        "Description": {"Title": "Nintendo Switch 2 System"},
+                        "FinalPrice": 499.99,
                         "Seller": {"SellerId": "", "SellerName": None},
                     }
                 },
@@ -342,6 +355,8 @@ def test_each_store_says_who_sells_the_offer_from_its_own_field() -> None:
                     "ItemCell": {
                         "Item": "9SIDEMOM3R3206",
                         "ParentItem": "3BJ-0075-00003",
+                        "Description": {"Title": "Abourt Switch 2 Dock for Nintendo Switch 2"},
+                        "FinalPrice": 499.99,
                         "Seller": {"SellerId": "DEMO", "SellerName": "Example Shop"},
                     }
                 },
@@ -365,6 +380,7 @@ def test_each_store_says_who_sells_the_offer_from_its_own_field() -> None:
         for i, merchant in enumerate(("eBay US", "Crutchfield", "Walmart"), start=1)
     )
     sellers = [r.sold_by for r in SHOPS["bing"].parse(_page("bing", bing))]
+    assert bb.condition == "open box"
     assert (bb.sold_by, own.sold_by, other.sold_by) == (
         "marketplace seller",
         "store",
@@ -384,3 +400,125 @@ def test_walmart_without_a_seller_field_says_nothing() -> None:
     }
     (row,) = SHOPS["walmart"].parse(_page("walmart", state=(json.dumps(data),)))
     assert row.sold_by is None
+
+
+def test_new_condition_filter_applies_only_to_the_listed_newegg_item_and_price() -> None:
+    name = "Lumen Whisper LX-5000 - Black"
+    cell = {
+        "Item": "TESTSELLER12",
+        "ParentItem": "0AA-000B-00CD1",
+        "Description": {"Title": name},
+        "FinalPrice": 215,
+        "Seller": {"SellerName": "Example Outlet"},
+    }
+    cards = tuple(
+        Card(href=f"/p/0AA-000B-00CD1?Item={item}", labels=(name,), texts=(name, price))
+        for item, price in (("TESTSELLER12", "$215.00"), ("ANOTHERITEM", "$99.00"))
+    )
+    for selected in (False, True):
+        data = {
+            "PropertyList": [
+                {"Name": "Condition", "Children": [{"Name": "New", "Selected": selected}]}
+            ],
+            "Products": [
+                {"ItemCell": {**cell, "Item": "OTHERSELLER", "Seller": {"SellerName": "Newegg"}}},
+                {"ItemCell": cell},
+            ],
+        }
+        page = _page("newegg", cards, state=("window.__initialState__ = " + json.dumps(data),))
+        same, other = SHOPS["newegg"].parse(page)
+        assert same.condition == ("new" if selected else None)
+        assert same.sold_by == "marketplace seller"
+        assert other.condition is None
+
+
+def test_withdrawn_retail_listing_overrides_the_old_structured_new_price() -> None:
+    name = "Lumen LX-4100 - Black"
+    path = "/c/product/41001-REG/lumen_lx4100.html"
+    card = Card(href=path, texts=(name, "$230.00"), labels=(name,))
+    (row,) = SHOPS["bhphoto"].parse(_page("bhphoto", (card,)))
+    product = {
+        "@type": "Product",
+        "name": name,
+        "offers": {
+            "@type": "Offer",
+            "priceCurrency": "USD",
+            "price": 230,
+            "availability": "https://schema.org/InStock",
+            "itemCondition": "https://schema.org/NewCondition",
+        },
+    }
+    notice = "Discontinued\n\nThis item is only available in our used inventory."
+    page = ProductPage(
+        url=row.url,
+        final_url=row.url,
+        title=name,
+        status="ok",
+        fetched_at=AT,
+        markdown=f"# {name}\n\n{notice}",
+        state=(json.dumps(product),),
+    )
+    assert refine(row, page).stock == "Discontinued"
+    related = page.model_copy(update={"markdown": f"# {name}\n\n## Other items\n\n{notice}"})
+    assert refine(row, related).stock == "In stock"
+
+
+def test_bestbuy_explicit_sku_selects_its_own_market_and_seller() -> None:
+    code = "J7GSL57WQR"
+    name = "Lumen Whisper 2"
+    state = _bestbuy_state(code, "12912071", "3P")
+    link = f"https://www.bestbuy.com/product/lumen/{code}/sku/999"
+    card = Card(href=link, texts=(name, "$199.00"), labels=(name,))
+    (row,) = SHOPS["bestbuy"].parse(_page("bestbuy", (card,), state=(state,)))
+    assert (row.condition, row.sold_by) == ("new", "store")
+    conflict = card.model_copy(update={"texts": (name, "$199.00", "Sold by Example Outlet")})
+    (row,) = SHOPS["bestbuy"].parse(_page("bestbuy", (conflict,), state=(state,)))
+    assert row.condition is None and row.sold_by == "marketplace seller"
+
+    explicit_store = card.model_copy(
+        update={
+            "texts": (name, "$199.00", "Sold by Best Buy"),
+            "href": link.replace("/sku/999", "/sku/12912071"),
+        }
+    )
+    (conflicted,) = SHOPS["bestbuy"].parse(_page("bestbuy", (explicit_store,), state=(state,)))
+    assert conflicted.condition is None and conflicted.sold_by != "store"
+
+
+def test_newegg_parent_cannot_lend_its_seller_to_another_price() -> None:
+    name = "Lumen LX Wireless"
+    item = "8AB-1000-00001"
+    cell = {
+        "ParentItem": item,
+        "Item": "TESTITEM",
+        "Seller": {"SellerName": "Newegg"},
+        "Description": {"Title": name},
+        "FinalPrice": 215,
+    }
+    card = Card(href="/p/" + item, labels=(name,), texts=(name, "$99.00"))
+    page = _page(
+        "newegg",
+        (card,),
+        state=("window.__initialState__ = " + json.dumps({"Products": [{"ItemCell": cell}]}),),
+    )
+    assert SHOPS["newegg"].parse(page)[0].sold_by is None
+
+
+def test_first_party_walmart_condition_must_be_absent_to_default_to_new() -> None:
+    items = [
+        _walmart_item(
+            str(i),
+            "Lumen Whisper 3",
+            [("CURRENT_PRICE", "129")],
+            sellerName="Walmart.com",
+            conditionV2={"code": code},
+        )
+        for i, code in enumerate(("5", True, 90, None), 120)
+    ]
+    data = {
+        "props": {
+            "pageProps": {"initialData": {"searchResult": {"itemStacks": [{"items": items}]}}}
+        }
+    }
+    rows = SHOPS["walmart"].parse(_page("walmart", state=(json.dumps(data),)))
+    assert [condition_exclusion("new", r) is None for r in rows] == [False, False, False, True]
