@@ -127,11 +127,14 @@ class SearxngClient:
         options: SearchOptions | None = None,
         *,
         fresh: bool = False,
+        single_form: bool = False,
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
     ) -> SearchResponse:
         """`on_answer` sees the engines' lists so far each time one answers (agreement.py)."""
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
-        search = self._search(query, options, fresh=fresh, on_answer=on_answer)
+        search = self._search(
+            query, options, fresh=fresh, on_answer=on_answer, single_form=single_form
+        )
         response = await self._augment(query, options, search) if self._augment else await search
         response = final_filter_notes(response.for_limit(options.max_results), options)
         if warning := listing_word_warning(query, response.results):
@@ -156,9 +159,10 @@ class SearxngClient:
         fresh: bool,
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
         comparison_candidates: bool = False,
+        single_form: bool = False,
     ) -> SearchResponse:
         sent = engine_query(query, options)
-        cacheable = not fresh and not comparison_candidates
+        cacheable = not fresh and not comparison_candidates and not single_form
         cache_day = datetime.now(UTC).date() if options.time_range else None
         if self._cache and cacheable:
             cached = await self._cache.get_search(query, options)
@@ -171,7 +175,7 @@ class SearxngClient:
                 return await self._refresh_cached_pages(
                     cached, options.scrape_top, fallback=options.fallback
                 )
-        if row_queries := comparison.comparison_queries(query):
+        if not single_form and (row_queries := comparison.comparison_queries(query)):
             listings = options.model_copy(update={"deep": False, "scrape_top": 0})
             # Started together: the shared slots and start pacing still space them for the
             # engines, and the caller no longer waits for each row to end before the next.

@@ -27,15 +27,19 @@ from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
 from hearth.early_reads import EarlyReadSet
 from hearth.evidence_bodies import government_page, government_question, read_priority
 from hearth.evidence_official import with_primary
+from hearth.evidence_wording import wording
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.publisher_records import Record, records
 from hearth.read_focus import table_url
 from hearth.read_set import PageRead
+from hearth.records_runtime import asked
 from hearth.result_copies import collapse
+from hearth.runtime_reading import runtime_key
 from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
+from hearth.search.comparison import comparison_queries
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import site_content_words, site_filter, site_word_match
 from hearth.search.topic import off_topic_engines
@@ -131,12 +135,13 @@ async def _answer(
     search: SearxngClient, reads: EarlyReadSet, body: EvidenceRequest, settings: Settings
 ) -> _Answer:
     early = settings.evidence_early
+    request = wording(body.query)
 
     scoped = site_filter(body.query, body.options.site)
 
     def agree(lists: tuple[EngineList, ...]) -> None:
         # Do not begin speculative reads on pages agreed only by off-topic engines.
-        off_topic = off_topic_engines(body.query, lists)
+        off_topic = off_topic_engines(request.query, lists)
         topical = tuple(item for item in lists if item.engine not in off_topic)
         for url in agreed(topical, top=early.top, engines=early.engines, site=scoped):
             # A scan needs the final read deadline to return its partial count in time.
@@ -144,7 +149,7 @@ async def _answer(
                 reads.begin(url)
 
     loop = asyncio.get_running_loop()
-    named = _records(body)
+    named = _records(body, request.query)
     for record in named if early.enabled else ():
         # Named by the question itself, they need no search: read while it runs.
         reads.begin(record.url)
@@ -158,8 +163,19 @@ async def _answer(
         if extended_list:
             options = options.model_copy(update={"max_results": 50})
         response = await search.search(
-            body.query, options, on_answer=agree if early.enabled else None
+            request.query,
+            options,
+            on_answer=agree if early.enabled else None,
+            single_form=bool(comparison_queries(request.query)),
         )
+        preferred = frozenset(
+            r.url for r in response.results if request.preference and request.prefers(r)
+        )
+        if request.query != body.query:
+            results = response.results
+            if preferred:
+                results = tuple(sorted(results, key=lambda r: r.url not in preferred))
+            response = response.model_copy(update={"query": body.query, "results": results})
         if extended_list:
             response = _official_listings(response, body.options.max_results)
         # The read budget starts at the end of the search; a record that names another
@@ -174,7 +190,8 @@ async def _answer(
             urls,
             deadline=searched + body.wait_s - REPLY_S,
             reply_after_s=settings.evidence_reply.after_s,
-            question=body.query,
+            question=request.query,
+            preferred=preferred,
             snippets=tuple(result.snippet for result in candidates),
             titles=tuple(result.title for result in candidates),
         )
@@ -199,14 +216,20 @@ def _official_listings(response: SearchResponse, limit: int) -> SearchResponse:
     return response.model_copy(update={"results": visible})
 
 
-def _records(body: EvidenceRequest) -> tuple[Record, ...]:
+def _records(body: EvidenceRequest, subject: str) -> tuple[Record, ...]:
     """The publisher's own records the question plainly names (publisher_records.py).
 
     On 2026-11-26 agents never found them: an insider question was answered from an
     aggregator, a bare trial number with another trial, a place's forecast with a zone's.
     A search the caller restricted to one site gets none.
     """
-    return () if site_filter(body.query, body.options.site).active else records(body.query)
+    if site_filter(subject, body.options.site).active:
+        return ()
+    named = records(subject)
+    if not any(runtime_key(r.url) for r in named):
+        return named
+    current = {a.key for a in asked(subject, current_only=True)}
+    return tuple(r for r in named if (key := runtime_key(r.url)) is None or key in current)
 
 
 async def _followed(

@@ -73,9 +73,14 @@ class SearxngClient(SearchClient):
         options: SearchOptions | None = None,
         *,
         fresh: bool = False,
+        single_form: bool = False,
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
     ) -> SearchResponse:
-        return await record_search(super().search(query, options, fresh=fresh, on_answer=on_answer))
+        return await record_search(
+            super().search(
+                query, options, fresh=fresh, on_answer=on_answer, single_form=single_form
+            )
+        )
 
 
 class Service:

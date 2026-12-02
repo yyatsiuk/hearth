@@ -1236,7 +1236,7 @@ original reply.
 
 ### Evidence for a question
 
-`evidence` searches, drops listings that are copies of an earlier one (`result_copies.py`:
+`evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; passage selection uses the original question. It drops listings that are copies of an earlier one (`result_copies.py`:
 the same address but for a referral parameter, fragment, scheme, trailing slash, a `.md` twin
 or an index file; `?ref=main` and `?amp=` stay distinct), and reads up to `pages` (5) of them,
 recognized publisher and government listings first, then search order, within the same deadline
@@ -1367,7 +1367,7 @@ coordinates, or a state, never a city alone.
 | weather, quakes, rates (`records_fresh.py`) | a forecast for a US place; earthquakes with a magnitude, span or list word; ECB exchange rates | NWS points; USGS event query; ECB reference rates |
 | bls, fed, mortgage, scores, gas (`records_now.py`) | US CPI or jobs; the federal funds range and next FOMC meeting; Freddie Mac rates; a league's scores; AAA gas prices | the publishers' own releases, tables and files |
 | register, scotus, minimum wage, fees (`records_civic.py`, `record_forms.py`) | Federal Register documents in a window; the Supreme Court's term opinions; state minimum wages; USCIS form fees | the Register's search; the Court's slip-opinion table; the Labor Department's table; the USCIS fee schedule, each asked form's own section only |
-| runtime (`records_runtime.py`) | the version or release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby | the project's own release data file (`runtime_releases.py`, `runtime_reading.py`), cached an hour |
+| runtime (`records_runtime.py`) | the current version or latest release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby | the project's own release data file (`runtime_releases.py`, `runtime_reading.py`), cached an hour |
 | releases (`records_releases.py`) | the latest release of a PyPI or npm package or a GitHub `owner/repo` | the registry or GitHub's latest release |
 
 **Strictness.** A helper names a record only for a question that plainly asks for it: a
