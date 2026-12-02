@@ -29,21 +29,22 @@ From a synced clone, validate the included example panel without querying any se
 
 For a live run, supply a synced target checkout (`TARGET`), your panel directory
 (`PANEL`), a new output directory (`RUN_DIR`), and a signed-in Claude Code CLI with
-access to the pinned model. You must also supply a Python script (`LOCK_RUNNER`) that
-takes `-- COMMAND ARG...`, acquires a lock shared with your other live searches,
-runs the command while holding the lock and returns its exit status. The repository
-does not include this wrapper.
+access to the pinned model.
 
 ```sh
 .venv/bin/python evals/tools/real_tasks.py --panel "$PANEL" \
-  --checkout "$TARGET" --out "$RUN_DIR" --lock-runner "$LOCK_RUNNER"
+  --checkout "$TARGET" --out "$RUN_DIR"
 ```
+
+To serialize the run with your other live searches, add `--lock-runner "$LOCK_RUNNER"`.
+Supply your own Python wrapper that takes `-- COMMAND ARG...`, runs the command under
+a shared lock and returns its exit status.
 
 If you have a saved comparison run, add `--compare baseline.json`. Both `--show` and
 `--compare` accept a path or a file name inside the panel directory.
 
-The live command acquires the same lock as other live searches, verifies where the target
-interpreter imports hearth, and creates an isolated home and MCP configuration. It checks the
+The live command verifies where the target interpreter imports hearth and creates an
+isolated home and MCP configuration. It checks the
 product tree and revision before and after answering. The shared search engine and live
 publishers can change between runs. A run uses the checkout's default tool set, a maximum of
 eight turns, public browsing, disabled paid fallback and a four-second pause between

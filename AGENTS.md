@@ -19,6 +19,7 @@ uv sync                       # install
 ```bash
 uv run pytest -q tests/unit/engine -k detect   # one area while you work
 uv run pytest -q -m browser tests/browser      # real Chrome on local fixtures (not in CI)
+uv run hearth eval capture                     # first run: fetch and store the cases locally
 uv run hearth eval run --offline               # re-score extraction from stored captures
 uv run hearth eval check                       # short verdict against evals/accepted.json
 uv run hearth eval run --live --only <case-id> # one case against the live web
@@ -86,7 +87,8 @@ prohibited packages and imports, and personal paths in tracked files.
 
 - **Extraction, detection or a reader** (`distill`, `markdown`, `detect`, `pdf`, adapters):
   write a failing unit test on a small synthetic input, fix it, run `./scripts/check.sh`,
-  then `uv run hearth eval run --offline` and `uv run hearth eval check`. The check prints
+  then use `uv run hearth eval capture` if you have no stored captures. Run
+  `uv run hearth eval run --offline` and `uv run hearth eval check`. The check prints
   a few lines and exits 1 if any case lost content.
 - **A new eval case:** add it to `evals/cases/<category>.yaml` with strings copied verbatim
   from the page, then `uv run hearth eval capture --only <id>` and

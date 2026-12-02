@@ -31,8 +31,8 @@ only the page. Neither sees the other's input.
   drawn by a hash of the query's ID (`pool.held_out`), is the test set: nothing is trained
   or tuned on it. Private training queries numbered from 301 were collected for volume and
   have one result in two read and graded (`pool.graded`); a held-out query keeps them all.
-  Only weights are committed. On a machine without private queries every step runs on the
-  public ones alone.
+  Only weights are committed. You can train a ranker on the public queries alone.
+  Reproducing the shipped weights also requires the unpublished training data.
 
 ## Steps
 
@@ -53,7 +53,7 @@ python -m evals.ranking.judge --max-index 30
 # 4. Compare.
 python -m evals.ranking.score --by-category
 
-# 5. Train the ranker hearth ships (needs lightgbm; see the module docstring).
+# 5. Train a ranker on the available data (needs lightgbm; see the module docstring).
 PYTHONPATH=src:. python -m evals.ranking.train                      # folds over the training queries: choose settings here
 PYTHONPATH=src:. python -m evals.ranking.train --protocol holdout   # then score on the held-out private queries
 PYTHONPATH=src:. python -m evals.ranking.train --no-report --write  # src/hearth/search/ranker.json

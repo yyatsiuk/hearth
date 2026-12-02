@@ -19,7 +19,7 @@ The panel contains 32 questions. Across its initial reads, follow-ups and 19 ref
 
 The frozen source assignments yielded two usable flight lists and four mixed-property lodging lists. Source selection and the hotel property filter changed after that measurement. The source-card audit reconciled 100/100 displayed rows with the originating card. Of the 60 displayed hotel quotes, 60 left taxes and fees unspecified on the individual card. The independent price check applied stricter criteria. The one-way comparison checks only the fields both flight sites show. Room comparisons require the same property, room, party, dates, price basis and amount.
 
-The CLI made a fresh JFK–Paris read and the MCP stdio tool made a fresh London hotel read. The two-source mode was replayed over the original KAYAK and Google Flights responses, each carrying its own timestamp. The ordinary and compact reply lengths above use the same saved documents. The targeted tests exercise the two public page shapes, Google price comparisons, refusal cases and tool listing. The test fixture pages are synthetic. The full unit and browser suites were not part of this targeted check run.
+The CLI made a fresh JFK–Paris read and the MCP stdio tool made a fresh London hotel read. The two-source mode was replayed over the original KAYAK and Google Flights responses, each carrying its own timestamp. The ordinary and compact reply lengths above use the same saved documents. The targeted tests exercise the two public page shapes, Google price comparisons, refusal cases and tool listing. The test fixture pages are synthetic.
 
 ## What the comparisons showed
 
@@ -89,7 +89,7 @@ A default flight or hotel lookup constructs one public results URL. One-way flig
 
 Trip.com is the secondary hotel recipe for a tax-inclusive quote. Its tested URL needs a numeric city ID and the result page mixes hotels with dormitory beds. Hard-coding three city IDs in a general-purpose hotel tool would provide no route for the next city.
 
-The compact tool is listed only in the full MCP set. Recipes in the small set retain access to the underlying pages without a new tool definition on every turn. A general parser for arbitrary JSON or dollar amounts cannot distinguish a fare filter, a sponsored placement, a previous price or an unrelated date. No live price is a stable extraction assertion for the repository eval suite. Small synthetic card fixtures cover the parser instead. No changes to the search, evidence, daemon application, Chrome driver, connected reader or test teardown were required.
+The compact tool is listed only in the full MCP set. Recipes in the small set retain access to the underlying pages without a new tool definition on every turn. A general parser for arbitrary JSON or dollar amounts cannot distinguish a fare filter, a sponsored placement, a previous price or an unrelated date. No live price is a stable extraction assertion for the repository eval suite. Small synthetic card fixtures cover the parser instead.
 
 ## Public URL examples
 

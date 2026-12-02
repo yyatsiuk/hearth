@@ -506,7 +506,7 @@ opens for a reconnect. An interrupted read fails, its tab closes and the
 caller can request the page again. During an outage, **Disconnect** in the popup cancels
 the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. After
 idle expiry with keepalive off, click **Connect**. A startup opt-in starts a fresh
-connection when Chrome starts. A pause you request takes precedence over a keepalive reload.
+connection when Chrome starts. Clicking **Disconnect** keeps the connection paused through a keepalive reload.
 
 **Update the extension.** Run `hearth browser install`. If the extension is disconnected,
 click **Connect** or restart Chrome with startup enabled. Check `hearth browser status`
@@ -626,7 +626,7 @@ a visitor check with the same real pieces. The public reader meets a one-button 
 a local shop page; the fixture profile holds the shop's cookie and receives the product.
 It checks the CLI and MCP reads, the listed site before connecting and the retry after,
 a page where the profile also gets the check, a path outside the limit (the fixture
-server receives no request carrying the cookie) and the hourly ceiling. A successful Amazon US read was also reported. The expanded catalog was
+server receives no request carrying the cookie) and the hourly ceiling. The expanded catalog was
 exercised with synthetic connected captures and a disposable fixture profile.
 
 MCP's opt-in is a client feature switch, not a boundary against a local agent that can
@@ -638,7 +638,7 @@ request and records the cooldown.
 
 These tests establish the synthetic mechanism. Real applications may depend on blocked
 frames or service workers, and JavaScript can still issue requests with side effects
-(for example marking a notification read). The tests used disposable browser profiles.
+(for example marking a notification read).
 
 The extension reuses the owned-tab and fixed-identity design from Microsoft's
 [Apache-2.0 Playwright extension](https://github.com/microsoft/playwright/blob/1a8c66d5ab4d38a438a5af196fb85bb2f6cebd26/packages/extension/src/ownedTab.ts).

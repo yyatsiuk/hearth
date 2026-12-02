@@ -24,10 +24,10 @@ PageSift | 106 | 87 | 48 | 74.9% | 242.5
 Firecrawl | 106 | 106 | 72 | 98.6% | 947.0
 ```
 
-To rescore the original reader outputs, use the following command on the benchmark machine. Elsewhere, point each argument at a reader export. Any two or more readers can be compared. Use `--cases-dir` before the subcommand to select another directory of Hearth case YAMLs.
+The original reader exports are not in the repository. If you have them, set `base` to their parent directory and run the commands below. For a new comparison, supply exports from any two or more readers. Use `--cases-dir` before the subcommand to select another directory of Hearth case YAMLs.
 
 ```sh
-base="$HOME/.hearth/evals/reader-comparison/2026-11-15-16"
+base="/path/to/reader-exports"
 uv run python evals/tools/compare_readers.py score \
   --reader "Hearth=$base/Hearth" --reader "wigolo=$base/wigolo" \
   --reader "PageSift=$base/PageSift" --reader "Firecrawl=$base/Firecrawl" \

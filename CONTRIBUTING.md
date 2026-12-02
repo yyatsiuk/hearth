@@ -53,6 +53,7 @@ at roughly 60–80% is the target.
 
 Extraction quality is measured, not argued. Cases live in `evals/cases/*.yaml`: a URL,
 verbatim strings that must appear, boilerplate that must not, and structure checks.
+The snapshots are stored locally. If you have none, capture the pages once before scoring them offline.
 
 ```bash
 uv run hearth eval capture            # store a snapshot of every case (~/.hearth/evals)

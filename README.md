@@ -1,12 +1,12 @@
 # hearth
 
-hearth gives an AI agent the web as Markdown: it searches, reads pages in a hidden Google
-Chrome, reads files and site APIs, and returns passages sized for a context window, with
-their sources and dates. It is an MCP server and a command line for Claude Code, Codex,
-Cursor, Claude Desktop or any other MCP client. It runs on your own Mac and needs no API key.
-It reports a detected bot check, login wall or empty search as such. Detection is heuristic.
-The [recovery evaluation](docs/evals/browser-recovery-2026-11-20.md) records a page index
-mistaken for content. Version 0.1.0 is alpha.
+hearth gives an AI agent the web as Markdown from your own Mac, through an MCP server and a command line.
+It searches the web, reads pages in a hidden Chrome window, and reads files and site APIs. It returns passages sized for a context window, with their sources and available dates.
+It needs no API key or hosted service between your agent and the web. Where you grant access, hearth reads through your signed-in Chrome so your agent can reach pages only you can open.
+On [150 public benchmark questions](docs/BENCHMARKS.md), the same model answered 127 correctly with hearth, 127 with Claude Code's built-in search and fetch, and 111 with a common free toolset.
+hearth reports a detected bot check, login wall or empty search as such. Detection is heuristic. The [recovery evaluation](docs/evals/browser-recovery-2026-11-20.md) records a page index mistaken for content.
+hearth does not solve CAPTCHAs or rotate identities. When a site presents a check you can pass and policy allows it, `hearth unlock` opens it for you.
+Version 0.1.0 is alpha.
 
 ## Quick start
 

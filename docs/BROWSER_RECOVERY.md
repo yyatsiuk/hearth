@@ -100,8 +100,8 @@ enabled, all 60 required control passages survived. The threshold for a held-out
 confirmation was ten gains.
 
 In the [November 20 comparison](evals/browser-recovery-2026-11-20.md), recovery met the
-decision rule on both halves. The audit credited 23 gains across 11 hosts with one kind
-of check. It also found a false success. Both ordinary reads of a paper returned an
+decision rule on both halves. In that study, recovery gained 23 reads across 11 hosts
+with the same kind of check. One apparent success was a miss. Both ordinary reads of a paper returned an
 archived PDF, while the recovery read returned only page numbers. The recovery text
 check now requires alphabetic content.
 
