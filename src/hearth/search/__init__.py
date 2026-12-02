@@ -39,6 +39,7 @@ from hearth.search.parsing import (
     engine_query,
     has_search_syntax,
     routed_options,
+    site_content_words,
     site_filter,
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
@@ -321,7 +322,8 @@ class SearxngClient:
         if model_applies(model, requested, failed) and model is not None:
             lists.sort(key=lambda item: model.engines.index(item.engine))
             extra.sort(key=lambda item: model.engines.index(item.engine))
-        all_fused = fuse(lists, additional=extra)
+        terms = site_content_words(query) if options.site else frozenset()
+        all_fused = fuse(lists, additional=extra, terms=terms)
         if active_site.active:
             fused = tuple(item for item in all_fused if active_site.allows(item.result.url))
             dropped = len(

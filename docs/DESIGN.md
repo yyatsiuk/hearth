@@ -1134,6 +1134,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - Hearth asks each engine for its list separately and resolves `categories` locally. With `--site`
   it combines the operator query with the original query filtered to the site. CLI JSON includes
   each engine's best rank per page. When both forms return on-site listings, their best positions enter the fusion formula.
+  With `--site`, the excerpt covering the most distinct query words is used for the content filter.
 - A search does not wait for a stalled engine: one with no answer `search.straggler_wait_s`
   (2.5 s) after the start is given up once more than half the engines have answered with
   results. Its health line gives the elapsed wait and identifies Hearth's cutoff. On a plain,
