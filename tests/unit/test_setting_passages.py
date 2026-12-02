@@ -108,3 +108,56 @@ def test_exact_identifier_wins_when_spaced_spelling_defines_a_different_setting(
     )
     answer = select(page, "What is the default weight of page_weight?", 30000)
     assert "three pounds" in answer.text and "nine pounds" not in answer.text
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "snapshotRetryCount",
+        "snapshot_retry_count",
+        "snapshot-retry-count",
+        ".spec.snapshotRetryCount",
+    ],
+)
+def test_a_spaced_field_heading_outweighs_a_literal_reference_to_an_example(spelling: str) -> None:
+    page = (
+        "# Replication guide\n\n## Recovery tips\n\n"
+        f"Use {spelling} to control failover. For example, set {spelling} to 17."
+        "\n\n## Snapshot Retry Count\n\n"
+        "Snapshot Retry Count governs a recovery operation. It defaults to 93."
+        "\n\n## Other settings\n\n" + "The default depends on the equipment. " * 90
+    )
+    picked = select(page, f"What is the default {spelling}?", 30000)
+    assert "It defaults to 93." in picked.text
+    assert "to 17." not in picked.text
+    assert "equipment" not in picked.text
+
+
+def test_a_field_qualifier_must_agree_with_its_owning_heading() -> None:
+    page = (
+        "# Guide\n\n## Metadata\n\n### Snapshot Retry Count\n\nThe field defaults to 15."
+        "\n\n## Spec\n\n### Snapshot Retry Count\n\nThe field defaults to 93."
+        "\n\n## Examples\n\nSet .other.snapshotRetryCount to 11 for this example." + _OTHER
+    )
+    read = blocks(page, 30000)
+    assert not setting_passage(read, "What is the default .other.snapshotRetryCount?", 30000)
+    result = select(page, "What is the default .spec.snapshotRetryCount?", 30000).text
+    assert "93." in result and "15." not in result
+
+
+def test_normalized_heading_does_not_claim_a_detail_outside_that_section() -> None:
+    page = (
+        "# Guide\n\n## Snapshot Retry Count\n\nThe field counts consecutive failures."
+        "\n\n## Recovery\n\nTo recover corrupted journal records, keep snapshotRetryCount below 11."
+        + _OTHER
+    )
+    q = "How do I recover corrupted journal records with snapshotRetryCount?"
+    assert "below 11" in select(page, q, 30000).text
+
+
+def test_a_flat_reference_to_two_owners_cannot_identify_a_field_heading() -> None:
+    page = (
+        "# Guide\n\n## Examples\n\nThese examples use .alpha.coilGap and .beta.coilGap."
+        "\n\n## Coil Gap\n\nIt defaults to three millimetres." + _OTHER
+    )
+    assert not setting_passage(blocks(page, 30000), "What is the default .alpha.coilGap?", 30000)

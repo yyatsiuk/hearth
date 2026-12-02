@@ -18,7 +18,11 @@ def explained_example(
     for candidate in ranked[:5]:
         start, end = candidate.unit.indices[0], candidate.unit.indices[-1]
         first = page[start]
-        if first.kind != "prose" or not first.path:
+        if (
+            first.kind != "prose"
+            or not first.path
+            or first.path != page[ranked[0].unit.indices[0]].path
+        ):
             continue
         indices = list(candidate.unit.indices)
         if page[end].kind != "code":

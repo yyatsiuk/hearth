@@ -386,8 +386,16 @@ def selection(
         script_question(original_query)
         and seen is None
         and not full_requested()
-        and reading_size(markdown) > _SHORT_PAGE
-        and (script := script_answer(markdown, original_query, max_chars, words, names))
+        and (
+            script := script_answer(
+                markdown,
+                original_query,
+                max_chars,
+                words,
+                names,
+                whole=reading_size(markdown) <= _SHORT_PAGE and len(markdown) <= max_chars,
+            )
+        )
     ):
         chosen = script
     elif asked.whole and absent and set(absent) == set(asked.terms):
@@ -567,7 +575,7 @@ def _selection(  # noqa: PLR0911 - each match returns its own source passages
     compact = reading_size(markdown) > _SHORT_PAGE and seen is None and not full_requested()
     if compact:
         original = layout_prose(original)
-        answer = (
+        passages = (
             article_byline(original, query)
             or author_summary(original, query, max_chars)
             or compared_sections(original, query)
@@ -575,8 +583,8 @@ def _selection(  # noqa: PLR0911 - each match returns its own source passages
             or setting_passage(original, query, max_chars)
             or lifecycle_passages(original, query, max_chars)
         )
-        if answer:
-            chosen = _focused_selection(answer, seen, total, limit=max_chars)
+        if passages:
+            chosen = _focused_selection(passages, seen, total, limit=max_chars)
             if not _bare(chosen.excerpt):
                 return with_other_matches(chosen, original, query, names)
     expanded, required = prepare_preformatted(original, query, piece_limit)

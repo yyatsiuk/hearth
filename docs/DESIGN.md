@@ -860,12 +860,12 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   list items with their values (`passage_value_items.py`); a value with the line that dates
   it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
 - **Ranking otherwise.** A named entry wins among siblings with shared fields, even on a fitting page. Document link labels can identify a downloads section. English how-to questions can name a gerund heading. A partial match yields to prose covering more of the question than the section opening.
-  Otherwise distinct content words, phrases and local headings rank passages. Words shared by most sections carry little weight.
-  Question grammar adds no weight. A passage follows the best one when it covers another part of the question.
+  Distinct words, phrases and local headings rank passages. Words in most sections carry little weight. A declared setting wins over a mention, including when its complete camelCase, snake_case or kebab-case name is the heading’s words in order. An explicit comparison can identify two peer entries.
+  Question grammar adds no weight. An ordinary lowercase English word matches regular s/es/ies, ed/ied and ing forms in either direction, including silent-e and doubled-final-consonant spellings, from a base of at least three letters. Quoted terms, identifiers, flags and numbers keep their literal spelling.
   Related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
-  run of letters, including Hangul compounds. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
+  run of letters, including Hangul compounds. Running Han, Kana and Hangul questions also match contiguous pairs and triples in the page or its headings, weighted by their frequency. On German pages a noun prefix of at least five letters can match a compound or inflection.
 - **Pages with facts.** Product reads within budget can return the requested fields, including stated selector values, and a named table together with its matching FAQ answer.
   Longer product reads and focused place or job reads lead with the page's facts (section 5).
   Hours questions keep the hours, closure notices and address together (`passage_hours.py`).
@@ -877,7 +877,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
   A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
   names up to four omitted matching sections and offers a whole-page save only for an incomplete view. For a single-page question, a short page (up to 2,400 English-equivalent characters, about 400 words) can stay whole.
-  A weak match on a longer page returns short partial passages and an outline hint. Explicit full views and release-wide requests retain their fitting context.
+  A ranked excerpt covers a content term when its shown heading, prose or stated field value supplies it. A technical name in the reply title can supply the subject. For uncovered terms the reader continues in the matched section within 1,500 characters. A weak subject match favors lead prose, and one outline hint gives the next command. Explicit full views and release requests retain their context.
   A focused reply counts the other matching sections. A cached copy states its age, and a "latest" question
   on a copy over a day old names the caller’s refresh option. `offset` conflicts with `query`; `section` narrows
   before ranking. `evals/tools/focused_reads.py` checks stored replies offline.

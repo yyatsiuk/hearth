@@ -1,6 +1,7 @@
 """Read a named option from its declaration through its own explanatory paragraphs."""
 
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from itertools import groupby
@@ -12,7 +13,8 @@ from hearth.passage_ranking import Hit, _matcher
 from hearth.passage_table_headers import cells
 
 _NAME = r"(?:--?)?[A-Za-z][\w-]*"
-_TOKEN = re.compile(r"(?<![\w.-])" + _NAME + r"(?!\w|[.-]\w)")
+_PATH = r"\.?[A-Za-z][\w-]*(?:\.[A-Za-z][\w-]*)+"
+_TOKEN = re.compile(rf"(?<![\w.-])(?:{_PATH}|{_NAME})(?!\w|[.-]\w)")
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _LABEL = re.compile(r"^\s*(?P<item>[-*+]\s+)?\*\*`?(" + _NAME + r")`?\*\*(?(item)(?:\s|$)|$)")
 _OPTION = r"--?[A-Za-z0-9][\w-]*"
@@ -27,7 +29,7 @@ def _parts(name: str) -> str:
 
 
 def _identifier(word: str) -> bool:
-    return bool(word.startswith("-") or "_" in word or _CAMEL.search(word) or word.isupper())
+    return bool(any(mark in word for mark in "._-") or _CAMEL.search(word) or word.isupper())
 
 
 def _declared(name: str, source: str) -> bool:
@@ -43,6 +45,7 @@ def _declared(name: str, source: str) -> bool:
 class _Asked:
     literals: frozenset[str]
     names: frozenset[str]
+    spellings: tuple[str, ...]
     prose: str
 
     @classmethod
@@ -53,7 +56,8 @@ class _Asked:
         # identifier interrupt it: "--open-full" cannot name "--open".
         return cls(
             frozenset(t if t.startswith("-") else t.lower() for t in terms),
-            frozenset(_parts(t) for t in identifiers if not t.startswith("-")),
+            frozenset(_parts(t.rsplit(".", 1)[-1]) for t in identifiers if not t.startswith("-")),
+            tuple(t for t in identifiers if not t.startswith("-")),
             " " + " ".join(t.lower() if t.isalpha() else "/" for t in terms) + " ",
         )
 
@@ -107,7 +111,9 @@ def _heading(title: str, asked: _Asked) -> str:
     name = _HEADING.sub("", text_read(title)).strip("` ")
     if opt := _flag(name, asked):
         return opt
-    return name if re.fullmatch(r"[a-zA-Z][\w-]*(?: [a-zA-Z][\w-]*){0,5}", name) else ""
+    return (
+        name if re.fullmatch(rf"(?:{_PATH}|[a-zA-Z][\w-]*(?: [a-zA-Z][\w-]*){{0,5}})", name) else ""
+    )
 
 
 def _entries(page: tuple[Block, ...], asked: _Asked) -> Iterator[_Entry]:
@@ -195,6 +201,42 @@ def _passage(entry: _Entry, match: Callable[[str], Hit], query: str) -> tuple[Bl
     return (label, *picked) if label else picked
 
 
+def _spelling(entry: _Entry, asked: _Asked, unique: bool, page: tuple[Block, ...]) -> str:
+    """Resolve the question spelling that a declaration earns, including its owner."""
+    name = _parts(entry.name)
+    if (entry.name if entry.name.startswith("-") else entry.name.lower()) in asked.literals:
+        return entry.name
+    for term in asked.spellings:
+        owner, _, leaf = term.lstrip(".").rpartition(".")
+        if _parts(leaf) != name:
+            continue
+        if not owner:
+            return term
+        block = entry.label or next(iter(entry.body), None)
+        if block is None:
+            continue
+        parents = [_parts(text_read(h.title).strip("`.")) for h in block.path]
+        if parents and parents[-1] == name:
+            parents.pop()
+        wanted = [_parts(part) for part in owner.split(".")]
+        if parents[-len(wanted) :] == wanted:
+            return term
+        # A flat manual may print the full path in examples and the leaf as the
+        # heading. It identifies that entry only if the leaf has no other owner.
+        if len(parents) <= 1 and unique:
+            pattern = re.compile(
+                rf"(?<![\w.-])\.?((?:[a-z][\w-]*\.)+){re.escape(leaf)}(?!\w|[.-]\w)", re.I
+            )
+            owners = {
+                m[1][:-1].casefold() for b in page for m in pattern.finditer(text_read(b.text))
+            }
+            if owners == {owner.casefold()}:
+                return term
+    # The reverse spelling, a prose question about spool pressure and a heading
+    # `spool_pressure`, supplies all its separate words as evidence.
+    return name if f" {name} " in asked.prose else ""
+
+
 def setting_passage(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     """Prefer a manual's definition over references to the same option in other entries."""
     asked = _Asked.read(query)
@@ -203,16 +245,19 @@ def setting_passage(page: tuple[Block, ...], query: str, limit: int) -> tuple[Bl
         return ()
     # "spool_load" may be printed as "Spool Load". If the manual defines both
     # forms separately, the definition spelled exactly as asked takes precedence.
+    counts = Counter(_parts(e.name) for e in entries)
     literal = {_parts(e.name) for e in entries if e.name.lower() in asked.literals}
     match = _matcher(query, focused=True)
     answers: dict[str, list[tuple[frozenset[str], tuple[Block, ...]]]] = {}
     for entry in entries:
         if _parts(entry.name) in literal and entry.name.lower() not in asked.literals:
             continue
-        if not (excerpt := _passage(entry, match, query)):
+        spelling = _spelling(entry, asked, counts[_parts(entry.name)] == 1, page)
+        if not spelling or not (excerpt := _passage(entry, match, query)):
             continue
-        found = match(entry.name).terms.union(*(match(b.text).terms for b in excerpt))
-        answers.setdefault(entry.name.lower(), []).append((found, excerpt))
+        named = match(spelling).terms
+        found = named.union(*(match(b.text).terms for b in excerpt))
+        answers.setdefault(spelling.lower().lstrip("."), []).append((found, excerpt))
     if not answers or len(answers) > 3:
         return ()
     requested = match(query).terms
@@ -227,7 +272,7 @@ def setting_passage(page: tuple[Block, ...], query: str, limit: int) -> tuple[Bl
     # Otherwise each definition is needed for what it says about its own option.
     winners.sort(key=lambda item: len(item[0]), reverse=True)
     found, excerpt = winners[0]
-    if requested - found and len(found) == 1:
+    if requested - found and len(found) <= 1:
         return ()
     if len(winners) > 1 and not set(answers) <= found:
         excerpt = tuple(sorted({b for _, group in winners for b in group}, key=lambda b: b.start))

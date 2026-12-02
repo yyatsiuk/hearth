@@ -12,7 +12,7 @@ def _handbook() -> str:
 def test_an_uncovered_property_keeps_the_subjects_following_explanation() -> None:
     source = _handbook() + (
         "\n\n## Drift controls\n\nUse the inertia regulator to keep the flywheel moving."
-        "\n\nIt leaves the workshop at three turns per cycle."
+        "\n\nA spring turns with the shaft.\n\nIt leaves the workshop at three turns per cycle."
     )
     excerpt = select(source, "What is the calibration of the inertia regulator?", 30_000)
     assert "three turns per cycle" in excerpt.text
@@ -79,3 +79,26 @@ def test_a_worked_example_keeps_its_explanation_for_a_two_part_question() -> Non
         source, "How do I make a latch with 42 pins, and why can the opening vary?", 30_000
     )
     assert "latch pins=42" in excerpt.text and "metal expands" in excerpt.text
+
+
+def test_a_byline_does_not_answer_who_wrote_a_cited_work() -> None:
+    text = (
+        "# Goldfinch conservation\n\nArden Vale\n 17 October 2001"
+        "\n\n## Documents\n\nJules Blue published the Goldfinch habitat report in 1998.\n\n"
+        + _handbook()
+    )
+    result = select(text, "Who published the Goldfinch habitat report?", 30_000)
+    assert "Jules Blue" in result.text
+
+
+def test_a_complete_explanation_outranks_an_unrelated_worked_example() -> None:
+    source = (
+        "## Calibration\n\nAdjust the cobalt spindle with a dial gauge. The spring compensates "
+        "for thermal drift as the crank warms.\n\n## Storage\n\nKeep spare parts dry because water "
+        "rusts brass.\n\nIn Listing 8-1, the cobalt spindle is in storage.\n\n```\nwipe copper\n```"
+        "\n\nListing 8-1: cobalt spindle storage.\n\n" + _handbook()
+    )
+    text = select(
+        source, "How do I adjust the cobalt spindle and why does the crank warm?", 30_000
+    ).text
+    assert "dial gauge" in text and "rusts brass" not in text

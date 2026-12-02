@@ -99,10 +99,10 @@ def _lead(page: tuple[Block, ...], query: str, words: set[str]) -> list[int]:
 def _choose(
     page: tuple[Block, ...], ranked: list[_Match], budget: Budget, native: set[str], lead: list[int]
 ) -> set[str]:
-    best = ranked[0]
+    best = next((m for m in ranked if budget.add(m.index)), None)
+    if best is None:
+        return set()
     covered = set(best.hits)
-    if not budget.add(best.index):
-        return covered
     if not native <= covered and page[best.index].kind == "prose":
         for i in lead:
             budget.add(i)
@@ -126,7 +126,7 @@ def _choose(
 
 
 def script_answer(
-    markdown: str, query: str, limit: int, total: int, names: dict[int, str] | None
+    markdown: str, query: str, limit: int, total: int, names: dict[int, str] | None, *, whole: bool
 ) -> Selection | None:
     """Two or more consecutive letters are evidence; an isolated character never is."""
     query = text_read(query)
@@ -143,6 +143,8 @@ def script_answer(
     ranked = _rank(page, query, words, native)
     if not ranked:
         return None
+    if whole:
+        return Selection(Excerpt(markdown, True, total, total, ()), page)
     budget = Budget(page, room)
     covered = _choose(page, ranked, budget, native, _lead(page, query, words))
     if not budget.chosen:

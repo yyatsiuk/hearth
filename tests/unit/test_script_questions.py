@@ -85,3 +85,11 @@ def test_sentence_end_inside_bracketed_reference_remains_indivisible() -> None:
     link = "[文面です。別の文です。](https://example.org/doc)"
     pieces = [part for _, part in prose_parts("開館。閉館。" + link + "続けます。", 12)]
     assert any(link in part for part in pieces)
+
+
+def test_short_page_stays_whole_and_reports_a_real_heading_match() -> None:
+    text = "# 貸出品\n\n受付はホールです。\n\n## 貸出期限\n\n引き渡し日から十四日です。"
+    answer = select(text, "貸出期限は何日ですか", 1000)
+    assert answer.matched and not answer.weak and answer.text == text
+    unrelated = select(text, "水温は何度ですか", 1000)
+    assert not unrelated.matched and unrelated.text == text

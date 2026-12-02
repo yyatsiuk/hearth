@@ -30,8 +30,18 @@ def article_byline(page: Sequence[Block], query: str) -> tuple[Block, ...]:
         return ()
     match = _matcher(query, focused=True)
     title = first.path[-1].title
-    if not match(title).terms and not re.search(
-        r"\b(?:this|the) (?:article|post|paper)\b", query, re.I
+    # "Who published the habitat survey?" can ask about a work cited by the
+    # article. Every non-bibliographic subject in the query must name this title.
+    subject = (
+        match(query).terms
+        - match(
+            "write wrote written author authors authored published publication date by "
+            "article paper report blog post announcement about titled"
+        ).terms
+    )
+    if subject - match(title).terms or (
+        not subject
+        and not re.search(r"\b(?:this|the) (?:article|post|paper|report)\b", query, re.I)
     ):
         return ()
     lines = first.text.strip().splitlines()
@@ -82,22 +92,19 @@ def partial_context(
     page: tuple[Block, ...],
     ranked: Sequence[Candidate],
     selected: Sequence[int],
-    query: str,
     limit: int,
-    title: str,
+    query: str,
+    asked: frozenset[str],
+    match: Callable[[str], Hit],
 ) -> tuple[tuple[Block, ...], bool]:
-    """Use the printed heading and passage to check coverage, even after taking a partial unit."""
+    """Read on from the strongest incomplete passage under a map-sized budget."""
     visible = tuple(page[i] for i in selected)
     if not visible:
-        return visible, False
-    match = _matcher(query, focused=True)
-    # A technical subject printed in the reply title already identifies the manual.
-    named = " ".join(re.findall(r"(?<!\w)(?:[A-Z][A-Z0-9_]+|[a-z]+[A-Z]\w*)\b", query))
-    asked = match(query).terms - (match(title).terms & match(named).terms)
+        return visible, True
     text = assemble(visible)[0]
-    if asked <= match(text).terms | stated(text):
-        return visible, False
-    room = min(limit, MAP_CHARS)
+    # The URL, status, query, source delimiters and return instructions also occupy
+    # roughly a third of the map-sized reply. Keep that space when adding context.
+    room = min(limit, 2 * MAP_CHARS // 3)
     chosen = Budget(page, room)
     lead = _subject_lead(page, query)
     anchor = next((i for c in ranked for i in c.unit.indices if i in selected), selected[0])
@@ -112,8 +119,9 @@ def partial_context(
         return (page[lead],), True
     if lead is not None and lead not in selected and page[lead].path == page[anchor].path:
         # The introduction identifies the people referred to later by surname.
-        chosen.add(lead)
-        chosen.add(anchor)
+        with_lead = Budget(page, min(limit, MAP_CHARS))
+        if with_lead.add(*sorted((lead, anchor))):
+            chosen = with_lead
     elif len(text) > room:
         needed = asked - match(page[anchor].text).terms
         result = tuple(
@@ -127,13 +135,23 @@ def partial_context(
         chosen.add(i)
     if not chosen.chosen:
         return visible, True
-    # Read adjacent explanatory prose in the same section. A low-scoring unrelated
-    # chapter cannot explain the subject just because it happens to use another keyword.
-    for neighbor in (anchor + 1, anchor - 1):
-        if 0 <= neighbor < len(page) and page[neighbor].path == page[anchor].path:
-            block = page[neighbor]
-            if ordinary_paragraph(block) and (match(block.text).terms or neighbor == anchor + 1):
-                chosen.add(neighbor)
+    # Once the subject is located, its own continuous explanation can give the
+    # missing fact several paragraphs later, without ever naming that fact.
+    owner = page[anchor].path
+    for neighbor in range(anchor + 1, len(page)):
+        block = page[neighbor]
+        if block.path != owner or not ordinary_paragraph(block) or not chosen.add(neighbor):
+            break
+        if asked <= match(assemble(tuple(page[i] for i in chosen.chosen))[0]).terms:
+            break
+    previous = anchor - 1
+    if (
+        previous >= 0
+        and page[previous].path == owner
+        and ordinary_paragraph(page[previous])
+        and match(page[previous].text).terms
+    ):
+        chosen.add(previous)
     result = tuple(page[i] for i in chosen.chosen)
     text = assemble(result)[0]
     return result, not asked <= match(text).terms | stated(text)
@@ -175,7 +193,19 @@ def complete_partial(
     limit: int,
     title: str,
 ) -> tuple[tuple[Block, ...], bool]:
+    match = _matcher(query, focused=True)
+    named = " ".join(re.findall(r"(?<!\w)(?:[A-Z][A-Z0-9_]+|[a-z]+[A-Z]\w*)\b", query))
+    asked = match(query).terms - (match(title).terms & match(named).terms)
+    text = assemble(visible)[0]
+    if asked <= match(text).terms | stated(text):
+        return visible, False
     if example := explained_example(page, ranked, query, min(MAP_CHARS, limit)):
-        return example, False
+        return example, not asked <= match(assemble(example)[0]).terms
     indices = {id(b): i for i, b in enumerate(page)}
-    return partial_context(page, ranked, [indices[id(b)] for b in visible], query, limit, title)
+    # A list or table clipped to the caller's remaining budget is a fresh block.
+    # Keep those exact shown rows, which may be the only part of the unit that fits.
+    if any(id(b) not in indices for b in visible):
+        return visible, True
+    return partial_context(
+        page, ranked, [indices[id(b)] for b in visible], limit, query, asked, match
+    )
