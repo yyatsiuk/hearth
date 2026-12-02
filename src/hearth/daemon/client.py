@@ -276,10 +276,14 @@ class ServiceClient:
 
     async def evidence(self, request: EvidenceRequest) -> EvidenceAnswer:
         """Search and read in one call; a daemon from before it answers 404 (ServiceError)."""
-        return EvidenceAnswer.model_validate(await self.request("POST", "/v1/evidence", request))
+        answer = EvidenceAnswer.model_validate(await self.request("POST", "/v1/evidence", request))
+        return answer.model_copy(
+            update={"search": answer.search.for_limit(request.options.max_results)}
+        )
 
     async def search(self, request: SearchRequest) -> SearchResponse:
-        return SearchResponse.model_validate(await self.request("POST", "/v1/search", request))
+        response = SearchResponse.model_validate(await self.request("POST", "/v1/search", request))
+        return response.for_limit(request.options.max_results)
 
     async def search_engines(self) -> tuple[str, ...]:
         return TypeAdapter(tuple[str, ...]).validate_python(
@@ -287,9 +291,10 @@ class ServiceClient:
         )
 
     async def batch_search(self, request: BatchSearchRequest) -> tuple[SearchResponse, ...]:
-        return TypeAdapter(tuple[SearchResponse, ...]).validate_python(
+        responses = TypeAdapter(tuple[SearchResponse, ...]).validate_python(
             await self.request("POST", "/v1/batch-search", request)
         )
+        return tuple(r.for_limit(request.options.max_results) for r in responses)
 
     async def map(self, request: MapRequest) -> tuple[str, ...]:
         return TypeAdapter(tuple[str, ...]).validate_python(

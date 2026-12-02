@@ -88,7 +88,7 @@ async def replay(client: SearxngClient, record: dict[str, Any]) -> list[str]:
     return [r.url for r in response.results]
 
 
-async def run(split: str, output: Path) -> None:
+async def run(split: str, output: Path, engines: tuple[str, ...] = ()) -> None:
     rows = {}
     client = offline_client()
     try:
@@ -97,6 +97,8 @@ async def run(split: str, output: Path) -> None:
                 continue
             raw = path.read_bytes()
             record = json.loads(raw)
+            if engines:
+                record["requested"] = engines
             urls = await replay(client, record)
             rows[path.stem] = {
                 "urls": urls,
@@ -176,6 +178,9 @@ def main() -> None:
     runner = modes.add_parser("run")
     runner.add_argument("--split", required=True, choices=("public", "held-out"))
     runner.add_argument("--output", required=True, type=Path)
+    runner.add_argument(
+        "--engines", help="comma-separated engine mix to replay from the same saved pools"
+    )
     comparer = modes.add_parser("compare")
     comparer.add_argument(
         "--judged-only",
@@ -186,7 +191,10 @@ def main() -> None:
         comparer.add_argument(f"--{flag}", required=True, type=Path)
     args = parser.parse_args()
     if args.mode == "run":
-        asyncio.run(run(args.split, args.output))
+        engines = tuple(e.strip() for e in args.engines.split(",")) if args.engines else ()
+        if set(engines) - set(ENGINE_ORDER) or len(engines) != len(set(engines)):
+            parser.error("--engines must name distinct recorded engines")
+        asyncio.run(run(args.split, args.output, engines))
     else:
         compare(args.before, args.after, args.changed, judged_only=args.judged_only)
 

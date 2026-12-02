@@ -95,6 +95,7 @@ def bound_batch_response(response: SearchResponse) -> SearchResponse:
         engines=_health(response),
         warnings=warnings,
         cached=response.cached,
+        requested_results=response.requested_results,
     )
     if len(limited.model_dump_json().encode("utf-8")) <= QUERY_BUDGET_BYTES:
         return limited
@@ -102,10 +103,11 @@ def bound_batch_response(response: SearchResponse) -> SearchResponse:
     return SearchResponse(
         query=response.query[:4096],
         results=tuple(
-            SearchResult(title=r.title[:100], url=r.url, snippet=r.snippet[:200])
+            SearchResult(title=r.title[:100], url=r.url, snippet=r.snippet[:200], engines=r.engines)
             for r in results[:10]
         ),
         engines=_health(response)[:20],
         warnings=warnings,
         cached=response.cached,
+        requested_results=response.requested_results,
     )

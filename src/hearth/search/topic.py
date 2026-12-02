@@ -88,9 +88,9 @@ def _address_words(url: str) -> list[str]:
 class _Words:
     """One result's words: its title, snippet and address."""
 
-    def __init__(self, raw: RawResult) -> None:
-        address = _address_words(raw.url)
-        self.words = frozenset(tokens(f"{raw.title} {raw.content}")) | frozenset(address)
+    def __init__(self, title: str, snippet: str, url: str) -> None:
+        address = _address_words(url)
+        self.words = frozenset(tokens(f"{title} {snippet}")) | frozenset(address)
         self.skeletons = frozenset(s for s in map(skeleton, address) if len(s) >= 3)
 
     def share(self, term: str) -> bool:
@@ -109,7 +109,11 @@ def _agree(one: str, other: str) -> bool:
 
 
 def on_topic(terms: Sequence[str], raw: RawResult) -> bool:
-    words = _Words(raw)
+    return matches_topic(terms, raw.title, raw.content, raw.url)
+
+
+def matches_topic(terms: Sequence[str], title: str, snippet: str, url: str) -> bool:
+    words = _Words(title, snippet, url)
     return any(words.share(term) for term in terms)
 
 

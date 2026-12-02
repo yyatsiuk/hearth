@@ -445,7 +445,11 @@ class SQLiteCache:
 
     async def get_search(self, query: str, options: SearchOptions) -> SearchResponse | None:
         response = await self._load("searches", _search_key(query, options), SearchResponse)
-        return response.model_copy(update={"cached": True}) if response is not None else None
+        return (
+            response.model_copy(update={"cached": True, "requested_results": options.max_results})
+            if response is not None
+            else None
+        )
 
     async def put_search(
         self,
@@ -455,7 +459,7 @@ class SQLiteCache:
         *,
         day: date | None = None,
     ) -> None:
-        if not response.results or response.degraded or response.warnings:
+        if response.warnings or response.for_limit(options.max_results).status != "ok":
             return
         await self._store(
             "searches",
@@ -491,4 +495,5 @@ def _search_key(query: str, options: SearchOptions, day: date | None = None) -> 
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
     # also changes both ends of the window, so previously future pages can enter it.
     stamp = (day or datetime.now(UTC).date()).isoformat() if options.time_range else None
-    return _key(["listings-v2", query, dumped, stamp])
+    # v2 stored a local wait cutoff as an upstream failure, sometimes with a nominal wait time.
+    return _key(["listings-v3", query, dumped, stamp])
