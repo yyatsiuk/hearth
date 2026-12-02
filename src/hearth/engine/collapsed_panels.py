@@ -430,6 +430,27 @@ def _drop_empty_controls(
     bodies.update(dict.fromkeys(remove))
 
 
+def _caption_selected(
+    selected_tabs: list[Node],
+    targets: Mapping[str, tuple[Node, int] | None],
+    bodies: dict[int, Node | None],
+) -> None:
+    for tab in selected_tabs:
+        if target := targets.get(tab.attrs.get("aria-controls", "")):
+            panel = target[0]
+            label = _label(tab)
+            if (
+                panel.rect
+                and panel.attrs.get("role") == "tabpanel"
+                and label
+                and id(panel) not in bodies
+                and not _has_caption(panel, label)
+                and any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(panel))
+            ):
+                heading = Node("h3", children=(Node("#text", text=label),))
+                bodies[id(panel)] = replace(panel, children=(heading, *panel.children))
+
+
 def reading_panels(root: Node, *, include_images: bool = False, product: bool = False) -> Panels:
     bodies: dict[int, Node | None] = {}
     controls: dict[str, _Control] = {}
@@ -502,25 +523,9 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
             _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
     recovered = served_tabs(root, parents, {k for k in missing if isinstance(k, int)})
     bodies.update(recovered)
-    for tab in selected_tabs:
-        if target := targets.get(tab.attrs.get("aria-controls", "")):
-            panel = target[0]
-            label = _label(tab)
-            if (
-                panel.rect
-                and panel.attrs.get("role") == "tabpanel"
-                and label
-                and id(panel) not in bodies
-                and not _has_caption(panel, label)
-                and any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(panel))
-            ):
-                heading = Node("h3", children=(Node("#text", text=label),))
-                bodies[id(panel)] = replace(panel, children=(heading, *panel.children))
-
-    for key in recovered:
-        missing.pop(key, None)
+    _caption_selected(selected_tabs, targets, bodies)
     _drop_empty_controls(empty, parents, bodies, missing)
-    return Panels(bodies, tuple(missing.values()))
+    return Panels(bodies, tuple(name for key, name in missing.items() if key not in recovered))
 
 
 def _missing_targets(
