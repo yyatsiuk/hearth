@@ -16,7 +16,7 @@ Priority inside an entry:
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 # Headings whose entire section is kept first when an entry is cut (D4).
@@ -61,6 +61,7 @@ class Block:
     section_key: bool = False
     # Fence repair and the heading-only fallback may change what is displayed.
     original: str | None = None
+    continues_item: bool = False
 
     @property
     def identity(self) -> str:
@@ -86,12 +87,24 @@ def including(previous: Appearance | None, release: int, block: int) -> Appearan
 
 def repeat_markers(
     seen: Mapping[str, Appearance], release: int, item_blocks: Sequence[Block], kept: Sequence[int]
-) -> list[int]:
-    return [
-        i
-        for i in kept
-        if (appearance := seen[item_blocks[i].identity]).shared and appearance.first != (release, i)
-    ]
+) -> dict[int, str]:
+    """One marker for adjacent repeated paragraphs of the same list item (Kubernetes backports)."""
+    markers: dict[int, str] = {}
+    start = lines = 0
+    for i in kept:
+        block = item_blocks[i]
+        appearance = seen[block.identity]
+        if not appearance.shared or appearance.first == (release, i):
+            continue
+        if not block.continues_item or i - 1 not in markers:
+            start, lines = i, 0
+        lines += block.identity.count("\n") + 1
+        if i == start:
+            markers[i] = REPEATED
+        else:
+            markers[start] = f"[repeated above: {lines} lines]"
+            markers[i] = ""
+    return markers
 
 
 def blocks(notes: str) -> tuple[Block, ...]:
@@ -99,8 +112,10 @@ def blocks(notes: str) -> tuple[Block, ...]:
     # Stack of (Heading, matches_priority_heading) from outermost to innermost.
     stack: list[tuple[Heading, bool]] = []
     heading_id = 0
+    list_indent: int | None = None
     for text, level, original in _split(notes):
         if level is not None:
+            list_indent = None
             while stack and stack[-1][0].level >= level:
                 stack.pop()
             stack.append((Heading(heading_id, level, text), bool(HEADING_KEY_WORDS.search(text))))
@@ -108,6 +123,12 @@ def blocks(notes: str) -> tuple[Block, ...]:
             continue
         ancestors = tuple(h for h, _ in stack)
         in_key_section = any(flag for _, flag in stack)
+        indent = len(text) - len(text.lstrip(" \t"))
+        continues_item = list_indent is not None and indent > list_indent
+        if _ITEM.match(text):
+            list_indent, continues_item = indent, False
+        elif not continues_item:
+            list_indent = None
         result.append(
             Block(
                 text=text,
@@ -115,6 +136,7 @@ def blocks(notes: str) -> tuple[Block, ...]:
                 headings=ancestors,
                 section_key=in_key_section,
                 original=original,
+                continues_item=continues_item,
             )
         )
     if not result and stack:
@@ -125,13 +147,16 @@ def blocks(notes: str) -> tuple[Block, ...]:
 
 
 def render_blocks(
-    item_blocks: Sequence[Block], kept: Sequence[int], *, markers: Collection[int] = ()
+    item_blocks: Sequence[Block], kept: Sequence[int], *, markers: Mapping[int, str] | None = None
 ) -> list[str]:
     """Kept blocks in order, emitting every ancestor heading not already open."""
     lines: list[str] = []
     open_path: tuple[Heading, ...] = ()
     for index in kept:
         block = item_blocks[index]
+        text = markers.get(index, block.text) if markers else block.text
+        if not text:
+            continue
         common = 0
         for prev, curr in zip(open_path, block.headings, strict=False):
             if prev.id != curr.id:
@@ -140,15 +165,17 @@ def render_blocks(
         for heading in block.headings[common:]:
             lines.append(heading.text)
         open_path = block.headings
-        lines.append(REPEATED if index in markers else block.text)
+        lines.append(text)
     return lines
 
 
-def rendered_chars(item_blocks: Sequence[Block], kept: Sequence[int]) -> int:
+def rendered_chars(
+    item_blocks: Sequence[Block], kept: Sequence[int], *, markers: Mapping[int, str] | None = None
+) -> int:
     """Exact character count of `\"\\n\".join(render_blocks(item_blocks, kept))`."""
     if not kept:
         return 0
-    lines = render_blocks(item_blocks, kept)
+    lines = render_blocks(item_blocks, kept, markers=markers)
     return sum(map(len, lines)) + len(lines) - 1
 
 

@@ -24,7 +24,6 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from hearth.changes.notes import (
-    REPEATED,
     Appearance,
     Block,
     including,
@@ -88,13 +87,13 @@ def cut_marker(item: Item, kept: Sequence[int], *, shown_chars: int | None = Non
     return f"[notes cut: {omitted:,} of {total:,} chars left out{where}]"
 
 
-def entry_chars(item: Item, kept: Sequence[int], markers: Sequence[int] = ()) -> int:
+def entry_chars(item: Item, kept: Sequence[int], markers: Mapping[int, str] | None = None) -> int:
     """Exact rendered character length of one release entry for sorted `kept` indices."""
-    shown = rendered_chars(item.blocks, kept)
+    shown = rendered_chars(item.blocks, kept, markers=markers)
     length = len(item.title) + 1 + shown
     if len(kept) < len(item.blocks):
-        length += 1 + len(cut_marker(item, kept, shown_chars=shown))
-    return length - sum(len(item.blocks[i].text) - len(REPEATED) for i in markers)
+        length += 1 + len(cut_marker(item, kept, shown_chars=None if markers else shown))
+    return length
 
 
 def summary(items: Sequence[Item], collapsed: Sequence[int]) -> str:
@@ -410,7 +409,7 @@ def render_body(items: Sequence[Item], plan: Plan) -> str:
     for index in sorted(plan.kept):
         item = items[index]
         kept = sorted(plan.kept[index])
-        markers = set(repeat_markers(seen, index, item.blocks, kept))
+        markers = repeat_markers(seen, index, item.blocks, kept)
         lines = [item.title, *render_blocks(item.blocks, kept, markers=markers)]
         if len(kept) < len(item.blocks):
             lines.append(cut_marker(item, kept))

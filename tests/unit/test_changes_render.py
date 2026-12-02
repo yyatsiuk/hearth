@@ -498,3 +498,21 @@ def test_repaired_fence_is_compared_as_written() -> None:
     notes = _notes(render_changes(_report(_release("2.0", 2, opened), _release("1.0", 1, closed))))
     assert notes.count(closed) == 2
     assert "[repeated above]" not in notes
+
+
+def test_repeat_marker_counts_a_wrapped_item_up_to_its_distinct_backport_note() -> None:
+    shared = "- Fix the retry loop\n  after a timeout.\n\n  Keep pending writes\n  in their queue."
+    report = _report(
+        _release("2.0.1", 2, shared + "\n\n  See patch A."),
+        _release("1.0.1", 1, shared + "\n\n  See patch B."),
+    )
+    notes = _notes(render_changes(report))
+    assert notes.endswith("[repeated above: 4 lines]\n  See patch B.")
+    assert notes.count("- Fix the retry loop") == 1
+    assert "See patch A." in notes
+
+
+def test_distinct_repeated_paragraphs_each_get_a_marker() -> None:
+    body = "Retry interrupted downloads.\n\nResume from the saved offset."
+    report = _report(_release("2.0.1", 2, body), _release("1.0.1", 1, body))
+    assert _notes(render_changes(report)).endswith("[repeated above]\n[repeated above]")
