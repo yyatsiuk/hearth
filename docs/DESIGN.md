@@ -109,7 +109,7 @@ Each row is a decision with the alternative it beat and the reason.
 
 | # | Decision | Over | Why |
 |---|---|---|---|
-| 1 | Python 3.12, `uv`, `src/` layout | Node/TypeScript | The best libraries for the hard parts (Playwright, PDFium bindings). |
+| 1 | Python 3.12 and 3.13, `uv`, `src/` layout | Node/TypeScript | The best libraries for the hard parts (Playwright, PDFium bindings). |
 | 2 | One daemon on a Unix socket, thin MCP and CLI clients | An engine inside every MCP process | Several agent sessions run at once; one process shares browser capacity, cache and pacing. A socket with mode 0600 cannot be reached from the network or from a web page, unlike a localhost port. |
 | 3 | Real Google Chrome, headed and hidden in the background; ordinary reads announce automation | Headless Chromium | On a set of 24 protected or script-heavy pages, headless Chrome was refused on 22 and headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true; only the recovery tier changes automation markers (section 5, Browser recovery). |
 | 4 | Capture a `PageSnapshot` with CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node and covers shadow DOM and iframes. Layout is what separates content from page furniture on sites with no semantic class names. |
@@ -1464,7 +1464,7 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth` installs the reader. Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
+`uv tool install --python 3.13 git+https://github.com/yyatsiuk/hearth` installs the reader (3.12 also works). Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
 The wheel carries the Compose inputs; setup copies them to `$HEARTH_HOME/search`, writes a
 private secret once, uses a Compose project derived from that directory, and labels the
 service with the digest of the engine settings so a settings change recreates the container.
