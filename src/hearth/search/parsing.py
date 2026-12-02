@@ -217,7 +217,8 @@ def engine_language(query: str, options: SearchOptions) -> str | None:
     (`vl=lang_any`) it answered the Korean, Greek, Hebrew and German ones, two Ukrainian,
     the Russian and the Japanese one on topic; one Ukrainian query stayed unrelated
     (search/topic.py handles that). An ASCII query keeps the default, so English searches
-    do not change.
+    do not change. On 2026-12-01 with the same "all" setting, Yahoo's on-topic counts were
+    0/117 Korean results, 0/60 Greek and 0/58 Hebrew. That panel omitted German.
     """
     if options.lang:
         return options.lang

@@ -79,6 +79,17 @@ outgoing:
   enable_http2: true
 
 engines:
+  # 2026-12-01, isolated instance, same public questions per compared engine. On-topic
+  # listings / listings returned (all raw positions; twelve Chinese, twelve Japanese,
+  # twelve Korean queries on the three answering defaults, in that order):
+  #   yahoo 0/100, 11/109, 0/117; yandex 141/180, 106/180, 134/180;
+  #   naver 37/135, 79/194, 95/109. DuckDuckGo Web gave no rows in 12 probes across
+  #   scripts (HTTP 202). Naver found all three Traditional Chinese targets. The tested
+  #   Chinese alternative tied on two held-out queries. Keep CJK defaults and the override.
+  # Arabic: Yandex alone scored 47/60 vs 41/60 on six tuning questions and 19/20 vs 18/20
+  # on two held-out questions. One extra held-out listing and identical known-item ranks
+  # were too little evidence to adopt a separate route. Thai results remained poor.
+  # Per-engine ranks, times, failures and sampling: evals/search/scripts-r1.{csv,md}.
   # Measured 2026-11-16 from one home connection: 28 general engines, 24 queries each
   # (12 known-item, 12 long-tail). A hit is the right page in the top 5; the site's bare
   # front page under another page's title does not count:
