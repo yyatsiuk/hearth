@@ -1,7 +1,9 @@
 """The installed and editable CLI use the same plan, without invoking Docker in tests."""
 
+import asyncio
 from pathlib import Path
 
+import httpx
 import pytest
 
 from hearth import doctor, setup
@@ -144,3 +146,48 @@ def test_fresh_setup_selects_an_unused_port(
     assert plan.create_config
     apply_plan(plan)
     assert plan_search(tmp_path, None, None).url == plan.url
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_no_search_skips_all_search_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    home = tmp_path / "reader"
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    monkeypatch.setattr(setup, "docker_problem", lambda: pytest.fail("probed Docker"))
+    monkeypatch.setattr(setup, "_plan", lambda: pytest.fail("planned a search service"))
+    monkeypatch.setattr(doctor, "_search_check", lambda *a, **kw: pytest.fail("checked search"))
+
+    async def local_checks(settings: object) -> tuple[list[Check], bool]:
+        return [Check(name="Chrome", passed=True, detail="/fixture/Chrome.app")], True
+
+    async def read() -> Check:
+        return Check(name="Scrape canary", passed=True, detail="ok")
+
+    monkeypatch.setattr(doctor, "_local_checks", local_checks)
+    monkeypatch.setattr(doctor, "_scrape_canary", read)
+    lines: list[str] = []
+    assert setup.run_setup(dry_run=dry_run, quick=False, no_search=True, emit=lines.append) == 0
+    output = "\n".join(lines)
+    assert "skip" in output.lower() and "search" in output
+    assert not (home / "search").exists()
+    if not dry_run:
+        assert "/fixture/Chrome.app" in output and "Reader ready for scrape" in output
+
+
+async def test_wait_for_published_health_and_bound_a_stalled_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    statuses = iter([503, 200])
+
+    async def probe(self: httpx.AsyncClient, url: str) -> httpx.Response:
+        assert url == "http://127.0.0.1:19321/healthz"
+        if status := next(statuses, None):
+            return httpx.Response(status)
+        await asyncio.Event().wait()
+        pytest.fail("a stalled probe must time out")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", probe)
+    await setup._wait_for_search("http://127.0.0.1:19321", 2)
+    with pytest.raises(TimeoutError):
+        await setup._wait_for_search("http://127.0.0.1:19321", 0.1)

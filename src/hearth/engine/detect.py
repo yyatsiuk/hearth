@@ -651,6 +651,9 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
 # A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
 # of an http fallback answered "Check the URL and network connection").
 REFUSAL_STEPS = {
+    "browser_missing": "Install Google Chrome in /Applications, then retry the read.",
+    "browser_config": "Set browser.chrome_app to an installed Chrome in Hearth config.toml.",
+    "chromium_missing": "Install Playwright Chromium with the command shown by hearth doctor.",
     "script_error": (
         "A script failed while hearth was reading the page. Open it in your browser "
         "or use another source."
@@ -667,6 +670,15 @@ REFUSAL_STEPS = {
 
 
 def network_kind(message: str) -> str:
+    # Browser discovery and headless launch can fail before Chrome makes a request.
+    if message.startswith("Chrome not found;"):
+        return "browser_missing"
+    if message.startswith("Chrome override ") and message.endswith(
+        " is not a usable app or executable"
+    ):
+        return "browser_config"
+    if message.startswith("BrowserType.launch: Executable doesn't exist at "):
+        return "chromium_missing"
     # Playwright prefixes an exception from evaluated JavaScript with the operation.
     if re.match(
         r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "
