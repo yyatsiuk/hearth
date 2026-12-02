@@ -801,7 +801,7 @@ left alone, because it is a file name and a registrable domain at once.
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
-| `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters |
+| `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters. Both search tools return an error when the backend is unreachable and no query was answered. |
 | `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `out_dir` | One outcome per URL, bounded to 60,000 characters; `out_dir` writes whole pages and an index |
 | `outline` | `url`, `mode`, `fresh`, `section`, `first_page`, `timeout_s` (up to 120 s) | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Counts, discovery notes, up to 100 URLs inline, the rest in a file (section 4, Map and sitemaps) |
@@ -1464,11 +1464,11 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth && hearth setup` installs from Git.
+`uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth` installs the reader. Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
 The wheel carries the Compose inputs; setup copies them to `$HEARTH_HOME/search`, writes a
 private secret once, uses a Compose project derived from that directory, and labels the
 service with the digest of the engine settings so a settings change recreates the container.
-It picks an unused loopback port when 8081 is taken, waits for health, and tests one read and
+It picks an unused loopback port when 8081 is taken, waits for `/healthz` there, prints the address and project, and tests one read and
 one search. A configured SearXNG elsewhere can serve search without Docker; without a backend,
 setup says how to add one. Interactive setup shows each detected agent client's hearth entry
 and path before writing it. On Linux reader-only setup works with headless Chromium; OCR,
