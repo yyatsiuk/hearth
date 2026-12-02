@@ -730,3 +730,24 @@
   needles: ["Color: Customised color", "Capacity: 17 oz", "Color: Customized Color", "Capacity: 40oz"]
   absent: ["Other recommendations", "MOQ: 50 pieces"]
   max_reply: 1600
+
+- id: regulation-30-cancellation
+  pages: [uk-regulation-30]
+  query: Regulation 30
+  needles: ["The Consumer Contracts", "Normal cancellation period", "unless regulation 31 applies", "(6) If the contract is a sales contract for regular delivery"]
+  absent: ["Search Legislation", "Explore our collections", "Cymraeg", "[Image:", "Print Options"]
+  max_reply: 2700
+
+- id: civil-prescription-five-years
+  pages: [dgccrf-prescription]
+  query: délai de prescription civile cinq ans
+  needles: ["Des délais à retenir", "se prescrivent par cinq ans", "article 2224", "4 more matching sections"]
+  absent: ["Pied de page", "réseaux sociaux", "Suivez la DGCCRF"]
+  max_reply: 13500
+
+- id: civil-prescription-article-links
+  pages: [dgccrf-prescription]
+  query: Liens utiles
+  needles: ["Pour en savoir plus", "www.vos-droits.justice.gouv.fr", "www.huissier-justice.fr"]
+  absent: ["Pied de page", "réseaux sociaux"]
+  max_reply: 4500

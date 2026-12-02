@@ -265,7 +265,12 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         with (
             replying("cli", "scrape"),
             paginating(
-                url, ScrapeOptions(), section=section, query=query, max_chars=max_chars, local=True
+                url,
+                ScrapeOptions(mode="full" if full else "main"),
+                section=section,
+                query=query,
+                max_chars=max_chars,
+                local=True,
             ),
         ):
             typer.echo(

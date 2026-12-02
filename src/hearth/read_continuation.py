@@ -49,6 +49,12 @@ def paginating(
         _request.reset(token)
 
 
+def full_requested() -> bool:
+    """The current scrape explicitly requested the surrounding page content."""
+    request = _request.get()
+    return request is not None and request.get("mode") == "full"
+
+
 def next_read(
     *, offset: int | None = None, first_page: int | None = None, max_chars: int | None = None
 ) -> str | None:

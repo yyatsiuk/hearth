@@ -38,6 +38,7 @@ from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import explicit_option_group, with_option_groups
+from hearth.engine.page_chrome import prune_page_chrome
 from hearth.engine.product_grids import product_identity, reorder_and_cap_product_grids
 from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.product_sections import prune_empty_product_sections
@@ -668,6 +669,8 @@ def distill(
     selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
     empty_sections: tuple[str, ...] = ()
     if mode == "main":
+        selected, count = prune_page_chrome(selected, snapshot)
+        removed += count
         selected, count = prune_article_chrome(selected, snapshot, base)
         removed += count
         selected, count = prune_gallery_captions(selected)

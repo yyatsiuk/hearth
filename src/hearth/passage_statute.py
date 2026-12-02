@@ -6,6 +6,7 @@ from hearth.engine.content import word_count
 from hearth.passage_blocks import blocks
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_unmatched import page_start
+from hearth.read_continuation import full_requested
 from hearth.sections import Section, sections
 from hearth.statute import grouped_sections, heading_id, requested
 
@@ -14,13 +15,42 @@ _NAVIGATION = re.compile(r"^[-*] \[Previous\b[^\n]+\n\s*[-*] \[Next\b", re.I | r
 _VERSION = re.compile(r"\b(?:versions?|revision history|changes over time)\s*:?$", re.I)
 
 
+def _leading_regulation(markdown: str, outline: tuple[Section, ...], number: str) -> str:
+    # Some regulations print the number on clause (1), below an unnumbered
+    # caption. Only bind it to the opening of a document titled as regulations.
+    if len(outline) < 2:
+        return ""
+    title, caption = outline[:2]
+    if (
+        title.start
+        or title.level != 1
+        or caption.level <= 1
+        or not re.search(r"\bregulations?\b", title.title, re.I)
+    ):
+        return ""
+    opening = markdown[: caption.start].strip()
+    if "\n" in opening:
+        return ""
+    body = markdown[caption.start : caption.end].partition("\n")[2].lstrip()
+    if not re.match(rf"{re.escape(number)}\\?\.\s*[\u2013\u2014-]\s*\(1\)", body):
+        return ""
+    return markdown[: caption.end].rstrip() if re.search(r"^\(2\)", body, re.M) else ""
+
+
 def provision(markdown: str, query: str, limit: int) -> Selection | None:
     wanted = requested(query)
     if wanted is None:
         return None
+    outline = sections(markdown)
+    if (
+        wanted[0] == "regulation"
+        and not full_requested()
+        and (body := _leading_regulation(markdown, outline, wanted[1]))
+    ):
+        return _selection(body, markdown, limit)
     matches: list[tuple[tuple[bool, bool, bool], Section]] = []
     provisions = 0
-    for section in sections(markdown):
+    for section in outline:
         ref = heading_id(section.title, top=section.level == 1)
         if wanted[0] in {"", "section"} and grouped_sections(section.title, wanted[1]):
             ref = "section", wanted[1]
@@ -51,6 +81,10 @@ def provision(markdown: str, query: str, limit: int) -> Selection | None:
         tail = body[nav.start() :].split("\n\n")
         if all(("](" in p or p.startswith("©")) and not _SUBSECTION.match(p) for p in tail):
             body = body[: nav.start()].rstrip()
+    return _selection(body, markdown, limit)
+
+
+def _selection(body: str, markdown: str, limit: int) -> Selection:
     text = body if len(body) <= limit else page_start(body, blocks(body, limit), limit)[0]
     visible = blocks(text, limit)
     result = Excerpt(

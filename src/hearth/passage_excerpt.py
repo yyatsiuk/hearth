@@ -19,6 +19,7 @@ class Excerpt:
     note: str = ""  # how the reply was chosen, when it is not the usual way
     update_omission: str = ""
     clipped: bool = False  # A character cut can divide a single word.
+    more_sections: int = 0  # All other matching sections, even when only four selectors fit.
 
 
 @dataclass(frozen=True, slots=True)
