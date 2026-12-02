@@ -86,14 +86,15 @@ async def test_the_table_keeps_the_most_recently_changed_hosts(
     assert hosts == {f"host{index}.example-forum.com" for index in (2, 3, 4)}
 
 
+@pytest.mark.parametrize("error", [sqlite3.OperationalError("locked"), PermissionError("writers")])
 async def test_an_unwritable_demotion_still_distrusts_the_host_in_this_process(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
     store = HostRecords(tmp_path / "cache.db")
     await store.compared(URL, True, 1)
 
     def broken(*args: object) -> None:
-        raise sqlite3.OperationalError("database is locked")
+        raise error
 
     monkeypatch.setattr(store, "_update", broken)
     await store.compared(URL, False, 1)

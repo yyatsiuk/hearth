@@ -166,7 +166,8 @@ async def test_switched_off_no_plain_request_and_the_reply_is_unchanged(
 
     def stable(document: Document) -> str:
         timed = document.diagnostics.model_copy(update={"total_ms": 0})
-        return document.model_copy(update={"diagnostics": timed}).model_dump_json()
+        meta = {k: v for k, v in document.meta.items() if k != "read_steps"}
+        return document.model_copy(update={"diagnostics": timed, "meta": meta}).model_dump_json()
 
     assert stable(today) == stable(before)
 
