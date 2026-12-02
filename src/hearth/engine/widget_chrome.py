@@ -84,6 +84,8 @@ def _policy_links(node: Node, base: str) -> bool:
 
 
 def _content_boundary(node: Node) -> bool:
+    if node.tag == "main" or node.attrs.get("role") == "main":
+        return True
     if node.tag == "table":
         # Follow a single-cell layout table, never a data table's last cell or notes.
         if any(c.tag in {"caption", "thead", "tfoot"} for c in node.children):

@@ -93,3 +93,12 @@ def test_laid_out_cookie_choice_with_aria_hidden_does_not_become_article_text(
     output = read(notice + article, title="Cookie policy").markdown
     assert "thirty days" in output and "Cookie policy" in output
     assert "Tracking choices" not in output and "Privacy notice" not in output
+
+
+@pytest.mark.parametrize("landmark", ["main", 'div role="main"'])
+def test_authored_instructions_keep_their_final_links_inside_main(landmark: str) -> None:
+    body = (
+        f"<{landmark}><h1>Close an account</h1><p>Use these pages to request removal.</p>"
+        f"{_POLICY}</{landmark.split()[0]}>"
+    )
+    assert "[Privacy]" in read(body).markdown
