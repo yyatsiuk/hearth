@@ -1,4 +1,4 @@
-"""Regression inputs from the Wave 2 correctness review."""
+"""Vehicle identity, listing status, mileage limits and asking prices."""
 
 from datetime import UTC, datetime
 
@@ -9,7 +9,7 @@ from hearth.cars.marketplaces.provider import InventoryProvider
 from hearth.cars.marketplaces.structured import InventoryDocument
 from hearth.cars.service import _result
 
-_VIN = "VINREMOVED0000000"
+_VIN = "000TEST023X000341"
 _FIRST = "https://www.autotrader.com/cars-for-sale/vehicle/410001"
 _SECOND = "https://www.autotrader.com/cars-for-sale/vehicle/410002"
 _INDEX = "https://www.autotrader.com/cars-for-sale/toyota/camry/seattle-wa?zip=98101"

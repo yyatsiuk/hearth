@@ -354,7 +354,7 @@ async def test_a_page_the_connected_tab_was_told_is_gone_is_returned(
 
     monkeypatch.setattr(browser, "scrape", read)
     note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
-    # The public reader met a wall; the owner's browser was told the page does not exist.
+    # The public reader met a wall; the user's browser was told the page does not exist.
     assert note is not None and note.document is gone
 
 

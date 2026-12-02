@@ -110,7 +110,7 @@ def test_a_query_with_no_word_keeps_the_formulas_order_and_any_script_has_words(
         "second",
         "third",
     ]
-    # Until 2026-11-30 the tokenizer found no word in these, and the model never ran.
+    # Each script must yield tokens for the ranker.
     for query in ("検索 エンジン", "плівка для авто", "μουσακάς συνταγή"):
         assert names(rank(query, RESULTS, ENGINES, NONE, model=reversing))[0] == "third"
 

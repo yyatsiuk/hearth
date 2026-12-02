@@ -12,7 +12,7 @@ from hearth.cars.marketplaces.listings import listings, merge_inventory
 from hearth.cars.marketplaces.structured import InventoryDocument
 from hearth.cars.render import render
 
-_VIN = "VINREMOVED0000000"
+_VIN = "000TEST023X000341"
 
 
 def _listing(source: str, stock: str, **details: str | int) -> Row:

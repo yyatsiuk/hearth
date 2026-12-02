@@ -1,7 +1,6 @@
-# Pages that refuse an honest automated browser. The correct result is `blocked` with the
-# reason, never a challenge page returned as content. Each was observed blocked from this
-# machine in at least two separate runs on 2026-11-14 with a headed Chrome that reports
-# automation truthfully.
+# These cases expect a blocked status and its reason. Each page returned a bot check in
+# at least two headed Chrome reads on 2026-11-14 with automation announced. The
+# detection limits are recorded in docs/evals/browser-recovery-2026-11-20.md.
 
 - id: protected-glassdoor-overview
   url: https://www.glassdoor.com/Overview/Working-at-Google-EI_IE9079.11,17.htm

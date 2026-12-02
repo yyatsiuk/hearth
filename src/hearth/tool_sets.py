@@ -4,8 +4,7 @@ from typing import Literal
 
 ToolSet = Literal["core", "small", "research", "all"]
 TOOL_SETS: tuple[ToolSet, ...] = ("core", "small", "research", "all")
-# Default since 2026-11-30 (docs/DESIGN.md section 8, Tool sets):
-# the default listing is lean, and the priced-offer tool is listed only on request (`all`).
+# The cost of each listing is measured in docs/DESIGN.md section 8, Tool sets.
 DEFAULT_TOOL_SET: ToolSet = "core"
 
 # `search` is kept although it was called 6 times in 208 questions: it is the only listed
@@ -15,7 +14,7 @@ SMALL_TOOLS: tuple[str, ...] = ("evidence", "scrape", "changes", "search")
 # The small set and batch_scrape, which reads several known pages in one call.
 CORE_TOOLS = (*SMALL_TOOLS, "batch_scrape")
 # Every tool called across the 203 sessions in the 2026-11-23 graded panel comparison, but
-# `offers` (since 2026-11-30 only in `all`): its definition is the largest, ~1,200 tokens.
+# `offers`: its definition costs about 1,200 tokens and is available in `all`.
 RESEARCH_TOOLS = (*CORE_TOOLS, "batch_search")
 
 # The server instructions hold what no description and no reply in the same listing

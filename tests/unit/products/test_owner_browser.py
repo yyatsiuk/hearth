@@ -1,4 +1,4 @@
-"""A store's search page through the owner's browser only when the owner opted it in.
+"""A store's search page through the user's browser only when the user opted it in.
 
 Through the real `offers` front door and the real connected browser (grant, catalog search
 route, identity withholding, hourly ledger). The fake public reader refuses the stores a
@@ -163,7 +163,7 @@ async def test_a_store_is_read_through_the_owners_browser_only_when_opted_in(
     first = (await _call(browser, session)).splitlines()[0]
     assert first.count(f"{name} {HINT} ([connected_offers_search], docs/CONNECTED_BROWSER.md") == 1
     assert _spent(store) == 0
-    # Opted in: the search page through the owner's browser, marked, one hourly slot.
+    # Opted in: the search page through the user's browser, marked, one hourly slot.
     browser, session = _owner(monkeypatch, [{"origin": store}], opted=(store,), refused=refused)
     text = await _call(browser, session, SEARCH[store])
     assert f"at {name}, through the owner's browser" in text and HINT not in text
@@ -182,7 +182,7 @@ async def test_the_hourly_allowance_bounds_the_owners_searches(
     assert "1. $348.00 at Walmart, through the owner's browser · free shipping" in text
     await _call(browser, session, SEARCH[WALMART])  # a second call in the hour spends a slot
     assert _spent(WALMART) == 2
-    # The allowance is used up: said, and no read reaches the owner's browser.
+    # The allowance is used up: said, and no read reaches the user's browser.
     first = (await _call(browser, session)).splitlines()[0]
     assert "5 of 6 stores read; Walmart: refused (perimeterx check), and its hourly" in first
     assert "allowance of reads through the owner's browser is used up" in first

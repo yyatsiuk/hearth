@@ -1,332 +1,10 @@
-# Focused reads: real questions from the 2026-11-26 real-task runs, checked offline.
-#
-# Each case renders a stored page (or, for `evidence`, several pages) with the question
-# the agent asked and checks the reply it would read: every `needles` string must be in
-# it, no `absent` string may be, and it must be at most `max_reply` characters long.
-# Stored pages are Document JSON in ~/.hearth/evals/focused-reads/<page>.json, written
-# by `hearth scrape <url> --no-fallback --json`; they are third-party content and never
-# committed. Run: uv run python evals/tools/focused_reads.py
+# Focused reads: questions written for this suite.
+# Each case checks a reply rendered from stored pages. It must contain every needle,
+# contain none of the absent strings, and fit the max_reply character limit.
+# Run the repository cases with: uv run python evals/tools/focused_reads.py --public-only
 
-- id: holdings-top-10            # case 1: one row ("24 table rows omitted")
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["| 1 | [AAPL]", "| 10 | [TSLA]", "Updated Oct 31, 2026"]
-  absent: ["| 11 |"]
-  max_reply: 4000
+# Software documentation and releases
 
-# Case 2 (rental cards read by their fields) is covered by invented cards in
-# tests/unit/test_focused_reads.py; its stored page named one search's street addresses.
-
-- id: pdf-figure-numbers         # case 3: captions only, the numbers skipped
-  pages: [nber-w34255]
-  query: [private text removed]
-  needles: ["Figure 9 disaggregates", "10.2% of all user", "[private text removed]"]
-  max_reply: 7000
-
-- id: paper-topic-tables         # case 4: tables cut with "[... 408 words skipped ...]"
-  pages: [arxiv-2512-11879]
-  query: [private text removed]
-  needles: ["[private text removed]", "| Work and Career |", "| No Intent |", "[private text removed]"]
-  max_reply: 7000
-
-- id: [private text removed]      # case 5: middle rates skipped, Publication 15-T rows
-  kind: evidence
-  pages: [[private text removed], [private text removed], [private text removed], irs-p15t]
-  query: >-
-    IRS 2026 federal income tax brackets standard deduction single married filing jointly;
-    2026 401(k) and IRA contribution limits
-  max_chars: 9000
-  needles: ["**35%** for income", "**24%** for income", "**22%** for income", "$32,200"]
-  absent: ["| $3,340 | $3,390 |"]
-  max_reply: 9100
-
-- id: [private text removed]    # case 6: repeated statement tables for a few numbers
-  kind: evidence
-  pages: [tesla-10q-2026-q3, [private text removed]]
-  query: >-
-    Tesla 10-Q third quarter 2026 total revenues net income cash and investments free cash
-    flow automotive gross margin excluding regulatory credits
-  max_chars: 8000
-  needles: ["$28,046", "$804", "$45,447", "18.5%"]
-  absent: ["Tranche #", "Milestone #"]
-  max_reply: 8200
-
-- id: fund-compare-page          # case 7: the whole page in spite of the question
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["10Y annualized", "19.05%", "[private text removed]"]
-  max_reply: 12000
-
-- id: [private text removed]    # case 8: "Nothing matched", then 30,182 characters
-  pages: [redfin-78704]
-  query: days on market
-  needles: ["Nothing matched the query", "100 Example St"]
-  max_reply: 2500
-
-- id: car-listing-fields         # case 9: 625 of 625 words for three fields
-  pages: [cargurus-463085915]
-  query: price mileage VIN
-  needles: ["$20,195", "70,998 miles", "[private text removed]"]
-  max_reply: 3000
-
-- id: [private text removed]     # case 10: whole pages, 15,000 to 23,000 characters
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["[private text removed]"]
-  max_reply: 8000
-
-- id: [private text removed]
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["$3,500 (23)", "$7,678 (146)"]
-  max_reply: 8000
-
-- id: housing-statute
-  pages: [leginfo-civ-1947-12]
-  query: [private text removed]; 5 percent plus CPI rent cap
-  needles: ["[private text removed]"]
-  max_reply: 8000
-
-- id: [private text removed]     # case 11: hours and open times cut by the query
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 3500
-  needles: ["1:00 pm", "5:40 pm", "Monday\n\n8 a.m. - 12 a.m.", "Sunday\n\n9 a.m. - 6 p.m."]
-  max_reply: 3600
-
-- id: showtimes-page             # case 12: titles and times missing (the reader's text)
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["7:15pm", "10:30pm"]
-  max_reply: 7000
-
-# Shopping, 2026-11-26. Product pages are read again from their stored snapshots
-# so the product facts come from this checkout's reader.
-
-- id: [private text removed]       # item 1: "No identifiable price", buy box before the h1
-  pages: [newegg-s85h]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["**Price** $1,197.99"]
-  absent: ["No identifiable price"]
-  max_reply: 8600
-
-- id: newegg-buyer-facts         # item 2: price, seller and shipping lines first
-  pages: [newegg-sony]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["**Price** $386.99", "[private text removed]", "[private text removed]", "- Free Shipping"]
-  absent: ["No identifiable price", "2-Year$"]
-  max_reply: 8600
-
-- id: [private text removed]     # item 3: "In stock" beside "Pickup Not available"
-  pages: [walmart-switch2]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["**Price** USD 499", "[private text removed]", "[private text removed]", "Availability is stated two ways"]
-  max_reply: 9000
-
-- id: policy-category-row        # item 4: a category word in a policy table keeps its row
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["| 15 Days |", "2-in-1 Laptops"]
-  max_reply: 3600
-
-- id: [private text removed]       # item 4: Best Buy names no laptop rule; the general row
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["| [private text removed] |"]
-  max_reply: 8600
-
-# Round 3, 2026-11-26: the asked row, table, word, price and date (civic, finance,
-# events, research, health and fresh ledgers), re-read that day.
-
-- id: [private text removed]    # civic G6: I-140 row inside "5,191 words skipped"
-  pages: [uscis-g1055]
-  query: [private text removed] filing fee
-  needles: ["[private text removed]", "Paper Filing: $715", "Online Filing: $665"]
-  max_reply: 4000
-
-- id: [private text removed]      # civic G5: a footnote, "1,623 words skipped"
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["Effective January 1, 2026, the minimum wage is $16.90 per hour"]
-  max_reply: 4000
-
-- id: [private text removed]   # civic G11: Auburn and Bothell rows for Seattle
-  kind: batch
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ['[private text removed]']
-  max_reply: 9000
-
-- id: [private text removed]      # finance J2: returns table and expense ratio missing
-  kind: batch
-  pages: [vanguard-voo, vanguard-vti]
-  query: >-
-    expense ratio; 10 year average annual total return as of; top ten holdings percent of
-    fund; SEC yield dividend yield as of
-  max_chars: 8000
-  needles: ["### Expense ratio", "| VOO | 0.03% |", "| VTI | 0.03% |", "15.40%", "14.87%", "*as of 10/31/2026*"]
-  max_reply: 18000
-
-- id: [private text removed]       # finance F4: "Total Net Assets" without its value
-  kind: batch
-  pages: [vaneck-smh, ishares-soxx]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["$56.27B", "as of November 25, 2026", "$33,410,381,861", "as of Nov 25, 2026"]
-  max_reply: 14500
-
-- id: word-stated-absent          # events E6: "Nothing matched" on a 201,848-character page
-  pages: [fandango-palo-alto]
-  query: Wicked
-  needles: ['[private text removed]', 'of 2,838 words']
-  max_reply: 1500
-
-- id: [private text removed]  # research S3: "Nothing matched", the date in the first lines
-  pages: [arxiv-2609-30798]
-  query: Submitted on
-  needles: ['[private text removed]', "[private text removed]"]
-  max_reply: 2500
-
-- id: [private text removed]      # events E3: "17 of 730 words", no price or free line
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["Saturday, November 28, 2026 11:00am", "Free Photos with Santa", "11am – 4pm", "[private text removed]"]
-  max_reply: 4000
-
-- id: drawn-price-table           # events E7: "12 of 840 words", labels without prices
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["| Sat, Dec 5, 2026 | 1:00pm | Orchestra | $544.00 | $844.00 |", "Front Mezzanine | $544.00 | $744.00"]
-  max_reply: 4000
-
-- id: event-list-names            # events E4: the event names were dropped
-  pages: [agentconfs-2027]
-  query: [private text removed]
-  needles: ["[WACV 2027]", "[private text removed]"]
-  max_reply: 30500
-
-- id: [private text removed]      # finance F2: four of eight companies
-  pages: [wikipedia-sp500]
-  query: [private text removed]
-  needles: ["[MRVL](", "[VEEV](", "[NTAP](", "[OKTA](", "[CPRT](", "[KR](", "[DG](", '[private text removed]']
-  max_reply: 4000
-
-- id: [private text removed]       # health H10: header date from metadata, footer says 2025
-  pages: [[private text removed]]
-  query: [private text removed]
-  needles: ["Published: 2024-07-17 · Updated: 2025-08-18"]
-  absent: ["2026-05-12"]
-  max_reply: 8500
-
-- id: [private text removed]    # fresh W7: "showing 10 of 508" and "0 of 655 words"
-  kind: batch
-  pages: [flightaware-dal1, flightaware-ual1]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["[private text removed]", "07:24AM GMT", "Changi"]
-  absent: ["showing 0 of"]
-  max_reply: 15000
-
-- id: [private text removed]    # fresh W6: the pollutant name was dropped
-  kind: batch
-  pages: [airnow-slc]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["63", "Pollutant: PM2.5", "4 PM MST Nov 26"]
-  max_reply: 3000
-
-- id: target-range-table          # fresh W11: the target range row was cut
-  kind: batch
-  pages: [fed-openmarket, fed-fomccalendars]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["FOMC's target federal funds rate or range", "[private text removed]", "2026 FOMC Meetings", '8-9\*']
-  absent: ["2025 FOMC Meetings"]
-  max_reply: 8000
-
-# Round 4, 2026-11-26: small pages at small budgets (events and local pages),
-# re-read that day; each at --max-chars 3000 or the batch budget.
-
-- id: [private text removed]      # events E1: "145 of 1,273 words", every date and time skipped
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["[private text removed]", "of 819 words"]
-  max_reply: 4000
-
-- id: page-without-price          # events E1: "35 of 546 words", only "Mobile Tickets"
-  pages: [msg-jingle-ball]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["does not contain a price"]
-  max_reply: 4000
-
-- id: [private text removed]      # events E1: artists shown, times in skipped words
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["[private text removed]", "[private text removed]"]
-  max_reply: 4000
-
-- id: both-named-days             # events E3: the Sunday section skipped
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["Magic in the Market", "[private text removed]", "3 and 7:30 p.m."]
-  max_reply: 4000
-
-- id: [private text removed]      # events E7: dates shown, every "from $" skipped
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["[private text removed]", "[private text removed]"]
-  max_reply: 4000
-
-- id: schedule-home-game          # events E9: "28 of 546 words", home games skipped
-  pages: [niners-schedule]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["[private text removed]"]
-  max_reply: 4000
-
-- id: [private text removed]  # events E10: two "| Day | Hours |" tables, store read as museum
-  kind: batch
-  pages: [exploratorium-visit]
-  query: [private text removed]
-  max_chars: 8000
-  needles: ["##### Museum Hours", "##### Store Hours", "[private text removed]"]
-  max_reply: 4000
-
-- id: weekday-short-form          # local L4: "[private text removed]", the page writes "Sun"
-  pages: [[private text removed]]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["Sun 8 AM to 8 PM"]
-  absent: ['[private text removed]']
-  max_reply: 4000
-
-- id: month-short-form            # local L11: "[private text removed]", the page writes "Nov."
-  pages: [dmv-santa-clara]
-  query: [private text removed]
-  max_chars: 3000
-  needles: ["Nov. 27"]
-  absent: ['[private text removed]']
-  max_reply: 4000
-
-- id: booking-app-says-so         # events E10: a ticketing app read as "Status: ok", no app line
-  pages: [[private text removed]]
-  query: adult ticket price
-  max_chars: 3000
-  needles: ["This page is a booking app"]
-  max_reply: 4000
-
-# Capture each URL with hearth scrape <url> --no-fallback --json > <page>.json.
 # https://www.rfc-editor.org/rfc/rfc9110.html
 - id: rfc-idempotent-methods
   pages: [rfc9110-http-semantics]
@@ -356,14 +34,6 @@
   absent: ["does not contain"]
   max_reply: 25000
 
-# https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html
-- id: pico-wireless-flash
-  pages: [raspberry-pi-pico-series]
-  query: In the board comparison, how much Flash memory is listed for Raspberry Pi Pico 2 W?
-  max_chars: 4500
-  needles: ["### Wireless Raspberry Pi Pico 2 boards", "4 MB of on-board flash memory."]
-  max_reply: 1500
-
 # https://docs.python.org/3/library/json.html
 - id: python-json-pretty-print
   pages: [python-json]
@@ -390,6 +60,87 @@
     - "the set of rows satisfying the condition has changed"
   max_chars: 4000
   max_reply: 4800
+
+- id: latest-release-history-evidence
+  kind: evidence
+  pages: [python-versions, python-latest]
+  search: python-release-listings.search.json
+  query: What is the latest released version of Python and its release date?
+  needles: ["# Python 3.15.2", "**Release date:** Oct. 25, 2026"]
+  absent: ["Sources differ", "Oct. 25, 2026\n\n**Release date:** Oct. 25, 2026"]
+  max_chars: 5000
+  max_reply: 5000
+
+- id: rollback-deployment-command
+  pages: [k8s-deployment]
+  query: how to roll back a deployment
+  needles: ["Rolling Back to a Previous Revision", "kubectl rollout undo deployment/nginx-deployment"]
+  absent: ["Deployment status", "Clean up Policy", "Canary deployments", "Writing a Deployment Spec"]
+  max_reply: 12500
+
+- id: short-release-notes-section
+  pages: [django-release-notes]
+  query: Backwards incompatible changes in 5.2
+  needles: ["Backwards incompatible changes in 5.2", "Model._is_pk_set()", "Dropped support for PostgreSQL 13", "to write the whole page."]
+  absent: ["Automatic models import"]
+  max_reply: 5600
+
+# Hardware specifications and product catalogs
+
+# https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html
+- id: pico-wireless-flash
+  pages: [raspberry-pi-pico-series]
+  query: In the board comparison, how much Flash memory is listed for Raspberry Pi Pico 2 W?
+  max_chars: 4500
+  needles: ["### Wireless Raspberry Pi Pico 2 boards", "4 MB of on-board flash memory."]
+  max_reply: 1500
+
+# https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7m4/specifications
+- id: sony-a7-weight
+  pages: [sony-a7-weight]
+  query: "continuous shooting speed fps electronic shutter weight battery memory card"
+  max_chars: 6000
+  needles:
+    - "Approx. 1 lb 7.3 oz (approx. 658 g)"
+    - "Continuous shooting: Hi+: 10 fps"
+  max_reply: 7000
+
+- id: wholesale-bottle-lead-time
+  pages: [wholesale-vacuum-bottle]
+  query: lead time
+  needles: ["What is the production lead time?", "30 days for orders meeting the MOQ."]
+  absent: ["a clock time", "Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
+
+- id: wholesale-bottle-order-quantity
+  pages: [wholesale-vacuum-bottle]
+  query: minimum order quantity
+  needles: ["What is the minimum order quantity (MOQ)?", "Our standard MOQ is 500 pieces."]
+  absent: ["Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
+
+- id: wholesale-bottle-identity-fields
+  pages: [wholesale-vacuum-bottle]
+  query: model number place of origin
+  needles: ["Key attributes", "Model Number", "HJT-001", "Place of Origin", "Zhejiang, China"]
+  absent: ["Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
+
+- id: wholesale-bottle-lead-tiers
+  pages: [wholesale-vacuum-bottle]
+  query: lead time
+  needles: ["Quantity (pieces)", "501 - 10,000", "Lead time (days) | 30 | 45 | To be negotiated", "30 days for orders meeting the MOQ."]
+  absent: ["Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
+
+- id: wholesale-bottle-options-and-attributes
+  pages: [wholesale-vacuum-bottle]
+  query: color capacity
+  needles: ["Color: Customised color", "Capacity: 17 oz", "Color: Customized Color", "Capacity: 40oz"]
+  absent: ["Other recommendations", "MOQ: 50 pieces"]
+  max_reply: 1600
+
+# Service status and central bank publications
 
 - id: current-incident-update
   pages: [aws-status]
@@ -421,29 +172,7 @@
   absent: ["London time\n\n[…"]
   max_reply: 3200
 
-- id: latest-release-history-evidence
-  kind: evidence
-  pages: [python-versions, python-latest]
-  search: python-release-listings.search.json
-  query: What is the latest released version of Python and its release date?
-  needles: ["# Python 3.15.2", "**Release date:** Oct. 25, 2026"]
-  absent: ["Sources differ", "Oct. 25, 2026\n\n**Release date:** Oct. 25, 2026"]
-  max_chars: 5000
-  max_reply: 5000
-
-- id: rollback-deployment-command
-  pages: [k8s-deployment]
-  query: how to roll back a deployment
-  needles: ["Rolling Back to a Previous Revision", "kubectl rollout undo deployment/nginx-deployment"]
-  absent: ["Deployment status", "Clean up Policy", "Canary deployments", "Writing a Deployment Spec"]
-  max_reply: 12500
-
-- id: short-release-notes-section
-  pages: [django-release-notes]
-  query: Backwards incompatible changes in 5.2
-  needles: ["Backwards incompatible changes in 5.2", "Model._is_pk_set()", "Dropped support for PostgreSQL 13", "to write the whole page."]
-  absent: ["Automatic models import"]
-  max_reply: 5600
+# Consumer law, civil law and copyright
 
 - id: uk-provision-by-number
   pages: [uk-cra-9]
@@ -459,34 +188,6 @@
   absent: ["sections 827 and 828", "words skipped", "Section 824"]
   max_reply: 1300
 
-- id: [private text removed]
-  pages: [ustg-19]
-  query: § 19
-  needles: ["[private text removed]", "(1) Ein von einem", "(2) Gesamtumsatz", "(3)", "(4)", "(5)", "(6)", "[private text removed]"]
-  absent: ["Nothing matched", "words skipped"]
-  max_reply: 4200
-
-- id: [private text removed]
-  pages: [moj-period]
-  query: 令和8年 平均審査処理期間
-  needles: ["## 令和８年度", "令和８年４月", "令和８年５月", "令和８年６月", "令和８年７月", "令和８年８月", "令和８年９月"]
-  absent: ["Nothing matched", "令和７年４月"]
-  max_reply: 1500
-
-- id: passport-fee-width
-  pages: [mofa-fees]
-  query: 10年 手数料
-  needles: ["１０年間有効旅券等"]
-  absent: ['[private text removed]', "Nothing matched"]
-  max_reply: 1800
-
-- id: [private text removed]
-  pages: [leginfo-civ-1947-12]
-  query: "1947.12"
-  needles: ["###### **1947.12.**", "(a) (1)", "[private text removed]"]
-  absent: ["words skipped"]
-  max_reply: 15500
-
 - id: fair-use-number
   pages: [cornell-17-107]
   query: § 107
@@ -501,29 +202,28 @@
   absent: ["Rechercher dans le texte", "words skipped"]
   max_reply: 1700
 
-# Passage round 3. Capture the URL above each case with scrape --no-fallback --json.
+- id: regulation-30-cancellation
+  pages: [uk-regulation-30]
+  query: Regulation 30
+  needles: ["The Consumer Contracts", "Normal cancellation period", "unless regulation 31 applies", "(6) If the contract is a sales contract for regular delivery"]
+  absent: ["Search Legislation", "Explore our collections", "Cymraeg", "[Image:", "Print Options"]
+  max_reply: 2700
 
-# https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7m4/specifications
-- id: sony-a7-weight
-  pages: [sony-a7-weight]
-  query: "continuous shooting speed fps electronic shutter weight battery memory card"
-  max_chars: 6000
-  needles:
-    - "Approx. 1 lb 7.3 oz (approx. 658 g)"
-    - "Continuous shooting: Hi+: 10 fps"
-  max_reply: 7000
+- id: civil-prescription-five-years
+  pages: [dgccrf-prescription]
+  query: délai de prescription civile cinq ans
+  needles: ["Des délais à retenir", "se prescrivent par cinq ans", "article 2224", "4 more matching sections"]
+  absent: ["Pied de page", "réseaux sociaux", "Suivez la DGCCRF"]
+  max_reply: 13500
 
-# https://openai.com/index/introducing-swe-bench-verified/
-- id: swe-bench-grouped-number
-  pages: [swe-bench-grouped-number]
-  query: "annotators percentage % filtered severity underspecified overly specific 1,699"
-  max_chars: 6000
-  needles:
-    - "We annotated 1,699"
-  absent:
-    - "does not contain \"699\""
-    - "does not contain \"1,699\""
-  max_reply: 7500
+- id: civil-prescription-article-links
+  pages: [dgccrf-prescription]
+  query: Liens utiles
+  needles: ["Pour en savoir plus", "www.vos-droits.justice.gouv.fr", "www.huissier-justice.fr"]
+  absent: ["Pied de page", "réseaux sociaux"]
+  max_reply: 4500
+
+# Directories, timetables, hours and menus
 
 # https://www.cibeg.com/en/branch-and-atm-finder
 - id: cib-named-branch
@@ -649,28 +349,19 @@
     - "410 of 434"
   max_reply: 1100
 
-# https://www.nejm.org/doi/full/10.1056/NEJMoa2021436
-- id: [private text removed]
-  pages: [[private text removed]]
-  query: "[private text removed]"
-  needles:
-    - "[private text removed]"
-    - "[private text removed]"
-  absent:
-    - "(17.8% vs.\n\n[…"
-  max_reply: 31000
+# Scientific data and benchmarks
 
-# https://www.cdc.gov/mmwr/volumes/71/rr/rr7103a1.htm
-- id: [private text removed]
-  pages: [[private text removed]]
-  query: "[private text removed]"
+# https://openai.com/index/introducing-swe-bench-verified/
+- id: swe-bench-grouped-number
+  pages: [swe-bench-grouped-number]
+  query: "annotators percentage % filtered severity underspecified overly specific 1,699"
+  max_chars: 6000
   needles:
-    - "[private text removed]"
-    - "[private text removed]"
-    - "[private text removed]"
-    - "<sup>†</sup>"
-    - "<sup>§</sup>"
-  max_reply: 31500
+    - "We annotated 1,699"
+  absent:
+    - "does not contain \"699\""
+    - "does not contain \"1,699\""
+  max_reply: 7500
 
 # https://exoplanetarchive.ipac.caltech.edu/docs/API_PS_columns.html
 - id: planet-table-legend
@@ -682,72 +373,3 @@
     - "pl\\_bmassprov†"
     - "† **Default column:**"
   max_reply: 2500
-
-# https://www.uscis.gov/i-9
-- id: [private text removed]
-  pages: [[private text removed]]
-  query: "[private text removed]"
-  needles:
-    - "[private text removed]"
-    - "/forms/i-9.pdf)"
-    - "[private text removed]"
-    - "[private text removed]"
-  absent:
-    - "[private text removed]"
-  max_reply: 1800
-
-- id: wholesale-bottle-lead-time
-  pages: [wholesale-vacuum-bottle]
-  query: lead time
-  needles: ["What is the production lead time?", "30 days for orders meeting the MOQ."]
-  absent: ["a clock time", "Other recommendations", "MOQ: 50 pieces"]
-  max_reply: 1600
-
-- id: wholesale-bottle-order-quantity
-  pages: [wholesale-vacuum-bottle]
-  query: minimum order quantity
-  needles: ["What is the minimum order quantity (MOQ)?", "Our standard MOQ is 500 pieces."]
-  absent: ["Other recommendations", "MOQ: 50 pieces"]
-  max_reply: 1600
-
-- id: wholesale-bottle-identity-fields
-  pages: [wholesale-vacuum-bottle]
-  query: model number place of origin
-  needles: ["Key attributes", "Model Number", "HJT-001", "Place of Origin", "Zhejiang, China"]
-  absent: ["Other recommendations", "MOQ: 50 pieces"]
-  max_reply: 1600
-
-- id: wholesale-bottle-lead-tiers
-  pages: [wholesale-vacuum-bottle]
-  query: lead time
-  needles: ["Quantity (pieces)", "501 - 10,000", "Lead time (days) | 30 | 45 | To be negotiated", "30 days for orders meeting the MOQ."]
-  absent: ["Other recommendations", "MOQ: 50 pieces"]
-  max_reply: 1600
-
-- id: wholesale-bottle-options-and-attributes
-  pages: [wholesale-vacuum-bottle]
-  query: color capacity
-  needles: ["Color: Customised color", "Capacity: 17 oz", "Color: Customized Color", "Capacity: 40oz"]
-  absent: ["Other recommendations", "MOQ: 50 pieces"]
-  max_reply: 1600
-
-- id: regulation-30-cancellation
-  pages: [uk-regulation-30]
-  query: Regulation 30
-  needles: ["The Consumer Contracts", "Normal cancellation period", "unless regulation 31 applies", "(6) If the contract is a sales contract for regular delivery"]
-  absent: ["Search Legislation", "Explore our collections", "Cymraeg", "[Image:", "Print Options"]
-  max_reply: 2700
-
-- id: civil-prescription-five-years
-  pages: [dgccrf-prescription]
-  query: délai de prescription civile cinq ans
-  needles: ["Des délais à retenir", "se prescrivent par cinq ans", "article 2224", "4 more matching sections"]
-  absent: ["Pied de page", "réseaux sociaux", "Suivez la DGCCRF"]
-  max_reply: 13500
-
-- id: civil-prescription-article-links
-  pages: [dgccrf-prescription]
-  query: Liens utiles
-  needles: ["Pour en savoir plus", "www.vos-droits.justice.gouv.fr", "www.huissier-justice.fr"]
-  absent: ["Pied de page", "réseaux sociaux"]
-  max_reply: 4500

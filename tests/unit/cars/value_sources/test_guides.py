@@ -88,7 +88,7 @@ def test_guide_never_turns_an_aggregate_range_into_a_point_or_a_vin_appraisal() 
     result = _parse("kbb", KBB, page)
     assert [_fields(row)["resale_usd"] for row in result.rows] == [12800]
     assert "trade_in_usd" not in _fields(result.rows[0])
-    vin = Q.model_copy(update={"vin": "VINREMOVED0000000"})
+    vin = Q.model_copy(update={"vin": "000TEST023X000341"})
     assert not _parse("kbb", KBB, PAGE, vin).rows
 
 

@@ -10,12 +10,12 @@ was not built or tuned on. Every earlier win was on hearth's own panels.
 | Set | Source | Sampled | Pool and exclusions |
 |---|---|---:|---|
 | SimpleQA | OpenAI, 4,326 short factual questions | 60 | 3,326 untouched: the first 1,000 in hashed order, the 160 development questions and the 159 captured ones are left out |
-| SealQA (Seal-Hard) | `vtllms/sealqa`, 254 questions whose search results conflict or mislead; the set Tavily advertises on | 45 | 190 marked never-changing or slow-changing; the 64 fast-changing ones are left out because a gold answer can be stale |
+| SealQA (Seal-Hard) | `vtllms/sealqa`, 254 questions whose search results conflict or mislead | 45 | 190 marked never-changing or slow-changing; the 64 fast-changing ones are left out because a gold answer can be stale |
 | FRAMES | `google/frames-benchmark`, 824 multi-step questions over Wikipedia | 45 | all 824 |
 
 A core of 50 (20 + 15 + 15, the first of each set in sampled order) is answered by every arm.
-The other 100 are answered by the arms that have no credit limit. The SealQA rows carry a
-canary string: the questions stay out of the repository and out of any published text.
+The other 100 are answered by the arms that have no credit limit. The SealQA questions stay
+out of the repository and out of published text.
 
 ## Arms (one tool set each, nothing else allowed)
 
@@ -37,7 +37,7 @@ another. The runner is `neutral_eval.py`.
 The SimpleQA rubric in `model.py`: a model without tools sees the
 question, the gold answer and the predicted answer and returns CORRECT, INCORRECT or
 NOT_ATTEMPTED. "NOT FOUND" and failed calls count as not attempted. The grader does not see
-the arm. I read every row where hearth and a rival are graded differently before reporting.
+the arm. Every grading disagreement between hearth and a rival is checked by hand before reporting.
 
 ## What is reported, and the decision rule (set before the run)
 

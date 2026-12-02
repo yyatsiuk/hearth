@@ -9,9 +9,8 @@ Title`, and `tests/unit/test_repo_rules.py` fails when a cited title stops being
 
 ## 1. Why build it
 
-hearth replaces a common agent setup: an MCP server in front of a SearXNG container, a
-Redis cache and a browser-based crawler image. Measured against that setup's logs and
-agent transcripts, the failures that mattered were these:
+Reading failures in an agent setup with an MCP server in front of SearXNG, Redis and a
+browser-based crawler fell into three groups:
 
 - **Most failures were not bot protection.** They were content the tool could not parse
   (PDFs above all, plain text, JSON), pages returned before they had finished rendering,
@@ -19,8 +18,8 @@ agent transcripts, the failures that mattered were these:
 - **The failures were silent.** Searches that returned nothing were reported as success,
   a forum thread came back with a fraction of its words and no warning, and pages of
   hundreds of thousands of words were pushed into an agent's context whole.
-- **Real walls exist, but they are a small share.** An honest browser choice removes most
-  of them (section 4, decision 3), and the rest are reported as what they are.
+- **Some sites served a wall.** Browser choice affected how often the reader reached the page
+  (section 4, decision 3). Heuristic detection can miss a wall ([evaluation](evals/browser-recovery-2026-11-20.md)).
 
 Three rules follow and run through every section below: route by content type, never
 report a broken read as a successful one, and keep what an agent reads small and labelled.
@@ -121,16 +120,16 @@ Each row is a decision with the alternative it beat and the reason.
 | 9 | SQLite cache | Redis | No server to run. Failures are never cached and every result reports its age. |
 | 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the image, listing engines explicitly and reporting engine health on every search. |
 | 11 | Output budgets with loud truncation and `save_to` | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a cut result says so at the top and bottom and gives the next `offset`. |
-| 12 | A throwaway browser context per read, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. A throwaway context forgets a passed check, so the cookies a site sets after a person passes its check (`hearth unlock`) are kept as a pass and added to that site's fresh contexts. Nothing else persists. Evals never use passes. |
+| 12 | A throwaway browser context per read, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. A throwaway context forgets a passed check, so the cookies a site sets after a person passes its check (`hearth unlock`) are kept as a pass and added to that site's fresh contexts. The recovery browser can also retain its cookie store when `[browser_recovery] profile = "persistent"`. Evals never use passes. |
 | 13 | PDFium (pypdfium2) for PDFs, with pypdf for inspecting conflicting font encodings | PyMuPDF, pure-Python page extraction | Permissive licence and fast. PyMuPDF is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and blocks itself (`engine/pdf_layout.py`) with thresholds measured against MuPDF's output; the PDF eval cases kept their recall and word counts across the move. |
 | 14 | Eval captures outside the repository (`~/.hearth/evals`) | Committing snapshots | Snapshots are third-party content and tens of megabytes. Cases (URL plus short verbatim passages) are committed; captures are reproducible with one command. |
 | 15 | Bounded parallel breadth-first crawl and one shared adaptive host scheduler | Serial crawls or a limiter per job | Workers overlap slow pages while host limits and cooldowns hold across jobs and sessions. Discovery order, page limits and numbered output stay deterministic. |
-| 16 | Optional Firecrawl handoff after an eligible block | Escalating on every failure | Some public pages are walled for every automated browser; a paid provider can still read them. Status, host policy, public-address checks and a durable budget constrain every call. |
+| 16 | Optional Firecrawl handoff after an eligible block | Escalating on every failure | A paid provider can attempt a page the local reader reports as blocked. Status, host policy, public-address checks and a durable budget constrain every call. |
 | 17 | Fixed named routes through an authenticated local relay | A direct fallback or rotating exits | Bulk traffic can leave through a chosen endpoint. The relay handles authenticated SOCKS5, which Chromium cannot authenticate to itself, and applies per-destination pins to subresources. |
 | 18 | Video pages read through yt-dlp: metadata, chapters and a timestamped transcript | Chrome and the page's caption track | YouTube returns empty caption bodies to DevTools-controlled Chrome, even for the player's own token-bearing request. A video page is useless to an agent without its transcript, so this tier is a scoped exception (`AGENTS.md`, rule 2): captions and metadata only, never media. |
 | 19 | A blocked or gone page is answered from an open copy of the same paper (by DOI) or the Internet Archive's copy of the same URL, labelled with what was read and when | Returning the failure; accepting any page that contains the walled page's quoted text | Identity by identifier: matching on quoted text picked the wrong page in most of the cases tried (a conference digest, a proceedings index, the paper a commentary was about). Section 5, Copies. |
 | 20 | Scanned PDF pages read by Apple's Vision framework through PyObjC (MIT), macOS only | Tesseract, RapidOCR, a compiled Swift helper | On eight synthetic scans (2026-11-18) Vision's accurate level read 99.4–100% of characters at 0.13–0.16 s a page, ahead of Tesseract 5.5 on both counts and far ahead of RapidOCR. It needs no model download, and PyObjC wheels need no compiler. |
-| 21 | Refuse requests to a hand-written list of ad and tracker hosts inside the reader's own request interception, on by default | Loading every request; a Chrome resolver flag; a published blocklist | Ad-heavy pages were the largest cause of slow and timed-out reads. Interception already sees every request, works on proxied routes, exempts the page itself and counts what it refused. EasyList and Peter Lowe's list are not permissively licensed. Section 5, Ad hosts. |
+| 21 | Refuse requests to a hand-written list of ad and tracker hosts inside the reader's own request interception, on by default | Loading every request; a Chrome resolver flag; a published blocklist | Ad-heavy pages were the largest cause of slow and timed-out reads. Interception already sees every request, works on proxied routes, exempts the page itself and counts what it refused. Section 5, Ad hosts. |
 
 ### Crawl scheduling
 
@@ -754,7 +753,7 @@ update old client code meets a new daemon. Two rules keep that working:
 - A settings field added later to a hashed section is left out of the hash while it holds its
   default (`config._LATER_FIELDS`, guarded by a test), and a field whose default changed is
   hashed as its old default while unset (`_LEGACY_DEFAULTS`: `[browser_recovery] enabled`).
-  Without this one added field took a working install down for every open session.
+  Clients that omit those fields must still recognize the same daemon.
 - The daemon decides who may stop it (`daemon/stopping.py`): the user (`hearth daemon
   stop`), the daemon's own staleness, or a client running the daemon's own code with another
   fingerprint. Any other stop request gets 409 and the daemon keeps serving. A client whose
@@ -845,8 +844,7 @@ known tool outside a connection's set returns a one-line error naming the comman
 reconnects with all tools, and a tool has one definition in every set. Selection: `--tools`,
 then `HEARTH_MCP__TOOLS`, then `[mcp] tools`, then `core`; setup writes no `--tools`, and
 `hearth doctor` prints each registration's set. Each registration is a separate stdio server
-with a fixed catalog, as the MCP specification requires. Older checkouts sharing a home know
-only `all` and `small`, so pin other sets there with `--tools`.
+with a fixed catalog, as the MCP specification requires.
 
 ### Passages for a question
 
@@ -1139,11 +1137,11 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   resolved to engines in hearth and not forwarded.
 - A search does not wait for a stalled engine: one with no answer `search.straggler_wait_s`
   (2.5 s) after the start is given up once more than half the engines have answered with
-  results, and its health line says so. The wait is for the bad minutes and costs the good
-  ones nothing. For the packaged engine mix with no site, explicit engines, `deep` or search
-  syntax, the wait ends 0.2 s after four engines including DuckDuckGo and Yandex answered (or
-  soon after the third of those three); those two supply the most unique top results and are
-  never cut.
+  results. Its health line gives the elapsed wait and identifies Hearth's cutoff. On a plain,
+  unscoped, non-deep default search, results from DuckDuckGo Web, Yandex and Yahoo shorten the
+  cutoff to 0.30 s after the third answer, at least 1.35 s from the start. Four answers including
+  DuckDuckGo Web and Yandex shorten it to 0.20 s after the fourth. Both rules keep the earlier
+  cutoff. If every engine finishes first, the search returns immediately.
 - Fusion: a page's rank in one engine is its 1-based place after that engine's own
   duplicates; `score = len(ranks) * sum(1 / rank)`; ties break on the best rank, then engine
   order, then URL.
@@ -1155,8 +1153,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.
-- Each engine is reported from its own request; one failure does not fail the search. Zero
-  results is never cached; other results are cached 15 minutes.
+- Warn on zero pages or failure of every requested engine with measured coverage for the script. A failed, suspended, timed-out or cut-off request also warrants a warning
+  when fewer distinct pages than requested return, or exactly one engine contributed on-topic pages and another missed its request. Cache healthy, warning-free listings for 15 minutes.
 - At most two searches are in flight per daemon, and a bucket of two starts refills every
   `search.min_interval_s` (2 s). Batch search has a 110-second deadline.
 - `scrape_top=N` reads the first N results and passes `fallback` as `scrape` takes it.
@@ -1176,10 +1174,10 @@ that asked the default general engines (or all but one) and got at least two ans
 other search keeps the formula's order, as does a hearth whose model file is missing, and
 `hearth doctor --verbose` says which order default searches get.
 
-The weights are trained by `evals/ranking/train.py` on the public queries in
-`evals/ranking/queries.jsonl` and on queries from real use that are not published, a third
-of which, chosen by a hash of the query (`pool.held_out`), is never trained or tuned on. The
-model file holds thresholds and leaf values only, no query text or URL, and the trainer refuses
+The trainer (`evals/ranking/train.py`) uses the public `evals/ranking/queries.jsonl` and
+a separate query set outside the repository. A hash of each ID (`pool.held_out`) reserves
+a third of the separate set for testing. The model file holds thresholds and leaf values
+only, with no query text or URL. The trainer refuses
 to write a model unless hearth's evaluator reproduces the trained scores and order. LightGBM,
 XGBoost and CatBoost tuned the same way reached the same level, so LightGBM's settings were
 taken (`PARAMS`): its trees need no converter and are the smallest. A neural reranker over

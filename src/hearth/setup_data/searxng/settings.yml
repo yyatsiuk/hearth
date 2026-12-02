@@ -12,7 +12,7 @@
 use_default_settings:
   engines:
     keep_only:
-      # general web (swisscows left on 2026-11-30, see below)
+      # General web
       - yahoo
       - duckduckgo web
       - yandex
@@ -88,8 +88,8 @@ engines:
   #   Chinese alternative tied on two held-out queries. Keep CJK defaults and the override.
   # Chinese follow-up on the same pin: one of eight searches returned listings (Sogou, 9).
   # Baidu, Sogou and 360Search redirected to verification; Sogou WeChat sent two empty
-  # bodies; Quark lost two result pages parsing an object-valued title. No fix in the
-  # five engines through 2026.12.1-21ec6283b. See evals/search/scripts-r1.md for captures.
+  # bodies; Quark lost two result pages parsing an object-valued title. The five Chinese
+  # engines still had these issues at 2026.12.1-21ec6283b. See evals/search/scripts-r1.md.
   # Arabic: Yandex alone scored 47/60 vs 41/60 on six tuning questions and 19/20 vs 18/20
   # on two held-out questions. One extra held-out listing and identical known-item ranks
   # were too little evidence to adopt a separate route. Thai results remained poor.
@@ -117,19 +117,23 @@ engines:
     # 2026-11-17, 0 of 75 such queries answered, all 49 answers were to plain queries.
     # hearth therefore sends this engine the plain words (search/parsing.py).
     disabled: false
-  # swisscows was taken off the list on 2026-11-30. It answered no search from this
-  # machine: "access denied" (HTTP 402 from api.swisscows.com) on every search of two
-  # sweeps that day (20 of 20, 15 of 15), and on a throwaway SearXNG with suspension off,
-  # 0 of 40 known-item queries in two sittings an hour apart (13:28 and 14:29, three
-  # seconds apart). The same 20 cases found their page in the first five 20 times with
-  # it and 20 times without it, both sittings. The ranking model knows it as a feature
-  # and ranks a search that did not ask it as one where it failed (search/ranker.py),
-  # which is what it saw on every search before: replayed from 63 recorded searches, the
-  # first ten results without it equal those with it failing (one search differs, by a
-  # duplicate search/same_page.py merges).
+  # Swisscows returned HTTP 402 on all 20 and 15 searches in two sweeps on 2026-11-30.
+  # With suspension disabled it answered none of 40 known-item queries in two runs an
+  # hour apart, with three seconds between queries. With or without Swisscows, all 20
+  # target pages ranked in the first five in each run. The ranker treats an unasked
+  # engine as a failed engine. Of 63 recorded searches, the first ten results matched
+  # in 62; the one difference was a duplicate merged by search/same_page.py.
   - name: yandex
     disabled: false
   - name: naver
+    # 2026-12-01, pinned throwaway, one capture per engine per case; both mixes replayed
+    # with observed delays and Hearth's cutoff. Four defaults vs three without Naver:
+    # ASCII known items 44/44 vs 44/44 (rank one 41 vs 42), median/p90 0.958/1.191 s
+    # vs 0.703/0.787 s. Whole panel 48/48 vs 47/48 (the Japanese OS target dropped).
+    # Public ranking: 224 fully judged ASCII pools of 299, URL nDCG@10 .725369 vs
+    # .679408, distinct text .722020 vs .684679. Removing a second trained engine
+    # (after Swisscows) also disables the ranker. With the four-engine ranker and Naver
+    # forced unavailable, URL scored .714658 and distinct text .717113. Keep Naver.
     # SearXNG's own naver engine returns the first link in each result, which is the
     # site's link, not the page's: 109 of 240 URLs were bare domains under a specific
     # page's title (measured 2026-11-16). This reads the title's own link instead, with

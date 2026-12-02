@@ -299,7 +299,7 @@ def _products(offers: list[Offer], pinned: frozenset[str]) -> int:
 
 
 def _why(c: Coverage) -> str:
-    """Why a store's search page gave nothing, in a few words, and why the owner's browser
+    """Why a store's search page gave nothing, in a few words, and why the user's browser
     did not read it instead when it was asked."""
     public, _, owner = c.reason.partition(FAILED)
     why = _public_why(c.model_copy(update={"reason": public}))

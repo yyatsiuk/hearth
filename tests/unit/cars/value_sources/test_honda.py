@@ -82,7 +82,7 @@ def test_visible_trim_price_beside_linked_image_and_footnote() -> None:
         {"years": (2019, 2020)},
         {"make": "Acura"},
         {"model": "Civic Hatchback"},
-        {"vin": "VINREMOVED0000000"},
+        {"vin": "000TEST023X000341"},
     ],
 )
 def test_incompatible_selector_has_only_coverage(changed: dict[str, object]) -> None:

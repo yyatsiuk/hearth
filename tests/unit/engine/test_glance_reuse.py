@@ -1,8 +1,7 @@
 """A later scrape reuses what a glance read whole; a glance that may hold less is never served.
 
 A glance is a deep search's read or an evidence call's read (docs/DESIGN.md section 5).
-The scrape after it takes browser recovery, which the glance does not, so it looks the page
-up under another cache key: until 2026-11-30 it never found the glance's reading.
+The scrape can use browser recovery, so its cache key can differ from the glance's.
 """
 
 import asyncio

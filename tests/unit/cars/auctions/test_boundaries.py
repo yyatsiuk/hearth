@@ -142,7 +142,7 @@ def test_explicit_non_us_country_overrides_apparent_us_state() -> None:
         "bat",
         BAT,
         """
-        ### [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta/)
+        ### [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta-fixture-3/)
         Location: Windsor, CA
         Country: Canada
         Current Bid: $50,000
@@ -157,7 +157,7 @@ def test_bat_flattened_card_pairs_bid_with_clock_and_us_marker() -> None:
         "bat",
         BAT,
         """
-        ## [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta/)
+        ## [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta-fixture-3/)
 
         USA
 
@@ -400,7 +400,7 @@ def test_seller_name_on_the_next_line_is_not_a_location() -> None:
         "bat",
         BAT,
         """
-        ### [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta/)
+        ### [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta-fixture-3/)
         Seller
         Jane Example, WA
         Current Bid: $10,000
@@ -431,7 +431,7 @@ def test_auction_bid_respects_currency_context() -> None:
         "bat",
         BAT,
         """
-        ### [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta/)
+        ### [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta-fixture-3/)
         Currency: CAD
         Current Bid: $10,000
         Time Remaining: 1 day left

@@ -21,7 +21,7 @@ from tests.support.fake_firecrawl import (
     response,
     settings,
 )
-from tests.unit.test_review4_firecrawl import balance
+from tests.unit.test_firecrawl_credit_reconciliation import balance
 
 
 @pytest.mark.parametrize("tunnel_refused", [True, False])

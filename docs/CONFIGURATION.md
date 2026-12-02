@@ -126,7 +126,7 @@ origins = []                 # exact origins read through the profile after a vi
 # origin = "https://www.target.com"
 # automatic_reads_per_hour = 30
 
-# Older configuration for the two original product layouts.
+# Product-only access for Amazon and Walmart.
 # [[connected_product_pages]]
 # origin = "https://www.amazon.com"
 # layout = "amazon"             # amazon | walmart
@@ -278,7 +278,7 @@ cannot relax machine restrictions. A running daemon reloads changed policy files
 admitting a request and fails closed until an invalid change is repaired. `hearth doctor`
 prints the loaded rule counts, file paths and content hashes of both layers.
 
-URLs are normalised: tracking query fields and fragments are removed, other query bytes
+On the public reader, URLs are normalised: tracking query fields and fragments are removed, other query bytes
 keep their order. The private-network guard checks literal addresses and every DNS answer,
 including IPv4-mapped IPv6. Private, loopback, CGNAT, link-local, unspecified, multicast
 and reserved addresses are refused unless `allow_private_hosts` is set. Connections are
@@ -299,8 +299,8 @@ no `--tools`, so a registration follows the home's `[mcp] tools`.
 
 Tokens are what a turn costs with the set loaded and no tool called (Sonnet 5.5 in Claude
 Code's print mode, 2026-11-30; 590 with no server).
-[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) has the method and why
-earlier figures were 30 tokens higher. `offers` is listed only in `all`: add
+[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) gives the measurement method.
+`offers` is listed only in `all`: add
 `--tools all` to a registration's arguments, or set `[mcp] tools = "all"`, to use it over
 MCP. Use `all` for maps, outlines, crawling and the docs library too.
 If the agent calls a known tool outside its set, Hearth tells it how to reconnect with `all`.
@@ -313,18 +313,11 @@ The server argument `--tools core|small|research|all` takes precedence over
 four sets. A connection selects its set when it starts, and a `config.toml` that cannot be
 read at that moment gives the session every tool.
 
-Hearth code from before 2026-11-30 accepts only `all` and `small` in `[mcp] tools`, and its
-default is `all`. A session it started keeps working after an update, also once the file
-says `core` or `research`. An older checkout started on a home whose file says `core` or
-`research` cannot read the file: it lists every tool and its calls fail. While older checkouts share a home, select those two sets with
-`--tools` or `HEARTH_MCP__TOOLS`; `core` needs no setting.
-
 The installed daemon supplies tool definitions and rendered replies. MCP discovery uses
 the packaged catalog if a daemon is unavailable and waits at most 150 ms for a listening
-daemon's catalog. The first tool call can start the daemon. An open MCP session that uses
-this forwarding protocol gets new rendering on its next call after an update.
-Tool arguments, descriptions and names refresh when the host lists tools again. A session
-started before the forwarding protocol still needs a restart to use it.
+daemon's catalog. The first tool call can start the daemon. An open MCP session picks up
+rendering changes on its next call. Tool arguments, descriptions and names refresh when
+the host lists tools again.
 
 ## Output files
 
@@ -367,9 +360,8 @@ longer TTL. `fresh` bypasses the cache; `max_age_s` can shorten freshness. Searc
 keyed by every search option; empty, degraded or warning-bearing responses are not stored.
 SQLite runs in WAL mode and prunes the oldest entries to stay under `max_bytes`. Firecrawl
 results never outlive the HTML TTL and keep their provider attribution on cache hits.
-Product reads and stock-bearing shop listings have an additional 60-second ceiling,
-including entries written by an older version. A shorter configured HTML TTL still
-applies. A successful cached read opens with its age in seconds, minutes or hours.
+Product reads and stock-bearing shop listings expire after 60 seconds or the configured
+HTML TTL, whichever is shorter. A successful cached read opens with its age in seconds, minutes or hours.
 For data that changes within the hour, `fresh` asks the site again and `max_age_s`
 sets the oldest acceptable cached read.
 
@@ -407,17 +399,13 @@ the deadline only when a passing plain reading is in hand, so the reply still ar
 HTML read over plain HTTP, not rendered: ...". It is cached like any page (so reading on with
 `offset` does not wait again) and reused while HTTP first and the rescue are on and
 `browser_http` is omitted; `fresh=true` tries Chrome again. A rescue does not change the
-host's record. Other failures (a block, a refusal, a 404, a network error) are returned as
-before. The setting has its own section on purpose: a hearth process started before it
-existed (an open MCP session) ignores a section it does not know, where it would reject an
-unknown field in `[http_first]`.
+host's record. A block, a refusal, a 404 or a network error keeps its own status.
 
 ## Evidence reads
 
 When `evidence` searches, `/v1/evidence` can start reading pages during the search.
-Its shared `wait_s` budget starts when the search finishes. With explicit `urls`, or
-when an older daemon runs the search separately, `/v1/evidence-read` counts `wait_s`
-from receipt of the page-read request, including its time in the queue. Both endpoints
+Its shared `wait_s` budget starts when the search finishes. With explicit `urls`,
+`/v1/evidence-read` counts `wait_s` from receipt of the request, including queue time. Both endpoints
 stop unfinished reads 0.25 seconds before the end of their budget to prepare the reply.
 
 When the caller leaves `wait_s` unset (6 s), the budget can stretch. `[evidence_extend]
@@ -426,8 +414,7 @@ those of its three best-ranked results still being read or queued, when it holds
 readings than `pages`; everything else still ends at the deadline. Pages named with `urls`
 each keep the time they waited in hearth's own queues (host admission, spacing, an API's
 pacing), at most 8 s per named page of their host, so every named page is asked. A
-`wait_s` the caller sets is a hard limit. The section is its own, so an open session started
-before it ignores it ([DESIGN.md](DESIGN.md) section 10, Waiting for the first results).
+`wait_s` the caller sets is a hard limit. See [DESIGN.md](DESIGN.md) section 10, Waiting for the first results.
 
 In any-site mode, a page supplied through `urls` can get the same connected-browser retry
 as `scrape` after its public result. Up to two attempts run in sequence inside the shared
@@ -443,8 +430,7 @@ has a reading; a page with neither keeps rendering until the deadline. A stand-i
 later `scrape` reads the whole page; what an evidence call reads whole (a file, a site API, a
 trusted host's plain reading) is cached as usual. When the deadline comes or the caller goes
 away, every read of the call is cancelled. `[http_first] enabled = false` renders every page.
-The section is not part of the policy fingerprint, and a process started before it existed
-ignores it. The design is in [DESIGN.md](DESIGN.md) section 10, Evidence for a question.
+The design is in [DESIGN.md](DESIGN.md) section 10, Evidence for a question.
 
 The results below the first `pages` (the client sends up to ten) are spares,
 `[evidence_spares]`. A read that ends without a usable reading (blocked, an error, not found)
@@ -460,11 +446,8 @@ read then is stopped and reads as not read in time, with the suggestion to read 
 own. The first `keep_first` results are never given up that way and get no spare: the call
 waits for them until their read ends or the deadline comes. Spares are admitted, paced and
 limited to two at a time per host like every other read. `extra = 0` reads only the first
-`pages`, as before; with `after_s = 0` and `pending_after_s = 0` failed pages are still
-replaced but no spare is started beside a slow one. An MCP session started before this
-release reads the first `pages` only, as before: its client quotes only the first five
-readings and does not ask for spares. The section is not part of the policy fingerprint, and
-a process started before it existed ignores it.
+`pages`. With `after_s = 0` and `pending_after_s = 0`, failed pages are replaced and slow
+reads continue without a spare.
 
 An `evidence` call that searches the whole web answers once it holds `[evidence_enough]
 readings` readings (3) and its first `keep_first` results have ended (read, or failed),
@@ -473,8 +456,7 @@ snippets and listed as not read in time. With that many in hand, a kept result a
 first is waited for at most `later_kept_s` (2.5 s; 0 waits to the deadline) into its read; the
 first result is always waited for until the deadline. A search restricted to one site
 (`site`), whose pages come two at a time from one host, and pages named with `urls` wait for
-`pages` readings. Only a client that sends the header `X-Hearth-Evidence-Enough: 1` (this
-release's) gets the earlier reply; a session started before it reads as before.
+`pages` readings. Early replies require the client header `X-Hearth-Evidence-Enough: 1`.
 
 On the combined search-and-read endpoint, `[evidence_reply] after_s` also allows a general
 search to return once its first-ranked page has a usable reading and the first `pages`
@@ -496,16 +478,13 @@ second and third results preserved the answer. That 2.5 s cap fired once in 60 l
 calls. Whole-call p90 was 4.914 s with the cap and 3.944 s with the existing settings.
 The design is in section 10 of [DESIGN.md](DESIGN.md#evidence-for-a-question).
 
-That client asks for the search and the reads in one request, `/v1/evidence`. While the
+The client requests the search and the reads together at `/v1/evidence`. While the
 engines answer, a page within the first `[evidence_early] top` results of `engines` of the
 engines that have answered begins to be read at once, at most `most` such pages a call. When
 the search ends, its final order decides: a page begun early that is among the first `pages`
 distinct results keeps its read in that place; any other is stopped at once. The preference
 window opens when the first read begins.
-`enabled = false` reads only after the search, still in one request. Against a daemon from
-before this release (no `/v1/evidence`) the client searches and then asks for the reads, as
-before. Both sections are new and outside the policy fingerprint; a process started before
-them ignores them.
+`enabled = false` starts reads after the search finishes, still in one request.
 
 ## Ad and tracker hosts
 
@@ -516,16 +495,15 @@ vendors, ad-supported video players and audience and analytics trackers. The pag
 document is never refused, and a page on a listed site (an ad company's own web site) still
 loads that site's own hosts. Content delivery networks, comment widgets, video, audio and
 social embeds, maps, code sandboxes, login and payment providers, consent managers and bot
-checks are never listed, so a consent or challenge wall is still seen and reported. A read
+checks stay available to the page so the reader can detect a consent or challenge wall. A read
 that refused requests says how many in `meta.blocked_requests`; nothing is added to the
 header. A page that answers refused ads by showing a request to allow them in place of its
 text (a reading under 50 words) is read once more with every request loaded, within the same
 time limit, and says so in `meta.ad_block_notice`; a page that keeps its text beside such a
 request is not read again. Paywall and subscription-meter hosts are never listed either. It applies to the ordinary reader and the browser recovery tier, not to a connected
-browser or the window `hearth unlock` opens. `enabled = false` loads every request as before;
-pages cached while it was on are reused until they expire (use `fresh=true` to re-read). The
-setting has its own section for the same reason as `[http_rescue]`. The list and the reasons
-for it are in [DESIGN.md](DESIGN.md) section 5, Ad hosts.
+browser or the window `hearth unlock` opens. With `enabled = false` every request loads.
+Pages cached while it was on are reused until they expire (use `fresh=true` to re-read).
+The list and selection criteria are in [DESIGN.md](DESIGN.md) section 5, Ad hosts.
 
 ## Crawl and batch
 
@@ -577,8 +555,10 @@ available. The wheel supplies the Docker service for a local installation.
 `hearth doctor --verbose` tests engines individually. `hearth doctor --quick` skips
 querying them.
 
-Every response lists the engines asked and the reasons any
-failed; a search with at least half its engines failing carries a visible warning. Results
+Every response lists the engines asked. A slow engine's entry says when Hearth stopped waiting.
+Zero pages or failure of every requested engine with measured coverage for the script triggers a warning.
+A failed, suspended, timed-out or cut-off request also triggers one if fewer distinct pages than requested
+come back or exactly one engine supplied on-topic pages and a different engine missed its request. Healthy short answers are marked `ok`. Results
 are canonicalised, deduplicated and sorted by score. `site` restrictions are enforced by
 hearth as well as passed to the engines, because some engines ignore them. Queries use the
 enabled engines in their category; set `cjk_engines` to send queries written in Chinese,
@@ -606,10 +586,9 @@ each response until it is back.
 
 ### Engines
 
-Five general engines are on: Yahoo, DuckDuckGo (its main site), Swisscows, Yandex and
-Naver. They do not search one shared web: Yahoo, DuckDuckGo and much of Swisscows serve
-Bing's index, while Yandex and Naver crawl their own, so a page missing from one index can
-still be found. `src/hearth/setup_data/searxng/settings.yml` records the measurement behind the list.
+Four general engines are on: Yahoo, DuckDuckGo (its main site), Yandex and Naver.
+Yahoo and DuckDuckGo draw on Bing's index, while Yandex and Naver crawl their own.
+`src/hearth/setup_data/searxng/settings.yml` records the measurement behind the list.
 
 Brave is configured but off. It has its own index, but from the connection the list was
 measured on its public site answered one query and refused the next, so it spent nearly all
@@ -635,9 +614,11 @@ To compare engine mixes before changing the list, run the eval against your Sear
 uv run python evals/tools/search_eval.py --engines "yahoo,duckduckgo web,yandex"
 ```
 
-SearXNG queries each engine the way a browser does, with a browser user agent and TLS
-fingerprint, as metasearch engines generally do. That applies to search only; page reads
-use your real Chrome unmodified.
+SearXNG queries search engines with a browser user agent and TLS fingerprint. For page
+reads, the ordinary Chrome reader runs with its automation flag enabled. The
+[recovery browser](BROWSER_RECOVERY.md) changes automation settings for an eligible retry.
+The [optional HTTP client](BROWSER_HTTP.md#typed-files) uses a Chrome network fingerprint
+for eligible typed files.
 
 ## Egress routes
 
@@ -814,7 +795,7 @@ connected tab meets a recognized check, it can wait within the read budget for t
 page to navigate or reload by itself.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]`,
 `[[connected_shops]]`, `[connected_session]`, `[connected_keepalive]` and `[connected_startup]` are outside the policy fingerprint.
-Older clients ignore top-level tables they do not recognize. Set them in `config.toml` so the daemon and native
+Set them in `config.toml` so the daemon and native
 host see them. The startup setting applies on the next Chrome startup or extension reload.
 Catalog search requires an explicit connected read and the catalog table. Amazon accepts
 `/s?k=…`, Walmart `/search?q=…`, and Target `/s?searchTerm=…`. Amazon and Walmart also
@@ -845,5 +826,4 @@ unrecognized tuning option. Hearth logs its table and key once per process and
 
 Site grants, path rules, policy and other strict tables reject unknown options.
 Ignoring a misspelled path limit could expose every page of a granted site.
-Processes started on older releases keep their original validators. Use new
-daemon-only top-level tables for options that those processes must load.
+Use a separate top-level table for daemon-only settings that open sessions need to ignore.

@@ -1,0 +1,89 @@
+"""Judge the coverage of the listings that survive filtering, deduplication and the limit."""
+
+import unicodedata
+
+from hearth.models import EngineHealth, SearchResponse
+from hearth.result_copies import page_key
+from hearth.search.topic import OFF_TOPIC, content_terms, matches_topic
+
+# In evals/search/scripts-r1.csv both engines supplied CJK pages. Yandex carried the
+# other scripts below. No script-specific verdict for scripts without such evidence.
+_CJK = {"CJK", "IDEOGRAPHIC", "HIRAGANA", "KATAKANA", "HANGUL"}
+_YANDEX = {"CYRILLIC", "ARABIC", "HEBREW", "GREEK", "DEVANAGARI"}
+
+
+# These reasons travel in the existing engine-health wire format, including cached replies.
+SLOW_PREFIX = "slow; stopped waiting after "
+PARTIAL_PREFIX = "incomplete comparison searches: "
+
+
+def _script_engines(query: str) -> set[str]:
+    scripts = {
+        unicodedata.name(c, "").partition(" ")[0]
+        for c in unicodedata.normalize("NFKC", query)
+        if not c.isascii() and c.isalpha()
+    }
+    if scripts & _CJK:
+        return {"yandex", "naver"}
+    return {"yandex"} if scripts & _YANDEX else set()
+
+
+def retry_fact(engine: EngineHealth) -> str:
+    """Name a request a retry could complete, including a locally cancelled wait."""
+    name = " ".join(engine.name.split())[:80]
+    reason = engine.reason or ""
+    if engine.ok and reason.startswith(SLOW_PREFIX):
+        return f"Hearth stopped waiting for {name} after {reason.removeprefix(SLOW_PREFIX)}"
+    if engine.ok and reason.startswith(PARTIAL_PREFIX):
+        return f"some requests to {name} failed or were cut off"
+    if engine.ok or reason == OFF_TOPIC:
+        return ""
+    if "suspend" in reason.lower():
+        return f"{name} was suspended"
+    if "timeout" in reason.lower() or "timed out" in reason.lower():
+        return f"{name} timed out"
+    return f"{name} failed"
+
+
+def _contributors(response: SearchResponse) -> set[str]:
+    healthy = {e.name for e in response.engines if e.ok}
+    terms = content_terms(response.query)
+    contributors: set[str] = set()
+    for result in response.results:
+        sources = healthy.intersection(result.engines)
+        if sources - contributors and (
+            not terms or matches_topic(terms, result.title, result.snippet, result.url)
+        ):
+            contributors.update(sources)
+            if len(contributors) >= 2:
+                break
+    return contributors
+
+
+def coverage_issues(response: SearchResponse) -> tuple[str, ...]:
+    limit = response.requested_results
+    if limit is None and not response.engines:
+        return ()  # Named evidence URLs bypass search entirely.
+    # Fusion already merged publisher aliases; count referral links and docs twins once.
+    pages = len({page_key(r.url) for r in response.results})
+    missed = {e.name: fact for e in response.engines if (fact := retry_fact(e))}
+    issues = []
+    if limit is not None and pages < limit and (not pages or missed):
+        issues.append(f"{pages} of {limit} requested pages returned")
+    if not pages:
+        issues.append("no engine contributed on-topic pages")
+    elif missed:
+        contributors = _contributors(response)
+        others = [fact for name, fact in missed.items() if name not in contributors]
+        if len(contributors) == 1 and others:
+            issues.append("only one engine contributed on-topic pages")
+        if issues:
+            issues.append(others[0] if others else next(iter(missed.values())))
+    specialists = _script_engines(response.query).intersection(e.name for e in response.engines)
+    failures = {e.name for e in response.engines if not e.ok and e.reason != OFF_TOPIC}
+    if specialists and specialists <= failures:
+        names = ", ".join(sorted(specialists))
+        issues.append(
+            f"all requested engines with measured coverage for this script failed ({names})"
+        )
+    return tuple(issues)

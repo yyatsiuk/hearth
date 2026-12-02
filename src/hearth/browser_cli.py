@@ -1,4 +1,4 @@
-"""Install and inspect the owner-selected connected browser."""
+"""Install and inspect the user-selected connected browser."""
 
 import asyncio
 import os

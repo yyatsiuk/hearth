@@ -443,7 +443,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkout", type=Path)
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--lock-runner", type=Path, help="Shared with_search_lock.py wrapper")
+    parser.add_argument(
+        "--lock-runner",
+        type=Path,
+        help="Optional Python wrapper that acquires a lock and runs the command after --",
+    )
     parser.add_argument(
         "--panel",
         type=Path,
@@ -479,11 +483,11 @@ def main() -> None:
         dry_run(args, previous)
         return
     else:
-        if not all((args.checkout, args.out, args.lock_runner)):
-            parser.error("A live run needs --checkout, --out and --lock-runner")
+        if not args.checkout or not args.out:
+            parser.error("A live run needs --checkout and --out")
         if previous is not None and previous["protocol"] != 3:
             parser.error("Incompatible comparison run; this runner uses grading protocol 3")
-        if not args.under_lock:
+        if args.lock_runner and not args.under_lock:
             cmd = [
                 sys.executable,
                 str(args.lock_runner),

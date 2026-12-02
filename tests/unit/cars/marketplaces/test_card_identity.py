@@ -16,10 +16,10 @@ from hearth.models import Document
 
 F150 = CarQuery(kind="listings", make="Ford", model="F-150", zip="75201", radius_mi=50)
 AT = "https://www.autotempest.com/results?make=ford&model=f150&zip=75201&radius=50"
-GURUS = "https://www.cargurus.com/Cars/listing/464981161"
-CARS = "https://www.cars.com/vehicledetail/f4cd477f-1942-4c41-891e-a646e811ed72/"
-VIN = "VINREMOVED0000000"  # passes the check digit
-OTHER_VIN = "VINREMOVED0000000"
+GURUS = "https://www.cargurus.com/Cars/listing/800000203"
+CARS = "https://www.cars.com/vehicledetail/00000000-0000-4000-8000-000000000401/"
+VIN = "000TEST02LX000310"  # passes the check digit
+OTHER_VIN = "000TEST03MX000320"
 
 
 def test_title_after_a_known_model_keeps_trims_outside_the_word_list() -> None:
@@ -136,8 +136,8 @@ def test_structured_names_with_packages_or_a_long_model_field_keep_vin_and_trim(
         }
 
     items = [
-        item("Used 2019 Ford F150 XL w/ Equipment Group 101A Mid", "F150", VIN, 794812209),
-        item("2021 Ford F150 SuperCrew Cab XLT", "F150 SuperCrew Cab", OTHER_VIN, 794812210),
+        item("Used 2019 Ford F150 XL w/ Equipment Group 101A Mid", "F150", VIN, 800000105),
+        item("2021 Ford F150 SuperCrew Cab XLT", "F150 SuperCrew Cab", OTHER_VIN, 800000106),
     ]
     script = Node(
         "script",
@@ -161,8 +161,8 @@ def test_autotrader_page_state_names_vin_and_trim_for_cards_without_json_ld() ->
     text = "Confidence at every turn — ✓"  # a text row's length counts UTF-8 bytes
     listings = {
         "listings": [
-            {"id": 792878271, "trim": {"name": "XLT"}, "vin": VIN},
-            {"id": 792878272, "vin": VIN[:8] + "0" + VIN[9:]},  # fails the check digit
+            {"id": 800000103, "trim": {"name": "XLT"}, "vin": VIN},
+            {"id": 800000104, "vin": VIN[:8] + "0" + VIN[9:]},  # fails the check digit
         ]
     }
     payload = (
@@ -179,7 +179,7 @@ def test_autotrader_page_state_names_vin_and_trim_for_cards_without_json_ld() ->
     )
     snapshot = PageSnapshot(url, url, Node("html", children=scripts), captured_at=STAMP)
     facts = state_cards(snapshot, url)
-    card = "https://www.autotrader.com/cars-for-sale/vehicle/792878271"
+    card = "https://www.autotrader.com/cars-for-sale/vehicle/800000103"
     assert facts.vins == ((card, VIN),)
     assert facts.trims == ((card, "XLT"),)
     markdown = f"""
@@ -217,7 +217,7 @@ def test_a_structured_name_without_trim_takes_it_from_the_item_description() -> 
             "@type": "Offer",
             "price": 24990,
             "priceCurrency": "USD",
-            "url": "https://www.carvana.com/vehicle/4794591",
+            "url": "https://www.carvana.com/vehicle/8000301",
         },
     }
     script = Node(
@@ -246,7 +246,7 @@ def test_a_model_spelled_without_its_hyphen_takes_the_asked_spelling() -> None:
 
 def test_a_detail_history_list_keeps_its_owner_and_recall_badges() -> None:
     # Autotrader's detail lists "Safety Recall" beside "Single Owner" (2026-11-26).
-    vin = "VINREMOVED0000000"
+    vin = "000TEST06MX000330"
     markdown = f"""
 # Used 2021 Ford F150 XLT
 $15,600

@@ -90,7 +90,7 @@ class CategoryReport(Frozen):
     left_out: tuple[tuple[str, int], ...]
     coverage: tuple[Coverage, ...]
     notes: tuple[str, ...] = ()
-    # Refused stores the owner's browser could read once set up as connected shops.
+    # Refused stores the user's browser could read once set up as connected shops.
     owner_hint: tuple[str, ...] = ()
 
 

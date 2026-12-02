@@ -227,7 +227,7 @@ async def test_unconfigured_catalog_applies_to_extraction_only(
 async def test_rate_limits_and_reader_errors_do_not_use_the_any_site_profile(
     status: str, code: int | None, kind: str
 ) -> None:
-    # A site that asked to wait is not asked again through the owner's browser.
+    # A site that asked to wait is not asked again through the user's browser.
     settings = Settings(
         connected_any_site={"enabled": True}, connected_check_fallback={"origins": [SITE]}
     )

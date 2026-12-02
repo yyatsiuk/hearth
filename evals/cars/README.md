@@ -1,6 +1,7 @@
 # Car research panel
 
-Run from the Hearth repository root with your own panel file and probe ledger.
+Run from the Hearth repository root with your own panel file and probe ledger. The
+40-case results below record measurements on a panel and ledger that are not in this repository.
 
 ```sh
 uv run python evals/cars/run.py --offline --panel <your panel file>
@@ -60,9 +61,9 @@ The offline runner calls `hearth.cars.service.research` when available and other
 to `replay.replay_research(q, read, *, families)` with the same injected reader.
 The analysis API is `hearth.cars.analysis.analyze(q, batches)`. The fixture-backed parity
 helpers in `interfaces.py` exercise `hearth offers` and `server.call_tool("offers", …)`
-through a supplied daemon reply adapter. The live entry point expects the integrated constrained reader as
-`hearth.cars.reader.eval_reader(ReadTarget)`, which may delegate to the existing first-attempt
-closure. The harness limits live reads to selected case addresses in the ledger, shares the
+through a supplied daemon reply adapter. For each live read, the harness awaits
+`hearth.cars.reader.eval_reader(target)`, which takes a `ReadTarget` and returns a
+`Document`. The harness limits live reads to selected case addresses in the ledger, shares the
 eight-read budget, reuses identical reads, and stops a publisher at its first refusal.
 
 Offline execution guards Python socket and subprocess transport, including DNS. Attempts cause
@@ -167,7 +168,7 @@ four eligible VINs. Adding a $20,500 observation for the $20k VIN removed the wh
 VIN and likewise left four. Both withheld a point verdict. The separately injected original
 mileage conflict withheld a verdict before comparable selection.
 
-## Negative controls and handoff limits
+## Negative controls and limits
 
 The real parser replay detected a one-dollar ask mutation and its changed drop in C02, a VIN
 change that removed the TrueCar observations in C15, and a change from “Sold for” to “Bid to”
@@ -176,9 +177,9 @@ qualifier failed the mileage gold. Adding a synthetic phone in the normalized qu
 privacy. All unmodified baselines passed again. The focused suite also proves the offline audit
 denies both DNS and TCP connect at the boundary.
 
-The recorded panel provides the full VIN for 284716 and only suffixes for the other two C16 cars.
-Their synthetic VINs preserve the suffixes and pass the checksum. The unrelated fixture IDs,
-mileages, dates outside the gold and locations where unspecified are synthetic. Some provider
+The VINs, auction lot numbers and listing identifiers in the bundled fixtures are synthetic.
+The three C16 VINs have valid check digits so the replay can join the repeated listing.
+Use the fixture identifiers in your panel and probe ledger for synthetic replay. Some provider
 targets emit query pairs in a different order from the ledger. Replay matches equivalent query
 pairs while keeping the source URL and timestamp on each claim. The two-trim question C24
 has no two-trim selector in the shared query. The analysis presents the low-to-high span with

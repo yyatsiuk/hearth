@@ -132,7 +132,7 @@ def test_another_items_identifier_does_not_supply_the_price(
     assert "**Price** USD 348" not in doc.markdown
 
 
-def test_sibling_review_preserves_an_independently_labelled_sku(read: Reader) -> None:
+def test_sibling_feedback_preserves_an_independently_labelled_sku(read: Reader) -> None:
     data = [item("/items/stale"), {"@type": "Review", "name": "A customer review"}]
     markup = page(
         data, head='<meta property="og:type" content="product">', extra=f"<p>SKU: {SKU}</p>"

@@ -14,11 +14,11 @@ from hearth.passages import select
 
 def _listing(extra: str = "") -> str:
     theaters = "\n\n".join(
-        f"## Theater {n}\n\n- [Hershey (2026)](https://example.com/hershey-{n})\n\n"
+        f"## Theater {n}\n\n- [Vellspur (2026)](https://example.com/vellspur-{n})\n\n"
         f"  1:00p 4:00p 7:00p\n\n" + "Reserved seating and recliners. " * 12
         for n in range(30)
     )
-    return f"# Movie times near Palo Alto\n\n{theaters}\n\n{extra}"
+    return f"# Movie times near Marn Hollow\n\n{theaters}\n\n{extra}"
 
 
 def _doc(markdown: str) -> Document:
@@ -35,58 +35,56 @@ def _doc(markdown: str) -> Document:
 
 
 def test_a_word_the_page_does_not_have_is_stated_absent_in_one_line() -> None:
-    # fandango.com, 2026-11-26: "Wicked" on a 201,848-character page came back as
-    # "Nothing matched the query" with a map of headings, which did not say whether
-    # the film was listed.
-    excerpt = select(_listing(), "Wicked", 30_000)
-    assert not excerpt.matched and 'does not contain "Wicked"' in excerpt.absent
-    reply = render_document(_doc(_listing()), 30_000, query="Wicked")
+    # An outline of theater headings alone cannot tell the reader whether the film is listed.
+    excerpt = select(_listing(), "Nimveil", 30_000)
+    assert not excerpt.matched and 'does not contain "Nimveil"' in excerpt.absent
+    reply = render_document(_doc(_listing()), 30_000, query="Nimveil")
     lines = [line for line in reply.splitlines() if "does not contain" in line]
     assert len(lines) == 1 and lines[0].startswith(
-        'Nothing matched the query: the text read (1,000 words) does not contain "Wicked".'
+        'Nothing matched the query: the text read (1,000 words) does not contain "Nimveil".'
     )
     # The notice and the whole short page still make a compact reply.
     assert len(render_document(_doc("# A\n\nOne line.\n\n# B\n\nTwo."), 30_000, query="x9z")) < 600
 
 
 def test_a_word_only_in_an_image_caption_is_found_with_its_neighbours() -> None:
-    caption = "- [Image: Wicked: For Good poster]\n\n  2:10p 6:40p"
-    excerpt = select(_listing(caption), "Wicked", 3_000)
+    caption = "- [Image: Nimveil: Last Embers poster]\n\n  2:10p 6:40p"
+    excerpt = select(_listing(caption), "Nimveil", 3_000)
     assert excerpt.matched and not excerpt.absent
-    assert "Wicked: For Good" in excerpt.text and "6:40p" in excerpt.text
+    assert "Nimveil: Last Embers" in excerpt.text and "6:40p" in excerpt.text
 
 
 def test_short_timetable_matches_its_heading_and_names_the_missing_destination() -> None:
-    page = "## Departures from Pine Valley Station\n\n06:15 06:45 07:15"
+    page = "## Departures from Brindle Quay Station\n\n06:15 06:45 07:15"
     reply = render_document(
-        _doc(page), 1500, query="Pine Valley Station towards Harbor: first departure time?"
+        _doc(page), 1500, query="Brindle Quay Station towards Harbor: first departure time?"
     )
     assert "Nothing matched" not in reply
     assert 'does not contain "Harbor"' in reply
     assert page in reply
-    reply = render_document(_doc(page), 1500, query="pine valley station departures today")
+    reply = render_document(_doc(page), 1500, query="brindle quay station departures today")
     assert "Nothing matched" not in reply and page in reply
     miss = render_document(_doc(page), 1500, query="Harbor fares")
     assert "Nothing matched the query:" in miss and '"Harbor fares"' in miss
     unrelated = select(
-        "## Acme\n\nWelcome.\n\nContact us online.",
-        "Acme staff health coverage enrollment requirements",
+        "## Zelquo\n\nWelcome.\n\nContact us online.",
+        "Zelquo staff health coverage enrollment requirements",
         1500,
     )
     assert not unrelated.matched
     # A single incidental heading word cannot make unrelated names match.
-    miss = render_document(_doc(page), 1500, query="Harbor Magnolia Station ferry schedules")
+    miss = render_document(_doc(page), 1500, query="Harbor Wexlark Station ferry schedules")
     assert "Nothing matched the query:" in miss
 
 
 def test_names_and_codes_of_a_longer_question_are_stated_absent() -> None:
-    # dor.wa.gov, 2026-11-26: Seattle was not among the table's first 100 rows, and the
-    # reply showed Auburn and Bothell rows without saying so.
-    rows = "\n".join(f"| King | Town {n} | {1800 + n} | .1050 |" for n in range(1, 60))
+    # The county is present throughout the table. The first query names an absent town
+    # and code. The second names both cells of an existing row.
+    rows = "\n".join(f"| Wexmere | Town {n} | {4800 + n} | .0875 |" for n in range(1, 60))
     page = "# Rates\n\n| County | Location | Code | Rate |\n| --- | --- | --- | --- |\n" + rows
-    excerpt = select(page, "[private text removed]", 1500)
-    assert '"Seattle", "1726"' in excerpt.absent
-    assert select(page, "Town 7 King County rate 1807", 1500).absent == ""
+    excerpt = select(page, "Fenquay Wexmere County rate 4732 effective", 1500)
+    assert '"Fenquay", "4732"' in excerpt.absent
+    assert select(page, "Town 7 Wexmere County rate 4807", 1500).absent == ""
 
 
 def test_a_quoted_phrase_the_page_prints_counts_only_as_that_phrase() -> None:
@@ -106,11 +104,10 @@ def test_a_quoted_phrase_the_page_prints_counts_only_as_that_phrase() -> None:
 
 
 def test_the_passages_line_counts_words_as_the_status_line_does() -> None:
-    # msg.com calendar, 2026-11-26: "819 words" in the status line and "of 1,273 words" in
-    # the passages line, for one reading (link addresses and captions count in Markdown).
+    # Both lines use the document word count, even when Markdown adds links and captions.
     markdown = _listing()
     doc = _doc(markdown)
-    reply = render_document(doc, 3000, query="Wicked")
+    reply = render_document(doc, 3000, query="Nimveil")
     status = next(line for line in reply.splitlines() if line.startswith("Status:"))
     passages = next(line for line in reply.splitlines() if line.startswith("Passages for"))
     total = "1,000 words"
@@ -119,8 +116,7 @@ def test_the_passages_line_counts_words_as_the_status_line_does() -> None:
 
 
 def test_a_short_or_long_form_of_a_word_is_not_stated_absent() -> None:
-    # dmv.ca.gov and urgentcarelocations.org, 2026-11-26: "[private text removed]"
-    # and ""Sunday"" while the pages wrote "Nov." and "Sun", and a tester took it as true.
+    # The page prints the abbreviated names for two of the three requested calendar terms.
     days = "\n\n".join(f"- {d} Nov. {n}: 8am-5pm" for n, d in enumerate(("Mon", "Tue", "Sun"), 22))
     filler = "\n\n".join(f"Paragraph {n} about services at the office." for n in range(60))
     page = f"# Field office\n\n{filler}\n\n## Hours\n\n{days}\n\n- R&B night on Fri\n\n{filler}"
@@ -129,7 +125,7 @@ def test_a_short_or_long_form_of_a_word_is_not_stated_absent() -> None:
     assert "November" not in excerpt.absent and "Sun Nov. 24" in excerpt.text
     # Singular and plural, "&" and "and", a number with or without its separator.
     assert select(page, "Offices R and B Paragraphs 8am", 1500).absent == ""
-    assert select("# A\n\nThe fee is 1,726 dollars.", "Fee 1726", 1500).absent == ""
+    assert select("# A\n\nThe fee is 4,732 dollars.", "Fee 4732", 1500).absent == ""
     assert '"Wednesday"' in select(page, "Wednesday", 1500).absent
 
 
@@ -167,10 +163,9 @@ def test_a_technical_term_keeps_its_spelling_in_presence_and_absence_checks(
 
 
 def test_a_kind_of_value_the_page_never_states_is_said_once() -> None:
-    # msg.com Jingle Ball, 2026-11-26: the page gives a date and no price or time; the
-    # reply to "[private text removed]" was only the "Mobile Tickets" note.
+    # A dated event can list the doors time, the price, both, or neither.
     tips = "\n\n".join(f"### Tip {n}\n\nArrive early for event {n}." for n in range(80))
-    page = f"# Jingle Ball\n\nComes to the Garden on Friday, December 11.\n\n{tips}"
+    page = f"# Quill Lantern Revue\n\nComes to Vellwick Hall on Friday, December 11.\n\n{tips}"
     excerpt = select(page, "[private text removed]", 1500)
     assert excerpt.absent.endswith("does not contain a price or a clock time.")
     assert select(page + "\n\nDoors open at 7:00pm.", "doors time", 1500).absent == ""

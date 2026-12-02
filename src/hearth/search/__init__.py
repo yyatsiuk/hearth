@@ -26,6 +26,7 @@ from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.fusion import EngineList, FusedResult, fuse
+from hearth.search.health import SLOW_PREFIX
 from hearth.search.listing_filters import final_filter_notes, restrict_listings
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
@@ -68,6 +69,7 @@ class EngineOutcome:
     payload: SearchPayload | None = None
     reason: str | None = None
     connection_failed: bool = False
+    stopped_after_s: float | None = None
 
 
 type AugmentSearch = Callable[
@@ -141,7 +143,11 @@ class SearxngClient:
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
         search = self._search(query, options, fresh=fresh, on_answer=on_answer)
         response = await self._augment(query, options, search) if self._augment else await search
-        response = final_filter_notes(response, options)
+        response = final_filter_notes(response.for_limit(options.max_results), options)
+        if response.topic_notes and response.degraded:
+            response = response.model_copy(
+                update={"warnings": (*response.topic_notes, *response.warnings)}
+            )
         if not options.scrape_top or self._engine is None:
             return response
         # A primary listing can have entered the requested top pages after the engine search.
@@ -224,7 +230,7 @@ class SearxngClient:
     async def _comparison(
         self, query: str, options: SearchOptions, reports: list[SearchResponse]
     ) -> SearchResponse:
-        groups = [r.results for r in reports]
+        groups = [comparison.listings(r) for r in reports]
         warnings = list(dict.fromkeys(w for r in reports for w in r.warnings))
         warnings += [
             f"Comparison query returned no results: {r.query}" for r in reports if not r.results
@@ -293,13 +299,8 @@ class SearxngClient:
         off_topic = off_topic_engines(query, lists)
         # An engine that answered a rewritten query says so; it is a note, not a failure.
         notes = {PLAIN_WORDS_ENGINE: PLAIN_WORDS_NOTE} if has_search_syntax(sent) else {}
-        reasons = failed | dict.fromkeys(off_topic, OFF_TOPIC)
-        health = tuple(
-            EngineHealth(
-                name=name, ok=name not in reasons, reason=reasons.get(name, notes.get(name))
-            )
-            for name in requested
-        )
+        reasons = dict.fromkeys(off_topic, OFF_TOPIC) | failed
+        health = tuple(_engine_health(o, reasons, notes) for o in outcomes)
         model = self._model()
         if model_applies(model, requested, frozenset(failed)) and model is not None:
             # Ties in the formula go to the engine listed first; the model was trained with
@@ -330,7 +331,6 @@ class SearxngClient:
         )
         ordered, constraints = restrict_listings(query, filters, ordered, active_site)
         shown = ordered if comparison_candidates else ordered[: options.max_results]
-        off_topic_notes = _off_topic_notes(omitted, requested, len(ordered), options)
         dropped_note = (
             _dropped_site_note(dropped, active_site)
             if dropped and len(shown) < options.max_results
@@ -343,7 +343,9 @@ class SearxngClient:
             query=query,
             results=results,
             engines=health,
-            warnings=(*off_topic_notes, *dropped_note, *constraints, *unread, *warnings),
+            requested_results=options.max_results,
+            warnings=(*dropped_note, *constraints, *unread, *warnings),
+            topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
         )
 
     async def _ordered(
@@ -461,7 +463,9 @@ class SearxngClient:
             return tuple(
                 task.result()
                 if task in done
-                else SearchResponse(query=query, warnings=("Batch search timed out.",))
+                else SearchResponse(query=query, warnings=("Batch search timed out.",)).for_limit(
+                    (options or SearchOptions()).max_results
+                )
                 for query, task in zip(queries, tasks, strict=True)
             )
         finally:
@@ -488,7 +492,7 @@ class SearxngClient:
             return SearchResponse(
                 query=query,
                 warnings=(f"Search query failed ({type(exc).__name__}); check daemon logs.",),
-            )
+            ).for_limit((options or SearchOptions()).max_results)
 
     async def _ask_engines(
         self,
@@ -562,7 +566,7 @@ class SearxngClient:
             if prioritize and now < cutoff:
                 cutoff = self._early_cutoff(done, began, now, cutoff)
             if now >= cutoff and sum(map(_has_results, done)) >= most:
-                return cutoff - began if cutoff < ordinary else self.settings.straggler_wait_s
+                return now - began
             answered, pending = await asyncio.wait(
                 pending,
                 timeout=(cutoff - now) if now < cutoff else None,
@@ -667,8 +671,33 @@ def _has_results(task: asyncio.Task[EngineOutcome]) -> bool:
 
 
 def _late(engine: str, wait_s: float) -> EngineOutcome:
-    logger.warning({"operation": "diagnostic", "event": "search_engine_late", "engine": engine})
-    return EngineOutcome(engine, reason=f"no answer within {wait_s:.3g} s")
+    logger.info(
+        {
+            "operation": "diagnostic",
+            "event": "search_engine_late",
+            "engine": engine,
+            "wait_s": round(wait_s, 3),
+        }
+    )
+    return EngineOutcome(engine, stopped_after_s=wait_s)
+
+
+def _engine_health(
+    outcome: EngineOutcome, reasons: dict[str, str | None], notes: dict[str, str]
+) -> EngineHealth:
+    name = outcome.engine
+    if outcome.stopped_after_s is not None:
+        return EngineHealth(
+            name=name,
+            ok=True,
+            reason=f"{SLOW_PREFIX}{outcome.stopped_after_s:.3g} s",
+        )
+    if name in reasons:
+        return EngineHealth(name=name, ok=False, reason=reasons[name])
+    note = notes.get(name)
+    if outcome.payload and not outcome.payload.results:
+        note = f"no results ({note})" if note else "no results"
+    return EngineHealth(name=name, ok=True, reason=note)
 
 
 def _failure(engine: str, exc: Exception) -> EngineOutcome:

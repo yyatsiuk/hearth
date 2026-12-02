@@ -203,12 +203,28 @@ class SearchResponse(Frozen):
     engines: tuple[EngineHealth, ...] = ()
     warnings: tuple[str, ...] = ()
     cached: bool = False
+    # Request context, restored by the receiver of a raw reply. Old clients validate
+    # the wire format with extra="forbid", so keep it out of JSON and the cache.
+    requested_results: int | None = Field(default=None, exclude=True)
+    # Produced by an individual engine search; shown only if the final answer needs them.
+    topic_notes: tuple[str, ...] = Field(default=(), exclude=True)
+
+    def for_limit(self, limit: int) -> SearchResponse:
+        return self.model_copy(update={"requested_results": limit})
+
+    @property
+    def coverage_issues(self) -> tuple[str, ...]:
+        from hearth.search.health import coverage_issues  # noqa: PLC0415 - uses the search models
+
+        return coverage_issues(self)
 
     @property
     def degraded(self) -> bool:
-        """True when the backend answered but most engines did not."""
-        failed = sum(1 for engine in self.engines if not engine.ok)
-        return bool(self.engines) and failed * 2 >= len(self.engines)
+        return bool(self.coverage_issues)
+
+    @property
+    def status(self) -> Literal["empty", "degraded", "ok"]:
+        return ("degraded" if self.degraded else "ok") if self.results else "empty"
 
 
 class CrawlOptions(Frozen):

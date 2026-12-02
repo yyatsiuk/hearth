@@ -24,16 +24,15 @@ only the page. Neither sees the other's input.
 ## Queries
 
 - `queries.jsonl` (committed): 299 written coding and research queries in ten categories.
-  110 of them use search syntax (a quoted phrase, `site:`), as real agent queries do:
-  45% of 10,931 in a private agent search log did.
+  Of these, 110 use quoted phrases or operators such as `site:`, both common in agent queries.
 - A private set drawn from an agent search log that is not part of the repository. It
   lives under `~/.hearth/ranking/queries/` and is never committed; nor are the pages read for it.
   Two private queries in three are training data beside the public ones. The third,
   drawn by a hash of the query's ID (`pool.held_out`), is the test set: nothing is trained
   or tuned on it. Private training queries numbered from 301 were collected for volume and
   have one result in two read and graded (`pool.graded`); a held-out query keeps them all.
-  Only weights are committed. On a machine without private queries every step runs on the
-  public ones alone.
+  Only weights are committed. You can train a ranker on the public queries alone.
+  Reproducing the shipped weights also requires the unpublished training data.
 
 ## Steps
 
@@ -54,7 +53,7 @@ python -m evals.ranking.judge --max-index 30
 # 4. Compare.
 python -m evals.ranking.score --by-category
 
-# 5. Train the ranker hearth ships (needs lightgbm; see the module docstring).
+# 5. Train a ranker on the available data (needs lightgbm; see the module docstring).
 PYTHONPATH=src:. python -m evals.ranking.train                      # folds over the training queries: choose settings here
 PYTHONPATH=src:. python -m evals.ranking.train --protocol holdout   # then score on the held-out private queries
 PYTHONPATH=src:. python -m evals.ranking.train --no-report --write  # src/hearth/search/ranker.json
@@ -89,47 +88,36 @@ Models are downloaded from Hugging Face into `~/.hearth/ranking/models/<name>`.
 - **The daemon refuses connections when it is busy.** `fetch_pages.py` retries those and
   does not record them as page failures.
 
-## Compare the listing order shipped by two checkouts
+## Compare a ranking change with the committed reader
 
-Run from the branch containing the replay driver. Both arms use that driver and import
-Hearth from the specified checkout. Run both on the same day because “latest” uses the
-local date. The public collection stores each engine's ordered rows, including its
-plain-word DuckDuckGo list, but predates collection of SearXNG's optional positions and
-attribution fields. An exact capture can also supply the requested engines and their full
-outcomes. Replay calls the daemon's listing pipeline offline. It preserves the full order
-for scoring and compares the displayed first ten before excluding unknown volume failures.
-This measures listing-only search from the supplied answers. Page reads, publisher API
-lookups and the acquisition of comparison subqueries are outside a stored engine pool.
+Make a ranking change under `src/hearth/` and leave it uncommitted for this comparison.
+The command runs the same replay driver twice, using the source committed at `HEAD`
+for the first pass and the edited source for the second. It works with a single commit.
+Run both passes on the same day because “latest” uses the local date.
+
+Use the same saved public pools and judgments from the steps above. Replay reads
+the engine lists and calls the listing pipeline offline. It preserves the whole
+order for scoring and compares the displayed first ten before excluding unknown
+volume failures. The public collection records each engine's list, including its
+plain-word DuckDuckGo results. It omits SearXNG's optional position and attribution
+fields. The comparison measures listing order on those inputs. Page reads, publisher
+API lookups and the acquisition of comparison subqueries are outside a stored pool.
 
 ```sh
 kit=$PWD
 work=$(mktemp -d)
-git archive origin/main | tar -xf - -C "$work"
-python="$HOME/.hearth/ranking/venv/bin/python"
-unset HEARTH_HOME
-split=held-out
-# For the public copy instead:
-# export HEARTH_HOME="$HOME/.hearth/evals/ranking-public"; split=public
-for arm in aliases period; do
-  mkdir "$work/$arm"
-  git archive origin/main src | tar -xf - -C "$work/$arm"
-done
-git archive HEAD src/hearth/search/page_alias.py src/hearth/search/same_page.py |
-  tar -xf - -C "$work/aliases"
-git archive HEAD src/hearth/search/freshness.py | tar -xf - -C "$work/period"
-for arm in main aliases period branch; do
+git archive HEAD src | tar -xf - -C "$work"
+python="$kit/.venv/bin/python"
+for arm in before after; do
   case "$arm" in
-    main) src="$work/src" ;;
-    branch) src="$kit/src" ;;
-    *) src="$work/$arm/src" ;;
+    before) src="$work/src" ;;
+    after) src="$kit/src" ;;
   esac
   PYTHONPATH="$src:$kit" "$python" -m evals.ranking.replay run \
-    --split "$split" --output "$work/$arm.json"
+    --split public --output "$work/$arm.json"
 done
-for arm in aliases period branch; do
-  PYTHONPATH="$kit/src:$kit" "$python" -m evals.ranking.replay compare \
-    --before "$work/main.json" --after "$work/$arm.json" --changed "$work/$arm-changed.jsonl"
-done
+PYTHONPATH="$kit/src:$kit" "$python" -m evals.ranking.replay compare \
+  --before "$work/before.json" --after "$work/after.json" --changed "$work/changed.jsonl"
 ```
 
 Each comparison prints URL nDCG@10 and distinct-text nDCG@10, overall and by category,
@@ -138,9 +126,8 @@ the first occurrence of a text its own URL's grade. Each later copy occupies its
 position with zero gain. For its ideal order, each text can earn its highest judged grade
 once. Missing or blank Markdown leaves each URL independent. Text equality uses the pair
 audit's normalization of whitespace, Mermaid IDs and Markdown link destinations.
-The two intermediate arms apply each production change separately to main.
 
-Each JSONL file contains query IDs and both top tens, including changes with identical
+The changed-order JSONL file contains query IDs and both top tens, including changes with identical
 grades. Both scores count a known unreadable page as zero and exclude unknown volume failures
 before assigning positions or detecting copies. Both displayed orders must
 have judgments for a query to be scored under the default complete-case rule. Add

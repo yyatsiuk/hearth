@@ -1,19 +1,31 @@
 # Security
 
-Please report vulnerabilities privately with GitHub's **Report a vulnerability** button on
-this repository's Security tab, not in a public issue. Include the version or commit, what
-an attacker controls, and a reproduction.
+If the repository's Security tab offers **Report a vulnerability**, use it to send the
+maintainer a private report. Include the affected version or commit, what an attacker
+controls, and a reproduction. Keep vulnerability details out of public issues.
 
 ## What hearth defends against
 
 hearth fetches untrusted pages on behalf of an agent, so these boundaries matter:
 
-- **Local access.** The daemon listens only on a Unix socket with mode 0600 inside a 0700
-  directory. There is no TCP listener, so other machines and web pages cannot reach it.
-  SearXNG binds to `127.0.0.1` only.
-- **Server-side request forgery.** Every URL, redirect, subresource and DNS answer is
-  checked against a private-network guard (private, loopback, link-local, CGNAT, reserved
-  and IPv4-mapped addresses), and connections are pinned to the admitted addresses.
+- **Daemon API.** CLI, MCP and the extension's native host reach the daemon over an
+  AF_UNIX stream socket (0600) in a user-owned directory (0700). Processes running as
+  your OS user can connect. The API has no TCP address.
+- **Local TCP services.** The egress relay accepts IPv4 connections on an ephemeral
+  `127.0.0.1` port and requires generated proxy credentials. The hidden macOS reader and the recovery browser open a DevTools
+  endpoint on a dynamic loopback port reachable by local processes (Hearth connects over
+  IPv4). The ordinary headless reader uses a pipe. Recovery also opens a temporary IPv4 loopback port
+  that answers every connection with HTTP 404. Loopback is shared by local users.
+  Optional SearXNG listens on `0.0.0.0:8080` inside its container, reachable by peers
+  on its Docker network. The supplied Compose file publishes it without authentication
+  on host IPv4 loopback, normally `127.0.0.1:8081`.
+- **Private-network access.** By default the public reader checks destinations on
+  navigation, redirects and subresource requests. It rejects private, loopback, link-local,
+  CGNAT and reserved addresses, including IPv4-mapped forms. The relay connects to an
+  admitted address. The public reader can allow private hosts if explicitly configured.
+  In [connected-browser mode](docs/CONNECTED_BROWSER.md#deliberate-limits),
+  grants and host policy govern the document. Its dependencies use your Chrome profile's
+  DNS, VPN and network access, which can include private addresses.
 - **Prompt injection.** Page content is returned between delimiters carrying a fresh
   random token and is labelled untrusted. Agents must treat it as data.
 - **File writes.** `save_to` and `out_dir` are confined to the client's working directory,

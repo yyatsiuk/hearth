@@ -1,4 +1,4 @@
-"""Chrome's real startup, native-port loss, idle expiry and owner Disconnect."""
+"""Chrome's real startup, native-port loss, idle expiry and a user-requested disconnect."""
 
 import asyncio
 import json

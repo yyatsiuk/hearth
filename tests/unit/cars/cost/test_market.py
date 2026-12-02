@@ -15,7 +15,7 @@ from hearth.models import Document
 
 _STAMP = datetime(2026, 11, 15, tzinfo=UTC)
 _CAR = Vehicle(year=2024, make="Toyota", model="Camry")
-_SHARED_VIN = "VINREMOVED0000000"
+_SHARED_VIN = "000TEST08KX000360"
 _YEARS = (2024, 2019)
 
 

@@ -11,8 +11,16 @@ founding date) in a different subject area, from a publisher in one of seven cou
 ```
 
 `--dry-run` checks the rows, the expiry dates and the noise list and stops before any answer.
-A live run takes the same `--checkout`, `--out` and `--lock-runner` as any panel
-(`evals/real-tasks/README.md`).
+For a live run, set `TARGET` to a synced checkout and `RUN_DIR` to a new output directory.
+
+```sh
+.venv/bin/python evals/tools/real_tasks.py --panel evals/example-panel \
+  --checkout "$TARGET" --out "$RUN_DIR"
+```
+
+A live run needs a signed-in Claude Code CLI. If you share a lock with other live
+searches, you can add `--lock-runner` with the path to your Python wrapper.
+[Live run requirements](../real-tasks/README.md#run-and-compare)
 
 ## Files
 

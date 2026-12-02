@@ -108,7 +108,7 @@ def test_visible_facts_belong_to_this_item(
             snapshot={"documents": [{"nodes": {}}]},
         )
         doc = document_from_capture(cap, ScrapeOptions(), product_page=True)
-        # The owner's browser shows the account's saved location; that read withholds it.
+        # The user's browser shows the account's saved location; that read withholds it.
         expected = tuple(line for line in expected if "own place" not in line)
         assert " 00000" not in doc.model_dump_json()
     assert not re.search(r"\b00000\b|Test City|Test Store", doc.model_dump_json())
@@ -159,7 +159,7 @@ def test_short_buybox_without_a_delivery_slot_keeps_just_the_day() -> None:
     assert "- **Delivery** Tomorrow\n" in facts and "Order within" not in facts
 
 
-def test_review_and_shortcut_heading_do_not_replace_the_primary_catalog_item() -> None:
+def test_customer_feedback_and_shortcut_heading_do_not_replace_the_primary_catalog_item() -> None:
     doc = reading(
         "<title>Lamp in brass</title><h1>Product summary keyboard shortcut</h1>"
         '<script type="application/ld+json">{"@type":"Review","name":"Review"}</script>'

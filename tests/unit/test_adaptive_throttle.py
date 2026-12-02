@@ -32,7 +32,7 @@ def test_stable_windows_ramp_and_latency_spike_backs_off() -> None:
     for _ in range(10):
         throttle.observe("example-forum.com", latency_s=1.5, status="ok")
     assert throttle.limits("example-forum.com") == (4, 0.25)
-    # The brief defines stability over median response windows, not individual jitter.
+    # Back off when the median latency rises across successive windows.
     for _ in range(10):
         throttle.observe("example-forum.com", latency_s=2.26, status="ok")
     assert throttle.limits("example-forum.com") == (2, 0.5)

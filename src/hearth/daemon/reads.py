@@ -104,9 +104,7 @@ class Reads:
     async def search(self, body: SearchRequest, request: Request) -> SearchResponse:
         response = await self.service.search.search(body.query, body.options, fresh=body.fresh)
         request.state.log_fields = {
-            "status": "empty"
-            if not response.results
-            else ("degraded" if response.degraded else "ok"),
+            "status": response.status,
             "tier": "search",
             "cached": response.cached,
             "empty_search": not response.results,
@@ -119,14 +117,16 @@ class Reads:
     async def batch_search(
         self, body: BatchSearchRequest, request: Request
     ) -> tuple[SearchResponse, ...]:
-        responses = await self.service.search.batch_search(body.queries, body.options)
+        reports = await self.service.search.batch_search(body.queries, body.options)
+        responses = tuple(bound_batch_response(report) for report in reports)
+        statuses = {r.status for r in responses}
         request.state.log_fields = {
-            "status": "ok" if all(r.results and not r.degraded for r in responses) else "degraded",
+            "status": next(iter(statuses)) if len(statuses) == 1 else "degraded",
             "tier": "search",
             "cached": all(r.cached for r in responses),
             "empty_search": any(not r.results for r in responses),
         }
-        return tuple(bound_batch_response(response) for response in responses)
+        return responses
 
     async def changes(self, body: ChangesRequest, request: Request) -> ChangesReport:
         report = await self.service.engine.changes(body.target, body.since, body.changelogs)

@@ -58,6 +58,7 @@ from hearth.output import (
 from hearth.read_continuation import paginating
 from hearth.read_focus import Export, exporting, focused, previewing, table_url
 from hearth.records_runtime import runtime_name
+from hearth.search_output import reported_search
 
 try:
     _SETTINGS: Settings | None = Settings()
@@ -97,7 +98,7 @@ _CONNECTED_BROWSER = (
     if _SETTINGS and _SETTINGS.connected_mcp
     else "browser='connected' (a signed-in session) is switched off in this install."
 )
-# Evidence reads named pages in the owner's browser only in any-site mode
+# Evidence reads named pages in the user's browser only in any-site mode
 # (daemon/evidence.py); other installs are not told about it on every turn.
 _EVIDENCE_BROWSER = (
     " Named pages can use the owner's browser when any-site mode is enabled."
@@ -301,7 +302,9 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         ),
     )
     response = await call.search(request)
-    return await call.model_reply(response, lambda: render_search(response, max_chars_each))
+    if call.body.json_output:
+        return await call.finish(lambda: reported_search(response).model_dump_json(indent=2))
+    return await call.finish(render_search, response, max_chars_each)
 
 
 @tool(
@@ -395,7 +398,11 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
     )
     responses = await call.reads.batch_search(request, call.request)
     if call.body.json_output:
-        return await call.finish(lambda: _SEARCH_RESPONSES.dump_json(responses, indent=2).decode())
+        return await call.finish(
+            lambda: _SEARCH_RESPONSES.dump_json(
+                tuple(map(reported_search, responses)), indent=2
+            ).decode()
+        )
     return await call.finish(render_batch_search, responses, max_chars_each)
 
 

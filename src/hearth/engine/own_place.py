@@ -1,7 +1,7 @@
 """Withhold the reader's own place from a shop's product, listing and search pages.
 
 A shop answers pickup, stock and delivery for a store or ZIP it chose: from the network
-address on the public route, from the account's saved place through the owner's browser. That
+address on the public route, from the account's saved place through the user's browser. That
 place says where the reader is, and a reply goes into an agent's context, its queries and its
 files, so it is replaced by a neutral marker before anything reads the page; the words around
 it stay ("Pickup at [the reader's own store is withheld] · Ready tomorrow").
@@ -203,7 +203,7 @@ def _visit(node: Node, where: _Where, rules: _Rules, texts: Texts) -> tuple[Node
 def withhold_own_place(root: Node, url: str, *, saved: bool = False) -> tuple[Node, int]:
     """The page with the reader's own store and place replaced by markers, and how many.
 
-    `saved`: the page was read through the owner's browser, so a delivery place is the
+    `saved`: the page was read through the user's browser, so a delivery place is the
     account's saved one and keeps that read's marker.
     """
     if not own_place_page(url):

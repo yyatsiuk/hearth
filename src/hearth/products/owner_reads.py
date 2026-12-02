@@ -1,7 +1,7 @@
-"""A product call's reads through the owner's browser, inside the call's own caps.
+"""A product call's reads through the user's browser, inside the call's own caps.
 
 A store's search page goes this way only after the public reader refused, was blocked or
-timed out on it (Amazon is never asked publicly), and only for a store the owner set up as
+timed out on it (Amazon is never asked publicly), and only for a store the user set up as
 a connected shop (products/owner.py). The reads run one at a time, as the connected browser
 allows, and count toward the call's read cap and deadline; the route's hourly allowance is
 spent by the connected browser itself.
@@ -38,7 +38,7 @@ def missed(public: Coverage | None) -> bool:
 async def _one(
     queue: _Queue, owner: OwnerShops, shop: Shop, url: str, cap: int, *, page: bool = False
 ) -> Document | str:
-    """One read through the owner's browser, or why it was not made or gave nothing."""
+    """One read through the user's browser, or why it was not made or gave nothing."""
     remaining = min(45.0, queue.deadline - asyncio.get_running_loop().time())
     if queue.total >= cap or remaining < _ROOM_S:
         return "the call's read budget was used"
@@ -86,7 +86,7 @@ async def owner_searches(
     coverage: list[Coverage],
     cap: int,
 ) -> tuple[list[Listing], list[Coverage]]:
-    """Each configured store the public reader missed, read once through the owner's browser."""
+    """Each configured store the public reader missed, read once through the user's browser."""
     by_source = {c.source: c for c in coverage}
     rows: list[Listing] = []
     kept = list(coverage)
@@ -111,7 +111,7 @@ async def owner_pages(
     details: tuple[tuple[ReadTarget, Listing], ...],
     cap: int,
 ) -> tuple[dict[int, Listing], list[Coverage]]:
-    """A product page through the owner's browser for a row read that way, one a store."""
+    """A product page through the user's browser for a row read that way, one a store."""
     refined: dict[int, Listing] = {}
     coverage: list[Coverage] = []
     for target, row in details:

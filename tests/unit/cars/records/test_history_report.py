@@ -217,7 +217,7 @@ async def test_listing_badges_are_bound_to_the_exact_public_card():
 
 
 async def test_cold_vin_history_reads_vpic():
-    q = CarQuery(kind="history", vin="VINREMOVED0000000")
+    q = CarQuery(kind="history", vin="000TEST023X000341")
     visited = []
 
     async def read(target):

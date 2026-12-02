@@ -41,7 +41,7 @@ async def test_only_an_empty_or_failed_search_page_gets_a_distinct_form(
         if t.source == "truecar":
             body = (
                 "### [Used 2021 Ford F-150](/used-cars-for-sale/listing/"
-                "VINREMOVED0000000/2021-ford-f-150/)\n"
+                "000TEST023X000341/2021-ford-f-150/)\n"
                 "$20,000\nDallas, TX"
             )
         elif len(seen) == 1:

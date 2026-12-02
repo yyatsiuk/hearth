@@ -115,6 +115,7 @@ async def run(
         **_log_fields(answer.pages, reads.unwinding()),
         **reads.counts(),
         "search_ms": search_ms,
+        "search_status": answer.search.status,
         "results": len(answer.search.results),
     }
     loop.call_later(CHECK_AFTER_S, _check, reads)
@@ -166,6 +167,7 @@ async def _answer(
         searched = loop.time()
         named = await _followed(reads, named, searched + min(FOLLOW_S, body.wait_s))
         response = _with_records(response, body.options, named)
+        response = response.for_limit(body.options.max_results)
         candidates = collapse(response.results)[:CANDIDATES]
         urls = tuple(result.url for result in candidates)
         reads.order(

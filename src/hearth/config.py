@@ -77,9 +77,8 @@ class BrowserSettings(_Section):
 
 
 class BrowserRecoverySettings(_Section):
-    # On by default after the 2026-11-20 comparison met its rule on both halves
-    # (docs/evals/browser-recovery-2026-11-20.md). Fingerprinted as its old default while
-    # unset (`_LEGACY_DEFAULTS`); `enabled = false` turns it off for the install.
+    # Both halves met the decision rule in docs/evals/browser-recovery-2026-11-20.md.
+    # The hash uses a fixed value while unset (_LEGACY_DEFAULTS).
     enabled: bool = True
     timeout_s: float = Field(default=40.0, ge=5, le=90)
     profile: Literal["fresh", "persistent"] = "fresh"
@@ -96,8 +95,7 @@ class HTTPFirstSettings(_Section):
 
     Not part of the policy fingerprint: it changes how a page is read, not what may be
     asked, and a running session must keep working when it is switched (AGENTS.md traps).
-    On by default since 2026-11-18 after the replay on stored reads
-    (docs/DESIGN.md section 5, HTTP first); `enabled = false` renders every page in Chrome.
+    See the replay on stored reads in docs/DESIGN.md section 5, HTTP first.
     """
 
     enabled: bool = True
@@ -111,24 +109,21 @@ class HTTPFirstSettings(_Section):
 class HTTPRescueSettings(_Section):
     """A browser read that runs out of time, answered with the page's plain HTTP reading.
 
-    Applies where HTTP first applies. Its own section, not a field of `[http_first]`: a
-    process started before a field existed rejects it in a section it knows, and ignores a
-    section it does not know (AGENTS.md traps). Not part of the policy fingerprint.
+    Applies where HTTP first applies. A separate section lets clients ignore unfamiliar
+    settings without adding a key to the strictly validated `[http_first]` table.
     """
 
     # A browser read still running this long after it began also asks the page over plain
     # HTTP; if Chrome then runs out of time, that reading is the reply. 0 turns it off.
-    # On 2026-11-18, 15% of successful browser reads took over 20 s, and 58% of timed-out
-    # pages passed the plain checks (docs/DESIGN.md section 5, HTTP first, Rescue).
+    # In the 2026-11-18 measurement, 15% of successful browser reads exceeded 20 s and
+    # 58% of timed-out pages passed the plain checks (docs/DESIGN.md section 5, HTTP first, Rescue).
     after_s: float = Field(default=8, ge=0, le=120)
 
 
 class EvidenceSettings(_Section):
     """The page reads of one `evidence` call (docs/DESIGN.md section 10, Evidence for a question).
 
-    Its own section: a process started before it existed ignores it (AGENTS.md traps). Not
-    part of the policy fingerprint: it decides which of a page's readings answers for it in
-    an evidence reply, not what may be asked.
+    Outside the policy fingerprint: this controls which reading represents a page.
     """
 
     # A glance render back this long after the call began is the page's reading. After it, a
@@ -146,10 +141,7 @@ class EvidenceSparesSettings(TuningSection):
     with nothing in hand after `after_s` and no plain reading to come gets the next result
     read beside it as a spare; the call returns once it holds `pages` readings. Only a client
     that says it quotes every reading gets spares (`daemon/schemas.SPARES_HEADER`); a call
-    without it reads the first `pages`, as before. Its own section, not fields of `[evidence]`:
-    a process started before a field existed rejects it in a section it knows and ignores a
-    section it does not know (AGENTS.md traps). Not part of the policy fingerprint: it
-    decides which results an evidence call reads, under the same host admission and pacing.
+    without it reads the first `pages`. Host admission and pacing apply to spares.
     """
 
     # A page still without a reading this long after its read began, and with no plain
@@ -161,7 +153,7 @@ class EvidenceSparesSettings(TuningSection):
     pending_after_s: float = Field(default=3.0, ge=0, le=30)
     # Reads beyond `pages` running at once in one call.
     running: int = Field(default=2, ge=0, le=5)
-    # Results started beyond `pages` in one call; 0 reads only the first `pages`, as before.
+    # Results started beyond `pages` in one call; 0 reads only the first `pages`.
     extra: int = Field(default=3, ge=0, le=9)
     # The first this many results are never given up before the deadline while their read
     # runs, and get no spare. 2 against 0, side by side (2026-11-19): as many answers and
@@ -176,9 +168,7 @@ class EvidenceEnoughSettings(TuningSection):
     The call returns once it holds `readings` usable readings and its first results
     (`[evidence_spares] keep_first`) have ended; the results not read by then speak through
     their search snippets. Only a client that says it renders such a reply gets this
-    (`daemon/schemas.ENOUGH_HEADER`); a call without it returns at `pages` readings, as
-    before. Its own section: a process started before it existed ignores it (AGENTS.md
-    traps). Not part of the policy fingerprint: it decides when a call stops reading.
+    (`daemon/schemas.ENOUGH_HEADER`); a call without it returns at `pages` readings.
     """
 
     readings: int = Field(default=3, ge=1, le=5)
@@ -195,8 +185,7 @@ class EvidenceExtendSettings(TuningSection):
     With fewer readings in hand than `pages` asks for, a call whose caller left `wait_s` at
     its default waits up to `extra_s` more for those of its first three results still being
     read or waiting for a host or a reader, and ends the others at the deadline. 0 turns it
-    off. Its own section: a process started before it existed ignores it (AGENTS.md traps).
-    Not part of the policy fingerprint: it decides when a call stops reading.
+    off. This affects only when a call stops reading.
     """
 
     extra_s: float = Field(default=6.0, ge=0, le=6)
@@ -213,9 +202,7 @@ class EvidenceEarlySettings(TuningSection):
 
     Once a page is within the first `top` results of `engines` of the engines that have
     answered, its read begins, at most `most` such pages a call; the final order decides
-    which of them keep their place. Its own section: a process started before it existed
-    ignores it (AGENTS.md traps). Not part of the policy fingerprint: it decides when a
-    call's reads begin, under the same host admission and pacing.
+    which of them keep their place. The same host admission and pacing apply.
     """
 
     enabled: bool = True
@@ -227,10 +214,8 @@ class EvidenceEarlySettings(TuningSection):
 class AdBlockingSettings(_Section):
     """Requests to listed ad and tracker hosts are refused in the reader's own Chrome.
 
-    `src/hearth/engine/ad_hosts.txt`; docs/DESIGN.md section 5, Ad hosts. Its own section:
-    a process started before a field existed rejects it in a section it knows and ignores
-    a section it does not know (AGENTS.md traps). Not part of the policy fingerprint: it
-    changes what a page loads, not what may be asked. `enabled = false` loads every request.
+    See `src/hearth/engine/ad_hosts.txt` and docs/DESIGN.md section 5, Ad hosts.
+    This setting controls which requests a page loads. `enabled = false` loads them all.
     """
 
     enabled: bool = True
@@ -239,15 +224,9 @@ class AdBlockingSettings(_Section):
 class MCPSettings(_Section):
     """What `hearth mcp` lists (tool_sets.py; docs/DESIGN.md section 8, Tool sets).
 
-    Its own section: a process started before it existed ignores it (AGENTS.md traps). Not
-    part of the policy fingerprint: it changes which tools a session sees, not what may be
-    asked. `hearth mcp --tools` and `HEARTH_MCP__TOOLS` override it per agent configuration.
+    `hearth mcp --tools` and `HEARTH_MCP__TOOLS` override it per agent configuration.
     """
 
-    # "core" since 2026-11-30; until then "all". Code from before this change accepts only
-    # "all" and "small" here. A session it started keeps working after an update, since it
-    # asks the installed code (daemon/stale.py); an older checkout started on such a home
-    # lists every tool and its calls fail (docs/DESIGN.md section 8, Tool sets).
     tools: ToolSet = DEFAULT_TOOL_SET
 
 
@@ -275,11 +254,8 @@ class ConnectedCheckFallbackSettings(_Section):
     """Sites read once through the connected profile after a visitor check a person can pass
     (connected_browser/after_check.py).
 
-    Its own list: letting a login wall use the session and letting a shop's check use it are
-    different grants. Its own table rather than a field of `[connected_browser]`: a section
-    refuses a key it does not know, so a process started before the key existed (an MCP
-    server lives as long as its session) could no longer load config.toml once the list was
-    set. It ignores a table it does not know.
+    Login walls and visitor checks have separate grants. The list has its own table
+    so clients can ignore it without changing the schema of `[connected_browser]`.
     """
 
     origins: tuple[str, ...] = Field(default=(), max_length=100)
@@ -291,16 +267,13 @@ class ConnectedCheckFallbackSettings(_Section):
 
 
 class ConnectedOffersSearchSettings(_Section):
-    """Shops whose search page a product call may run as the signed-in owner
+    """Shops whose search page a product call may run as the signed-in user
     (`offers product`, products/owner.py), each also in `[[connected_shops]]`.
 
     Off by default: a `[[connected_shops]]` entry alone lets automatic reads open product
     pages only. Listing a shop here means a product call may run that shop's search in the
-    owner's account, within the shop's hourly allowance, and the query lands in the
-    account's history. Its own table, not a key of `[[connected_shops]]`: that entry refuses
-    a key it does not know, so a process started before the key existed could no longer
-    load config.toml once it was set (checked 2026-11-26 against main's client). Not part of
-    the policy fingerprint: only the daemon applies it.
+    user's account, within the shop's hourly allowance. Each query enters the account's
+    history. Only the daemon applies this table, outside the policy fingerprint.
     """
 
     origins: tuple[str, ...] = Field(default=(), max_length=100)
@@ -328,9 +301,8 @@ class ConnectedSessionSettings(_Section):
 
     The default suits a person who connects for one task. An automatic fallback
     (`login_fallback_origins`, `[connected_check_fallback]`) is only available while the
-    profile is connected, so an owner who wants agents to use it through a working day
-    lengthens the limit. Its own table, outside the policy fingerprint: a process from
-    before it ignores a table it does not know (`policy_inputs`).
+    profile is connected. A user can extend the limit for a working day.
+    Only the daemon applies this table, outside the policy fingerprint.
     """
 
     idle_minutes: int = Field(default=15, ge=1, le=1440, strict=True)
@@ -369,10 +341,10 @@ class SearchSettings(_Section):
     timeout_s: float = 15.0
     min_interval_s: float = Field(default=2.0, ge=0)
     # An engine with no answer this long after the search began is given up once most
-    # engines have answered with results. Measured 2026-11-19: the five engines answer in
-    # 0.5 to 1.1 s at the median and 0.8 to 2.0 s at the 95th percentile, and 14 of 58
-    # searches of an agent run took 4.0 s, each waiting out one engine's timeout. 2.0 s cut
-    # a slow but live naver once in 30 searches, hence 2.5 (docs/DESIGN.md section 10).
+    # engines have answered with results. On 2026-11-19 the engines then enabled answered
+    # in 0.5 to 1.1 s at the median and 0.8 to 2.0 s at the 95th percentile. Of 58
+    # searches, 14 took 4.0 s waiting for one engine's timeout. A 2.0 s limit cut off
+    # a responding naver once in 30 searches, hence 2.5 (docs/DESIGN.md section 10).
     straggler_wait_s: float = Field(default=2.5, gt=0, le=15)
     # Optional engine list for queries containing Han, Kana or Hangul. An explicit empty
     # string uses the backend defaults. See searxng/settings.yml for results by script.
@@ -442,27 +414,18 @@ class RecoverySettings(_Section):
     # How old an archived copy of a page that is only blocked may be. A gone page takes a
     # copy of any age: nothing newer exists.
     archive_max_age_days: int = Field(default=730, ge=1)
-    # The least time left in the read's own deadline for a route to be started; with less,
-    # the reply says no copy was looked for. Until 2026-11-26 this was time added past the
-    # deadline (20 s). Now a refusal is not waited out and the routes run inside the read's
-    # deadline (docs/DESIGN.md section 5, One budget): an archive lookup took 0.5 s and the
-    # copy read 8.4 s, settling and scrolling included (Zocdoc, 2026-11-26).
+    # Minimum time remaining to start a copy route inside the read deadline. With less,
+    # the reply says no copy was sought (docs/DESIGN.md section 5, One budget).
     min_time_s: float = Field(default=5.0, ge=0, le=60)
 
 
-# Fields added to a fingerprinted section after clients began comparing fingerprints. A
-# hearth process that was started before such a field existed (an MCP server lives as long
-# as its session) computes the fingerprint without it, takes the daemon for a foreign one
-# and stops it on every call. So a later field is left out while it holds its default.
-# 2026-11-18: `public_html` took the live install down for every open session.
+# List new fields of fingerprinted sections here. Omitting them at their default lets
+# clients with different field sets recognize the same daemon.
 _LATER_FIELDS: dict[str, frozenset[str]] = {"browser_http": frozenset({"public_html"})}
 
-# Fields of a fingerprinted section whose default changed after clients began comparing
-# fingerprints, with the default they had before. A process started before the change
-# computes the fingerprint with the old default, so a field nobody set (in config.toml, the
-# environment or the constructor) is fingerprinted as that old value; a value someone set
-# is fingerprinted as it is, as the old code does. An unset field and one set to its old
-# default therefore share a fingerprint: the daemon reloads config.toml when it changes.
+# Preserve a stable hash for unset fields when their runtime defaults change. Explicit
+# settings use their actual values. An unset field and its recorded default share
+# a hash, so the daemon also checks for changes to config.toml.
 _LEGACY_DEFAULTS: dict[str, dict[str, Any]] = {"browser_recovery": {"enabled": False}}
 
 
@@ -623,13 +586,9 @@ class Settings(BaseSettings):
             "egress": {name: route.model_dump(mode="json") for name, route in self.egress.items()},
             "routing": _fingerprinted("routing", self.routing),
         }
-        # The daemon-only connected fallback, read limits, product rules, product-call
-        # searches (`connected_offers_search`) and idle limit (`connected_session`) stay
-        # out. They arrived after clients began comparing fingerprints, and a process from
-        # before them ignores a table it does not know. Fingerprinted, either would make
-        # such a process take the daemon for a foreign one and stop it on every call from
-        # the moment the table is set (the 2026-11-18 failure). No client decision depends
-        # on them: the daemon alone applies them, and it reloads config.toml when it changes.
+        # Only the daemon applies connected fallback, product rules and read/idle limits.
+        # Their tables stay outside the hash so clients that ignore them recognize the
+        # same daemon. The daemon reloads config.toml when it changes.
         return inputs
 
     def policy_files_changed(self) -> bool:

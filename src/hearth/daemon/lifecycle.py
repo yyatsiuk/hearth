@@ -160,7 +160,7 @@ def _spawn(binding: Binding | None = None) -> subprocess.Popen[bytes]:
             pass_fds=descriptors,
             env=environment,
         )
-    # A long-lived MCP client must reap its child after idle exit (review 17).
+    # A long-lived MCP client must reap its child after idle exit.
     threading.Thread(target=process.wait, name="hearthd-reaper", daemon=True).start()
     return process
 
