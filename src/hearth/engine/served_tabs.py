@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import replace
 
-from hearth.engine.react_stream import records
+from hearth.engine.react_stream import LiteralText, records
 from hearth.engine.snapshot import Node, text_content, walk
 
 type Rows = dict[str, object]
@@ -75,12 +75,13 @@ class _Reader:
         if self.remaining < 0 or depth > 45:
             raise _Unresolved
         if isinstance(value, str):
-            if value.startswith("$") and not value.startswith("$$"):
-                resolved = _resolve(value, self.rows)
-                if resolved is None or resolved is value:
-                    raise _Unresolved
-                return self.children(resolved, depth + 1)
-            value = value.removeprefix("$") if value.startswith("$$") else value
+            if not isinstance(value, LiteralText) and value.startswith("$"):
+                if not value.startswith("$$"):
+                    resolved = _resolve(value, self.rows)
+                    if resolved is None or resolved is value:
+                        raise _Unresolved
+                    return self.children(resolved, depth + 1)
+                value = value[1:]
             self.characters -= len(value)
             if self.characters < 0:
                 raise _Unresolved
@@ -195,7 +196,7 @@ def served_tabs(root: Node, parents: Mapping[int, Node], missing: set[int]) -> d
     }
     if not wanted:
         return {}
-    rows = dict(records(root, limit=4 * 1024 * 1024))
+    rows = dict(records(root, limit=4 * 1024 * 1024, include_text=True))
     reader = _Reader(rows)
     matches: dict[Signature, Group | None] = {}
     for value in rows.values():

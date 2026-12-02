@@ -10,11 +10,15 @@ _PUSH = re.compile(r"\s*self\.__next_f\.push\((\[.*\])\)\s*;?\s*", re.S)
 _ROW = re.compile(rb"([0-9a-f]{0,8}):(T([0-9a-f]{1,8}),)?")  # hint rows (":HL") have no id
 
 
+class LiteralText(str):
+    """A length-prefixed string: a leading dollar sign belongs to its content."""
+
+
 def _chunks(root: Node, *, include_frames: bool) -> Iterator[str]:
     pending = [root]
     while pending:
         node = pending.pop()
-        if node.frame_url and not include_frames:
+        if node.tag in {"template", "noscript"} or (node.frame_url and not include_frames):
             continue  # A template is inert, and frames have their own record IDs.
         if node.tag != "script":
             pending.extend(reversed(node.children))
@@ -33,7 +37,11 @@ def _chunks(root: Node, *, include_frames: bool) -> Iterator[str]:
 
 
 def records(
-    root: Node, *, limit: int | None = None, include_frames: bool = False
+    root: Node,
+    *,
+    limit: int | None = None,
+    include_frames: bool = False,
+    include_text: bool = False,
 ) -> Iterator[tuple[str, object]]:
     chunks = bytearray()
     for chunk in _chunks(root, include_frames=include_frames):
@@ -44,8 +52,20 @@ def records(
     position = 0
     while match := _ROW.match(chunks, position):
         if match[2]:
-            position = match.end() + int(match[3], 16)  # Text size is in bytes, with no terminator.
+            position = match.end() + int(match[3], 16)  # No terminator: the next row follows.
+            if include_text:
+                if position > len(chunks) or (
+                    position < len(chunks) and not _ROW.match(chunks, position)
+                ):
+                    return
+                try:
+                    literal = chunks[match.end() : position].decode()
+                except UnicodeDecodeError:
+                    return  # A declared length split a UTF-8 character.
+                yield match[1].decode(), LiteralText(literal)
             continue
+        if include_text and chunks.startswith(b"T", match.end()):
+            return  # An invalid text length leaves the next record boundary unknown.
         end = chunks.find(b"\n", match.end())
         end = len(chunks) if end < 0 else end
         row = chunks[match.end() : end]

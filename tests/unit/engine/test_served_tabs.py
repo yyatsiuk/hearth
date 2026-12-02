@@ -126,11 +126,47 @@ def test_tab_selector_labels_bind_opaque_values_and_exclude_unrelated_groups() -
 
 def test_tab_examples_in_inert_scripts_do_not_supply_a_panel() -> None:
     state = reply({"a": group("raise bridge", element("pre", "unrelated fixture command"))})
-    html = "<html><body><main>" + markup("x", "raise bridge") + "</main></body></html>"
+    start = "<html><body><main>" + markup("x", "raise bridge")
+    end = "</main></body></html>"
     for inert in (
         state.replace("<script>", '<script type="text/plain">'),
         f"<template>{state}</template>",
+        f"<noscript>{state}</noscript>",
     ):
-        doc = read(html + inert)
-        assert "unrelated fixture command" not in doc.markdown
+        for html in (start + inert + end, start + end + inert):
+            doc = read(html)
+            assert "unrelated fixture command" not in doc.markdown
+            assert any("1 collapsed section" in w for w in doc.diagnostics.warnings)
+
+
+def test_text_record_is_literal_utf8_across_chunks_and_ends_before_the_next_row() -> None:
+    dollar = "$c"
+    suffix = "\n✓ open gate"
+    payload = f"b:T{len(dollar.encode()):x},{dollar}d:T{len(suffix.encode()):x},{suffix}"
+    script = "".join(
+        f"<script>self.__next_f.push({json.dumps([1, part])})</script>"
+        for part in (payload[:5], payload[5:])
+    )
+    doc = read(
+        "<main><h1>Gate</h1>"
+        + markup("a", "close gate")
+        + "</main>"
+        + reply({"a": group("close gate", element("pre", ["$b", "$d"])), "c": "wrong command"})
+        + script
+    )
+    assert f"### Lower\n\n```\n{dollar}{suffix}\n```" in doc.markdown
+    assert "wrong command" not in doc.markdown
+    assert not any("collapsed" in w for w in doc.diagnostics.warnings)
+
+
+def test_malformed_text_length_cannot_supply_partial_or_misdecoded_code() -> None:
+    html = (
+        "<main><h1>Gate</h1>"
+        + markup("a", "close gate")
+        + "</main>"
+        + reply({"a": group("close gate", element("pre", "$b"))})
+    )
+    for malformed in ("b:T100,short", "b:T2,✓", "b:T2,abcdefg"):
+        script = f"<script>self.__next_f.push({json.dumps([1, malformed])})</script>"
+        doc = read(html + script)
         assert any("1 collapsed section" in w for w in doc.diagnostics.warnings)
