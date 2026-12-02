@@ -4,6 +4,7 @@ import asyncio
 import socket
 import struct
 import sys
+import time
 from typing import Any
 
 from fastapi import Request
@@ -33,6 +34,10 @@ def _peer_pid(transport: asyncio.Transport) -> int | None:
     return pid if pid > 0 else None
 
 
+def peer_identity(request: Request) -> tuple[int | None, float]:
+    return request.scope.get(_PEER_PID), request.scope.get("hearth.connected_at", 0.0)
+
+
 class LocalHTTP(H11Protocol):
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         assert isinstance(transport, asyncio.Transport)
@@ -40,11 +45,13 @@ class LocalHTTP(H11Protocol):
         pid = _peer_pid(transport)
         if pid is None:
             return
+        connected = time.time()
         application = self.app
 
         async def identify(scope: dict[str, Any], receive: Any, send: Any) -> None:
             # ASGI's client address is None for a Unix socket. Do not trust an HTTP header.
             scope[_PEER_PID] = pid
+            scope["hearth.connected_at"] = connected
             await application(scope, receive, send)
 
         self.app = identify

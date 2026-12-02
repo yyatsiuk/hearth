@@ -19,6 +19,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import save_document
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE
 from hearth.ports import Gatekeeper, ScrapeEngine
+from hearth.read_journal import page_read
 from hearth.tool_sets import listed
 
 if TYPE_CHECKING:
@@ -103,6 +104,10 @@ class AdmittedEngine:
             yield
 
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+        with page_read(url) as page:
+            return page.returned(await self._scrape(url, options))
+
+    async def _scrape(self, url: str, options: ScrapeOptions | None) -> Document:
         admission = await self._gate.allows(url)
         if admission.allowed:
             try:
@@ -151,9 +156,11 @@ class AdmittedEngine:
         read = getattr(self._engine, "scrape_with_artifact", None)
         if read is None:
             return None
-        return await cast(Callable[[str, ScrapeOptions], Awaitable["ScrapeResult"]], read)(
-            url, options
-        )
+        capture = cast(Callable[[str, ScrapeOptions], Awaitable["ScrapeResult"]], read)
+        with page_read(url) as page:
+            result = await capture(url, options)
+            page.returned(result.document)
+            return result
 
     async def close(self) -> None:
         await self._engine.close()

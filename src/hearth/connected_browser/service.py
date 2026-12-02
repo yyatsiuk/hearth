@@ -42,6 +42,7 @@ from hearth.engine.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
+from hearth.read_journal import page_read
 
 logger = logging.getLogger(__name__)
 # What an automatic read follows: a login wall or a visitor check, each with its own list, or
@@ -524,6 +525,12 @@ class ConnectedBrowser:
     ) -> Document:
         """One read; an automatic one (`after` a login wall or a visitor check) stays on an
         origin of that list and counts against the origin's hourly ceiling."""
+        with page_read(url) as page:
+            return page.returned(await self._scrape(url, options, automatic, after))
+
+    async def _scrape(
+        self, url: str, options: ScrapeOptions, automatic: bool, after: After
+    ) -> Document:
         try:
             normalized = normalize_connected_url(url)
             entry = self.gate.settings.connected_limit(normalize_origin(normalized))

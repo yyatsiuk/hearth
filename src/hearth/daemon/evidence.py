@@ -31,6 +31,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import named_pdf_query
+from hearth.read_journal import page_read
 from hearth.read_set import PageRead, ReadSet, _Page
 
 log = logging.getLogger(__name__)
@@ -105,8 +106,11 @@ class _NamedReadSet(ReadSet):
     async def _read_page(self, page: _Page, url: str, options: ScrapeOptions) -> Document:
         named = self._after_public
         assert isinstance(named, _NamedPages)
-        with signed_in_scope(BulkAfterCheck(partial(named.before_copy, page))):
-            return await super()._read_page(page, url, options)
+        with (
+            signed_in_scope(BulkAfterCheck(partial(named.before_copy, page))),
+            page_read(url) as read,
+        ):
+            return read.returned(await super()._read_page(page, url, options))
 
 
 def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
