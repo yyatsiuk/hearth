@@ -245,6 +245,30 @@ def _not_stated(offer: Offer) -> Offer:
     )
 
 
+def _already_verified(lead: Offer, verified: list[Offer]) -> bool:
+    """Target can repeat a selected item's card with only the same-tab navigation fragment."""
+    row = lead.listing
+    if row.source != "target" or row.via:
+        return False
+    url = row.url.removesuffix("#lnk=sametab")
+    for offer in verified:
+        own = offer.listing
+        if (
+            own.source == row.source
+            and own.via is None
+            and own.url != row.url
+            and own.url.removesuffix("#lnk=sametab") == url
+            and own.price == row.price
+            and _compatible(offer, lead)
+            and row.sold_by in {None, own.sold_by}
+            and row.condition in {None, own.condition or "new"}
+            and row.membership == own.membership
+            and (not row.shipping or not own.shipping or row.shipping == own.shipping)
+        ):
+            return True
+    return False
+
+
 def _summary(offers: list[Offer], groups: int, by_version: bool = False) -> Summary | None:
     trusted = [o for o in offers if not o.flags]
     if not trusted:
@@ -367,7 +391,11 @@ def assemble(
             eligible.append(_not_stated(offer))
     confirmed = _differs([o for o in eligible if o.unconfirmed_reason is None])
     pinned = _single_valued(confirmed, pinned)
-    leads = [o for o in eligible if o.unconfirmed_reason is not None]
+    leads = [
+        o
+        for o in eligible
+        if o.unconfirmed_reason is not None and not _already_verified(o, confirmed)
+    ]
     ranked = sorted(
         _flag([*confirmed, *leads], pinned),
         key=lambda o: (

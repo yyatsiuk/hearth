@@ -283,3 +283,21 @@ def test_matching_price_does_not_supply_the_direct_rows_missing_seller() -> None
         ("Bing Shopping", None),
     ]
     assert report.summary is not None and report.summary.lowest is report.summary.median is None
+
+
+def test_verified_target_item_already_covers_its_same_tab_link() -> None:
+    url = "https://www.target.com/p/lumen-headphones/-/A-40001?preselect=40002"
+    q = ProductQuery(model="Lumen Nova 2")
+    name = "Lumen Nova 2 headphones"
+    own = _row("target", "Target", name, "129", url=url, condition_text=None)
+    lead = _row(
+        "target", "Target", name, "129", url=url + "#lnk=sametab", condition_text=None, sold_by=None
+    )
+    others = (
+        lead.model_copy(update={"price": Decimal(125)}),
+        lead.model_copy(update={"sold_by": "marketplace seller"}),
+        lead.model_copy(update={"url": url.replace("40002", "40003")}),
+    )
+    report = assemble(q, (lead, *others, own), (), ())
+    assert len(report.offers) == 4 and report.summary and report.summary.median_of == 1
+    assert {o.listing for o in report.offers} == {own, *others}
