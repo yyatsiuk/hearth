@@ -80,10 +80,10 @@ def test_a_value_keeps_its_as_of_line_and_its_label() -> None:
 
 def test_an_address_stays_with_the_name_selected_before_it() -> None:
     markdown = _page(
-        "Union Station Pharmacy", "1701 Wynkoop St", "Denver, CO 80202", "Open 24 hours"
+        "Quill Lantern Pharmacy", "1701 Wexmoor St", "Quillmere, CO 00000", "Open 24 hours"
     )
-    reply = select(markdown, "Union Station pharmacy", 1200).text
-    assert "Union Station Pharmacy\n\n1701 Wynkoop St\n\nDenver, CO 80202" in reply
+    reply = select(markdown, "Quill Lantern pharmacy", 1200).text
+    assert "Quill Lantern Pharmacy\n\n1701 Wexmoor St\n\nQuillmere, CO 00000" in reply
 
 
 def test_a_closure_notice_comes_with_a_question_about_today() -> None:

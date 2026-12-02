@@ -1,4 +1,4 @@
-"""Fresh-fact and civic wordings of the 2026-11-26 runs, each with a twin that names nothing."""
+"""Questions that select a public record and similar questions that select none."""
 
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
@@ -57,7 +57,7 @@ CASES = [
 
 
 @pytest.mark.parametrize(("helper", "question", "urls"), CASES)
-def test_the_runs_wordings_name_the_publishing_bodys_record(
+def test_questions_name_the_publishing_bodys_record(
     helper: object, question: str, urls: list[str]
 ) -> None:
     assert callable(helper)

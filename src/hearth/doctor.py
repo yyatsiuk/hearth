@@ -450,7 +450,7 @@ async def _search_check(
                         passed=bool(result.results),
                         warning=bool(result.results) and result.degraded,
                         detail=(
-                            "Results returned with engine failures. Run hearth doctor --verbose."
+                            "Limited search coverage: " + "; ".join(result.coverage_issues) + "."
                             if result.results and result.degraded
                             else "Sample query returned results"
                             if result.results

@@ -7,7 +7,7 @@ from hearth import mcp_server
 from hearth.config import PolicySettings, Settings
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies
-from tests.unit.test_review_service import service_client
+from tests.unit.test_batch_output_files import service_client
 
 
 @pytest.mark.parametrize("tool", ["scrape", "batch_scrape", "crawl"])

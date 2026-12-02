@@ -197,7 +197,8 @@ def _median_case(case: Case, probes: dict[str, Probe]) -> Variation:
         url_key(case.sources["truecar"]),
         probes["truecar"].at,
     )
-    # Reuse the fixture serials so the two listings of the subject join across publishers.
+    # Both publishers use the same subject VIN. Each comparable's serial suffix
+    # determines its synthetic VIN, including the check digit.
     trim: dict[str, str | int] = {"trim": "SE Automatic"}
     rows = (
         fixture.row(

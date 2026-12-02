@@ -165,11 +165,11 @@ _HEX_TOKEN = re.compile(r"(?<![0-9a-zA-Z])[0-9a-fA-F]{7,40}(?![0-9a-zA-Z])")
 _APOS = "['\u2019]"
 # Private paths and internal workflow phrases removed for public release.
 # "the owner's browser" / "the owner's Chrome" is hearth's runtime phrase for the user's
-# connected Chrome, so only internal-reviewer phrasing is forbidden here.
+# connected Chrome, so that use is allowed.
 FORBIDDEN_PHRASES = (
     ("maintainer decision", re.compile(r"\bmaintainer decision\b", re.IGNORECASE)),
     (
-        "internal reviewer wording",
+        "private workflow wording",
         re.compile(
             rf"\b(?:(?:the )?owner{_APOS}s reviewer|maintainer{_APOS}s final review"
             rf"|reviewer{_APOS}s final run|integration owner{_APOS}s)\b",
@@ -191,7 +191,7 @@ _PUBLIC_WORDING = re.compile(
     r"|sessions? from before|this release['\u2019]s|the (?:old|earlier) README"
     r"|took (?:the|a) (?:live |working )?install down|Hearth problems"
     r"|checks run on the separate checkout|open-session upgrade in scratch"
-    r"|ledger questions?|dogfood tasks|private agent search log|the reviewer agreed"
+    r"|ledger questions?|dogfood tasks|private agent search log|the [r]eviewer agreed"
     r"|the November eight-item finding|after integrating the latest main branch"
     r"|signed-in owner|an owner who wants agents|before this round"
     r"|Chrome Web Store distribution|out[/\\]shipping"

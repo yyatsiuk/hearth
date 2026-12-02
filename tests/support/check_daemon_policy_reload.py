@@ -1,4 +1,7 @@
-"""Local process-boundary regression: uv run python -m tests.support.check_round2_policy."""
+"""Check policy changes across the daemon boundary.
+
+Run with `uv run python -m tests.support.check_daemon_policy_reload`.
+"""
 
 import json
 import logging

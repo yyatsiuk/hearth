@@ -230,9 +230,9 @@ async def test_a_deep_search_that_read_too_little_warns_and_is_not_cached(tmp_pa
     searcher = client(engine, deep_results=3, deep_timeout_s=0.05, cache=cache)
     try:
         first = await searcher.search("query", SearchOptions(deep=True))
-        plain = await searcher.search("query")
+        plain = await searcher.search("query", SearchOptions(max_results=4))
         again = await searcher.search("query", SearchOptions(deep=True))
-        plain_again = await searcher.search("query")
+        plain_again = await searcher.search("query", SearchOptions(max_results=4))
     finally:
         await searcher.close()
 

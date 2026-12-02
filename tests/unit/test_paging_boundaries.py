@@ -20,7 +20,7 @@ def test_long_line_paging_always_advances_losslessly(text: str) -> None:
 
 
 def test_paging_prefers_paragraph_then_line_then_whitespace() -> None:
-    # Round 2 requires a half-full page before honoring the earlier boundary preference.
+    # A preferred boundary must fill at least half the page.
     assert _slice("aaa\n\nbbb\nccc ddd eee", 15, 0) == ("aaa\n\nbbb\n", 9)
     assert _slice("aaa\nbbb ccc ddd", 10, 0) == ("aaa\nbbb ", 8)
     assert _slice("aaa\n\nbbb\nccc ddd eee", 9, 0) == ("aaa\n\n", 5)

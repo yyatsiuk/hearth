@@ -7,6 +7,7 @@ from hearth.document_output import _bounded, _delimiters, _line, aggregate_docum
 from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
 from hearth.passage_history import History
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE
+from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX
 from hearth.search.topic import OFF_TOPIC
 from hearth.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
@@ -16,6 +17,8 @@ def _health(engine: EngineHealth) -> str:
     if engine.reason == OFF_TOPIC:
         # It answered, with pages about something else (search/topic.py).
         return f": {OFF_TOPIC}"
+    if engine.ok and engine.reason and engine.reason.startswith((SLOW_PREFIX, PARTIAL_PREFIX)):
+        return f": {_line(engine.reason)}"
     if not engine.ok:
         return f": unresponsive ({_line(engine.reason or 'unknown')})"
     return f": ok ({_line(engine.reason)})" if engine.reason else ": ok"
@@ -74,24 +77,6 @@ def _listing(index: int, result: SearchResult, request: RequestPeriod | None) ->
     return "\n".join(lines)
 
 
-def _degraded_warning(engines: Sequence[EngineHealth]) -> str:
-    """State why the search is degraded in the same terms the engine health line uses."""
-    unresponsive = sum(1 for e in engines if not e.ok and e.reason != OFF_TOPIC)
-    off_topic = sum(1 for e in engines if not e.ok and e.reason == OFF_TOPIC)
-    total = len(engines)
-    if not off_topic:
-        return "WARNING: search is degraded; at least half the requested engines failed."
-    if not unresponsive:
-        verb = "was" if off_topic == 1 else "were"
-        return f"WARNING: search is degraded; {off_topic} of {total} engines {verb} {OFF_TOPIC}."
-    u_verb = "was" if unresponsive == 1 else "were"
-    o_verb = "was" if off_topic == 1 else "were"
-    return (
-        f"WARNING: search is degraded; {unresponsive} of {total} engines {u_verb} unresponsive "
-        f"and {off_topic} {o_verb} {OFF_TOPIC}."
-    )
-
-
 def format_warning(text: str) -> str:
     if text.startswith("Deep search read "):
         text = text.replace(
@@ -107,10 +92,23 @@ def format_warning(text: str) -> str:
     return _line(text)
 
 
+def _coverage_warning(response: SearchResponse) -> str:
+    issues = response.coverage_issues
+    return "WARNING: search is degraded; " + "; ".join(issues) + "." if issues else ""
+
+
+def reported_search(response: SearchResponse) -> SearchResponse:
+    """Give JSON callers the same headline using the existing warnings field."""
+    if warning := _coverage_warning(response):
+        return response.model_copy(update={"warnings": (warning, *response.warnings)})
+    return response
+
+
 def _header(response: SearchResponse, bounded: bool) -> str:
     lines: list[str] = []
-    if response.degraded:
-        lines.append(_degraded_warning(response.engines))
+    warning = _coverage_warning(response)
+    if warning:
+        lines.append(warning)
     lines.extend(_bounded(f"Warning: {format_warning(w)}") for w in response.warnings)
     lines.append(
         f"Search: {_bounded(_line(response.query), 320)}" + (" (cached)" if response.cached else "")
@@ -121,7 +119,7 @@ def _header(response: SearchResponse, bounded: bool) -> str:
     if bounded and len(header) > 1000:
         warnings = " ".join(format_warning(w) for w in response.warnings)[:400]
         header = (
-            ("WARNING: search is degraded.\n" if response.degraded else "")
+            (warning + "\n" if warning else "")
             + (f"Warning: {warnings}\n" if warnings else "")
             + f"Search: {_line(response.query)[:500]} (header truncated)"
         )

@@ -92,24 +92,43 @@ async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path)
     cache = SQLiteCache(tmp_path / "cache.db", CacheSettings(ttl_search_s=10), clock=lambda: now[0])
     good = SearchResponse(
         query="q",
-        results=(SearchResult(title="A", url="https://example.com"),),
-        engines=(EngineHealth(name="a", ok=True),),
+        results=(SearchResult(title="A", url="https://example.com", engines=("a", "b")),),
+        engines=(EngineHealth(name="a", ok=True), EngineHealth(name="b", ok=True)),
     )
-    options = SearchOptions()
+    options = SearchOptions(max_results=1)
     await cache.put_search("q", options, good)
     assert (await cache.get_search("q", options)).cached
     for changed in (
-        SearchOptions(site="example.com"),
-        SearchOptions(lang="de"),
-        SearchOptions(engines="b"),
-        SearchOptions(scrape_top=1),
+        options.model_copy(update={"site": "example.com"}),
+        options.model_copy(update={"lang": "de"}),
+        options.model_copy(update={"engines": "b"}),
+        options.model_copy(update={"scrape_top": 1}),
     ):
         assert await cache.get_search("q", changed) is None
     now[0] += 11
     assert await cache.get_search("q", options) is None
     await cache.put_search("empty", options, SearchResponse(query="empty"))
     assert await cache.get_search("empty", options) is None
-    degraded = good.model_copy(update={"engines": (EngineHealth(name="a", ok=False),)})
+    sparse = good.model_copy(
+        update={
+            "results": (SearchResult(title="A", url="https://example.com", engines=("a",)),),
+            "engines": (
+                EngineHealth(name="a", ok=True),
+                EngineHealth(name="b", ok=True, reason="no results"),
+            ),
+        }
+    )
+    short_request = SearchOptions(max_results=3)
+    await cache.put_search("sparse", short_request, sparse.for_limit(3))
+    assert await cache.get_search("sparse", short_request) is not None
+    degraded = sparse.model_copy(
+        update={
+            "engines": (
+                EngineHealth(name="a", ok=True),
+                EngineHealth(name="b", ok=False, reason="timeout"),
+            )
+        }
+    )
     await cache.put_search("bad", options, degraded)
     assert await cache.get_search("bad", options) is None
 

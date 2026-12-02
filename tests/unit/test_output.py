@@ -38,7 +38,7 @@ def test_paging_paragraphs_and_no_blank_lines() -> None:
             assert new_offset > offset
             offset = new_offset
         assert "".join(pieces) == text
-    # Review 8 replaces the old no-mid-line rule with guaranteed forward progress.
+    # Even a single long line must advance the continuation offset.
     assert "Continue with offset=10" in render_document(doc("x" * 100), 10, 0)
 
 

@@ -13,7 +13,7 @@ from hearth.engine.snapshot import Node, PageSnapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from tests.support.fake_engine import FakeEngine, page
-from tests.unit.test_review_service import service_client
+from tests.unit.test_batch_output_files import service_client
 
 ORIGIN = "https://example-forum.com"
 OTHER = "https://other.example-forum.com"

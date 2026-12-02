@@ -1,14 +1,17 @@
 """A search does not wait for an engine that has stalled once most engines have answered."""
 
 import asyncio
+import re
 import time
 from typing import Any
 
 import httpx
 
+from hearth.caller import replying
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search import SearxngClient
+from hearth.search_output import render_search
 
 STALLED = 30.0  # far beyond any test's patience: a wait for it fails the test's time check
 
@@ -16,8 +19,14 @@ STALLED = 30.0  # far beyond any test's patience: a wait for it fails the test's
 class TimedBackend:
     """A SearXNG fake: each engine answers after its own delay, with its own results."""
 
-    def __init__(self, delays: dict[str, float], empty: frozenset[str] = frozenset()) -> None:
+    def __init__(
+        self,
+        delays: dict[str, float],
+        empty: frozenset[str] = frozenset(),
+        off_topic: frozenset[str] = frozenset(),
+    ) -> None:
         self.delays, self.empty = delays, empty
+        self.off_topic = off_topic
         self.abandoned: list[str] = []
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -35,7 +44,7 @@ class TimedBackend:
                 {
                     "url": f"https://example.com/{engine}",
                     "title": engine,
-                    "content": request.url.params["q"],
+                    "content": "" if engine in self.off_topic else request.url.params["q"],
                     "engines": [engine],
                 }
             ]
@@ -43,12 +52,15 @@ class TimedBackend:
         return httpx.Response(200, json={"results": results, "unresponsive_engines": []})
 
 
-async def ask(backend: TimedBackend, wait_s: float) -> tuple[SearchResponse, float]:
+async def ask(
+    backend: TimedBackend, wait_s: float, max_results: int = 10
+) -> tuple[SearchResponse, float]:
     settings = SearchSettings(min_interval_s=0, straggler_wait_s=wait_s)
     client = SearxngClient(settings, transport=httpx.MockTransport(backend))
     began = time.monotonic()
     try:
-        response = await client.search("query", SearchOptions(engines=",".join(backend.delays)))
+        options = SearchOptions(engines=",".join(backend.delays), max_results=max_results)
+        response = await client.search("query", options)
     finally:
         await client.close()
     return response, time.monotonic() - began
@@ -64,12 +76,8 @@ async def test_a_stalled_engine_is_given_up_once_most_engines_have_answered() ->
     response, took = await ask(backend, wait_s=0.1)
 
     assert took < 2
-    assert health(response) == {
-        "one": (True, None),
-        "two": (True, None),
-        "three": (True, None),
-        "stalled": (False, "no answer within 0.1 s"),
-    }
+    assert all(e.ok for e in response.engines)
+    assert "stalled: slow" in render_search(response)
     assert {result.url for result in response.results} == {
         "https://example.com/one",
         "https://example.com/two",
@@ -95,7 +103,26 @@ async def test_without_most_engines_the_search_keeps_waiting_for_the_slow_ones()
 
     assert 0.4 <= took < 2
     assert health(response)["slow"] == (True, None)
-    assert health(response)["stalled"] == (False, "no answer within 0.05 s")
+    assert health(response)["stalled"][0]
+    health_line = render_search(response).splitlines()[-1]
+    match = re.search(r"stalled: slow[^\d]*(\d+(?:\.\d+)?) s", health_line)
+    assert match and 0.39 <= float(match[1]) <= took + 0.05, health_line
+
+
+async def test_two_contributors_fill_the_request_with_an_off_topic_engine_and_a_slow_one() -> None:
+    backend = TimedBackend(
+        {"one": 0, "two": 0, "irrelevant": 0, "stalled": STALLED},
+        off_topic=frozenset({"irrelevant"}),
+    )
+    response, _ = await ask(backend, wait_s=0.05, max_results=2)
+    assert {r.engines for r in response.results} == {("one",), ("two",)}
+    assert not response.degraded
+    for surface in ("cli", "mcp"):
+        with replying(surface, "search"):
+            rendered = render_search(response)
+        assert "WARNING:" not in rendered
+        assert "stalled: slow" in rendered and "unresponsive" not in rendered
+        assert "irrelevant: off-topic" in rendered
 
 
 async def test_an_engine_that_answered_with_nothing_does_not_count_as_an_answer() -> None:
@@ -157,7 +184,7 @@ async def test_four_packaged_engines_with_both_core_engines_end_the_wait_after_a
     response, took = await ask_default(backend, wait_s=5)
 
     assert took < 1.0  # 0.2 s grace, not the 5 s wait
-    assert health(response)["naver"][0] is False
+    assert "naver: slow" in render_search(response)
     assert backend.abandoned == ["naver"]
 
 
@@ -167,11 +194,11 @@ async def test_the_three_core_engines_wait_at_least_the_majority_floor() -> None
     response, took = await ask_default(backend, wait_s=5)
 
     assert 1.3 <= took < 2.5  # 1.35 s floor for three engines, still far below the 5 s wait
-    assert {name for name, (ok, _) in health(response).items() if ok} == {
-        "duckduckgo web",
-        "yandex",
-        "yahoo",
-    }
+    health_line = render_search(response).splitlines()[-1]
+    assert "swisscows: slow" in health_line and "naver: slow" in health_line
+    assert all(
+        health(response)[name] == (True, None) for name in ("duckduckgo web", "yandex", "yahoo")
+    )
 
 
 async def test_without_a_core_engine_the_ordinary_wait_applies() -> None:
@@ -180,7 +207,7 @@ async def test_without_a_core_engine_the_ordinary_wait_applies() -> None:
     response, took = await ask_default(backend, wait_s=0.6)
 
     assert took >= 0.6
-    assert health(response)["duckduckgo web"][0] is False
+    assert "duckduckgo web: slow" in render_search(response)
 
 
 async def test_a_site_restricted_search_keeps_the_ordinary_wait() -> None:
