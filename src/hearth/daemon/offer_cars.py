@@ -1,6 +1,7 @@
 """Run the public car offers front over the existing first-attempt research paths."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -29,6 +30,9 @@ from hearth.daemon.offer_model import model_reply, model_topic
 from hearth.daemon.offer_reads import PublicReads as _PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
+from hearth.engine.http_first.rescue import cancel_and_join
+
+log = logging.getLogger(__name__)
 
 type Reader = Callable[[CarQuery], Read]
 type Execute = Callable[[Part], Awaitable[Report]]
@@ -69,25 +73,48 @@ class _Outcome:
     error: str = ""
 
 
+# Keep deadline-cancelled parts alive while their readers release resources.
+_unwinding: set[asyncio.Task[_Outcome]] = set()
+
+
+def _finished_cleanup(task: asyncio.Task[_Outcome]) -> None:
+    _unwinding.discard(task)
+    if not task.cancelled():
+        task.exception()
+
+
 async def _execute(part: Part, execute: Execute) -> _Outcome:
     try:
         return _Outcome(report=await execute(part))
     except CarArgumentError as exc:
         return _Outcome(error=str(exc))
+    except Exception as exc:
+        # A provider failure is local to this part. Its message may contain page text.
+        log.warning("Car offer part %s failed (%s)", part.name, type(exc).__name__)
+        return _Outcome(error=f"{part.name} could not be completed.")
 
 
 async def collect(
     parts: tuple[Part, ...], execute: Execute, *, budget_s: float
 ) -> dict[str, _Outcome]:
-    async with asyncio.TaskGroup() as group:
-        jobs = {p.name: group.create_task(_execute(p, execute)) for p in parts}
+    jobs = {part.name: asyncio.create_task(_execute(part, execute)) for part in parts}
+    try:
         _, pending = await asyncio.wait(jobs.values(), timeout=budget_s)
-        for job in pending:
-            job.cancel()
+        if pending:
+            for job in pending:
+                job.cancel()
+                _unwinding.add(job)
+                job.add_done_callback(_finished_cleanup)
+            # A reader may hand back an available partial report on cancellation.
+            # Give it one turn to do so without waiting for slow resource cleanup.
+            await asyncio.sleep(0)
+    except BaseException:
+        await cancel_and_join(jobs.values())
+        raise
     return {
-        name: _Outcome(error=f"{name} did not finish before the call deadline.")
-        if job in pending
-        else job.result()
+        name: job.result()
+        if job.done() and not job.cancelled()
+        else _Outcome(error=f"{name} did not finish before the call deadline.")
         for name, job in jobs.items()
     }
 

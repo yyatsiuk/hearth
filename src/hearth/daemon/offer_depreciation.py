@@ -28,6 +28,7 @@ from hearth.cars.cost.variant_depreciation import VariantFit
 from hearth.cars.service import CarArgumentError
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply
+from hearth.engine.http_first.rescue import cancel_and_join
 from hearth.ports import ScrapeEngine
 
 _HORIZON = 5
@@ -78,7 +79,11 @@ async def _market(
     task = asyncio.create_task(
         market_curve(q, vehicle, read, families=families, year=year_now, horizon=horizon)
     )
-    await asyncio.wait((task,), timeout=REPLY_S)
+    try:
+        await asyncio.wait((task,), timeout=REPLY_S)
+    except asyncio.CancelledError:
+        await cancel_and_join((task,))
+        raise
     late: list[str] = []
     market = finished(task, Market(), late, "Listings")
     return " ".join(late) if late else market

@@ -23,6 +23,7 @@ from hearth.cars.cost.models import Assumptions, CostLine, CostReport, VehicleCo
 from hearth.cars.cost.reader import READS_S, REPLY_S, ReadSet, finished
 from hearth.cars.registry import require_providers
 from hearth.cars.service import CarArgumentError, Read
+from hearth.engine.http_first.rescue import cancel_and_join
 
 _DEFAULTS = Assumptions()
 _PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -117,12 +118,18 @@ async def _case(
     )
     energy_task = asyncio.create_task(_energy(guide, read, selected, assumptions))
     parts = (market_task, guide_task, energy_task)
-    await asyncio.wait(parts, timeout=max(0.0, reply_by - _now()))
-    market = finished(market_task, Market(), notes, "Listings")
-    benchmarks, guide_coverage = finished(
-        guide_task, ((), ()), notes, "Insurance and repair guides"
-    )
-    energy, energy_coverage = finished(energy_task, (None, ()), notes, "Energy prices")
+    try:
+        await asyncio.wait(
+            parts, timeout=max(0.0, reply_by - _now()), return_when=asyncio.FIRST_EXCEPTION
+        )
+        market = finished(market_task, Market(), notes, "Listings")
+        benchmarks, guide_coverage = finished(
+            guide_task, ((), ()), notes, "Insurance and repair guides"
+        )
+        energy, energy_coverage = finished(energy_task, (None, ()), notes, "Energy prices")
+    except BaseException:
+        await cancel_and_join(parts)
+        raise
     coverage.extend((*market.coverage, *guide_coverage))
     lines = []
     if energy:
