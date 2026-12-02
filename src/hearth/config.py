@@ -77,7 +77,7 @@ class BrowserSettings(_Section):
 
 
 class BrowserRecoverySettings(_Section):
-    # The 2026-11-20 comparison met its rule on both halves (docs/evals/browser-recovery-2026-11-20.md).
+    # Both halves met the decision rule in docs/evals/browser-recovery-2026-11-20.md.
     # The hash uses a fixed value while unset (_LEGACY_DEFAULTS).
     enabled: bool = True
     timeout_s: float = Field(default=40.0, ge=5, le=90)
