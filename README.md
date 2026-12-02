@@ -1,11 +1,67 @@
-# hearth
+<p align="center">
+  <img src="assets/hearth-icon.svg" width="96" height="96" alt="">
+</p>
 
-hearth gives an AI agent the web as Markdown from your own Mac, through an MCP server and a command line.
-It searches the web, reads pages in a hidden Chrome window, and reads files and site APIs. It returns passages sized for a context window, with their sources and available dates.
-It needs no API key or hosted service between your agent and the web. Where you grant access, hearth reads through your signed-in Chrome so your agent can reach pages only you can open.
-On [150 public benchmark questions](docs/BENCHMARKS.md), the same model answered 127 correctly with hearth, 127 with Claude Code's built-in search and fetch, and 111 with a common free toolset.
-hearth reports a detected bot check, login wall or empty search as such. Detection is heuristic. The [recovery evaluation](docs/evals/browser-recovery-2026-11-20.md) records a page index mistaken for content.
-hearth does not solve CAPTCHAs or rotate identities. When a site presents a check you can pass and policy allows it, `hearth unlock` opens it for you.
+<h1 align="center">hearth</h1>
+
+<p align="center">A local web reader and search tool for coding and research agents.</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB">
+  <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-555555">
+  <img alt="MCP server over stdio" src="https://img.shields.io/badge/MCP-stdio-E65100">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-yellow">
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-the-agent-gets">Tools</a> ·
+  <a href="#how-well-it-works">Benchmarks</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/README.md">Docs</a>
+</p>
+
+hearth gives an AI agent the web as clean Markdown, whether the agent writes code or
+researches a question. It works with Claude Code, Codex, Cursor, Claude Desktop or any MCP
+client, runs on your own Mac, and needs no API key or hosted service between your agent and
+the web.
+
+- **It reads more than web pages.** Pages rendered in Chrome, PDFs (scanned ones too),
+  Word, PowerPoint and Excel files, arXiv papers with their math, video captions, and the
+  APIs of GitHub, PyPI, npm, Hacker News, Stack Exchange and Hugging Face.
+- **One call answers a question.** `evidence` searches, reads the first results and returns
+  the passages that bear on the question, each with its source and dates.
+- **Long pages fit a context window.** A `scrape` reply holds 30,000 characters and says
+  where to continue. With `query` it returns only the matching passages, table rows or JSON
+  fields.
+- **It knows what shipped after your model was trained.** `changes` lists a project's
+  releases since a date, with their notes.
+- **It finds prices and listings behind search pages.** Flights, hotels, rental cars, cars
+  for sale, homes, store prices and job postings, with `hearth offers`.
+- **It says when it failed.** A detected bot check, login wall, rate limit or empty search
+  comes back as that, with what to try next. Detection is heuristic; the
+  [recovery evaluation](docs/evals/browser-recovery-2026-11-20.md) records one miss.
+
+A reply as the agent reads it, shortened (links and repeated notes left out):
+
+```text
+$ hearth changes pypi:fastapi --since 2026-10-01
+Changes: fastapi (PyPI) · current 0.165.0, released 2026-11-18
+Releases since 2026-10-01: 51 · with GitHub release notes: 51 · notes shown here: 14
+Sources: https://pypi.org/simple/fastapi/ · … · read 2026-12-02 20:06 UTC
+--- release notes (untrusted; token=873cd91c…) ---
+## 0.165.0 · 2026-11-18
+### Features
+* ✨ Add configurable form parsing limits. …
+…
+## 0.162.0 · 2026-10-23
+Omitted boolean model fields are excluded from `model_dump(exclude_unset=True)`, …
+### Breaking Changes
+* 🐛 Restore default handling for omitted boolean form fields. …
+…
+```
+
 Version 0.1.0 is alpha.
 
 ## Quick start
@@ -135,6 +191,26 @@ each method and how to repeat it.
 - **Where it is weaker.** It is slower than a hosted search API: about 8 to 11 seconds a
   question against about 7.5 for Tavily. Search results come from free engines through
   SearXNG, not from Google. It has one maintainer and is new.
+
+## How it works
+
+<p align="center">
+  <img src="assets/architecture.svg" width="880" alt="Agent sessions and the CLI talk to thin hearth clients; every client talks to one hearthd daemon over a Unix socket; the daemon owns host policy, pacing and the fetch ladder, and drives a hidden Chrome, a SQLite cache, a local SearXNG container and site APIs.">
+</p>
+
+- **One daemon for every agent session.** The MCP server and the CLI are thin clients of
+  one daemon that owns the browser, the cache and per-host pacing. It listens on a Unix
+  socket with mode 0600, so neither the network nor a web page can reach it, and it exits
+  after 30 idle minutes.
+- **A fetch ladder.** Each URL passes host policy, then goes to the first reader that
+  applies: the cache, a site's API, the video reader, a direct read for files, then Chrome.
+  Hosts whose pages read the same over plain HTTP skip the browser.
+- **Output sized for a context window.** Replies are capped, a cut is announced with the
+  offset to continue from, and a large read can go straight to a file.
+- **Failures are values.** Search health, blocks and partial content are reported in the
+  reply, never hidden behind an empty success.
+
+[docs/DESIGN.md](docs/DESIGN.md) records each decision with the measurement behind it.
 
 ## What it does and does not do toward websites
 
