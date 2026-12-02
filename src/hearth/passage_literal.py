@@ -372,9 +372,21 @@ def other_forms(markdown: str, asked: Asked) -> tuple[tuple[str, ...], tuple[str
 
 
 def absent_line(
-    absent: Sequence[str], asked: Asked, query: str, words: int, values: Sequence[str] = ()
+    absent: Sequence[str],
+    asked: Asked,
+    query: str,
+    words: int,
+    values: Sequence[str],
+    markdown: str,
 ) -> str:
     """One plain line naming what the text read does not contain."""
+    if absent:
+        # A passage match needs boundaries; a claim that the text lacks "1,280" is
+        # already false if the reading prints "1,280円".
+        read = text_read(markdown).casefold()
+        absent = [term for term in absent if compatible(term).casefold() not in read]
+    if not absent and not values:
+        return ""
     # A short question none of whose words is there is named as it was asked.
     named = [query.strip()] if asked.whole and set(absent) == set(asked.terms) else absent
     shown = ", ".join(f'"{t}"' for t in named[:_MAX_SHOWN])

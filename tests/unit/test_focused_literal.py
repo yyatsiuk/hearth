@@ -157,10 +157,12 @@ def test_a_technical_term_keeps_its_spelling_in_presence_and_absence_checks(
     query = f"which builds support {term} today?"
     page = f"# Builds\n\nThese builds support {printed} today."
     assert not select(page, query, 1500).absent
-    # A link destination alone cannot prove the page prints the name.
+    # Substrings of longer identifiers are not a match, but cannot be called absent.
     other = f"# Builds\n\nThese builds support {near_misses} today. [Guide](/docs/{term})"
-    assert f'does not contain "{term}".' in select(other, query, 1500).absent
+    assert not select(other, query, 1500).absent
     assert not select(other, term, 1500).matched
+    # A link destination alone cannot prove the page prints the name.
+    assert f'does not contain "{term}".' in select(f"[Guide](/docs/{term})", query, 1500).absent
 
 
 def test_a_kind_of_value_the_page_never_states_is_said_once() -> None:
@@ -276,3 +278,12 @@ def test_operator_after_script_is_part_of_the_searchable_expression() -> None:
     source = "The sum is x<sup>n+1</sup>+m."
     excerpt = select(_listing(source), '"xn+1+m"', 1200)
     assert excerpt.matched and not excerpt.absent and source in excerpt.text
+
+
+def test_missing_word_notice_checks_substrings_of_the_normalised_reading() -> None:
+    page = "# Handbook\n\nNorthＳｈｏｒｅ\n\n| Fee | 1,720円 |\n\n[Guide](/Meadow)"
+    excerpt = select(page, "Shore 1,720 Meadow Ridge", 1500)
+    assert excerpt.absent.endswith('does not contain "Meadow", "Ridge".')
+    # A substring of a different identifier still is not an exact passage match.
+    near = select("Only foo_bar_extra is available.", "foo_bar", 1500)
+    assert not near.matched and not near.absent
