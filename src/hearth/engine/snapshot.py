@@ -16,6 +16,7 @@ from playwright.async_api import CDPSession, Frame, Page, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from hearth.engine.cdp_reply import send_unwrapped
+from hearth.engine.numeric_settle import NumberReading
 from hearth.engine.selection_values import input_kind, input_value
 from hearth.engine.snapshot_articles import ArticleHistory, restore_articles
 from hearth.engine.snapshot_deferred import restore_hidden_styles
@@ -180,6 +181,7 @@ class PageSnapshot:
     captured_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     # Text labels of SVG diagrams loaded as images, keyed by absolute image URL.
     diagrams: Mapping[str, str] = field(default_factory=dict)
+    number_warnings: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         pending = [(self.root, 0)]
@@ -213,6 +215,7 @@ class PageSnapshot:
                 "scroll_size": self.scroll_size,
                 "captured_at": self.captured_at.isoformat(),
                 "diagrams": dict(self.diagrams),
+                **({"number_warnings": self.number_warnings} if self.number_warnings else {}),
             },
             ensure_ascii=False,
         )
@@ -247,6 +250,7 @@ class _SnapshotData(BaseModel):
     scroll_size: tuple[int, int]
     captured_at: datetime
     diagrams: dict[str, str] = {}
+    number_warnings: tuple[str, ...] = ()
 
 
 class _Rare(BaseModel):
@@ -446,13 +450,26 @@ def decode_snapshot(
 
 
 def _mark_visible(
-    root: Node, identifiers: frozenset[int], *, observed_parent: bool = False
+    root: Node,
+    identifiers: frozenset[int],
+    readings: Mapping[int, NumberReading] | None = None,
+    *,
+    observed_parent: bool = False,
 ) -> Node:
     # CDP gives a direct text node its parent's opacity; observing that element observes its text.
     # Do not carry this through descendant elements, which can be independently hidden.
     observed = root.backend_node_id in identifiers or (root.tag == "#text" and observed_parent)
+    if (
+        readings
+        and root.backend_node_id is not None
+        and (number := readings.get(root.backend_node_id))
+    ):
+        return replace(
+            root, was_visible=observed, children=(Node("#text", text=number.text, rect=root.rect),)
+        )
     children = tuple(
-        _mark_visible(child, identifiers, observed_parent=observed) for child in root.children
+        _mark_visible(child, identifiers, readings, observed_parent=observed)
+        for child in root.children
     )
     if observed == root.was_visible:
         return _with_children(root, children)
@@ -467,6 +484,7 @@ async def capture(
     seen_visible: frozenset[int] = frozenset(),
     observed_articles: ArticleHistory | None = None,
     diagrams: Mapping[str, str] | None = None,
+    numbers: tuple[NumberReading, ...] = (),
 ) -> PageSnapshot:
     session = await page.context.new_cdp_session(page)
 
@@ -498,12 +516,18 @@ async def capture(
         root = await restore_hidden_styles(session, snapshot.root)
         if observed_articles:
             root = await asyncio.to_thread(restore_articles, root, observed_articles)
-        root = await asyncio.to_thread(_mark_visible, root, seen_visible)
+        root = await asyncio.to_thread(
+            _mark_visible, root, seen_visible, {r.node_id: r for r in numbers}
+        )
         if observed_articles and observed_articles.articles:
             root = await asyncio.to_thread(flatten_dom, root)
         attached = await attach_frames(page, session, root, read_frame)
         return await asyncio.to_thread(
-            replace, snapshot, root=attached, diagrams=dict(diagrams or {})
+            replace,
+            snapshot,
+            root=attached,
+            diagrams=dict(diagrams or {}),
+            number_warnings=tuple(r.warning for r in numbers if r.warning),
         )
     finally:
         await session.detach()

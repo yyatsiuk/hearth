@@ -1298,6 +1298,7 @@ class Engine:
                     response,
                     seen_visible=settled.visible_nodes,
                     observed_articles=settled.articles,
+                    numbers=settled.numbers,
                     diagrams=diagrams,
                 )
                 snapshot = await capture_table_rows(

@@ -36,6 +36,7 @@ from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
 from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
+from hearth.engine.odometer import reel_value
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import explicit_option_group, with_option_groups
 from hearth.engine.page_chrome import prune_page_chrome
@@ -417,7 +418,9 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         or (hidden and not reveal and not semantic)
     ):
         return None, 1
-    if not hidden and (value := display_value(node, schedule, in_link=ctx.in_link)):
+    if not hidden and (
+        value := display_value(node, schedule, in_link=ctx.in_link) or reel_value(node)
+    ):
         return value, 0
     skip_options = ctx.in_link or ctx.in_feedback_form
     if not (hidden or skip_options) and (
