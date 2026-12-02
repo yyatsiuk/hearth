@@ -235,7 +235,7 @@ def notes(
 
 def _store_page(q: ProductQuery, rows: list[Listing]) -> bool:
     """Whether a store's own page already shows the asked product."""
-    return any(o.listing.via is None for o in assemble(q, tuple(rows), (), ()).offers)
+    return any(o.confirmed_on_store_page for o in assemble(q, tuple(rows), (), ()).offers)
 
 
 def _unique(rows: list[Listing]) -> list[Listing]:
@@ -305,7 +305,7 @@ def _stock_notes(
     searched: list[tuple[ReadTarget, Document | None, Coverage]],
     shops: Mapping[str, Shop],
 ) -> tuple[str, ...]:
-    if any(o.listing.via is None for o in report.offers):
+    if any(o.confirmed_on_store_page for o in report.offers):
         return ()
     found: dict[str, set[str]] = {}
     for target, doc, _ in searched:
@@ -317,7 +317,9 @@ def _stock_notes(
         if reasons
     ]
     no_match = [
-        shops[s.source].name for s in report.sources if s.source in found and not found[s.source]
+        shops[s.source].name
+        for s in report.sources
+        if s.source in found and not found[s.source] and not s.matched
     ]
     clauses = ["Matching cards: " + ", ".join(parts)] if parts else []
     if no_match:

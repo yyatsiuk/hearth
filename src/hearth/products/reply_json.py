@@ -39,6 +39,7 @@ def _offer(offer: Offer, sources: dict[str, int]) -> dict[str, Any]:
         "variant": dict(offer.variant) or None,
         "flags": list(offer.flags) or None,
         "note": offer.note,
+        "unconfirmed_reason": offer.unconfirmed_reason,
         "also_via": list(offer.also_via) or None,
         "not_stated": list(offer.not_stated) or None,
     }
@@ -76,6 +77,7 @@ def report_json(r: ProductReport) -> str:
             | ({"owner_browser": True} if s.owner else {})
             | ({"price_range_only": s.ranges} if s.ranges else {})
             | ({"condition_unstated": s.unstated_condition} if s.unstated_condition else {})
+            | ({"unconfirmed_terms": s.unconfirmed_terms} if s.unconfirmed_terms else {})
             for s in r.sources
         },
         "sources": coverage,

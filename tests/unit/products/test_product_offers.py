@@ -52,7 +52,10 @@ async def test_product_goes_through_offers(monkeypatch: pytest.MonkeyPatch) -> N
     )
     text = reply.content[0].text
     assert "1 for this product at 1 store" in text
-    assert f"1. $348.00 at Best Buy · sale, comp. value $458.00 · new · <{ITEM}>" in text
+    assert (
+        f"1. $348.00 at Best Buy · sale, comp. value $458.00 · new · seller not stated · <{ITEM}>"
+        in text
+    )
     with pytest.raises(ToolError, match="product needs model"):
         await server.call_tool("offers", {"kind": "product", "features": ["black"]})
     with pytest.raises(ToolError, match="product takes new or used"):

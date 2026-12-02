@@ -195,7 +195,10 @@ async def test_amazon_rows_and_notes_never_carry_the_account(
 ) -> None:
     browser, session = _owner(monkeypatch, [{"origin": AMAZON}], opted=(AMAZON,))
     text = await _call(browser, session, SEARCH[AMAZON])
-    expected = f"1. $329.99 at Amazon, through the owner's browser · new · <{AMAZON}/dp/B0F1XM6BLK>"
+    expected = (
+        "1. $329.99 at Amazon, through the owner's browser · new · seller not stated"
+        f" · <{AMAZON}/dp/B0F1XM6BLK>"
+    )
     assert expected in text
     assert "Amazon read through the owner's browser, which answers for the account's" in text
     assert not any(word in text for word in (NAME, CITY, ZIP, "Deliver to"))

@@ -80,8 +80,13 @@ class Offer(Frozen):
     also_via: tuple[str, ...] = ()
     # An aggregator's different price for this store row ("Bing Shopping lists $295.99").
     note: str | None = None
+    unconfirmed_reason: str | None = None
     # Record fields the page did not state: condition, stock, shipping, sold_by.
     not_stated: tuple[str, ...] = ()
+
+    @property
+    def confirmed_on_store_page(self) -> bool:
+        return self.listing.via is None and self.unconfirmed_reason is None
 
 
 class VariantLine(Frozen):
@@ -118,6 +123,7 @@ class SourceLine(Frozen):
     matched: int
     ranges: int = 0
     unstated_condition: int = 0
+    unconfirmed_terms: int = 0
     owner: bool = False
 
 
