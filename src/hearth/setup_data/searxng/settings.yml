@@ -130,6 +130,14 @@ engines:
   - name: yandex
     disabled: false
   - name: naver
+    # 2026-12-01, pinned throwaway, one capture per engine per case; both mixes replayed
+    # with observed delays and Hearth's cutoff. Four defaults vs three without Naver:
+    # ASCII known items 44/44 vs 44/44 (rank one 41 vs 42), median/p90 0.958/1.191 s
+    # vs 0.703/0.787 s. Whole panel 48/48 vs 47/48 (the Japanese OS target dropped).
+    # Public ranking: 224 fully judged ASCII pools of 299, URL nDCG@10 .725369 vs
+    # .679408, distinct text .722020 vs .684679. Removing a second trained engine
+    # (after Swisscows) also disables the ranker. With the four-engine ranker and Naver
+    # forced unavailable, URL scored .714658 and distinct text .717113. Keep Naver.
     # SearXNG's own naver engine returns the first link in each result, which is the
     # site's link, not the page's: 109 of 240 URLs were bare domains under a specific
     # page's title (measured 2026-11-16). This reads the title's own link instead, with
