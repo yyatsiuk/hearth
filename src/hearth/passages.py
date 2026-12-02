@@ -23,6 +23,7 @@ from hearth.passage_headed import headed_sections, numbered_script_heading
 from hearth.passage_history import History, previously_shown
 from hearth.passage_hours import hours_lists, with_hours
 from hearth.passage_latest_rows import dated_pick, dated_question
+from hearth.passage_length_bound import asks_length_bound, missing_bound
 from hearth.passage_literal import (
     Asked,
     absent_line,
@@ -359,7 +360,7 @@ def selection(
             or _with_place_facts(markdown, query, max_chars, names, seen)
             or _selection(markdown, query, max_chars, names=names, seen=seen, asked=asked)
         )
-    chosen = _recover_default(chosen, markdown, original_query, max_chars, names, seen, asked)
+    chosen = _recover_printed_value(chosen, markdown, original_query, max_chars, names, seen, asked)
     if note:
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
     notice = leading_notice(markdown)
@@ -556,7 +557,7 @@ class _Page:
     reserve: tuple[int, ...] = ()
 
 
-def _recover_default(
+def _recover_printed_value(
     chosen: Selection,
     markdown: str,
     query: str,
@@ -565,10 +566,15 @@ def _recover_default(
     seen: History | None,
     asked: Asked,
 ) -> Selection:
-    if not re.search(r"\bdefault\b", query, re.I):
+    if re.search(r"\bdefault\b", query, re.I):
+        lookup = missing_default
+    elif asks_length_bound(query):
+        lookup = missing_bound
+    else:
         return chosen
     original = blocks(markdown, limit)
-    reserve = missing_default(original, query, chosen.excerpt.text, limit)
+    visible, _ = previously_shown(original, seen)
+    reserve = lookup(visible, query, chosen.excerpt.text, limit)
     if not reserve:
         return chosen
     return _ranked(
