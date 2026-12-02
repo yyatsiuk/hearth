@@ -53,7 +53,7 @@ def split_unit(line: str) -> tuple[str, str | None]:
     if match is None:
         return text, None
     street = text[: match.start()].strip(" ,")
-    # "2702 S 2nd St #1 & 2" and "#1-337" (building sections) are not one unit.
+    # "27 S Example St #1 & 2" and "#1-337" (building sections) are not one unit.
     if not street or "&" in street:
         return text, None
     return street, match["unit"]

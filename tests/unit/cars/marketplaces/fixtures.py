@@ -11,8 +11,8 @@ AUTO_INDEX = (
     "https://www.autotrader.com/cars-for-sale/toyota/camry/seattle-wa?searchRadius=50&zip=98101"
 )
 TRUE = "https://www.truecar.com/used-cars-for-sale/listings/toyota/camry/location-seattle-wa/"
-VIN = "VINREMOVED0000000"
-LIST_VIN = "VINREMOVED0000000"
+VIN = "4T1B11HK6KUZZ0001"
+LIST_VIN = "4T1DAACK6SUZZ0001"
 AUTOLIST = "https://www.autolist.com/toyota-camry-seattle-wa"
 HEMMINGS = "https://www.hemmings.com/classifieds/cars-for-sale"
 GURUS = "https://www.cargurus.com/Cars/l-Used-Toyota-Camry-Seattle-d292_L37788"

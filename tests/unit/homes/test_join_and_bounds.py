@@ -14,14 +14,14 @@ from hearth.homes.places import parse_destination
 @pytest.mark.parametrize(
     ("line", "street", "unit"),
     [
-        ("909 E Oltorf St APT 201", "909 E Oltorf St", "201"),
-        ("909 E  Oltorf St #201", "909 E Oltorf St", "201"),
-        ("420 Fernbrook Blvd N Unit 1002", "420 Fernbrook Blvd N", "1002"),
+        ("12 E Example St APT 201", "12 E Example St", "201"),
+        ("12 E  Example St #201", "12 E Example St", "201"),
+        ("42 Example Blvd N Unit 1002", "42 Example Blvd N", "1002"),
         ("1201 Zed St   # 632", "1201 Zed St", "632"),
-        ("100 Example St Unit A", "100 Example St", "A"),
+        ("24 Sample Dr Unit A", "24 Sample Dr", "A"),
         ("1200 Zed St", "1200 Zed St", None),
         # Two units sold together are not one unit of a street.
-        ("2702 S 2nd St #1 & 2", "2702 S 2nd St #1 & 2", None),
+        ("27 S Example St #1 & 2", "27 S Example St #1 & 2", None),
     ],
 )
 def test_split_unit(line: str, street: str, unit: str | None) -> None:
@@ -29,10 +29,10 @@ def test_split_unit(line: str, street: str, unit: str | None) -> None:
 
 
 def test_spellings_of_one_unit_key_the_same_home() -> None:
-    assert home_key("909 East Oltorf Street", "#201", "78704") == home_key(
-        "909 E Oltorf St", "201", "78704"
+    assert home_key("12 East Example Street", "#201", "78704") == home_key(
+        "12 E Example St", "201", "78704"
     )
-    assert home_key("100 Example St", "A", "78704") == home_key("100 Example St", "a", "78704")
+    assert home_key("24 Sample Dr", "A", "78704") == home_key("24 Sample Drive", "a", "78704")
     # A building is not any one of its units, and the same street in another ZIP is not it.
     assert home_key("1200 Zed St", None, "60614") != home_key("1200 Zed St", "337", "60614")
     assert home_key("1200 Zed St", None, "60614") != home_key("1200 Zed St", None, "60657")

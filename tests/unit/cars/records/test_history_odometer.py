@@ -12,8 +12,8 @@ from hearth.cars.official.common import claim
 from hearth.cars.salvage._lots import BIDCARS
 from hearth.models import Document
 
-VIN = "VINREMOVED0000000"
-OTHER = "VINREMOVED0000000"
+VIN = "1HGCM82653AZZ0001"
+OTHER = "1HGCM82673AZZ0002"
 DETAIL = "https://www.autotrader.com/cars-for-sale/vehicle/123456789"
 INDEX = "https://www.autotrader.com/cars-for-sale/honda/accord/seattle-wa?zip=98101"
 LOT = f"https://bid.cars/en/lot/1-12345678/2003-Honda-Accord-{VIN}"

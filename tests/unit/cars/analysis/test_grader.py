@@ -98,7 +98,8 @@ async def test_value_identity_and_auction_label_mutations(
         )
 
 
-def test_mileage_and_private_contact_mutations(modules: dict[str, ModuleType]) -> None:
+@pytest.mark.parametrize("vin", ("4T1B11HK6KUZZ0001", "000TEST023X000341"))
+def test_mileage_and_private_contact_mutations(modules: dict[str, ModuleType], vin: str) -> None:
     grader, panel, transport, checks = (
         modules["gold"],
         modules["panel"],
@@ -106,7 +107,6 @@ def test_mileage_and_private_contact_mutations(modules: dict[str, ModuleType]) -
         modules["checks"],
     )
     url = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
-    vin = "VINREMOVED0000000"
     case = panel.Case(
         id="C17",
         question="Do the two mileages agree?",

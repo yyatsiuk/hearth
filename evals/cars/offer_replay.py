@@ -3,8 +3,9 @@
 from hearth.cars.contracts import CarQuery
 from hearth.daemon.offer_car_plan import Part, plan
 
-# The legacy depreciation case checks publisher guides. The public topic fits current listings.
-_MODEL_VALUES = {"median", "guide", "msrp", "incentives"}
+# The public median now uses car_sale listings. The dated median and depreciation
+# cases grade a different report and stay on their exact legacy selectors.
+_MODEL_VALUES = {"guide", "msrp", "incentives"}
 
 
 def _public_kind(q: CarQuery) -> tuple[str, str | None] | None:
@@ -31,7 +32,7 @@ def _public_kind(q: CarQuery) -> tuple[str, str | None] | None:
             or (q.kind == "value" and q.topic in _MODEL_VALUES)
         )
     ):
-        return "car_model", "value" if q.topic in {"median", "guide"} else q.topic
+        return "car_model", "value" if q.topic == "guide" else q.topic
     return None
 
 

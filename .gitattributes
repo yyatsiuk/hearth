@@ -1,6 +1,0 @@
-# The export contains the selected application and its tests. Release tooling stays here.
-/.gitattributes export-ignore
-/scripts/public_snapshot.py export-ignore
-/scripts/snapshot_*.py export-ignore
-/scripts/snapshot_paths.txt export-ignore
-/tests/unit/test_public_snapshot.py export-ignore

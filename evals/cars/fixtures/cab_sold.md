@@ -1,7 +1,7 @@
-# 1989 BMW 318i Touring M42 Swap
+# 1989 BMW 318i Touring
 Sold for $25,250 on November 25, 2026
 Location: Chicago, IL
-VIN: VINREMOVED0000000
+VIN: WBAAG71080EZZ0001
 Title Status: Clean
 Mileage: 107,700 (indicated)
 

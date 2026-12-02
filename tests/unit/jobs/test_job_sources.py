@@ -71,7 +71,7 @@ _BUILTIN_MD = """# Top Tech Jobs
 
 [Affirm](https://builtin.com/company/affirm)
 
-## [Senior Software Engineer, Backend \\(Payments\\)](https://builtin.com/job/senior-backend/12298336)
+## [Senior Software Engineer, Backend \\(Payments\\)](https://builtin.com/job/senior-backend/88004001)
 
 9 Days Ago
 
@@ -89,7 +89,7 @@ Senior level
 
 [Raydar](https://builtin.com/company/raydar)
 
-## [Senior Backend Engineer](https://builtin.com/job/senior-backend-engineer/12490655)
+## [Senior Backend Engineer](https://builtin.com/job/senior-backend-engineer/88004002)
 
 15 Hours Ago
 
@@ -103,7 +103,7 @@ Senior level
 
 def test_builtin_cards_take_the_employer_above_and_dates_from_the_tracking_call() -> None:
     tracking = (
-        "logBuiltinTrackEvent('job_board_view', {'jobs':[{'id':12298336,"
+        "logBuiltinTrackEvent('job_board_view', {'jobs':[{'id':88004001,"
         "'published_date':'2026-11-17T22:10:56','featured':false}]})"
     )
     url = "https://builtin.com/jobs?search=x&city=San+Francisco"
@@ -131,7 +131,7 @@ _USAJOBS_MD = """# Search results
 
 1 \u2013 25 of 170 IT specialist jobs in Washington, DC
 
-## [IT Specialist](https://www.usajobs.gov/job/893420200)
+## [IT Specialist](https://www.usajobs.gov/job/880040003)
 
 **Treasury, Departmental Offices** • Department of the Treasury
 
@@ -153,13 +153,13 @@ def test_usajobs_cards_read_dates_the_low_end_of_pay_and_the_grade() -> None:
     assert row.place == "Washington, District of Columbia"
     assert (row.posted, row.closes) == (date(2026, 11, 19), date(2026, 11, 27))
     assert row.pay is not None and row.pay.open_top and row.pay.low == Decimal(143913)
-    assert row.grade == "GS 14" and row.ident == "usajobs:893420200"
+    assert row.grade == "GS 14" and row.ident == "usajobs:880040003"
     assert found.total == 170 and found.next_url is None  # one card: not a full page
 
 
 def test_usajobs_announcements_give_the_range_series_and_closed_status() -> None:
     item = {
-        "usajobsControlNumber": 893420200,
+        "usajobsControlNumber": 880040003,
         "positionTitle": "IT Specialist",
         "hiringAgencyName": "Treasury, Departmental Offices",
         "salaryType": "Per Year",
@@ -182,7 +182,7 @@ def test_usajobs_announcements_give_the_range_series_and_closed_status() -> None
     first, second = found.rows
     assert first.pay is not None and first.pay.text == "$143,913 - $187,093 per year"
     assert first.grade == "GS 14" and "series 2210" in first.text and first.own
-    assert first.ident == "usajobs:893420200" and first.closed is None
+    assert first.ident == "usajobs:880040003" and first.closed is None
     assert second.closed == "USAJOBS says job closed"
 
 

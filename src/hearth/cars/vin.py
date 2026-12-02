@@ -21,10 +21,13 @@ def normalize_vin(raw: str) -> str | None:
     return vin.upper()
 
 
-def join_vin(raw: str) -> str | None:
-    vin = normalize_vin(raw)
-    if vin is None:
-        return None
+def check_digit(vin: str) -> str:
+    """Calculate position nine for a 17-character uppercase VIN token."""
     values = (int(char) if char.isdigit() else _VALUES[char] for char in vin)
     check = sum(value * weight for value, weight in zip(values, _WEIGHTS, strict=True)) % 11
-    return vin if vin[8] == "0123456789X"[check] else None
+    return "0123456789X"[check]
+
+
+def join_vin(raw: str) -> str | None:
+    vin = normalize_vin(raw)
+    return vin if vin is not None and vin[8] == check_digit(vin) else None

@@ -8,10 +8,12 @@ a spy, so nothing reaches Chrome or the network.
 
 from contextlib import nullcontext
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
+from hearth import read_steps
 from hearth.caller import Surface, replying
 from hearth.config import RecoverySettings, Settings
 from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE, AfterCheck
@@ -231,6 +233,8 @@ async def test_recovery_still_answers_when_no_profile_is_connected(
 async def test_without_a_connection_the_ladder_is_main_plus_one_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Compare the two replies with equal measured durations for their independent reads.
+    monkeypatch.setattr(read_steps, "time", SimpleNamespace(monotonic=lambda: 1.0))
     spy = Spy()
     replies: list[Document] = []
     caches: list[StoreCache] = []

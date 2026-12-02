@@ -9,7 +9,7 @@ from hearth.cars.registry import require_providers
 from hearth.cars.salvage._lots import AUTOAUCTIONHISTORY, BIDCARS
 from hearth.models import Document
 
-VIN = "VINREMOVED0000000"
+VIN = "1HGCM82653AZZ0001"
 SEEN = datetime(2026, 11, 24, 18, tzinfo=UTC)
 LOT = f"https://bid.cars/en/lot/1-12345678/2003-Honda-Accord-{VIN}"
 
@@ -102,7 +102,7 @@ async def test_vin_only_rereads_address_and_rejects_changed_subject():
     vin_only = CarQuery(kind="history", vin=VIN)
     again = await history_report(vin_only, read, families=(BIDCARS,))
     assert "12345678" in render_history(again, vin_only)
-    echoed = "VINREMOVED0000000"
+    echoed = "1HGCM82673AZZ0002"
     changed = await history_report(vin_only, read, families=(BIDCARS,))
     assert visits == [LOT] * 3 and not changed.rows
     assert "12345678" not in render_history(changed, vin_only)
@@ -135,7 +135,7 @@ async def test_vin_only_discovers_public_archive_requires_exact_vin(monkeypatch)
 
 
 async def test_invalid_checksum_no_automatic_join_or_free_clean_history():
-    q = CarQuery(kind="history", vin="1HGCM82683A000001")
+    q = CarQuery(kind="history", vin="1HGCM82613AZZ0001")
 
     async def refuse(t):
         assert t.source == "vpic"
