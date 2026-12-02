@@ -366,3 +366,14 @@ def test_table_buttons_keep_the_value_without_purchase_or_clipped_control_labels
     )
     assert "| Capacity | Item |" in output and "| 500 ml | Blue bottle |" in output
     assert "Add" not in output and "Collapse" not in output
+
+
+def test_a_purchase_label_and_small_wrapper_do_not_hide_the_displayed_price() -> None:
+    purchase = n("button", "$35.00", **{"aria-label": "Add to cart - morning fare"})
+    wrapper = replace(
+        n("span", "", n("span", "$45.00")), rect=Rect(1, 1, 1, 1), styles={"position": "absolute"}
+    )
+    output = md(
+        n("table", "", n("tr", "", n("td", "", purchase), n("td", "", n("button", "", wrapper))))
+    )
+    assert "| $35.00 | $45.00 |" in output

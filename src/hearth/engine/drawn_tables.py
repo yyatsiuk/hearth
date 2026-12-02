@@ -48,17 +48,24 @@ def is_cell(node: Node) -> bool:
 
 def cell_button(node: Node) -> Node:
     """Keep a button's displayed field value, including its inline formatting."""
-    if re.match(r"add to (?:cart|basket|bag)\b", node.attrs.get("aria-label", ""), re.I):
+    if re.match(r"add to (?:cart|basket|bag)\b", node.attrs.get("aria-label", ""), re.I) and (
+        re.fullmatch(r"add(?: to (?:cart|basket|bag))?", text_content(node).strip(), re.I)
+    ):
         return node
 
     def displayed(child: Node) -> Node | None:
         box = child.rect
-        # A small, absolutely positioned label gives screen readers the toggle action.
+        # A small positioned wrapper can still contain visible values. Only omit a toggle prompt.
         if (
             box
             and box.width <= 2
             and box.height <= 2
             and child.styles.get("position") == "absolute"
+            and re.fullmatch(
+                r"(?:collapse|expand) (?:group |section )?heading",
+                text_content(child).strip(),
+                re.I,
+            )
         ):
             return None
         return _with_children(child, tuple(v for c in child.children if (v := displayed(c))))
