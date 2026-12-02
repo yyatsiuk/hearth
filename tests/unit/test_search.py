@@ -4,7 +4,7 @@ import pytest
 from hearth.config import SearchSettings
 from hearth.models import Document, ScrapeOptions, SearchOptions
 from hearth.search import SearxngClient
-from hearth.search.parsing import PLAIN_WORDS_ENGINE, plain_arabic_listing, routed_options
+from hearth.search.parsing import PLAIN_WORDS_ENGINE, routed_options
 from hearth.search_output import render_search
 from tests.support.fake_engine import FakeEngine, page
 
@@ -178,68 +178,6 @@ def test_cjk_queries_use_the_default_engines_unless_a_cjk_set_is_configured() ->
     assert routed_options("分布式锁", default, "").engines is None
     assert routed_options("分布式锁", default, "quark,360search").engines == "quark,360search"
     assert routed_options("redis lock", default, "quark,360search").engines is None
-
-
-@pytest.mark.parametrize(
-    "answer", ["page", "empty", "foreign", "blocked", "invalid", "off-topic", "short"]
-)
-async def test_arabic_listing_uses_other_enabled_engines_when_needed(answer: str) -> None:
-    engines = ["duckduckgo web", "yandex", "yahoo", "naver"]
-    asked = []
-
-    def backend(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/config":
-            return httpx.Response(
-                200,
-                json={"engines": [{"name": name, "categories": ["general"]} for name in engines]},
-            )
-        name = request.url.params["engines"]
-        asked.append(name)
-        state = answer if name == "yandex" else "page"
-        rows = [{"url": "https://example.org/cloud", "engines": [name], "title": "الغيوم"}]
-        if state == "foreign":
-            rows[0]["engines"] = ["another-engine"]
-        elif state == "invalid":
-            rows[0]["url"] = "javascript:bad()"
-        elif state == "off-topic":
-            rows[0].update(url="https://example.org/shoes", title="shoes")
-        return httpx.Response(
-            200,
-            json={
-                "results": [] if state in {"empty", "blocked"} else rows,
-                "unresponsive_engines": [[name, "CAPTCHA"]] if state == "blocked" else [],
-            },
-        )
-
-    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
-    try:
-        options = SearchOptions(max_results=2 if answer == "short" else 1)
-        result = await client.search("كيف تتشكل الغيوم", options, on_answer=lambda _: None)
-    finally:
-        await client.close()
-    assert asked[0] == "yandex"
-    assert sorted(asked) == (["yandex"] if answer == "page" else sorted(engines))
-    assert [r.url for r in result.results] == ["https://example.org/cloud"]
-    assert [e.name for e in result.engines] == (["yandex"] if answer == "page" else engines)
-    assert next(e.ok for e in result.engines if e.name == "yandex") == (
-        answer not in {"off-topic", "blocked"}
-    )
-
-
-def test_arabic_script_route_is_limited_to_plain_unscoped_queries() -> None:
-    query = "كيف تتشكل الغيوم"
-    assert plain_arabic_listing(query, SearchOptions())
-    for other in ("१२३", "١٢٣", "what does غيم mean", "雲のしくみ", "дорога", "cloud"):
-        assert not plain_arabic_listing(other, SearchOptions())
-    for options in (
-        SearchOptions(engines="yahoo"),
-        SearchOptions(categories="news"),
-        SearchOptions(site="example.org"),
-        SearchOptions(lang="ar"),
-        SearchOptions(deep=True),
-        SearchOptions(max_results=11),
-    ):
-        assert not plain_arabic_listing(query, options)
 
 
 @pytest.mark.parametrize("fallback", [None, False, True])

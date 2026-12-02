@@ -86,10 +86,10 @@ engines:
   #   naver 37/135, 79/194, 95/109. DuckDuckGo Web gave no rows in 12 probes across
   #   scripts (HTTP 202). Naver found all three Traditional Chinese targets. The tested
   #   Chinese alternative tied on two held-out queries. Keep CJK defaults and the override.
-  # Arabic: Yandex alone scored 47/60 vs 41/60 on six fused top tens and 19/20 vs 18/20
-  # on two held-out questions. For plain Arabic-script listings of up to ten pages, hearth
-  # asks the other engines too if Yandex fails, falls short or shares no topic term. Thai remained
-  # poor. Per-engine ranks, times, failures and sampling: evals/search/scripts-r1.{csv,md}.
+  # Arabic: Yandex alone scored 47/60 vs 41/60 on six tuning questions and 19/20 vs 18/20
+  # on two held-out questions. One extra held-out listing and identical known-item ranks
+  # were too little evidence to adopt a separate route. Thai results remained poor.
+  # Per-engine ranks, times, failures and sampling: evals/search/scripts-r1.{csv,md}.
   # Measured 2026-11-16 from one home connection: 28 general engines, 24 queries each
   # (12 known-item, 12 long-tail). A hit is the right page in the top 5; the site's bare
   # front page under another page's title does not count:

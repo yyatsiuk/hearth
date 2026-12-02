@@ -25,7 +25,7 @@ from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
-from hearth.search.fusion import EngineList, FusedResult, engine_pages, fuse
+from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.listing_filters import final_filter_notes, restrict_listings
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
@@ -37,13 +37,12 @@ from hearth.search.parsing import (
     engine_queries,
     engine_query,
     has_search_syntax,
-    plain_arabic_listing,
     routed_options,
     site_filter,
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
-from hearth.search.topic import OFF_TOPIC, content_terms, keep_on_topic, off_topic_engines, on_topic
+from hearth.search.topic import OFF_TOPIC, keep_on_topic, off_topic_engines
 from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
@@ -212,11 +211,7 @@ class SearxngClient:
             return SearchResponse(
                 query=query, warnings=("Engine inventory is empty; search health is unknown.",)
             )
-        if frozenset(requested) == _FAST_ENGINES and plain_arabic_listing(query, options):
-            outcomes = await self._arabic_listings(sent, options, requested, on_answer)
-            requested = tuple(o.engine for o in outcomes)
-        else:
-            outcomes = await self._ask_engines(sent, options, requested, on_answer)
+        outcomes = await self._ask_engines(sent, options, requested, on_answer)
         if all(o.payload is None for o in outcomes):
             return _failed_search(query, requested, outcomes)
         response = await self._fused_response(
@@ -225,34 +220,6 @@ class SearxngClient:
         if self._cache and cacheable:
             await self._cache.put_search(query, options, response, day=cache_day)
         return response
-
-    async def _arabic_listings(
-        self,
-        query: str,
-        options: SearchOptions,
-        engines: tuple[str, ...],
-        on_answer: Callable[[tuple[EngineList, ...]], None] | None,
-    ) -> tuple[EngineOutcome, ...]:
-        # 47/60 on-topic with Yandex vs 41/60 with the packaged mix (evals/search/scripts-r1.md).
-        first = await self._ask_engines(query, options, ("yandex",), on_answer)
-        payload = first[0].payload
-        lead: tuple[EngineList, ...] = ()
-        if payload and "yandex" not in dict(payload.unresponsive_engines):
-            lead = (EngineList("yandex", payload.results),)
-            terms = content_terms(query)
-            if len(merge_same_pages(fuse(lead))) >= options.max_results and (
-                not terms or any(on_topic(terms, raw) for _, raw in engine_pages(lead[0]))
-            ):
-                return first
-        others = tuple(name for name in engines if name != "yandex")
-
-        def notify(lists: tuple[EngineList, ...]) -> None:
-            if on_answer:
-                on_answer((*lead, *lists))
-
-        fallback = await self._ask_engines(query, options, others, notify if on_answer else None)
-        answers = {o.engine: o for o in (*first, *fallback)}
-        return tuple(answers[name] for name in engines)
 
     async def _comparison(
         self, query: str, options: SearchOptions, reports: list[SearchResponse]

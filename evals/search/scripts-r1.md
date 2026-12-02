@@ -1,6 +1,8 @@
 # Search engines by query script, 2026-12-01
 
-On this connection Yandex added six on-topic listings to the first ten across six Arabic questions. Four questions improved, one tied and one lost a relevant result. The three known targets kept ranks 1, 1 and miss. Across two further Arabic questions the change added one relevant listing, and the UNESCO Petra page still missed. No tested Chinese mix beat the packaged mix on both relevance and known-item retrieval. The tested Chinese replacement tied on both held-out questions.
+The reported Chinese retrieval problem remains unresolved. No tested Chinese mix beat the packaged mix on both relevance and known-item retrieval. The tested replacement tied the defaults on both held-out Chinese questions.
+
+For ordinary non-Latin queries, the packaged default asks DuckDuckGo Web, Yahoo, Yandex and Naver concurrently. On 2026-12-01, DuckDuckGo Web returned no listings in 12 probes. Yahoo returned 667 listings. Only 11 were on topic, all for Japanese queries. Yandex returned 729 on-topic listings out of 1,070, but only 1/90 in Thai. Naver returned 220/552 on topic, including 95/109 in Korean. In the pinned image `searxng/searxng:2026.11.14-a7128d5d1`, Baidu and Sogou WeChat each had 48 parsing errors across the Chinese, Japanese and Korean panel. Sogou crashed seven times handling redirects. Quark crashed six times and then returned a CAPTCHA. 360Search reported no engine errors but returned nothing on 36/48 questions, including 18/24 Chinese questions. Its other six Chinese answers contained 19 on-topic listings out of 26.
 
 [Per-engine measurements](scripts-r1.csv) give all 178 observed engine and language pairs, with query counts, rows returned, share on topic, rank for each known item, median and nearest-rank p95 seconds, and counts by failure reason. A blank share means the engine returned zero rows. A missing engine-language pair means it was never measured. Known ranks in the CSV use the full engine list. Mix comparisons and held-out ranks below use the first ten.
 
@@ -27,17 +29,17 @@ The Chinese tuning questions separate two effects. On the six topical questions 
 | Japanese | 85/120, 5/6 | Yandex + Bing News 87/120, 1/6 | Keep defaults. Two additional topic matches cost four known items. |
 | Korean | 99/120, 5/6 | Naver + Naver News 105/120, 5/6 | Keep defaults. Sum of reciprocal ranks fell from 4.50 to 3.67. Adding Yandex found 6/6 with 101/120 on topic, but the rank sum fell to 3.15. No held-out Korean comparison was run. |
 | Russian | 54/60, 3/3 | Yandex 57/60, 3/3 | Keep defaults. All known items were already found. |
-| Arabic | 41/60, 2/3 | Yandex 47/60, 2/3 | Prefer Yandex. Known ranks held and a small held-out comparison also improved. |
+| Arabic | 41/60, 2/3 | Yandex 47/60, 2/3 | Keep defaults. Yandex gained one listing across two held-out questions (18/20 to 19/20). Every known-item rank stayed the same. |
 | Hebrew | 49/60, 1/3 | Yandex 50/60, 1/3 | Keep defaults. One additional match and no held-out confirmation. |
 | Thai | 1/60, 0/3 | Bing News 5/20, 0/3 | Keep defaults. News returned only 20 listings across six questions and no on-topic held-out listings. General Thai search remains poor. |
 | Hindi | 40/60, 0/3 | Yandex 38/60, 1/3 | Keep defaults. The page newly found ranked tenth and relevance fell. |
 | Greek | 49/60, 1/3 | Yandex + Mwmbl 52/60, 2/3 | Keep defaults pending held-out evidence. Yandex alone scored 53/60 and found 1/3. |
 
-Only plain queries with a majority of alphabetic characters in Arabic script, the four packaged general engines, and a requested depth of at most ten qualify. Explicit engine, language, category, site and time restrictions, query operators, deep reads and listing-plus-page requests use their existing routes. A failed Yandex response, too few distinct valid pages, or a listing with no shared content term when the query has one brings in the other three engines. The case language was Arabic. Other languages written in this script, including Persian and Urdu, were not measured. The CJK engine override still takes precedence. Existing cached listings keep their normal expiry.
+In the Arabic trial, four tuning questions improved, one tied and one lost a relevant listing. The known targets kept ranks 1, 1 and miss, and both configurations missed the held-out UNESCO Petra page. Six extra tuning listings and one extra held-out listing were too little evidence to adopt a separate route.
 
 ## Held-out searches through Hearth
 
-| Language and question | Before, on topic / first ten | After | Expected host rank before → after |
+| Language and question | Packaged defaults, on topic / first ten | Experimental build (Yandex first for Arabic) | Expected host rank, default → experiment |
 |---|---:|---:|---|
 | Simplified Chinese, Antikythera mechanism | 3/10 | 3/10 | miss → miss |
 | Traditional Chinese, bicycle freewheel pawls | 7/10 | 7/10 | topical |
@@ -47,7 +49,7 @@ Only plain queries with a majority of alphabetic characters in Arabic script, th
 | Thai, double rainbow | 2/10 | 2/10 | topical |
 | **Total** | **30/60** | **31/60** | **0/3 → 0/3** |
 
-The separate Yandex + Naver + 360Search trial tied the two Chinese baselines, 3/10 and 7/10. The Bing News trial on the Thai questions returned 0/1 and 0/0. The six questions above informed the release decision, so there is no further independent estimate of the selected route's effect.
+The separate Yandex + Naver + 360Search trial tied the two Chinese baselines, 3/10 and 7/10. The Bing News trial on the Thai questions returned 0/1 and 0/0. Chinese, Arabic and Thai all retain the packaged defaults.
 
 ## Per-engine results
 

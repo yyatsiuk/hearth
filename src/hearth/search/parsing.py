@@ -2,7 +2,6 @@
 
 import logging
 import re
-import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
@@ -99,25 +98,6 @@ def routed_options(query: str, options: SearchOptions, cjk_engines: str) -> Sear
     if cjk and cjk_engines and not options.engines:
         return options.model_copy(update={"engines": cjk_engines})
     return options
-
-
-def plain_arabic_listing(query: str, options: SearchOptions) -> bool:
-    """The December panel measured ordinary listings with predominantly Arabic letters."""
-    if (
-        options.engines
-        or options.categories
-        or options.lang
-        or options.site
-        or options.deep
-        or options.scrape_top
-        or options.time_range
-        or options.max_results > 10
-        or has_search_syntax(query)
-        or query.isascii()
-    ):
-        return False
-    letters = [c for c in query if c.isalpha()]
-    return sum(unicodedata.name(c, "").startswith("ARABIC ") for c in letters) * 2 > len(letters)
 
 
 def _site_host(value: str) -> str:
@@ -237,7 +217,8 @@ def engine_language(query: str, options: SearchOptions) -> str | None:
     (`vl=lang_any`) it answered the Korean, Greek, Hebrew and German ones, two Ukrainian,
     the Russian and the Japanese one on topic; one Ukrainian query stayed unrelated
     (search/topic.py handles that). An ASCII query keeps the default, so English searches
-    do not change.
+    do not change. On 2026-12-01 with the same "all" setting, Yahoo's on-topic counts were
+    0/117 Korean results, 0/60 Greek and 0/58 Hebrew. That panel omitted German.
     """
     if options.lang:
         return options.lang

@@ -1132,8 +1132,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - Backend: SearXNG's JSON API at `search.searxng_url`, from the packaged compose file with the
   image pinned by a dated tag and the engine list curated
   (`src/hearth/setup_data/searxng/settings.yml`, whose comments hold the measurement behind
-  each engine). CJK queries honour `search.cjk_engines`. Plain Arabic-script listings of up to ten pages try Yandex first on the packaged mix. Short, failed or wholly unrelated answers trigger the other engines.
-- Hearth asks SearXNG once per selected engine (`engines=<one name>`), concurrently within each group, and fuses the
+  each engine). A query with CJK characters goes to `search.cjk_engines` when that is set.
+- Each search asks SearXNG once per engine (`engines=<one name>`), concurrently, and fuses the
   lists itself (`search/fusion.py`): SearXNG's merged answer cannot say which rank came from
   which engine, and every better ordering measured needs those ranks. `categories` is
   resolved to engines in hearth and not forwarded.
