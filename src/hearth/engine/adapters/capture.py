@@ -7,8 +7,10 @@ import json
 import logging
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
@@ -27,6 +29,7 @@ from hearth.engine.adapters import (
     stackexchange,
 )
 from hearth.engine.adapters.official_view import SUMMARY_CHARS, record_view
+from hearth.engine.adapters.release_fields import release_field_answer, release_values
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.models import BlockInfo, Document, ScrapeOptions
@@ -61,7 +64,7 @@ class _Manifest(BaseModel):
         return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class AdapterCapture:
     name: str
     url: str
@@ -110,8 +113,9 @@ class AdapterCapture:
             capture = replace(capture, resources=(*capture.resources, details))
             return await asyncio.to_thread(capture.parse, options, project=False), capture
 
+    @cached_property
     def native_body(self) -> bytes | None:
-        # Only the record at the requested URL can answer for itself.
+        # Match the requested record or a registry's project alias, never a companion.
         address = registries.record_address(self.url) or self.url
         for raw in self.resources:
             if (
@@ -119,12 +123,19 @@ class AdapterCapture:
                 and raw.status == 200
                 and raw.body[:256].lstrip().startswith(b"{")
             ):
+                if self.name in {"pypi", "pypi_record"} and urlsplit(self.url).path.startswith(
+                    "/project/"
+                ):
+                    # Older releases would add tens of MB to a project page cache row.
+                    payload = json.loads(raw.body)
+                    current = {key: value for key, value in payload.items() if key != "releases"}
+                    return json.dumps(current, separators=(",", ":")).encode()
                 return raw.body
         return None
 
     def parse(self, options: ScrapeOptions, *, project: bool = True) -> Document:
         doc = self._summary(options)
-        if doc.ok and (body := self.native_body()) is not None:
+        if doc.ok and (body := self.native_body) is not None:
             doc = doc.model_copy(update={"meta": {**doc.meta, "native_record": "true"}})
             return native_view(doc, body) if project else doc
         return doc
@@ -221,6 +232,20 @@ class AdapterCapture:
 def native_view(doc: Document, body: bytes) -> Document:
     focus = current_focus.get()
     view = record_view(doc)
+    if focus and "release_version" in doc.meta:
+        # Named release fields precede values for individual files or previous releases.
+        if release_field_answer(doc, focus.query):
+            return doc
+        if value := release_values(doc, body, focus.query, focus.limit):
+            return _focused_document(doc, value)
+        if urlsplit(doc.url).path.startswith("/project/"):
+            # Project page prose stays searchable; explicit manifest paths retain their meaning.
+            if ("." in focus.query or "[" in focus.query) and (
+                value := named_value(body, focus.query, focus.limit)
+            ):
+                return _focused_document(doc, value)
+            return doc
+
     if focus and not (view and view.identifier(focus.query)):
         room = focus.limit - (len(view.reference) + 2 if view else 0)
         if room > 0 and (

@@ -289,3 +289,40 @@ async def test_empty_article_waits_for_its_inflight_data(
     async with Engine() as engine:
         doc = await engine.scrape(fixture_server + "/revision")
     assert doc.ok and "supplied the final chapter" in doc.markdown
+
+
+async def test_reader_scroll_uses_browser_functions(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        PAGES,
+        "/custom-scroll",
+        """<!doctype html><main><h1>Reference</h1><div style="height:5000px"></div></main>
+        <script>
+        window.scrollTo = window.scrollBy = function(section) { section.offset(); };
+        addEventListener('scroll', () => {
+            if (scrollY && !document.querySelector('p')) {
+                const p = document.createElement('p');
+                p.textContent = 'This section appeared after scrolling.';
+                document.querySelector('main').appendChild(p);
+            }
+        });
+        </script>""",
+    )
+    async with Engine() as engine:
+        doc = await engine.scrape(fixture_server + "/custom-scroll")
+    assert doc.ok and "This section appeared after scrolling." in doc.markdown, doc.block
+
+
+async def test_blank_page_reports_its_own_script_error(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        PAGES,
+        "/broken-reference",
+        "<title>Reference</title><main></main><script>throw Error('Index failed to load')</script>",
+    )
+    async with Engine() as engine:
+        doc = await engine.scrape(fixture_server + "/broken-reference")
+    assert doc.status == "error" and doc.block
+    assert "Page script: Index failed to load" in doc.block.evidence

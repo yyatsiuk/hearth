@@ -56,7 +56,7 @@ def call(
         "--system-prompt",
         system,
         "--tools",
-        "",
+        ",".join(ALLOWED["builtin"]) if config and arm == "builtin" else "",
         "--strict-mcp-config",
         "--setting-sources",
         "",
@@ -101,12 +101,21 @@ def call(
         return final, [], elapsed
     events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
     final = next((ev for ev in reversed(events) if ev.get("type") == "result"), {})
+    if final.get("is_error") and final.get("subtype") != "error_max_turns":
+        raise RuntimeError(f"Answer model unavailable: {final.get('result', final.get('subtype'))}")
+    if arm == "builtin" and any(
+        denial.get("tool_name") in ALLOWED[arm] for denial in final.get("permission_denials", [])
+    ):
+        denied = sorted({d["tool_name"] for d in final["permission_denials"]})
+        raise RuntimeError(f"Claude Code denied tool permission: {', '.join(denied)}")
     return final, read_calls(events, arm), elapsed
 
 
 def read_calls(events: list[Record], arm: str) -> list[Record]:
     """Preserve rejected tool names while counting only the arm's actual invocations."""
     init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
+    if arm == "builtin" and init.get("mcp_servers"):
+        raise RuntimeError("Unexpected MCP server in the builtin arm")
     available = set(init.get("tools", []))
     permitted = (
         (lambda name: name.startswith("mcp__hearth__"))
@@ -137,10 +146,23 @@ def read_calls(events: list[Record], arm: str) -> list[Record]:
                     if isinstance(content, str)
                     else "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
                 )
-                calls[block["tool_use_id"]]["error"] = bool(block.get("is_error"))
-                calls[block["tool_use_id"]]["reply"] = re.sub(
-                    r"token=[0-9a-f]{32}", "delimiter", reply
-                )
+                record = calls[block["tool_use_id"]]
+                record["error"] = bool(block.get("is_error"))
+                record["reply"] = re.sub(r"token=[0-9a-f]{32}", "delimiter", reply)
+                details = event.get("tool_use_result")
+                if isinstance(details, dict) and not record["error"]:
+                    if record["tool"] == "WebFetch" and 200 <= details.get("code", 0) < 300:
+                        record["fetched_url"] = details["url"]
+                    elif record["tool"] == "WebSearch":
+                        record["search_links"] = [
+                            link
+                            for group in details.get("results", [])
+                            if isinstance(group, dict)
+                            for link in group.get("content", [])
+                            if isinstance(link, dict)
+                            and isinstance(link.get("url"), str)
+                            and isinstance(link.get("title"), str)
+                        ]
     for call in calls.values():
         if call["not_advertised"] and not call.get("error"):
             raise RuntimeError(f"Unadvertised tool without a rejection: {call['tool']}")
@@ -229,7 +251,7 @@ def cited_blocks(answer: str, sources: list[str], calls: list[Record]) -> list[s
     for c in calls:
         if c.get("not_advertised"):
             continue
-        if c.get("tool", "").startswith("mcp__"):
+        if c.get("tool", "").startswith("mcp__") or c.get("tool") in ALLOWED["builtin"]:
             for url, block, body in rival_sources(c):
                 if url.rstrip("/") in cited:
                     blocks.append(block)
@@ -293,9 +315,14 @@ def grade(items: list[Record], cwd: Path) -> tuple[dict[str, Record], list[Recor
     for _ in range(3):
         final, _, seconds = call(GRADE, json.dumps(items), cwd)
         attempts.append({"seconds": seconds, **metrics(final)})
+        if final.get("is_error"):
+            message = str(final.get("result", ""))
+            if final.get("api_error_status") == 429 or re.search(
+                r"(usage|rate|weekly|session) limit|hit your limit", message, re.I
+            ):
+                raise RuntimeError(f"Grader usage limit: {message}")
+            continue
         try:
-            if final.get("is_error"):
-                raise ValueError("grader unavailable")
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", final["result"].strip())
             cases: list[dict[str, Any]] = json.loads(raw)["cases"]
             out = {r["id"]: r for r in cases}
