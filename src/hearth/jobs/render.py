@@ -8,6 +8,7 @@ from hearth.jobs import analysis, rows
 from hearth.jobs.breakdown import by_place, by_team
 from hearth.jobs.contracts import Job, JobReport, Summary
 from hearth.jobs.levels import head_noun
+from hearth.jobs.listing_links import links
 from hearth.jobs.pay import yearly_text
 from hearth.jobs.posting_apply import CLOSED
 from hearth.jobs.rows import name
@@ -206,7 +207,10 @@ def _job(job: Job, index: dict[str, int], r: JobReport) -> dict[str, Any]:
         "grade": next((p.grade for p in job.postings if p.grade), None),
         "posted": analysis.posted(job),
         "closes": analysis.closes(job),
-        "links": [_link(p.source, p.url, index.get(p.ref.url), p.own) for p in job.postings],
+        "links": [
+            _link(site, url, index.get(p.ref.url), site == "employer" or p.own)
+            for site, url, p in links(job)
+        ],
     }
     return {key: value for key, value in fields.items() if value is not None}
 

@@ -12,6 +12,7 @@ from typing import Any
 
 from hearth.homes.pages import ld_items
 from hearth.jobs.contracts import JobQuery, Posting
+from hearth.jobs.listing_links import employer_posting
 from hearth.jobs.pages import Found, Page, from_iso, plain, ref, scripts
 from hearth.jobs.pay import parse_pay
 from hearth.jobs.places import cities, is_remote
@@ -59,6 +60,7 @@ def _builtin_row(page: Page, match: re.Match[str], block: str, extra: dict[str, 
         source="builtin",
         title=_unescape(match["title"]),
         employer=extra["employer"],
+        employer_url=employer_posting(extra["employer"], description="\n".join(lines)),
         url=match["url"],
         ref=ref(page, f"Built In card {ident}"),
         place=place,

@@ -17,9 +17,10 @@ from urllib.parse import urlsplit
 
 from hearth.jobs.contracts import JobQuery, Pay, Period, Posting
 from hearth.jobs.described import whole
+from hearth.jobs.listing_links import employer_posting
 from hearth.jobs.pages import Found, Page, from_iso, from_millis, json_body, plain, ref
 from hearth.jobs.pay import amount, numbers, parse_pay, range_text
-from hearth.jobs.places import cities, is_remote
+from hearth.jobs.places import cities, is_remote, remote_board_place
 from hearth.jobs.ranges import for_place
 
 LEVER_PAGE = 100
@@ -190,20 +191,26 @@ def _remoteok_row(page: Page, item: dict[str, Any]) -> Posting | None:
     parts = urlsplit(url)
     url = parts._replace(netloc=parts.netloc.casefold()).geturl()
     low, high = amount(item.get("salary_min")), amount(item.get("salary_max"))
-    location = item.get("location") if isinstance(item.get("location"), str) else ""
+    location = item.get("location")
+    description = plain(item.get("description"), 40_000)
+    place, remote = remote_board_place(description, location if isinstance(location, str) else "")
+    employer = item.get("company") if isinstance(item.get("company"), str) else None
     raw_tags = item.get("tags")
     tags = raw_tags if isinstance(raw_tags, list) else []
     return Posting(
         source="remoteok",
         title=title,
-        employer=item.get("company") if isinstance(item.get("company"), str) else None,
+        employer=employer,
+        employer_url=employer_posting(
+            employer, item.get("apply_url"), description=item.get("description")
+        ),
         url=url,
         ref=ref(page, f"Remote OK posting {item.get('id')}"),
-        place=f"Remote · {location}" if location else "Remote",
-        remote=True,
+        place=place,
+        remote=remote,
         pay=numbers(low, high, "year", range_text(low, high, "year")) if low or high else None,
         posted=from_iso(item.get("date")),
-        text=f"{' '.join(str(t) for t in tags)} {plain(item.get('description'))}",
+        text=f"{' '.join(str(t) for t in tags)} {description[:1500]}",
         ident=f"remoteok:{item.get('id')}",
     )
 

@@ -2,6 +2,7 @@
 
 from hearth.jobs import analysis
 from hearth.jobs.contracts import Job, JobQuery
+from hearth.jobs.listing_links import links
 from hearth.jobs.pay import yearly_text
 from hearth.jobs.places import cities, miles
 from hearth.jobs.sources import SOURCES
@@ -87,9 +88,10 @@ def full(index: int, job: Job, q: JobQuery) -> str:
         posted(job),
         f"closes {closing}" if closing else None,
     ]
-    links = [f"<{head.url}>"]
-    links.extend(f"also {name(p.source)} <{p.url}>" for p in job.postings[1:] if p.url != head.url)
-    return f"{index}. " + " · ".join(f for f in fields if f) + " · " + " · ".join(links)
+    first, *rest = links(job)
+    addresses = [f"<{first[1]}>"]
+    addresses.extend(f"also {name(site)} <{url}>" for site, url, _ in rest if url != first[1])
+    return f"{index}. " + " · ".join(f for f in fields if f) + " · " + " · ".join(addresses)
 
 
 def compact(index: int, job: Job, q: JobQuery) -> str:
@@ -99,4 +101,4 @@ def compact(index: int, job: Job, q: JobQuery) -> str:
     # With an employer asked every row names it; the line leaves it out.
     title = f"{head.title} ({employer})" if employer and not q.employer else head.title
     fields = [title, place(job) + away(q, job), pay(job), posted(job).removeprefix("posted ")]
-    return f"{index}. " + " · ".join(fields) + f" · <{head.url}>"
+    return f"{index}. " + " · ".join(fields) + f" · <{next(links(job))[1]}>"

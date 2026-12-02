@@ -18,6 +18,7 @@ from urllib.parse import quote, urlencode
 
 from hearth.homes.pages import json_script
 from hearth.jobs.contracts import JobQuery, Posting
+from hearth.jobs.listing_links import employer_posting
 from hearth.jobs.pages import Found, Page, from_millis, plain, ref, scripts, value_after
 from hearth.jobs.pay import parse_pay
 from hearth.jobs.places import is_remote
@@ -42,13 +43,17 @@ def _indeed_row(page: Page, item: dict[str, Any]) -> Posting | None:
     key, title = item.get("jobkey"), item.get("displayTitle") or item.get("title")
     if not isinstance(key, str) or not isinstance(title, str):
         return None
+    employer = item.get("company") if isinstance(item.get("company"), str) else None
     place = item.get("formattedLocation")
     pay_text = _pay_text(item)
     types = " ".join(str(t) for t in item.get("jobTypes") or ())
     return Posting(
         source="indeed",
         title=title,
-        employer=item.get("company") if isinstance(item.get("company"), str) else None,
+        employer=employer,
+        employer_url=employer_posting(
+            employer, item.get("viewJobLink"), item.get("link"), description=item.get("snippet")
+        ),
         url=f"https://www.indeed.com/viewjob?jk={quote(key)}",
         ref=ref(page, f"Indeed card {key}"),
         place=place if isinstance(place, str) else None,
@@ -77,6 +82,7 @@ def _simply_row(page: Page, item: dict[str, Any]) -> Posting | None:
     key, title = item.get("jobKey"), item.get("title")
     if not isinstance(key, str) or not isinstance(title, str):
         return None
+    employer = item.get("company") if isinstance(item.get("company"), str) else None
     place = item.get("location") if isinstance(item.get("location"), str) else None
     pay = item.get("salaryInfo")
     tags = (
@@ -88,7 +94,10 @@ def _simply_row(page: Page, item: dict[str, Any]) -> Posting | None:
     return Posting(
         source="simplyhired",
         title=title,
-        employer=item.get("company") if isinstance(item.get("company"), str) else None,
+        employer=employer,
+        employer_url=employer_posting(
+            employer, item.get("botUrl"), description=item.get("snippet")
+        ),
         url=f"https://www.simplyhired.com/job/{quote(key)}",
         ref=ref(page, f"SimplyHired card {key[:24]}"),
         place=place,
