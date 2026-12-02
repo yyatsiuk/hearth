@@ -6,8 +6,10 @@ from collections.abc import Iterator
 
 from hearth.engine.detect import LOADING_TEXT
 from hearth.engine.snapshot import Node
+from hearth.warning_text import INCOMPLETE
 
-INCOMPLETE = "incomplete: "
+__all__ = ["EMPTY_RESULT", "INCOMPLETE", "PENDING_MAIN", "missing_content", "visible"]
+
 # A standalone empty result is provisional while the main frame is receiving its data.
 EMPTY_RESULT = (
     r"^[ \t]*no (?:[\w-]+ ){0,3}(?:data|rows|results|records|items|matches) "

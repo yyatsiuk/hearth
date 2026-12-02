@@ -22,13 +22,13 @@ from hearth.passages import selection
 from hearth.read_continuation import next_read
 from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line
-from hearth.read_timing import render_step, timeout_hint
+from hearth.read_timing import render_step
 from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.table_hints import next_row, row_hints
 from hearth.temporal import document_dates, document_period, requested_period
-from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation
+from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation, marked_incomplete
 
 
 def _line(value: str) -> str:
@@ -146,6 +146,11 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
     meta = doc.meta
     embedded = not outline and command() not in {"scrape", "outline"}
     fresh = _fresh(outline=outline)
+    longer = (
+        scrape_step("fresh=true, timeout_s=120", "--fresh --timeout 120")
+        if embedded
+        else words("fresh=true and timeout_s=120", "--fresh --timeout 120")
+    )
     fields: dict[str, object] = {
         "words": doc.stats.words,
         "retry_browser": f"Retry Chrome with {fresh}."
@@ -154,7 +159,7 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
         "more_time": (
             f"Retry with {_fresh(outline=True)}."
             if outline
-            else "To read it whole, " + timeout_hint() + "."
+            else f"For a longer fresh read, use {longer}."
         ),
         "ocr_pages": _ocr_pages(meta),
         "error_screen": _line(meta.get("error_screen", "an error message")),
@@ -242,6 +247,8 @@ _CURRENT = re.compile(r"\b(?:current(?:ly)?|latest|now|today|in effect)\b", re.I
 
 def _cached_line(doc: Document, query: str | None) -> str:
     line = f"Cached · {cache_age(doc)} old"
+    if marked_incomplete(doc):
+        return f"{line}. This copy is incomplete. Use {_fresh()} to ask the site again."
     age = (datetime.now(UTC) - doc.fetched_at).total_seconds()
     if query and age >= _STALE_FOR_CURRENT_S and _CURRENT.search(query):
         # uscis.gov G-1055, 2026-11-26: a copy 43 hours old hid a row a fresh read showed.
