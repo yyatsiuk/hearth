@@ -40,6 +40,13 @@ def test_archive_inventory_tracks_new_registrations_and_checks_every_survivor(
         "src/hearth/entry.py": 'group = CliGroup("quotes", app)\n',
         "src/hearth/optional/rows.dat": "optional records\n",
         "tests/unit/optional/test_quotes.py": "",
+        "docs/evals/optional-quotes.md": "Quotes from the optional package.\n",
+        "docs/BENCHMARKS.md": (
+            "- **Priced travel offers.** Measurements.\n"
+            "  [Quotes](evals/optional-quotes.md)\n"
+            "- **Search.** [Uptime](evals/optional-uptime.md)\n"
+        ),
+        "docs/evals/optional-uptime.md": "An unrelated measurement.\n",
         "docs/example.md": "Sample panel\n",
     }
     for name, content in files.items():
@@ -51,9 +58,12 @@ def test_archive_inventory_tracks_new_registrations_and_checks_every_survivor(
     inventory = import_module("snapshot_inventory").Inventory.from_tree(root, manifest)
     inventory.remove(root)
     assert not (root / "tests/unit/optional").exists()
+    assert not (root / "docs/evals/optional-quotes.md").exists()
+    assert (root / "docs/evals/optional-uptime.md").is_file()
 
     # Remove the export's source registry references just as a real projection would.
     (root / "src/hearth/registry.py").write_text("")
+    (root / "docs/BENCHMARKS.md").write_text("- **Search.** [Uptime](evals/optional-uptime.md)\n")
     (root / "readme.md").write_text("The reader quotes text.\n")
     inventory.check(root)
     (root / "src/hearth/caller.py").write_text("from . import optional\n")

@@ -9,6 +9,8 @@ import ast
 import re
 from pathlib import Path
 
+TRAVEL_BENCHMARK = "- **Priced travel offers"
+
 
 class Text:
     def __init__(self, path: Path) -> None:
@@ -48,6 +50,15 @@ class Text:
         level = len(title.split(" ", 1)[0])
         stop = re.search(rf"^#{{1,{level}}} ", tail, re.MULTILINE)
         self.text = self.text[:start] + (tail[stop.start() :] if stop else "")
+
+    def bullet(self, first: str) -> str:
+        """Return one Markdown list item and its indented continuation lines."""
+        start = self._start(first)
+        lines = self.text[start:].splitlines(keepends=True)
+        end = next(
+            (i for i, s in enumerate(lines[1:], 1) if not s.startswith((" ", "\t"))), len(lines)
+        )
+        return "".join(lines[:end])
 
     def drop_function(self, name: str) -> None:
         """Remove a top-level Python definition with its decorators and following blank lines."""
@@ -121,9 +132,9 @@ def _usage(root: Path) -> None:
         "the four library tools and `offers` | 6,052", "and the four library tools | unmeasured"
     )
     text.span(
-        " `offers` is listed only",
+        "`offers` is listed only",
         "library too.",
-        '\nAdd `--tools all` to a registration or set `[mcp] tools = "all"` for maps, outlines,\n'
+        'Add `--tools all` to a registration or set `[mcp] tools = "all"` for maps, outlines,\n'
         "crawling and the docs library.",
     )
     text.drop_line("Use `hearth offers` from the CLI.")
@@ -132,21 +143,24 @@ def _usage(root: Path) -> None:
     text = Text(root / "docs/CONNECTED_BROWSER.md")
     text.span(
         "A product call (`hearth offers",
-        "this option existed can still load your configuration.\n\n",
+        "from `[connected_offers_search]` to stop.\n\n",
     )
     text.save()
+
+
+def travel_reports(root: Path) -> frozenset[str]:
+    """Local measurement reports linked from the travel benchmark."""
+    entry = Text(root / "docs/BENCHMARKS.md").bullet(TRAVEL_BENCHMARK)
+    reports = frozenset("docs/" + p for p in re.findall(r"\]\((evals/[\w.-]+\.md)\)", entry))
+    if not reports or any(not (root / path).is_file() for path in reports):
+        raise ValueError("Travel benchmark needs links to existing measurement reports")
+    return reports
 
 
 def _benchmarks(root: Path) -> None:
     text = Text(root / "docs/BENCHMARKS.md")
     text.drop_line("| hearth `all` (15) |")
-    text.replace(
-        "`small` and `all`, measured in both, had the same share in both.",
-        "The share for `small` was the same in both.",
-    )
-    text.replace(", `research` 3,349, `all` 6,082", ", `research` 3,349")
-    text.replace("`small` and `all` are measured totals", "`small` is a measured total")
-    text.span("- **Priced travel offers", "(evals/availability-round3.md)\n")
+    text.replace(text.bullet(TRAVEL_BENCHMARK))
     text.save()
 
     # Keep the recorded costs of the catalogs that ship in this tree. The live

@@ -124,6 +124,18 @@ def _packages(root: Path, dist: Path) -> None:
     print(f"Package data in both distributions ({len(data)} files):", *data, sep="\n", flush=True)
 
 
+def _pytest(args: list[str], tree: Path, indexed: dict[str, str]) -> bytes:
+    # Some tests require a checkout as well as git ls-files. Expose the Git directory
+    # only in the disposable test copy, with all Git index writes redirected.
+    gitfile = tree / ".git"
+    with gitfile.open("x", encoding="utf-8") as f:
+        f.write(f"gitdir: {indexed['GIT_DIR']}\n")
+    try:
+        return _run(args, tree, indexed)
+    finally:
+        gitfile.unlink()
+
+
 def _compare_package(
     archive: Path, file_count: int, expected: dict[str, bytes], actual: dict[str, bytes]
 ) -> None:
@@ -174,7 +186,11 @@ def verify(root: Path, *, source: Path, search_url: str | None = None) -> None:
         _run(["uv", "sync", "--frozen"], tree, env)
         bins = Path(env["UV_PROJECT_ENVIRONMENT"]) / "bin"
         pytest = [str(bins / "pytest"), "-q", "-x", "-p", "no:cacheprovider"]
-        rules = _run([*pytest, "tests/unit/test_repo_rules.py"], tree, indexed)
+        rule_files = ["tests/unit/test_repo_rules.py"]
+        wording = "tests/unit/test_repo_wording.py"
+        if (tree / wording).is_file():
+            rule_files.append(wording)
+        rules = _pytest([*pytest, *rule_files], tree, indexed)
         if re.search(rb"\b[1-9]\d* skipped\b", rules):
             raise RuntimeError("A repository-rule test skipped the export")
         _run([str(bins / "ruff"), "check", "."], tree, env)
@@ -183,7 +199,7 @@ def verify(root: Path, *, source: Path, search_url: str | None = None) -> None:
         dist = tmp / "dist"
         _run(["uv", "build", "--out-dir", str(dist)], tree, env)
         _packages(root, dist)
-        _run([*pytest, "tests/unit"], tree, indexed)
+        _pytest([*pytest, "tests/unit"], tree, indexed)
         url = search_url or os.environ.get("HEARTH_SEARCH__SEARXNG_URL")
         smoke_env = {**env, "HEARTH_SEARCH__SEARXNG_URL": url} if url else env
         _smoke(tree, smoke_env, str(bins / "hearth"))

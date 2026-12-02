@@ -13,6 +13,8 @@ from importlib.util import resolve_name
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
+from snapshot_passages import travel_reports
+
 
 def _files(root: Path) -> Iterator[str]:
     for path in root.rglob("*"):
@@ -249,7 +251,7 @@ class Inventory:
         files = frozenset(_files(root))
         modules = _Modules.read(root)
         extra = _manifest(manifest or Path(__file__).with_name("snapshot_paths.txt"), files)
-        removed = frozenset(f for f in files if modules.owns(f)) | extra
+        removed = frozenset(f for f in files if modules.owns(f)) | extra | travel_reports(root)
         removed |= _external_data(root, files, removed)
         commands, settings = _vocabulary(root, removed)
         module_names = re.compile(

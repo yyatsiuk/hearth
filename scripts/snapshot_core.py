@@ -94,7 +94,6 @@ def _interface(package: Path) -> None:
     text.save()
 
     text = Text(package / "tool_sets.py")
-    text.span("# Default since ", "DEFAULT_TOOL_SET:", "DEFAULT_TOOL_SET:")
     text.span("# Every tool called across ", "RESEARCH_TOOLS =", "RESEARCH_TOOLS =")
     text.save()
 
@@ -140,11 +139,6 @@ def _connected(package: Path) -> None:
     text.replace(
         "    connected_offers_search: ConnectedOffersSearchSettings = "
         "ConnectedOffersSearchSettings()\n"
-    )
-    text.span(
-        "        # The daemon-only connected fallback",
-        "        return inputs",
-        "        return inputs",
     )
     text.save()
 
