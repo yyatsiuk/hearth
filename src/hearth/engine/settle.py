@@ -14,6 +14,7 @@ from hearth.engine.numeric_settle import WATCH_NUMBERS, NumberReading, finish_nu
 from hearth.engine.page_completeness import EMPTY_RESULT, PENDING_MAIN
 from hearth.engine.reader_world import ReaderWorld, reader_world
 from hearth.engine.scroll_activity import ScrollActivity
+from hearth.engine.scroll_items import OBSERVE_ITEMS, ScrollGrowth
 from hearth.engine.snapshot_articles import ArticleHistory
 from hearth.engine.visibility import RevealTracker
 from hearth.models import Mode
@@ -44,6 +45,7 @@ class SettleResult:
     articles: ArticleHistory = field(default_factory=ArticleHistory)
     scroll_ms: int = 0
     numbers: tuple[NumberReading, ...] = ()
+    growth: ScrollGrowth = field(default_factory=ScrollGrowth)
 
 
 def is_ready(sample: Sample) -> bool:
@@ -392,6 +394,7 @@ async def _scroll(
     steps = settings.virtual_scroll_max_steps if virtual else settings.scroll_max_steps
     scroll_deadline = min(deadline, scroll_start + scroll_seconds)
     bottom = False
+    await world.evaluate(OBSERVE_ITEMS)
     tracker = RevealTracker(world, mode)
     await tracker.start()
     for _ in range(steps):
@@ -436,6 +439,7 @@ async def _scroll(
     bottom = bottom and await world.evaluate(
         "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
     )
+    growth = ScrollGrowth(*await world.evaluate("() => globalThis.finishScrollCount()"))
     numbers = await finish_numbers(world, scroll=True)
     scroll_ms = int((time.monotonic() - scroll_start) * 1000)
     return SettleResult(
@@ -443,5 +447,6 @@ async def _scroll(
         tracker.visible,
         replace(tracker.articles, truncated=True) if virtual and not bottom else tracker.articles,
         scroll_ms,
-        numbers,
+        numbers=numbers,
+        growth=growth,
     )

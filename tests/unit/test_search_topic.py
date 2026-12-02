@@ -399,3 +399,37 @@ async def test_identifier_miss_warns_about_visible_words_and_keeps_the_single_en
             assert ("as a whole word" in " ".join(result.warnings)) == warn
     finally:
         await client.close()
+
+
+async def test_search_reports_no_query_words_in_titles_or_snippets_above_results() -> None:
+    rows = [
+        {"title": "Relay handbook", "url": "https://example.org/zintax"},
+        {
+            "title": "Second edition",
+            "url": "https://another.example/",
+            "content": "Press notes about C++, C# and F#.",
+        },
+    ]
+    client = _mock_client({"one": rows})
+    try:
+        for query, should_warn in (
+            ("What is zintax?", True),  # the address alone matches
+            ("zintax relay-zep 8012", True),
+            ("zintax relay", False),
+            ("zintax press", False),
+            ("What is C++ vector?", False),
+            ("C#", False),
+            ("F#", False),
+            ("Z#", True),
+            ("what is it", False),
+        ):
+            response = await client.search(query, SearchOptions(engines="one"))
+            header, listings = render_search(response).split("--- search results", 1)
+            assert ("returned titles or snippets" in header) is should_warn
+            assert "Relay handbook" in listings and "Second edition" in listings
+        empty = await client.search("zintax", SearchOptions(engines="empty"))
+        assert "Zero results." in render_search(
+            empty
+        ) and "returned titles or snippets" not in render_search(empty)
+    finally:
+        await client.close()

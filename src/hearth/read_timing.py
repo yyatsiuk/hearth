@@ -132,6 +132,19 @@ class ReadTiming:
     def describe(self, reason: str) -> str:
         return f"{reason} ({self.detail()})"
 
+    def mostly_host_wait(self) -> bool:
+        elapsed = time.monotonic() - self.started_at
+        # Concurrent requests can overlap the host wait. Do not blame the queue if
+        # more time was spent talking to the site than waiting for a turn.
+        return self.host.seconds > elapsed / 2 and self.host.seconds > self.site.seconds
+
+    def describe_timeout(self, reason: str) -> str:
+        if self.mostly_host_wait():
+            reason = (
+                "Read timed out: most of the time was spent waiting for hearth's turn on this host"
+            )
+        return self.describe(reason)
+
     def detail(self) -> str:
         text = f"reader wait {self.reader.seconds:.1f} s"
         if self.host.seconds >= 0.05:
@@ -193,15 +206,8 @@ def timeout_step(timing: ReadTiming | None, *, remembered: bool = False) -> str:
     """What a timeout saw and what is worth trying (docs/DESIGN.md section 5, Wording)."""
     memory = _MEMORY if remembered else ""
     if timing is not None:
-        elapsed = time.monotonic() - timing.started_at
-        # Concurrent attempts can overlap. Give queue advice only when the host wait took
-        # almost the entire wall clock and little of it was spent talking to the site.
-        if (
-            elapsed > 0
-            and timing.host.seconds >= 0.9 * elapsed
-            and timing.site.seconds <= 0.1 * elapsed
-        ):
-            return "Use another source or wait for this host's queue to clear."
+        if timing.mostly_host_wait():
+            return "Wait for this host's queue to clear or send fewer requests at once." + memory
         if timing.seen == "no_response":
             return "The site sent no response in time; use another source." + memory
         if timing.seen == "no_text":

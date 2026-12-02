@@ -628,7 +628,7 @@ def library_sync(
 def library_search(
     query: str,
     site: Annotated[str | None, typer.Option(help="Limit to one host")] = None,
-    limit: Annotated[int, typer.Option(min=1, max=50)] = 10,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1, max=50)] = 10,
 ) -> None:
     """Ranked sections with file paths and line ranges; read only those lines."""
     _reply("library_search", {"query": query, "site": site, "limit": limit})

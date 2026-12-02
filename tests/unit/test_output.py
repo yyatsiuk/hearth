@@ -42,6 +42,18 @@ def test_paging_paragraphs_and_no_blank_lines() -> None:
     assert "Continue with offset=10" in render_document(doc("x" * 100), 10, 0)
 
 
+def test_header_names_the_host_that_supplied_the_reply() -> None:
+    landing = "https://publisher.example/notes"
+    for status in ("ok", "not_found"):
+        report = render_document(doc("Article.", status=status, final_url=landing))
+        assert report.splitlines().count(f"Read instead: {landing}") == 1
+    assert "Read instead:" not in render_document(doc(final_url="https://EXAMPLE.com/notes"))
+    copy = doc(final_url=landing, meta={"read_instead": "https://archive.example/copy"})
+    assert [s for s in render_document(copy).splitlines() if s.startswith("Read instead:")] == [
+        "Read instead: https://archive.example/copy"
+    ]
+
+
 def test_fence_closed_and_reopened_with_language() -> None:
     text = "```python\na = 1\nb = 2\nc = 3\n```\n"
     first = render_document(doc(text), 22, 0)

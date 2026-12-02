@@ -32,7 +32,7 @@ from hearth.models import SearchResult
 from hearth.search.fusion import EngineList, FusedResult
 from hearth.search.parsing import RawResult, site_content_words, site_word_match
 from hearth.search.same_page import merge_same_pages
-from hearth.search.words import fold, tokens, unspaced
+from hearth.search.words import fold, script_words, tokens, unspaced
 
 OFF_TOPIC = "off-topic for this query"
 _OPERATOR = re.compile(r"(?i)(?<!\S)(?:site|inurl|intitle|filetype|ext):\S*")
@@ -168,14 +168,33 @@ def keep_on_topic(
     return kept, omitted
 
 
-def identifier_miss(query: str, results: Sequence[SearchResult]) -> bool:
-    """Flag apparent identifier lookups with no whole-word match in the visible listings.
-
-    An identifier's first five letters can match unrelated words (F11). A missing
-    word in the listing tells us nothing about the page or the engine's health.
-    """
-    if not results or not any(c.isdigit() for c in query):
-        return False
-    terms = site_content_words(query)
-    has_identifier = any(any(c.isdigit() for c in term) for term in terms)
-    return has_identifier and not any(site_word_match(r, terms) for r in results)
+def listing_word_warning(query: str, results: Sequence[SearchResult]) -> str:
+    """Describe a lexical miss in the returned listings, without judging the linked pages."""
+    clean = _OPERATOR.sub(" ", query)
+    parts = site_content_words(clean)
+    if not results:
+        return ""
+    # Keep a compound lookup intact: "frobnicate-tower" is not a match for "tower"
+    # or "frobnicate" alone. Bare numbers such as 8271 alone cannot name its subject.
+    terms = {
+        w for w in tokens(clean) if w in parts or w.endswith(("+", "#")) or site_content_words(w)
+    }
+    if not terms:
+        return ""
+    for result in results:
+        visible = fold(f"{result.title} {result.snippet}")
+        if (
+            not terms.isdisjoint(tokens(visible))
+            or not terms.isdisjoint(script_words(visible, pairs=True))
+            or any(len(t) == 1 and unspaced(t) and t in visible for t in terms)
+        ):
+            return ""
+    # Preserve the stronger address check for identifier lookups (F11).
+    if any(any(c.isdigit() for c in term) for term in parts) and not any(
+        site_word_match(r, parts) for r in results
+    ):
+        return (
+            "None of the query's keywords appears as a whole word in the returned titles, "
+            "snippets or URLs. A linked page may still contain a match."
+        )
+    return "None of the query's keywords appears in the returned titles or snippets."

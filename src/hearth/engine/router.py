@@ -317,7 +317,7 @@ class Engine:
                 isinstance(exc, (TimeoutError, httpx.TimeoutException))
                 or network_kind(message) == "timeout"
             ):
-                message = budget.timing.describe(message if str(exc) else "Read timed out")
+                message = budget.timing.describe_timeout(message if str(exc) else "Read timed out")
             elapsed_ms = int((time.monotonic() - start) * 1000)
             if isinstance(exc, EgressUnavailable):
                 route = exc.route
@@ -1398,7 +1398,8 @@ class Engine:
                         "closed_child_targets": reader.closed_child_targets,
                         "connected_ip_version": reader.connected_ip_version,
                         "warnings": document.diagnostics.warnings
-                        + (("virtualized_content_limit",) if settled.articles.truncated else ()),
+                        + (("virtualized_content_limit",) if settled.articles.truncated else ())
+                        + settled.growth.warnings(document.stats.words),
                     }
                 ),
             }

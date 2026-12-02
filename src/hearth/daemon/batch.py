@@ -280,8 +280,10 @@ def _expired(
         return timing.retained_document
     queued = timing.reader.started or timing.host.started
     not_started = not started or (queued and not timing.site.started)
-    evidence = timing.describe(
-        "Read did not start before the batch deadline" if not_started else "Read timed out"
+    evidence = (
+        timing.describe("Read did not start before the batch deadline")
+        if not_started
+        else timing.describe_timeout("Read timed out")
     )
     return Document(
         url=url,

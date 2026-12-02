@@ -4,7 +4,6 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
-from hearth.engine.abstract_preview import abstract_warnings
 from hearth.engine.adapters.common import _Fragment
 from hearth.engine.article_preview import subscription_preview
 from hearth.engine.content import ContentNode, ContentTree, content_units, plain
@@ -16,6 +15,7 @@ from hearth.engine.markdown import page_markdown
 from hearth.engine.own_place import own_place_page
 from hearth.engine.page_dates import page_dates
 from hearth.engine.urls import clean_url
+from hearth.engine.withheld_content import access_warnings
 from hearth.models import Diagnostics, Document, ScrapeOptions
 
 # Bound both the tokenizer's input and the tree handed to recursive Markdown rendering.
@@ -350,7 +350,7 @@ def _document(
         links=links,
         meta=meta,
         stats=stats(markdown, links),
-        diagnostics=Diagnostics(warnings=abstract_warnings(markdown)),
+        diagnostics=Diagnostics(warnings=access_warnings(markdown)),
         fetched_at=raw.fetched_at,
     )
     return (

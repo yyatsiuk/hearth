@@ -4,7 +4,6 @@ import re
 from dataclasses import replace
 
 from hearth.connected_browser.catalog import public_listing, public_shop
-from hearth.engine.abstract_preview import abstract_warnings
 from hearth.engine.consent_dialog import has_page_body, without_consent
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.content_images import content_images
@@ -31,6 +30,7 @@ from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.table_coverage import drawing_warnings
 from hearth.engine.urls import clean_url
+from hearth.engine.withheld_content import access_warnings
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
 from hearth.registry import rewrite
 from hearth.warning_text import UNFILLED_VALUES
@@ -177,7 +177,7 @@ def from_snapshot(
             + tuple(INCOMPLETE + warning for warning in snapshot.number_warnings)
             + result.warnings
             + verdict.warnings
-            + (abstract_warnings(markdown) if verdict.status == "ok" else ())
+            + (access_warnings(markdown) if verdict.status == "ok" else ())
             + (("thin_content",) if verdict.status == "ok" and words < 50 else ())
             + ((f"{OWN_PLACE}:{withheld}",) if withheld else ())
         )

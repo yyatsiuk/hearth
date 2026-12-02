@@ -6,6 +6,7 @@ import secrets
 import shlex
 from collections import Counter
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from hearth.caller import arg, command, scrape_step, sizing, words
 from hearth.data_tree import exact_path
@@ -259,17 +260,34 @@ def _cached_line(doc: Document, query: str | None) -> str:
     return line
 
 
+def _read_instead(doc: Document) -> str | None:
+    if doc.ok and (copy := doc.meta.get("read_instead")):
+        return copy
+    if doc.final_url == doc.url:
+        return None
+    try:
+        requested, landed = (urlsplit(url).hostname for url in (doc.url, doc.final_url))
+    except ValueError:
+        # A failure can carry the malformed address that caused it.
+        return None
+    if requested and landed and landed.rstrip(".") != requested.rstrip("."):
+        return doc.final_url
+    return None
+
+
 def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> list[str]:
     lines = [_cached_line(doc, query)] if doc.ok and doc.cached else []
     lines.append(f"URL: {_line(doc.url)}")
+    instead = _read_instead(doc)
     if html_at_pdf_address(doc):
-        lines.append(f"Final URL: {_line(doc.final_url)}")
+        if not instead:
+            lines.append(f"Final URL: {_line(doc.final_url)}")
         lines.append(
             "The .pdf address led to an HTML page. This reading contains that page's text."
         )
     if doc.title and record_view(doc) is None:
         lines.append(f"Title: {_bounded(_line(doc.title), 320)}")
-    if doc.ok and (instead := doc.meta.get("read_instead")):
+    if instead:
         lines.append(f"Read instead: {_line(instead)}")
     elif doc.ok and doc.tier == "fallback":
         lines.append("Read instead: Firecrawl's remote reading of the page.")

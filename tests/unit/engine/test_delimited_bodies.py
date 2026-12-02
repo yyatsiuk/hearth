@@ -1,6 +1,7 @@
 """A text body that is CSV reads as a table whatever media type its server gives it."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import pytest
@@ -68,10 +69,17 @@ def test_a_page_or_a_log_served_as_text_stays_text(body: str) -> None:
     assert not delimited(body, declared_csv=False)
 
 
-def test_binary_that_is_not_csv_is_still_saved_as_binary() -> None:
-    document = from_raw(_raw(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" * 20, "image/png"))
+@pytest.mark.parametrize(
+    ("mime", "suffix"), [("image/png; version=1", ".png"), ("application/octet-stream", ".bin")]
+)
+def test_binary_that_is_not_csv_is_saved_with_its_declared_type(mime: str, suffix: str) -> None:
+    body = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" * 20
+    document = from_raw(_raw(body, mime))
     assert document is not None and document.status == "unsupported"
     assert document.block is not None and document.block.kind == "binary"
+    assert document.saved_path is not None
+    path = Path(document.saved_path)
+    assert path.suffix == suffix and path.read_bytes() == body
 
 
 def test_a_csv_attachment_name_declares_two_columns() -> None:
