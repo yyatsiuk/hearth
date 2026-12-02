@@ -62,6 +62,18 @@ def test_wiki_edit_controls_use_markup_and_query_fields() -> None:
     assert "[the editor]" in md and "[the example action]" in md
 
 
+def test_numbered_heading_preserves_inline_spaces_and_normal_list_escaping() -> None:
+    md = _read("""
+        <section id="s1"><h2 id="name"><a href="#s1">1. </a><a href="#name">Making parts</a></h2>
+        <h3><a href="/else">9.2. </a><em>Another</em> part</h3>
+        <h4>1. <b>Done</b></h4><p>1. Plain paragraph</p>
+        <ol><li>1. First item</li></ol></section>""")
+    assert "## 1. Making parts" in md
+    assert "### [9.2.](https://example.org/else) *Another* part" in md
+    assert "#### 1. **Done**" in md
+    assert r"1\. Plain paragraph" in md and r"1. 1\. First item" in md
+
+
 def test_heading_links_keep_their_title_and_distinct_destinations() -> None:
     md = _read("""
         <section id="intro"><h2><a class="headerlink" href="#intro">Introduction</a></h2>
