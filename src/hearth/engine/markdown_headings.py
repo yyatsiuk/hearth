@@ -12,7 +12,23 @@ from hearth.engine.urls import clean_url
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _MARKS = frozenset({"¶", "#", "§", "🔗", "🔗︎", "🔗️"})
 _PROSE_BLOCKS = {"p", "li", "td", "th", "dt", "dd"}
-_INLINE_WRAPPERS = frozenset("span b strong i em small u s del ins mark bdi bdo font abbr".split())
+_INLINE_WRAPPERS = {
+    "abbr",
+    "b",
+    "bdi",
+    "bdo",
+    "del",
+    "em",
+    "font",
+    "i",
+    "ins",
+    "mark",
+    "s",
+    "small",
+    "span",
+    "strong",
+    "u",
+}
 _PERMALINK_CLASSES = {"headerlink", "hash-link", "permalink"}
 _NOTE_ROLES = {"doc-noteref", "doc-backlink", "doc-biblioref"}
 # An unlinked suffix can be a decoration too. Keep the hash in C# and the sign in § 7.
