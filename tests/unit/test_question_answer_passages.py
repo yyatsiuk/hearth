@@ -93,3 +93,15 @@ def test_named_answer_counts_other_matching_outline_sections() -> None:
     assert result.more_sections == 2
     assert set(result.more) == {"Maintenance", "Shipping"}
     assert "Set the spindle pressure" in result.text and "Periodic checks" not in result.text
+
+
+def test_a_detail_inside_an_addressable_signature_heading_gets_its_own_passage() -> None:
+    text = (
+        "# Tools\n\n## `garden.pack(items)`\n\n"
+        + "\n\n".join(f"Deliver crate {i} to the dock on pickup day." for i in range(90))
+        + "\n\nWhen the final crate is incomplete, strict mode raises PackError."
+        + "\n\n## `garden.unpack(items)`\n\nOpen the crate."
+    )
+    answer = select(text, "How does garden.pack handle an incomplete crate in strict mode?", 30_000)
+    assert "garden.pack(items)" in answer.text and "raises PackError" in answer.text
+    assert "dock on pickup day" not in answer.text

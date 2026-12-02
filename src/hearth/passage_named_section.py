@@ -12,6 +12,7 @@ from hearth.passage_budget import Budget, opening
 from hearth.passage_definitions import definitions
 from hearth.passage_entries import headed_ranges
 from hearth.passage_literal import text_read
+from hearth.passage_question_words import content_query
 from hearth.passage_ranking import competing_passages, rank
 from hearth.reference_names import signature_names
 from hearth.search.words import STOP
@@ -300,7 +301,16 @@ def _named_definition(
         return ()
     section = found[0]
     group = page[section.start : section.end]
-    return () if competing_passages(page, opening(group, limit), query, limit) else group
+    if competing_passages(page, opening(group, limit), query, limit):
+        return ()
+    detail = (
+        _words(content_query(query)) - _words(section.title) - set(signature_names(section.title))
+    )
+    if detail - _API_FIELDS and sum(len(b.text) for b in group) > _OPENING_CHARS:
+        # New captures carry the signature as a heading, older ones as a bold line.
+        # Both scope a question about a parameter to the passage that explains it.
+        return _entry_passage(page, section, query, detail, limit)
+    return group
 
 
 def named_section(
