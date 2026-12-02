@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from itertools import pairwise
 
-from hearth.engine.snapshot import Node, text_content, walk
+from hearth.engine.snapshot import Node, _with_children, text_content, walk
 
 _GRID = frozenset({"table", "grid", "treegrid"})
 _CELL_ROLES = {"columnheader": "th", "rowheader": "th", "gridcell": "td", "cell": "td"}
@@ -44,6 +44,28 @@ def filtered_checkbox_row(node: Node) -> bool:
 
 def is_cell(node: Node) -> bool:
     return node.tag in {"td", "th"} or node.attrs.get("role") in _CELL_ROLES
+
+
+def cell_button(node: Node) -> Node:
+    """Keep a button's displayed field value, including its inline formatting."""
+    if re.match(r"add to (?:cart|basket|bag)\b", node.attrs.get("aria-label", ""), re.I):
+        return node
+
+    def displayed(child: Node) -> Node | None:
+        box = child.rect
+        # A small, absolutely positioned label gives screen readers the toggle action.
+        if (
+            box
+            and box.width <= 2
+            and box.height <= 2
+            and child.styles.get("position") == "absolute"
+        ):
+            return None
+        return _with_children(child, tuple(v for c in child.children if (v := displayed(c))))
+
+    return replace(
+        node, tag="span", children=tuple(v for c in node.children if (v := displayed(c)))
+    )
 
 
 def _parts(root: Node, *, rows: bool) -> Iterator[Node]:

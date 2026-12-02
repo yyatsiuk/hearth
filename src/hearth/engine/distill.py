@@ -22,6 +22,7 @@ from hearth.engine.code_lines import code_lines
 from hearth.engine.collapsed_panels import Panels, reading_panels
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.drawn_tables import (
+    cell_button,
     citation_summary,
     empty_table,
     filtered_checkbox_row,
@@ -385,7 +386,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         return _diagram(node), 1
     # Data cells can put their value inside a button that also opens a definition.
     if node.tag == "button" and (ctx.in_cell or is_cell(node)):
-        node = replace(node, tag="span")
+        node = cell_button(node)
     schedule = schedule_label(node, ctx.in_link)
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}

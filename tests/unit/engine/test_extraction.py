@@ -348,3 +348,21 @@ def test_figure_title_is_read_with_or_without_an_image_url() -> None:
             md(n("img", alt="Chart", title="Chart", src="/chart.png"), images=images).count("Chart")
             == 1
         )
+
+
+def test_table_buttons_keep_the_value_without_purchase_or_clipped_control_labels() -> None:
+    prompt = replace(
+        n("span", "Collapse heading"), rect=Rect(2, 0, 2, 2), styles={"position": "absolute"}
+    )
+    caption = n("button", "", prompt, n("span", "Capacity"))
+    action = n("button", "", n("span", "Add"), **{"aria-label": "Add to cart - Blue bottle"})
+    output = md(
+        n(
+            "table",
+            "",
+            n("tr", "", n("th", "", caption), n("th", "Item")),
+            n("tr", "", n("td", "500 ml"), n("td", "Blue bottle", action)),
+        )
+    )
+    assert "| Capacity | Item |" in output and "| 500 ml | Blue bottle |" in output
+    assert "Add" not in output and "Collapse" not in output
