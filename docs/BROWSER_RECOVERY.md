@@ -51,7 +51,7 @@ a retry still showing a stable HTTP 403 interstitial after 31 active seconds giv
 enabled and disabled reads, so a block cached with recovery off does not stop a scrape's
 attempt. On a cache miss a scrape can reuse an `ok` reading of the original page made with
 recovery off, including by a batch, an `evidence` call or a deep search (`same_with_recovery`).
-A cached block, a copy or a paid reading still requires a new read.
+A block, copy or paid reading from a different reader still requires a new read. After a failed public recovery, the same reader remembers the origin’s refusal for ten minutes. The reply includes its age. Use `--fresh` to retry once any server-requested pause ends.
 
 Crawls, deep-search glances and `evidence` page reads never use this tier. The default
 does not enable it for batch or eval jobs; those require an explicit per-request

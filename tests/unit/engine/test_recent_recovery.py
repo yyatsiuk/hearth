@@ -1,0 +1,261 @@
+"""A failed public recovery is a short-lived observation about one origin."""
+
+import asyncio
+import time
+from collections.abc import Callable
+from contextlib import nullcontext
+from datetime import UTC, datetime, timedelta, tzinfo
+from pathlib import Path
+
+import pytest
+
+from hearth.caller import replying
+from hearth.config import RecoverySettings, Settings
+from hearth.engine.browser_recovery import controller
+from hearth.engine.router import Engine, ScrapeResult
+from hearth.engine.signed_in import SignedIn, signed_in_scope
+from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.output import render_document
+from hearth.policy import PolicyGate
+from tests.unit.test_fallback_policy import public_dns
+
+URL = "https://example-forum.com/one"
+SIBLING = "https://example-forum.com/two"
+OTHER = "https://sub.example-forum.com/one"
+
+
+class Site:
+    def __init__(self) -> None:
+        self.pages: list[str] = []
+        self.recoveries: list[str] = []
+        self.readable: set[str] = set()
+        self.retry: str | None = None
+        self.status = 429
+        self.copy = False
+
+    async def page(self, url: str, *args: object) -> ScrapeResult:
+        self.pages.append(url)
+        doc = Document(
+            url=url,
+            final_url=url,
+            status="blocked",
+            block=BlockInfo(
+                kind="cloudflare_challenge", evidence="Fixture check", suggestion="Wait."
+            ),
+            fetched_at=datetime.now(UTC),
+        )
+        if url in self.readable:
+            doc = doc.model_copy(update={"status": "ok", "block": None, "markdown": "Public text"})
+            if self.copy:
+                doc = doc.model_copy(update={"meta": {"read_instead": "archive"}})
+        return ScrapeResult(doc)
+
+    async def recovery(
+        self, url: str, *, gate: PolicyGate, **kwargs: object
+    ) -> controller.RecoveryRead:
+        self.recoveries.append(url)
+        await asyncio.sleep(0.01)
+        if self.retry is not None:
+            gate.record_cooldown(url, self.retry, http_status=self.status)
+        return controller.RecoveryRead(
+            Document(
+                url=url,
+                final_url=url,
+                status="error",
+                tier="browser_recovery",
+                http_status=self.status if self.retry is not None else 403,
+                meta={"retry_after": self.retry or "", "recovery_main_statuses": "[]"},
+                fetched_at=datetime.now(UTC),
+            )
+        )
+
+
+@pytest.fixture
+def site(monkeypatch: pytest.MonkeyPatch) -> Site:
+    source = Site()
+    monkeypatch.setattr(controller, "read_with_artifact", source.recovery)
+    return source
+
+
+@pytest.fixture
+async def advance(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    offset = 0.0
+    monkeypatch.setattr(loop, "time", lambda: real_time() + offset)
+
+    class WallClock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return datetime.now(tz) + timedelta(seconds=offset)
+
+    for module in (
+        "hearth.host_pause",
+        "hearth.connected_browser.recent_checks",
+        "hearth.document_output",
+    ):
+        monkeypatch.setattr(f"{module}.datetime", WallClock)
+
+    def shift(seconds: float) -> None:
+        nonlocal offset
+        offset += seconds
+
+    return shift
+
+
+def reader(monkeypatch: pytest.MonkeyPatch, site: Site) -> Engine:
+    settings = Settings(recovery=RecoverySettings(archive=False, open_copy=False))
+    gate = PolicyGate(settings, resolver=public_dns, clock=asyncio.get_running_loop().time)
+    engine = Engine(settings, gate=gate, passes=None)
+    monkeypatch.setattr(engine, "_ladder", site.page)
+    return engine
+
+
+@pytest.mark.parametrize("retry", [None, "0"], ids=["challenge", "rate-limit"])
+async def test_repeat_reports_first_failure_and_its_age_until_expiry(
+    monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None], retry: str | None
+) -> None:
+    site.retry = retry
+    async with reader(monkeypatch, site) as engine:
+        first = await engine.scrape(URL)
+        assert first.block and first.status == "blocked" and not first.cached
+        advance(180)
+        started = time.perf_counter()
+        again = await engine.scrape(URL)
+        assert time.perf_counter() - started < 1
+        assert site.recoveries == [URL]
+        with replying("cli", "scrape"):
+            text = render_document(again)
+        assert first.block.evidence in text
+        assert again.block and first.block.suggestion in again.block.suggestion
+        assert "recovery failed 3 min ago" in text.lower() and "--fresh" in text
+        if retry:
+            assert "Retry-After: 0" in text
+        sibling = await engine.scrape(SIBLING)
+        assert sibling.cached and sibling.diagnostics.attempts == 0 and sibling.url == SIBLING
+        assert "another address" in render_document(sibling).lower()
+        if retry:
+            assert "Recovery received a rate limit. Recovery failed" in render_document(sibling)
+        await engine.scrape(OTHER)
+        assert site.pages == site.recoveries == [URL, OTHER]
+        advance(420)
+        await engine.scrape(URL)
+        assert site.pages == site.recoveries == [URL, OTHER, URL]
+
+
+async def test_an_origin_success_clears_the_failure_and_fresh_reaches_the_site(
+    monkeypatch: pytest.MonkeyPatch, site: Site
+) -> None:
+    site.readable.add(SIBLING)
+    async with reader(monkeypatch, site) as engine:
+        assert (await engine.scrape(URL)).status == "blocked"
+        assert (await engine.scrape(SIBLING)).status == "blocked"
+        assert (await engine.scrape(SIBLING, ScrapeOptions(fresh=True))).ok
+        await engine.scrape(URL)
+        assert site.recoveries == [URL, URL]
+        # A readable cached page is more informative than another address's refusal.
+        assert (await engine.scrape(SIBLING)).ok
+        await engine.scrape(URL, ScrapeOptions(fresh=True))
+        assert site.recoveries == [URL, URL, URL]
+        assert site.pages == [URL, SIBLING, URL, URL]
+
+
+async def test_a_live_retry_after_outlasts_the_window_even_for_a_fresh_read(
+    monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None]
+) -> None:
+    site.retry = "900"
+    async with reader(monkeypatch, site) as engine:
+        await engine.scrape(URL)
+        advance(660)
+        limited = await engine.scrape(URL, ScrapeOptions(fresh=True))
+        assert (await engine.scrape(SIBLING, ScrapeOptions(fresh=True))).cached
+        assert site.pages == site.recoveries == [URL]
+        reply = render_document(limited)
+        assert "recovery failed 11 min ago" in reply.lower() and "UTC" in reply
+        assert "after the pause" in reply.lower() and "fresh=true" in reply
+        assert "Retry-After: 900" not in reply and "in 240 s" in reply
+        assert limited.meta["host_pause_host"] == "example-forum.com"
+        advance(60)
+        redisplayed = render_document(limited)
+        assert "in 180 s" in redisplayed and "Recovery failed 12 min ago" in redisplayed
+        advance(180)
+        expired = render_document(limited)
+        assert "reported pause has ended" in expired and "Recovery failed 15 min ago" in expired
+        assert "fresh=true" in expired and "After the pause" not in expired
+        await engine.scrape(URL, ScrapeOptions(fresh=True))
+        assert site.pages == site.recoveries == [URL, URL]
+
+
+async def test_an_address_pause_does_not_forbid_a_fresh_sibling(
+    monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None]
+) -> None:
+    site.retry, site.status = "900", 503
+    site.readable.add(SIBLING)
+    async with reader(monkeypatch, site) as engine:
+        await engine.scrape(URL)
+        advance(180)
+        assert (await engine.scrape(SIBLING, ScrapeOptions(fresh=True))).ok
+        assert site.pages == [URL, SIBLING]
+
+
+@pytest.mark.parametrize("changed", ["paid", "connected", "recovery-off"])
+async def test_a_different_reader_can_answer_the_sibling(
+    monkeypatch: pytest.MonkeyPatch, site: Site, changed: str
+) -> None:
+    async def connected(
+        url: str, options: ScrapeOptions, public: Document, deadline: float
+    ) -> SignedIn | None:
+        assert public.ok
+        return None
+
+    site.readable.add(SIBLING)
+    options = ScrapeOptions(fallback=changed == "paid", browser_recovery=changed != "recovery-off")
+    async with reader(monkeypatch, site) as engine:
+        await engine.scrape(URL)
+        with signed_in_scope(connected) if changed == "connected" else nullcontext():
+            assert (await engine.scrape(SIBLING, options)).ok
+    assert site.pages == [URL, SIBLING] and site.recoveries == [URL]
+
+
+async def test_a_copy_does_not_clear_the_origin_and_a_denial_still_wins(
+    monkeypatch: pytest.MonkeyPatch, site: Site, tmp_path: Path
+) -> None:
+    site.readable.add(SIBLING)
+    site.copy = True
+    async with reader(monkeypatch, site) as engine:
+        await engine.scrape(URL)
+        assert (await engine.scrape(SIBLING, ScrapeOptions(fresh=True))).ok
+        assert (await engine.scrape(URL)).cached
+        (tmp_path / "machine-policy.toml").write_text(
+            '[[policy]]\nhost="example-forum.com"\ndeny=true\n'
+        )
+        denied = await engine.scrape(URL)
+    assert denied.block and denied.block.kind == "policy_refused"
+    assert site.recoveries == [URL]
+
+
+async def test_a_new_daemon_can_still_use_an_existing_cached_challenge(
+    monkeypatch: pytest.MonkeyPatch, site: Site
+) -> None:
+    async with reader(monkeypatch, site) as engine:
+        await engine.scrape(URL)
+    async with reader(monkeypatch, site) as restarted:
+        answer = await restarted.scrape(URL)
+    assert answer.cached and answer.block and answer.block.kind == "cloudflare_challenge"
+    assert site.pages == site.recoveries == [URL]
+
+
+async def test_interleaved_reader_configurations_each_remember_their_failure(
+    monkeypatch: pytest.MonkeyPatch, site: Site
+) -> None:
+    site.retry = "0"
+    async with reader(monkeypatch, site) as engine:
+        for index, fallback in enumerate([False, True, False, True]):
+            blocked = await engine.scrape(URL, ScrapeOptions(fallback=fallback))
+            assert blocked.cached == (index >= 2)
+        assert site.recoveries == [URL, URL]
+        site.readable.add(SIBLING)
+        assert (await engine.scrape(SIBLING, ScrapeOptions(fresh=True))).ok
+        for fallback in (False, True):
+            assert not (await engine.scrape(URL, ScrapeOptions(fallback=fallback))).cached
+        assert site.recoveries == [URL] * 4

@@ -7,6 +7,14 @@ from urllib.parse import urlsplit
 from hearth.models import BlockInfo, Document
 
 RATE_LIMIT_STEP = "The site is rate limiting requests. Wait before retrying."
+RECOVERY_RATE_LIMIT_STEP = "Wait for the reported Retry-After before retrying."
+
+
+def recovery_evidence(evidence: str, age: int, *, sibling: bool) -> str:
+    elapsed = f"{age} s" if age < 60 else f"{age // 60} min"
+    where = " on another address at this origin" if sibling else ""
+    stop = "" if evidence.endswith((".", "!", "?")) else "."
+    return f"{evidence}{stop} Recovery failed {elapsed} ago{where}."
 
 
 def _reset_time(reset: float, *, compact_on: datetime | None = None) -> str:
@@ -48,9 +56,24 @@ def _reported_reset(document: Document) -> tuple[str, str | None, float] | None:
 
 def reported_pause(document: Document, now: datetime) -> BlockInfo | None:
     """Recompute the countdown when an earlier batch row or saved search is displayed."""
-    if pause := _reported_reset(document):
-        return _pause_block(*pause, now)
-    return None
+    if not (pause := _reported_reset(document)):
+        return None
+    block = _pause_block(*pause, now)
+    if evidence := document.meta.get("host_pause_recovery_evidence"):
+        age = max(0, int((now - document.fetched_at).total_seconds()))
+        evidence = recovery_evidence(evidence, age, sibling="host_pause_sibling" in document.meta)
+        step = document.meta.get("host_pause_recovery_step", "")
+        active = pause[2] > now.timestamp()
+        if not active and step == RECOVERY_RATE_LIMIT_STEP:
+            step = block.suggestion
+        retry = "After the pause, fresh=true" if active else "A scrape with fresh=true"
+        return block.model_copy(
+            update={
+                "evidence": f"{evidence} {block.evidence}",
+                "suggestion": f"{step} {retry} asks the site again.",
+            }
+        )
+    return block
 
 
 def pause_receipt(document: Document) -> tuple[str, str] | None:
@@ -82,6 +105,18 @@ class HostCooldown(PermissionError):
         if self.address:
             meta["host_pause_address"] = self.address
         return document.model_copy(update={"block": self.block, "meta": meta})
+
+    def describe_recovery(self, document: Document, *, sibling: bool) -> Document:
+        """Keep the earlier refusal alongside this reset so saved replies can age both."""
+        assert document.block is not None
+        details = {
+            "host_pause_recovery_evidence": document.block.evidence,
+            "host_pause_recovery_step": document.block.suggestion,
+        }
+        if sibling:
+            details["host_pause_sibling"] = "true"
+        receipt = self.describe(document.model_copy(update={"meta": {**document.meta, **details}}))
+        return receipt.model_copy(update={"block": reported_pause(receipt, self.observed)})
 
     def document(self, url: str) -> Document:
         return self.describe(

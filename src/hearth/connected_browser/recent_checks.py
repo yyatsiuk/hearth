@@ -1,4 +1,4 @@
-"""Short-lived records of origins that refused both readers in this daemon."""
+"""Short-lived records of failed public recovery and connected checks in this daemon."""
 
 import asyncio
 from collections import OrderedDict
@@ -7,13 +7,47 @@ from datetime import UTC, datetime
 from weakref import WeakKeyDictionary
 
 from hearth.connected_browser.origins import normalize_origin
+from hearth.egress.context import current_trace
 from hearth.engine.checks import unlock_command
 from hearth.engine.page_completeness import INCOMPLETE
-from hearth.models import BlockInfo, Diagnostics, Document
+from hearth.engine.signed_in import after_check
+from hearth.host_pause import HostCooldown, recovery_evidence
+from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions, Tier
 from hearth.policy import PolicyGate
+from hearth.ports import Gatekeeper
+from hearth.throttle import retry_after_seconds
 
 _TTL_S = 10 * 60
 _MAX_ORIGINS = 256
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryScope:
+    route: str
+    partition: str
+    fallback: bool
+    browser_http: bool
+    connected: bool
+
+    @classmethod
+    def for_read(cls, options: ScrapeOptions) -> "RecoveryScope":
+        trace = current_trace.get()
+        return cls(
+            trace.primary if trace else "direct",
+            trace.partition if trace else "",
+            bool(options.fallback),
+            bool(options.browser_http),
+            after_check.get() is not None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryFailure:
+    final_url: str
+    keep_s: float
+    tier: Tier
+    retry_after: str
+    warnings: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +57,7 @@ class RecentCheck:
     url: str
     block: BlockInfo
     http_status: int | None
+    recovery: RecoveryFailure | None = None
 
     def answer(self, url: str, copy: Document | None = None) -> Document:
         minutes = int((asyncio.get_running_loop().time() - self.when) // 60)
@@ -57,20 +92,87 @@ class RecentCheck:
             fetched_at=self.checked_at,
         )
 
+    def recovery_answer(self, url: str, age: int, pause: HostCooldown | None) -> Document:
+        failure = self.recovery
+        assert failure is not None
+        same = self.url == url
+        # A sibling was never visited. Do not quote the other page's text or URL as its own.
+        if same:
+            evidence = self.block.evidence
+        elif self.block.kind == "rate_limited":
+            evidence = "Recovery received a rate limit"
+        else:
+            evidence = f"The earlier result was {self.block.kind}"
+        step = self.block.suggestion.replace(unlock_command(self.url), unlock_command(url))
+        if pause is None:
+            evidence = recovery_evidence(evidence, age, sibling=not same)
+            step += " A scrape with fresh=true asks the site again."
+        document = Document(
+            url=url,
+            final_url=failure.final_url if same else url,
+            status="blocked",
+            cached=True,
+            tier=failure.tier,
+            http_status=self.http_status if same else None,
+            block=self.block.model_copy(update={"evidence": evidence, "suggestion": step}),
+            # Positive values described the original response. The scheduler supplies the
+            # current reset above; only an explicit zero is still meaningful verbatim.
+            meta={"retry_after": "0"} if same and failure.retry_after.strip() == "0" else {},
+            diagnostics=Diagnostics(attempts=0, warnings=failure.warnings),
+            fetched_at=self.checked_at,
+        )
+        return (
+            pause.describe_recovery(document, sibling=not same) if pause is not None else document
+        )
+
 
 class RecentChecks:
     def __init__(self) -> None:
-        self._origins: OrderedDict[str, RecentCheck] = OrderedDict()
+        # A connected check has no public-recovery scope. All scopes share the bound.
+        self._origins: OrderedDict[tuple[str, RecoveryScope | None], RecentCheck | None] = (
+            OrderedDict()
+        )
 
     def get(self, url: str) -> RecentCheck | None:
-        origin = _origin(url)
-        recent = self._origins.get(origin)
+        key = (_origin(url), None)
+        recent = self._origins.get(key)
         if recent is not None and asyncio.get_running_loop().time() - recent.when >= _TTL_S:
-            del self._origins[origin]
+            del self._origins[key]
             return None
         return recent
 
-    def remember(self, url: str, public: Document) -> None:
+    def recorded_recovery(self, url: str) -> bool:
+        """This daemon saw the refusal, even if a later success has since cleared it."""
+        origin = _origin(url)
+        return any(site == origin and scope is not None for site, scope in self._origins)
+
+    def failed_recovery(
+        self, url: str, options: ScrapeOptions, gate: Gatekeeper
+    ) -> Document | None:
+        key = (_origin(url), RecoveryScope.for_read(options))
+        recent = self._origins.get(key)
+        if recent is None or recent.recovery is None:
+            return None
+        failure = recent.recovery
+        now = asyncio.get_running_loop().time()
+        age = now - recent.when
+        if age >= failure.keep_s:
+            self._origins[key] = None
+            return None
+        # The scheduler saw the response headers. It owns the actual deadline and whether
+        # the server paused the whole hostname (429) or just the responding address.
+        pause = gate.cooldown_past(url, now) if isinstance(gate, PolicyGate) else None
+        if pause is None and (
+            age >= _TTL_S
+            or options.fresh
+            or (options.max_age_s is not None and age > options.max_age_s)
+        ):
+            return None
+        return recent.recovery_answer(url, int(age), pause)
+
+    def remember(
+        self, url: str, public: Document, *, recovery: ScrapeOptions | None = None
+    ) -> None:
         origin = _origin(url)
         if (
             not origin
@@ -79,26 +181,46 @@ class RecentChecks:
             or public.block is None
         ):
             return
-        self._origins[origin] = RecentCheck(
+        key = (origin, RecoveryScope.for_read(recovery) if recovery is not None else None)
+        retry = public.meta.get("retry_after", "")
+        failure = (
+            RecoveryFailure(
+                public.final_url,
+                max(_TTL_S, retry_after_seconds(retry)),
+                public.tier,
+                retry,
+                public.diagnostics.warnings,
+            )
+            if recovery is not None
+            else None
+        )
+        self._origins[key] = RecentCheck(
             asyncio.get_running_loop().time(),
             datetime.now(UTC),
             url,
             public.block,
             public.http_status,
+            failure,
         )
-        self._origins.move_to_end(origin)
+        self._origins.move_to_end(key)
         if len(self._origins) > _MAX_ORIGINS:
             self._origins.popitem(last=False)
 
     def clear_on_success(self, document: Document) -> None:
         if (
-            document.ok
+            self._origins
+            and document.ok
             and not document.cached
             and not document.meta.get("read_instead")
             and document.tier != "fallback"
             and not any(w.startswith(INCOMPLETE) for w in document.diagnostics.warnings)
         ):
-            self._origins.pop(_origin(document.final_url), None)
+            origin = _origin(document.final_url)
+            self._origins.pop((origin, None), None)
+            # Leave bounded markers so older SQLite blocks cannot undo the success.
+            for key in self._origins:
+                if key[0] == origin:
+                    self._origins[key] = None
 
 
 def _origin(url: str) -> str:
