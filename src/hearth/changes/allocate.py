@@ -1,7 +1,7 @@
 """Choose which release notes fit a character budget; pure, with exact size accounting.
 
-When every release's notes fit within the budget, all of them are kept unchanged. When
-they do not fit, notes are added in this order of preference (D4):
+Blocks shared by releases are printed once. When the resulting notes do not fit,
+they are added in this order of preference (D4):
 
 1. the newest release (newest stable release with notes, or newest pre-release if all
    releases are pre-releases);
@@ -19,10 +19,19 @@ into compact ranges (`8.3.1 to 8.3.8 (8 releases)`).
 
 from __future__ import annotations
 
+from collections import ChainMap
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from hearth.changes.notes import Block, render_blocks, rendered_chars
+from hearth.changes.notes import (
+    REPEATED,
+    Appearance,
+    Block,
+    including,
+    render_blocks,
+    rendered_chars,
+    repeat_markers,
+)
 from hearth.changes.ranges import collapse_versions
 from hearth.changes.versions import ReleaseKind, release_groups
 
@@ -79,13 +88,13 @@ def cut_marker(item: Item, kept: Sequence[int], *, shown_chars: int | None = Non
     return f"[notes cut: {omitted:,} of {total:,} chars left out{where}]"
 
 
-def entry_chars(item: Item, kept: Sequence[int]) -> int:
+def entry_chars(item: Item, kept: Sequence[int], markers: Sequence[int] = ()) -> int:
     """Exact rendered character length of one release entry for sorted `kept` indices."""
     shown = rendered_chars(item.blocks, kept)
     length = len(item.title) + 1 + shown
     if len(kept) < len(item.blocks):
         length += 1 + len(cut_marker(item, kept, shown_chars=shown))
-    return length
+    return length - sum(len(item.blocks[i].text) - len(REPEATED) for i in markers)
 
 
 def summary(items: Sequence[Item], collapsed: Sequence[int]) -> str:
@@ -163,6 +172,7 @@ class _Builder:
         self.budget = budget
         self.collapsed = collapsed
         self.kept: dict[int, set[int]] = {}
+        self.seen: dict[str, Appearance] = {}
         self.entry_lens: dict[int, int] = {}
         self.listing_len = self._compute_listing(())
 
@@ -173,6 +183,23 @@ class _Builder:
 
     def remaining(self) -> int:
         return self.budget - _body_len(self.entry_lens, self.listing_len)
+
+    def _candidate_lengths(
+        self,
+        seen: Mapping[str, Appearance],
+        index: int,
+        candidate: Sequence[int],
+        previous: Appearance | None,
+    ) -> dict[int, int]:
+        """Charge the first *displayed* release for the text, even if selected out of order."""
+        item = self.items[index]
+        markers = repeat_markers(seen, index, item.blocks, candidate)
+        lengths = {**self.entry_lens, index: entry_chars(item, candidate, markers)}
+        if previous and (owner := previous.first[0]) != index:
+            old = self.items[owner]
+            kept = sorted(self.kept[owner])
+            lengths[owner] = entry_chars(old, kept, repeat_markers(seen, owner, old.blocks, kept))
+        return lengths
 
     def try_keep(
         self,
@@ -186,8 +213,14 @@ class _Builder:
         if existing is not None and block in existing:
             return False
         candidate = sorted((existing or set()) | {block})
-        new_entry = entry_chars(self.items[index], candidate)
-        if cap is not None and new_entry > cap:
+        text = self.items[index].blocks[block].identity
+        previous = self.seen.get(text)
+        appearance = including(previous, index, block)
+        seen = ChainMap({text: appearance}, self.seen)
+        new_lens = self._candidate_lengths(
+            seen, index, candidate, previous if previous != appearance else None
+        )
+        if cap is not None and new_lens[index] > cap:
             return False
         if existing is not None:
             new_listing = self.listing_len
@@ -195,11 +228,11 @@ class _Builder:
             new_listing = opening_listing
         else:
             new_listing = self._compute_listing((*self.kept, index))
-        new_lens = {**self.entry_lens, index: new_entry}
         if _body_len(new_lens, new_listing) > self.budget:
             return False
         self.kept[index] = set(candidate)
-        self.entry_lens[index] = new_entry
+        self.seen[text] = appearance
+        self.entry_lens = new_lens
         self.listing_len = new_listing
         return True
 
@@ -218,11 +251,6 @@ class _Builder:
         # Adding the first block of `index` changes the left-out list the same way regardless
         # of which block is tried, so compute that new listing length once per `fill`.
         opening_listing = None if index in self.kept else self._compute_listing((*self.kept, index))
-        if opening_listing is not None:
-            # Skip immediately when even the title alone cannot fit with the new listing.
-            min_entry = len(self.items[index].title) + 2
-            if _body_len({**self.entry_lens, index: min_entry}, opening_listing) > self.budget:
-                return
         last_group = len(groups) - 1
         for g_idx, group in enumerate(groups):
             stop_on_miss = ordered_tail and g_idx == last_group
@@ -244,9 +272,7 @@ class _Builder:
 
 
 def allocate(items: Sequence[Item], budget: int) -> Plan:
-    full = _full_plan(items, budget)
-    if full is not None:
-        return full
+    """Allocate a shortened reply after the complete rendering has exceeded max_chars."""
     collapsed = _collapse_listing(items, budget)
     alloc = _Builder(items, budget, collapsed)
     visible = [i for i in range(len(items)) if i not in collapsed and items[i].blocks]
@@ -275,15 +301,6 @@ def allocate(items: Sequence[Item], budget: int) -> Plan:
     for i in prereleases:
         alloc.fill(i, groups[i])
     return alloc.plan()
-
-
-def _full_plan(items: Sequence[Item], budget: int) -> Plan | None:
-    kept = {i: frozenset(range(len(item.blocks))) for i, item in enumerate(items) if item.blocks}
-    entry_lens = {i: entry_chars(items[i], tuple(range(len(items[i].blocks)))) for i in kept}
-    listing_len = _joined_len([len(p) for p in _listing_parts(items, kept, ())])
-    if _body_len(entry_lens, listing_len) <= budget:
-        return Plan(kept=kept)
-    return None
 
 
 def _newest_need(items: Sequence[Item]) -> int:
@@ -385,10 +402,16 @@ def _allocate_minors(
 
 def render_body(items: Sequence[Item], plan: Plan) -> str:
     parts: list[str] = []
+    seen: dict[str, Appearance] = {}
+    for index, selected in plan.kept.items():
+        for b in selected:
+            text = items[index].blocks[b].identity
+            seen[text] = including(seen.get(text), index, b)
     for index in sorted(plan.kept):
         item = items[index]
         kept = sorted(plan.kept[index])
-        lines = [item.title, *render_blocks(item.blocks, kept)]
+        markers = set(repeat_markers(seen, index, item.blocks, kept))
+        lines = [item.title, *render_blocks(item.blocks, kept, markers=markers)]
         if len(kept) < len(item.blocks):
             lines.append(cut_marker(item, kept))
         parts.append("\n".join(lines))

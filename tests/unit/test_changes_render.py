@@ -454,3 +454,47 @@ def test_prerelease_with_and_without_final_release_in_range() -> None:
     tight_notes = _notes(render_changes(tight_report, 1800))
     assert "## 2.0.0 · " in tight_notes and "## 1.5.0 · " in tight_notes
     assert "## 3.0.0-beta.1 · " not in tight_notes
+
+
+def test_only_exact_blocks_from_another_shown_release_are_marked() -> None:
+    shared = "> Read the release guide before upgrading."
+    near = shared.replace("guide", "guides")
+    report = _report(
+        _release("2.1.0", 3, f"{shared}\n\n{shared}\n\n- Fresh feature"),
+        _release("2.0.1", 2, near + "\n\n" + shared),
+        _release("2.0.0", 1, shared + "\n\n- Different fix"),
+    )
+    for surface in ("cli", "mcp"):
+        notes = _notes(render_changes(report, source=surface))
+        assert notes.count(shared) == 1
+        assert near in notes
+        assert notes.count("[repeated above]") == 3
+        assert notes.index(shared) < notes.index("[repeated above]")
+
+
+def test_release_priority_can_select_a_later_appearance_first() -> None:
+    shared = "Users must upgrade the client first. " * 6
+    report = _report(
+        _release("2.1.0", 5, "- Newest"),
+        _release("1.9.1", 4, shared + "\n\n- Fix the query"),
+        _release("2.0.0", 3, shared + "\n\n### Migration\n" + FILLER * 35),
+    )
+    notes = _notes(render_changes(report, 1500))
+    assert notes.count(shared) == 1
+    assert notes.index(shared) < notes.index("[repeated above]")
+    assert notes.index("## 1.9.1") < notes.index(shared) < notes.index("## 2.0.0")
+
+
+def test_a_block_repeated_only_inside_one_release_is_untouched() -> None:
+    text = "Retry the update."
+    notes = _notes(render_changes(_report(_release("1.0", 1, f"{text}\n\n{text}"))))
+    assert notes.count(text) == 2
+    assert "[repeated above]" not in notes
+
+
+def test_repaired_fence_is_compared_as_written() -> None:
+    opened = "```txt\na sample"
+    closed = opened + "\n```"
+    notes = _notes(render_changes(_report(_release("2.0", 2, opened), _release("1.0", 1, closed))))
+    assert notes.count(closed) == 2
+    assert "[repeated above]" not in notes
