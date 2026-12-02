@@ -79,6 +79,9 @@ outgoing:
   enable_http2: true
 
 engines:
+  # December 2026, same captured answers before and after publisher ranking and site union.
+  # Exact pages in evals/search/official-first.yaml (36): first 17 -> 22, top three 21 -> 27,
+  # top ten 25 -> 29. All 17 firsts held. No inferred site search on 299 public pools.
   # 2026-12-01, isolated instance, same public questions per compared engine. On-topic
   # listings / listings returned (all raw positions; twelve Chinese, twelve Japanese,
   # twelve Korean queries on the three answering defaults, in that order):
