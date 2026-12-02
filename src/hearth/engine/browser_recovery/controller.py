@@ -8,6 +8,7 @@ from hearth.config import Settings
 from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.reader import RecoveryRead, read_with_artifact
 from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S
+from hearth.host_pause import RECOVERY_RATE_LIMIT_STEP
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
@@ -131,7 +132,7 @@ class BrowserRecovery:
                         "block": BlockInfo(
                             kind="rate_limited",
                             evidence="Recovery received a rate limit",
-                            suggestion="Wait for the reported Retry-After before retrying.",
+                            suggestion=RECOVERY_RATE_LIMIT_STEP,
                         ),
                         "markdown": "",
                     }
@@ -155,6 +156,18 @@ class BrowserRecovery:
     def _floor(self) -> float:
         # A configured limit below the floor is the operator's own choice of attempt.
         return min(MIN_ATTEMPT_S, self.settings.browser_recovery.timeout_s)
+
+
+def failed_recovery(document: Document) -> bool:
+    """A public reading that still ended blocked after an actual recovery attempt."""
+    return document.status == "blocked" and (
+        "browser_recovery_failed" in document.diagnostics.warnings
+        or (
+            document.block is not None
+            and document.block.kind == "rate_limited"
+            and (document.tier == "browser_recovery" or "recovery_main_statuses" in document.meta)
+        )
+    )
 
 
 def same_with_recovery(document: Document) -> bool:

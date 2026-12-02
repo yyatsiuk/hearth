@@ -368,18 +368,22 @@ class PolicyGate:
             update={"allowed": False, "reason": "Fallback requires a public network address"}
         )
 
-    def cooldown_past(self, url: str, deadline: float) -> HostCooldown | None:
+    def cooldown_past(
+        self, url: str, deadline: float, *, server_only: bool = False
+    ) -> HostCooldown | None:
         """After admission, before a network read: can it start by the loop deadline?"""
         address = normalize_url(url, keep_query=True)
         host = urlsplit(address).hostname
         assert host is not None
-        return self._cooldown_past(host, address, deadline)
+        return self._cooldown_past(host, address, deadline, server_only=server_only)
 
     def _cooldown_past(
-        self, host: str, address: str, deadline: float | None
+        self, host: str, address: str, deadline: float | None, *, server_only: bool = False
     ) -> HostCooldown | None:
         now = self._clock()
-        ready, paused_address = self._throttle.pause(host, address, now=now)
+        ready, paused_address = self._throttle.pause(
+            host, address, now=now, server_only=server_only
+        )
         remaining = ready - now
         # The scheduler clock may be injected. Compare durations, not clock origins.
         if (

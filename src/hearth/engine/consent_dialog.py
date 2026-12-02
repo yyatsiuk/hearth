@@ -17,7 +17,16 @@ _LOADING = re.compile(LOADING_TEXT, re.I)
 def _consent(node: Node) -> bool:
     if node.rect is None or node.styles.get("visibility") in {"hidden", "collapse"}:
         return False
-    if node.styles.get("opacity") == "0" or node.attrs.get("aria-hidden") == "true":
+    # aria-hidden only affects assistive technology. A banner can still be painted
+    # with a readable choice (Allbirds); a zero-area hidden template is not a wall.
+    if (
+        node.styles.get("opacity") == "0"
+        or node.styles.get("display") == "none"
+        or (
+            node.attrs.get("aria-hidden") == "true"
+            and (node.rect.width <= 0 or node.rect.height <= 0)
+        )
+    ):
         return False
     if not (
         node.tag == "dialog"
