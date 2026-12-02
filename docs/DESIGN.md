@@ -1043,7 +1043,7 @@ several homes in different places pass the per-call read cap.
 ### CLI
 
 `hearth scrape | outline | search | evidence | batch-search | batch-scrape | changes | map |
-crawl | crawl-status | mcp | setup | doctor | stats | unlock | passes | eval | daemon | library
+crawl | crawl-status | mcp | setup | doctor | stats | reads | unlock | passes | eval | daemon | library
 | cache | browser | recovery | offers`. `unlock` and `passes` have no MCP tool: a window opens
 only when a person asks for it. `outline`, `evidence`, `batch-scrape`, `map`, `crawl` and `changes` accept `--no-fallback --browser public` to exclude paid and signed-in reads.
 
@@ -1115,9 +1115,9 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.
-- Logs one JSON line per request to `~/.hearth/logs/hearthd.jsonl` (rotated at 10 MB, three
-  files, mode 0600): host, tier, status, block kind, milliseconds, words, cache hit, read
-  steps. No page content.
+- `logs/hearthd.jsonl` records request metadata and read steps (10 MB, three backups, mode 0600).
+- `logs/reads/reads-YYYY-MM-DD.jsonl` records each page's hosts, UTC start, duration, tier, status, block, cache hit, words and egress. Searches record their result count and status.
+  Each row includes the surface, command and socket peer's process chain. `hearth reads` groups the records. The daemon retains 90 UTC dates with mode 0600 (see SECURITY.md).
 - `hearth stats` reads the log: success rate by host and tier, block kinds, empty searches.
   `hearth doctor` checks Chrome, the daemon, the cache, a fresh read of `https://example.com`,
   PDF OCR, HTTP first and one search; `--verbose` adds policy, routing and each engine,
