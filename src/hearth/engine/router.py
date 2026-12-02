@@ -1148,6 +1148,17 @@ class Engine:
                 else None
             )
             result = await self._read_page(page, reader, url, options, deadline, public=not used)
+            block = result.document.block
+            if block and block.kind == "not_rendered":
+                # An exception elsewhere on a readable page does not invalidate the reading.
+                errors = await page.page_errors(filter="since-navigation")
+                if errors and (message := " ".join(str(errors[0]).split())[:240]):
+                    block = block.model_copy(
+                        update={"evidence": f"{block.evidence} Page script: {message}"}
+                    )
+                    result = replace(
+                        result, document=result.document.model_copy(update={"block": block})
+                    )
             if observed and result.snapshot:
                 document = await observed.enrich(
                     result.document, result.snapshot, request_deadline(deadline)
