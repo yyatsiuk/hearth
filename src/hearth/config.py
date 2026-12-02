@@ -27,6 +27,7 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from hearth.cache_maintenance import private_database
 from hearth.config_tuning import TuningSection, log_once
 from hearth.connected_browser.limits import (
     ConnectedProductPages,
@@ -633,7 +634,8 @@ class Paths(BaseModel):
 
     @property
     def cache_db(self) -> Path:
-        return self.home / "cache.db"
+        # The ledger or HTTP-first host store can be the first user of a new home.
+        return private_database(self.home / "cache.db")
 
     @property
     def log_file(self) -> Path:

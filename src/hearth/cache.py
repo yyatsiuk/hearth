@@ -136,7 +136,9 @@ class SQLiteCache:
         *,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self.path = path if path is not None else paths().cache_db
+        self.path = (
+            cache_maintenance.private_database(path) if path is not None else paths().cache_db
+        )
         self.settings = settings or CacheSettings()
         self._clock = clock
         self._lock = threading.Lock()
