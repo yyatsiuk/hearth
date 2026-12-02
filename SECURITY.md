@@ -30,6 +30,19 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   random token and is labelled untrusted. Agents must treat it as data.
 - **File writes.** `save_to` and `out_dir` are confined to the client's working directory,
   temp directories, `$HEARTH_HOME/out` and configured roots, with symlink escapes refused.
+- **Local cache.** `$HEARTH_HOME/cache.db` holds page text, URLs, retained PDF, workbook or publisher
+  inputs, and search queries and results. By default ordinary pages last 24 hours, files
+  and published transcripts 7 days, and searches 15 minutes. Blocks, incomplete readings,
+  substitute copies and the site's own 404/410 last up to 10 minutes. Stock lasts up to
+  1 minute, weather alerts 30 seconds and forecasts 5 minutes. Other time-sensitive
+  publisher records last 1 minute, 5 minutes or 1 hour, depending on the feed.
+  Expiry stops reuse immediately. After a write or daemon startup, maintenance usually
+  removes expired rows and their inputs within a minute. It yields to writers, zeroes the
+  deleted content and truncates the SQLite write-ahead log once open readers release it.
+  A stopped or idle daemon can leave expired rows on disk until the next pass.
+  The database, its `-wal` and `-shm` files and both maintenance locks are mode 0600.
+  Run `hearth cache clear` to remove all cached readings, inputs and searches. Credit
+  accounting and HTTP-first host records have no time expiry and survive clearing.
 - **Secrets.** Provider and proxy credentials are references (`env:`, `keychain:`, the
   Firecrawl CLI file), never stored values, and never reach output, cache or logs. Logs
   hold no page content or URL query strings.

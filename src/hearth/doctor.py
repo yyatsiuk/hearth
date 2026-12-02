@@ -265,7 +265,7 @@ def _http_first_check(settings: Settings) -> Check:
         )
     try:
         hosts, trusted = HostRecords().counts()
-    except sqlite3.Error as exc:
+    except (OSError, sqlite3.Error) as exc:
         detail = f"On; the host record could not be read ({type(exc).__name__})"
         return Check(name="HTTP first", passed=True, detail=detail)
     detail = f"On; {trusted} of {hosts} hosts with a record are read over plain HTTP"
