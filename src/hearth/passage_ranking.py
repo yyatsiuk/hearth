@@ -5,7 +5,7 @@ import re
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cache
 from heapq import heapify, heappop, heappush
 from itertools import chain, pairwise
@@ -15,16 +15,12 @@ from hearth.passage_announced import announced
 from hearth.passage_blocks import (
     Block,
     assemble,
-    is_list_item,
     prefix,
     table_passages,
     without_captions,
 )
-from hearth.passage_english import question_forms
 from hearth.passage_field_values import stated
-from hearth.passage_headed import link_strip
 from hearth.passage_literal import asked_words
-from hearth.passage_question_words import content_query
 from hearth.passage_spelling import grouped_digits, substring_word
 from hearth.passage_units import Unit, passages, units
 from hearth.passage_value_runs import value_runs
@@ -70,14 +66,7 @@ _REFERENCE = re.compile(
 )
 
 
-_OPTION = re.compile(r"(?<![\w-])--?[a-z][\w-]*(?:\.[\w-]+)*")
-_DATED_NOUN = re.compile(r"\b(?:what|which) ((?:1[0-9]|20)\d{2}) ([a-zA-Z]+)\b", re.I)
-_UPPER_PHRASE = re.compile(r"(?<!\w)[A-Z]{2,}(?:[ \t]+[A-Z]{2,})+(?!\w)")
-
-
-def _plain(text: str, *, identifiers: bool = False) -> str:
-    if identifiers and "<sub>" in text:
-        text = re.sub(r"(?<=[a-zA-Z])<sub>([a-zA-Z0-9]+)</sub>", r"_\1", text)
+def _plain(text: str) -> str:
     text = compatible(text)
     if text.isdecimal():
         return text
@@ -88,17 +77,13 @@ def _plain(text: str, *, identifiers: bool = False) -> str:
         # ("Saturday%2C+November+28") are not the page's text. A calendar link's
         # address outranked Pike Place Market's own times (2026-11-26).
         text = _CUT_LINK.sub(" ", text)
-    if identifiers:
-        return text.casefold().replace(r"\_", "_")
     if not text.islower():
         text = _ACRONYM.sub(r"\1 \2", _CAMEL.sub(r"\1 \2", text))
     return text.casefold().replace(r"\_", " ").replace("_", " ")
 
 
-def _pattern(
-    query: str, *, focused: bool = False, aliases: dict[str, str] | None = None
-) -> re.Pattern[str]:
-    plain = _plain(query, identifiers=focused)
+def _pattern(query: str) -> re.Pattern[str]:
+    plain = _plain(query)
     runs: list[str] = []
     if substring_word(plain):
         words = asked_words(plain)
@@ -106,35 +91,19 @@ def _pattern(
         plain = " ".join(w for w in words if not substring_word(w))
     # The shared tokenizer preserves C++ and dotted names. Also search the component words,
     # except a short number: "10" of "10-Q" matched milestone 10 in a filing's tables.
-    # An option is an exact name, including its hyphens. Its interior words must
-    # not vote for an option with a different prefix or suffix.
-    options = _OPTION.findall(plain) if focused else []
-    terms = set(tokens(_OPTION.sub(" ", plain) if options else plain))
-    if not focused:
-        terms.update(
-            w for w in tokens(re.sub(r"[.-]", " ", plain)) if not (w.isdecimal() and len(w) < 3)
-        )
+    parts = {w for w in tokens(re.sub(r"[.-]", " ", plain)) if not (w.isdecimal() and len(w) < 3)}
+    terms = set(tokens(plain)) | parts
     terms.update(w for w in script_words(plain) if not w.isascii())
     terms -= _QUERY_HELPERS
-    if focused and "_" in plain:
-        # Single-letter variables beside a subscripted name ("h and d_model")
-        # are part of the question even though the search tokenizer drops them.
-        terms.update(re.findall(r"\b[b-hj-z]\b", plain))
-    if not terms and not runs and not options:
+    if not terms and not runs:
         return re.compile(r"(?!)")
-    if aliases:
-        terms.update(w for w, asked in aliases.items() if asked in terms)
     ordered = sorted(terms, key=lambda w: (-len(w), w))
     # A word of a script written without spaces sits inside a run of letters ("地址" in
     # "大厅地址"): it needs no word boundary, which a spaced word does. A vowel sign is part
     # of a Hindi word: "कर" is not a word of "करें".
     # Match each printed run as a contiguous substring, never as scattered bigrams.
     bare = [re.escape(w) for w in sorted(set(runs), key=lambda w: (-len(w), w))]
-    dotted = {w for w in ordered if focused and re.search(r"\w\.\w", w)}
-    bounded = [re.escape(w) for w in ordered if w not in dotted and not substring_word(w)]
-    bare.extend(r"(?<!\w)(?<!\w\.)" + re.escape(w) + r"(?!\w|\.\w)" for w in sorted(dotted))
-
-    bare.extend(r"(?<![\w-])" + re.escape(option) + r"(?![\w-]|\.\w)" for option in options)
+    bounded = [re.escape(w) for w in ordered if not substring_word(w)]
     edge = WORD_OR_MARK if not plain.isascii() else r"\w"
     around = f"(?<!{edge})(?:" + "|".join(bounded) + f")(?!{edge})"
     return re.compile("|".join(([around] if bounded else []) + bare))
@@ -154,20 +123,14 @@ _EMPTY = Hit(frozenset(), 0.0, ())
 
 
 def _matcher(
-    query: str,
-    required: re.Pattern[str] | None = None,
-    printed: Sequence[str] = (),
-    *,
-    focused: bool = False,
+    query: str, required: re.Pattern[str] | None = None, printed: Sequence[str] = ()
 ) -> Callable[[str], Hit]:
     query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
-    words = grouped_digits(content_query(query) if focused else query)
+    words = grouped_digits(query)
     numbers = any(c.isdecimal() for c in words)
     for phrase in printed:
         words = words.replace(phrase, " ")
-    aliases = question_forms(words) if focused else {}
-    pattern = _pattern(words, focused=focused, aliases=aliases)
-    upper = [m[0].casefold() for m in _UPPER_PHRASE.finditer(query)] if focused else []
+    pattern = _pattern(words)
     # "Figure 9" names one figure; its number alone is too short a word to be matched.
     named = (m[0] for m in _REFERENCE.finditer(_plain(query)))
     phrases = {
@@ -176,12 +139,7 @@ def _matcher(
         if p.strip()
     }
 
-    query_matches = pattern.findall(_plain(words, identifiers=focused))
-
-    def term(m: re.Match[str]) -> str:
-        return aliases.get(m[0], m[0])
-
-    query_pairs = set(pairwise(query_matches))
+    query_pairs = set(pairwise(pattern.findall(_plain(words))))
     # "401(k)" names a plan; "$401" in a table is an amount. A number the question does
     # not write as money does not match money (irs.gov Publication 15-T, 2026-11-26).
     money = {m[1] for m in _MONEY.finditer(grouped_digits(_plain(query)))}
@@ -202,28 +160,19 @@ def _matcher(
             return _EMPTY
         # A photo caption repeats the product name once per photo. It is never the answer,
         # and it outranked a listing's own price lines (cars.com results, 2026-11-25).
-        plain = _plain(without_captions(text), identifiers=focused)
+        plain = _plain(without_captions(text))
         if numbers:
             plain = grouped_digits(plain)
         found = [m for m in pattern.finditer(plain) if counted(plain, m)]
         quoted = tuple(p for p, regex in phrases.items() if regex.search(plain))
         if not found and not references and not quoted:
             return _EMPTY
-        occurrences = tuple(term(m) for m in found) + quoted + references
+        occurrences = tuple(m[0] for m in found) + quoted + references
         # Nearby terms in the caller's order distinguish an explanation of a concept
         # from unrelated mentions scattered down a long list of links.
-        pairs = {(term(a), term(b)) for a, b in pairwise(found) if b.start() - a.end() <= 24}
+        pairs = {(a[0], b[0]) for a, b in pairwise(found) if b.start() - a.end() <= 24}
         proximity = 1 + 0.15 * min(4, len(query_pairs & pairs))
-        if upper:
-            # An explained inline name carries stronger evidence than one occurrence
-            # of the same words in a long grammar or a declaration.
-            count = max(plain.count(phrase) for phrase in upper)
-            proximity += min(3, count) * 0.6
-            if any(f"`{phrase}`" in plain for phrase in upper):
-                proximity += 0.6
         visible = min(1, 0.2 + len(plain) / max(1, len(text)))
-        if focused and len(plain.split()) >= 12:
-            visible = 0.8 + 0.2 * visible
         # Bare labels can name a topic with very little information about it.
         substance = 0.55 + 0.45 * min(1, len(plain.split()) / 12)
         return Hit(frozenset(occurrences), proximity * visible * substance, occurrences)
@@ -378,9 +327,6 @@ class Evidence:
     weights: dict[str, float]
     headings: dict[int, float]
     hits: list[Hit]
-    weak: bool = False
-    common: Terms = frozenset()
-    titles: dict[int, Terms] | None = None
 
 
 def _hit(block: Block, match: Callable[[str], Hit]) -> Hit:
@@ -416,8 +362,6 @@ def _evidence(
     page: tuple[Block, ...],
     match: Callable[[str], Hit],
     corpus: tuple[int, Counter[str]] | None = None,
-    *,
-    focused: bool = False,
 ) -> Evidence:
     hits = _carried(page, [_hit(b, match) for b in page], match)
     body = [hit.terms for hit in hits]
@@ -433,40 +377,14 @@ def _evidence(
         for h in leaves
         if scopes[h.number] <= len(page) / 2 and (terms := match(h.title).terms)
     }
-    if focused:
-        # A word repeated throughout one long chapter is specific to that chapter.
-        # On a flat page each paragraph instead serves as its own comparison passage.
-        sections: dict[int, set[str]] = {}
-        for block, terms in zip(page, body, strict=True):
-            number = block.path[-1].number if block.path else 0
-            section = sections.setdefault(number, set())
-            section.update(terms)
-        if len(sections) >= 3:
-            size = len(sections)
-            df = Counter(
-                w for n, found in sections.items() for w in found | local.get(n, frozenset())
-            )
     words = set(df).union(*local.values())
-    rarity = {w: math.log1p((size - df[w] + 0.5) / (df[w] + 0.5)) for w in words}
-    common = frozenset(w for w in words if 2 * df[w] > size) if focused else frozenset()
-    if focused:
-        weights = {w: 0.15 + idf for w, idf in rarity.items()}
-        # Field names and mathematical subscripts identify the requested object.
-        # The individual words of the surrounding question often appear elsewhere.
-        for word in weights:
-            if "_" in word or re.search(r"\w\.\w", word):
-                weights[word] *= 2.5
-            elif word.isdecimal() and len(word) > 2:
-                # A printed measurement or year can locate a passage on its own.
-                weights[word] *= 1.5
-    else:
-        weights = {w: 0.35 + math.sqrt(idf) for w, idf in rarity.items()}
+    weights = {w: 0.35 + math.sqrt(math.log1p((size - df[w] + 0.5) / (df[w] + 0.5))) for w in words}
     # A literal phrase is a separately coverable feature even after its words have appeared.
     for word in weights:
         if word.startswith('"'):
             weights[word] *= 1 + min(3, len(word.split()) / 2)
     headings = {n: sum(weights[w] for w in sorted(terms)) for n, terms in local.items()}
-    return Evidence(body, weights, headings, hits, common=common, titles=local if focused else None)
+    return Evidence(body, weights, headings, hits)
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,31 +431,9 @@ def _scorer(page: tuple[Block, ...], evidence: Evidence) -> Callable[[Unit], Can
             if evidence.body[i]
             else next(page[j].start for j in unit.indices if evidence.body[j])
         )
-        score = (body + 0.4 * min(weight, context)) * quality
-        if evidence.titles is not None:
-            title = evidence.titles.get(section, frozenset())
-            gained = title.difference(terms)
-            terms = tuple(sorted((*terms, *gained)))
-            extra = sum(evidence.weights[w] for w in sorted(gained))
-            # The heading travels with every paragraph in its section, so a
-            # question qualifier already there need not retrieve a second section.
-            weight += extra
-            score += extra
-            # Terms co-occurring in one paragraph describe the same fact more
-            # reliably than terms scattered between a sample and its introduction.
-            together = max(sum(evidence.weights[w] for w in sorted(hit.terms)) for hit in hits)
-            score += together
-            if (
-                len(unit.indices) == 2
-                and page[i].text.startswith(" ")
-                and is_list_item(page[i].text)
-            ):
-                score += together / 4
-            if all(link_strip(page[j].text) for j in unit.indices):
-                # Link labels are pointers. Keep them available when they are the only
-                # match, but prefer prose explaining the same topic when it is present.
-                score *= 0.12
-        return Candidate(unit, section, terms, weight, score, start)
+        return Candidate(
+            unit, section, terms, weight, (body + 0.4 * min(weight, context)) * quality, start
+        )
 
     return score
 
@@ -577,35 +473,6 @@ def _unique(page: tuple[Block, ...], candidates: Iterable[Unit]) -> Iterator[Uni
             yield unit
 
 
-def _isolated_subject(
-    query: str, page: tuple[Block, ...], evidence: Evidence, match: Callable[[str], Hit]
-) -> Candidate | None:
-    # If "the properties of X" names X in just one place, and that passage has
-    # none of the properties, quoting an unrelated value would imply a false link.
-    subject = re.search(r"\b(?:of|for)\s+([\w-]+)\s*\?\s*$", query, re.I)
-    if not subject:
-        return None
-    terms = match(subject[1]).terms
-    if not terms or not match(query).terms - terms:
-        return None
-    places = [i for i, hit in enumerate(evidence.body) if terms <= hit]
-    if len(places) != 1:
-        return None
-    index = places[0]
-    block = page[index]
-    if not is_list_item(block.text) or not any(
-        terms <= match(link[1]).terms for link in _LINK.finditer(block.text)
-    ):
-        return None
-    # A link in a list points elsewhere. Keep nearby details if the same item
-    # (or its heading) actually states another part of the question here.
-    context = page[max(0, index - 1) : index + 2]
-    nearby = (p.text for p in context if p.path == block.path)
-    if any(match(text).terms - terms for text in chain(nearby, (h.title for h in block.path))):
-        return None
-    return _scorer(page, evidence)(Unit((index,)))
-
-
 def rank(
     page: tuple[Block, ...],
     query: str,
@@ -614,35 +481,11 @@ def rank(
     *,
     required: re.Pattern[str] | None = None,
     phrases: bool = False,
-    focused: bool = False,
 ) -> tuple[list[Candidate], Evidence]:
     # Only the passages a reply shows use phrase-only matching. A focused answer is
     # compared with competing passages by their words, as before.
-    match = _matcher(
-        query, required, _printed_phrases(page, query) if phrases else (), focused=focused
-    )
-    ranked, evidence = _rank(page, _evidence(page, match, focused=focused), limit, copies)
-    if focused and ranked:
-        if candidate := _isolated_subject(query, page, evidence, match):
-            return [candidate], replace(evidence, weak=True)
-        best = ranked[0]
-        # Widely shared words can be a whole question. They give a poor partial
-        # match only when the caller also asked about terms the passage misses.
-        asked = match(query).terms
-        # "Which 1980 report ...?" identifies one dated work. A second report in
-        # another chapter cannot contribute solely by repeating the requested action.
-        if dated := _DATED_NOUN.search(query):
-            qualifier = match(dated[0]).terms
-            if (
-                qualifier.issubset(best.terms)
-                and len(re.findall(r"\b(?:1[0-9]|20)\d{2}\b", query)) == 1
-            ):
-                ranked = [c for c in ranked if c.section == best.section or dated[1] in c.terms]
-        weak = not asked.issubset(best.terms) and (
-            set(best.terms) <= evidence.common or len(best.terms) * 3 < len(asked)
-        )
-        evidence = replace(evidence, weak=weak)
-    return ranked, evidence
+    match = _matcher(query, required, _printed_phrases(page, query) if phrases else ())
+    return _rank(page, _evidence(page, match), limit, copies)
 
 
 def _printed_phrases(page: tuple[Block, ...], query: str) -> tuple[str, ...]:
@@ -687,29 +530,6 @@ def rank_collection(
     return [_rank(page, _evidence(page, match, corpus), limit, {}) for page in pages]
 
 
-def _answer_units(page: tuple[Block, ...], hits: list[Terms], limit: int) -> Iterator[Unit]:
-    """Neighbouring prose can cover two parts of a question in one passage."""
-    for i, (left, right) in enumerate(pairwise(page)):
-        if not hits[i] or not right.text or right.path != left.path or left.kind != "prose":
-            continue
-        if right.kind != "prose" or len(left.text) + len(right.text) + 2 > min(limit, 1600):
-            continue
-        a, b = hits[i], hits[i + 1]
-        # The body under a nested list item is part of that item even if it adds
-        # no literal word of the question. Start at the item, not at its outer list.
-        nested = is_list_item(left.text) and left.text.startswith(" ")
-        continuation = (
-            nested
-            and not is_list_item(right.text)
-            and (
-                len(right.text) - len(right.text.lstrip())
-                > len(left.text) - len(left.text.lstrip())
-            )
-        )
-        if continuation or (len(a & b) >= 2 and a - b and b - a):
-            yield Unit((i, i + 1))
-
-
 def _rank(
     page: tuple[Block, ...], evidence: Evidence, limit: int, copies: dict[int, str]
 ) -> tuple[list[Candidate], Evidence]:
@@ -746,8 +566,6 @@ def _rank(
         if weight(terms) >= floor or not terms.issubset(shared):
             anchors.append(unit)
     candidates = passages(page, anchors, limit, copies)
-    if evidence.titles is not None:
-        candidates = chain(candidates, _answer_units(page, evidence.body, limit))
     if not copies:
         candidates = _unique(page, candidates)
     ranked = list(map(_scorer(page, evidence), candidates))
@@ -780,7 +598,6 @@ def choose[T: Candidate](
     take: Callable[[T], Terms],
     *,
     novelty: float = 0.75,
-    focused: bool = False,
     answered: Iterable[str] = (),
 ) -> None:
     """Lazy greedy: coverage can only decrease a candidate's priority after a successful fit."""
@@ -796,10 +613,6 @@ def choose[T: Candidate](
         unseen = sum(weights[w] for w in c.terms if w not in covered)
         # A new facet can justify a weaker passage once. For repeats, compare intrinsic
         # relevance with the best passage actually shown, before any novelty discount.
-        # In the section IDF scale used by focused reads, a weight below log(2)
-        # plus the floor means the term occurs in a majority of the page sections.
-        if focused and covered and (unseen < 0.84 or c.score < best_shown / 2):
-            continue
         if not unseen and c.score < best_shown / 4:
             continue
         # Keep some value for a second explanation. New vocabulary and a fresh section

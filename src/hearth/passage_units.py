@@ -154,7 +154,7 @@ def _continuation(page: tuple[Block, ...], i: int) -> int | None:
     return None
 
 
-def printed_paragraph(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
+def _printed_paragraph(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
     """Lines of one printed paragraph, each its own block, read as that paragraph."""
     if not _open_line(page[i]) or (i and _open_line(page[i - 1])):
         return None
@@ -271,7 +271,7 @@ def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> It
             yield captioned
             i = captioned.indices[-1] + 1
             continue
-        if printed := printed_paragraph(page, i, limit):
+        if printed := _printed_paragraph(page, i, limit):
             yield printed
             # Page numbers and floating captions inside it still compete on their own.
             yield from (

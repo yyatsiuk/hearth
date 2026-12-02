@@ -626,7 +626,7 @@ def validate_offset(query: str | None, offset: int | None) -> None:
 
 
 def _cited_selection(
-    doc: Document,
+    markdown: str,
     query: str,
     limit: int,
     citation: str,
@@ -634,20 +634,15 @@ def _cited_selection(
     seen: History | None,
 ) -> Selection:
     """Passages for the room a record's citation leaves."""
-    markdown = doc.markdown
     if not citation:
-        return selection(markdown, query, limit, names=names, seen=seen, title=doc.title or "")
+        return selection(markdown, query, limit, names=names, seen=seen)
     title, _, lines = citation.partition("\n\n")
     # An excerpt under the document's own title carries that title as its first heading,
     # and the reply prints it once. Charge it once, so the passages keep that room.
-    lean = selection(
-        markdown, query, limit - len(lines) - 2, names=names, seen=seen, title=doc.title or ""
-    )
+    lean = selection(markdown, query, limit - len(lines) - 2, names=names, seen=seen)
     if lines and title in lean.excerpt.text.split("\n\n"):
         return lean
-    return selection(
-        markdown, query, limit - len(citation) - 2, names=names, seen=seen, title=doc.title or ""
-    )
+    return selection(markdown, query, limit - len(citation) - 2, names=names, seen=seen)
 
 
 _TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
@@ -756,7 +751,7 @@ def _passage_lines(
     citation = record.reference if record else ""
     if len(citation) + 2 >= limit:
         citation = ""
-    chosen = _cited_selection(doc, query, limit, citation, names, seen)
+    chosen = _cited_selection(doc.markdown, query, limit, citation, names, seen)
     excerpt = chosen.excerpt
     if seen is not None:
         remember(seen, chosen.visible, _line(doc.url))
@@ -818,16 +813,16 @@ def _match_notes(chosen: Selection, absence: str) -> list[str]:
         )
         absent = f": {absence}" if absence else "."
         lines.append("Nothing matched the query" + absent + (what if excerpt.text else ""))
+        if excerpt.shown_words < excerpt.total_words:
+            section_hint = "section (CLI: --section)" if sizing() else arg("section")
+            lines.append(
+                f"Next step: ask again with words this page uses, read one heading's section"
+                f" with {section_hint}, or omit {arg('query')} to read the page in order."
+                if command() == "scrape"
+                else "Read a heading with " + scrape_step('section="N"', "--section N") + "."
+            )
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
-    if excerpt.weak or (not excerpt.matched and not chosen.earlier):
-        lines.append(
-            ("No passage matched well. " if excerpt.matched else "")
-            + words(
-                "Use outline(url) to see the headings.",
-                "Run hearth outline URL to see the headings.",
-            )
-        )
     if excerpt.matched and absence:
         lines.append(absence[0].upper() + absence[1:])
     return lines
@@ -839,8 +834,6 @@ def _section_choices(more: tuple[str, ...], count: int) -> str:
         if count
         else "More matching sections"
     )
-    if count > len(more) and more:
-        label = f"{len(more)} more matching sections ({count} total)"
     if not more:
         return label + "."
     if command() != "scrape":

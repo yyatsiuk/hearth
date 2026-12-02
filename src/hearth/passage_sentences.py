@@ -1,4 +1,4 @@
-"""Break oversized passages at whitespace or sentence endings outside bracketed expressions."""
+"""Break oversized passages only at whitespace outside a bracketed expression."""
 
 import re
 from bisect import bisect_right
@@ -11,12 +11,11 @@ _ABBREVIATION = re.compile(
     r"(?<!\w)(?:(?:[A-Za-z]\.){2,}|(?:approx|vs|fig|no|dr|mr|mrs|ms|prof|etc|et al)\.)\Z",
     re.I,
 )
-_CJK_END = "。\uff01\uff1f"
-_BREAK = re.compile(r"[()\[\]{}。\uff01\uff1f]|\s+")
+_BREAK = re.compile(r"[()\[\]{}]|\s+")
 _CLOSE = {"(": ")", "[": "]", "{": "}"}
 
 
-def prose_breaks(text: str) -> Iterator[tuple[int, int, bool]]:
+def _breaks(text: str) -> Iterator[tuple[int, int, bool]]:
     closing: list[str] = []
     for token in _BREAK.finditer(text):
         mark = token[0]
@@ -24,15 +23,11 @@ def prose_breaks(text: str) -> Iterator[tuple[int, int, bool]]:
             closing.append(_CLOSE[mark])
         elif closing and mark == closing[-1]:
             closing.pop()
-        elif not closing and mark in _CJK_END and token.end() < len(text):
-            # Han and Kana sentences often meet at punctuation with no whitespace.
-            if not text[token.end()].isspace():
-                yield token.end(), token.end(), True
         elif not closing and mark.isspace() and token.start() and token.end() < len(text):
             at = token.start()
             if text[at - 1] == "." and _ABBREVIATION.search(text[max(0, at - 24) : at]):
                 continue
-            yield at, token.end(), text[at - 1] in ".!?" + _CJK_END
+            yield at, token.end(), text[at - 1] in ".!?"
 
 
 def prose_parts(text: str, limit: int, before_example: bool = False) -> Iterator[tuple[int, str]]:
@@ -41,7 +36,7 @@ def prose_parts(text: str, limit: int, before_example: bool = False) -> Iterator
         if text:
             yield 0, text
         return
-    boundaries = list(prose_breaks(text))
+    boundaries = list(_breaks(text))
     words = [at for at, _, _ in boundaries]
     sentences = [(end, at) for at, end, sentence in boundaries if sentence]
     # Reserve the last sentence introducing an example, even when the paragraph fits.
