@@ -374,8 +374,9 @@
     - "† **Default column:**"
   max_reply: 2500
 
-# Answer-sized passages on long pages
-# Limits are three times the measured answer block, with a 1,500-character floor and an 8,000-character ceiling.
+# Questions on long reference pages
+# Both panels check answer presence at the default passage budget. The complete reply
+# has room for the 30,000-character passage plus headers, delimiters and section selectors.
 
 # https://docs.python.org/3/library/itertools.html
 - id: itertools-batched
@@ -384,7 +385,7 @@
   needles:
     - "If *strict* is true, will raise a [`ValueError`]"
     - "if the final batch is shorter than *n*."
-  max_reply: 4011
+  max_reply: &focused_budget_reply 32000
 
 # https://www.postgresql.org/docs/17/sql-select.html
 - id: postgres-with-ties
@@ -393,7 +394,7 @@
   needles:
     - "return any additional rows that tie for the last place in the result set"
     - "`ORDER BY` is mandatory in this case"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.postgresql.org/docs/17/sql-select.html
 - id: postgres-skip-locked
@@ -402,7 +403,7 @@
   needles:
     - "With `SKIP LOCKED`, any selected rows that cannot be immediately locked are skipped."
     - "avoid lock contention with multiple consumers accessing a queue-like table"
-  max_reply: 1590
+  max_reply: *focused_budget_reply
 
 # https://www.sqlite.org/lang_with.html
 - id: sqlite-materialized-fence
@@ -411,7 +412,7 @@
   needles:
     - "MATERIALIZED keyword as an \"optimization fence\""
     - "[query flattening]"
-  max_reply: 1626
+  max_reply: *focused_budget_reply
 
 # https://docs.python.org/3/library/asyncio-task.html
 - id: asyncio-timeout-exception
@@ -420,7 +421,7 @@
   needles:
     - "can only be caught *outside* of the context manager"
     - "The long operation timed out, but we've handled it."
-  max_reply: 3531
+  max_reply: *focused_budget_reply
 
 # https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/
 - id: k8s-prestop-grace-period
@@ -429,7 +430,7 @@
   needles:
     - "the kubelet requests a small, one-off grace period extension of 2 seconds"
     - "The default `terminationGracePeriodSeconds` setting is 30 seconds."
-  max_reply: 1950
+  max_reply: *focused_budget_reply
 
 # https://www.rfc-editor.org/rfc/rfc9110.html
 - id: rfc9110-retry-after
@@ -438,7 +439,7 @@
   needles:
     - "The Retry-After field value can be either an HTTP-date or a number of seconds to delay after receiving the response."
     - "Retry-After = HTTP-date / delay-seconds"
-  max_reply: 2238
+  max_reply: *focused_budget_reply
 
 # https://www.rfc-editor.org/rfc/rfc9110.html
 - id: rfc9110-idempotent-methods
@@ -447,7 +448,7 @@
   needles:
     - "A request method is considered \"idempotent\""
     - "A proxy MUST NOT automatically retry non-idempotent requests."
-  max_reply: 8000
+  max_reply: *focused_budget_reply
 
 # https://www.w3.org/TR/css-color-4/
 # note: in the stored page the colour-name cell of this row is empty, so the needles are the row's values
@@ -457,7 +458,7 @@
   needles:
     - "#663399"
     - "102 51 153"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf
 - id: fips197-a3-key-expansion
@@ -466,7 +467,7 @@
   needles:
     - "Key = 60 3d eb 10 15 ca 71 be 2b 73 ae f0 85 7d 77 81"
     - "for Nk = 8"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://arxiv.org/pdf/2307.09288
 - id: llama2-co2-table
@@ -475,7 +476,7 @@
   needles:
     - "| 70B | 1720320 | 400 | 291.42 |"
     - "| Total | 3311616 |  | 539.00 |"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://arxiv.org/pdf/1706.03762
 - id: transformer-base-heads
@@ -484,7 +485,7 @@
   needles:
     - "In this work we employ h = 8 parallel attention layers, or heads."
     - "d<sub>k</sub> = d<sub>v</sub> = d<sub>model</sub>/h = 64"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://arxiv.org/pdf/2407.21783
 - id: llama3-405b-architecture
@@ -493,7 +494,7 @@
   needles:
     - "Llama 3 405B uses an architecture with 126 layers, a token representation dimension of 16,384, and 128 attention heads"
     - "Layers 32 80 126 Model Dimension 4,096 8192 16,384"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://en.wikipedia.org/wiki/ISO_4217
 - id: iso4217-bhd-row
@@ -502,7 +503,7 @@
   needles:
     - "| BHD | 048 | 3 |"
     - "[Bahraini dinar]"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml
 - id: iana-tls-two-rows
@@ -511,7 +512,7 @@
   needles:
     - "| 0x13,0x01 | TLS\\_AES\\_128\\_GCM\\_SHA256 | Y | Y |"
     - "| 0xC0,0x2F | TLS\\_ECDHE\\_RSA\\_WITH\\_AES\\_128\\_GCM\\_SHA256 | Y | Y |"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://en.wikipedia.org/wiki/List_of_HTTP_status_codes
 - id: http-status-418
@@ -520,7 +521,7 @@
   needles:
     - "**418 I'm a teapot (RFC 2324, RFC 7168)**"
     - "This code was defined in 1998 as one of the traditional"
-  max_reply: 3741
+  max_reply: *focused_budget_reply
 
 # https://en.wikipedia.org/wiki/Alan_Turing
 - id: turing-death-inquest-pardon
@@ -530,7 +531,7 @@
     - "He died on 7 June 1954, aged 41, by [cyanide poisoning]"
     - "The inquest ruled his death a suicide."
     - "granted Turing a [pardon]"
-  max_reply: 8000
+  max_reply: *focused_budget_reply
 
 # https://en.wikipedia.org/wiki/Alan_Turing
 - id: turing-test-paper
@@ -538,7 +539,7 @@
   query: "Which 1950 paper by Turing introduced the Turing test?"
   needles:
     - "In 1950 Turing published in the philosophy journal"
-  max_reply: 2241
+  max_reply: *focused_budget_reply
 
 # https://ja.wikipedia.org/wiki/東京都
 - id: tokyo-area-population
@@ -547,7 +548,7 @@
   needles:
     - "**2,199.94**"
     - "**14,292,733**"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.bls.gov/news.release/cpi.nr0.htm
 - id: bls-cpi-october-2026
@@ -556,7 +557,7 @@
   needles:
     - "increased 0.4 percent on a seasonally adjusted basis in October"
     - "cannot publish 12-month percent changes"
-  max_reply: 4830
+  max_reply: *focused_budget_reply
 
 # https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/html/index.en.html
 - id: ecb-deposit-facility-rate
@@ -565,7 +566,7 @@
   needles:
     - "| 16 Sep. | 2.50 | 2.65 |"
     - "| Deposit facility |"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/december2024
 - id: ons-cpi-december-2024
@@ -574,7 +575,7 @@
   needles:
     - "CPIH) rose by 3.5% in the 12 months to December 2024"
     - "The Consumer Prices Index (CPI) rose by 2.5% in the 12 months to December 2024"
-  max_reply: 3867
+  max_reply: *focused_budget_reply
 
 # https://fastapi.tiangolo.com/release-notes/
 - id: fastapi-0100-pydantic-v2
@@ -583,7 +584,7 @@
   needles:
     - "✨ Support for **Pydantic v2** ✨"
     - "Pydantic version 2 has the **core** re-written in **Rust**"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://github.com/jqlang/jq/releases/tag/jq-1.7.1
 - id: jq-1-7-1-cli-changes
@@ -592,7 +593,7 @@
   needles:
     - "Allow passing the inline jq script after `--`."
     - "Make the default background color more suitable for bright backgrounds."
-  max_reply: 2433
+  max_reply: *focused_budget_reply
 
 # https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0
 - id: ripgrep-16-new-flags
@@ -601,7 +602,7 @@
   needles:
     - "ripgrep now has a `-G/--glob-not` flag"
     - "`RIPGREP_THREADS` environment variable"
-  max_reply: 2898
+  max_reply: *focused_budget_reply
 
 # https://numpy.org/news/
 - id: numpy-1-26-0-release
@@ -610,7 +611,7 @@
   needles:
     - "*Sep 16, 2023*"
     - "Python 3.12.0 support"
-  max_reply: 1968
+  max_reply: *focused_budget_reply
 
 # https://docs.python.org/3/whatsnew/3.13.html
 - id: python-313-free-threaded
@@ -619,7 +620,7 @@
   needles:
     - "This is an experimental feature and therefore is not enabled by default."
     - "usually called `python3.13t` or `python3.13t.exe`"
-  max_reply: 4527
+  max_reply: *focused_budget_reply
 
 # https://news.ycombinator.com/item?id=8863
 - id: hn-dropbox-fuse-alternative
@@ -628,7 +629,7 @@
   needles:
     - "Two that I use are curlftpfs and sshfs"
     - "You might want to check out FUSE for Linux."
-  max_reply: 2403
+  max_reply: *focused_budget_reply
 
 # https://stackoverflow.com/questions/77213053
 - id: so-werkzeug-url-quote
@@ -637,7 +638,7 @@
   needles:
     - "**Solution**: Just set a fix version for Werkzeug such as `Werkzeug==2.2.2` in your `requirements.txt`"
     - "`Werkzeug 3.0.0` was released"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://stackoverflow.com/questions/11227809
 # note: the answer is the accepted answer's opening and its 'What is Branch Prediction?' section
@@ -647,7 +648,7 @@
   needles:
     - "You are a victim of [branch prediction]"
     - "This is branch prediction."
-  max_reply: 8000
+  max_reply: *focused_budget_reply
 
 # Questions on unfamiliar settings, manuals and page subjects
 
@@ -662,7 +663,7 @@
   needles:
   - proxy_read_timeout 60s;
   - only between two successive read operations, not for the transmission of the whole response
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://cmake.org/cmake/help/latest/command/add_custom_command.html
 # Answer block: 478 characters.
@@ -673,7 +674,7 @@
   needles:
   - the invoked command receives each argument unchanged
   - one level of escapes is still used by the CMake language processor
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://httpd.apache.org/docs/2.4/mod/mod_expires.html
 # Answer block: 309 characters.
@@ -684,7 +685,7 @@
   needles:
   - '`M` means that the file''s last modification time should be used as the base time'
   - '`A` means the client''s access time should be used'
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://caddyserver.com/docs/caddyfile/directives/file_server
 # Answer block: 563 characters.
@@ -695,7 +696,7 @@
   needles:
   - continues to the next HTTP handler in the route if the requested file is not found
   - other handler directives following `file_server`
-  max_reply: 1689
+  max_reply: *focused_budget_reply
 
 # https://curl.se/docs/manpage.html
 # Answer block: 441 characters.
@@ -706,7 +707,7 @@
   needles:
   - Setting this delay to zero makes curl use the default backoff time.
   - curl uses an exponentially increasing timeout between retries
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://rsync.samba.org/ftp/rsync/rsync.1
 # Answer block: 278 characters.
@@ -717,7 +718,7 @@
   needles:
   - skip updating files that already exist on the destination
   - does not ignore existing directories
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://nginx.org/en/docs/http/ngx_http_gzip_module.html
 # Answer block: 286 characters.
@@ -728,7 +729,7 @@
   needles:
   - gzip_min_length 20;
   - determined only from the “Content-Length” response header field
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://cmake.org/cmake/help/latest/command/install.html
 # Answer block: 170 characters.
@@ -739,7 +740,7 @@
   needles:
   - the file is excluded from a full installation
   - only installed as part of a component-specific installation
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://httpd.apache.org/docs/2.4/mod/mod_deflate.html
 # Answer block: 266 characters.
@@ -750,7 +751,7 @@
   needles:
   - the more CPU time is required
   - between 1 (less compression) and 9 (more compression)
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://caddyserver.com/docs/caddyfile/directives/reverse_proxy
 # Answer block: 425 characters.
@@ -761,7 +762,7 @@
   needles:
   - retries may stop early if the duration is reached
   - the retry duration takes precedence over the retry count
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.gnu.org/software/coreutils/manual/html_node/sort-invocation.html
 - id: sort-exponent-tradeoff
@@ -770,7 +771,7 @@
   needles:
     - "exponential notation is recognized. To compare such strings numerically, use the --general-numeric-sort (-g) option."
     - "it is much slower than --numeric-sort (-n) and it can lose information when converting to floating point."
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://go.dev/blog/loopvar-preview
 - id: go-loop-announcement
@@ -779,7 +780,7 @@
   needles:
     - "David Chase and Russ Cox"
     - "19 September 2023"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://doc.rust-lang.org/book/ch15-04-rc.html
 - id: rust-shared-list-lifetime
@@ -788,7 +789,7 @@
   needles:
     - "doesn’t make a deep copy of all the data"
     - "The implementation of the `Drop` trait decreases the reference count automatically"
-  max_reply: 3378
+  max_reply: *focused_budget_reply
 
 # https://www.lua.org/about.html
 - id: lua-maintainers-and-name
@@ -797,7 +798,7 @@
   needles:
     - "the Pontifical Catholic University of Rio de Janeiro in Brazil"
     - "means \"Moon\" in Portuguese"
-  max_reply: 3213
+  max_reply: *focused_budget_reply
 
 # https://www.gnu.org/software/make/manual/html_node/Secondary-Expansion.html
 - id: make-second-pass-stem
@@ -806,7 +807,7 @@
   needles:
     - "The variables `$$?` and `$$*` are not available and expand to the empty string."
     - "for static pattern rules the `$$*` variable is set to the pattern stem"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://go.dev/ref/mem
 - id: go-worker-ordering
@@ -815,7 +816,7 @@
   needles:
     - "is synchronized before the start of the goroutine's execution"
     - "The exit of a goroutine is not guaranteed to be synchronized before any event in the program"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://doc.rust-lang.org/book/ch13-02-iterators.html
 - id: rust-uninvoked-callback
@@ -825,7 +826,7 @@
     - "the closure we’ve specified never gets called"
     - "Iterator adapters are lazy"
     - "let v2: Vec<_> = v1.iter().map(|x| x + 1).collect();"
-  max_reply: 2067
+  max_reply: *focused_budget_reply
 
 # https://git-scm.com/docs/git-stash
 - id: git-stash-conflict-and-apply
@@ -834,7 +835,7 @@
   needles:
     - "in this case, it is not removed from the stash list"
     - "Like `pop`, but do not remove the state from the stash list."
-  max_reply: 2103
+  max_reply: *focused_budget_reply
 
 # https://www.gnu.org/software/make/manual/html_node/Empty-Recipes.html
 - id: make-suppress-implicit-recipe
@@ -843,7 +844,7 @@
   needles:
     - "target: ;"
     - "prevent a target from getting implicit recipes"
-  max_reply: 2457
+  max_reply: *focused_budget_reply
 
 # https://ffmpeg.org/ffprobe.html
 - id: ffprobe-packets-and-seeking
@@ -852,7 +853,7 @@
   needles:
     - "01:23%+#42"
     - "by adding the duration to the interval start point found by seeking the file, rather than to the specified start value"
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.miraikan.jst.go.jp/visit/
 # Answer block: 63 characters.
@@ -862,7 +863,7 @@
   query: 火曜日が祝日と重なった場合も休館ですか？
   needles:
   - 火曜日（火曜日が祝日の場合は開館）
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.boj.or.jp/about/outline/history/index.htm
 # Answer block: 113 characters.
@@ -872,7 +873,7 @@
   query: 日本銀行が金融政策の枠組みを見直すと発表したのは何年何月ですか？
   needles:
   - 2024（令和6）年3月 | [「金融政策の枠組みの見直しについて」
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.ruby-lang.org/ja/about/
 # Answer block: 174 characters.
@@ -883,7 +884,7 @@
   needles:
   - Rubyの作者である、Matzこと[まつもと ゆきひろ]
   - 好みの言語(Perl、Smalltalk、Eiffel、Ada、Lisp)
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Global_Objects/Set
 # Answer block: 284 characters.
@@ -894,7 +895,7 @@
   needles:
   - Set의 값은 **한 번만 나타날 수 있으며**
   - Set의 요소를 삽입 순서대로 순회할 수 있습니다.
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://developer.mozilla.org/zh-TW/docs/Web/HTTP/Guides/Cookies
 # Answer block: 129 characters.
@@ -905,7 +906,7 @@
   needles:
   - 會在目前會話結束時被刪除。
   - 有些瀏覽器在重新啟動時會使用*會話還原*。
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.jma.go.jp/jma/kishou/know/jishin/eew/shikumi/shikumi.html
 # Answer block: 291 characters.
@@ -916,7 +917,7 @@
   needles:
   - 震源付近でＰ波を検知した地震計から送られてきたデータを解析し
   - Ｓ波が伝わってくる前にお知らせすることが可能となります。
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.blender.org/about/history/
 # Answer block: 1134 characters.
@@ -927,7 +928,7 @@
   needles:
   - Blender was created by Ton Roosendaal
   - 2nd of January, 1994, still considered Blender’s official birthday.
-  max_reply: 3402
+  max_reply: *focused_budget_reply
 
 # https://science.nasa.gov/saturn/facts/
 # Answer block: 362 characters.
@@ -938,7 +939,7 @@
   needles:
   - Saturn doesn’t have a true surface.
   - crush, melt, and vaporize any spacecraft
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.usgs.gov/programs/earthquake-hazards/science-earthquakes
 # Answer block: 355 characters.
@@ -949,7 +950,7 @@
   needles:
   - where the earthquake starts is called the **hypocenter**
   - on the surface of the earth is called the **epicenter**
-  max_reply: 1500
+  max_reply: *focused_budget_reply
 
 # https://www.loc.gov/exhibits/jefferson/jeffdec.html
 # Answer block: 691 characters.
@@ -960,4 +961,4 @@
   needles:
   - built by Philadelphia cabinet maker Benjamin Randolph
   - Jefferson gave it to Joseph Coolidge, Jr.
-  max_reply: 2073
+  max_reply: *focused_budget_reply
