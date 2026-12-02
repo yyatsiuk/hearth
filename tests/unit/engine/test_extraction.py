@@ -325,3 +325,55 @@ def test_table_caption_keeps_its_heading_above_the_rows() -> None:
         )
     )
     assert result.startswith("##### Recorded measurements\n\n| Sample | Voltage |")
+
+
+def test_row_label_survives_inside_a_styled_button() -> None:
+    label = n("button", "", n("span", "Cornflower"))
+    row = n("tr", "", n("th", "", n("dfn", "", label)), n("td", "#6495ed"))
+    header = n("tr", "", n("th", "Colour"), n("th", "Hex"))
+    output = md(n("table", "", header, row), n("button", "Open menu"))
+    assert "| Cornflower | #6495ed |" in output
+    assert "Open menu" not in output
+
+
+def test_figure_title_is_read_with_or_without_an_image_url() -> None:
+    img = n("img", alt="Rain gauge", title="The high-water mark was six feet.", src="/gauge.png")
+    for images in (False, True):
+        output = md(img, images=images)
+        assert "Rain gauge" in output and "The high-water mark was six feet." in output
+        assert ("gauge.png" in output) == images
+        small = replace(img, rect=Rect(200, 100, 16, 16))
+        assert "high-water" not in md(small, images=images)
+        assert (
+            md(n("img", alt="Chart", title="Chart", src="/chart.png"), images=images).count("Chart")
+            == 1
+        )
+
+
+def test_table_buttons_keep_the_value_without_purchase_or_clipped_control_labels() -> None:
+    prompt = replace(
+        n("span", "Collapse heading"), rect=Rect(2, 0, 2, 2), styles={"position": "absolute"}
+    )
+    caption = n("button", "", prompt, n("span", "Capacity"))
+    action = n("button", "", n("span", "Add"), **{"aria-label": "Add to cart - Blue bottle"})
+    output = md(
+        n(
+            "table",
+            "",
+            n("tr", "", n("th", "", caption), n("th", "Item")),
+            n("tr", "", n("td", "500 ml"), n("td", "Blue bottle", action)),
+        )
+    )
+    assert "| Capacity | Item |" in output and "| 500 ml | Blue bottle |" in output
+    assert "Add" not in output and "Collapse" not in output
+
+
+def test_a_purchase_label_and_small_wrapper_do_not_hide_the_displayed_price() -> None:
+    purchase = n("button", "$35.00", **{"aria-label": "Add to cart - morning fare"})
+    wrapper = replace(
+        n("span", "", n("span", "$45.00")), rect=Rect(1, 1, 1, 1), styles={"position": "absolute"}
+    )
+    output = md(
+        n("table", "", n("tr", "", n("td", "", purchase), n("td", "", n("button", "", wrapper))))
+    )
+    assert "| $35.00 | $45.00 |" in output

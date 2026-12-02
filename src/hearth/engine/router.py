@@ -147,7 +147,7 @@ def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
     ):
         return result.raw.body
     if result.adapter and doc.meta.get("native_record"):
-        return result.adapter.native_body()
+        return result.adapter.native_body
     if (
         doc.content_type == "pdf"
         and result.raw
@@ -371,7 +371,7 @@ class Engine:
         if (
             result.adapter
             and result.document.meta.get("native_record")
-            and (body := result.adapter.native_body()) is not None
+            and (body := result.adapter.native_body) is not None
         ):
             doc = await asyncio.to_thread(native_view, result.document, body)
             return replace(result, document=doc)
@@ -921,20 +921,20 @@ class Engine:
         except Exception as exc:
             # The endpoint's reason (quota, outage) is the more accurate report than ours.
             log.info("Page read after an adapter endpoint failure failed (%s)", type(exc).__name__)
-            return failed
-        if refused_public_http(result.document):
-            return result
-        if result.document.status != "ok":
-            return failed
-        diagnostics = result.document.diagnostics
-        warned = result.document.model_copy(
-            update={
-                "diagnostics": diagnostics.model_copy(
-                    update={"warnings": (*diagnostics.warnings, "site_api_unavailable")}
-                )
-            }
+        else:
+            # An endpoint outage says nothing about the content of a successful independent read.
+            if result.document.ok:
+                meta = {**result.document.meta, "adapter_endpoint_failed": "true"}
+                return replace(result, document=result.document.model_copy(update={"meta": meta}))
+            if refused_public_http(result.document):
+                return result
+        diagnostics = failed.document.diagnostics
+        diagnostics = diagnostics.model_copy(
+            update={"warnings": (*diagnostics.warnings, "site_api_unavailable")}
         )
-        return replace(result, document=warned)
+        return replace(
+            failed, document=failed.document.model_copy(update={"diagnostics": diagnostics})
+        )
 
     async def _page_tiers(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
@@ -1176,6 +1176,17 @@ class Engine:
                 else None
             )
             result = await self._read_page(page, reader, url, options, deadline, public=not used)
+            block = result.document.block
+            if block and block.kind == "not_rendered":
+                # An exception elsewhere on a readable page does not invalidate the reading.
+                errors = await page.page_errors(filter="since-navigation")
+                if errors and (message := " ".join(str(errors[0]).split())[:240]):
+                    block = block.model_copy(
+                        update={"evidence": f"{block.evidence} Page script: {message}"}
+                    )
+                    result = replace(
+                        result, document=result.document.model_copy(update={"block": block})
+                    )
             if observed and result.snapshot:
                 document = await observed.enrich(
                     result.document, result.snapshot, request_deadline(deadline)

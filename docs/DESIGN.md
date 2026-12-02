@@ -504,8 +504,8 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 ### Distill
 
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
-1. Drop non-content elements; keep disclosure buttons that hold a heading or link.
-2. Keep content in labelled disclosures and tab panels in document order, and report unloaded panels.
+1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Drop other controls.
+2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name the tabs still missing.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
 4. On articles, remove other-story lists and menus (`engine/story_lists.py`); everywhere,
    side lists of same-site titles (`engine/side_lists.py`).
@@ -519,7 +519,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 
 ATX headings, absolute links without tracking parameters, code with its whitespace and no
 gutters, GFM tables with their captions and cell boundaries, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
-SVGs, `[Image: alt]` lines for described images. Spaces go between touching inline items
+SVGs and alternative text for images, with distinct hover titles for figures. Spaces go between touching inline items
 (`engine/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
 
 ### Repository homepages
@@ -593,7 +593,7 @@ route, field and limit.
 | GitHub | raw content for files; REST API for READMEs, issues and pull requests; homepages and folders are rendered pages (section 5) | File as fenced code, a Markdown file as itself; issue or pull request as a thread |
 | Hugging Face model and dataset cards | Hub API, then the card's raw README | Kind, task, library, licence, gate, languages, base model, datasets, size, papers, tags; the README |
 | npm packages | Registry `/<name>/latest`, README through jsDelivr | Version, date, licence, repository, weekly downloads, README |
-| PyPI projects | JSON API `pypi/<name>/json` | Version, first upload, licence, repository, weekly downloads, description |
+| PyPI projects | JSON API `pypi/<name>/json` | Version, Requires-Python, first upload, licence, repository, weekly downloads, description |
 | Preprints | arXiv Atom record, LaTeXML HTML or requested PDF, OpenAlex citations and journal editions. bioRxiv and medRxiv landing pages and the publisher's revision and publication records. | Version and publication details, abstract, and for arXiv, citing works and full text with equations and references |
 | Reddit threads | OAuth API with an application-only token from `[adapters.reddit]` | Post and comment tree |
 | Research records | OpenAlex, arXiv search, European Patent Office, SEC submissions and ownership filings, Open Library | Dated records naming the index, edition or filing |
@@ -601,9 +601,9 @@ route, field and limit.
 
 **Endpoint failure.** When an endpoint fails for a reason about the endpoint rather than the
 page (any status but 404 or 410, a timeout, a network error, an unparsable payload), the
-router continues down the ladder within what is left of the deadline, and an `ok` page is
-returned with `site_api_unavailable`. Any other outcome returns the adapter's own failure,
-because it is the more accurate report: a GitHub quota refusal names the credential setting and any failed lookup. A
+router tries the other readers within the remaining deadline. A successful page read reports an endpoint failure only for a requested API path it cannot supply.
+If the page also cannot be read, hearth reports the endpoint failure with `site_api_unavailable`.
+A GitHub quota refusal names the credential setting and any failed lookup. A
 404 or 410 from the endpoint is the site's answer: `not_found`, no second read.
 
 **Cool-down.** An endpoint that says it is out of quota is not asked again for a while
@@ -874,7 +874,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
   and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
-- **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
+- **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
   A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
   names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
