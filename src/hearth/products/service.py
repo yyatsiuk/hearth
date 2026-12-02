@@ -163,7 +163,7 @@ def _undecided(q: ProductQuery, row: Listing) -> bool:
 
 
 def _page_url(shop: Shop, row: Listing, owner: OwnerShops | None) -> str | None:
-    """A row read through the owner's browser has its product page read that way too."""
+    """A row read through the user's browser has its product page read that way too."""
     if row.owner:
         return owner.page_target(shop, row.url) if owner else None
     return row.url if shop.product_url(row.url) else None
@@ -212,7 +212,7 @@ def notes(
     found = [f"{local}: each page chose its own store or ZIP from the network location{picked}."]
     through = sorted({SHOPS[c.source].name for c in coverage if c.reason.startswith(READ)})
     if through:
-        # The owner's browser answers for the account's saved place, which is never shown.
+        # The user's browser answers for the account's saved place, which is never shown.
         found.append(
             f"{' and '.join(through)} read through the owner's browser, which answers for the"
             " account's saved place; that place is not shown."
@@ -300,7 +300,7 @@ async def research(
     shops: Mapping[str, Shop] = SHOPS,
     owner: OwnerShops | None = None,
 ) -> ProductReport:
-    """Each store's search page (through the owner's browser for a configured store the
+    """Each store's search page (through the user's browser for a configured store the
     public reader missed), product pages for undecided rows, then a second wording with its
     own product pages when no store page has the product yet."""
     queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
@@ -333,7 +333,7 @@ async def search_stores(
     owner: OwnerShops | None = None,
 ) -> Searched:
     """Each store's search page for the words, read once, with its rows and coverage; a
-    configured store the public reader missed is read once through the owner's browser."""
+    configured store the public reader missed is read once through the user's browser."""
     targets = tuple(
         ReadTarget(source=s.key, url=s.search_url(text), role="inventory")
         for s in shops.values()

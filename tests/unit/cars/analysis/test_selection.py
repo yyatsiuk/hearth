@@ -5,7 +5,7 @@ from hearth.cars.analysis import analyze
 from hearth.cars.contracts import Batch, CarQuery, Claim, Ref, Row
 from hearth.cars.render import render
 
-DETAIL = "https://www.autotrader.com/cars-for-sale/vehicle/794503438"
+DETAIL = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
 INDEX = "https://www.truecar.com/inventory/"
 SUBJECT = "VINREMOVED0000000"
 

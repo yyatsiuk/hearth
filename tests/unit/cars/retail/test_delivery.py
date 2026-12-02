@@ -11,7 +11,7 @@ from hearth.models import Document
 
 _QUERY = CarQuery(kind="listings", make="Toyota", model="Camry", zip="98101", radius_mi=50)
 _STAMP = datetime(2026, 1, 1, tzinfo=UTC)
-_VIN = "VINREMOVED0000000"
+_VIN = "000TEST023X000341"
 _URLS = {
     "carvana": "https://www.carvana.com/cars/toyota-camry",
     "carmax": "https://www.carmax.com/cars/toyota/camry",

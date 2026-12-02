@@ -37,16 +37,14 @@ your Chrome is shown a recognized check too, Hearth lets the same inactive tab w
 for a page-initiated navigation or reload within the existing read deadline. If the
 check persists, the public result stands and says so. Hearth presses and solves nothing.
 
-Two more public results get the same single read, both measured on 2026-11-23. A site
-that ends the public reader's HTTP/2 stream (`net::ERR_HTTP2_PROTOCOL_ERROR`): a shop did
-so on every product page and served the same pages to the user's Chrome. And a page the
-public reader could only return as a loading shell (an `incomplete:` warning): an airline
-page held 6 words there and 1,681 through the user's Chrome. For a loading shell the
-reading from your Chrome replaces the public one only when it holds more words. Other
+Two other results can trigger a connected read. In measurements on 2026-11-23, a shop
+closed the public reader's HTTP/2 stream (`net::ERR_HTTP2_PROTOCOL_ERROR`) on every
+product page tested and served those pages to the connected browser. An airline returned
+a six-word loading shell (`incomplete:`) publicly and 1,681 words through the connected
+browser. Hearth replaces the public shell only when your Chrome returns more words. Other
 network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
-the hourly limits below, and when they are used up the public ladder continues as
-before. Pages supplied to `evidence(urls=…)` get the same retry,
+the hourly limits below. When those slots are used up, the public ladder continues. Pages supplied to `evidence(urls=…)` get the same retry,
 up to two attempts in sequence within the call's `wait_s` and the shared hourly limits.
 In any-site mode, both named evidence pages and `batch_scrape` offer a qualifying public
 result to Chrome before using an archived copy. A copy still carries its source label.
@@ -100,9 +98,7 @@ apply. Catalog paths select product facts and search cards automatically, and an
 request can open other pages on the shop.
 
 The installer asks Chrome for HTTP and HTTPS host access in the unpacked manifest.
-First-time users load the printed folder once. A previously connected 1.1.0 or 1.2.0
-worker can reload that folder itself. In the macOS fixture Chrome, neither update needed
-a permission prompt or a per-site click. If access is withheld in your browser, check
+Load the printed folder once. If access is withheld in your browser, check
 the Hearth extension's **Site access**. Chrome management restrictions still apply.
 Run `hearth browser access off` to disconnect the profile, turn off any-site mode and
 remove the staged extension files and native host. You can remove the leftover Hearth card
@@ -151,9 +147,8 @@ Use `https://` and the exact `www.` host. Each entry selects reviewed data in
 [shops.toml](../src/hearth/connected_browser/shops.toml). Configuration accepts an origin
 and optional `automatic_reads_per_hour`. A new site's private and public URL namespaces
 need review before its grammar can be used with the profile. An unrecognized origin or a
-custom pattern in this table fails configuration validation. Upgrade the daemon before
-granting catalog sites. Older daemons ignore this table and apply their own grant rules. The older
-`[[connected_product_pages]]` table still accepts its original `amazon` and `walmart` layouts.
+custom pattern in this table fails configuration validation. The `[[connected_product_pages]]`
+table accepts the `amazon` and `walmart` product-only layouts.
 
 | Shop host (after `www.`) | Recognized link → query-free document path | Other shop routes refused, for example |
 |---|---|---|
@@ -206,13 +201,10 @@ its search answers the public reader with 503 and is never asked), stays on that
 page, and follows every rule here (grant, protected sites, the withheld name, address and
 ZIP, no clicks, no typing). It may read one product page of that shop the same way when a
 row needs it to settle an asked colour or storage size. A call over MCP also needs
-`[connected_browser] allow_mcp = true`, as for any automatic read. Those rows say "through
-the owner's browser", and the first line says when the hourly allowance is used up. A shop
+`[connected_browser] allow_mcp = true`, as for any automatic read. Each row identifies a read through your browser. The first line reports when the hourly allowance is used up. A shop
 in `[[connected_shops]]` without this opt-in stays on the public reader, and when its search
 page refuses, the first line says once that it can be read through your browser once set up
-for product-call searches. Remove the origin from the list to stop. The list is its own
-table, not a key of the `[[connected_shops]]` entry, so a Hearth process started before
-this option existed can still load your configuration.
+for product-call searches. Remove the origin from `[connected_offers_search]` to stop.
 
 The daemon matches the raw path before normalization. The whole path must match. Escapes,
 dot segments, matrix parameters, fragments, duplicate selectors and unlisted query keys
@@ -221,8 +213,7 @@ the **original origin**, even when both country sites are granted. The public Al
 probe redirected from `.com` to `.us`. In that region use the final US item link with
 its own grant. Product pages can still load ordinary subresources with the session.
 
-Public probes on November 20, 2026 returned product content for Target, the three Amazon
-country sites and the US destination of an AliExpress item. The Home Depot hammer links
+In the public reads on 2026-11-20, Target, three Amazon country sites and the US destination of an AliExpress item returned product content. The Home Depot hammer links
 returned empty HTTP 200 readings. Best Buy returned an HTTP/2 error, eBay and Etsy
 returned 403, Costco returned 429 and Newegg timed out or returned 403. Their shop
 links appeared in search results. Disposable fixtures exercise the connected reader
@@ -282,8 +273,7 @@ immediately. Keepalive defaults to off.
 
 A disconnected extension checks the option through its native host so it can notice a
 later config edit. Failed checks back off to one every 12 minutes. While an opted-in
-host waits for the daemon, Chrome reuses that single waiting process. An owner pause
-stops these checks.
+host waits for the daemon, Chrome reuses that single waiting process. Clicking **Disconnect** stops these checks.
 
 ## What you will see
 
@@ -292,12 +282,9 @@ product read on November 20, 2026 took **11.0 seconds** from request to result a
 returned 8,745 words. That measurement includes extraction after the tab closed.
 
 In a disposable Chrome for Testing 148.0.7778.96 profile on macOS, a synthetic shop
-with about 20,000 DOM nodes, a hanging image, a beacon every 300 ms and layout changes every 400 ms held
-the tab for **8.2 seconds before this change and 1.2 seconds afterward** (medians).
-The full read took **8.8 and 1.7 seconds**, respectively. All 10,000 detail paragraphs
-arrived. For such an Amazon page, **3.5–4.5 seconds is an estimate**. It assumes
-the text stabilizes early enough to save most of the old eight-second wait and the
-remaining work takes as long as before.
+with about 20,000 DOM nodes, a hanging image, a beacon every 300 ms and layout changes
+every 400 ms held the tab for a median of **1.2 seconds**. The full read took a median
+of **1.7 seconds** and returned all 10,000 detail paragraphs.
 
 Hearth opens its tab inactive. In an earlier ten-read focus check, Chrome reported zero
 window focus changes and the fixture app stayed in the background in all 245 samples.
@@ -519,19 +506,13 @@ opens for a reconnect. An interrupted read fails, its tab closes and the
 caller can request the page again. During an outage, **Disconnect** in the popup cancels
 the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. After
 idle expiry with keepalive off, click **Connect**. A startup opt-in starts a fresh
-connection when Chrome starts. An owner pause takes precedence over a keepalive reload.
+connection when Chrome starts. Clicking **Disconnect** keeps the connection paused through a keepalive reload.
 
-**Upgrade an existing installation.** Run `hearth browser install`. For a copy loaded
-before self-update support, **restart Chrome, or click the reload arrow** on the Hearth
-card in `chrome://extensions`. Do this once. For the restart option, quit Chrome fully
-and reopen it. With `[connected_startup] enabled = true` or the profile checkbox selected,
-either action also connects. Otherwise click **Connect** once to start the session.
+**Update the extension.** Run `hearth browser install`. If the extension is disconnected,
+click **Connect** or restart Chrome with startup enabled. Check `hearth browser status`
+for **Kept connected** if you use keepalive.
 
-A disconnected 1.1.0 extension cannot learn about keepalive until it talks to Hearth.
-After installing the update, click **Connect** once or fully restart Chrome once with
-startup enabled. Check `hearth browser status` for **Kept connected**.
-
-On later installs, a connected profile picks up a changed build without clicks. Hearth
+A connected profile picks up a changed build without clicks. Hearth
 publishes its identity after staging all files. The daemon checks on native command
 polls (up to 15 seconds while idle), waits for the complete read including extraction,
 and reserves the connection for reload. Chrome reloads the extension and its manifest.
@@ -540,7 +521,7 @@ assets leaves the worker running. If a reload leaves a different build running, 
 popup and `hearth browser status` show the mismatch. Hearth tries once for that build.
 If Chrome disables the extension, use the CLI status and the errors on its Chrome card.
 
-If an older popup lost a grant, click **Allow** once beside that site (or enter its origin
+If the popup shows a missing grant, click **Allow** beside that site (or enter its origin
 and click **Add site**). Chrome can reuse its existing permission. Only the person can
 confirm which exact origin that broader permission was intended for.
 
@@ -548,47 +529,13 @@ confirm which exact origin that broader permission was intended for.
 native host and staged assets; remove the extension in Chrome too.
 
 In a local test with django-allauth 65.22.1 on Django 5.2.19, a signed-out read
-redirected to the stock email-code page. Before this change, both normal CLI and MCP
-reads returned the login wall. Afterward, both returned the protected note via the
+redirected to the stock email-code page. Both CLI and MCP returned the protected note via the
 granted session. The two reads sent zero form submissions or emails. [Stock login form](https://github.com/pennersr/django-allauth/blob/65.22.1/allauth/templates/account/request_login_code.html)
 
-Setup currently supports macOS and Linux. The real-browser integration fixture has been
-run on macOS with Chrome for Testing 156; Linux has not been live-verified.
-
-## Chrome Web Store distribution
-
-A Store listing would replace Developer mode and **Load unpacked** with **Add to Chrome**.
-It would still require a local Hearth installation, a running daemon and the access mode selected by the user. Chrome looks for a native-host executable and manifest on the
-computer. The manifest must name each allowed extension ID explicitly.
-[Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
-
-Hearth currently generates a different host name for each installation and writes it
-to the extension's `binding.json`. One downloadable ZIP cannot carry that per-machine
-file. Before submission, Hearth would need a common native-host name and a way for the
-local installer to bind that name to the intended Hearth installation. The host manifest
-and relay currently accept only extension ID `lohdnmdblhefccmhplgieblkhpcegohe`.
-Compare the dashboard's item ID with it and align the manifest, relay check and
-development key before release. A different ID is a separate extension with its own
-grants. [Chrome extension identity](https://developer.chrome.com/docs/extensions/reference/manifest/key)
-
-Publishing requires a registered developer account, the one-time fee, a ZIP, a listing,
-privacy disclosures and submission for review. Give reviewers a disposable local test
-case and explain why the worker needs `debugger` for document navigation and DOM
-capture in its own tab. Chrome warns that the permission can read and change data on
-all websites. The popup's per-site restriction is enforced by Hearth. Broad permissions
-can lengthen review, and approval is the Store's decision.
-[Registration](https://developer.chrome.com/docs/webstore/register) ·
-[Submission](https://developer.chrome.com/docs/webstore/publish) ·
-[Privacy and permission justifications](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) ·
-[Permission warnings](https://developer.chrome.com/docs/extensions/reference/permissions-list) ·
-[Review process](https://developer.chrome.com/docs/webstore/review-process)
-
-Each extension update would require a higher manifest version, a new ZIP and review.
-Chrome checks for updates at startup and periodically, and installs them when the
-extension is idle. The local native host would still update with Hearth, so releases
-would need to work with extension and host versions arriving in either order.
-[Store updates](https://developer.chrome.com/docs/webstore/update) ·
-[Chrome update lifecycle](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)
+Setup supports macOS and Linux. The integration fixture ran on macOS with Chrome for
+Testing 156. On Debian arm64, the extension loaded in a disposable Chromium profile and
+connected to the daemon. Site grants and signed-in reads were outside the Linux test.
+[Linux measurements](evals/linux-2026-11-20.md)
 
 ## What the read can do
 
@@ -647,11 +594,7 @@ element's class, ID and HTTP(S) source in the parent can still identify a visito
 
 If Chrome's snapshot lacks a unique match for the main frame ID, the extension sends
 only the failure `frame_isolation_failed`. Attachments and non-HTML top-level responses
-still return `unsupported_document`. An older daemon receives its existing
-`capture_failed` reason for the frame refusal. Until it reloads the staged update,
-an older worker still refuses a child with its parent's URL and sends Chrome's shared
-string table on accepted reads. The reload happens between reads and uses the existing
-permissions and site grants.
+return `unsupported_document`.
 
 A local Django 5.2.19 admin installation provided a second application check. A fresh
 SQLite database contained one test group. Anonymous access to the groups list
@@ -683,7 +626,7 @@ a visitor check with the same real pieces. The public reader meets a one-button 
 a local shop page; the fixture profile holds the shop's cookie and receives the product.
 It checks the CLI and MCP reads, the listed site before connecting and the retry after,
 a page where the profile also gets the check, a path outside the limit (the fixture
-server receives no request carrying the cookie) and the hourly ceiling. A successful Amazon US read was also reported. The expanded catalog was
+server receives no request carrying the cookie) and the hourly ceiling. The expanded catalog was
 exercised with synthetic connected captures and a disposable fixture profile.
 
 MCP's opt-in is a client feature switch, not a boundary against a local agent that can
@@ -695,8 +638,7 @@ request and records the cooldown.
 
 These tests establish the synthetic mechanism. Real applications may depend on blocked
 frames or service workers, and JavaScript can still issue requests with side effects
-(for example marking a notification read). Branded Chrome setup and Linux installation
-have not been exercised end to end. No personal browser was installed or read.
+(for example marking a notification read).
 
 The extension reuses the owned-tab and fixed-identity design from Microsoft's
 [Apache-2.0 Playwright extension](https://github.com/microsoft/playwright/blob/1a8c66d5ab4d38a438a5af196fb85bb2f6cebd26/packages/extension/src/ownedTab.ts).

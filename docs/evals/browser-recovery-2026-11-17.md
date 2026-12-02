@@ -5,10 +5,10 @@ day. This is a development-panel comparison,
 not a result on the whole corpus or a held-out benchmark. **Five of the 13 wall pages
 blocked in both baselines returned quote-matched text through recovery.** This is an
 observed benefit on that subset, not proof of completeness or a robust statistical gain.
-Recovery stayed **off by default** after this comparison: the declared promotion criterion
-required ten gains; the frozen scorer found six against each baseline. No holdout was
-consumed after that miss. The [November 20 comparison](browser-recovery-2026-11-20.md)
-later met the rule, and recovery became the default.
+The two baselines used ordinary reading. The candidate enabled browser recovery.
+The scorer counted six gains against each baseline, below the ten required to open
+the holdout. The [November 20 comparison](browser-recovery-2026-11-20.md) reports
+the subsequent held-out measurements.
 
 ## Before and after
 
@@ -112,11 +112,8 @@ controlled speed benchmark. Plain refusals and the rate-limited Reddit call did 
 
 ## Reproduction and provenance
 
-The protocol was written before dispatch. The reusable harness is `evals/walls/`;
-see its README for run/score commands. Local run artifacts are in
-`out/shipping/broader-dev/`: protocol, source manifest, selected panel, durable attempt
-journal, per-arm results, bodies, scorer output, `quality-audit.json` and `manual-audit.json`. Captured
-third-party bodies and access-bearing URLs are intentionally not committed.
+The [recovery evaluation harness](../../evals/walls/README.md) documents how to run and score a panel.
+The original captures are not included in the repository.
 
 - Source corpus SHA-256: `62f74eee91ee61ed77399698e2bad77b429ab90bfc57fe5ed4eef3f3574d8390`
 - Panel SHA-256: `324f705db41dc51d5e52c541a9a81433c9308d659d589be2700d546f04587fb2`

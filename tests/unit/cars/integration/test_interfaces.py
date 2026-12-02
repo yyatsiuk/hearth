@@ -22,7 +22,7 @@ from hearth.mcp_server import server
 from hearth.models import Document
 from hearth.ports import ScrapeEngine
 
-_QUERY = CarQuery(kind="facts", vin="VINREMOVED0000000")
+_QUERY = CarQuery(kind="facts", vin="000TEST023X000341")
 
 
 @pytest.fixture

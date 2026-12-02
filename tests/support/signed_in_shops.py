@@ -1,4 +1,4 @@
-"""Authored shop pages as an invented account holder sees them through the owner's browser.
+"""Authored shop pages as an invented account holder sees them through the user's browser.
 
 Every name, address, ZIP, e-mail, card and member number here is invented. The widget
 markers are the shops' own: Target, Walmart and Home Depot as their public pages showed

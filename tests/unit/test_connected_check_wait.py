@@ -1,6 +1,6 @@
-"""The owner's browser does not wait out a check (docs/DESIGN.md section 5, Failing fast).
+"""The user's browser does not wait out a check (docs/DESIGN.md section 5, Failing fast).
 
-The read through the owner's browser after a public refusal watched a check page until its
+The read through the user's browser after a public refusal watched a check page until its
 read's time ran out, since nothing presses a check: a Broadway Direct page took 26.7 s to its
 refusal on the installed build (2026-11-26). A page that is a check is now watched only as
 long as checks have been seen to clear; any other page keeps its full time.

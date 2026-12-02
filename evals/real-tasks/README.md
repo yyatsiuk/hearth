@@ -21,23 +21,30 @@ With no panel at the default directory the harness says where one goes and stops
 
 ## Run and compare
 
-Use a target checkout with its own synced environment, a signed-in Claude Code CLI that
-supports the pinned model, and the shared live-search lock wrapper. Set `TARGET`, `RUN_DIR`
-and `LOCK_RUNNER` to the target checkout, a **new** directory in scratch, and the existing
-`with_search_lock.py`.
+From a synced clone, validate the included example panel without querying any service:
 
 ```sh
-.venv/bin/python evals/tools/real_tasks.py --dry-run --compare baseline.json
-.venv/bin/python evals/tools/real_tasks.py \
-  --checkout "$TARGET" --out "$RUN_DIR" --lock-runner "$LOCK_RUNNER" \
-  --compare baseline.json
+.venv/bin/python evals/tools/real_tasks.py --panel evals/example-panel --dry-run
 ```
 
-`--dry-run` checks the panel, its expiry dates, the noise list and the comparison run, and asks
-nothing. `--show` and `--compare` take a path, or a file name inside the panel directory.
+For a live run, supply a synced target checkout (`TARGET`), your panel directory
+(`PANEL`), a new output directory (`RUN_DIR`), and a signed-in Claude Code CLI with
+access to the pinned model.
 
-The live command acquires the same lock as other live searches, verifies where the target
-interpreter imports hearth, and creates an isolated home and MCP configuration. It checks the
+```sh
+.venv/bin/python evals/tools/real_tasks.py --panel "$PANEL" \
+  --checkout "$TARGET" --out "$RUN_DIR"
+```
+
+To serialize the run with your other live searches, add `--lock-runner "$LOCK_RUNNER"`.
+Supply your own Python wrapper that takes `-- COMMAND ARG...`, runs the command under
+a shared lock and returns its exit status.
+
+If you have a saved comparison run, add `--compare baseline.json`. Both `--show` and
+`--compare` accept a path or a file name inside the panel directory.
+
+The live command verifies where the target interpreter imports hearth and creates an
+isolated home and MCP configuration. It checks the
 product tree and revision before and after answering. The shared search engine and live
 publishers can change between runs. A run uses the checkout's default tool set, a maximum of
 eight turns, public browsing, disabled paid fallback and a four-second pause between

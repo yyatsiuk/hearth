@@ -25,7 +25,7 @@ from hearth.models import Document
 
 _LISTING = "https://www.autotrader.com/cars-for-sale/vehicle/100001"
 _SECOND = "https://www.autotrader.com/cars-for-sale/vehicle/100002"
-_VIN = "VINREMOVED0000000"
+_VIN = "000TEST023X000341"
 
 
 async def test_topic_error_lists_the_methods_for_the_kind(monkeypatch: pytest.MonkeyPatch) -> None:

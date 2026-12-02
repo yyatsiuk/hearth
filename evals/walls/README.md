@@ -3,9 +3,8 @@
 Run from a checkout with Hearth's development environment installed (Python 3.12+).
 Cases remain in an external JSONL file; this directory contains no research case data.
 The `--hearth` baseline forces fresh reads and disables paid and browser recovery using
-per-request flags. This keeps the daemon's configuration identity unchanged. For older
-baseline binaries without `--no-browser-recovery`, supply an explicit `--reader` command
-with only that version's supported flags.
+per-request flags. The candidate is the reader or configuration being tested against
+that baseline. In the example below, the candidate enables browser recovery.
 Each case has `id`, `url`, `host`, `group` (`wall`, `control`, `refusal`), and `source`
 (`public` or `private`). Walls carry `quotes` and `protection`; controls carry baseline
 `needles`. Keep cases and result directories outside Git, including public page bodies.

@@ -38,11 +38,8 @@ copies, personal profiles, retained cookies or held-out cases.
 
 ## Observed results
 
-Seven of nine planned calls ran from 02:21 to 02:53 UTC on November 18 (November 17
-locally). GitLab's first read reached a login wall; its remaining arms were stopped
-by a runtime public-only scope decision, separate from the protocol's predeclared
-rate-limit stop. Its completed wall case remains a reported failure, not a member of
-the benchmark's refusal group. Two hosts have a complete three-arm comparison.
+Seven of nine planned calls ran from 02:21 to 02:53 UTC on November 18. The only GitLab read reached a login wall. It counts as a failed wall case.
+The other two hosts have complete three-arm comparisons.
 Challenge names in the table are the reader's classifications; raw challenge response
 bodies are not part of the tracked audit.
 
@@ -95,10 +92,4 @@ promotion remain unjustified by these results.
 The tracked audit contains the seven sanitized result rows, returned-Markdown hashes,
 reader and scorer hashes, panel/protocol hashes and planned arm order. Six returned
 Markdown hashes identify empty strings; those rows retain the reader's classification,
-not evidence from the raw challenge/login response. Third-party page copies
-remain outside git. Local artifacts are `out/shipping/driver-PROTOCOL.md`,
-`out/shipping/driver_live.py`, `out/shipping/patchright-recovery-local.log` and
-`out/shipping/driver-live/` (manifest, durable intents, results, saved documents,
-scoring audit and the login-related stop record). The run was paused during an idle
-gap and resumed from completed records without duplicate requests; the per-host gap
-was preserved.
+not evidence from the raw challenge/login response. The original captures are not included in the repository.

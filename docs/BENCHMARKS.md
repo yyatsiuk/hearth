@@ -1,11 +1,8 @@
 # Benchmarks
 
-Every measurement the project stands behind, with its date, the build it ran on, the method,
-what was compared and how to repeat it. Builds are named by date; the version is 0.1.0
-throughout. A number quoted anywhere else in the repository should match this page. Where
-two files quoted one benchmark differently, the section says which value is kept and why.
-
-The first three sections are the ones the [README](../README.md#how-well-it-works) quotes.
+Each section gives the measurement date, method and comparison. Builds are identified by
+date and use version 0.1.0. Figures quoted elsewhere refer to the results here unless they
+name a different build. The [README](../README.md#how-well-it-works) quotes the first three sections.
 
 ## Answers to public questions (2026-11-29 and 2026-11-30)
 
@@ -27,7 +24,7 @@ arm; the other 100 by the arms without a credit limit.
 
 | Arm | Tools |
 |---|---|
-| hearth | every tool of the hearth MCP server (main as of 2026-11-29), public reads only, no paid fallback, no signed-in browser |
+| hearth | every tool of the hearth MCP server (2026-11-29 build), public reads only, no paid fallback, no signed-in browser |
 | Claude Code built-in | WebSearch and WebFetch |
 | Free toolset | `mcp-server-fetch` and `duckduckgo-mcp-server` |
 | Tavily | `tavily-mcp` 0.2.22, search and extract, on a free-plan key: its remaining credits covered the core 50 only |
@@ -69,8 +66,8 @@ not reported as a difference.
 three runs, built-in's 12.0, 10.5 and 11.4, Tavily's 7.5 (one run). The README's "about 8 to
 11 seconds against about 7.5" comes from these.
 
-**Later build.** After the tool list was made lighter (main as of 2026-11-30), the same 150
-questions with all tools gave hearth 131 correct, 18 wrong, 1 no answer. Paired with the
+**2026-11-30 build.** On the same 150
+questions with all tools, hearth scored 131 correct, 18 wrong, 1 no answer. Paired with the
 protocol run of the earlier build: 7 to 3 (p = 0.34), so accuracy is unchanged; against
 built-in's run 1: 9 to 5 (p = 0.42), level. The README quotes the protocol run.
 
@@ -92,7 +89,7 @@ uv run --frozen python evals/neutral/neutral_eval.py --dry-run --limit-arm tavil
 
 A live run needs an authenticated Claude Code CLI, Docker running SearXNG for hearth search,
 and `uvx` for the free toolset. The optional Tavily arm also needs `npx` and a key supplied
-by file path. A run tests the current build; the protocol run's build predates this repository.
+by file path. A live run tests your installed build. The published runs used builds outside this tree.
 Run the core first, then resume with the four unrestricted arms. To run just those four,
 use the second command with a fresh output.
 
@@ -123,14 +120,8 @@ turn's result event. The same turn with no server cost 590 tokens.
 | hearth `all` (15) | 6,052 | 5,462 |
 | Tavily (`tavily-mcp` 0.2.22) | 3,819 | 3,229 |
 
-**Reconciled.** Two runs on 2026-11-30 measured these lists: a morning run whose no-server
-turn cost 590 tokens, and an afternoon run, after the `core` set was added, whose no-server
-turn cost 620. `small` and `all`, measured in both, had the same share in both. Earlier
-versions of [CONFIGURATION.md](CONFIGURATION.md) and [USAGE.md](USAGE.md) quoted the
-afternoon totals (`core` 3,010, `small` 2,763, `research` 3,349, `all` 6,082). This page and
-the README quote every list on the 590-token basis, because the Tavily row was measured in
-the morning run. `small` and `all` are measured totals;
-`core` and `research` are their afternoon share plus 590.
+The table uses the same 590-token baseline for every tool list. For `core` and `research`,
+the total is the list's measured share plus that baseline.
 
 **Repeat.** The first command recounts the recorded measurements offline. The second
 uses an authenticated Claude Code CLI, the selected hearth executable and one model turn
@@ -207,13 +198,7 @@ recall of the three and the lowest precision: the benchmark counts only the arti
 hearth keeps comments, captions, headlines and bylines on purpose, and it still lets some
 boilerplate through.
 
-**Reconciled.** This benchmark was quoted three ways: 90.2% F1 and 82.8% precision (the old
-README), 89.9% and 82.4% ([reader-comparison/README.md](../evals/reader-comparison/README.md)),
-and 89.95% and 82.36% ([independent-articles.md](../evals/reader-comparison/independent-articles.md)).
-They are two runs, not a disagreement. 89.95% / 82.36% (89.9 / 82.4 rounded) is the scorer's
-result for an earlier build on Playwright's headless Chromium 151; 90.18% / 82.75% / 99.07%
-(90.2 / 82.8 / 99.1 rounded) is the re-run of 2026-11-19 on a later build with Google Chrome
-158, recorded at the end of `independent-articles.md`. This page keeps the later run.
+The Google Chrome 158 run on 2026-11-19 measured 90.18% F1, 82.75% precision and 99.07% recall.
 
 **Repeat.** The commands are in the "Reproduce" section of
 [independent-articles.md](../evals/reader-comparison/independent-articles.md). The

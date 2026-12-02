@@ -31,11 +31,18 @@ publishers must be represented for the case to reach the grader.
 
 ## Run
 
+Supply a hard-task panel (`PANEL`) with the fields above. For a live run, also supply
+a synced checkout (`TARGET`), a new output directory (`OUT`) and a signed-in Claude Code CLI
+with access to the pinned model. The measured hard-task panel is not in the repository.
+
 ```sh
-.venv/bin/python evals/tools/real_tasks.py --hard --dry-run
-.venv/bin/python evals/tools/real_tasks.py --hard \
-  --checkout "$TARGET" --out "$OUT" --lock-runner "$LOCK_RUNNER"
+.venv/bin/python evals/tools/real_tasks.py --hard --panel "$PANEL" --dry-run
+.venv/bin/python evals/tools/real_tasks.py --hard --panel "$PANEL" \
+  --checkout "$TARGET" --out "$OUT"
 ```
+
+To share a lock with other live searches, add `--lock-runner` with the path to your own
+Python wrapper as described in the [real-task instructions](../real-tasks/README.md#run-and-compare).
 
 Add `--noise` for the panel's fixed `noise-<N>.txt` subset; run it twice in separate fresh
 directories. `--show` and `--compare` take a path or a file name inside the panel directory.

@@ -7,7 +7,7 @@ from hearth.models import Document
 CARMAX, CARVANA = PROVIDERS
 MAX_INDEX = "https://www.carmax.com/cars/toyota/camry"
 VANA_INDEX = "https://www.carvana.com/cars/toyota-camry"
-VANA_VEHICLE = "https://www.carvana.com/vehicle/4924328"
+VANA_VEHICLE = "https://www.carvana.com/vehicle/8000303"
 STAMP = datetime(2026, 11, 26, tzinfo=UTC)
 
 
@@ -65,7 +65,7 @@ Clean title
 """
     (row,) = page(CARVANA, VANA_VEHICLE, doc).rows
     values = {c.field: c.value for c in row.claims}
-    assert row.key == "carvana/4924328"
+    assert row.key == "carvana/8000303"
     assert values["miles"] == 17507 and values["owners"] == 1
     assert values["accident_label"] == "No reported accidents"
     assert values["ask_usd"] == 20899 and values["shipping_destination"] == "98101"
@@ -226,7 +226,7 @@ def test_unpriced_or_linked_neighbor_can_still_make_a_card_locator_ambiguous() -
     assert not page(CARVANA, VANA_INDEX, card + "\n" + unpriced).rows
     linked = f"- [2020 Toyota Camry SE]({VANA_VEHICLE})\n31K miles\nCurrent price $19,000"
     (only_known,) = page(CARVANA, VANA_INDEX, card + "\n" + linked).rows
-    assert only_known.key == "carvana/4924328"
+    assert only_known.key == "carvana/8000303"
 
 
 def test_carvana_price_drop_amount_is_not_the_asking_price() -> None:

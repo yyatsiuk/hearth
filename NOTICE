@@ -2,3 +2,10 @@ hearth
 Copyright 2026 Yaroslav Yatsiuk
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+census_2025_points.tsv.gz contains public-domain data from the U.S. Census
+Bureau's 2025 Gazetteer national files for places and ZIP Code Tabulation
+Areas. The coordinates are Census internal points rounded to five decimals.
+
+https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip
+https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_zcta_national.zip

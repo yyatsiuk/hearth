@@ -18,7 +18,7 @@ async def research_category(
     shops: Mapping[str, Shop] = SHOPS,
     owner: OwnerShops | None = None,
 ) -> CategoryReport:
-    """One search page per store for the words (through the owner's browser for a configured
+    """One search page per store for the words (through the user's browser for a configured
     store the public reader missed); no product pages, no single answer."""
     queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
     rows, coverage, searched = await search_stores(q.query, read, shops, queue, owner)

@@ -2,7 +2,7 @@
 
 A tester's `batch-scrape` of two Broadway Direct pages took 58 s and one of two StubHub pages
 38 s (2026-11-26): each address of a refusing host paid its own wait, the second queued
-behind the first for the owner's browser. Within one batch or one `evidence` call, once a
+behind the first for the user's browser. Within one batch or one `evidence` call, once a
 read of a host ends in a certain refusal by a check (refusal_exit.CERTAIN_KINDS less the
 rate limits), or both readers met its check, pending reads of that host wake and answer
 with that refusal and its age. A different host is never affected, and

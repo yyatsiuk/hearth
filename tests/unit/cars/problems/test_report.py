@@ -17,7 +17,7 @@ from hearth.daemon import offer_model, offer_reads
 from hearth.models import Document
 
 STAMP = datetime(2026, 11, 26, tzinfo=UTC)
-VIN = "VINREMOVED0000000"
+VIN = "000TEST023X000341"
 
 
 def document(t, payload, status="ok", code=200):

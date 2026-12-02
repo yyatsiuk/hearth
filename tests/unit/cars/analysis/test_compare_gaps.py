@@ -6,10 +6,10 @@ from hearth.cars.analysis.subjects import Selector
 from hearth.cars.compare_gaps import CompareReport, compare_place, gap_lines, left_out
 from hearth.cars.contracts import CarQuery, Claim, Coverage, ReadTarget, Ref, Row
 
-AUTO = "https://www.autotrader.com/cars-for-sale/vehicle/795438361"
-GURUS = "https://www.cargurus.com/Cars/listing/463085915"
-CARVANA = "https://www.carvana.com/vehicle/4828203"
-SHOP = "https://www.cars.com/vehicledetail/f4cd477f-1942-4c41-891e-a646e811ed72/"
+AUTO = "https://www.autotrader.com/cars-for-sale/vehicle/800000102"
+GURUS = "https://www.cargurus.com/Cars/listing/800000202"
+CARVANA = "https://www.carvana.com/vehicle/8000302"
+SHOP = "https://www.cars.com/vehicledetail/00000000-0000-4000-8000-000000000401/"
 INDEX = "https://www.autotempest.com/results?make=toyota&model=camry"
 NOW = datetime(2026, 11, 26, 16, tzinfo=UTC)
 

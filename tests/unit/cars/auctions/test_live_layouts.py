@@ -187,7 +187,7 @@ def test_bat_embedded_completed_cards_keep_their_own_outcome_and_hide_empty_fiel
     listings = [
         {
             "title": "2008 BMW M3 Coupe",
-            "url": "https://bringatrailer.com/listing/2008-bmw-m3-coupe/",
+            "url": "https://bringatrailer.com/listing/2008-bmw-m3-coupe-fixture-4/",
             "currency": "USD",
             "current_bid": 21000,
             "noreserve": False,
@@ -195,7 +195,7 @@ def test_bat_embedded_completed_cards_keep_their_own_outcome_and_hide_empty_fiel
         },
         {
             "title": "2011 BMW M3 Sedan",
-            "url": "https://bringatrailer.com/listing/2011-bmw-m3-sedan/",
+            "url": "https://bringatrailer.com/listing/2011-bmw-m3-sedan-fixture-5/",
             "currency": "USD",
             "current_bid": 32000,
             "sold_text": "Sold for USD $32,000 <span> on 11/24/2026 </span>",

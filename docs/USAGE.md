@@ -20,7 +20,7 @@ querying upstream engines. If something fails, see [TROUBLESHOOTING.md](TROUBLES
 MCP tool discovery works with the daemon offline. The first tool call can start it. An open
 session using daemon-rendered replies picks up rendering changes on its next call after
 the upgrade. If hearth reports updated tool definitions, refresh the host's
-tool list or reconnect. Sessions from before daemon-rendered replies need one restart.
+tool list or reconnect.
 
 ## Connect an agent
 
@@ -65,8 +65,7 @@ tool_timeout_sec = 150
 (about 2,730), `--tools research` adds `batch_search` (about 3,320), and `--tools all` lists
 all fifteen tools, `offers` included (about 6,050). [BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
 has the measurement. `[mcp] tools` in `config.toml` selects a set for every registration
-without `--tools`. Until 2026-11-30 the default was `all`; an install that wants every tool
-sets `[mcp] tools = "all"`. [MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
+without `--tools`. Set `[mcp] tools = "all"` for every tool. [MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
 
 ## Linux setup
 
@@ -118,10 +117,9 @@ Hidden-window mode, scanned-PDF OCR and the interactive unlock window require ma
   labelled as such.
 - **Output sized for a context window.** Results are capped, truncation is announced with
   the offset to continue from, and large reads can go straight to a file.
-- **Failures are values.** Search health, blocks and partial content are reported in the
-  result, never hidden behind an empty success. A bot check, login wall, rate limit or
-  empty search comes back as that, with the evidence and what to try next. A wall is never
-  returned as content.
+- **Failures are values.** A detected bot check, login wall, rate limit or empty search is
+  reported with the evidence and what to try next. Detection is heuristic. The
+  [recovery evaluation](evals/browser-recovery-2026-11-20.md) records a missed case.
 - **One pace per site.** Agents working at once share one Chrome, one cache and one pace
   per site. Two searches can start together after an idle period; under sustained demand
   the default pace is one new search every two seconds.

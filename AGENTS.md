@@ -14,14 +14,12 @@ uv sync                       # install
 ./scripts/check.sh --fix      # let ruff fix what it can first
 ```
 
-`./scripts/check.sh` must pass before you push. That local run is the gate. The workflow in
-`.github/workflows/ci.yml` runs the same script, and it has been disabled since 2026-11-17, so
-nothing re-checks a branch after the push. When you touch how a page is read or how Chrome is
-driven, run the browser suite too. Other commands:
+`./scripts/check.sh` must pass before you push. The workflow in `.github/workflows/ci.yml` runs the same script on pushes to `main` and on pull requests. When you change how a page is read or how Chrome is driven, run the browser suite too.
 
 ```bash
 uv run pytest -q tests/unit/engine -k detect   # one area while you work
 uv run pytest -q -m browser tests/browser      # real Chrome on local fixtures (not in CI)
+uv run hearth eval capture                     # first run: fetch and store the cases locally
 uv run hearth eval run --offline               # re-score extraction from stored captures
 uv run hearth eval check                       # short verdict against evals/accepted.json
 uv run hearth eval run --live --only <case-id> # one case against the live web
@@ -57,12 +55,12 @@ Measurements are in `docs/BENCHMARKS.md`.
 
 ## Hard rules
 
-Rules 5 and 6 are also checked by `tests/unit/test_repo_rules.py`, which fails on a
-copyleft package, an import of one or a home-directory path in a tracked file.
+The repository rules in `tests/unit/test_repo_rules.py` check runtime dependency licences,
+prohibited packages and imports, and personal paths in tracked files.
 
-1. **Bot protection.** hearth reads pages behind bot protection the way other open-source
-   readers do. Two things hold whatever the reader does: a host with a rule in the machine
-   policy keeps every restriction of that rule, and a wall is never returned as content.
+1. **Bot protection.** Every host restriction in machine policy applies to the reader.
+   Report a detected bot check, login wall or empty search as such. Detection is heuristic.
+   The [recovery evaluation](docs/evals/browser-recovery-2026-11-20.md) records a missed case.
 2. **Video transcripts.** Platforms withhold captions from automated browsers (YouTube
    returns empty caption bodies to DevTools-controlled Chrome, even with the player's own
    token), and a video page is useless to an agent without its transcript. The video tier
@@ -81,14 +79,16 @@ copyleft package, an import of one or a home-directory path in a tracked file.
    `example-forum.com` for negative policy cases.
 5. **No secrets in the repo.** No keys, tokens, cookies or personal data in code, tests,
    fixtures, logs or commit messages.
-6. **Permissive dependencies only.** hearth is Apache-2.0. Do not add a package under GPL,
-   AGPL or LGPL to the code or the tests; check a new dependency's license before adding it.
+6. **Dependency licences.** Check new dependencies against the licence allowlist. Its sole
+   MPL-2.0 exception is unmodified certifi. Keep GPL, AGPL and LGPL packages out of the
+   code and tests.
 
 ## How to make common changes
 
 - **Extraction, detection or a reader** (`distill`, `markdown`, `detect`, `pdf`, adapters):
   write a failing unit test on a small synthetic input, fix it, run `./scripts/check.sh`,
-  then `uv run hearth eval run --offline` and `uv run hearth eval check`. The check prints
+  then use `uv run hearth eval capture` if you have no stored captures. Run
+  `uv run hearth eval run --offline` and `uv run hearth eval check`. The check prints
   a few lines and exits 1 if any case lost content.
 - **A new eval case:** add it to `evals/cases/<category>.yaml` with strings copied verbatim
   from the page, then `uv run hearth eval capture --only <id>` and
@@ -107,38 +107,32 @@ copyleft package, an import of one or a home-directory path in a tracked file.
 
 ## Traps
 
-Each of these already cost time in this repository.
-
-- **A stale eval record hides regressions.** A reader change shipped with three lost
-  passages because the eval was not re-run after it. Run it after every extraction change.
-- **Score search by page, not by domain.** An engine that returned bare domains for half
-  its results looked twice as good as it was while hits were counted by host.
-- **Measure; do not tune on a theory.** A longer engine suspension was set on the belief
-  that retries prolong rate limits. It only removed the engine for longer.
+- **Run the offline eval after every extraction change.** A stored score stays the same
+  until the eval runs again. One extraction change lost three required passages.
+- **Score search by page.** Counting bare domains as hits made one engine appear twice as good. Half its
+  results were domain homepages.
+- **Measure engine suspensions.** Extending a suspension keeps an engine out of the
+  search mix for longer. Measure how many queries it answers when retries resume.
 - **Never test a deny rule against the real host.** A temporary `HEARTH_HOME` loads no
   host rules, so the "denied" request goes out. Use `PolicyGate(Settings()).allows(url)`
   or `example-forum.com`.
 - **Tests stay inside their temporary directories.** `tests/conftest.py` redirects
-  `HEARTH_HOME` and the short socket folder. A test once wrote to the machine's `/tmp` and
-  failed whenever that folder already existed.
+  `HEARTH_HOME` and the short socket folder. Hard-coded temp paths make test results depend on files from other runs.
 - **Chrome must never take focus.** Pages open as background targets, and
   `tests/browser/test_focus.py` guards it. Run the browser suite after touching how Chrome
   is launched or how a page is opened. The one exception is the ordinary Chrome window
   `hearth unlock` opens, because the person asked for it; the test that shows it runs only
   with `HEARTH_VISIBLE_TESTS=1`.
-- **A fake that accepts anything proves nothing.** A request body passed every test and
-  was rejected by the real API. Make fakes validate what they receive, and check the real
-  shape once by hand.
-- **Live benchmarks get the machine rate-limited.** Space queries two seconds apart, keep
-  runs small, and stop asking an engine that answers 429.
+- **Check the shape of API requests.** A fake that accepts any body can pass when the
+  real API rejects that body. Make fakes validate requests and check the real shape once.
+- **Pace live benchmarks.** Space queries at least two seconds apart and stop asking
+  an engine that answers 429.
 - **PDF parsing runs in a subprocess on purpose.** The native library is not thread-safe
   and a broken file can hang it; the scrape deadline kills the process.
 - **A running session keeps the code it started with.** An MCP server lives as long as its
-  session, so after an update old client code talks to a new daemon. A settings field
-  added to a fingerprinted section took the install down for every open session
-  (2026-11-18). List such a field in `config._LATER_FIELDS`, never add a field to the
-  health answer, and after updating a live install check that an already open session
-  still works, not only a fresh command.
+  session. List new fields of fingerprinted sections in `config._LATER_FIELDS` so clients
+  that omit the new defaults still recognize the daemon. Keep the health response's field
+  list stable. After an update, test a call from an open session and a fresh command.
 
 ## Code
 

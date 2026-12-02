@@ -55,7 +55,7 @@ class Layout(BaseModel):
     hosts: tuple[str, ...]
     routes: tuple[Route, ...]
     search: SearchRoute | None = None
-    # Account widget markers withheld on owner-browser reads.
+    # Account widget markers withheld on connected-browser reads.
     identity: tuple[str, ...] = ()
     # Store and location widget markers: the own-place pass on every route (own_place.py).
     places: tuple[str, ...] = ()

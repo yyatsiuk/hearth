@@ -5,14 +5,18 @@ build instead.
 """
 
 import ast
+import hashlib
 import re
 import subprocess
 import tomllib
+from importlib import metadata
 from pathlib import Path
 
 import pytest
 import yaml
+from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.markers import Marker
+from packaging.requirements import Requirement
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,6 +52,93 @@ def test_no_forbidden_package_is_declared_or_locked() -> None:
     names |= {_normal(package["name"]) for package in locked.get("package", [])}
     found = {name: FORBIDDEN_PACKAGES[name] for name in names & FORBIDDEN_PACKAGES.keys()}
     assert not found, f"Forbidden dependencies (see AGENTS.md hard rule 6): {found}"
+
+
+def _runtime_packages() -> dict[str, metadata.Distribution]:
+    """Follow installed requirements, including platform markers and requested extras."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    installed = {_normal(dist.name): dist for dist in metadata.distributions()}
+    roots = [Requirement(raw) for raw in project["dependencies"]]
+    for group in project.get("optional-dependencies", {}).values():
+        roots.extend(req for req in map(Requirement, group) if _normal(req.name) in installed)
+
+    packages: dict[str, metadata.Distribution] = {}
+    seen: set[tuple[str, str]] = set()
+    pending = [(req, "") for req in roots]
+    while pending:
+        req, parent_extra = pending.pop()
+        if req.marker and not req.marker.evaluate({"extra": parent_extra}):
+            continue
+        name = _normal(req.name)
+        assert name in installed, f"Runtime dependency is not installed: {name}"
+        packages[name] = dist = installed[name]
+        for extra in {"", *req.extras}:
+            if (name, extra) not in seen:
+                seen.add((name, extra))
+                pending.extend((Requirement(raw), extra) for raw in dist.requires or ())
+    return packages
+
+
+_ALLOWED_LICENSES = {
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MIT-CMU",
+    "PSF-2.0",
+    "Unlicense",
+}
+
+
+def _declared_license(dist: metadata.Distribution) -> str:
+    """Prefer SPDX. Resolve legacy declarations narrowly when a wheel has no expression."""
+    fields = dist.metadata
+    if expression := fields.get("License-Expression"):
+        return expression
+    legacy = (fields.get("License") or "").strip()
+    name = _normal(dist.name)
+    if name == "pypdfium2" and legacy == "BSD-3-Clause, Apache-2.0, dependency licenses":
+        # The Python package's two licences. Its wheel carries separate PDFium notices.
+        return "BSD-3-Clause AND Apache-2.0"
+    if legacy.startswith("The MIT License (MIT)\n"):
+        # Some wheels put the full MIT grant in License. Reject changed or additional terms.
+        digest = hashlib.sha256(" ".join(legacy.split()).encode()).hexdigest()
+        if digest == "fccf79a3f07fc23d45da8789b0234e7d9438171a6c1a5fb943b6c1892173a4d8":
+            return "MIT"
+    if legacy:
+        return {"PSF": "PSF-2.0", "PSFL": "PSF-2.0", "ISC License": "ISC"}.get(legacy, legacy)
+    classifiers = [c for c in fields.get_all("Classifier", []) if c.startswith("License ::")]
+    if classifiers == ["License :: OSI Approved :: MIT License"]:
+        return "MIT"
+    # Cobble's classifier doesn't specify the BSD variant. Its metadata's licence section does.
+    if (
+        name == "cobble"
+        and classifiers == ["License :: OSI Approved :: BSD License"]
+        and (fields.get("Description") or "")
+        .rstrip()
+        .endswith("`2-Clause BSD <http://opensource.org/licenses/BSD-2-Clause>`_")
+    ):
+        return "BSD-2-Clause"
+    return ", ".join(classifiers)
+
+
+def test_installed_runtime_dependency_licenses_are_allowed() -> None:
+    offenders = {}
+    for name, dist in _runtime_packages().items():
+        declared = _declared_license(dist)
+        try:
+            expression = canonicalize_license_expression(declared)
+        except InvalidLicenseExpression:
+            offenders[name] = (
+                declared.splitlines()[0][:160] if declared else "missing licence metadata"
+            )
+            continue
+        allowed = _ALLOWED_LICENSES | ({"MPL-2.0"} if name == "certifi" else set())
+        if set(re.findall(r"[^()\s]+", expression)) - {"AND", "OR"} - allowed:
+            offenders[name] = declared
+    assert not offenders, f"Unapproved runtime dependency licences: {offenders}"
 
 
 def test_no_forbidden_module_is_imported() -> None:
@@ -93,6 +184,21 @@ FORBIDDEN_PHRASES = (
     ("private program folder", re.compile(r"\bprogram-2026-11-26\b", re.IGNORECASE)),
 )
 _WORKTREE = re.compile(r"\bworktree\b", re.IGNORECASE)
+_PUBLIC_WORDING = re.compile(
+    r"\b(?:"
+    r"before this (?:change|release)|until 2026-11-(?:26|30)|older checkouts"
+    r"|code from before 2026-11-30|user-requested pause|against main['\u2019]s client"
+    r"|sessions? from before|this release['\u2019]s|the (?:old|earlier) README"
+    r"|took (?:the|a) (?:live |working )?install down|Hearth problems"
+    r"|checks run on the separate checkout|open-session upgrade in scratch"
+    r"|ledger questions?|dogfood tasks|private agent search log|the [r]eviewer agreed"
+    r"|the November eight-item finding|after integrating the latest main branch"
+    r"|signed-in owner|an owner who wants agents|before this round"
+    r"|Chrome Web Store distribution|out[/\\]shipping"
+    r"|predates? this repository|older than the public repository['\u2019]s first commit"
+    r")\b".replace(" ", r"\s+"),
+    re.IGNORECASE,
+)
 _REPO_PR_OR_ISSUE = re.compile(
     r"(?:github\.com/)?yyatsiuk/hearth/(?:pull|issues)/|\bPR #[0-9]+\b",
     re.IGNORECASE,
@@ -183,6 +289,12 @@ def test_no_private_paths_or_inside_wording_in_tracked_files() -> None:
         text = _read_tracked_text(path)
         if text is None:
             continue
+        if path.suffix in {".md", ".py", ".yml", ".yaml"}:
+            # Keep line numbers when a sentence spans wrapped prose or adjacent comments.
+            prose = re.sub(r"\n[ \t]*(?:#[ \t]+)?", "\n", text)
+            for match in _PUBLIC_WORDING.finditer(prose):
+                line = prose.count("\n", 0, match.start()) + 1
+                offenders.append(f"{name}:{line}: {' '.join(match.group().split())}")
         for lineno, line in enumerate(text.splitlines(), 1):
             for label, pattern in FORBIDDEN_PHRASES:
                 if pattern.search(line):

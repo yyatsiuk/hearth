@@ -256,14 +256,14 @@ async def test_seeded_vin_with_odometer_and_no_ask_still_gets_an_estimate(public
                 *base.claims,
                 Claim(
                     field="vin",
-                    value="VINREMOVED0000000",
+                    value="000TEST023X000341",
                     unit=None,
                     refs=base.refs,
                 ),
             )
         }
     )
-    q = CarQuery(kind="value", topic="fair", vin="VINREMOVED0000000", zip="90001")
+    q = CarQuery(kind="value", topic="fair", vin="000TEST023X000341", zip="90001")
     reads = _MarketReads(
         read,
         _Queue(deadline=asyncio.get_running_loop().time() + 5),
@@ -355,7 +355,7 @@ async def test_combined_check_uses_the_card_seen_by_history(public_inventory, mo
 
 async def test_compare_can_use_a_card_for_a_short_truecar_address(public_inventory, monkeypatch):
     monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
-    vin = "VINREMOVED0000000"
+    vin = "000TEST023X000341"
     short = f"https://www.truecar.com/used-cars-for-sale/listing/{vin}/"
     actual = short + "2021-honda-civic/"
     rows, calls = public_inventory

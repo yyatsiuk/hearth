@@ -46,7 +46,7 @@ from hearth.policy import PolicyGate
 logger = logging.getLogger(__name__)
 # What an automatic read follows: a login wall or a visitor check, each with its own list, or
 # a product call's store search page the public reader could not read ("offers"), only for a
-# shop in `[[connected_shops]]` that the owner also listed in `[connected_offers_search]`,
+# shop in `[[connected_shops]]` that the user also listed in `[connected_offers_search]`,
 # within its hourly allowance.
 After = Literal["login", "check", "offers"]
 
@@ -150,7 +150,7 @@ class ConnectedBrowser:
         )
 
     def _idle_s(self) -> float:
-        # Read on each use: the owner can change `[connected_session] idle_minutes` while
+        # Read on each use: the user can change `[connected_session] idle_minutes` while
         # a profile is connected, and the gate reloads config.toml when the file changes.
         return self.gate.settings.connected_session.idle_minutes * 60
 
@@ -304,8 +304,8 @@ class ConnectedBrowser:
     def _listed(self, origin: str, after: After) -> bool:
         config = self.gate.settings
         if after == "offers":
-            # Only a configured shop the owner opted in for product-call searches, in either
-            # access mode: the search runs in the owner's account (docs/CONNECTED_BROWSER.md).
+            # Only a configured shop the user opted in for product-call searches, in either
+            # access mode: the search runs in the user's account (docs/CONNECTED_BROWSER.md).
             return (
                 isinstance(config.connected_limit(origin), ConnectedShop)
                 and origin in config.connected_offers_search.origins

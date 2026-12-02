@@ -50,7 +50,7 @@ def loading_shell(public: Document) -> bool:
 
 
 def _qualifies(public: Document, any_site: bool) -> bool:
-    """Whether the public result is one the owner's own browser may answer."""
+    """Whether the public result is one the user's own browser may answer."""
     block = public.block
     if public.status == "blocked" and block is not None:
         # Checks a person passes in a moment; not a rate limit or a gone page (and a bare
@@ -59,15 +59,15 @@ def _qualifies(public: Document, any_site: bool) -> bool:
     if not any_site:
         return False
     if public.status == "error" and block is not None:
-        # A shop answered this reader's listing page with a bare 503 and served the owner's
+        # A shop answered this reader's listing page with a bare 503 and served the user's
         # Chrome the same page, 2,081 words (2026-11-24). A 503 that asks to wait carries
         # rate headers and is a rate limit, not this error (detect.py).
         if block.kind == "http_error" and public.http_status == 503:
             return True
         # A shop ended this reader's HTTP/2 stream on every product page and served the
-        # same pages to the owner's Chrome (2026-11-23).
+        # same pages to the user's Chrome (2026-11-23).
         return block.kind == "network" and "err_http2_protocol_error" in block.evidence.lower()
-    # An airline page gave the public reader 6 words of a loading shell and the owner's
+    # An airline page gave the public reader 6 words of a loading shell and the user's
     # Chrome 1,681 words (2026-11-23).
     return loading_shell(public)
 
@@ -76,7 +76,7 @@ def _asked_to_wait(public: Document, any_site: bool) -> bool:
     """A 429 is a request to wait; in any-site mode, not when a vendor's check page carries it."""
     if public.http_status != 429:
         return False
-    # A travel site served this reader a vendor check with status 429 and the owner's Chrome
+    # A travel site served this reader a vendor check with status 429 and the user's Chrome
     # the page, 960 words (2026-11-24). A real rate limit has rate headers and is classified
     # as one before any check. A generic block page with 429 can be either: it waits.
     vendor = public.block is not None and public.block.kind in PASSABLE_KINDS - {"waf_generic"}
@@ -217,7 +217,7 @@ class AfterCheck:
             and outcome.document.ok
             and len(outcome.document.markdown.split()) <= len(public.markdown.split())
         ):
-            # The owner's browser showed no more than the shell: the public reading stands.
+            # The user's browser showed no more than the shell: the public reading stands.
             return None
         return outcome
 
@@ -276,7 +276,7 @@ def _outcome(candidate: Document) -> SignedIn:
     if candidate.status == "login_wall":
         return _MET_LOGIN
     if candidate.status == "not_found" and not candidate.error:
-        # A restaurant page answered the public reader 403 and the owner's Chrome 404
+        # A restaurant page answered the public reader 403 and the user's Chrome 404
         # (2026-11-24): the page is gone, which is the answer, not "unavailable".
         return SignedIn(document=candidate)
     return _REFUSED.get(candidate.error or "", SignedIn(warning=UNAVAILABLE))

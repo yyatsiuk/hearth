@@ -16,7 +16,7 @@ from hearth.engine.direct import RawResource
 from hearth.models import Document, ScrapeOptions
 
 READ = datetime(2026, 11, 26, tzinfo=UTC)
-VIN = "VINREMOVED0000000"
+VIN = "000TEST023X000341"
 YMM = {"make": "Honda", "model": "CR-V", "years": (2019, 2019)}
 SOURCES = {p.key: p for p in PROVIDERS}
 
@@ -57,7 +57,7 @@ def test_vpic_requires_echo_clean_decode_and_real_configuration():
         fields["cylinders"],
         fields["doors"],
     ) == (2003, "Coupe", "MARYSVILLE", 6, 2)
-    for change in ({"VIN": "VINREMOVED0000000"}, {"ErrorCode": "0,14"}, {"Model": ""}):
+    for change in ({"VIN": "000TEST033X000350"}, {"ErrorCode": "0,14"}, {"Model": ""}):
         assert not decode(sample | change).rows
     assert "trim" not in {
         c.field for c in decode(sample | {"Trim": "Not Applicable"}).rows[0].claims

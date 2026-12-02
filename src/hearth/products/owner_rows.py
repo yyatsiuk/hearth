@@ -1,4 +1,4 @@
-"""Rows from a search page read through the owner's browser.
+"""Rows from a search page read through the user's browser.
 
 The connected reader returns a catalog search as one line per result card, each built from
 a single tile (engine/shop_listing.py): `- [title](product link) · price · rating ·

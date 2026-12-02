@@ -1,4 +1,4 @@
-"""Owner-selected access on a persistent unpacked install in a disposable Chrome."""
+"""User-selected access on a persistent unpacked install in a disposable Chrome."""
 
 import asyncio
 import os

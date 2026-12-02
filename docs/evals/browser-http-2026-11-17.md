@@ -5,8 +5,7 @@ benefit (one valid pair)**: ordinary/curl returned a Cloudflare challenge in bot
 the other baseline timed out and was ineligible for a product retry.
 
 Declared before dispatch, the panel was the two eligible public development ACM PDF
-cases, wall-077 and wall-078. The transport code was the merged implementation
-(the build of 2026-11-17), with the normal policy gate,
+cases, wall-077 and wall-078. The run used the transport build of 2026-11-17, with the normal policy gate,
 admitted redirect loop and existing PDF parser. No cookies, browser profiles, open
 copies, paid fallback, login or held-out cases were used.
 
@@ -26,7 +25,3 @@ This one-host sample cannot measure broad recovery. The local transport tests es
 HTTP/2, compression/body bounds, proxy routing, cancellation, policy/pacing, rate-limit
 stops and normal CLI/MCP integration; those functional results are separate from live
 usefulness. The pilot supplies no reason to enable the transport by default.
-
-Local reproducibility artifacts: `out/shipping/curl-live-PROTOCOL.md`,
-`out/shipping/curl-live/manifest.json`, `results.jsonl` and response bodies. The manifest
-hashes the source corpus and protocol. Third-party responses remain outside git.

@@ -105,7 +105,7 @@ def test_mileage_and_private_contact_mutations(modules: dict[str, ModuleType]) -
         modules["transport"],
         modules["checks"],
     )
-    url = "https://www.autotrader.com/cars-for-sale/vehicle/794503438"
+    url = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
     vin = "VINREMOVED0000000"
     case = panel.Case(
         id="C17",
@@ -126,7 +126,7 @@ def test_mileage_and_private_contact_mutations(modules: dict[str, ModuleType]) -
             ),
         ),
     )
-    ref = Ref(source="autotrader", url=url, read_at=READ_AT, locator="vehicle 794503438")
+    ref = Ref(source="autotrader", url=url, read_at=READ_AT, locator="vehicle 800000101")
     mileage = Claim(
         field="miles", value=27012, unit="mi", qualifier="dealer description", refs=(ref,)
     )
@@ -145,7 +145,7 @@ def test_mileage_and_private_contact_mutations(modules: dict[str, ModuleType]) -
 
     def score(claim: Claim) -> tuple[str, ...]:
         row = Row(
-            key="autotrader/794503438",
+            key="autotrader/800000101",
             kind="listing",
             refs=(ref,),
             claims=(

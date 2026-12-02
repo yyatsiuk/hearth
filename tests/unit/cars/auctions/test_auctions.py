@@ -59,12 +59,12 @@ def test_active_bid_does_not_establish_sale() -> None:
         "bat",
         BAT,
         """
-        ### [8k-Mile 2014 Ferrari F12berlinetta](https://bringatrailer.com/listing/2014-ferrari-f12berlinetta/)
+        ### [8k-Mile 2014 Ferrari F12berlinetta](https://bringatrailer.com/listing/2014-ferrari-f12berlinetta-fixture-3/)
         Location: Van Nuys, CA, USA
         High Bid: $300,000 · 2 hours left
         No Reserve
 
-        ### [2014 Ferrari F12berlinetta](https://bringatrailer.com/listing/2014-ferrari-f12berlinetta-2/)
+        ### [2014 Ferrari F12berlinetta](https://bringatrailer.com/listing/2014-ferrari-f12berlinetta-fixture-2/)
         Location: Toronto, ON, Canada
         Current Bid: $50,000
     """,

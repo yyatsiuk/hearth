@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 # All readable recovery rows in the November 20 study finished within 30.532 s, including
 # the ordinary attempt and cleanup. Stop only on a still-visible, stable HTTP 403 check.
 REPEATED_CHECK_LIMIT_S = 31.0
-# How long a check that clears on its own is waited for (one bound with the owner's browser).
+# How long a check that clears on its own is waited for (one bound with the user's browser).
 RECOVERY_CHECK_S = CHECK_CLEARS_S
 
 
