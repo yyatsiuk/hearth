@@ -33,7 +33,7 @@ from hearth.daemon.tool_support import current
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, copy_confined, preflight_output, save_section
-from hearth.read_steps import decoded
+from hearth.read_steps import decoded, finish_read, read_steps, step, timed
 from hearth.runtime_reading import RuntimeReport
 from hearth.runtime_reading import read as read_runtime
 from hearth.runtime_releases import SPECS
@@ -50,6 +50,14 @@ class Reads:
         self.logger = logger
 
     async def scrape(self, body: ScrapeRequest, request: Request) -> Document:
+        with read_steps() as steps:
+            document = await self._scrape(body)
+        elapsed_ms = int((asyncio.get_running_loop().time() - request.state.received) * 1000)
+        document = finish_read(document, elapsed_ms, steps)
+        request.state.log_fields = _document_fields(document)
+        return document
+
+    async def _scrape(self, body: ScrapeRequest) -> Document:
         if (
             body.browser == "connected"
             and body.source == "mcp"
@@ -71,35 +79,40 @@ class Reads:
         )
         with signed_in_scope(AfterCheck(self.service.connected, body.url) if automatic else None):
             document = await (
-                self.service.connected.scrape(body.url, body.options)
+                timed("owner", self.service.connected.scrape(body.url, body.options))
                 if body.browser == "connected"
                 else self.service.engine.scrape(body.url, body.options)
             )
         if automatic and not self.service.gate.settings.connected_any_site.enabled:
-            document = await after_login(
-                self.service.connected, body.url, body.options, document, started
+            document = await timed(
+                "owner",
+                after_login(self.service.connected, body.url, body.options, document, started),
             )
         if body.browser == "connected" or document.tier == "connected_browser":
             recent_checks(self.service.gate).clear_on_success(document)
-        if target and document.ok and (rows := document.meta.get("table_export")):
-            # A data file's rows were written by its scan; they are copied, not re-rendered.
-            source = Path(rows)
-            saved: str | None
-            try:
-                saved = await asyncio.to_thread(
-                    copy_confined, target, source, roots, overwrite=body.overwrite
-                )
-            finally:
-                await asyncio.to_thread(source.unlink, missing_ok=True)
+        if target and document.ok:
+            with step("save"):
+                if rows := document.meta.get("table_export"):
+                    # A data file's rows were written by its scan; copy them as they are.
+                    source = Path(rows)
+                    saved: str | None
+                    try:
+                        saved = await asyncio.to_thread(
+                            copy_confined, target, source, roots, overwrite=body.overwrite
+                        )
+                    finally:
+                        await asyncio.to_thread(source.unlink, missing_ok=True)
+                else:
+                    # Preserve the source document for section breadcrumbs and saved-size reporting.
+                    saved = await asyncio.to_thread(
+                        save_section,
+                        document,
+                        body.section,
+                        target,
+                        roots,
+                        overwrite=body.overwrite,
+                    )
             document = document.model_copy(update={"saved_path": saved})
-        elif target and document.ok:
-            # Preserve the source document for section breadcrumbs and saved-size reporting.
-            # An unknown section writes nothing.
-            saved = await asyncio.to_thread(
-                save_section, document, body.section, target, roots, overwrite=body.overwrite
-            )
-            document = document.model_copy(update={"saved_path": saved})
-        request.state.log_fields = _document_fields(document)
         return document
 
     async def search(self, body: SearchRequest, request: Request) -> SearchResponse:
@@ -258,6 +271,7 @@ def _document_fields(doc: Document) -> dict[str, object]:
         "block_kind": doc.block.kind if doc.block else None,
         "words": doc.stats.words,
         "cached": doc.cached,
+        "read_ms": doc.diagnostics.total_ms,
         "connected_ip_version": doc.diagnostics.connected_ip_version,
     }
     # Which step took the time, by step name in seconds (read_steps.py); a new key only.

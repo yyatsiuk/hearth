@@ -364,9 +364,9 @@ use another source, or allow more time with timeout_s (CLI --timeout), up to 120
 
 #### Steps
 
-Each read keeps the seconds of its steps (`read_steps.py`: plain HTTP, render, settling,
-recovery, the user's browser, copy, paid fallback, host pacing) in `meta.read_steps` and the
-daemon log; a reply that did not end `ok` after 10 s or more states them in one line.
+`hearth scrape --json URL` includes browser stages in milliseconds under `diagnostics` and route steps in seconds under `meta.read_steps` (JSON text). Host pacing overlaps the routes.
+`diagnostics.total_ms` and the log's `read_ms` count from daemon receipt through the cache commit and any requested save. A failure taking at least 10 s shows this total on its `Time:` line.
+The log's `milliseconds` also includes preparing the reply. CLI startup, socket transfer and printing add to the caller's wait.
 
 ### Optional HTTP reading
 
@@ -484,11 +484,11 @@ meets the check again removes the pass. Values never reach a document, the cache
 
 ### Settle
 
-Sample `innerText.length` after `domcontentloaded`; settled when unchanged within 1% for three
-samples and `readyState` is `complete` or 2.5 s passed (once per read); cap 8 s. Skeletons,
-loading placeholders, spinners and an empty live list keep sampling. An interstitial is
+Sample text length every 100 ms by default (250 ms during a check). Once loaded or after 2.5 s,
+three stable samples within 1% suffice, or two before a needed scroll or after an inert one.
+Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. An interstitial is
 waited for up to 15 s unless it is a certain refusal. Then one scroll pass: at most 12 steps
-and 4 s, two animation frames a step, then 600 ms of quiet. A glance (deep search, `evidence`)
+and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. A glance (deep search, `evidence`)
 cuts the waits to 2 s, skips the scroll and is not cached. Skipping the scroll on static-looking
 pages was measured and not built: it lost content.
 
@@ -1111,7 +1111,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   for the reply. They watch their connection: when the caller goes away, the search and the
   reads are cancelled (section 10, Evidence for a question). A streamed batch does the same.
   Other requests can finish after their caller leaves, and a finished read answers a retry
-  from the cache.
+  from the cache. SQLite commits before the reply and checks capacity on a 30 s timer.
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.

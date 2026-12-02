@@ -14,9 +14,15 @@ from collections.abc import Awaitable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from hearth.models import BrowserTimings, Document
+
 META = "read_steps"
 # The steps in the order the ladder runs them, with the words a reply uses.
 NAMES = {
+    "cache_read": "cache lookup",
+    "adapter": "site API",
+    "video": "video",
+    "direct": "file read",
     "plain": "plain HTTP",
     "render": "render",
     "settling": "settling",
@@ -24,6 +30,8 @@ NAMES = {
     "owner": "owner's browser",
     "copy": "copy",
     "fallback": "paid fallback",
+    "cache_write": "cache write",
+    "save": "saving the file",
     "pacing": "pacing",
 }
 # Settling runs inside the render; the render's own time is the rest.
@@ -77,18 +85,35 @@ def note_pacing(seconds: float) -> None:
         steps["pacing"] = seconds
 
 
-def encoded(steps: dict[str, float], pacing_s: float) -> str:
+def encoded(steps: dict[str, float], pacing_s: float = 0.0) -> str:
     """The steps as stored in `meta`: seconds by step, the render without its settling."""
     seconds = dict(steps)
     if "render" in seconds:
         seconds["render"] = max(0.0, seconds["render"] - seconds.get("settling", 0.0))
-    if pacing_s >= 0.05:
+    if pacing_s:
         seconds["pacing"] = pacing_s
-    # A step that ran but did nothing (a recovery that does not apply) is not listed.
+    # Keep short file reads and commits visible. Inapplicable routes take less than 1 ms.
     ordered = {
-        name: round(seconds[name], 1) for name in NAMES if name in seconds and seconds[name] >= 0.05
+        name: round(seconds[name], 3)
+        for name in NAMES
+        if name in seconds and seconds[name] >= 0.001
     }
     return json.dumps(ordered, separators=(",", ":"))
+
+
+def finish_read(document: Document, total_ms: int, steps: dict[str, float]) -> Document:
+    """Attach this request's elapsed time and stages after the work it waited for."""
+    # Reused rows (including older ones) can hold timings from capturing the page.
+    timings: dict[str, int | None] = (
+        dict.fromkeys(BrowserTimings.model_fields) if document.cached else {}
+    )
+    timings["total_ms"] = total_ms
+    return document.model_copy(
+        update={
+            "diagnostics": document.diagnostics.model_copy(update=timings),
+            "meta": {**document.meta, META: encoded(steps)},
+        }
+    )
 
 
 def decoded(meta: dict[str, str]) -> dict[str, float]:
@@ -106,15 +131,18 @@ def decoded(meta: dict[str, str]) -> dict[str, float]:
     }
 
 
-def time_line(meta: dict[str, str]) -> str | None:
-    """'Time: render 3.1 s, recovery 8.0 s, ...' for a reply, or None when nothing was kept."""
-    steps = {name: seconds for name, seconds in decoded(meta).items() if seconds >= 0.1}
+def time_line(meta: dict[str, str], total_ms: int) -> str:
+    """Time the caller spent on the read, with the measured steps that ran."""
+    total = f"Time: {total_ms / 1000:.1f} s total"
+    steps = {name: seconds for name, seconds in decoded(meta).items() if seconds >= 0.05}
     if not steps:
-        return None
+        return total
     pacing = steps.pop("pacing", None)
     parts = [f"{NAMES[name]} {seconds:.1f} s" for name, seconds in steps.items()]
     if pacing is None:
-        return "Time: " + ", ".join(parts)
+        return total + ", " + ", ".join(parts)
     if not parts:
-        return f"Time: waiting for the host's turn {pacing:.1f} s"
-    return "Time: " + ", ".join(parts) + f" (of which waiting for the host's turn {pacing:.1f} s)"
+        return f"{total}, waiting for the host's turn {pacing:.1f} s"
+    return (
+        total + ", " + ", ".join(parts) + f" (of which waiting for the host's turn {pacing:.1f} s)"
+    )
