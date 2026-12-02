@@ -525,13 +525,16 @@ def _notice_matcher(question: str) -> Callable[[str], bool]:
     return lambda passage: terms <= match(passage).terms
 
 
-def _passage_advice(question: str, pages: Iterable[str], advice: str, *, read: bool) -> str:
+def _passage_advice(pages: Iterable[tuple[str, str]], advice: str, *, read: bool) -> str:
     """Check only quoted reading content, with the headings shown beside each passage."""
     if not read:
         return advice
-    matches = _notice_matcher(question)
+    matchers: dict[str, Callable[[str], bool]] = {}
     has_passages = False
-    for page in pages:
+    for question, page in pages:
+        if question not in matchers:
+            matchers[question] = _notice_matcher(question)
+        matches = matchers[question]
         for block in blocks(_SKIP_MARKER.sub("", page), len(page)):
             # The ranker may split one displayed paragraph into 1,000-character pieces.
             # Its source here is the paragraph from the reply, never the unquoted reading.
@@ -768,14 +771,14 @@ def _render(  # noqa: PLR0915 - whole-reply budget, source selection and formatt
     if named and (whole := _whole(items, room)) is not None:
         body, omitted = whole
         advice = _passage_advice(
-            question, (item.whole for item in items if item.read), advice, read=True
+            ((item.passage_query, item.whole) for item in items if item.read), advice, read=True
         )
         return _frame("\n".join(filter(None, (body, unread))), advice, footer(omitted, 0))
 
     if view := _focus_page(items, docs, question, room, limit, amounts=amounts):
         return _frame(
             _sections(items, {0: view}, unread=unread),
-            _passage_advice(question, (view.page[0],), advice, read=True),
+            _passage_advice(((items[0].passage_query, view.page[0]),), advice, read=True),
             footer(0, max(0, total - view.page[1])),
         )
 
@@ -859,8 +862,7 @@ def _render(  # noqa: PLR0915 - whole-reply budget, source selection and formatt
     return _frame(
         "\n\n".join(filter(None, (shown_records, note, figures, leads, body))),
         _passage_advice(
-            question,
-            (view.page[0] for view in views.values()),
+            ((items[i].passage_query, view.page[0]) for i, view in views.items()),
             advice,
             read=any(d.ok for d in docs),
         ),
