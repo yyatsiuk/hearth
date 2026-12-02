@@ -667,6 +667,8 @@ REFUSAL_STEPS = {
 
 
 def network_kind(message: str) -> str:
+    if message.startswith("Reader evaluation: "):
+        return "script_error"
     # Playwright prefixes an exception from evaluated JavaScript with the operation.
     if re.match(
         r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "

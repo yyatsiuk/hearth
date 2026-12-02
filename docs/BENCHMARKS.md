@@ -239,6 +239,13 @@ These are kept for the record. Read them with their conditions.
   CSV (`uv run python evals/tools/recount_comparison.py evals/reader-comparison/2026-11-17.csv`);
   re-scoring needs the original outputs, which are not in the repository.
   [Conditions](../evals/reader-comparison/README.md)
+- **hearth and Claude Code's built-in tools on hearth's graded panels (2026-12-02).** 137
+  against 127 of 148: level on the 90 everyday questions (84 and 83), ahead on the 58 hard
+  ones (53 and 44; all nine differences favoured hearth, from five original tasks). hearth
+  made 240 tool calls against 368 and took 12.0 s a question against 17.5; the built-in
+  tools used fewer input tokens (11,588 against 12,895 a question). The panels are hearth's
+  home ground and stay out of the repository; the answering model, the grader and the
+  built-in tools come from one vendor. [Write-up](evals/builtin-2026-12-02.md)
 - **hearth and Tavily on hearth's graded panels (2026-11-23).** 142 against 125 of 153. The
   panels were written during hearth's development and graded by a model; the lead did not
   appear on the public questions above. [Write-up](evals/rivals-2026-11-23.md)

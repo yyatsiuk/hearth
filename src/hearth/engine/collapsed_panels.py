@@ -10,6 +10,7 @@ from hearth.engine.option_values import explicit_option_group
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.product_disclosures import collapsed_product_table, visible_tab_section
 from hearth.engine.selection_controls import visible
+from hearth.engine.served_tabs import served_tabs
 from hearth.engine.snapshot import Node, _with_children, text_content, walk
 
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -262,6 +263,8 @@ def _loaded(node: Node, caption: Node | None = None) -> bool:
 def _has_caption(panel: Node, label: str) -> bool:
     # The first line may already be the tab name, or a more informative nested heading.
     for child in walk(panel):
+        if child.tag == "pre":
+            return False  # The first token of a command can also be the tab name.
         if child.tag in _HEADINGS or child.tag == "input":
             return True
         if child.tag == "#text" and child.text.strip():
@@ -427,6 +430,27 @@ def _drop_empty_controls(
     bodies.update(dict.fromkeys(remove))
 
 
+def _caption_selected(
+    selected_tabs: list[Node],
+    targets: Mapping[str, tuple[Node, int] | None],
+    bodies: dict[int, Node | None],
+) -> None:
+    for tab in selected_tabs:
+        if target := targets.get(tab.attrs.get("aria-controls", "")):
+            panel = target[0]
+            label = _label(tab)
+            if (
+                panel.rect
+                and panel.attrs.get("role") == "tabpanel"
+                and label
+                and id(panel) not in bodies
+                and not _has_caption(panel, label)
+                and any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(panel))
+            ):
+                heading = Node("h3", children=(Node("#text", text=label),))
+                bodies[id(panel)] = replace(panel, children=(heading, *panel.children))
+
+
 def reading_panels(root: Node, *, include_images: bool = False, product: bool = False) -> Panels:
     bodies: dict[int, Node | None] = {}
     controls: dict[str, _Control] = {}
@@ -434,6 +458,7 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
     parents: dict[int, Node] = {}
     targets: dict[str, tuple[Node, int] | None] = {}
     missing: dict[int | str, str] = {}
+    selected_tabs: list[Node] = []
     tab_groups: list[Node] = []
     scripts: set[str] = set()
     pending: list[tuple[Node, Node | None, bool]] = [(root, None, False)]
@@ -455,6 +480,12 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
             continue
         if ident := node.attrs.get("id"):
             targets[ident] = None if ident in targets else (node, order)
+        if (
+            node.attrs.get("role") == "tab"
+            and node.attrs.get("aria-selected") == "true"
+            and visible(node)
+        ):
+            selected_tabs.append(node)
         if _toggle(node, heading is not None):
             for target_id in node.attrs["aria-controls"].split():
                 controls[target_id] = _Control(node, heading or node, order)
@@ -490,8 +521,11 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
         if not target.rect:
             adjacent = bisect_left(events, pos) == bisect_left(events, ctl.order) + 1
             _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
+    recovered = served_tabs(root, parents, {k for k in missing if isinstance(k, int)})
+    bodies.update(recovered)
+    _caption_selected(selected_tabs, targets, bodies)
     _drop_empty_controls(empty, parents, bodies, missing)
-    return Panels(bodies, tuple(missing.values()))
+    return Panels(bodies, tuple(name for key, name in missing.items() if key not in recovered))
 
 
 def _missing_targets(

@@ -15,6 +15,7 @@ HEARTH_ARMS = {"hearth": "all", "hearth-research": "research"}
 ALLOWED = {
     "hearth": ["mcp__hearth"],
     "hearth-research": ["mcp__hearth"],
+    "builtin": ["WebSearch", "WebFetch"],
     "tavily": ["mcp__tavily__tavily_search", "mcp__tavily__tavily_extract"],
     "ddg": ["mcp__ddg__search", "mcp__fetch__fetch"],
 }
@@ -38,6 +39,8 @@ def rival_config(arm: str, key_file: Path, directory: Path) -> Path:
                 ],
             }
         }
+    elif arm == "builtin":
+        servers = {}
     elif arm == "ddg":
         servers = {
             "ddg": {
@@ -94,6 +97,16 @@ def rival_sources(call: dict[str, Any]) -> Iterator[tuple[str, str, str]]:
     if call.get("error"):
         return
     reply = call["reply"]
+    if call["tool"] == "WebFetch":
+        if url := call.get("fetched_url"):
+            yield url, f"URL: {url}\n{reply}", reply
+        return
+    if call["tool"] == "WebSearch":
+        # The CLI labels each result title with its URL. The free-form synthesis is separate.
+        for link in call.get("search_links", []):
+            url, title = link["url"], link["title"]
+            yield url, f"URL: {url}\n{title}", title
+        return
     if call["tool"] == "mcp__fetch__fetch":
         match = re.search(r"(?m)^Contents of (https?://\S+):\n", reply)
         if match:
