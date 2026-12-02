@@ -299,8 +299,8 @@ no `--tools`, so a registration follows the home's `[mcp] tools`.
 
 Tokens are what a turn costs with the set loaded and no tool called (Sonnet 5.5 in Claude
 Code's print mode, 2026-11-30; 590 with no server).
-[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) has the method and why
-earlier figures were 30 tokens higher. `offers` is listed only in `all`: add
+[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) gives the measurement method.
+`offers` is listed only in `all`: add
 `--tools all` to a registration's arguments, or set `[mcp] tools = "all"`, to use it over
 MCP. Use `all` for maps, outlines, crawling and the docs library too.
 If the agent calls a known tool outside its set, Hearth tells it how to reconnect with `all`.

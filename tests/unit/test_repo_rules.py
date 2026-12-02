@@ -193,6 +193,7 @@ _PUBLIC_WORDING = re.compile(
     r"|checks run on the separate checkout|open-session upgrade in scratch"
     r"|ledger questions?|dogfood tasks|private agent search log|the reviewer agreed"
     r"|the November eight-item finding|after integrating the latest main branch"
+    r"|signed-in owner|an owner who wants agents|before this round"
     r"|Chrome Web Store distribution|out[/\\]shipping"
     r"|predates? this repository|older than the public repository['\u2019]s first commit"
     r")\b".replace(" ", r"\s+"),

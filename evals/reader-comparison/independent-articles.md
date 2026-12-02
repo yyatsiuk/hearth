@@ -27,7 +27,7 @@ The scorer matches ordered four-word sequences and averages precision and recall
 
 ## Where the extra text was, and what the 2026-11-19 changes removed
 
-Before this round the 181 pages were split once, by SHA-256 of the item ID: the first 121 in that order are the development pages, the last 60 are held out. Only development pages were read and debugged. The held-out pages were scored once, for the table below. The comparison is with the earlier build of 2026-11-19 on `main`, whose 181 predictions are byte-identical to the gallery-captions build of 2026-11-17.
+The 2026-11-19 comparison split the 181 pages once by SHA-256 of the item ID: the first 121 in that order are the development pages, the last 60 are held out. Only development pages were read and debugged. The held-out pages were scored once, for the table below. The comparison is with the earlier build of 2026-11-19 on `main`, whose 181 predictions are byte-identical to the gallery-captions build of 2026-11-17.
 
 | Pages | Precision before → after | Recall before → after | F1 before → after |
 | --- | ---: | ---: | ---: |

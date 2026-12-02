@@ -36,7 +36,7 @@ scrape had a 30-second budget, with at most two distinct hosts in flight.
 | Chrome rendered the identified HTTP response | 0 | 8 |
 | Chrome used ordinary navigation successfully | 18 | 8 |
 
-All 16 successful candidate responses were byte-identical to the browser baseline.
+The baseline used ordinary Chrome. The candidate used identified HTTP with Chrome rendering. All 16 successful candidate responses matched the baseline byte for byte.
 The two timeouts occurred concurrently. A separate diagnostic used the same frozen
 build and full CLI on the same two controls, one at a time, reversing the order of
 HTTP on/off for the second page. All four reads passed with identical Markdown.
