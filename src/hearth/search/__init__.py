@@ -4,7 +4,7 @@ optional page reads through the engine (to order a deep search, or to return pag
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -15,11 +15,13 @@ from hearth.cache import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.daemon.http import BoundedTransport
 from hearth.models import (
+    Document,
     EngineHealth,
     ScrapeOptions,
     SearchOptions,
     SearchResponse,
     SearchResult,
+    TimeRange,
 )
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
@@ -27,7 +29,7 @@ from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.health import SLOW_PREFIX
-from hearth.search.listing_filters import final_filter_notes, restrict_listings
+from hearth.search.listing_filters import final_filter_notes, restrict_time, site_listings
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
     PLAIN_WORDS_NOTE,
@@ -43,7 +45,7 @@ from hearth.search.parsing import (
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
-from hearth.search.topic import OFF_TOPIC, keep_on_topic, off_topic_engines
+from hearth.search.topic import OFF_TOPIC, identifier_miss, keep_on_topic, off_topic_engines
 from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
@@ -144,6 +146,12 @@ class SearxngClient:
         search = self._search(query, options, fresh=fresh, on_answer=on_answer)
         response = await self._augment(query, options, search) if self._augment else await search
         response = final_filter_notes(response.for_limit(options.max_results), options)
+        if identifier_miss(query, response.results):
+            warning = (
+                "None of the query's keywords appears as a whole word in the returned titles, "
+                "snippets or URLs. A linked page may still contain a match."
+            )
+            response = response.model_copy(update={"warnings": (*response.warnings, warning)})
         if response.topic_notes and response.degraded:
             response = response.model_copy(
                 update={"warnings": (*response.topic_notes, *response.warnings)}
@@ -236,6 +244,7 @@ class SearxngClient:
             f"Comparison query returned no results: {r.query}" for r in reports if not r.results
         ]
         ordered = comparison.interleave(groups)
+        documents = None
         if options.deep and self._engine is not None:
             first = [
                 r.url
@@ -243,7 +252,13 @@ class SearxngClient:
                 if not (options.scrape_top and table_url(r.url))
             ]
             async with self._deep_slots:
-                reads = await read_pages(self._engine, first, self.settings.deep_timeout_s)
+                reads = await read_pages(
+                    self._engine,
+                    first,
+                    self.settings.deep_timeout_s,
+                    verify_dates=bool(options.time_range),
+                )
+            documents = reads.documents
             pages, notes = page_evidence(reads.documents, len(first), gaps=reads.gaps)
             warnings.extend(notes)
             # Preserve coverage across items while moving failed reads down within each item.
@@ -262,7 +277,7 @@ class SearxngClient:
         elif options.deep:
             warnings.append("deep requires a configured scrape engine.")
         if options.time_range:
-            ordered, constraints = restrict_listings(query, options, ordered, SiteFilter())
+            ordered, constraints = await self._time_window(ordered, options.time_range, documents)
             warnings.extend(constraints)
         results, notes = await self._scrape_top(
             ordered[: options.max_results], options.scrape_top, fallback=options.fallback
@@ -321,15 +336,15 @@ class SearxngClient:
         # option adds: that is how a site-restricted query looked in training. It ranks the
         # off-topic engine's pages as it was trained to; pages only off-topic engines listed
         # are then left out while shared pages keep their place.
-        ordered, omitted, unread = await self._ordered(
+        ordered, omitted, unread, documents = await self._ordered(
             sent, fused, requested, frozenset(failed), options, off_topic
         )
         # Date the combined comparison once, after interleaving distinct URLs (and any
         # deep reads). Keeping its candidates also lets later rows fill filtered slots.
-        filters = (
-            options.model_copy(update={"time_range": None}) if comparison_candidates else options
-        )
-        ordered, constraints = restrict_listings(query, filters, ordered, active_site)
+        ordered = site_listings(query, ordered, active_site)
+        constraints: tuple[str, ...] = ()
+        if options.time_range and not comparison_candidates:
+            ordered, constraints = await self._time_window(ordered, options.time_range, documents)
         shown = ordered if comparison_candidates else ordered[: options.max_results]
         dropped_note = (
             _dropped_site_note(dropped, active_site)
@@ -348,6 +363,23 @@ class SearxngClient:
             topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
         )
 
+    async def _time_window(
+        self,
+        rows: tuple[SearchResult, ...],
+        window: TimeRange,
+        documents: Mapping[str, Document] | None,
+    ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
+        if documents is None and self._engine is not None:
+            # The same bounded public glances as deep search. A deep search reuses
+            # its reads; candidates beyond the read budget remain unverified.
+            first = [r.url for r in rows[: self.settings.deep_results]]
+            async with self._deep_slots:
+                reads = await read_pages(
+                    self._engine, first, self.settings.deep_timeout_s, verify_dates=True
+                )
+            documents = reads.documents
+        return restrict_time(rows, window, documents or {})
+
     async def _ordered(
         self,
         query: str,
@@ -356,19 +388,25 @@ class SearxngClient:
         failed: frozenset[str],
         options: SearchOptions,
         off_topic: frozenset[str] = frozenset(),
-    ) -> tuple[tuple[SearchResult, ...], tuple[FusedResult, ...], tuple[str, ...]]:
+    ) -> tuple[
+        tuple[SearchResult, ...],
+        tuple[FusedResult, ...],
+        tuple[str, ...],
+        Mapping[str, Document] | None,
+    ]:
         """Every kept result, best first; a deep search reads its first results to decide."""
         model = self._model()
         ordered, omitted = keep_on_topic(
             rank(query, fused, requested, failed, model=model), off_topic
         )
         if not options.deep:
-            return tuple(f.listing() for f in ordered), omitted, ()
+            return tuple(f.listing() for f in ordered), omitted, (), None
         if self._engine is None:
             return (
                 tuple(f.listing() for f in ordered),
                 omitted,
                 ("deep requires a configured scrape engine.",),
+                {},
             )
         first = [
             f.result.url
@@ -376,15 +414,25 @@ class SearxngClient:
             if not (options.scrape_top and table_url(f.result.url))
         ]
         if not first:
-            return tuple(f.listing() for f in ordered), omitted, ()
+            return tuple(f.listing() for f in ordered), omitted, (), {}
         async with self._deep_slots:
-            reads = await read_pages(self._engine, first, self.settings.deep_timeout_s)
+            reads = await read_pages(
+                self._engine,
+                first,
+                self.settings.deep_timeout_s,
+                verify_dates=bool(options.time_range),
+            )
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
         reranked = rank(query, fused, requested, failed, pages=pages, model=model)
         kept, omitted = keep_on_topic(reranked, off_topic)
         results = tuple(f.listing() for f in kept)
-        return await asyncio.to_thread(annotate, results, reads, pages, query), omitted, warnings
+        return (
+            await asyncio.to_thread(annotate, results, reads, pages, query),
+            omitted,
+            warnings,
+            reads.documents,
+        )
 
     async def _refresh_cached_pages(
         self, response: SearchResponse, count: int, *, fallback: bool | None

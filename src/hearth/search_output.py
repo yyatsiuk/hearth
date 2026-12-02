@@ -62,8 +62,6 @@ def _listing(index: int, result: SearchResult, request: RequestPeriod | None) ->
     period, dated = listing_dates(result)
     if dated:
         details.append(dated.label)
-    elif result.published:
-        details.append(f"Date: {_line(result.published)}")
     if period and (period.explicit or (request and period.period.label not in result.title)):
         details.append(period.label)
     if request and (stated := period or dated) and (note := request.note(stated)):

@@ -3,9 +3,11 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
+from hearth.document_output import render_header
 from hearth.engine.detect import detect, stale_page_verdict
 from hearth.engine.direct import DirectClient, RawResource, content_kind, looks_direct
 from hearth.engine.http_first.extract import read_plain
+from hearth.engine.public_html_http import read_response
 from hearth.models import DocStats, Document, ScrapeOptions
 from hearth.ports import Admission
 from tests.support.engine_defaults import SchemeGate
@@ -59,6 +61,28 @@ def test_classifies_evidence(
     verdict = detect(status, headers, "https://example.com", title, text, markers)
     assert verdict.status == want
     assert verdict.block is not None and verdict.block.kind == kind
+
+
+@pytest.mark.parametrize("retry", ["", "120", "Wed, 21 Oct 2026 07:28:00 GMT"])
+def test_plain_rate_limit_reports_a_wait_and_the_supplied_retry_time(retry: str) -> None:
+    raw = RawResource(
+        "https://example.org/login",
+        "https://example.org/login",
+        429,
+        {"retry-after": retry} if retry else {},
+        b"<main>Too many requests</main>",
+        datetime.now(UTC),
+    )
+    direct = read_response(raw, ScrapeOptions())
+    assert direct is not None
+    browser = read_plain(raw, ScrapeOptions())
+    for doc in (direct, browser):
+        header = render_header(doc)
+        assert "rate limit" in header.lower() or "rate_limited" in header
+        assert "browser" not in header.split("Next step:")[-1] and "unlock" not in header
+        assert "wait" in header.lower() or "do not retry before" in header.lower()
+        if retry:
+            assert retry.lower() in header.lower()
 
 
 @pytest.mark.parametrize(

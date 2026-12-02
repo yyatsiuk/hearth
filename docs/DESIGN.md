@@ -875,7 +875,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   every term of a short question is absent, the reply says "Nothing matched the query"
   and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
-  A whole page uses the status word count on both sides. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
+  A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
   names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question
@@ -924,7 +924,7 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
   wide for 12 columns comes as `column: value` lines; a long table shows its value column with the series unit when declared.
 - At most 12 rows and 12 columns within the smaller of `max_chars` and 2,400 characters by
   default; a larger `max_chars` shows more rows (up to 1,000), and `offset` continues the
-  consecutive matches even for CSV discovered by content. For data-file URLs, `save_to` writes all rows or every match (up to
+  consecutive matches even for CSV or XLSX discovered by content. Query a column name alone to page its rows. For workbooks and data-file URLs, `save_to` writes all rows or every match (up to
   20,000), as CSV for a `.csv` path or Markdown tables otherwise, and says "PARTIAL" with the
   reason when a limit stopped it.
 - A zip's largest data member is scanned as it inflates; a whole read over the 5 MiB inline cap
@@ -1045,7 +1045,7 @@ several homes in different places pass the per-call read cap.
 `hearth scrape | outline | search | evidence | batch-search | batch-scrape | changes | map |
 crawl | crawl-status | mcp | setup | doctor | stats | unlock | passes | eval | daemon | library
 | cache | browser | recovery | offers`. `unlock` and `passes` have no MCP tool: a window opens
-only when a person asks for it.
+only when a person asks for it. `outline`, `evidence`, `batch-scrape`, `map`, `crawl` and `changes` accept `--no-fallback --browser public` to exclude paid and signed-in reads.
 
 ### Library
 
@@ -1149,7 +1149,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   that was not asked is dropped (SearXNG answers an unknown engine name with its defaults). An
   engine's crawl-age prefix and recorded trailing “more” markers are removed from its snippet.
   Matching listings and publisher aliases identified from host labels share a slot. A site restriction
-  requires a host and content-word match; a time window excludes printed `Date:` periods wholly outside its inclusive UTC bounds.
+  requires a host and content-word match; a time window checks up to `deep_results` pages, keeps verified publication dates (or updates when publication is unknown) wholly inside its inclusive UTC bounds, and counts the others.
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.

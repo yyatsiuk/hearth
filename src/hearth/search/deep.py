@@ -11,14 +11,14 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from hearth.engine.dates import parse_when, plausible
+from hearth.engine.signed_in import signed_in_scope
 from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
 from hearth.ports import ScrapeEngine
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
 from hearth.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined
-from hearth.temporal import document_dates, document_period, requested_period
+from hearth.temporal import document_period, permalink_day, requested_period, search_dates
 
 logger = logging.getLogger(__name__)
 # Failures that say more about the moment than about the page: a rate limit, a timeout.
@@ -43,18 +43,25 @@ async def _read_one(
         timing_scope.reset(token)
 
 
-async def read_pages(engine: ScrapeEngine, urls: Sequence[str], timeout_s: float) -> DeepReads:
+async def read_pages(
+    engine: ScrapeEngine, urls: Sequence[str], timeout_s: float, *, verify_dates: bool = False
+) -> DeepReads:
     """The completed documents and reasons for missed readings, by URL."""
     options = ScrapeOptions(timeout_s=timeout_s, fallback=False)
+    full = options.model_copy(update={"mode": "full"})
     timings = {url: ReadTiming() for url in urls}
     # A task keeps the context it was created under. Marked live only, these skip the
     # engine's archive and open-copy routes: a copy would send every blocked result of
     # every deep search to the archive, and it is read after the deadline these reads share.
     # They are also glances: ordering needs what a page shows once it is still, and the
     # scroll pass of a full read is most of why ten reads at once missed the deadline.
-    with live_only(), glance():
+    with live_only(), glance(), signed_in_scope(None):
         tasks = {
-            url: asyncio.create_task(_read_one(engine, url, options, timing))
+            url: asyncio.create_task(
+                _read_one(
+                    engine, url, full if verify_dates and permalink_day(url) else options, timing
+                )
+            )
             for url, timing in timings.items()
         }
     if not tasks:
@@ -121,12 +128,13 @@ def page_text(document: Document) -> PageText | None:
         return None
     if document.status != "ok" or document.stats.words < READABLE_WORDS:
         return PageText(readable=False)
-    dates = document_dates(document)
+    dates = search_dates(document)
     return PageText(
         readable=True,
         title=document.title or "",
         text=document.markdown[:PAGE_CHARS],
         words=document.stats.words,
+        published=next((d.period.label for d in dates if d.kind == "Published"), None),
         period=document_period(dates),
         dated=next((d for d in reversed(dates) if d.kind in {"Published", "Updated"}), None),
     )
@@ -218,12 +226,9 @@ def annotate(
             passage = excerpt.text.strip()
             if excerpt.matched and passage and passage not in snippet:
                 snippet = joined(SnippetParts(snippet, passage))
-            when = parse_when(doc.meta.get("published_time", ""))
-            if when and plausible(when, doc.fetched_at):
-                published = when.day
+            published = page.published
             dates = [value.label for value in (page.dated, page.period) if value]
             if page.dated and page.dated.kind == "Published":
-                published = page.dated.period.label
                 dates.pop(0)
             if (
                 page.period

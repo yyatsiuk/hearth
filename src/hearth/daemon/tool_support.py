@@ -55,6 +55,7 @@ class ToolCall:
         connected = (
             service.connected
             if self.named_question
+            and not self.body.public_only
             and settings.connected_any_site.enabled
             and (body.source == "cli" or settings.connected_mcp)
             else None

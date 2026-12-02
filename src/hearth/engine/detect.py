@@ -10,6 +10,7 @@ from hearth.engine.content import content_units
 from hearth.engine.unauthorized import REFUSAL, bare_401
 from hearth.engine.urls import clean_url, home_landing
 from hearth.engine.verification_widget import timed_check, verification_notice
+from hearth.host_pause import RATE_LIMIT_STEP
 from hearth.models import BlockInfo, Document, Status
 
 if TYPE_CHECKING:
@@ -432,7 +433,11 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
                 kind="rate_limited",
                 evidence=f"HTTP {http_status}; "
                 + "; ".join(f"{k}: {v}" for k, v in rate_headers.items()),
-                suggestion="Do not retry before the reported reset or retry-after time.",
+                suggestion=(
+                    "Do not retry before the reported reset or retry-after time."
+                    if any(key == "retry-after" or key.endswith("reset") for key in rate_headers)
+                    else RATE_LIMIT_STEP
+                ),
             ),
         )
     text, heading, dom = visible_text.lower(), title.lower(), markers.lower()
@@ -503,6 +508,11 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
         return _blocked(
             "verification_widget", "The page asks the visitor to complete a verification check."
         )
+    # A login-looking path does not turn a plain rate limit into a sign-in request.
+    if http_status == 429:
+        return Verdict(
+            "blocked", BlockInfo(kind="http_429", evidence="HTTP 429", suggestion=RATE_LIMIT_STEP)
+        )
     login = heading.startswith(("sign in", "log in", "login")) or any(
         p in urlsplit(final_url).path.lower()
         for p in ("/login", "/signin", "/authwall", "-signin", "/sign-in")
@@ -537,8 +547,8 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
                 suggestion=_CONSENT,
             ),
         )
-    if http_status in {403, 406, 429}:
-        return _blocked("http_429" if http_status == 429 else "http_403", f"HTTP {http_status}")
+    if http_status in {403, 406}:
+        return _blocked("http_403", f"HTTP {http_status}")
     if requested_url and home_landing(requested_url, final_url):
         return Verdict(
             "not_found",

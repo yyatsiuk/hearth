@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 
 from hearth.models import BlockInfo, Document
 
+RATE_LIMIT_STEP = "The site is rate limiting requests. Wait before retrying."
+
 
 def _reset_time(reset: float, *, compact_on: datetime | None = None) -> str:
     try:

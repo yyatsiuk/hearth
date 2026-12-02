@@ -56,7 +56,7 @@ from hearth.output import (
     write_confined,
 )
 from hearth.read_continuation import paginating
-from hearth.read_focus import Export, exporting, focused, previewing, table_url
+from hearth.read_focus import Export, exporting, focused, previewing
 from hearth.records_runtime import runtime_name
 from hearth.search_output import reported_search
 
@@ -170,7 +170,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     # A save of a data file writes its rows: every row, or every row the query matches.
     export = (
         Export(query or "", "csv" if save_to.lower().endswith(".csv") else "text")
-        if save_to and section is None and table_url(url)
+        if save_to and section is None
         else None
     )
     # A row query fills the max_chars the caller sets; unset, it keeps the compact table
@@ -221,10 +221,17 @@ async def outline(
         cwd=call.body.cwd,
         source=call.body.source,
         url=url,
-        options=ScrapeOptions(mode=mode, fresh=fresh, first_page=first_page, timeout_s=timeout_s),
+        options=ScrapeOptions(
+            mode=mode,
+            fresh=fresh,
+            first_page=first_page,
+            timeout_s=timeout_s,
+            fallback=False if call.body.no_fallback else None,
+        ),
     )
     doc = await call.scrape(request)
-    with paginating(url, request.options, section=section):
+    browser = "public" if call.body.public_only else "auto"
+    with paginating(url, request.options, section=section, browser=browser):
         return await call.model_reply(
             doc, lambda: render_outline_document(doc, section), failed=not doc.ok
         )

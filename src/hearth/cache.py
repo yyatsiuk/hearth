@@ -495,5 +495,5 @@ def _search_key(query: str, options: SearchOptions, day: date | None = None) -> 
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
     # also changes both ends of the window, so previously future pages can enter it.
     stamp = (day or datetime.now(UTC).date()).isoformat() if options.time_range else None
-    # v2 stored a local wait cutoff as an upstream failure, sometimes with a nominal wait time.
-    return _key(["listings-v3", query, dumped, stamp])
+    # v3 stored search-engine datelines as publication dates and admitted undated pages.
+    return _key(["listings-v4", query, dumped, stamp])

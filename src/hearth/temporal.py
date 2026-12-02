@@ -4,8 +4,10 @@ import re
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
+from hearth.article_datelines import article_date_text
 from hearth.engine.dates import month_number, parse_when, plausible
 from hearth.models import Document, SearchResult
 
@@ -234,15 +236,62 @@ def _address_period(url: str) -> Period | None:
     return _unique_period(re.sub(r"(?<=[A-Za-z])-|-(?=[A-Za-z])", " ", path))
 
 
+def permalink_day(url: str) -> Period | None:
+    # A day in a publisher's article path can corroborate a dateline, never establish one.
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return None
+    match = re.search(rf"/({_YEAR})/([01]\d)/([0-3]\d)/[^/]", path)
+    return _calendar("-".join(match.groups())) if match else None
+
+
+def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
+    if not doc.ok or doc.meta.get("read_instead"):
+        return ()  # A cached public copy can have its own dateline.
+    if doc.content_type == "html":
+        own = article_date_text(doc.markdown)
+        if own != doc.markdown:
+            doc = doc.model_copy(update={"markdown": own})
+    dates = document_dates(doc, header=True, date_headings=False)
+    if any(d.kind == "Published" for d in dates) or not (day := permalink_day(doc.final_url)):
+        return dates
+    # Some articles put the byline just outside the main text. Require the article
+    # heading, a byline immediately beneath it, and the same day in the landed URL.
+    lines = [line.strip() for line in doc.markdown[:_OPENING_CHARS].splitlines() if line.strip()]
+    title = (doc.title or "").casefold()
+    for line, following in pairwise(lines):
+        heading = re.fullmatch(r"#{1,3} (.+)", line)
+        if not heading or not re.fullmatch(
+            re.escape(heading[1].casefold()) + r"(?:\s+[|\u2014\u2013-]\s+.+)?", title
+        ):
+            continue
+        raw, separator, author = following.partition(" · ")
+        if (
+            separator
+            and (
+                re.match(r"by\s+\S", author, re.I)
+                or re.search(r"\b(?:team|staff|editors?)$", author, re.I)
+                or author == doc.meta.get("author")
+            )
+            and _calendar(raw) == day
+        ):
+            return (StatedPeriod("Published", day, bounded=False), *dates)
+    return dates
+
+
+def without_index_dateline(snippet: str) -> str:
+    """A leading engine dateline has the same uncertain origin as publishedDate."""
+    return _PREFIX_DATE.sub("", snippet, count=1)
+
+
 def listing_dates(result: SearchResult) -> tuple[StatedPeriod | None, StatedPeriod | None]:
     found = _line_dates(result.title, result.snippet.partition("\nPage passage:")[0])
     primary = found.get("Effective") or found.get("Period")
-    dated = found.get("Updated") or found.get("Published")
-    if dated is None:
-        prefix = _PREFIX_DATE.match(result.snippet)
-        raw = result.published or (prefix[1] if prefix else "")
-        if period := _calendar(raw):
-            dated = StatedPeriod("Date", period, bounded=False)
+    # Only a page read or a publisher record sets this field on a returned listing.
+    dated = None
+    if result.published and (period := _calendar(result.published)):
+        dated = StatedPeriod("Date", period, bounded=False)
     if primary is None and (period := _unique_period(result.title) or _address_period(result.url)):
         primary = StatedPeriod("Period", period, explicit=False)
     return primary, dated
@@ -271,7 +320,9 @@ def _heading_date(markdown: str) -> dict[str, StatedPeriod]:
     return {}
 
 
-def document_dates(doc: Document, *, header: bool = False) -> tuple[StatedPeriod, ...]:
+def document_dates(
+    doc: Document, *, header: bool = False, date_headings: bool = True
+) -> tuple[StatedPeriod, ...]:
     """The page's own labelled dates, then trusted metadata for what the page does not state.
 
     A date the page states wins over metadata that differs from it by more than a day:
@@ -283,8 +334,11 @@ def document_dates(doc: Document, *, header: bool = False) -> tuple[StatedPeriod
     opening = "" if pdf and doc.meta.get("pdf_first_page", "1") != "1" else doc.markdown
     found = _line_dates(doc.title or "", opening, pdf=pdf)
     if not pdf:
+        # An unlabelled date heading can date the subject (a hearing, a rate table).
+        # Search publication windows need a label or publisher metadata.
+        headings = _heading_date(doc.markdown) if date_headings else {}
         for kind, stated in (
-            *_heading_date(doc.markdown).items(),
+            *headings.items(),
             *_closing_dates(doc.markdown).items(),
         ):
             found.setdefault(kind, stated)
