@@ -205,14 +205,14 @@ _REPO_PR_OR_ISSUE = re.compile(
 )
 
 
-def _tracked_files() -> list[tuple[str, Path]] | None:
-    """Tracked non-lock files in the repository, or None outside a git checkout."""
+def _tracked_files(*, include_locks: bool = False) -> list[tuple[str, Path]] | None:
+    """Tracked files (excluding lockfiles by default), or None outside a git checkout."""
     listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=False)
     if listing.returncode:
         return None
     files: list[tuple[str, Path]] = []
     for name in listing.stdout.decode().split("\0"):
-        if not name or name == "uv.lock" or name.endswith(".lock"):
+        if not name or (not include_locks and name.endswith(".lock")):
             continue
         path = ROOT / name
         if path.is_file():
@@ -243,6 +243,41 @@ def test_no_personal_paths_in_tracked_files() -> None:
         if match:
             offenders.append(f"{name}: {match.group(0).decode(errors='replace')}")
     assert not offenders, f"Personal paths in tracked files (AGENTS.md hard rule 5): {offenders}"
+
+
+# A decimal fraction in a model weight can be 17 characters long, including its
+# exponent marker. Match the complete number before looking for delimited VINs.
+_VIN_TOKEN = re.compile(
+    rb"(?<![a-z0-9])(?:[0-9]+\.[0-9]+(?:e[+-]?[0-9]+)?|"
+    rb"([a-hj-npr-z0-9]{8}[0-9x][a-hj-npr-z0-9]{8}))(?![a-z0-9])",
+    re.I,
+)
+_INVENTED_SERIALS = {"ZZ0001", "ZZ0002", "ZZ0003", "ZZ0004"}
+# These older fixtures have an invented manufacturer as well as an invented serial.
+_TEST_SERIALS = {"000310", "000320", "000330", "000341", "000350", "000360", "000371"}
+
+
+def test_only_invented_vins_in_tracked_files() -> None:
+    from hearth.cars.vin import check_digit  # noqa: PLC0415
+
+    tracked = _tracked_files(include_locks=True)
+    if tracked is None:
+        pytest.skip("not a git checkout")
+    findings = []
+    for name, path in tracked:
+        data = path.read_bytes()
+        for match in _VIN_TOKEN.finditer(data):
+            if match[1] is None:
+                continue
+            vin = match[1].decode("ascii").upper()
+            if vin[-6:] in _INVENTED_SERIALS or (
+                vin.startswith("000TEST") and vin[-6:] in _TEST_SERIALS
+            ):
+                continue
+            if vin[8] == check_digit(vin):
+                line = data.count(b"\n", 0, match.start()) + 1
+                findings.append(f"{name}:{line}")
+    assert not findings, f"Valid VIN outside the invented serials: {findings}"
 
 
 def test_no_repo_commits_in_tracked_files() -> None:

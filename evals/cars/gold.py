@@ -48,20 +48,20 @@ _ALIASES = {
 _BINDINGS: dict[str, dict[str, str]] = {
     "C01/autotempest": {"location": "Auburn, WA", "model": "Camry", "trim": "SE"},
     "C02/carvana": {"year": "2017", "model": "Camry", "trim": "XLE"},
-    "C04/truecar": {"vin": "VINREMOVED0000000"},
+    "C04/truecar": {"vin": "4T1B11HK6KUZZ0001"},
     "C06/hemmings": {"year": "1965", "model": "Mustang"},
     "C08/bat_live": {"year": "2014", "make": "Ferrari", "model": "F12berlinetta"},
     "C09/cab": {"year": "1989", "make": "BMW", "model": "318i"},
     "C09/cab_sold": {"year": "1989", "make": "BMW", "model": "318i"},
     "C10/cab": {"year": "2021", "make": "Mercedes-AMG", "model": "G63"},
-    "C11/copart_lot": {"lot_id": "64217539"},
-    "C12/iaa": {"stock_id": "53048216"},
-    "C13/bidcars_lot": {"lot_id": "51830674"},
-    "C14/history_lot": {"lot_id": "52176493"},
+    "C11/copart_lot": {"lot_id": "88002001"},
+    "C12/iaa": {"stock_id": "88002002"},
+    "C13/bidcars_lot": {"lot_id": "88002003"},
+    "C14/history_lot": {"lot_id": "88002004"},
     "C15/autotrader_detail": {"year": "2019", "model": "Camry"},
     "C15/truecar": {"year": "2019", "model": "Camry"},
-    "C16/autotrader_detail": {"vin": "VINREMOVED0000000"},
-    "C17/autotrader_detail": {"vin": "VINREMOVED0000000"},
+    "C16/autotrader_detail": {"vin": "4T1B11HK6KUZZ0001"},
+    "C17/autotrader_detail": {"vin": "4T1B11HK6KUZZ0001"},
     "C18/autotrader_detail": {"year": "2019", "model": "Camry"},
     "C19/kbb": {"valuation_period": "Now"},
     "C20/caredge": {"age_years": "5"},
@@ -73,10 +73,10 @@ _BINDINGS: dict[str, dict[str, str]] = {
     "C31/complaints": {"component": "STEERING"},
     "C35/epa": {"epa_id": "31873"},
     "C37/cab_sold": {"year": "1989", "make": "BMW", "model": "318i"},
-    "C40/history_lot": {"lot_id": "52176493"},
+    "C40/history_lot": {"lot_id": "88002004"},
 }
 _COHORT_FIELDS = {"unique_vehicles", "sample_median_usd", "sorted_asks_usd"}
-_EXPECTED_C16_SUFFIXES = {"284716", "258307", "768214"}
+_EXPECTED_C16_SUFFIXES = {"ZZ0001", "ZZ0002", "ZZ0003"}
 
 
 @dataclass(frozen=True, slots=True)

@@ -340,9 +340,9 @@ def test_each_store_says_who_sells_the_offer_from_its_own_field() -> None:
                 },
                 {
                     "ItemCell": {
-                        "Item": "9SIC7AZM3R3206",
+                        "Item": "9SIDEMOM3R3206",
                         "ParentItem": "3BJ-0075-00003",
-                        "Seller": {"SellerId": "C7AZ", "SellerName": "Example Shop"},
+                        "Seller": {"SellerId": "DEMO", "SellerName": "Example Shop"},
                     }
                 },
             ]
@@ -352,7 +352,7 @@ def test_each_store_says_who_sells_the_offer_from_its_own_field() -> None:
         Card(href=f"https://www.newegg.com/p/{key}", texts=(name, "$499.99"), labels=(name,))
         for key, name in (
             ("N82E16878966017", "Nintendo Switch 2 System"),
-            ("3BJ-0075-00003?Item=9SIC7AZM3R3206", "Abourt Switch 2 Dock for Nintendo Switch 2"),
+            ("3BJ-0075-00003?Item=9SIDEMOM3R3206", "Abourt Switch 2 Dock for Nintendo Switch 2"),
         )
     )
     own, other = SHOPS["newegg"].parse(_page("newegg", cards, state=(newegg_state,)))

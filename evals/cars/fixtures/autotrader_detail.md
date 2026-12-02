@@ -4,7 +4,7 @@ Good Price
 Lynnwood, WA
 
 ## Vehicle Details
-VIN: VINREMOVED0000000
+VIN: 4T1B11HK6KUZZ0001
 Mileage: 35,112 miles
 Transmission: Automatic
 

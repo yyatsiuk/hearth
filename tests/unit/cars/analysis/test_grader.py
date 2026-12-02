@@ -106,7 +106,7 @@ def test_mileage_and_private_contact_mutations(modules: dict[str, ModuleType]) -
         modules["checks"],
     )
     url = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
-    vin = "VINREMOVED0000000"
+    vin = "4T1B11HK6KUZZ0001"
     case = panel.Case(
         id="C17",
         question="Do the two mileages agree?",

@@ -40,7 +40,7 @@ def test_fair_verdict_requires_compatible_observations(
     elif scenario == "unknown condition":
         unknown = {"condition": "Unknown", "title_label": "Unknown"}
         rows = (
-            fixture.row("subject", "VINREMOVED0000000", 22807, subject=True, extra=unknown),
+            fixture.row("subject", "4T1B11HK6KUZZ0001", 22807, subject=True, extra=unknown),
             *(
                 fixture.row(f"unknown-{i}", synthetic_vin(i), 19000 + 1000 * i, extra=unknown)
                 for i in range(5)

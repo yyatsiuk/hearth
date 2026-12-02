@@ -13,7 +13,7 @@ from hearth.cars.contracts import Batch, CarQuery, Claim, Ref, Report, Row
 from hearth.cars.render import render
 from hearth.cars.vin import join_vin
 
-SUBJECT_VIN = "VINREMOVED0000000"
+SUBJECT_VIN = "4T1B11HK6KUZZ0001"
 _ATTRS: dict[str, str | int] = {
     "year": 2019,
     "make": "Toyota",
@@ -213,7 +213,7 @@ def _median_case(case: Case, probes: dict[str, Probe]) -> Variation:
         ),
         fixture.row(
             "everett",
-            synthetic_vin(258307),
+            "4T1B11HK8KUZZ0002",
             18199,
             extra=trim
             | {
@@ -223,7 +223,7 @@ def _median_case(case: Case, probes: dict[str, Probe]) -> Variation:
         ),
         fixture.row(
             "florida",
-            synthetic_vin(768214),
+            "4T1B11HKXKUZZ0003",
             15200,
             extra=trim
             | {

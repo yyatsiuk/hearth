@@ -15,8 +15,8 @@ from hearth.cars.service import research
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, SearchResponse, SearchResult
 
-VIN = "VINREMOVED0000000"
-OTHER = "VINREMOVED0000000"
+VIN = "1HGCM82653AZZ0001"
+OTHER = "1HGCM82673AZZ0002"
 SEEN = datetime(2026, 11, 24, 18, tzinfo=UTC)
 LOT = f"https://auction.example.com/lot/{VIN}"
 LISTING = "https://dealer.example.com/inventory/123"

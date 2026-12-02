@@ -44,7 +44,7 @@ def test_zillow_unit_and_building_rows_say_which_price_is_which() -> None:
         "statusType": "FOR_RENT",
         "isBuilding": True,
         "relaxed": True,
-        "detailUrl": "/apartments/chicago-il/wren/5XjSnF/",
+        "detailUrl": "/apartments/chicago-il/wren/Demo01/",
         "address": "1200 Zed St, Chicago, IL",
         "addressStreet": "1200 Zed St # 1-337",
         "addressCity": "Chicago",
@@ -156,7 +156,7 @@ def test_redfin_reads_json_ld_and_takes_baths_and_basis_from_the_card() -> None:
 
 
 def test_redfin_sold_needs_the_card_date() -> None:
-    url = "https://www.redfin.com/IL/Chicago/603-Wexmoor-St-60657/home/730135"
+    url = "https://www.redfin.com/IL/Chicago/603-Wexmoor-St-60657/home/88003001"
     home = {
         "@type": "SingleFamilyResidence",
         "url": url,
@@ -260,7 +260,7 @@ def test_hotpads_building_price_spans_every_unit_size() -> None:
     url = "https://hotpads.com/fernbrook-yards-chicago-il/apartments-for-rent"
     item = {
         "@type": "ApartmentComplex",
-        "url": "https://hotpads.com/wren-chicago-il-60614-skfre6/pad",
+        "url": "https://hotpads.com/wren-chicago-il-60614-demo02/pad",
         "name": "Wren",
         "address": {"streetAddress": "1200 Zed St", "postalCode": "60614"},
         "offers": {"@type": "AggregateOffer", "lowPrice": 3739, "highPrice": 7597},
@@ -281,7 +281,7 @@ def test_rentcom_uses_the_filter_match_and_the_page_neighbourhood() -> None:
         "address": "690 Larch Row",
         "urlPathname": "/apartment/juniper-lc1",
         "location": {"city": "Chicago", "stateAbbr": "IL", "zip": "60614"},
-        "hoodIds": [194479],
+        "hoodIds": [88003002],
         "priceText": "$4,550+",
         "amenitiesHighlighted": ["Washer & Dryer In Unit"],
     }
@@ -298,7 +298,7 @@ def test_rentcom_uses_the_filter_match_and_the_page_neighbourhood() -> None:
                 "pageData": {
                     "location": {
                         "type": "hood",
-                        "shapeId": "194479",
+                        "shapeId": "88003002",
                         "listingSearch": {
                             "total": 1,
                             "listings": [listing],

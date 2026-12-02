@@ -16,7 +16,7 @@ Q = CarQuery(
     radius_mi=50,
 )
 STAMP = datetime(2026, 11, 25, tzinfo=UTC)
-VIN = "VINREMOVED0000000"
+VIN = "4T1B11HK6KUZZ0001"
 
 
 def listing(source: str, identifier: str, price: int = 12000, **optional: str | int) -> Row:

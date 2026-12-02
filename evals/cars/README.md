@@ -19,7 +19,7 @@ separately located ledger. Repeat `--only` to select multiple cases. Use `--json
 field-level and named-check results.
 With `--offers`, the panel uses the public kind planner and executes the matching part when
 it preserves the exact dated selectors. Cases such as raw sale history, package pricing
-without a selected vehicle, and the deferred ownership-cost topic retain their legacy
+without a selected vehicle, the dated median sample, and the deferred ownership-cost topic retain their legacy
 selector so the original gold assertions can still run. Each case names the route it used.
 
 ## Panel and ledger format
@@ -139,11 +139,11 @@ source-shaped replay kept these advertised asks and calculated the middle elemen
 
 | VIN suffix | Ask | Mileage | Outcome |
 | --- | ---: | ---: | --- |
-| 768214 | $15,200 | 96,800 mi | Included, Tampa physical location with shipping shown |
-| 258307 | $18,199 | 71,200 mi | Included, Everett |
-| 284716 | $22,807 | 35,112 mi | Included, TrueCar observation in Lynnwood |
-| 284716 | $22,807 | 35,112 and 27,012 mi | Autotrader observation preserved in the same VIN row. The parser supplied SE without a normalized automatic transmission claim, so this observation failed the aggregate trim filter. Both mileages fit the requested band. |
-| 200001 | $12,100 | 62,531 mi | Excluded, LE Automatic |
+| ZZ0003 | $15,200 | 96,800 mi | Included, Tampa physical location with shipping shown |
+| ZZ0002 | $18,199 | 71,200 mi | Included, Everett |
+| ZZ0001 | $22,807 | 35,112 mi | Included, TrueCar observation in Lynnwood |
+| ZZ0001 | $22,807 | 35,112 and 27,012 mi | Autotrader observation preserved in the same VIN row. The parser supplied SE without a normalized automatic transmission claim, so this observation failed the aggregate trim filter. Both mileages fit the requested band. |
+| ZZ0004 | $12,100 | 62,531 mi | Excluded, LE Automatic |
 
 The exact fixture median is **$18,199**. The source-shaped result excluded two observations under
 active filters. The separate normalized variation gave the repeat a verified matching transmission
@@ -178,7 +178,9 @@ privacy. All unmodified baselines passed again. The focused suite also proves th
 denies both DNS and TCP connect at the boundary.
 
 The VINs, auction lot numbers and listing identifiers in the bundled fixtures are synthetic.
-The three C16 VINs have valid check digits so the replay can join the repeated listing.
+The C16 VINs keep the manufacturer and year codes and have invented ZZ serials with valid
+check digits so the replay can join the repeated listing. C18 uses a separate synthetic
+AutoTempest card for the two year windows around its compared cars.
 Use the fixture identifiers in your panel and probe ledger for synthetic replay. Some provider
 targets emit query pairs in a different order from the ledger. Replay matches equivalent query
 pairs while keeping the source URL and timestamp on each claim. The two-trim question C24
