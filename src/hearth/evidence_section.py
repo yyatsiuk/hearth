@@ -74,7 +74,7 @@ def _same_question(title: str, query: str) -> bool:
     if first in cues and other in cues and first != other:
         return False
     # Removing a negation reverses a question even when most of its words match.
-    negative = r"\b(?:no|never|not|without)\b|n['’]t\b"
+    negative = r"\b(?:no|never|not|without)\b|n['\u2019]t\b"
     if bool(re.search(negative, title, re.I)) != bool(re.search(negative, query, re.I)):
         return False
     # A word introduced by the caller can ask about a different property of
