@@ -45,6 +45,10 @@ To update, run `uv tool upgrade hearth && hearth setup`. Linux (Debian) works wi
 limits. Windows is unsupported. If something fails, run `hearth doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
+Run `hearth reads` to see which sites agents read and the UTC time span on record.
+Use `hearth reads --by client` to group by agent session or `--by day --site HOST` for one site's history.
+Daily records cover 90 days. `--json` prints groups and `--raw` prints individual records.
+
 ## Connect an agent
 
 `hearth setup --register` offers the registrations again, and `hearth setup --dry-run`

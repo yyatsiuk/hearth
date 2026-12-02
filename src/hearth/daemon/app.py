@@ -5,9 +5,10 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager, suppress
+from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -47,9 +48,11 @@ from hearth.daemon.stopping import (
     stop_reason,
 )
 from hearth.github_auth import GitHubAuthStatus, github_credentials
-from hearth.models import Document, SearchResponse
+from hearth.models import Document, SearchOptions, SearchResponse
 from hearth.policy import PolicyGate
-from hearth.search import SearxngClient
+from hearth.read_journal import ReadJournal, record_search
+from hearth.search import SearxngClient as SearchClient
+from hearth.search.fusion import EngineList
 from hearth.stats import UsageStats, collect_stats
 
 # Keep usage rows from these tools under the existing stats categories.
@@ -59,6 +62,20 @@ _READ_LOG_NAMES = {
     "library_add": "crawl",
     "cli_library_add": "crawl",
 }
+
+
+class SearxngClient(SearchClient):
+    """At the daemon boundary each completed query, including a batch item, has a result count."""
+
+    async def search(
+        self,
+        query: str,
+        options: SearchOptions | None = None,
+        *,
+        fresh: bool = False,
+        on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
+    ) -> SearchResponse:
+        return await record_search(super().search(query, options, fresh=fresh, on_answer=on_answer))
 
 
 class Service:
@@ -149,22 +166,37 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
 ) -> FastAPI:
     service = Service(settings)
     logger = configure_logging(paths().log_file, settings.daemon)
+    journal = ReadJournal(paths().log_file.parent / "reads")
     identity = Health(version=__version__, build_id=build_id(), pid=os.getpid())
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await asyncio.to_thread(journal.prune, datetime.now(UTC).date())
+        retention = asyncio.create_task(journal.daily())
         if service.cache.path.is_file():
             service.cache.schedule_maintenance()
         watcher = asyncio.create_task(service.idle_watch(shutdown))
         try:
             yield
         finally:
+            retention.cancel()
+            with suppress(asyncio.CancelledError):
+                await retention
             watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await watcher
-            await asyncio.wait_for(service.close(), timeout=30)
+            try:
+                await asyncio.wait_for(service.close(), timeout=30)
+            finally:
+                await journal.drain()
 
-    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        dependencies=[Depends(journal.bind)],
+    )
 
     @app.middleware("http")
     async def request_log(request: Request, call_next: RequestResponseEndpoint) -> Response:

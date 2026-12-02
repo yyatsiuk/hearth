@@ -33,6 +33,16 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
 - **Secrets.** Provider and proxy credentials are references (`env:`, `keychain:`, the
   Firecrawl CLI file), never stored values, and never reach output, cache or logs. Logs
   hold no page content or URL query strings.
+- **Read journal.** The daemon writes owner-only files at
+  `$HEARTH_HOME/logs/reads/reads-YYYY-MM-DD.jsonl`. A page record holds its UTC start,
+  duration, requested host, changed final host, tier, status, block kind, cache hit,
+  word count, egress route and originating command or MCP tool. A search records its result
+  count and status. Each includes the surface and, when available, the Unix socket peer
+  and up to three ancestors (process names, IDs and start times). URL paths, fragments,
+  questions, search text, command lines and working directories are excluded.
+  The daemon keeps today and the preceding 89 UTC dates, pruning at startup and daily.
+  Delete the `logs/reads` folder to remove this history. Separate rotated request logs
+  can still supply older, site-only history to `hearth reads`.
 
 hearth never signs in to a site on its own: the public reader reports a page behind a login
 as `login_wall`. Two features use a person's own session, and only when that person sets

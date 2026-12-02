@@ -33,6 +33,7 @@ from hearth.daemon.tool_support import current
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, copy_confined, preflight_output, save_section
+from hearth.read_journal import page_read
 from hearth.read_steps import decoded, finish_read, read_steps, step, timed
 from hearth.runtime_reading import RuntimeReport
 from hearth.runtime_reading import read as read_runtime
@@ -50,8 +51,8 @@ class Reads:
         self.logger = logger
 
     async def scrape(self, body: ScrapeRequest, request: Request) -> Document:
-        with read_steps() as steps:
-            document = await self._scrape(body)
+        with read_steps() as steps, page_read(body.url) as page:
+            document = page.returned(await self._scrape(body))
         elapsed_ms = int((asyncio.get_running_loop().time() - request.state.received) * 1000)
         document = finish_read(document, elapsed_ms, steps)
         request.state.log_fields = _document_fields(document)
