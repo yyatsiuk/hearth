@@ -78,3 +78,36 @@ async def test_comparison_rows_are_searched_together_within_the_shared_slots() -
     assert len(response.results) == 3
     # Two rows run at once (the client's two query slots); one after another would peak at 1.
     assert peak == 2
+
+
+async def test_comparison_credits_topical_engines_per_row_and_reports_final_shortfalls() -> None:
+    question = "Compare prices of apples, pears, and oranges"
+
+    async def compare(*, corroborated: bool) -> tuple[bool, tuple[str, ...]]:
+        def backend(request: httpx.Request) -> httpx.Response:
+            params = request.url.params
+            fruit = params["q"].split()[-1]
+            rows = [{"title": fruit, "url": f"https://example.org/{fruit}"}]
+            if params["engines"] == "b" and not corroborated:
+                rows = (
+                    [{**rows[0], "title": "Roses", "url": "https://example.org/1"}]
+                    if fruit == "apples"
+                    else []
+                )
+            if params["engines"] == "c":
+                rows = [{"title": "Roses", "url": "https://garden.example/roses"}]
+            if params["engines"] == "a" and fruit == "apples":
+                rows[0]["url"] = "https://example.org/1"
+            return httpx.Response(200, json={"results": rows})
+
+        client = SearxngClient(
+            SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend)
+        )
+        try:
+            response = await client.search(question, SearchOptions(engines="a,b,c", max_results=3))
+            return response.degraded, response.warnings
+        finally:
+            await client.close()
+
+    assert await compare(corroborated=False) == (True, ())
+    assert await compare(corroborated=True) == (False, ())

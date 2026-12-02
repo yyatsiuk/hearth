@@ -51,6 +51,12 @@ def page_key(url: str) -> tuple[str, str, str]:
     try:
         parts = urlsplit(url.strip())
         host = (parts.hostname or "").lower().rstrip(".")
+        # A non-default port can serve a different site on the same hostname.
+        if parts.port is not None and (parts.scheme, parts.port) not in {
+            ("https", 443),
+            ("http", 80),
+        }:
+            host = f"[{host}]:{parts.port}" if ":" in host else f"{host}:{parts.port}"
     except ValueError:
         return url, "", ""  # not a valid address: only itself
     path = _TWIN.sub("", parts.path)

@@ -116,7 +116,7 @@ async def test_search_syntax_reaches_duckduckgo_as_plain_words_and_health_says_s
     assert [(e.name, e.ok, e.reason) for e in response.engines] == [
         ("yahoo", True, None),
         (PLAIN_WORDS_ENGINE, True, PLAIN_WORDS_NOTE),
-        ("yandex", True, None),
+        ("yandex", True, "no results"),
     ]
     # The site filter still applies to what DuckDuckGo returned for the plain words.
     assert [(r.url, r.engines) for r in response.results] == [
@@ -132,7 +132,7 @@ async def test_syntax_without_duckduckgo_changes_nothing() -> None:
     finally:
         await client.close()
     assert backend.queries == {"yahoo": '"exact"', "yandex": '"exact"'}
-    assert not response.warnings and all(e.reason is None for e in response.engines)
+    assert not response.warnings and [e.reason for e in response.engines] == [None, "no results"]
 
 
 async def test_a_failed_duckduckgo_keeps_its_failure_reason_on_a_syntax_query() -> None:
@@ -227,10 +227,11 @@ async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
 
 
 async def test_a_syntax_search_is_cached_with_its_health_note(tmp_path: Path) -> None:
-    backend = EngineBackend({"yahoo": ["https://example.com/a"]})
+    urls = ["https://example.com/a"]
+    backend = EngineBackend({"yahoo": urls, PLAIN_WORDS_ENGINE: urls})
     cache = SQLiteCache(tmp_path / "cache.db")
     client = client_for(backend, cache=cache)
-    options = SearchOptions(engines=ENGINES)
+    options = SearchOptions(engines=ENGINES, max_results=1)
     try:
         first = await client.search('"exact phrase"', options)
         backend.reset()
@@ -258,8 +259,8 @@ async def test_an_engine_is_judged_only_by_its_own_response() -> None:
     finally:
         await client.close()
     assert [(e.name, e.ok, e.reason) for e in response.engines] == [
-        ("yahoo", True, None),
-        ("typo", True, None),
+        ("yahoo", True, "no results"),
+        ("typo", True, "no results"),
         ("yandex", False, "rate-limited: Too Many Requests"),
     ]
 

@@ -1139,8 +1139,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   resolved to engines in hearth and not forwarded.
 - A search does not wait for a stalled engine: one with no answer `search.straggler_wait_s`
   (2.5 s) after the start is given up once more than half the engines have answered with
-  results, and its health line says so. The wait is for the bad minutes and costs the good
-  ones nothing. For the packaged engine mix with no site, explicit engines, `deep` or search
+  results. Its health line gives the elapsed wait and identifies Hearth's cutoff. For the
+  packaged engine mix with no site, explicit engines, `deep` or search
   syntax, the wait ends 0.2 s after four engines including DuckDuckGo and Yandex answered (or
   soon after the third of those three); those two supply the most unique top results and are
   never cut.
@@ -1155,8 +1155,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.
-- Each engine is reported from its own request; one failure does not fail the search. Zero
-  results is never cached; other results are cached 15 minutes.
+- Warn on fewer distinct pages than requested, fewer than two engines contributing on-topic pages,
+  or failure of every requested engine with measured coverage for the script. Cache healthy, warning-free listings for 15 minutes.
 - At most two searches are in flight per daemon, and a bucket of two starts refills every
   `search.min_interval_s` (2 s). Batch search has a 110-second deadline.
 - `scrape_top=N` reads the first N results and passes `fallback` as `scrape` takes it.

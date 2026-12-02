@@ -571,14 +571,27 @@ def receipt(response: SearchResponse, docs: Sequence[Document]) -> str:
 
 
 def health(response: SearchResponse) -> str:
-    if not response.degraded and not response.warnings:
+    issues = response.coverage_issues
+    noteworthy = [
+        e
+        for e in response.engines
+        if not e.ok or (e.reason or "").startswith(("slow; ", "no results"))
+    ]
+    if not issues and not response.warnings and not noteworthy:
         return ""
-    engines = ", ".join(
-        _line(e.name) + _health(e) for e in sorted(response.engines, key=lambda e: e.ok)
-    )
+    details = [*noteworthy, *(e for e in response.engines if e not in noteworthy)]
+    engines = ", ".join(_short(_line(e.name) + _health(e), 90) for e in details[:4])
+    if len(details) > 4:
+        engines += f", +{len(details) - 4} more"
     warnings = _short(" · ".join(format_warning(w) for w in response.warnings), 240)
-    label = "Search degraded" if response.degraded else "Search warning"
-    return "\n" + " · ".join(filter(None, (label, _short(engines, 125), warnings)))
+    label = (
+        "Search degraded: " + "; ".join(issues)
+        if issues
+        else "Search warning"
+        if response.warnings
+        else "Engine health"
+    )
+    return "\n" + " · ".join(filter(None, (label, engines, warnings)))
 
 
 def _related_links(docs: Sequence[Document], question: str) -> tuple[tuple[str, list[int]], ...]:

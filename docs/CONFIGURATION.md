@@ -577,8 +577,8 @@ available. The wheel supplies the Docker service for a local installation.
 `hearth doctor --verbose` tests engines individually. `hearth doctor --quick` skips
 querying them.
 
-Every response lists the engines asked and the reasons any
-failed; a search with at least half its engines failing carries a visible warning. Results
+Every response lists the engines asked. A slow engine's entry says when Hearth stopped waiting.
+A warning names a shortfall in distinct pages, on-topic contributors, or engine coverage for the query's script. Results
 are canonicalised, deduplicated and sorted by score. `site` restrictions are enforced by
 hearth as well as passed to the engines, because some engines ignore them. Queries use the
 enabled engines in their category; set `cjk_engines` to send queries written in Chinese,

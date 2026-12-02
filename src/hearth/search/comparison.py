@@ -1,10 +1,12 @@
 """Search each named item of an explicit comparison, then take one result per item in turn."""
 
 import re
+from collections import defaultdict
 from collections.abc import Sequence
 from itertools import zip_longest
 
 from hearth.models import EngineHealth, SearchResponse, SearchResult
+from hearth.search.topic import OFF_TOPIC
 
 _SCOPE = re.compile(r"\s+(?:using|according to|based on|in terms of|in)\s+", re.I)
 _LIST = re.compile(
@@ -38,20 +40,44 @@ def comparison_queries(question: str) -> tuple[str, ...]:
 
 
 def interleave(groups: Sequence[Sequence[SearchResult]]) -> tuple[SearchResult, ...]:
-    seen: set[str] = set()
-    ordered = []
+    ordered: dict[str, SearchResult] = {}
     for level in zip_longest(*groups):
         for result in level:
-            if result is not None and result.url not in seen:
-                seen.add(result.url)
-                ordered.append(result)
-    return tuple(ordered)
+            if result is None:
+                continue
+            first = ordered.setdefault(result.url, result)
+            if extra := set(result.engines) - set(first.engines):
+                ordered[result.url] = first.model_copy(
+                    update={"engines": tuple(sorted(extra.union(first.engines)))}
+                )
+    return tuple(ordered.values())
+
+
+def listings(reply: SearchResponse) -> tuple[SearchResult, ...]:
+    """Credit each engine for the rows it contributed to before pooling comparison results."""
+    excluded = {e.name for e in reply.engines if not e.ok}
+    return tuple(
+        r.model_copy(update={"engines": tuple(e for e in r.engines if e not in excluded)})
+        if excluded.intersection(r.engines)
+        else r
+        for r in reply.results
+    )
 
 
 def health(replies: Sequence[SearchResponse]) -> tuple[EngineHealth, ...]:
-    by_engine: dict[str, EngineHealth] = {}
+    by_engine: dict[str, list[EngineHealth]] = defaultdict(list)
     for reply in replies:
         for engine in reply.engines:
-            if engine.name not in by_engine or not engine.ok:
-                by_engine[engine.name] = engine
-    return tuple(by_engine.values())
+            by_engine[engine.name].append(engine)
+    return tuple(_combined(outcomes) for outcomes in by_engine.values())
+
+
+def _combined(outcomes: Sequence[EngineHealth]) -> EngineHealth:
+    first = outcomes[0]
+    if all(e == first for e in outcomes):
+        return first
+    # A failure on one row does not undo another row's contribution to the answer.
+    if any(e.ok for e in outcomes):
+        detail = ", ".join(dict.fromkeys(e.reason or "ok" for e in outcomes))
+        return EngineHealth(name=first.name, ok=True, reason=f"comparison searches: {detail}")
+    return next((e for e in outcomes if e.reason == OFF_TOPIC), first)
