@@ -58,7 +58,12 @@ from hearth.passage_ranking import (
 )
 from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_repeats import repeated
-from hearth.passage_scripts import missing_script_terms, script_passages
+from hearth.passage_scripts import (
+    ScriptMatches,
+    missing_script_terms,
+    script_passages,
+    split_subject_lead,
+)
 from hearth.passage_spelling import substring_word
 from hearth.passage_statute import provision
 from hearth.passage_subjects import subject_tables
@@ -652,12 +657,23 @@ def _rank_inputs(
         if reading_size(source.markdown) > max_chars
         else source.candidates
     )
-    page = answering_rows(candidates, query, max_chars)
+    page = answering_rows(split_subject_lead(candidates, query, max_chars), query, max_chars)
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
     page, records = value_items(page, query, max_chars)
     priority = _numbered_entry(page, query, max_chars) if required is None else ()
     return page, copies, priority, subjects + records
+
+
+def _distinct_matches(
+    ranked: list[Candidate], asked: Asked | None, common: frozenset[str]
+) -> tuple[list[Candidate], Asked | None]:
+    """A common script word cannot re-admit the same passage through ordinary ranking."""
+    if common:
+        ranked = [c for c in ranked if not common.issuperset(c.terms)]
+        if asked:
+            asked = replace(asked, terms=tuple(t for t in asked.terms if t not in common))
+    return ranked, asked
 
 
 def _ranked(
@@ -671,7 +687,8 @@ def _ranked(
 ) -> Selection:
     markdown, original, total = source.markdown, source.original, source.total
     page, copies, priority, table_groups = _rank_inputs(source, query, max_chars, seen, required)
-    shared = script_passages(page, query) if required is None else ()
+    scripts = script_passages(page, query) if required is None else ScriptMatches()
+    shared = scripts.groups
     pinned = (
         priority
         + shared
@@ -679,7 +696,7 @@ def _ranked(
         + hours_lists(page, query, max_chars)
         + table_groups
         + named_parts(page, query, max_chars)
-        + headed_sections(page, query, max_chars)
+        + headed_sections(page, query, max_chars, common=scripts.common)
     )
     if (
         required is None
@@ -698,6 +715,7 @@ def _ranked(
         # Every line holding the reference was already shown in this conversation.
         required = None
         ranked, evidence = rank(page, query, max_chars, copies, phrases=True)
+    ranked, asked = _distinct_matches(ranked, asked, scripts.common)
     # A second copy of the page's own text is never shown (passage_repeats.py).
     repeats = repeated(page)
     if repeats:
@@ -722,7 +740,8 @@ def _ranked(
         # A partial match inside a printed run (시간표 in 열차시간표) identifies its passage.
         # The whole page includes its headings. A timetable can name the station only
         # there and give just clock times in the body, leaving no passage to rank.
-        matched = matched or heading_matches(original, query, asked or asked_terms(query))
+        heading_query = " ".join(asked.terms) if asked and scripts.common else query
+        matched = matched or heading_matches(original, heading_query, asked or asked_terms(query))
         return strong or unseen_selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )

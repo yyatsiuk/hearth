@@ -3,8 +3,9 @@
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import groupby, islice, pairwise
 
+from hearth.engine.content import has_cjk, word_count
 from hearth.passage_blocks import Block
 
 
@@ -40,6 +41,22 @@ def remember(history: History, visible: tuple[Block, ...], url: str) -> None:
             history.setdefault(piece, (Span(0, b.words, url),))
 
 
+def _word_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Use the same word units as Block.words when slicing a previously shown span."""
+    for token in re.finditer(r"\S+", text):
+        if not has_cjk(token[0]):
+            yield token.span()
+            continue
+        at = token.start()
+        for individual, chars in groupby(token[0], has_cjk):
+            end = at + sum(1 for _ in chars)
+            if individual:
+                yield from ((i, i + 1) for i in range(at, end))
+            else:
+                yield at, end
+            at = end
+
+
 def _overlaps(block: Block, spans: tuple[Span, ...]) -> Iterator[tuple[Block, str | None]]:
     """Different budgets can divide the same prose at different words. Keep the unseen tail."""
     first = block.source_word
@@ -53,10 +70,12 @@ def _overlaps(block: Block, spans: tuple[Span, ...]) -> Iterator[tuple[Block, st
             yield block, span.url
             return
     # Code and tables are stored as whole spans. Only prose has internal word cuts.
-    words = list(re.finditer(r"\S+", block.text))
+    words = _word_spans(block.text)
     cuts = sorted({first, end, *(p for s in spans for p in (s.first, s.end) if first < p < end)})
     for lo, hi in pairwise(cuts):
-        start, stop = words[lo - first].start(), words[hi - first - 1].end()
+        start, stop = next(words)
+        if hi - lo > 1:
+            _, stop = next(islice(words, hi - lo - 2, None))
         owner = next((s.url for s in spans if s.first <= lo < s.end), None)
         yield (
             replace(
@@ -82,9 +101,9 @@ def previously_shown(
         source = _source(block)
         line = source.strip()
         if (
-            len(line.split()) <= _SHORT_LINE_WORDS
+            word_count(line) <= _SHORT_LINE_WORDS
             and "\n" not in line
-            and not line.endswith((".", "!", "?"))
+            and not line.endswith((".", "!", "?", "。", "\uff01", "\uff1f"))
         ):
             # A short label or value repeated on the next page is that page's own:
             # airnow.gov Salt Lake City lost "Pollutant: PM2.5" because Fresno had shown

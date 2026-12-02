@@ -865,7 +865,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   section is preferred, and a highest-ranked passage in a section with a code example brings the whole section when it fits. Related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
-  run of letters, including Hangul compounds. Japanese, Chinese and Korean questions also rank by the longest shared run of at least two letters; a heading inside the question names its section. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
+  run of letters, including Hangul compounds. Japanese, Chinese and Korean questions rank shared runs of two or more letters by length and section frequency. A run occurring in most sections cannot rank a passage alone. A named section keeps its answer, and a bare page subject keeps its lead. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
 - **Pages with facts.** Product reads within budget can return the requested fields, including stated selector values, and a named table together with its matching FAQ answer.
   Longer product reads and focused place or job reads lead with the page's facts (section 5).
   Hours questions keep the hours, closure notices and address together (`passage_hours.py`).
