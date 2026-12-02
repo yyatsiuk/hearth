@@ -16,7 +16,7 @@ Priority inside an entry:
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 # Headings whose entire section is kept first when an entry is cut (D4).
@@ -43,6 +43,7 @@ _HEADING = re.compile(r"\s{0,3}(#{1,6})\s+\S")
 _BOLD_HEADING = re.compile(r"\s{0,3}(?:\*\*|__)[^*_\n]+(?:\*\*|__):?\s*")
 _ITEM = re.compile(r"\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+\S")
 BOLD_LEVEL = 7
+REPEATED = "[repeated above]"
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +59,39 @@ class Block:
     key: bool
     headings: tuple[Heading, ...] = ()
     section_key: bool = False
+    # Fence repair and the heading-only fallback may change what is displayed.
+    original: str | None = None
+
+    @property
+    def identity(self) -> str:
+        return self.text if self.original is None else self.original
+
+
+@dataclass(frozen=True, slots=True)
+class Appearance:
+    """Earliest kept copy in output order and whether another kept release shares it."""
+
+    first: tuple[int, int]
+    shared: bool = False
+
+
+def including(previous: Appearance | None, release: int, block: int) -> Appearance:
+    position = (release, block)
+    if previous is None:
+        return Appearance(position)
+    return Appearance(
+        min(previous.first, position), previous.shared or previous.first[0] != release
+    )
+
+
+def repeat_markers(
+    seen: Mapping[str, Appearance], release: int, item_blocks: Sequence[Block], kept: Sequence[int]
+) -> list[int]:
+    return [
+        i
+        for i in kept
+        if (appearance := seen[item_blocks[i].identity]).shared and appearance.first != (release, i)
+    ]
 
 
 def blocks(notes: str) -> tuple[Block, ...]:
@@ -65,7 +99,7 @@ def blocks(notes: str) -> tuple[Block, ...]:
     # Stack of (Heading, matches_priority_heading) from outermost to innermost.
     stack: list[tuple[Heading, bool]] = []
     heading_id = 0
-    for text, level in _split(notes):
+    for text, level, original in _split(notes):
         if level is not None:
             while stack and stack[-1][0].level >= level:
                 stack.pop()
@@ -80,16 +114,19 @@ def blocks(notes: str) -> tuple[Block, ...]:
                 key=in_key_section or bool(KEY_WORDS.search(text)),
                 headings=ancestors,
                 section_key=in_key_section,
+                original=original,
             )
         )
     if not result and stack:
         joined = "\n".join(h.text for h, _ in stack)
         in_key = any(flag for _, flag in stack)
-        result.append(Block(text=joined, key=in_key, headings=(), section_key=in_key))
+        result.append(Block(text=joined, key=in_key, section_key=in_key, original=notes))
     return tuple(result)
 
 
-def render_blocks(item_blocks: Sequence[Block], kept: Sequence[int]) -> list[str]:
+def render_blocks(
+    item_blocks: Sequence[Block], kept: Sequence[int], *, markers: Collection[int] = ()
+) -> list[str]:
     """Kept blocks in order, emitting every ancestor heading not already open."""
     lines: list[str] = []
     open_path: tuple[Heading, ...] = ()
@@ -103,7 +140,7 @@ def render_blocks(item_blocks: Sequence[Block], kept: Sequence[int]) -> list[str
         for heading in block.headings[common:]:
             lines.append(heading.text)
         open_path = block.headings
-        lines.append(block.text)
+        lines.append(REPEATED if index in markers else block.text)
     return lines
 
 
@@ -115,10 +152,10 @@ def rendered_chars(item_blocks: Sequence[Block], kept: Sequence[int]) -> int:
     return sum(map(len, lines)) + len(lines) - 1
 
 
-def _split(text: str) -> list[tuple[str, int | None]]:
-    """(block text, heading level or None) in order; blank lines only separate blocks."""
+def _split(text: str) -> list[tuple[str, int | None, str | None]]:
+    """Display text, heading level and original text if repaired, in source order."""
     lines = text.split("\n")
-    found: list[tuple[str, int | None]] = []
+    found: list[tuple[str, int | None, str | None]] = []
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -126,20 +163,21 @@ def _split(text: str) -> list[tuple[str, int | None]]:
             i += 1
         elif fence := _FENCE.match(line):
             end = _fence_end(lines, i, fence[1])
-            body = lines[i : end + 1]
+            body = "\n".join(lines[i : end + 1])
             if end >= len(lines):
-                body.append(fence[1])  # an unclosed fence is closed, not left open
-            found.append(("\n".join(body), None))
+                found.append((f"{body}\n{fence[1]}", None, body))
+            else:
+                found.append((body, None, None))
             i = end + 1
         elif heading := _HEADING.match(line):
-            found.append((line, len(heading[1])))
+            found.append((line, len(heading[1]), None))
             i += 1
         elif _BOLD_HEADING.fullmatch(line):
-            found.append((line, BOLD_LEVEL))
+            found.append((line, BOLD_LEVEL, None))
             i += 1
         else:
             end = _paragraph_end(lines, i)
-            found.append(("\n".join(lines[i:end]), None))
+            found.append(("\n".join(lines[i:end]), None, None))
             i = end
     return found
 

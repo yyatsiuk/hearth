@@ -11,6 +11,7 @@ from starlette.responses import StreamingResponse
 from hearth.batch_output import MAX_CHARS_EACH
 from hearth.changes.latest import render_latest, render_runtime
 from hearth.changes.render import render_changes
+from hearth.changes.support import with_support_end
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
 from hearth.config import OutputSettings, Settings
@@ -544,6 +545,12 @@ async def changes(
         since=parse_since(None if brief else since, date.today()),
     )
     report = await call.reads.changes(request, call.request)
+    if (
+        not brief
+        and report.current
+        and report.target.label.lower() == "github:kubernetes/kubernetes"
+    ):
+        report = await with_support_end(report, call.reads.service.engine)
     return await call.model_reply(
         report,
         (lambda: render_latest(report, max_chars=explicit_max, source=surface))

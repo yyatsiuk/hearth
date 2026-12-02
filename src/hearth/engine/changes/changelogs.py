@@ -9,7 +9,13 @@ from dataclasses import replace
 from hearth.changes.changelog import Changelog, pointer
 from hearth.changes.models import ChangesReport, Release
 from hearth.changes.notes import blocks
-from hearth.changes.versions import release_groups, release_kind, split_tag
+from hearth.changes.versions import (
+    numbers,
+    ordered_version,
+    release_groups,
+    release_kind,
+    split_tag,
+)
 from hearth.engine.changes.registry import github_repo
 
 MAX_FILES = 3
@@ -28,8 +34,26 @@ def _version(release: Release) -> str:
     return tagged[1] if tagged else release.version
 
 
+def _minor_line(tag: str) -> tuple[str, int, int, int] | None:
+    if parsed := ordered_version(tag):
+        prefix, number = parsed
+        return prefix, number.epoch, number.major, number.minor
+    # Lettered patch tags such as v1.1.1w still belong to an identifiable minor line.
+    parts = numbers(tag)
+    if len(parts) < 2:
+        return None
+    prefix, _ = split_tag(tag) or ("", tag)
+    return prefix, 0, parts[0], parts[1]
+
+
 def _from_file(release: Release, file: Changelog, body: str) -> Release:
     return release.model_copy(update={"notes": body, "changelog_url": file.address})
+
+
+def _unavailable(release: Release, reason: str) -> Release:
+    return release.model_copy(
+        update={"notes": f"{release.notes}\nChangelog section unavailable: {reason}."}
+    )
 
 
 def _has_priority_section(body: str) -> bool:
@@ -40,6 +64,7 @@ class _Files:
     def __init__(self, read: ReadSections) -> None:
         self.read = read
         self.files: dict[Changelog, FileResult] = {}
+        self.by_line: dict[tuple[str, int, int, int], Changelog] = {}
 
     @property
     def cacheable(self) -> bool:
@@ -53,6 +78,12 @@ class _Files:
         return self.files[file]
 
     async def resolve(self, release: Release, link: Changelog, own_tags: set[str]) -> Release:
+        # The first pointer in release priority order claims the line, even on a failed read.
+        line = _minor_line(release.version)
+        if line and self.by_line.setdefault(line, link) != link:
+            return _unavailable(
+                release, f"one-file read limit reached for minor line {line[2]}.{line[3]}"
+            )
         version = _version(release)
         # The same cumulative file can already contain this release at another linked tag.
         # Branch pointers are independent and always keep their named revision.
@@ -72,11 +103,9 @@ class _Files:
             reason = f"no section for {release.version}"
         else:
             reason = result
-        return release.model_copy(
-            update={"notes": f"{release.notes}\nChangelog section unavailable: {reason}."}
-        )
+        return _unavailable(release, reason)
 
-    async def consolidated(self, release: Release, link: Changelog, own_tags: set[str]) -> Release:
+    def consolidated(self, release: Release, link: Changelog, own_tags: set[str]) -> Release:
         # Vite published the stable breaking sections after tagging. Another release's
         # already-read snapshot can supply them without spending a slot on HEAD.
         if not release.changelog_url or _has_priority_section(release.notes or ""):
@@ -88,7 +117,7 @@ class _Files:
                 if body and _has_priority_section(body):
                     return _from_file(release, file, body)
         head = replace(link, ref="HEAD")
-        result = await self.get(head)
+        result = self.files.get(head)
         body = result.get(version) if isinstance(result, dict) else None
         if body and _has_priority_section(body):
             return _from_file(release, head, body)
@@ -125,5 +154,5 @@ async def expand(report: ChangesReport, read: ReadSections) -> tuple[ChangesRepo
             and link.ref == releases[i].tag
             and len(tags[link.path]) > 1
         ):
-            releases[i] = await files.consolidated(releases[i], link, tags[link.path])
+            releases[i] = files.consolidated(releases[i], link, tags[link.path])
     return report.model_copy(update={"releases": tuple(releases)}), files.cacheable

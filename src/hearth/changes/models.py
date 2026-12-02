@@ -47,12 +47,19 @@ class Release(Frozen):
     deprecated: bool = False
 
 
+class SupportEnd(Frozen):
+    minor: str
+    date: date
+    source: str
+
+
 class ChangesReport(Frozen):
     target: Target
     since: date
     fetched_at: datetime
     current: str | None = None
     current_published: datetime | None = None
+    support_end: SupportEnd | None = Field(default=None, exclude_if=lambda value: value is None)
     # Releases on or after `since`, newest first, pre-releases and yanked versions removed.
     releases: tuple[Release, ...] = ()
     prereleases_included: bool = False
