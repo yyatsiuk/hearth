@@ -585,8 +585,8 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     if skipped := [name for key, name in _NOT_TRIED.items() if key in doc.diagnostics.warnings]:
         result.append(f"Not tried in the time left: {', '.join(skipped)}.")
     # A failure that took 10 s or more says which step took it (read_steps.py).
-    if doc.diagnostics.total_ms >= 10_000 and (spent := time_line(doc.meta)):
-        result.append(spent)
+    if doc.diagnostics.total_ms >= 10_000:
+        result.append(time_line(doc.meta, doc.diagnostics.total_ms))
     suggestion = block.suggestion if block else steps[doc.status]
     if block:
         if block.kind == "http_429":

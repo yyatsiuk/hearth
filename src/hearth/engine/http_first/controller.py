@@ -60,7 +60,7 @@ from hearth.engine.still_loading import still_loading
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
-from hearth.read_steps import timed
+from hearth.read_steps import stop_task_steps, timed
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.request_context import (
     StandIn,
@@ -291,8 +291,22 @@ class HTTPFirst:
                 and (plain := await rescue).document is not None
             ):
                 return self._rescued(url, plain, served)
-        except BaseException:
-            await cancel_and_join((reading, rescue))
+        except BaseException as exc:
+            budget = current_budget.get()
+            if (
+                isinstance(exc, asyncio.CancelledError)
+                and budget is not None
+                and budget.expired
+                and not reading.done()
+                and len(self._abandoned) < self._settings.browser.max_tabs
+            ):
+                # The deadline has already fired. Keep ownership of the tab through its
+                # shielded close, as for a passing rescue. Shutdown joins it. At capacity
+                # or on caller cancellation, finish cleanup here.
+                self._abandon(reading)
+                await cancel_and_join((rescue,))
+            else:
+                await cancel_and_join((reading, rescue))
             raise
         self._follow(url, options, result.document, rescue)
         return result
@@ -367,6 +381,7 @@ class HTTPFirst:
             self._abandon(rescue)  # no comparison to make, or no room for one: dropped
 
     def _abandon(self, work: asyncio.Future[Any]) -> None:
+        stop_task_steps(work)
         work.cancel()
         self._abandoned.add(work)
         work.add_done_callback(self._abandoned.discard)
