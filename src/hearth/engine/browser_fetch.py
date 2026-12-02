@@ -93,6 +93,7 @@ class BrowserFetch:
         self._routing = BrowserRouting(gate, proxy)
         self.url = url
         self._navigation_url = url
+        self._document_requests = 0
         self._budget = budget
         self._abort = abort
         self._prefetched = prefetched
@@ -426,6 +427,7 @@ class BrowserFetch:
                 if self._budget is not None:
                     self._budget.timing.site.start()
                     self._site_active = True
+                self._document_requests += 1
                 self._navigation_url = paused.request.url
                 self._main_request_id = paused.requestId
                 self.response = None
@@ -731,6 +733,7 @@ class BrowserFetch:
                 headers,
                 bytes(body),
                 datetime.now(UTC),
+                redirect_count=self._document_requests - 1,
             )
         finally:
             await self.session.send("IO.close", {"handle": handle})

@@ -88,6 +88,8 @@ class RawResource:
     # Permission is minted only from an in-flight public HTTP response, before redaction.
     # Stored captures and reconstructed resources never authorize a browser handoff.
     render_reusable: bool = False
+    # For a cached workbook, the original and final addresses must cover every hop.
+    redirect_count: int | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -274,6 +276,7 @@ class DirectClient:
                 raw.body,
                 raw.fetched_at,
                 render_reusable=raw.render_reusable and hop == 0 and url == raw.final_url,
+                redirect_count=hop,
             )
         raise ValueError("Too many redirects (limit 10)")
 

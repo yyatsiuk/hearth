@@ -47,7 +47,7 @@ from hearth.request_budget import current_budget, request_deadline
 
 __all__ = [
     "TRANSFER_LIMIT",
-    "exported",
+    "export_rows_to_file",
     "fetch_table",
     "needs_source",
     "refused_download",
@@ -342,7 +342,10 @@ async def fetch_table(
         resource, stored = entry
         if export is not None and resource.kind != "other_office":
             deadline = _scan_deadline(Focus(export.query, 0), options, deadline)
-            return await exported(url, path, resource, stored, export, deadline)
+            summary, target = await export_rows_to_file(path, resource.encoding, export, deadline)
+            return _lookup(
+                url, resource, stored, summary, table_export=str(target), saved_summary=summary
+            )
         large = path.stat().st_size > direct.TEXT_CAP
         packed = resource.kind in {"zip", "gzip"}
         if whole and resource.kind != "other_office" and (large or packed):
@@ -387,20 +390,17 @@ async def needs_source(
     )
 
 
-async def exported(
-    url: str, path: Path, source: TableSource, stored: bool, export: Export, deadline: float
-) -> Document:
+async def export_rows_to_file(
+    path: Path, encoding: str, export: Export, deadline: float
+) -> tuple[str, Path]:
     """Every row a save asks for, written by the worker to a file the daemon then copies."""
     root = hearth_home() / "run" / "exports"
     root.mkdir(parents=True, exist_ok=True)
     target = root / f"{secrets.token_hex(8)}.{'csv' if export.format == 'csv' else 'md'}"
     ask = Focus(export.query, TABLE_SCRAPE_LIMIT)
     try:
-        written = await _worker(
-            path, ask, source.encoding, deadline, export=(str(target), export.format)
-        )
+        written = await _worker(path, ask, encoding, deadline, export=(str(target), export.format))
     except BaseException:
         target.unlink(missing_ok=True)
         raise
-    summary = saved_summary(json.loads(written))
-    return _lookup(url, source, stored, summary, table_export=str(target), saved_summary=summary)
+    return saved_summary(json.loads(written)), target

@@ -208,5 +208,10 @@ def _office_document(raw: RawResource, office: OfficeKind, base: Document) -> Do
             }
         )
     return base.model_copy(
-        update={"markdown": text, "content_type": "office", "stats": stats(text)}
+        update={
+            "markdown": text,
+            "content_type": "office",
+            "stats": stats(text),
+            "meta": {**base.meta, "workbook": "xlsx"} if office == "xlsx" else base.meta,
+        }
     )
