@@ -231,6 +231,16 @@ def layout_free_snapshot(raw: RawResource) -> PageSnapshot:
     except (lxml.etree.ParserError, lxml.etree.XMLSyntaxError) as exc:
         raise ValueError(f"Unparsable HTML: {exc}") from exc
     _close_head(document)
+    # Some servers flush the component stream after </html>. Chrome keeps those scripts
+    # in the page; libxml creates a second html root. Keep only inert tab data from it.
+    if document.getnext() is not None and document.xpath('.//*[@role="tablist"]'):
+        for sibling in document.itersiblings():
+            for script in sibling.xpath(".//script[not(ancestor::template or ancestor::noscript)]"):
+                if not script.get("src") and (script.text or "").lstrip().startswith(
+                    "self.__next_f.push("
+                ):
+                    script.tail = None
+                    document.append(script)
     title = document.findtext(".//title") or ""
     root = flatten_dom(_build(document))
     return PageSnapshot(

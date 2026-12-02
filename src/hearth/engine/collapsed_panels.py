@@ -10,6 +10,7 @@ from hearth.engine.option_values import explicit_option_group
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.product_disclosures import collapsed_product_table, visible_tab_section
 from hearth.engine.selection_controls import visible
+from hearth.engine.served_tabs import served_tabs
 from hearth.engine.snapshot import Node, _with_children, text_content, walk
 
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -490,6 +491,10 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
         if not target.rect:
             adjacent = bisect_left(events, pos) == bisect_left(events, ctl.order) + 1
             _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
+    recovered = served_tabs(root, parents, {k for k in missing if isinstance(k, int)})
+    bodies.update(recovered)
+    for key in recovered:
+        missing.pop(key, None)
     _drop_empty_controls(empty, parents, bodies, missing)
     return Panels(bodies, tuple(missing.values()))
 
