@@ -88,6 +88,28 @@ class ConfigEngine(Payload):
 class ConfigPayload(Payload):
     engines: tuple[ConfigEngine, ...] = Field(default=())
 
+    def enabled(self, categories: str | None) -> tuple[str, ...]:
+        selected = set((categories or "general").split(","))
+        return tuple(
+            e.name
+            for e in self.engines
+            if e.enabled and not e.disabled and selected.intersection(e.categories)
+        )
+
+    def verify_exclusions(self, disabled: tuple[str, ...]) -> None:
+        # SearXNG bangs override engines=, and unknown names fall back to its defaults.
+        # Even an engine marked disabled is callable. Require its definition to be absent.
+        present = sorted(set(disabled).intersection(e.name.lower() for e in self.engines))
+        if present:
+            raise EngineChoiceMismatch(
+                f"SearXNG still lists {', '.join(present)}. Run hearth setup or remove "
+                "the engine definitions from your own SearXNG. No search query was sent."
+            )
+
+
+class EngineChoiceMismatch(ValueError):
+    """The running server can still route a query to an engine the user turned off."""
+
 
 def routed_options(query: str, options: SearchOptions, cjk_engines: str) -> SearchOptions:
     # These Unicode blocks cover Han (including extensions), Kana and Hangul.

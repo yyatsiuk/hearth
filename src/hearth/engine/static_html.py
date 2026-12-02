@@ -12,6 +12,7 @@ from hearth.engine.direct import PUBLIC_HTML_CAP, RawResource
 from hearth.engine.documents import stats, with_empty_app, with_product_facts
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.markdown import page_markdown
+from hearth.engine.markdown_headings import document_page, heading_fragment
 from hearth.engine.own_place import own_place_page
 from hearth.engine.page_dates import page_dates
 from hearth.engine.urls import clean_url
@@ -317,7 +318,10 @@ def _document(
 ) -> Document | None:
     base_href = next((n.attrs["href"] for n in nodes if n.tag == "base" and "href" in n.attrs), "")
     base = clean_url(base_href, raw.final_url) or raw.final_url
-    markdown, unfilled = page_markdown(ContentTree(body, base), options)
+    page = document_page(raw.final_url)
+    markdown, unfilled = page_markdown(
+        ContentTree(heading_fragment(body, base, page), base), options
+    )
     if unfilled:
         return None  # Give the browser a chance to fill in the displayed fields.
     links = tuple(

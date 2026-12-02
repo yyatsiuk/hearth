@@ -191,3 +191,42 @@ async def test_wait_for_published_health_and_bound_a_stalled_probe(
     await setup._wait_for_search("http://127.0.0.1:19321", 2)
     with pytest.raises(TimeoutError):
         await setup._wait_for_search("http://127.0.0.1:19321", 0.1)
+
+
+def test_setup_reapplies_exclusions_to_updated_package_and_can_restore_engines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import yaml  # noqa: PLC0415
+
+    from hearth import setup_files  # noqa: PLC0415
+
+    package = tmp_path / "package"
+    assets = package / "setup_data"
+    (assets / "searxng").mkdir(parents=True)
+    (assets / "compose.yaml").write_text("services: {}")
+    shipped = assets / "searxng/settings.yml"
+    monkeypatch.setattr(setup_files, "files", lambda _: package)
+    home = tmp_path / "home"
+    home.mkdir()
+    config = home / "config.toml"
+    config.write_text('[search]\ndisabled_engines = ["yandex"]\n')
+    installed = home / "search/searxng/settings.yml"
+    for names in (["yahoo", "yandex"], ["yandex", "naver", "yahoo"]):
+        shipped.write_text(
+            yaml.safe_dump(
+                {
+                    "use_default_settings": {"engines": {"keep_only": names}},
+                    "engines": [{"name": name, "disabled": False} for name in names],
+                }
+            )
+        )
+        apply_plan(plan_search(home, None, None))
+        current = yaml.safe_load(installed.read_bytes())
+        allowed = [name for name in names if name != "yandex"]
+        assert current["use_default_settings"]["engines"]["keep_only"] == allowed
+        assert [entry["name"] for entry in current["engines"]] == allowed
+        assert not plan_search(home, None, None).changes
+
+    config.write_text("[search]\ndisabled_engines = []\n")
+    apply_plan(plan_search(home, None, None))
+    assert installed.read_bytes() == shipped.read_bytes()

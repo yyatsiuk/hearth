@@ -14,6 +14,7 @@ from hearth.passage_announced import add_prefix, announced, first_item
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item
 from hearth.passage_budget import Budget as _Budget
 from hearth.passage_budget import reading_size
+from hearth.passage_citation import passage_question
 from hearth.passage_column_runs import column_tables
 from hearth.passage_definitions import with_terms
 from hearth.passage_directive import missing_default
@@ -325,7 +326,7 @@ def selection(
     if statute := provision(markdown, query, max_chars):
         return statute
     original_query = query
-    query = compatible(query)
+    query = compatible(passage_question(query, markdown))
     asked = asked_terms(query)
     absent = missing_script_terms(markdown, query, absent_terms(markdown, asked))
     page = _source_blocks(markdown, query, max_chars) if absent and dated_question(query) else ()

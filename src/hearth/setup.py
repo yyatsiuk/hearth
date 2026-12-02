@@ -41,7 +41,10 @@ def _registration(emit: Callable[[str], None]) -> None:
 
 def _plan() -> SearchPlan:
     return plan_search(
-        hearth_home(), os.getenv("HEARTH_SEARXNG_PORT"), os.getenv("HEARTH_SEARCH__SEARXNG_URL")
+        hearth_home(),
+        os.getenv("HEARTH_SEARXNG_PORT"),
+        os.getenv("HEARTH_SEARCH__SEARXNG_URL"),
+        disabled_engines=Settings().search.disabled_engines,
     )
 
 

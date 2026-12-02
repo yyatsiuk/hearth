@@ -593,6 +593,30 @@ Four general engines are on: Yahoo, DuckDuckGo (its main site), Yandex and Naver
 Yahoo and DuckDuckGo draw on Bing's index, while Yandex and Naver crawl their own.
 `src/hearth/setup_data/searxng/settings.yml` records the measurement behind the list.
 
+To exclude engines, add their SearXNG names under the existing `[search]` section in
+`$HEARTH_HOME/config.toml`. For example:
+
+```toml
+[search]
+disabled_engines = ["yandex", "naver"]
+```
+
+Run `hearth setup` to apply the choice. Each setup builds the managed server's engine list
+from the installed package and removes those definitions. The exclusion survives package
+upgrades and changes to the shipped list. To restore an engine, remove its name and rerun
+setup. The default, `[]`, uses the full packaged list. Direct edits to the generated
+`search/searxng/settings.yml` are replaced on setup.
+
+With exclusions configured, Hearth checks the server inventory before sending a search.
+If you manage your own SearXNG, remove each excluded engine from its inventory and restart
+it. SearXNG can still call an engine marked `disabled: true` by name. Hearth withholds
+the query while the server still lists an excluded engine. A `cjk_engines` list uses
+only its remaining installed names. If none remain, Hearth reports that the route is empty.
+Doctor and search replies name the excluded engines. Search uses the fusion formula when
+an excluded engine was part of the learned ranker's training mix. Names identify individual
+SearXNG engines. For example, `duckduckgo web` and `duckduckgo news` are separate entries.
+Publisher lookups by `evidence` and reads of result URLs follow Hearth's host policy.
+
 Brave is configured but off. It has its own index, but from the connection the list was
 measured on its public site answered one query and refused the next, so it spent nearly all
 its time suspended. In a development checkout you can enable it in `src/hearth/setup_data/searxng/settings.yml` if `hearth doctor` shows it answering
