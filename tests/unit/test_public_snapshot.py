@@ -1,4 +1,4 @@
-"""Check the export boundary and catch mixed-file leftovers on invented inputs."""
+"""Check the export boundary and detect a tracked file omitted from an archive."""
 
 from importlib import import_module
 from pathlib import Path
@@ -24,53 +24,38 @@ def test_destination_rejects_existing_names_and_a_link_into_the_repository(
     assert destination(tmp_path / "fresh") == (tmp_path / "fresh").resolve()
 
 
-def test_archive_inventory_tracks_new_registrations_and_checks_every_survivor(
+def test_whole_tree_preserves_files_marked_export_ignore_or_subst(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.syspath_prepend(str(SCRIPTS))
-    root = tmp_path / "source"
-    files = {
-        "pyproject.toml": '[project.urls]\nRepository = "https://example.invalid/reader"\n',
-        "src/hearth/registry.py": (
-            'OFFER_PACKAGES = ("hearth.optional",)\n'
-            'OFFER_MODULES = ("hearth.entry",)\n'
-            'OFFER_MODULE_PREFIX = "hearth.daemon.optional_"\n'
-        ),
-        "src/hearth/config.py": "class Settings:\n    pass\n",
-        "src/hearth/entry.py": 'group = CliGroup("quotes", app)\n',
-        "src/hearth/optional/rows.dat": "optional records\n",
-        "tests/unit/optional/test_quotes.py": "",
-        "docs/evals/optional-quotes.md": "Quotes from the optional package.\n",
-        "docs/BENCHMARKS.md": (
-            "- **Priced travel offers.** Measurements.\n"
-            "  [Quotes](evals/optional-quotes.md)\n"
-            "- **Search.** [Uptime](evals/optional-uptime.md)\n"
-        ),
-        "docs/evals/optional-uptime.md": "An unrelated measurement.\n",
-        "docs/example.md": "Sample panel\n",
-    }
-    for name, content in files.items():
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
-    manifest = tmp_path / "paths"
-    manifest.write_text("docs/example.md | Sample panel for the optional command.\n")
-    inventory = import_module("snapshot_inventory").Inventory.from_tree(root, manifest)
-    inventory.remove(root)
-    assert not (root / "tests/unit/optional").exists()
-    assert not (root / "docs/evals/optional-quotes.md").exists()
-    assert (root / "docs/evals/optional-uptime.md").is_file()
-
-    # Remove the export's source registry references just as a real projection would.
-    (root / "src/hearth/registry.py").write_text("")
-    (root / "docs/BENCHMARKS.md").write_text("- **Search.** [Uptime](evals/optional-uptime.md)\n")
-    (root / "readme.md").write_text("The reader quotes text.\n")
-    inventory.check(root)
-    (root / "src/hearth/caller.py").write_text("from . import optional\n")
-    (root / "renamed.bin").write_text("optional records\n")
-    (root / "readme.md").write_text("Run hearth quotes. See [the panel](docs/example.md).\n")
-    with pytest.raises(ValueError) as error:
-        inventory.check(root)
-    message = str(error.value)
-    for finding in ("import of hearth.optional", "hearth quotes", "docs/example.md", "renamed.bin"):
-        assert finding in message
+    snapshot = import_module("public_snapshot")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.setattr(snapshot, "REPO", repo)
+    for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
+        monkeypatch.delenv(name, raising=False)
+    snapshot.git("init", "--quiet")
+    (repo / ".gitattributes").write_text("offers.py export-ignore\nREADME.md export-subst\n")
+    (repo / "offers.py").write_text("# public")
+    (repo / "README.md").write_text("$Format:%H$")
+    snapshot.git("add", "--", ".gitattributes", "offers.py", "README.md")
+    snapshot.git(
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-qm",
+        "Fixture",
+    )
+    commit = snapshot.git("rev-parse", "HEAD").decode().strip()
+    tree = tmp_path / "export"
+    snapshot.archive(commit, tree)
+    snapshot.describe(tree, commit)
+    assert (tree / "README.md").read_text() == "$Format:%H$"
+    assert (tree / "offers.py").read_text() == "# public"
+    (tree / "offers.py").unlink()
+    with pytest.raises(ValueError, match="offers.py"):
+        snapshot.describe(tree, commit)
