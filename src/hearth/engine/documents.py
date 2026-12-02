@@ -174,6 +174,7 @@ def from_snapshot(
             + ((INCOMPLETE + missing,) if missing else ())
             + ((images[0],) if images else ())
             + ((UNFILLED_VALUES,) if verdict.status == "ok" and unfilled else ())
+            + tuple(INCOMPLETE + warning for warning in snapshot.number_warnings)
             + result.warnings
             + verdict.warnings
             + (access_warnings(markdown) if verdict.status == "ok" else ())

@@ -85,10 +85,14 @@ class AdaptiveThrottle:
             failed_at=None,
         )
 
-    def pause(self, host: str, address: str, *, now: float) -> tuple[float, str | None]:
+    def pause(
+        self, host: str, address: str, *, now: float, server_only: bool = False
+    ) -> tuple[float, str | None]:
         self._expire_addresses(now)
         state = self._states.get(host, _State())
-        host_ready = max(state.hard_pause_until, state.backoff_until)
+        host_ready = state.hard_pause_until
+        if not server_only:
+            host_ready = max(host_ready, state.backoff_until)
         entry = self._address_pauses.get(host, {}).get(address)
         if entry and entry.until >= host_ready:
             return entry.until, address

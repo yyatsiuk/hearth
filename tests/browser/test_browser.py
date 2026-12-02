@@ -83,9 +83,11 @@ async def test_resource_routing(
 async def test_challenge_and_timeout_are_values(fixture_server: str) -> None:
     async with Engine(Settings(settle=SettleSettings(challenge_max_s=0.5))) as engine:
         blocked = await engine.scrape(fixture_server + "/challenge")
+        remembered = await engine.scrape(fixture_server + "/challenge")
         slow = await engine.scrape(fixture_server + "/slow", ScrapeOptions(timeout_s=0.1))
     assert blocked.status == "blocked" and blocked.block.kind == "cloudflare_challenge"
     assert blocked.markdown == ""
+    assert remembered.cached and remembered.block.kind == "cloudflare_challenge"
     assert slow.status == "error" and slow.block.kind == "timeout"
 
 

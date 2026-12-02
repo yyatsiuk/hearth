@@ -114,7 +114,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 3 | Real Google Chrome, headed and hidden in the background; ordinary reads announce automation | Headless Chromium | On a set of 24 protected or script-heavy pages, headless Chrome was refused on 22 and headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true; only the recovery tier changes automation markers (section 5, Browser recovery). |
 | 4 | Capture a `PageSnapshot` with CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node and covers shadow DOM and iframes. Layout is what separates content from page furniture on sites with no semantic class names. |
 | 5 | Own distiller and Markdown emitter over the snapshot | trafilatura or readability plus an HTML-to-Markdown library | Article extractors are precision-first and drop forum comments and reference lists; selector lists miss utility-class sites. Owning both steps lets the eval drive quality. |
-| 6 | Wait for the text to stop changing, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed short delay returned a fraction of a forum thread; `networkidle` hangs on pages that never go quiet. Text-length stability adapts, and static pages finish in under half a second (section 5, Settle). |
+| 6 | Wait for the text to stop changing, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed short delay returned a fraction of a forum thread; `networkidle` hangs on pages that never go quiet. The reader samples text length and watches numeric fields for rewrites (section 5, Settle). |
 | 7 | Route by content type: PDFs, Office files and text never go through the HTML path | One browser path for everything | PDFs were the largest single class of failures in the setup hearth replaced. |
 | 8 | Adapters for sites with a supported data endpoint | Scraping their HTML | Each returns the whole page as data, and several (Stack Overflow, npm, PyPI after a few visits) challenge an automated browser. Reddit refuses anonymous clients on every route, so its adapter uses the OAuth API with the user's own app credentials and reports `blocked` without them. |
 | 9 | SQLite cache | Redis | No server to run. Page text and URLs last 24 h by default, files and published transcripts 7 d, search queries and results 15 min. Blocks, incomplete reads, substitute copies and site 404/410s last up to 10 min. Stock lasts up to 1 min, weather alerts 30 s, forecasts 5 min and other time-sensitive records 1 min, 5 min or 1 h. |
@@ -421,7 +421,7 @@ out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeo
 After a detected check, the URL is retried once in a separate Chrome with automation markers
 off. On by default for single reads and `scrape_top` after a held-out study
 ([2026-11-20](evals/browser-recovery-2026-11-20.md)); never in crawls, glances or `evidence`
-reads. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
+reads. For ten minutes a failed recovery answers repeats of that address. A sibling gets an ordinary read. Success clears the record and another refusal skips recovery. `fresh` retries once the server’s pause ends. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
 
 ### Explicit connected browser
 
@@ -485,7 +485,7 @@ meets the check again removes the pass. Values never reach a document, the cache
 ### Settle
 
 Sample text length every 100 ms by default (250 ms during a check). Once loaded or after 2.5 s,
-three stable samples within 1% suffice, or two before a needed scroll or after an inert one.
+three samples within 1% suffice for quiet text, or two around a scroll. A rewriting number keeps the read pending. If the counter remains unresolved, the reader marks it and names it in a warning.
 Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. An interstitial is
 waited for up to 15 s unless it is a certain refusal. Then one scroll pass: at most 12 steps
 and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. Text appended beyond the old end gets a count when scrolling stops short of the new end. A glance (deep search, `evidence`)
