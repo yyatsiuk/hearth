@@ -66,3 +66,21 @@ def repeated_descriptions(root: ContentNode) -> frozenset[int]:
             repeated.add(id(item))
         said.add(alt)
     return frozenset(repeated)
+
+
+def image_links(root: ContentNode) -> tuple[set[int], set[int]]:
+    """Identify linked pictures and those whose link belongs to a captioned figure."""
+    linked: set[int] = set()
+    figures: set[int] = set()
+    stack: list[tuple[ContentNode, str | None, bool]] = [(root, None, False)]
+    while stack:
+        node, href, in_figure = stack.pop()
+        if node.tag == "a":
+            href = node.attrs.get("href", "")
+        if node.tag == "img" and href is not None:
+            linked.add(id(node))
+            if node.attrs.get("title") and (in_figure or (href and href == node.attrs.get("src"))):
+                figures.add(id(node))
+        else:
+            stack.extend((c, href, in_figure or node.tag == "figure") for c in node.children)
+    return linked, figures

@@ -10,8 +10,9 @@ from hearth.engine.code_diff import (
     is_code_heading,
     is_section_list,
 )
-from hearth.engine.content import Block, ContentNode, ContentTree, Inline
-from hearth.engine.image_alts import repeated_descriptions
+from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
+from hearth.engine.definition_headings import definition_headings
+from hearth.engine.image_alts import image_links, repeated_descriptions
 from hearth.engine.markdown_math import (
     equation_blocks,
     inline_math,
@@ -134,14 +135,8 @@ class _Emitter:
         self.base = tree.base_url
         self.options = options
         self.diagrams = tree.diagrams
-        # Images that are links: banners and sponsor logos, not figures of the text.
-        self.linked = frozenset(
-            id(image)
-            for anchor in _walk(tree.root)
-            if anchor.tag == "a"
-            for image in _walk(anchor)
-            if image.tag == "img"
-        )
+        self.definitions = definition_headings(tree.root)
+        self.linked, self.linked_figures = image_links(tree.root)
         # Image lines whose words the text already holds (image_alts.py). A linked image
         # keeps its line: the link is the way to the picture (math-wiki-fourier's File:
         # pages, long-wiki-ww2's flag links).
@@ -220,7 +215,9 @@ class _Emitter:
         if width <= 1 or height <= 1:
             return ""
         figure = (
-            width >= _FIGURE_MIN[0] and height >= _FIGURE_MIN[1] and id(node) not in self.linked
+            width >= _FIGURE_MIN[0]
+            and height >= _FIGURE_MIN[1]
+            and (id(node) not in self.linked or id(node) in self.linked_figures)
         )
         # A figure's hover text can be its caption, even when its alt is repeated in the page.
         title = " ".join(node.attrs.get("title", "").split()) if figure else ""
@@ -268,6 +265,18 @@ class _Emitter:
             return f"\n\n$$\n{source}\n$$\n\n" if block else inline_math(source)
         return None
 
+    def _heading_text(self, node: ContentNode, *, definition: bool = False) -> str:
+        # A definition can link a type in its signature. An inline code span would
+        # erase that target, whereas a standalone signature is clearest as code.
+        literal = (
+            not any(c.tag == "a" and plain(c).strip(" ¶#") for c in _walk(node))
+            if definition
+            else is_code_heading(node)
+        )
+        if literal and (signature := code_heading_text(node)):
+            return _inline_code_span(signature)
+        return " ".join(self.children(_inline_code_blocks(node)).split())
+
     def render(self, node: ContentNode) -> str:  # noqa: PLR0911 - semantic tag dispatch
         if node.tag == "#text":
             return node.text if isinstance(node, ScriptDelimiter) else _escape(node.text)
@@ -275,11 +284,12 @@ class _Emitter:
         if special is not None:
             return special
         tag = node.tag
+        if definition := self.definitions.get(id(node)):
+            level, terms = definition
+            text = " · ".join(self._heading_text(term, definition=True) for term in terms)
+            return ("\n\n" + "#" * level + " " + text + "\n\n") if text else ""
         if re.fullmatch(r"h[1-6]", tag):
-            if is_code_heading(node) and (signature := code_heading_text(node)):
-                # Code headings carry signatures literally; backticks avoid unnecessary escapes.
-                return "\n\n" + "#" * int(tag[1]) + " " + _inline_code_span(signature) + "\n\n"
-            text = " ".join(self.children(_inline_code_blocks(node)).split())
+            text = self._heading_text(node)
             return ("\n\n" + "#" * int(tag[1]) + " " + text + "\n\n") if text else ""
         text = self.children(node)
         if tag == "button":
@@ -349,7 +359,7 @@ def render_marked_inline(node: ContentNode, tree: ContentTree) -> str:
 
 def _emit(tree: ContentTree, options: ScrapeOptions, language: str) -> str:
     root = mark_scripts(tree.root, language=language)
-    return _Emitter(tree, options).render(root)
+    return _Emitter(ContentTree(root, tree.base_url, tree.diagrams), options).render(root)
 
 
 def page_markdown(
