@@ -151,6 +151,31 @@ def _named_family(page: tuple[Block, ...], families: list[Family], query: str) -
     return best[0] if len(best) == 1 else None
 
 
+# A PDF can print the cells of a decimal or hexadecimal trace as ordinary paragraphs.
+_NUMERIC_CELL = re.compile(r"[+-]?\d[\d.,]*|[\da-f]+", re.I)
+
+
+def _numeric_sample(group: tuple[Block, ...]) -> tuple[Block, ...]:
+    """Keep an example row per long numeric run, and all surrounding explanation."""
+
+    def numeric(block: Block) -> bool:
+        return (
+            block.kind == "prose"
+            and any(ch.isdecimal() for ch in block.text)
+            and all(_NUMERIC_CELL.fullmatch(cell) for cell in block.text.split())
+        )
+
+    result = []
+    for (_, numbers), items in groupby(group, key=lambda b: (b.path, numeric(b))):
+        run = tuple(items)
+        if numbers and sum(len(b.text.split()) >= 3 for b in run) >= 5:
+            # An index can occupy its own line; keep it with the first complete row.
+            first = next(i for i, b in enumerate(run) if len(b.text.split()) >= 3)
+            run = run[: first + 1]
+        result.extend(run)
+    return tuple(result)
+
+
 def _named_entries(
     page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
 ) -> tuple[Block, ...]:
@@ -166,6 +191,8 @@ def _named_entries(
     if any(a != b and f" {a} " in f" {b} " for a in titles for b in titles):
         return ()
     found = tuple(block for _, start, end in named for block in page[start:end])
+    if len(named) == 1 and _terms(query) == _terms(named[0][0]):
+        return _numeric_sample(found)
     if len(named) == 1 or len(assemble(found)[0]) <= limit:
         return found
     # When several named records cannot all fit, quote each one's opening

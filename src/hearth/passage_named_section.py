@@ -4,14 +4,15 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import groupby, pairwise, takewhile
 
 from hearth.match_text import compatible
-from hearth.passage_blocks import Block
+from hearth.passage_blocks import Block, is_list_item
 from hearth.passage_budget import Budget, opening
 from hearth.passage_definitions import definitions
 from hearth.passage_entries import headed_ranges
 from hearth.passage_literal import text_read
-from hearth.passage_ranking import competing_passages
+from hearth.passage_ranking import competing_passages, rank
 from hearth.search.words import STOP
 
 _WORD = re.compile(r"\d+(?:\.\d+)+|[^\W\d][\w]*(?:[.+-][\w]+)*|\d+", re.UNICODE)
@@ -162,6 +163,131 @@ def _procedure_blocks(group: tuple[Block, ...], title: str, limit: int) -> tuple
     return tuple(group[i] for i in budget.chosen)
 
 
+_SIGNATURE = re.compile(r"^\*\*(?:(?:async|class) )?`?(\w+(?:\.\w+)+)\(")
+_OPENING_CHARS = 1100  # One opening paragraph, with room for its example or short list.
+
+
+def _signatures(page: tuple[Block, ...]) -> Iterator[_Section]:
+    """A bold API signature may contain emphasis inside its parameter list."""
+    for _, group in groupby(enumerate(page), key=lambda pair: pair[1].path):
+        entries = []
+        end = 0
+        for end, block in group:
+            if block.kind == "prose" and (m := _SIGNATURE.match(block.text)):
+                entries.append((end, m[1]))
+        for (i, name), (j, _) in pairwise([*entries, (end + 1, "")]):
+            if i + 1 < j:
+                yield _Section(name, i, j, item=True)
+
+
+def _entry_intro(page: tuple[Block, ...], section: _Section, limit: int) -> tuple[Block, ...]:
+    path = page[section.start].path
+    scope = page[section.start : min(section.end, section.start + 40)]
+    direct = tuple(takewhile(lambda b: b.path == path, scope))
+    intro = opening(direct, min(limit, _OPENING_CHARS))
+    # A statement introducing a list is complete after its items. Further prose
+    # can address unrelated details of the same release.
+    for i in range(1, len(intro)):
+        if is_list_item(intro[i - 1].text) and not is_list_item(intro[i].text):
+            return intro[:i]
+    return intro
+
+
+def _entry_passage(
+    page: tuple[Block, ...], section: _Section, question: str, detail: set[str], limit: int
+) -> tuple[Block, ...]:
+    """A question about one named entry can concern a detail well below its introduction."""
+    intro = _entry_intro(page, section, limit)
+    group = page[section.start : section.end]
+    ranked, evidence = rank(group, question, limit, {}, focused=True)
+    if not ranked:
+        return intro
+    # Two comparably good passages can explain the same release, first in highlights
+    # and later in a change log. Keep the earlier passage if it covers as much.
+    floor = 0.9 * ranked[0].score
+    best = min(
+        (c for c in ranked if c.score >= floor),
+        key=lambda c: (-len(detail.intersection(c.terms)), c.start),
+    )
+    intro_hits = {w for terms in evidence.body[: len(intro)] for w in terms}
+    if len(detail.intersection(best.terms)) <= len(detail & intro_hits):
+        return intro
+    budget = Budget(group, limit)
+    if not budget.add(*best.unit.indices):
+        return intro
+    # A signature labels this portion of an API reference; an example introduced
+    # directly after the answer shows how the rule works.
+    if section.item:
+        budget.add(0)
+    end = best.unit.indices[-1] + 1
+    if end + 1 < len(group) and group[end].text.endswith(":") and group[end + 1].kind == "code":
+        budget.add(end, end + 1)
+    return tuple(group[i] for i in budget.chosen)
+
+
+def _named_opening(
+    page: tuple[Block, ...], sections: list[_Section], query: str, asked: set[str], limit: int
+) -> tuple[Block, ...]:
+    """The title locates the entry and the opening supplies the other words of the question."""
+    candidates = []
+    if any("." in w and w[0].isalpha() for w in asked):
+        sections = [*sections, *_signatures(page)]
+    for section in sections:
+        name = _words(section.title)
+        named = name & asked
+        if not named:
+            continue
+        block = page[section.start]
+        owner = set().union(*(_words(h.title) for h in block.path if h.title != section.title))
+        # A version, qualified name or hyphenated term in the title is a local
+        # identifier. A whole title plus its parent ("CLI changes" of "jq 1.7.1")
+        # identifies its section too. An ordinary word in a heading is too vague.
+        identifier = len(name) <= 3 and any(re.search(r"[._-]", w) for w in named)
+        owner_ids = {w for w in owner & asked if re.search(r"[._-]", w)}
+        whole_title = len(name) >= 2 and name <= asked and bool(owner_ids - name)
+        if not (identifier or whole_title):
+            continue
+        detail = asked - named - owner
+        intro = (
+            _entry_passage(page, section, query, detail, limit)
+            if detail and (section.item or (len(name) == 1 and name == named))
+            else _entry_intro(page, section, limit)
+        )
+        if not intro:
+            continue
+        body = {w for b in intro for w in _words(b.text)}
+        details = detail & body
+        if not whole_title and not details:
+            continue
+        # Tied headings with the same queried version can occur under different
+        # owners. Only use a heading if its name, context and opening break the tie.
+        score = (len(asked & (named | owner | body)), len(named), len(details))
+        candidates.append((score, intro))
+    if not candidates:
+        return ()
+    best = max(s for s, _ in candidates)
+    winners = [group for s, group in candidates if s == best]
+    return winners[0] if len(winners) == 1 else ()
+
+
+def _numbered(
+    page: tuple[Block, ...], sections: list[_Section], asked: set[str]
+) -> tuple[Block, ...]:
+    # A section number together with its full title identifies a single rule even
+    # when the rest of the query occurs throughout the manual. Preserve both keys.
+    numbered = [
+        section
+        for section in sections
+        if (m := re.match(r"^(\d+(?:\.\d+)*)[.)]\s*([^\W\d_].*)$", section.title))
+        and m[1] in asked
+        and _words(m[2]) <= asked
+    ]
+    if len(numbered) == 1:
+        section = numbered[0]
+        return page[section.start : section.end]
+    return ()
+
+
 def named_section(
     page: tuple[Block, ...], query: str, limit: int, *, exact: bool = False
 ) -> tuple[Block, ...]:
@@ -172,6 +298,11 @@ def named_section(
     procedural = procedure != query
     query = procedure
     asked = _words(query)
+    located = _numbered(page, sections, asked) or (
+        _named_opening(page, sections, query, asked, limit) if not exact else ()
+    )
+    if located:
+        return located
     titles = [_words(name) for name in names]
     hits = [t & asked for t in titles]
     if not any(hits) or (exact and asked not in titles):
@@ -192,11 +323,9 @@ def named_section(
         if not (distinctive <= found or code or (complete and len(rare) >= 2)):
             continue
         scored.append(((code, len(rare), title <= asked, len(found), -len(title)), s))
-    if not scored:
-        return ()
-    best = max(score for score, _ in scored)
+    best = max((score for score, _ in scored), default=None)
     winners = [s for score, s in scored if score == best]
-    if len(winners) != 1:
+    if best is None or len(winners) != 1:
         return ()
     section = winners[0]
     group = page[section.start : section.end]
