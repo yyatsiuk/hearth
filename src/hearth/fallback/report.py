@@ -23,7 +23,7 @@ class CreditStatus(Frozen):
 async def credit_status(settings: FirecrawlSettings) -> CreditStatus:
     try:
         usage = await CreditLedger().usage()
-    except CreditLedgerError:
+    except (OSError, CreditLedgerError):
         return CreditStatus(
             enabled=settings.enabled,
             cap=settings.monthly_credit_cap,
