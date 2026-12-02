@@ -21,6 +21,7 @@ from hearth.passage_table_headers import (
 from hearth.sections import encloses, fence_after_line, heading
 
 type Kind = Literal["prose", "code", "table", "row"]
+_EDIT_LINK = re.compile(r"\[(?:编辑|編輯)\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)\s*$")
 _TABLE_CELL = re.compile(r":?-+:?")
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|\d+[.)])[ \t]+")
 # HTML lists can contain headings at several indentation levels (the Sony specs page).
@@ -50,6 +51,7 @@ class Heading:
     words: int
     table: bool = False
     caption: bool = False
+    subject_title: str = ""  # H1 without a trailing edit link. Keep its rendered line intact.
 
     @property
     def list_heading(self) -> bool:
@@ -162,6 +164,7 @@ def _heading_path(
         word_start,
         word_count(text),
         caption=wrapped,
+        subject_title=title[:-2].rstrip() if level == 1 and _EDIT_LINK.search(text) else "",
     )
     if not parents or not encloses(parents[0].level, parents[0].title, level, title):
         return (current,)

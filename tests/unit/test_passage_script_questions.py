@@ -259,3 +259,32 @@ def test_compact_opening_keeps_the_authored_history_across_budgets_and_subjects(
         "42平方公里"
         in selection(readings("藍湖"), "藍湖的水面是多少", 130, seen=history).excerpt.text
     )
+
+
+def test_mixed_script_subject_keeps_its_printed_definition_and_glued_edit_link() -> None:
+    page = (
+        "# 銀灣[編輯](/edit)\n\n**银湾**(外語:Silver Inlet)是潟湖。水深十九米。\n\n"
+        "## 旅游\n\n銀灣常有遊船。\n\n## 測繪\n\n深浅的测量方法各异。\n\n"
+        "## 生物\n\n银湾有海鳥。\n\n" + "附錄。 " * 100
+    )
+    for heading in ("銀灣[編輯](/edit)", "銀灣编辑", "银湾"):
+        for subject in ("银湾", "銀灣"):
+            answer = select(
+                page.replace("銀灣[編輯](/edit)", heading), f"{subject}的深浅是多少?", 95
+            )
+            assert "水深十九米" in answer.text and "**银湾**" in answer.text
+    assert "十九米" not in select(page, "赤湾的深浅是多少?", 95).text
+    traditional = "# 銀灣[编辑](/edit)\n\n**銀灣**是潟湖。\n\n## 魚種\n\n" + "附錄。 " * 120
+    for query in ("银湾", "银湾多深?"):
+        answer = select(traditional, query, 75)
+        assert answer.matched and not answer.absent and "**銀灣**是潟湖" in answer.text
+    assert not select(traditional, '"银湾"', 75).matched
+
+
+def test_a_split_mixed_script_definition_keeps_its_first_sentence() -> None:
+    link = "x" * 150
+    page = (
+        "# 銀灣\n\n**银湾**(英語:Silver Inlet)由[海港](/" + link + ")注水,水深十九米。"
+        "\n\n## 測繪\n\n深浅的测量方法各异。\n\n" + "附錄。 " * 100
+    )
+    assert "水深十九米" in select(page, "银湾的深浅是多少?", 85).text

@@ -8,9 +8,10 @@ from functools import cache, lru_cache
 
 from hearth.engine.content import has_cjk, word_count
 from hearth.match_text import compatible
-from hearth.passage_blocks import Block, Heading, prefix, without_captions
+from hearth.passage_blocks import Block, Heading, blocks, prefix, without_captions
+from hearth.passage_han import chinese_question, fold_han
 from hearth.passage_literal import text_read
-from hearth.passage_script_opening import Opening, prepare_opening
+from hearth.passage_script_opening import Opening, names_opening, prepare_opening
 from hearth.sections import strip_links
 
 _LETTERS = (
@@ -58,13 +59,31 @@ def _longest(run: str, text: str) -> int:
 
 def missing_script_terms(markdown: str, query: str, absent: tuple[str, ...]) -> tuple[str, ...]:
     """A sentence need not appear verbatim when it shares an unquoted run with the text."""
-    if not absent or not (runs := _runs(query)):
+    if not absent:
+        return absent
+    fold = chinese_question(query)
+    if not (runs := _runs(query)):
+        if (
+            fold
+            and query in absent
+            and _RUN.fullmatch(query)
+            and _subject_lead(blocks(markdown, 1000), query) is not None
+        ):
+            return tuple(t for t in absent if t != query)
         return absent
     read = text_read(markdown)
     quoted = {m[0][1:-1] for m in _QUOTED.finditer(query)}
+
+    @cache
+    def page() -> tuple[Block, ...]:
+        return blocks(markdown, 1000)
+
     missing: list[str] = []
     for word in absent:
-        if word in quoted or not any(run in word and _longest(run, read) for run in runs):
+        if word in quoted or not any(
+            run in word and (_longest(run, read) or (fold and names_opening(page(), run, _RUN)))
+            for run in runs
+        ):
             missing.append(word)
             continue
         # An embedded model, amount or unit is still literal: XQ77 is not 1770.
@@ -100,20 +119,20 @@ def _subject_lead(page: tuple[Block, ...], query: str) -> int | None:
     if not _RUN.fullmatch(query):
         return None
     root = _page_heading(page)
+    title = compatible(root.subject_title or root.title) if root else ""
+    fold = chinese_question(query)
+    if fold:
+        title, query = fold_han(title), fold_han(query)
     plain = None
     for i, block in enumerate(page):
         if any(h != root and not h.table and not h.caption for h in block.path):
             break
         if block.kind != "prose":
             continue
-        if block.text.startswith(f"**{query}**"):
+        text = fold_han(block.text[: len(query) + 4]) if fold else block.text
+        if text.startswith(f"**{query}**"):
             return i
-        if (
-            plain is None
-            and root
-            and compatible(root.title) == query
-            and block.text.startswith(query)
-        ):
+        if plain is None and title == query and text.startswith(query):
             plain = i
     return plain
 

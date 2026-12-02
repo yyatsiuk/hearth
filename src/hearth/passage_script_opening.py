@@ -9,6 +9,7 @@ from hearth.engine.content import word_count
 from hearth.match_text import compatible
 from hearth.passage_blocks import Block, is_list_item, table_rows, without_captions
 from hearth.passage_budget import Budget
+from hearth.passage_han import chinese_question, fold_han
 from hearth.passage_table_headers import cells
 from hearth.sections import strip_links
 
@@ -79,7 +80,10 @@ def _intro(
         takewhile(lambda b: all(h == root or h.table or h.caption for h in b.path), page[start:])
     )
     box = next((i for i, b in enumerate(top, start) if b.kind == "table" and _labelled(b)), None)
-    title = compatible(root.title) if root else ""
+    fold = chinese_question(query)
+    title = compatible(root.subject_title or root.title) if root else ""
+    if fold:
+        title, query = fold_han(title), fold_han(query)
     names = set(runs.findall(title))
     prose = {}
     for i, b in enumerate(top, start):
@@ -89,6 +93,8 @@ def _intro(
         if "](" in b.text and not strip_links(b.text, keep_labels=False).strip():
             continue
         text = compatible(_plain(b.text))
+        if fold:
+            text = fold_han(text)
         plain = text.replace("**", "")
         if _SENTENCE.search(text) or any(plain.startswith(n) and plain != n for n in names):
             prose[i] = text
@@ -119,7 +125,21 @@ def _intro(
             prose[next_i].startswith(n) for n in names if n in query
         ):
             leads.append(next_i)
+    # A long link can split the defining sentence before its value. Keep pieces of
+    # that same paragraph through its first sentence boundary.
+    while (
+        (next_i := leads[-1] + 1) < start + len(top)
+        and page[next_i].source_word
+        and page[next_i].source == page[leads[-1]].source
+        and not _SENTENCE.search(_plain(page[leads[-1]].text))
+    ):
+        leads.append(next_i)
     return leads, box, named
+
+
+def names_opening(page: tuple[Block, ...], term: str, runs: re.Pattern[str]) -> bool:
+    leads, box, named = _intro(page, term, runs)
+    return named and bool(leads or box is not None)
 
 
 def _compact_row(row: Block) -> Block:
