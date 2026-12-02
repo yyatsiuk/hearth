@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from hearth.availability.airports import airports
 from hearth.availability.compare import fare_key
 from hearth.availability.dom import walk
-from hearth.availability.offers import Offer
+from hearth.availability.offers import Offer, OfferLink
 
 if TYPE_CHECKING:
     from hearth.availability.query import Lookup
@@ -171,6 +171,7 @@ def google_offers(
                 f"{c.origin}→{c.dest} {c.times} {c.duration} {c.stops} {c.carrier}",
                 key=key,
                 carrier=c.carrier,
+                link=OfferLink("Search page", trip.comparison_url),
             )
         )
     return list(dict.fromkeys(rows))

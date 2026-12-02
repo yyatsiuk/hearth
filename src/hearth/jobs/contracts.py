@@ -127,6 +127,8 @@ class Posting(Frozen):
     closes: date | None = None
     # The employer's own board (Greenhouse, Lever, Ashby) or the official federal record.
     own: bool = False
+    # An employer detail URL explicitly linked by this listing.
+    employer_url: str | None = None
     # Why the list itself says the posting is no longer open.
     closed: str | None = None
     grade: str | None = None

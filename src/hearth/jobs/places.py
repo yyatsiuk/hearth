@@ -58,6 +58,67 @@ def cities(text: str | None) -> tuple[City, ...]:
     return tuple(dict.fromkeys(found))
 
 
+# A remote board can carry a hybrid posting. Only a statement about this role counts:
+# descriptions also discuss hybrid cloud products and other teams' arrangements.
+_HYBRID_ROLE = re.compile(
+    r"\b(?:(?:it|this) is a hybrid (?:role|position|job)\b|"
+    r"(?:the|this) (?:role|position|job) is hybrid\b|"
+    r"(?:workplace|work arrangement|work location|location type)\s*:\s*hybrid\b)",
+    re.I,
+)
+_DAYS = (
+    r"(?:at least )?(?:[1-7]|one|two|three|four|five|six|seven) days?"
+    r"(?: (?:per|a|each) |\s*/\s*)week"
+)
+_IN_OFFICE = re.compile(
+    rf"\b(?:office|on[- ]site)\s+(?P<after>{_DAYS})|"
+    rf"(?P<before>{_DAYS})\s+(?:in (?:the |our )?office|on[- ]site)\b",
+    re.I,
+)
+_REMOTE_OPTION = re.compile(r"\bor (?:fully )?remote\b|\bremote or hybrid\b", re.I)
+
+
+_HYBRID_LOCATION = re.compile(r"^hybrid\b(?: work in\b)?[\s·,:|-]*", re.I)
+_OPTIONAL = re.compile(
+    r"\b(?:optional|voluntary|not (?:required|expected|mandatory)|(?:not|never) require|"
+    r"must not|not have to|not need to|no requirement|no obligation|"
+    r"if (?:you )?(?:prefer|wish|choose))\b",
+    re.I,
+)
+_REQUIREMENT = re.compile(r"\b(?:requires?|required|must|expected to|expectations that)\b", re.I)
+_REQUIRED_AFTER = re.compile(
+    r"^\s*(?:(?:is|are|will be)\s+)?(?:required|mandatory|expected)\b", re.I
+)
+
+
+def _required_days(sentence: str) -> str:
+    if _OPTIONAL.search(sentence):
+        return ""
+    for days in _IN_OFFICE.finditer(sentence):
+        before = sentence[max(0, days.start() - 120) : days.start()]
+        if _REQUIREMENT.search(before) or _REQUIRED_AFTER.search(sentence[days.end() :]):
+            return (days["after"] or days["before"]).lower()
+    return ""
+
+
+def remote_board_place(description: str, location: str) -> tuple[str, bool]:
+    """A role's explicit work arrangement outranks the name of the board listing it."""
+    hybrid = bool(_HYBRID_LOCATION.match(location) and not _REMOTE_OPTION.search(location))
+    schedule = ""
+    for sentence in re.split(r"[.!?]\s+", description):
+        if not _REMOTE_OPTION.search(sentence):
+            hybrid = hybrid or bool(_HYBRID_ROLE.search(sentence))
+            schedule = schedule or _required_days(sentence)
+    if not hybrid and not schedule:
+        return (f"Remote · {location}" if location else "Remote"), True
+    label = "Hybrid" if hybrid else "Office attendance required"
+    if schedule:
+        label += f" ({schedule} in office)"
+    place = _HYBRID_LOCATION.sub("", location)
+    place = re.sub(r"^remote\b[\s·,:|-]*", "", place, flags=re.I)
+    return (f"{label} · {place}" if place else label), False
+
+
 def is_remote(text: str | None) -> bool:
     return bool(_REMOTE.search(text or ""))
 

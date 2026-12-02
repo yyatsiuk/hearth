@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
-from hearth.availability.dom import text_content, walk
+from hearth.availability.dom import painted_card, shown_branches, text_content, walk
+from hearth.availability.flight_state import completed_search
 from hearth.availability.google import visible
 from hearth.availability.offers import at
 
@@ -82,24 +84,29 @@ def _columns(row: Node, role: str) -> list[Node]:
 
 
 def flex_state(root: Node, url: str) -> str:
-    u = urlsplit(url)
-    route = _PATH.fullmatch(u.path)
-    if not route or parse_qs(u.query).get("currency") != ["USD"]:
-        return ""
     nodes = tuple(walk(root))
     if not any(
         n.attrs.get("id") == "hiddenAlertContainer" and text_content(n).strip() == "Results ready."
         for n in nodes
     ):
         return ""
+    return _displayed_grid(root, url)
+
+
+def _displayed_grid(root: Node, url: str) -> str:
+    u = urlsplit(url)
+    route = _PATH.fullmatch(u.path)
+    if not route or parse_qs(u.query).get("currency") != ["USD"]:
+        return ""
     grids = [
         n
-        for n in nodes
+        for n in shown_branches(root)
         if n.attrs.get("role") == "grid" and n.attrs.get("aria-label") == _GRID and visible(n)
     ]
     if len(grids) != 1 or not _search_matches(root, *route.groups()):
         return ""
-    return _grid_prices(grids[0], route[3])
+    displayed = painted_card(grids[0])
+    return _grid_prices(displayed, route[3]) if displayed else ""
 
 
 def _grid_prices(grid: Node, center: str) -> str:
@@ -134,3 +141,28 @@ def _grid_prices(grid: Node, center: str) -> str:
         ):
             result[str(d)] = prices[0][1:].replace(",", "")
     return json.dumps(result, separators=(",", ":")) if result else ""
+
+
+def poll_grid(root: Node, url: str, response: object) -> str:
+    """The alert can stay at 25% after the final poll. Join each displayed day to that poll."""
+    entries = at(response, "flexMatrix", "flexMatrixData", "matrixEntries")
+    if not isinstance(entries, dict) or not completed_search(response, url):
+        return ""
+    visible_prices = _displayed_grid(root, url)
+    if not visible_prices:
+        return ""
+    confirmed = {}
+    for day, price in json.loads(visible_prices).items():
+        key = day.replace("-", "")
+        entry = entries.get(key)
+        amount = at(entry, "price", "price")
+        if (
+            at(entry, "departFilterValue") == key
+            and at(entry, "disabled") is False
+            and at(entry, "placeholder") is False
+            and at(entry, "price", "currency") == "USD"
+            and type(amount) in (int, float)
+            and Decimal(str(amount)) == Decimal(price)
+        ):
+            confirmed[day] = price
+    return json.dumps(confirmed, separators=(",", ":")) if confirmed else ""

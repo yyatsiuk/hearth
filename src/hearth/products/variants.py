@@ -2,18 +2,44 @@
 
 import re
 
-from hearth.products.contracts import Condition, Listing, Variant
+from hearth.products.contracts import Condition, Listing, ProductIdentity, Variant
 from hearth.products.identity import model_span, model_words
 from hearth.products.lexicon import CARRIER, COLOUR_PHRASES, COLOURS, CONDITIONS, VERSIONS
-from hearth.products.query import ProductQuery
+from hearth.products.query import Market, ProductQuery
 from hearth.products.text import compact, has_phrase, normalize, words
 
 
-def condition(listing: Listing) -> Condition | None:
-    if listing.condition is not None:
+def condition(listing: ProductIdentity) -> Condition | None:
+    if listing.condition is not None and listing.condition != "new":
         return listing.condition
     text = " ".join(filter(None, (listing.condition_text, listing.title)))
-    return next((value for pattern, value in CONDITIONS if pattern.search(text)), None)
+    if marked := next((value for pattern, value in CONDITIONS if pattern.search(text)), None):
+        return marked
+    if listing.condition == "new":
+        return "new"
+    if listing.condition_text and re.fullmatch(
+        r"(?:(?:item )?condition:\s*)?(?:brand )?new", listing.condition_text, re.I
+    ):
+        return "new"
+    if re.search(r"\b(?:brand new|new sealed|new in box|new with tags|nwt)\b", listing.title, re.I):
+        return "new"
+    return None
+
+
+def condition_exclusion(market: Market, row: Listing) -> str | None:
+    stated = condition(row)
+    if stated is None:
+        if row.condition_text:
+            return "offers with an unrecognized condition"
+        if row.sold_by == "store" and row.via is None:
+            return None if market == "new" else "new"
+        if row.sold_by == "marketplace seller":
+            return "marketplace offers with no stated condition"
+        return "offers with no stated condition"
+    used = stated != "new"
+    if used != (market == "used"):
+        return "refurbished, open box or used" if used else "new"
+    return None
 
 
 def _colour(title: tuple[str, ...], stated: str | None, start: int) -> str | None:
@@ -47,7 +73,7 @@ def _version(q: ProductQuery, title: tuple[str, ...], last: int) -> str | None:
     return " ".join(picked) or None
 
 
-def variant(q: ProductQuery, listing: Listing) -> Variant:
+def variant(q: ProductQuery, listing: ProductIdentity) -> Variant:
     title = words(listing.title)
     span = model_span(q, title)
     last = span[1] if isinstance(span, tuple) else -1
@@ -70,7 +96,7 @@ def variant(q: ProductQuery, listing: Listing) -> Variant:
     return tuple(dims)
 
 
-def carrier_of(listing: Listing) -> str | None:
+def carrier_of(listing: ProductIdentity) -> str | None:
     """The carrier a phone is sold through, when the title names one ("Verizon iPhone 17")."""
     if re.search(r"\bunlocked\b", normalize(listing.title)):
         return None
@@ -78,11 +104,18 @@ def carrier_of(listing: Listing) -> str | None:
     return re.sub(r"\s+", "", found[1]).replace("tmobile", "t-mobile") if found else None
 
 
-def missing_feature(q: ProductQuery, listing: Listing, dims: Variant) -> str | None:
+def missing_feature(q: ProductQuery, listing: ProductIdentity, dims: Variant) -> str | None:
     """The first asked feature the offer does not show; unknown is not a match."""
     values = dict(dims)
     title = words(listing.title)
-    for feature in q.features:
+    # A trailing colour supplied in the model is still a selector when a part number
+    # establishes the base product. The store may have searched all its colours.
+    model = words(q.model)
+    end = len(model)
+    while end > 1 and model[end - 1] in COLOURS:
+        end -= 1
+    inline: tuple[str, ...] = (" ".join(model[end:]),) if end < len(model) else ()
+    for feature in (*q.features, *inline):
         wanted = " ".join(words(feature))
         dim = feature_dimension(feature)
         if dim == "connectivity":

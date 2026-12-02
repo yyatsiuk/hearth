@@ -14,7 +14,7 @@ from hearth.products.contracts import Listing, ProductPage
 from hearth.products.owner import THROUGH
 from hearth.products.rows import listing, shipping
 from hearth.products.shops import Shop
-from hearth.products.text import money
+from hearth.products.text import amounts, money
 
 _CARD = re.compile(r"^- \[(?P<title>(?:\\.|[^\]\\])+)\]\((?P<url>https://[^)\s]+)\)(?P<rest>.*)$")
 _ESCAPE = re.compile(r"\\(.)")
@@ -46,6 +46,7 @@ def owner_rows(shop: Shop, doc: Document) -> tuple[Listing, ...]:
             f"card {index}, {THROUGH}",
             title=_ESCAPE.sub(r"\1", card["title"]),
             price=amount,
+            price_range=bool(price and ("from" in price.casefold() or len(amounts(price)) > 1)),
             url=card["url"],
             shipping=shipping(details[1:]),
             item_id=card["url"].rstrip("/").rsplit("/", 1)[-1],

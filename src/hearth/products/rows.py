@@ -2,7 +2,7 @@
 
 import re
 from decimal import Decimal
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from hearth.cars.contracts import ReadTarget, Ref
 from hearth.engine.own_place_words import OWN_STORE
@@ -13,7 +13,8 @@ from hearth.products.variants import condition
 PRICE_PIECE = re.compile(r"^\$\d[\d,]*(?:\.\d{2})?$")
 _STOCK = re.compile(
     r"^(?:in stock|out of stock|temporarily out of stock|sold out|coming soon|"
-    r"pre-?order|back-?ordered|not available|unavailable)\b",
+    r"pre-?order|back-?ordered|not available|unavailable|discontinued|no longer available|"
+    r"this item is no longer available)\b",
     re.I,
 )
 _LEFT = re.compile(r"^only \d+ left\b", re.I)
@@ -28,7 +29,8 @@ _STRUCK = re.compile(r"^~~(.*)~~$")
 def absolute(page: ProductPage, href: str, source: str) -> str | None:
     """The card's product link as a public HTTPS address without tracking parameters."""
     try:
-        return ReadTarget(source=source, url=urljoin(page.final_url, href), role="detail").url
+        url = ReadTarget(source=source, url=urljoin(page.final_url, href), role="detail").url
+        return url if urlsplit(url).hostname == urlsplit(page.final_url).hostname else None
     except ValueError:
         return None
 
@@ -58,6 +60,24 @@ def title(card: Card) -> str | None:
 
 def _stock_line(texts: tuple[str, ...]) -> tuple[int, str] | None:
     return next(((i, t) for i, t in enumerate(texts) if _STOCK.match(t) or _LEFT.match(t)), None)
+
+
+_CONDITION_BADGE = re.compile(
+    r"^(?:(?:item )?condition:\s*)?(?:(?:brand )?new|certified refurbished|refurbished|"
+    r"renewed|restored|open[- ]box|used|pre[- ]owned)$",
+    re.I,
+)
+
+
+def condition_badge(texts: tuple[str, ...]) -> str | None:
+    for i, text in enumerate(texts):
+        if re.fullmatch(r"(?:Item )?Condition: .{1,60}", text, re.I):
+            return text
+        if _CONDITION_BADGE.fullmatch(text) and not (
+            i + 1 < len(texts) and texts[i + 1].casefold().startswith("from")
+        ):
+            return text
+    return None
 
 
 def stock(texts: tuple[str, ...]) -> str | None:
@@ -114,5 +134,7 @@ def listing(page: ProductPage, source: str, store: str, locator: str, **fields: 
     row = Listing.model_validate(
         {"source": source, "store": store, "ref": ref(page, source, locator), **fields}
     )
+    if not row.via and not row.owner and not row.sale and not row.price_range:
+        row = row.model_copy(update={"price_label": "listed price"})
     # A condition the card writes in words ("Refurbished", "Open Box") is a stated one.
     return row if row.condition else row.model_copy(update={"condition": condition(row)})

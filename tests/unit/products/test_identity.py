@@ -73,6 +73,19 @@ def test_classify(q: ProductQuery, title: str, verdict: str) -> None:
     assert classify(q, _listing(title))[0] == verdict
 
 
+@pytest.mark.parametrize(
+    ("model", "title", "verdict"),
+    [
+        ("Luma Console 2", "Luma Console 2 Silicone Thumb Grip Caps", "accessory"),
+        ("Luma Console 2", "Luma Console 2 Camera", "accessory"),
+        ("Luma Console 2 Camera", "Luma Console 2 Camera", "match"),
+        ("Luma View 2", "Luma View 2 Camera", "match"),
+    ],
+)
+def test_console_peripherals_have_their_own_price(model: str, title: str, verdict: str) -> None:
+    assert classify(ProductQuery(model=model), _listing(title))[0] == verdict
+
+
 def test_stated_model_number_overrides_a_title_match() -> None:
     other = _listing("Sony WH-1000XM6 style headphones", ids=(("mpn", "WH-CH720N/B"),))
     same = _listing("Sony WH-1000XM6 headphones", ids=(("mpn", "WH1000XM6/B"),))
@@ -86,7 +99,7 @@ def test_stated_model_number_overrides_a_title_match() -> None:
         ("Restored Sony WH-1000XM6 Headphones - Midnight Blue", "refurbished"),
         ("(Open Box) Sony WH-1000XM6 Headphones, Black", "open box"),
         ("Pre-Owned Sony WH-1000XM6 Headphones", "used"),
-        ("Sony WH-1000XM6 Headphones (Brand New)", None),
+        ("Sony WH-1000XM6 Headphones (Brand New)", "new"),
     ],
 )
 def test_condition_from_title(title: str, expected: str | None) -> None:

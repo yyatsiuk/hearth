@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget
 from hearth.cars.official.vpic import VPIC
 from hearth.cars.problems.analysis import findings, source_notes, year_row
+from hearth.cars.problems.bulletins import BULLETINS, BulletinQuery
 from hearth.cars.problems.complaints import ProductQuery
 from hearth.cars.problems.guides import CARCOMPLAINTS, REPAIRPAL
 from hearth.cars.problems.investigations import RELEASE, fill_investigations
@@ -17,7 +18,14 @@ from hearth.cars.problems.sources import CAMPAIGNS, COMPLAINTS, OVERVIEW
 from hearth.cars.service import CarArgumentError, Read, _coverage, _Queue, host_key
 from hearth.models import Document
 
-PROVIDERS: tuple[Provider, ...] = (OVERVIEW, CAMPAIGNS, CARCOMPLAINTS, REPAIRPAL, RELEASE)
+PROVIDERS: tuple[Provider, ...] = (
+    OVERVIEW,
+    CAMPAIGNS,
+    CARCOMPLAINTS,
+    REPAIRPAL,
+    RELEASE,
+    BULLETINS,
+)
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .+\-]{0,49}")
 MAX_YEARS = 12
 # Each model year needs its vehicle overview, complaints and recalls from this one host.
@@ -68,10 +76,11 @@ def _requested(q: CarQuery, current: int) -> tuple[range, int | None]:
     return span, focus
 
 
-def read_budget(q: CarQuery) -> dict[str, int]:
+def read_budget(q: CarQuery, *, view: str | None = None) -> dict[str, int]:
     """One official read per model year per data set; other hosts keep the general cap."""
     years = _VIN_YEARS if q.vin else len(_requested(q, _current_year())[0])
-    return {_SERIES_HOST: _SERIES_READS * years}
+    extra = 1 if q.vin or (q.years and q.years[0] == q.years[1]) else years
+    return {_SERIES_HOST: _SERIES_READS * years + (extra if view is None else 0)}
 
 
 def _stopped(queue: _Queue) -> str | None:
@@ -88,7 +97,7 @@ def _cut(queue: _Queue, batches: tuple[Batch, ...]) -> str | None:
 
 
 async def _years(
-    read: Read, queue: _Queue, q: CarQuery, span: range
+    read: Read, queue: _Queue, q: CarQuery, span: range, focus: int | None, *, bulletins: bool
 ) -> tuple[tuple[Year, ...], tuple[int, ...], str | None]:
     rows: list[Year] = []
     for index, year in enumerate(span):
@@ -97,7 +106,23 @@ async def _years(
         batches = await _year(read, queue, q, year)
         if reason := _cut(queue, batches):
             return tuple(rows), tuple(span[index:]), reason
-        rows.append(year_row(year, batches))
+        result = year_row(year, batches)
+        if bulletins and (focus is None or year == focus) and result.communications:
+            ids = [c.value for r in batches[0].rows for c in r.claims if c.field == "vehicle_id"]
+            if len(ids) == 1 and isinstance(ids[0], int):
+                query = BulletinQuery(
+                    **(q.model_dump() | {"years": (year, year)}),
+                    vehicle_id=ids[0],
+                    component=result.top[0].name if result.top else "",
+                )
+                records = await _one(query, read, queue, BULLETINS)
+                result = result.model_copy(
+                    update={
+                        "bulletins": records.rows,
+                        "coverage": (*result.coverage, *records.coverage),
+                    }
+                )
+        rows.append(result)
     return tuple(rows), (), None
 
 
@@ -123,7 +148,9 @@ async def _year(read: Read, queue: _Queue, q: CarQuery, year: int) -> tuple[Batc
     return overview, complaints, campaigns
 
 
-async def problem_years(q: CarQuery, read: Read, *, deadline: float | None = None) -> ProblemReport:
+async def problem_years(
+    q: CarQuery, read: Read, *, deadline: float | None = None, view: str | None = None
+) -> ProblemReport:
     """Compare model years. A VIN is used only for an exact vPIC identity before reading ODI.
 
     No model year is started at or after `deadline` (event-loop time); those are reported.
@@ -163,7 +190,9 @@ async def problem_years(q: CarQuery, read: Read, *, deadline: float | None = Non
     )
     # Separate hosts can progress independently. Each host has exactly one sequential reader.
     async with asyncio.TaskGroup() as group:
-        official = group.create_task(_years(read, queue, scoped, span))
+        official = group.create_task(
+            _years(read, queue, scoped, span, focus, bulletins=view is None)
+        )
         guides = [
             group.create_task(_one(scoped, read, queue, provider))
             for provider in (CARCOMPLAINTS, REPAIRPAL)

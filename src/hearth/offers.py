@@ -84,6 +84,18 @@ def offer_arguments(family: str, arguments: dict[str, Any]) -> dict[str, Any]:
             raise ToolError(f"{arguments['kind']} accepts no topic.")
         if arguments.get("min_price") is not None:
             raise ToolError("min_price applies to cars for sale.")
+        if arguments.get("kind") == "flight":
+            # The SDK otherwise discards selectors shared by the all-kinds offers schema.
+            from hearth.availability.query import Lookup  # noqa: PLC0415
+
+            if extra := next(
+                (k for k, v in arguments.items() if v is not None and k not in Lookup.model_fields),
+                None,
+            ):
+                raise ToolError(
+                    f"Flight lookup does not accept {extra!r}. Flights have no airline filter. "
+                    "Search the route and dates to see which airlines returned readable fares."
+                )
         return {**arguments, "kind": "car"} if arguments.get("kind") == "car_rental" else arguments
 
     destination = arguments.get("destination")
@@ -240,10 +252,12 @@ def _argument_error(name: str, body: "ReplyCall", error: "ToolError") -> "Reply 
     return argument_error(name, body, error)
 
 
-async def _wait_for_results(page: "Page", url: str, deadline: float, *, public: bool) -> None:
+async def _wait_for_results(
+    page: "Page", url: str, deadline: float, *, public: bool, readings: tuple["SessionReading", ...]
+) -> None:
     from hearth.availability.ready import wait_for_results  # noqa: PLC0415 - browser reads only
 
-    await wait_for_results(page, url, deadline, public=public)
+    await wait_for_results(page, url, deadline, public=public, readings=readings)
 
 
 def _observe(session: "CDPSession | None", url: str) -> "SessionReading | None":

@@ -107,7 +107,14 @@ class BeforeSnapshot(Protocol):
     """Waits on a page it owns before the reader takes its snapshot."""
 
     async def __call__(
-        self, page: "Page", url: str, deadline: float, /, *, public: bool
+        self,
+        page: "Page",
+        url: str,
+        deadline: float,
+        /,
+        *,
+        public: bool,
+        readings: tuple["SessionReading", ...],
     ) -> None: ...
 
 
@@ -185,13 +192,17 @@ def facts(name: str) -> CallFacts:
     return entry.calls[name] if entry else CallFacts()
 
 
-async def before_snapshot(page: "Page", url: str, deadline: float, *, public: bool) -> None:
+async def before_snapshot(
+    page: "Page", url: str, deadline: float, *, public: bool, observed: "PageReadings | None"
+) -> None:
     for hook in loaded().hooks.before_snapshot:
-        await hook(page, url, deadline, public=public)
+        await hook(
+            page, url, deadline, public=public, readings=observed.readings if observed else ()
+        )
 
 
 @dataclass(frozen=True)
-class _Readings:
+class PageReadings:
     readings: tuple[SessionReading, ...]
 
     async def enrich(
@@ -202,15 +213,13 @@ class _Readings:
         return document
 
 
-def observe_session(session: "CDPSession | None", url: str) -> SessionReading | None:
+def observe_session(session: "CDPSession | None", url: str) -> PageReadings | None:
     readings = tuple(
         reading
         for observe in loaded().hooks.observe_session
         if (reading := observe(session, url)) is not None
     )
-    if len(readings) > 1:
-        return _Readings(readings)
-    return readings[0] if readings else None
+    return PageReadings(readings) if readings else None
 
 
 def rewrite(document: "Document", snapshot: "PageSnapshot") -> "Document":

@@ -29,7 +29,8 @@ _TRUE_PRICE_LABELS = {"sold", "completed sale", "sold for"}
 _PRICE_FORMS = ("ask_usd", "selling_usd", "sold_price_usd", "current_bid_usd", "high_bid_usd")
 _BAD_CASH = re.compile(r"(?i)(per month|monthly|/mo|down payment|finance only)")
 _HEADER = re.compile(
-    r"^Showing ([\d,]+) of ([\d,]+) verified (offers|vehicles|records|comparables)"
+    r"^Showing ([\d,]+) of ([\d,]+) (?:verified (?:offers|vehicles|cars|records|comparables)"
+    r"|(?:vehicles|cars) with a listed asking price)\b"
 )
 
 

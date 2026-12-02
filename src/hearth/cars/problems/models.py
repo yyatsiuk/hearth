@@ -1,6 +1,6 @@
 """Frozen, serializable counts. Each dataset's coverage records its exact URL and read time."""
 
-from hearth.cars.contracts import Claim, Coverage, Ref
+from hearth.cars.contracts import Claim, Coverage, Ref, Row
 from hearth.models import Frozen
 
 
@@ -33,6 +33,7 @@ class Year(Frozen):
     campaigns: tuple[tuple[str, str], ...]
     investigation_source: Ref | None
     investigations: int | None
+    bulletins: tuple[Row, ...] = ()
     communications: int | None
     coverage: tuple[Coverage, ...]
 

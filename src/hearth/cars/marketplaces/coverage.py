@@ -51,6 +51,9 @@ class InventoryCoverage(Coverage):
     """Per-read counts before VIN grouping. The public receipt also describes them in words."""
 
     cards_read: int
+    search_from_zip: int = 0
+    delivery_to_zip: int = 0
+    delivery_zip_unconfirmed: int = 0
     in_bounds: int
     unchecked: int
 

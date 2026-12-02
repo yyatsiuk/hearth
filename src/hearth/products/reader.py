@@ -16,6 +16,7 @@ from hearth.ports import ScrapeEngine
 from hearth.products.contracts import ProductPage
 from hearth.products.shops import SHOPS, Shop
 from hearth.products.snapshot_cards import cards, state
+from hearth.products.target_price import selected_id, store_holds
 from hearth.request_context import original_public, request_scope
 
 # Fresh, never the paid fallback, and no retry that changes how the browser presents itself.
@@ -32,7 +33,12 @@ def project(doc: Document, snapshot: PageSnapshot, shop: Shop, role: str) -> Pro
     search = role == "inventory"
     root, withheld = withhold_own_place(snapshot.root, snapshot.final_url)
     snapshot = replace(snapshot, root=root) if withheld else snapshot
+    sku = selected_id(snapshot.final_url) if shop.key == "target" and not search else None
+    selected_stock = (
+        sku if sku and store_holds(state(snapshot, frozenset({"__NEXT_DATA__"})), sku) else None
+    )
     return ProductPage(
+        target_store_item=selected_stock,
         **doc.model_dump(),
         cards=cards(snapshot, shop.link) if search else (),
         state=(

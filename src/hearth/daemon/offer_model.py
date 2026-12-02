@@ -51,9 +51,9 @@ async def _cost(
     return Reply(text=text, failed=not any(case.lines for case in report.cases))
 
 
-def _problem_reads(q: CarQuery) -> PublicReads:
+def _problem_reads(q: CarQuery, view: str | None = None) -> PublicReads:
     # The paced model-year series needs one official read per year and data set.
-    return PublicReads(host_caps=problems.read_budget(q))
+    return PublicReads(host_caps=problems.read_budget(q, view=view))
 
 
 async def _problem(
@@ -64,12 +64,12 @@ async def _problem(
     json_output: bool,
     view: str | None = None,
 ) -> Reply:
-    reads = _problem_reads(q)
+    reads = _problem_reads(q, view)
     read = PublicReader(engine, q, families=(*families, *problems.PROVIDERS))
     deadline = asyncio.get_running_loop().time() + PROBLEM_SERIES_S
     try:
         async with asyncio.timeout(PROBLEM_BUDGET_S):
-            report = await problems.problem_years(q, reads.wrap(read), deadline=deadline)
+            report = await problems.problem_years(q, reads.wrap(read), deadline=deadline, view=view)
     except TimeoutError:
         return Reply(
             text="Problem-years reads did not finish before the call deadline.", failed=True

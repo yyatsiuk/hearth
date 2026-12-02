@@ -21,7 +21,14 @@ def _name(source: str) -> str:
     return shop.name if shop else source
 
 
-_SINGULAR = {"bundles": "bundle", "accessories": "accessory", "other products": "other product"}
+_SINGULAR = {
+    "bundles": "bundle",
+    "accessories": "accessory",
+    "other products": "other product",
+    "offers with no stated condition": "offer with no stated condition",
+    "marketplace offers with no stated condition": "marketplace offer with no stated condition",
+    "price ranges without a selected-item price": "price range without a selected-item price",
+}
 
 
 def _one(name: str, count: int) -> str:
@@ -137,13 +144,16 @@ def _row(index: int, o: Offer, variants: bool) -> str:
     store = row.store + (f", {THROUGH}" if row.owner else "")
     store += f" (also on {', '.join(o.also_via)})" if o.also_via else ""
     seller = {"store": "sold by the store", "marketplace seller": "marketplace seller"}
+    seller_label = seller.get(row.sold_by or "")
+    if row.condition is None and row.sold_by == "store" and row.via is None:
+        seller_label = "condition not stated; sold by the store"
     fields = [
         f"{price} at {store}",
-        _sale(o),
+        _sale(o) or row.price_label,
         _condition(o),
         f"{row.stock} at {row.stock_where}" if row.stock and row.stock_where else row.stock,
         row.shipping,
-        seller.get(row.sold_by or ""),
+        seller_label,
         row.membership,
         " · ".join(v for _, v in o.variant) if variants and o.variant else None,
         *o.flags,
@@ -190,6 +200,8 @@ def _sources(r: ProductReport) -> list[str]:
     read = [
         f"{_name(s.source)}{f', {THROUGH},' if s.owner else ''} {s.read} offers, "
         f"{s.matched} for this product"
+        + (f" ({s.ranges} with only a range, no selected-item price)" if s.ranges else "")
+        + (f" ({s.unstated_condition} with no stated condition)" if s.unstated_condition else "")
         for s in r.sources
     ]
     seen = {s.source for s in r.sources}

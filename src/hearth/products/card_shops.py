@@ -8,12 +8,14 @@ for a ZIP nobody asked for, is withheld ("Only 2 left" at the reader's own store
 import re
 from collections.abc import Callable
 from decimal import Decimal
+from urllib.parse import parse_qs, urlsplit
 
-from hearth.products.contracts import Card, Listing, ProductPage
+from hearth.products.contracts import Card, Listing, ProductPage, SoldBy
 from hearth.products.rows import (
     PRICE_PIECE,
     absolute,
     after,
+    condition_badge,
     list_price,
     listing,
     membership,
@@ -23,7 +25,7 @@ from hearth.products.rows import (
     struck,
     title,
 )
-from hearth.products.store_state import bestbuy_sellers, newegg_sellers
+from hearth.products.store_state import bestbuy_offers, newegg_offers
 from hearth.products.text import amounts, money, split_price
 
 CardParse = Callable[[ProductPage, int, Card], Listing | None]
@@ -35,6 +37,7 @@ def _first_price(texts: tuple[str, ...]) -> Decimal | None:
 
 def _common(card: Card) -> dict[str, object]:
     return {
+        "condition_text": condition_badge(card.texts),
         "stock": stock(card.texts),
         "stock_where": stock_where(card.texts),
         "shipping": shipping(card.texts),
@@ -52,9 +55,31 @@ def bestbuy(page: ProductPage, index: int, card: Card) -> Listing | None:
     label = "comp. value" if after(card.texts, "Comp. Value") else "was"
     sale = any(re.match(r"^Save \$", t) for t in card.texts)
     code = re.search(r"/product/[^/?#]+/([A-Z0-9]{10})", url)
-    sold = any(re.match(r"^Sold by\b", t, re.I) for t in card.texts)
-    seller = bestbuy_sellers(page.state).get(code[1]) if code else None
-    return listing(
+    parts = urlsplit(url)
+    params = parse_qs(parts.query, keep_blank_values=True)
+    skus = {
+        *params.get("skuId", ()),
+        *params.get("sku", ()),
+        *re.findall(r"/sku/(\d+)", parts.path),
+    }
+    selector = next(iter(skus), "") if len(skus) <= 1 and "" not in skus else None
+    terms = (
+        bestbuy_offers(page.state).get((code[1], selector))
+        if code and selector is not None
+        else None
+    )
+    seller, stated, unknown = terms or (None, None, False)
+    merchant = _labelled(card.texts, "Sold by")
+    visible: SoldBy | None = (
+        ("store" if merchant.casefold() == "best buy" else "marketplace seller")
+        if merchant
+        else None
+    )
+    if visible and seller and seller != visible:
+        stated = None
+        if visible == "store":
+            visible = seller = None
+    row = listing(
         page,
         "bestbuy",
         "Best Buy",
@@ -65,10 +90,15 @@ def bestbuy(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular=regular if regular and regular > price else None,
         regular_label=label if regular and regular > price else None,
         sale=sale,
-        sold_by=seller or ("marketplace seller" if sold else None),
+        sold_by=visible or seller,
         item_id=url.rstrip("/").rsplit("/", 1)[-1],
         **_common(card),
     )
+    if unknown and row.condition is None:
+        return row.model_copy(update={"condition_text": "unrecognized condition"})
+    if stated and (row.condition is None or stated != "new"):
+        return row.model_copy(update={"condition": stated})
+    return row
 
 
 def _range(text: str) -> tuple[Decimal, bool] | None:
@@ -89,7 +119,12 @@ def target(page: ProductPage, index: int, card: Card) -> Listing | None:
     for i, text in enumerate(card.texts[:-1]):
         if text.casefold() == "reg" and (found := _range(card.texts[i + 1])):
             regular = found[0]
-    sold = any(re.match(r"^Sold (?:&|and) shipped by\b", t, re.I) for t in card.texts)
+    byline = re.search(
+        r"(?:^|\n)Sold (?:(?:&|and) shipped )?by[ \n]+([^\n]+)", "\n".join(card.texts), re.I
+    )
+    seller: SoldBy | None = None
+    if byline:
+        seller = "store" if byline[1].strip().casefold() == "target" else "marketplace seller"
     return listing(
         page,
         "target",
@@ -102,7 +137,7 @@ def target(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular=regular if regular and regular > price else None,
         regular_label="reg" if regular and regular > price else None,
         sale="Sale" in card.texts,
-        sold_by="marketplace seller" if sold else None,
+        sold_by=seller,
         item_id=item[1],
         **_common(card),
     )
@@ -117,11 +152,6 @@ def _split(texts: tuple[str, ...]) -> Decimal | None:
     return _first_price(texts)
 
 
-def _condition_piece(texts: tuple[str, ...]) -> str | None:
-    pattern = re.compile(r"^(?:refurbished|open box|used|renewed|pre-owned)\b", re.I)
-    return next((t for t in texts if pattern.match(t)), None)
-
-
 def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
     name, url = title(card), absolute(page, card.href, "newegg")
     price = _split(card.texts)
@@ -132,7 +162,10 @@ def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
     ends = next(
         (m[1] for t in card.texts if (m := re.search(r"\bends (\d{1,2}/\d{1,2})", t))), None
     )
-    return listing(
+    sellers, new = newegg_offers(page.state)
+    keys = parse_qs(urlsplit(url).query, keep_blank_values=True).get("Item", [item])
+    key = keys[0] if len(keys) == 1 else ""
+    row = listing(
         page,
         "newegg",
         "Newegg",
@@ -144,11 +177,13 @@ def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular_label="was" if was and was > price else None,
         sale=bool(ends) or bool(was and was > price),
         sale_end=ends,
-        condition_text=_condition_piece(card.texts),
-        sold_by=newegg_sellers(page.state).get(item),
-        item_id=item,
+        sold_by=sellers.get((key, name, price)),
+        item_id=key or None,
         **_common(card),
     )
+    if row.condition is None and (key, name, price) in new:
+        return row.model_copy(update={"condition": "new"})
+    return row
 
 
 def _labelled(texts: tuple[str, ...], label: str) -> str | None:

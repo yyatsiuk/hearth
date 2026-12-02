@@ -1,6 +1,7 @@
 """Render agreement on one-way itineraries and separately identified independent fares."""
 
 from collections.abc import Callable
+from decimal import Decimal
 
 from hearth.availability.airports import selected_airports
 from hearth.availability.compare import FareKey, google_fares
@@ -110,31 +111,45 @@ def _primary_fares(trip: Lookup, doc: Document | None, dates: str) -> tuple[list
     return header, rows
 
 
+def _carrier_scope(source: str, rows: list[Offer]) -> str:
+    # The cheapest five may all name one airline even when others have dated fares.
+    cheapest: dict[str, Decimal] = {}
+    for row in rows:
+        if row.carrier:
+            cheapest[row.carrier] = min(cheapest.get(row.carrier, row.price), row.price)
+    amounts = ", ".join(f"{name} {price}" for name, price in sorted(cheapest.items()))
+    return f"{source} outbound airlines in readable fares (lowest USD): {amounts}."
+
+
 def flight_reply(trip: Lookup, doc: Document | None, other: Document | None) -> str:
     dates = str(trip.start) + (f" to {trip.end}" if trip.end else " one way")
     header, rows = _primary_fares(trip, doc, dates)
     if not trip.compare and rows:
-        notes = []
-        if (
-            trip.max_stops == 0
-            and doc
-            and any(
-                selected_airports(c.upper(), doc.meta) != (c.upper(),)
-                for c in (str(trip.origin), trip.destination)
-            )
-        ):
-            carriers = list(dict.fromkeys(r.carrier for r in rows))
-            notes.append(
-                "Nonstop fares listed under: "
-                + ", ".join(carriers[:12])
-                + (f" (+{len(carriers) - 12} more)" if len(carriers) > 12 else "")
-            )
-        return rows_reply(trip, doc, header, rows, notes, source="KAYAK")
+        return rows_reply(
+            trip,
+            doc,
+            header,
+            rows,
+            [
+                _carrier_scope("KAYAK", rows),
+                "Other outbound airlines have no confirmed fare in this read.",
+            ],
+            source="KAYAK",
+        )
 
     other_headers, second, matches = _second_source(trip, other, doc)
     header.extend(other_headers)
     has_fares = bool(rows or second)
     notes = []
+    if has_fares:
+        begin, end = _delimiters("offer details")
+        notes.append(begin)
+        if rows:
+            notes.append(_carrier_scope("KAYAK", rows))
+        if second:
+            google_basis = "Google Flights (return unselected)" if trip.end else "Google Flights"
+            notes.append(_carrier_scope(google_basis, second))
+        notes.extend(["Other outbound airlines have no confirmed fare in this read.", end])
     remaining = trip.limit
     if trip.compare and rows and second:
         notes.append(

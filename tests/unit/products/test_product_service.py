@@ -29,8 +29,15 @@ async def _read(target: ReadTarget) -> Document:
             url=url, final_url=url, status="blocked", http_status=200, block=block, fetched_at=AT
         )
     if url == ITEM:
-        title = "Sony WH-1000XM6 Wireless Noise-Canceling Headphones - Black : Target"
-        return ProductPage(url=url, final_url=url, status="ok", title=title, fetched_at=AT)
+        title = "Sony WH-1000XM6 Wireless Noise-Canceling Headphones - Black, Brand New : Target"
+        return ProductPage(
+            url=url,
+            final_url=url,
+            status="ok",
+            title=title,
+            fetched_at=AT,
+            markdown=f"# {title.removesuffix(' : Target')}\n\n$349.99\n\nWhen purchased online",
+        )
     cards = (CARD,) if "target.com" in url else ()
     return ProductPage(url=url, final_url=url, status="ok", cards=cards, fetched_at=AT)
 
@@ -47,9 +54,9 @@ async def test_a_product_page_settles_the_colour_and_a_refusal_is_reported(
     assert ("walmart", "refused") in statuses
     assert ("target", "ok") in statuses
     text = render(report)
-    assert f"1. $349.99 at Target · sale, reg $458.99 · <{ITEM}>" in text
-    assert "Not stated on most rows: condition, stock, shipping, seller." in text
-    assert report.offers[0].not_stated == ("condition", "stock", "shipping", "sold_by")
+    assert f"1. $349.99 at Target · online price · new · <{ITEM}>" in text
+    assert "Not stated on most rows: stock, shipping, seller." in text
+    assert report.offers[0].not_stated == ("stock", "shipping", "sold_by")
     assert "5 of 6 stores read; Walmart: refused (perimeterx check)." in text.splitlines()[0]
     assert "Product pages read · Target 1" in text
 
@@ -82,7 +89,7 @@ async def test_a_second_wording_runs_at_the_stores_that_read_when_no_store_page_
     phone = "https://www.bestbuy.com/product/apple-iphone-17-256gb-black-unlocked/JCQ6HRFQ9X"
     card = Card(
         href=phone,
-        texts=("Apple - iPhone 17 256GB (Unlocked) - Black", "$799.00"),
+        texts=("Apple - iPhone 17 256GB (Unlocked) - Black", "$799.00", "New"),
         labels=("Apple - iPhone 17 256GB (Unlocked) - Black",),
     )
 

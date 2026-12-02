@@ -6,13 +6,24 @@ from datetime import datetime
 from typing import Literal
 
 from hearth.cars.analysis.evidence import claims, labels, number, refs
-from hearth.cars.analysis.listing_view import _check_listing, retail_cars
+from hearth.cars.analysis.listing_view import (
+    _check_listing,
+    _listing_geography,
+    listing_distances,
+    retail_cars,
+)
 from hearth.cars.analysis.selection import in_bounds
 from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.cars.dealers.addresses import Source
 from hearth.cars.dealers.addresses import address as retail_address
 from hearth.cars.marketplaces.addresses import address, search_url
 from hearth.cars.marketplaces.coverage import InventoryCoverage
+from hearth.cars.marketplaces.location_counts import (
+    LocationBucket,
+    LocationCounts,
+    LocationReport,
+    bucket,
+)
 from hearth.cars.marketplaces.structured import InventoryDocument
 from hearth.cars.model_variants import base_query, model_fits
 from hearth.cars.retailers.delivery import delivery_offer
@@ -198,7 +209,32 @@ def _eligible_offer(
         rejected[reason] += 1
         return None
     scoped = _scoped_row(row, _search_scope(q, read, row.refs[0]))
-    return _check_offer(q, delivered, delivery_offer(q, scoped, platform(row)), rejected)
+    offer = _check_offer(q, delivered, delivery_offer(q, scoped, platform(row)), rejected)
+    if not q.zip or offer is None:
+        return offer
+    if "delivered" not in labels(offer, "fulfillment"):
+        bound = f"{q.radius_mi} mi from {q.zip}" if q.radius_mi else f"ZIP {q.zip}"
+        scope = (
+            "stock unchecked"
+            if bound.casefold() in labels(offer, "unchecked_bound")
+            else "in bounds"
+        )
+        if (
+            scope == "in bounds"
+            and q.radius_mi is None
+            and not (labels(offer, "location_zip") or labels(offer, "vehicle_zip"))
+        ):
+            scope = "search from ZIP"
+    elif (
+        q.radius_mi is not None or labels(offer, "location_zip") or labels(offer, "vehicle_zip")
+    ) and _listing_geography(q, offer, listing_distances(q, offer)):
+        scope = "in bounds"
+    elif labels(offer, "shipping_destination") == {q.zip}:
+        scope = "delivery to ZIP"
+    else:
+        scope = "delivery ZIP unconfirmed"
+    observation = Claim(field="location_scope", value=scope, unit=None, refs=offer.refs)
+    return offer.model_copy(update={"claims": (*offer.claims, observation)})
 
 
 def _offer_rank(row: Row) -> tuple[int, bool, int, datetime, str, str]:
@@ -221,8 +257,7 @@ def listings(
     excluded: Counter[str] = Counter()
     found: dict[tuple[str, str], Row] = {}
     seen: Counter[Coverage] = Counter()
-    scoped: Counter[Coverage] = Counter()
-    unchecked: Counter[Coverage] = Counter()
+    scope_counts: dict[Coverage, Counter[LocationBucket]] = {}
     rejected: dict[Coverage, Counter[str]] = {}
     delivered = q.model_copy(update={"zip": None, "radius_mi": None})
     for batch in batches:
@@ -238,8 +273,7 @@ def listings(
                     rejected.setdefault(read, Counter()).update(rejected_row)
                 continue
             if read:
-                counts = unchecked if claims(offer, "unchecked_bound") else scoped
-                counts[read] += 1
+                scope_counts.setdefault(read, Counter())[bucket(offer)] += 1
             link = _offer_id(offer)
             assert link is not None
             key = (platform(offer), link)
@@ -255,13 +289,14 @@ def listings(
         training=training,
     )
     reads = dict.fromkeys(c for batch in batches for c in batch.coverage)
-    return Report(
+    return LocationReport(
         rows=rows,
-        coverage=tuple(_retail_receipt(c, seen, rejected, scoped, unchecked) for c in reads),
+        coverage=tuple(_retail_receipt(c, seen, rejected, scope_counts) for c in reads),
         eligible=len(rows),
         shown=min(q.limit, len(rows)),
         excluded=tuple(excluded.items()),
         sources=refs(rows),
+        location_counts=LocationCounts.from_rows(rows) if q.zip else None,
     )
 
 
@@ -269,12 +304,12 @@ def _retail_receipt(
     read: Coverage,
     seen: Counter[Coverage],
     rejected: dict[Coverage, Counter[str]],
-    scoped: Counter[Coverage],
-    unchecked: Counter[Coverage],
+    scope_counts: dict[Coverage, Counter[LocationBucket]],
 ) -> Coverage:
     if read.status not in {"ok", "partial", "empty"}:
         return read
-    notes = f"{seen[read]} cards read · {scoped[read]} in bounds, {unchecked[read]} unchecked"
+    counts = LocationCounts.model_validate(scope_counts.get(read, {}))
+    notes = f"{seen[read]} cards read · {counts.description()}"
     if skips := rejected.get(read):
         notes += " · " + ", ".join(f"{count} {why}" for why, count in skips.most_common(2))
     if not seen[read]:
@@ -283,6 +318,5 @@ def _retail_receipt(
         **read.model_dump(exclude={"reason"}),
         reason=f"{read.reason} {notes}".strip(),
         cards_read=seen[read],
-        in_bounds=scoped[read],
-        unchecked=unchecked[read],
+        **counts.model_dump(),
     )

@@ -48,8 +48,12 @@ def test_sort_filter_limit_and_link_identity() -> None:
     )
     trip = lookup(limit=2)
     out = render_lookup(trip, sample(trip, body))
-    assert "price" in out and out.index("Low Air") < out.index("Middle Air")
-    assert "DEN" in out and "5h 30m" in out and "First Air" not in out and "Wrong Day" not in out
+    assert "First Air 300" in out
+    printed = "\n".join(line for line in out.splitlines() if line.startswith("- "))
+    assert "price" in out and printed.index("Low Air") < printed.index("Middle Air")
+    assert (
+        "DEN" in out and "5h 30m" in out and "First Air" not in printed and "Wrong Day" not in out
+    )
     missing_airport = body.replace("DEN 0h 45m layover, Denver", "Airport unavailable")
     assert "Low Air" not in render_lookup(trip, sample(trip, missing_airport))
     trip = lookup(sort="site", max_stops=0, max_price=250)
