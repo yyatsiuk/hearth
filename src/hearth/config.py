@@ -374,10 +374,8 @@ class SearchSettings(_Section):
     # searches of an agent run took 4.0 s, each waiting out one engine's timeout. 2.0 s cut
     # a slow but live naver once in 30 searches, hence 2.5 (docs/DESIGN.md section 10).
     straggler_wait_s: float = Field(default=2.5, gt=0, le=15)
-    # Engines for queries written in Chinese, Japanese or Korean script; empty means the
-    # default engines. Measured 2026-11-16 on 8 such known-item queries: yahoo, duckduckgo
-    # web, swisscows and naver each found all 8, while quark and baidu returned CAPTCHAs,
-    # 360search answered only the Chinese ones at 3.8 s median, and sogou crashed.
+    # Optional engine list for queries containing Han, Kana or Hangul. An explicit empty
+    # string uses the backend defaults. See searxng/settings.yml for results by script.
     cjk_engines: str = ""
     # A deep search reads this many of its first results, all within the one deadline.
     deep_results: int = Field(default=10, ge=1, le=20)

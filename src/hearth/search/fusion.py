@@ -74,7 +74,7 @@ def fuse(
     order = {item.engine: index for index, item in enumerate(lists)}
     pages: dict[str, list[_Listing]] = {}
     for item in lists:
-        for rank, (url, raw) in enumerate(_engine_pages(item), start=1):
+        for rank, (url, raw) in enumerate(engine_pages(item), start=1):
             pages.setdefault(url, []).append(_Listing(item.engine, rank, raw))
     # Engines that ignore `site:` or receive plain words (DuckDuckGo) still return off-site
     # pages; the host restriction is enforced here.
@@ -83,7 +83,7 @@ def fuse(
     return tuple(_merge(url, listings) for url, listings in ranked[:limit])
 
 
-def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
+def engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
     """Canonical URLs in the engine's own order, each once, at its first place."""
     # SearXNG reorders one engine's list when it merges a duplicate; positions keep the
     # order the engine returned. Fakes and older payloads without positions keep list order.
