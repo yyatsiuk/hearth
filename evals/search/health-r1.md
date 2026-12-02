@@ -28,4 +28,32 @@ To reproduce the two routing arms, set `HEARTH_HOME` to a home containing the pu
 .venv/bin/python -m evals.ranking.replay compare --before "$out/four.json" --after "$out/three.json" --changed "$out/changed.jsonl"
 ```
 
-**Search replies.** The [before-and-after table](health-r1.zip) includes the literal CLI and MCP first lines, health lines and statuses for 5,730 synthetic searches. Its README describes the fixtures and which combinations can occur. Two independent daemons also served full English controls for “battery guide” and “forest map”. Their CLI and MCP texts matched after replacing the random delimiter nonce. The mixed cutoff and off-topic fixture returned ten results with status `ok` on the new rule.
+## Search replies
+
+Each cell gives the literal first line followed by the daemon status. CLI and MCP agree for all three revisions.
+
+| Synthetic input | Before the change | First version | Revised rule |
+|---|---|---|---|
+| (a) All four healthy, 2 of 3 pages | `Search: battery`<br>`ok` | `WARNING: search is degraded; 2 of 3 requested pages returned.`<br>`degraded` | `Search: battery`<br>`ok` |
+| (b) One contributor, three empty, 10 of 10 | `Search: battery`<br>`ok` | `WARNING: search is degraded; only one engine contributed on-topic pages.`<br>`degraded` | `Search: battery`<br>`ok` |
+| (c) One contributor, Yandex timed out, two empty, 10 of 10 | `Search: battery`<br>`ok` | `WARNING: search is degraded; only one engine contributed on-topic pages.`<br>`degraded` | `WARNING: search is degraded; only one engine contributed on-topic pages; yandex timed out.`<br>`degraded` |
+| (d) Three contributors, Naver cut at 1.35 s, 7 of 10 | `Search: battery`<br>`ok` | `WARNING: search is degraded; 7 of 10 requested pages returned.`<br>`degraded` | `WARNING: search is degraded; 7 of 10 requested pages returned; Hearth stopped waiting for naver after 1.35 s.`<br>`degraded` |
+| (e) Chinese, Yandex contributed, Yahoo off topic, DuckDuckGo empty, Naver cut at 1.35 s, 10 of 10 | `WARNING: search is degraded; 1 of 4 engines was unresponsive and 1 was off-topic for this query.`<br>`degraded` | `WARNING: search is degraded; only one engine contributed on-topic pages.`<br>`degraded` | `WARNING: search is degraded; only one engine contributed on-topic pages; Hearth stopped waiting for naver after 1.35 s.`<br>`degraded` |
+
+Case (e) injects the specified cutoff. In an ordinary four-engine request, Hearth needs three nonempty raw replies to stop waiting. Only Yandex and Yahoo supplied raw listings in this fixture.
+
+The full CSV records both callers' first lines and engine-health lines and the daemon status. It contains the five cases above plus 5,730 searches per revision: 955 engine-state combinations, each with limits of two and three for Latin, Cyrillic and Hangul queries. Topical engines share two pages in that matrix. An off-topic verdict needs a contrasting on-topic list. Each local cutoff in the matrix has three other engines with raw listings. All inputs are synthetic.
+
+Run from the revision under test. Set `BASE_REV` and `FIRST_REV` to the original base and first-version refs if the branches have moved.
+
+```sh
+out=$(mktemp -d)
+mkdir -p "$out/main" "$out/first" "$out/main-home" "$out/first-home" "$out/now-home"
+first_rev=${FIRST_REV:-$(git log -1 --format=%H --grep='^docs: specify the early search cutoffs$')}
+git archive "${BASE_REV:-origin/main}" src | tar -xf - -C "$out/main"
+git archive "$first_rev" src | tar -xf - -C "$out/first"
+table=evals/tools/search_health_table.py
+env HEARTH_HOME="$out/main-home" PYTHONPATH="$out/main/src" .venv/bin/python "$table" main > "$out/search-health.csv"
+env HEARTH_HOME="$out/first-home" PYTHONPATH="$out/first/src" .venv/bin/python "$table" first --no-header >> "$out/search-health.csv"
+env HEARTH_HOME="$out/now-home" PYTHONPATH="$PWD/src" .venv/bin/python "$table" now --no-header >> "$out/search-health.csv"
+```

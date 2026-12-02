@@ -26,6 +26,7 @@ from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.fusion import EngineList, FusedResult, fuse
+from hearth.search.health import SLOW_PREFIX
 from hearth.search.listing_filters import final_filter_notes, restrict_listings
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
@@ -689,7 +690,7 @@ def _engine_health(
         return EngineHealth(
             name=name,
             ok=True,
-            reason=f"slow; stopped waiting after {outcome.stopped_after_s:.3g} s",
+            reason=f"{SLOW_PREFIX}{outcome.stopped_after_s:.3g} s",
         )
     if name in reasons:
         return EngineHealth(name=name, ok=False, reason=reasons[name])

@@ -109,7 +109,26 @@ async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path)
     assert await cache.get_search("q", options) is None
     await cache.put_search("empty", options, SearchResponse(query="empty"))
     assert await cache.get_search("empty", options) is None
-    degraded = good.model_copy(update={"engines": (EngineHealth(name="a", ok=False),)})
+    sparse = good.model_copy(
+        update={
+            "results": (SearchResult(title="A", url="https://example.com", engines=("a",)),),
+            "engines": (
+                EngineHealth(name="a", ok=True),
+                EngineHealth(name="b", ok=True, reason="no results"),
+            ),
+        }
+    )
+    short_request = SearchOptions(max_results=3)
+    await cache.put_search("sparse", short_request, sparse.for_limit(3))
+    assert await cache.get_search("sparse", short_request) is not None
+    degraded = sparse.model_copy(
+        update={
+            "engines": (
+                EngineHealth(name="a", ok=True),
+                EngineHealth(name="b", ok=False, reason="timeout"),
+            )
+        }
+    )
     await cache.put_search("bad", options, degraded)
     assert await cache.get_search("bad", options) is None
 

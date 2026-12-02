@@ -68,24 +68,15 @@ def restrict_listings(
 
 
 def final_filter_notes(response: SearchResponse, options: SearchOptions) -> SearchResponse:
-    """State the final shortfall once, after comparisons and publisher lookups."""
-    if len(response.results) >= options.max_results or not any(e.ok for e in response.engines):
+    """Suggest widening a site search only if the final answer has no matching page."""
+    if response.results or not any(e.ok for e in response.engines):
         return response
-    notes = []
-    if (
-        not response.results
-        and (site := site_filter(response.query, options.site)).active
-        and site_content_words(response.query)
-    ):
-        where = " in the requested time window" if options.time_range else ""
-        notes.append(
-            f"No page of {' or '.join(site.hosts)} matched the query words{where}. "
-            "Try the same search without the site restriction."
-        )
-    if options.time_range:
-        notes.append(f"Showing {len(response.results)} of {options.max_results} requested.")
-    return (
-        response.model_copy(update={"warnings": (*response.warnings, *notes)})
-        if notes
-        else response
+    site = site_filter(response.query, options.site)
+    if not site.active or not site_content_words(response.query):
+        return response
+    where = " in the requested time window" if options.time_range else ""
+    note = (
+        f"No page of {' or '.join(site.hosts)} matched the query words{where}. "
+        "Try the same search without the site restriction."
     )
+    return response.model_copy(update={"warnings": (*response.warnings, note)})

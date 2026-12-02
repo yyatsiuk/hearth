@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from itertools import zip_longest
 
 from hearth.models import EngineHealth, SearchResponse, SearchResult
+from hearth.search.health import PARTIAL_PREFIX, retry_fact
 from hearth.search.topic import OFF_TOPIC
 
 _SCOPE = re.compile(r"\s+(?:using|according to|based on|in terms of|in)\s+", re.I)
@@ -77,7 +78,13 @@ def _combined(outcomes: Sequence[EngineHealth]) -> EngineHealth:
     if all(e == first for e in outcomes):
         return first
     # A failure on one row does not undo another row's contribution to the answer.
-    if any(e.ok for e in outcomes):
-        detail = ", ".join(dict.fromkeys(e.reason or "ok" for e in outcomes))
-        return EngineHealth(name=first.name, ok=True, reason=f"comparison searches: {detail}")
-    return next((e for e in outcomes if e.reason == OFF_TOPIC), first)
+    if any(e.ok or e.reason == OFF_TOPIC for e in outcomes) and any(
+        retry_fact(e) for e in outcomes
+    ):
+        prefix = PARTIAL_PREFIX
+    elif any(e.ok for e in outcomes):
+        prefix = "comparison searches: "
+    else:
+        return next((e for e in outcomes if e.reason == OFF_TOPIC), first)
+    detail = ", ".join(dict.fromkeys(e.reason or "ok" for e in outcomes))
+    return EngineHealth(name=first.name, ok=True, reason=prefix + detail)

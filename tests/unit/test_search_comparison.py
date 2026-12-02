@@ -83,7 +83,9 @@ async def test_comparison_rows_are_searched_together_within_the_shared_slots() -
 async def test_comparison_credits_topical_engines_per_row_and_reports_final_shortfalls() -> None:
     question = "Compare prices of apples, pears, and oranges"
 
-    async def compare(*, corroborated: bool) -> tuple[bool, tuple[str, ...]]:
+    async def compare(
+        *, corroborated: bool, failed_engine: str | None = None, limit: int = 3
+    ) -> tuple[bool, tuple[str, ...]]:
         def backend(request: httpx.Request) -> httpx.Response:
             params = request.url.params
             fruit = params["q"].split()[-1]
@@ -98,16 +100,32 @@ async def test_comparison_credits_topical_engines_per_row_and_reports_final_shor
                 rows = [{"title": "Roses", "url": "https://garden.example/roses"}]
             if params["engines"] == "a" and fruit == "apples":
                 rows[0]["url"] = "https://example.org/1"
-            return httpx.Response(200, json={"results": rows})
+            # A timeout for one fruit still leaves part of this comparison unanswered.
+            failures = (
+                [[failed_engine, "timeout"]]
+                if params["engines"] == failed_engine and fruit == "oranges"
+                else []
+            )
+            if params["engines"] == "d" or failures:
+                rows = []
+            return httpx.Response(200, json={"results": rows, "unresponsive_engines": failures})
 
         client = SearxngClient(
             SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend)
         )
         try:
-            response = await client.search(question, SearchOptions(engines="a,b,c", max_results=3))
+            response = await client.search(
+                question, SearchOptions(engines="a,b,c,d", max_results=limit)
+            )
+            assert len(response.results) == limit
+            if failed_engine == "a":
+                assert [r.engines for r in response.results] == [("a",), ("a",)]
             return response.degraded, response.warnings
         finally:
             await client.close()
 
-    assert await compare(corroborated=False) == (True, ())
-    assert await compare(corroborated=True) == (False, ())
+    assert await compare(corroborated=False) == (False, ())
+    assert await compare(corroborated=False, failed_engine="d") == (True, ())
+    assert await compare(corroborated=True, failed_engine="d") == (False, ())
+    # The only topical source filled both requested slots despite missing one fruit.
+    assert await compare(corroborated=False, failed_engine="a", limit=2) == (False, ())

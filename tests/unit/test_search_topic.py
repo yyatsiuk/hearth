@@ -129,12 +129,15 @@ async def test_only_off_topic_pages_are_left_out_and_shared_pages_stay_in_place(
         {
             "yahoo": [shared, alias, *seven_junk],
             "naver": [on_topic_item, shared],
-        }
+        },
+        unresponsive={"third": "timeout"},
     )
     try:
-        response = await client.search(QUERY, SearchOptions(engines="yahoo,naver", max_results=8))
+        response = await client.search(
+            QUERY, SearchOptions(engines="yahoo,naver,third", max_results=8)
+        )
         with_lang = await client.search(
-            QUERY, SearchOptions(engines="yahoo,naver", max_results=8, lang="uk")
+            QUERY, SearchOptions(engines="yahoo,naver,third", max_results=8, lang="uk")
         )
     finally:
         await client.close()
@@ -173,7 +176,7 @@ async def test_only_off_topic_pages_are_left_out_and_shared_pages_stay_in_place(
     _check("mcp", "search", mcp_text.split("--- search results")[0])
 
 
-async def test_no_next_step_notice_when_at_least_three_on_topic_results_remain() -> None:
+async def test_short_search_without_a_failure_reports_off_topic_engine_in_health() -> None:
     three = [
         *ON_TOPIC,
         {"title": "Плівка для капоту авто", "url": "https://hood.example/film"},
@@ -185,9 +188,7 @@ async def test_no_next_step_notice_when_at_least_three_on_topic_results_remain()
         await client.close()
 
     assert [r.engines for r in response.results] == [("a",), ("c",), ("a",), ("a",)]
-    assert response.warnings == (
-        "2 results from b were left out: none shared a topic word with the query.",
-    )
+    assert not response.degraded
     assert "b: off-topic for this query; a: ok; c: ok" in render_search(response, 1000)
 
 
@@ -309,10 +310,16 @@ async def test_deep_batch_and_evidence_leave_out_off_topic_only_pages(tmp_path: 
             junk_url: page(junk_url, text="Unrelated page text. " * 30),
         }
     )
-    client = _mock_client({"a": [ON_TOPIC[0]], "b": JUNK}, engine=engine)
+    client = _mock_client(
+        {"a": [ON_TOPIC[0]], "b": JUNK}, unresponsive={"late": "timeout"}, engine=engine
+    )
     try:
-        deep = await client.search(QUERY, SearchOptions(engines="a,b", deep=True, max_results=8))
-        batch = await client.batch_search((QUERY,), SearchOptions(engines="a,b", max_results=8))
+        deep = await client.search(
+            QUERY, SearchOptions(engines="a,b,late", deep=True, max_results=8)
+        )
+        batch = await client.batch_search(
+            (QUERY,), SearchOptions(engines="a,b,late", max_results=8)
+        )
     finally:
         await client.close()
 
@@ -332,7 +339,10 @@ async def test_deep_batch_and_evidence_leave_out_off_topic_only_pages(tmp_path: 
     ev_engine = FakeEngine({good_url: page(good_url, text="Антигравійна плівка ціна 4000 грн.")})
     gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
     shared_junk = {"title": "Permanent Christmas Lights Kit", "url": junk_url}
-    ev_search = _mock_client({"a": [ON_TOPIC[0]], "b": [shared_junk], "c": [shared_junk]})
+    ev_search = _mock_client(
+        {"a": [ON_TOPIC[0]], "b": [shared_junk], "c": [shared_junk]},
+        unresponsive={"late": "timeout"},
+    )
 
     async def receive() -> dict[str, str]:
         await asyncio.Event().wait()
@@ -342,7 +352,9 @@ async def test_deep_batch_and_evidence_leave_out_off_topic_only_pages(tmp_path: 
         ev_reply = await evidence_answer.run(
             ev_engine,
             gate,
-            EvidenceRequest(cwd=str(tmp_path), query=QUERY, options=SearchOptions(engines="b,c,a")),
+            EvidenceRequest(
+                cwd=str(tmp_path), query=QUERY, options=SearchOptions(engines="b,c,a,late")
+            ),
             Request({"type": "http"}, receive),
             ev_search,
         )

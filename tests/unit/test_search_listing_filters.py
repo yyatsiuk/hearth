@@ -52,9 +52,7 @@ def test_only_the_printed_date_is_filtered_before_the_cutoff() -> None:
             warnings=notes,
             engines=(EngineHealth(name="one", ok=True),),
         )
-        assert ("Showing 5 of 10 requested." in final_filter_notes(response, opts).warnings) == (
-            n == 10
-        )
+        assert final_filter_notes(response, opts).warnings == notes
     assert restrict_listings("news", SearchOptions(), rows, site_filter("news")) == (rows, ())
 
 
@@ -128,14 +126,15 @@ async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None
         await client.close()
 
 
-def test_final_notices_include_a_matching_publisher_page() -> None:
+def test_one_matching_publisher_page_in_a_time_window_needs_no_warning() -> None:
     response = SearchResponse(
         query="Annual filing",
         engines=(EngineHealth(name="one", ok=True),),
         results=(SearchResult(title="Annual filing", url="https://example.org/filing"),),
     )
     result = final_filter_notes(response, SearchOptions(site="example.org", time_range="day"))
-    assert result.warnings == ("Showing 1 of 10 requested.",)
+    assert result.warnings == ()
+    assert render_search(result).startswith("Search: Annual filing\n")
 
 
 def test_single_unspaced_character_matches_inside_a_title() -> None:
