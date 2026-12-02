@@ -104,11 +104,12 @@ class Reads:
 
     async def search(self, body: SearchRequest, request: Request) -> SearchResponse:
         response = await self.service.search.search(body.query, body.options, fresh=body.fresh)
+        status = response.status
         request.state.log_fields = {
-            "status": response.status,
+            "status": status,
             "tier": "search",
             "cached": response.cached,
-            "empty_search": not response.results,
+            "empty_search": status == "empty",
         }
         return response
 
@@ -127,7 +128,7 @@ class Reads:
             "status": next(iter(statuses)) if len(statuses) == 1 else "degraded",
             "tier": "search",
             "cached": all(r.cached for r in responses),
-            "empty_search": any(not r.results for r in responses),
+            "empty_search": "empty" in statuses,
         }
         return responses
 

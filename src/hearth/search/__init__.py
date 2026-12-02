@@ -534,9 +534,11 @@ class SearxngClient:
             return tuple(
                 task.result()
                 if task in done
-                else SearchResponse(query=query, warnings=("Batch search timed out.",)).for_limit(
-                    (options or SearchOptions()).max_results
-                )
+                else SearchResponse(
+                    query=query,
+                    error="Batch search timed out.",
+                    warnings=("Batch search timed out.",),
+                ).for_limit((options or SearchOptions()).max_results)
                 for query, task in zip(queries, tasks, strict=True)
             )
         finally:
@@ -773,7 +775,16 @@ def _failure(engine: str, exc: Exception) -> EngineOutcome:
             "reason": type(exc).__name__,
         }
     )
-    connection = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+    connection = isinstance(
+        exc,
+        (
+            httpx.NetworkError,
+            httpx.ConnectTimeout,
+            httpx.ReadTimeout,
+            httpx.WriteTimeout,
+            httpx.RemoteProtocolError,
+        ),
+    )
     reason = (
         "HTTP 429"
         if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429
@@ -805,4 +816,6 @@ def _failed_search(
             for name in requested
         ),
         warnings=(warning,),
+        # No request was answered, so nothing was searched: an error, not an empty web.
+        error=warning,
     )

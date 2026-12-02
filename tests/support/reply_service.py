@@ -14,6 +14,7 @@ from hearth.daemon import client
 from hearth.daemon.reads import Reads
 from hearth.daemon.replies import register
 from hearth.daemon.schemas import Health, validation_settings
+from hearth.search.budget import bound_batch_response
 
 
 def installed_replies(
@@ -29,14 +30,23 @@ def installed_replies(
         service.connected = connected
     reads = SimpleNamespace(service=service)
 
-    def operation(handler: Any) -> Any:
+    def operation(name: str, handler: Any) -> Any:
+        if name == "batch_search":
+
+            async def batch(body: Any, request: Request, *, engine_ranks: bool = False) -> Any:
+                return tuple(
+                    bound_batch_response(r, engine_ranks=engine_ranks) for r in await handler(body)
+                )
+
+            return batch
+
         async def run(body: Any, request: Request) -> Any:
             return await handler(body)
 
         return run
 
     for name, handler in operations.items():
-        setattr(reads, name, operation(handler))
+        setattr(reads, name, operation(name, handler))
 
     app = FastAPI()
     register(app, cast(Reads, reads))

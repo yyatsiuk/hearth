@@ -51,6 +51,36 @@ def test_headless_uses_installed_playwright_binary(tmp_path: Path) -> None:
     assert discover_chrome(None, executable, platform="linux") is None
 
 
+@pytest.mark.parametrize(
+    ("message", "kind", "remedy"),
+    [
+        (
+            "Chrome not found; install Google Chrome or Playwright Chromium",
+            "browser_missing",
+            "Install Google Chrome",
+        ),
+        (
+            "Chrome override /missing is not a usable app or executable",
+            "browser_config",
+            "browser.chrome_app",
+        ),
+        (
+            "BrowserType.launch: Executable doesn't exist at /fixture",
+            "chromium_missing",
+            "Playwright Chromium",
+        ),
+        ("Connection closed", "network", "Check the URL"),
+    ],
+)
+def test_browser_install_errors_have_their_own_next_step(
+    message: str, kind: str, remedy: str
+) -> None:
+    from hearth.engine.router import Engine  # noqa: PLC0415
+
+    doc = Engine._error("https://example.org", message)
+    assert doc.block and doc.block.kind == kind and remedy in doc.block.suggestion
+
+
 @pytest.mark.parametrize("name", ["Google Chrome for Testing", "Google Chrome Beta"])
 def test_bundle_uses_declared_executable(tmp_path: Path, name: str) -> None:
     app = make_app(tmp_path / "Chrome.app", name)

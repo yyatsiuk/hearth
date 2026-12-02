@@ -1,7 +1,6 @@
 """Installed definitions and implementation of the web-reading tools."""
 
 import asyncio
-import json
 from dataclasses import replace
 from datetime import date
 from typing import Annotated
@@ -38,6 +37,7 @@ from hearth.models import (
     Mode,
     ScrapeOptions,
     SearchOptions,
+    SearchResponse,
     TimeRange,
 )
 from hearth.output import (
@@ -58,7 +58,7 @@ from hearth.output import (
 from hearth.read_continuation import paginating
 from hearth.read_focus import Export, exporting, focused, previewing
 from hearth.records_runtime import runtime_name
-from hearth.search_output import reported_search
+from hearth.search_output import render_search_json
 
 try:
     _SETTINGS: Settings | None = Settings()
@@ -308,13 +308,23 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         ),
     )
     response = await call.search(request)
-    if call.body.json_output:
-        return await call.finish(
-            lambda: json.dumps(
-                reported_search(response).with_engine_ranks(), ensure_ascii=False, indent=2
-            )
-        )
-    return await call.finish(render_search, response, max_chars_each)
+    return await _search_reply(response, max_chars_each)
+
+
+async def _search_reply(
+    response: SearchResponse | tuple[SearchResponse, ...], max_chars_each: int
+) -> Reply:
+    body = current.get().body
+    if body.json_output:
+        text = await asyncio.to_thread(render_search_json, response)
+    elif isinstance(response, SearchResponse):
+        text = await asyncio.to_thread(render_search, response, max_chars_each)
+    else:
+        text = await asyncio.to_thread(render_batch_search, response, max_chars_each)
+    failed = (
+        response.failed if isinstance(response, SearchResponse) else all(r.failed for r in response)
+    )
+    return Reply(text=text, failed=failed, tool_error=failed and body.source == "mcp")
 
 
 @tool(
@@ -409,15 +419,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
     responses = await call.reads.batch_search(
         request, call.request, engine_ranks=call.body.json_output
     )
-    if call.body.json_output:
-        return await call.finish(
-            lambda: json.dumps(
-                [reported_search(r).with_engine_ranks() for r in responses],
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-    return await call.finish(render_batch_search, responses, max_chars_each)
+    return await _search_reply(responses, max_chars_each)
 
 
 @tool(

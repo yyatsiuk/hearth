@@ -1,13 +1,19 @@
 """Search replies with a shared, display-only budget and passage history."""
 
+import json
 from collections.abc import Sequence
 
 from hearth.caller import arg, notice_budget, words
 from hearth.document_output import _bounded, _delimiters, _line, aggregate_document
-from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
+from hearth.models import (
+    EngineHealth,
+    PageRead,
+    SearchResponse,
+    SearchResult,
+)
 from hearth.passage_history import History
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE
-from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX
+from hearth.search.health import FORM_PARTIAL_PREFIX, PARTIAL_PREFIX, SLOW_PREFIX
 from hearth.search.topic import OFF_TOPIC
 from hearth.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
@@ -17,7 +23,11 @@ def _health(engine: EngineHealth) -> str:
     if engine.reason == OFF_TOPIC:
         # It answered, with pages about something else (search/topic.py).
         return f": {OFF_TOPIC}"
-    if engine.ok and engine.reason and engine.reason.startswith((SLOW_PREFIX, PARTIAL_PREFIX)):
+    if (
+        engine.ok
+        and engine.reason
+        and engine.reason.startswith((SLOW_PREFIX, PARTIAL_PREFIX, FORM_PARTIAL_PREFIX))
+    ):
         return f": {_line(engine.reason)}"
     if not engine.ok:
         return f": unresponsive ({_line(engine.reason or 'unknown')})"
@@ -95,11 +105,21 @@ def _coverage_warning(response: SearchResponse) -> str:
     return "WARNING: search is degraded; " + "; ".join(issues) + "." if issues else ""
 
 
-def reported_search(response: SearchResponse) -> SearchResponse:
-    """Give JSON callers the same headline using the existing warnings field."""
+def _reported_search(response: SearchResponse) -> dict[str, object]:
+    if response.failed:
+        return {**response.with_engine_ranks(), "status": "error"}
     if warning := _coverage_warning(response):
-        return response.model_copy(update={"warnings": (warning, *response.warnings)})
-    return response
+        response = response.model_copy(update={"warnings": (warning, *response.warnings)})
+    return response.with_engine_ranks()
+
+
+def render_search_json(response: SearchResponse | Sequence[SearchResponse]) -> str:
+    report = (
+        _reported_search(response)
+        if isinstance(response, SearchResponse)
+        else tuple(_reported_search(item) for item in response)
+    )
+    return json.dumps(report, indent=2, ensure_ascii=False)
 
 
 def _header(response: SearchResponse, bounded: bool) -> str:
@@ -164,6 +184,9 @@ def _body(response: SearchResponse, limit: int, seen: History, room: int | None)
 
 
 def _render(response: SearchResponse, limit: int, seen: History, budget: int | None) -> str:
+    if response.failed:
+        query = _bounded(_line(response.query), 320)
+        return f"Status: ERROR\n{response.error}\nSearch: {query}"
     header = _header(response, budget is not None)
     opening, closing = _delimiters("search results")
     health = "; ".join(_line(e.name) + _health(e) for e in response.engines)
@@ -184,6 +207,8 @@ def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
 
 def render_batch_search(responses: Sequence[SearchResponse], max_chars_each: int = 6000) -> str:
     """Keep every query's health visible while limiting the whole batch to 60,000 chars."""
+    if responses and all(r.failed and r.error == responses[0].error for r in responses):
+        return f"Status: ERROR\n{responses[0].error}"
     seen: History = {}
     return "\n\n".join(
         _render(r, max_chars_each, seen, 59_000 // len(responses)) for r in responses
