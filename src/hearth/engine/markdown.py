@@ -102,17 +102,18 @@ def fence(text: str, language: str = "") -> str:
     return f"{ticks}{language}\n{text}" + ("" if text.endswith("\n") else "\n") + ticks
 
 
-def _escape_block_starts(text: str) -> str:
+def _escape_block_starts(text: str, *, heading: bool = False) -> str:
     # Recheck after joining transparent inline nodes: "1" + ". " is one list opener.
     text = re.sub(
         r"^([ \t]*)(#{1,6}(?=\s|$)|>|[-+](?=\s|$)|~{3,}|-{3,}|={3,})", r"\1\\\2", text, flags=re.M
     )
-    return re.sub(r"^([ \t]*\d{1,9})([.)])(?=\s|$)", r"\1\\\2", text, flags=re.M)
+    punctuation = r"(\))" if heading else r"([.)])"
+    return re.sub(r"^([ \t]*\d{1,9})" + punctuation + r"(?=\s|$)", r"\1\\\2", text, flags=re.M)
 
 
-def _escape(text: str) -> str:
+def _escape(text: str, *, heading: bool = False) -> str:
     text = re.sub(r"\s+", " ", text)
-    return _escape_block_starts(re.sub(r"([\\*`_\[\]|<>&])", r"\\\1", text))
+    return _escape_block_starts(re.sub(r"([\\*`_\[\]|<>&])", r"\\\1", text), heading=heading)
 
 
 def _tidy(text: str) -> str:
@@ -142,7 +143,7 @@ class _Emitter:
         # pages, long-wiki-ww2's flag links).
         self.repeated = repeated_descriptions(tree.root) - self.linked
 
-    def children(self, node: ContentNode) -> str:
+    def children(self, node: ContentNode, *, heading: bool = False) -> str:
         parts: list[str] = []
         literal: list[str] = []
         pending = list(reversed(node.children))
@@ -161,13 +162,13 @@ class _Emitter:
                     pending.append(Inline("#text", " "))
                 pending.extend(reversed(child.children))
                 continue
-            rendered = self.render(child)
+            rendered = self.render(child, heading=heading)
             if child.tag in {"#text", "br"} or not rendered.strip():
                 literal.append(rendered)
             else:
-                parts.extend((_escape_block_starts("".join(literal)), rendered))
+                parts.extend((_escape_block_starts("".join(literal), heading=heading), rendered))
                 literal.clear()
-        return "".join((*parts, _escape_block_starts("".join(literal))))
+        return "".join((*parts, _escape_block_starts("".join(literal), heading=heading)))
 
     def _transparent(self, node: ContentNode) -> bool:
         if node.tag in {"#text", "br"} or re.fullmatch(r"h[1-6]", node.tag):
@@ -179,6 +180,15 @@ class _Emitter:
         if is_math_node(node) and tex(node) is not None:
             return False
         return node.tag not in _FORMATTED
+
+    def _link(self, node: ContentNode, text: str, *, heading: bool) -> str:
+        url = clean_url(node.attrs.get("href", ""), self.base)
+        if not self.options.include_links or not url or not text.strip():
+            return text
+        link = f"[{text.strip()}]({url.replace('(', '%28').replace(')', '%29')})"
+        if heading:
+            return text[: len(text) - len(text.lstrip())] + link + text[len(text.rstrip()) :]
+        return link
 
     def _list(self, node: ContentNode) -> str:
         # Structural section collections (e.g. Javadoc details/member lists) hold full
@@ -285,11 +295,15 @@ class _Emitter:
         )
         if literal and (signature := code_heading_text(node)):
             return _inline_code_span(signature)
-        return " ".join(self.children(_inline_code_blocks(node)).split())
+        return " ".join(self.children(_inline_code_blocks(node), heading=True).split())
 
-    def render(self, node: ContentNode) -> str:  # noqa: PLR0911 - semantic tag dispatch
+    def render(self, node: ContentNode, *, heading: bool = False) -> str:  # noqa: PLR0911 - semantic tag dispatch
         if node.tag == "#text":
-            return node.text if isinstance(node, ScriptDelimiter) else _escape(node.text)
+            return (
+                node.text
+                if isinstance(node, ScriptDelimiter)
+                else _escape(node.text, heading=heading)
+            )
         special = self._special(node)
         if special is not None:
             return special
@@ -301,17 +315,14 @@ class _Emitter:
         if re.fullmatch(r"h[1-6]", tag):
             text = self._heading_text(node)
             return ("\n\n" + "#" * int(tag[1]) + " " + text + "\n\n") if text else ""
-        text = self.children(node)
+        text = self.children(node, heading=heading)
         if tag == "button":
             # A disclosure button's label is one line, a block of its own when it holds blocks.
             line = " ".join(text.split())
             held = any(isinstance(child, Block) for child in _walk(node) if child is not node)
             return f"\n\n{line}\n\n" if held and line else line
         if tag == "a":
-            url = clean_url(node.attrs.get("href", ""), self.base)
-            if not self.options.include_links or not url or not text.strip():
-                return text
-            return f"[{text.strip()}]({url.replace('(', '%28').replace(')', '%29')})"
+            return self._link(node, text, heading=heading)
         if tag in {"strong", "b", "dt", "em", "i", "del", "s"}:
             marker = "**" if tag in {"strong", "b", "dt"} else "~~" if tag in {"del", "s"} else "*"
             leading = text[: len(text) - len(text.lstrip())]
