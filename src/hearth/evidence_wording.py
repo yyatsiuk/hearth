@@ -3,7 +3,9 @@
 import re
 from dataclasses import dataclass
 
+from hearth.engine.content import has_cjk
 from hearth.evidence_bodies import own_body
+from hearth.match_text import compatible
 from hearth.models import SearchResult
 from hearth.result_copies import page_key
 
@@ -107,3 +109,25 @@ def wording(question: str) -> Wording:
         return Wording(question)
     clean = re.sub(r"[ \t]+([,;])", r"\1", re.sub(r"[ \t]{2,}", " ", clean))
     return Wording(clean, " ".join(filter(None, instructions)))
+
+
+_NOTICE_QUOTES = str.maketrans(dict.fromkeys("「」『』“”", '"'))
+_BRACKET_REQUEST = re.compile(r"\[(" + _DIRECTIVE + r"[^\]\n]*)\]", re.I)
+# Drop the question ending, retaining any field/unit before it and the sentence marker.
+_QUESTION_END = re.compile(
+    r"(?:(?:是)?(?:多少|什么|什麼)|(?:は?(?:どこ|いつ|いくら))?ですか|(?:いくつ)?ありますか|ますか|"
+    r"\s+(?:(?:얼마|언제|어디|무엇|누구)(?:인가요|입니까)|어떻게 하나요|어디에 있나요))\??$"
+)
+
+
+def script_notice_subject(question: str) -> str:
+    """The subject a displayed passage can name, before applying the focused-read matcher."""
+    if not has_cjk(question):
+        return ""
+    plain = compatible(question).translate(_NOTICE_QUOTES)
+    subject = wording(_BRACKET_REQUEST.sub(r"(\1)", plain)).query
+    if not has_cjk(subject):
+        return ""
+    # In 気象庁の「猛暑日」 the agency attributes the quoted term, which stays literal.
+    subject = re.sub(r'^\w+(?:庁|省|局)の(?=")', "", subject)
+    return _QUESTION_END.sub("?", subject)
