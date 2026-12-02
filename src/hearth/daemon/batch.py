@@ -32,6 +32,7 @@ from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOpt
 from hearth.output import allowed_roots, claim_directory, resolve_output, write_index
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import focused, table_url
+from hearth.read_journal import page_read
 from hearth.read_timing import ReadTiming, timeout_step, timing_scope
 from hearth.request_budget import current_budget
 from hearth.request_context import request_scope
@@ -162,6 +163,31 @@ def _start(
 
 
 async def _read(
+    engine: ScrapeEngine,
+    request: BatchRequest,
+    i: int,
+    timing: ReadTiming,
+    connected: "_BatchConnected | None",
+) -> Document:
+    url = request.urls[i]
+    with page_read(url) as page:
+        try:
+            return page.returned(await _attempt(engine, request, i, timing, connected))
+        except asyncio.CancelledError:
+            # Only the batch deadline returns a synthetic timeout for an unfinished read.
+            # Closing a stream early cancels work without returning another document.
+            deadline = timing.call_deadline
+            if (
+                deadline is not None
+                and asyncio.get_running_loop().time() >= deadline
+                and timing.site.started
+                and page.document is None
+            ):
+                page.returned(_expired(url, timing, started=True, batch=request.urls))
+            raise
+
+
+async def _attempt(
     engine: ScrapeEngine,
     request: BatchRequest,
     i: int,

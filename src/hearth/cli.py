@@ -778,6 +778,41 @@ def stats(days: Annotated[int, typer.Option(min=1)] = 7) -> None:
     typer.echo(_guard(lambda: render_stats(asyncio.run(collect_stats(days=days)))))
 
 
+@app.command()
+def reads(
+    by: Literal["site", "day", "hour", "tool", "client"] = "site",
+    site: Annotated[str | None, typer.Option(help="Match the exact requested host.")] = None,
+    since: Annotated[
+        str | None, typer.Option(help="First UTC date, inclusive (YYYY-MM-DD).")
+    ] = None,
+    until: Annotated[
+        str | None, typer.Option(help="Last UTC date, inclusive (YYYY-MM-DD).")
+    ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print groups as JSON lines.")
+    ] = False,
+    raw: Annotated[
+        bool, typer.Option("--raw", help="Print individual records as JSON lines.")
+    ] = False,
+) -> None:
+    """Show the sites, times and clients recorded by the local read journal."""
+    from hearth.read_report import report_lines  # noqa: PLC0415
+
+    def show() -> None:
+        for line in report_lines(
+            paths().log_file.parent,
+            by=by,
+            site=site,
+            since=since,
+            until=until,
+            json_output=json_output,
+            raw=raw,
+        ):
+            typer.echo(line)
+
+    _guard(show)
+
+
 @cache_app.command("stats")
 def cache_stats() -> None:
     typer.echo(_guard(lambda: asyncio.run(SQLiteCache().stats())))
