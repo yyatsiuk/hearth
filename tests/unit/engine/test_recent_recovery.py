@@ -19,8 +19,9 @@ from hearth.output import render_document
 from hearth.policy import PolicyGate
 from tests.unit.test_fallback_policy import public_dns
 
-URL = "https://example-forum.com/one"
-SIBLING = "https://example-forum.com/two"
+URL = "https://example-forum.com/blocked"
+SIBLING = "https://example-forum.com/open"
+REFUSED = "https://example-forum.com/refused"
 OTHER = "https://sub.example-forum.com/one"
 
 
@@ -131,26 +132,30 @@ async def test_repeat_reports_first_failure_and_its_age_until_expiry(
         assert "recovery failed 3 min ago" in text.lower() and "--fresh" in text
         if retry:
             assert "Retry-After: 0" in text
-        sibling = await engine.scrape(SIBLING)
-        assert sibling.cached and sibling.diagnostics.attempts == 0 and sibling.url == SIBLING
-        assert "another address" in render_document(sibling).lower()
-        if retry:
-            assert "Recovery received a rate limit. Recovery failed" in render_document(sibling)
+        sibling = await engine.scrape(REFUSED)
+        assert not sibling.cached and sibling.diagnostics.attempts == 1 and sibling.url == REFUSED
+        assert sibling.block and sibling.block.kind == "cloudflare_challenge"
+        text = render_document(sibling)
+        assert "Fixture check" in text and "Recovery failed 3 min ago on another address" in text
+        assert site.pages == [URL, REFUSED] and site.recoveries == [URL]
         await engine.scrape(OTHER)
-        assert site.pages == site.recoveries == [URL, OTHER]
+        assert site.pages == [URL, REFUSED, OTHER] and site.recoveries == [URL, OTHER]
         advance(420)
         await engine.scrape(URL)
-        assert site.pages == site.recoveries == [URL, OTHER, URL]
+        assert site.pages == [URL, REFUSED, OTHER, URL] and site.recoveries == [URL, OTHER, URL]
 
 
 async def test_an_origin_success_clears_the_failure_and_fresh_reaches_the_site(
-    monkeypatch: pytest.MonkeyPatch, site: Site
+    monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None]
 ) -> None:
     site.readable.add(SIBLING)
     async with reader(monkeypatch, site) as engine:
         assert (await engine.scrape(URL)).status == "blocked"
-        assert (await engine.scrape(SIBLING)).status == "blocked"
-        assert (await engine.scrape(SIBLING, ScrapeOptions(fresh=True))).ok
+        advance(60)
+        assert (await engine.scrape(URL)).cached
+        assert site.pages == site.recoveries == [URL]
+        assert (await engine.scrape(SIBLING)).ok
+        assert site.pages == [URL, SIBLING] and site.recoveries == [URL]
         await engine.scrape(URL)
         assert site.recoveries == [URL, URL]
         # A readable cached page is more informative than another address's refusal.
@@ -158,6 +163,58 @@ async def test_an_origin_success_clears_the_failure_and_fresh_reaches_the_site(
         await engine.scrape(URL, ScrapeOptions(fresh=True))
         assert site.recoveries == [URL, URL, URL]
         assert site.pages == [URL, SIBLING, URL, URL]
+        await engine.scrape(REFUSED, ScrapeOptions(fresh=True))
+        assert site.pages[-1] == site.recoveries[-1] == REFUSED
+        pages = list(site.pages)
+        assert (await engine.scrape(URL)).cached and (await engine.scrape(REFUSED)).cached
+        assert site.pages == pages
+
+
+@pytest.mark.parametrize("status", [429, 503], ids=["whole-host", "redirect-address"])
+async def test_a_sibling_can_issue_a_new_pause(
+    monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None], status: int
+) -> None:
+    async with reader(monkeypatch, site) as engine:
+        await engine.scrape(URL)
+        advance(60)
+        observed = datetime.now(UTC) + timedelta(minutes=1)
+        final_url = REFUSED if status == 429 else REFUSED + "/final"
+
+        async def limited(url: str, *args: object) -> ScrapeResult:
+            site.pages.append(url)
+            engine.gate.record_cooldown(final_url, "900", http_status=status)
+            return ScrapeResult(
+                Document(
+                    url=url,
+                    final_url=final_url,
+                    status="blocked",
+                    http_status=status,
+                    fetched_at=observed,
+                    block=BlockInfo(
+                        kind="rate_limited", evidence="Quota reached.", suggestion="Wait."
+                    ),
+                    meta={"retry_after": "900"},
+                )
+            )
+
+        monkeypatch.setattr(engine, "_ladder", limited)
+        live = await engine.scrape(REFUSED)
+        assert not live.cached and live.http_status == status and live.fetched_at == observed
+        assert live.meta["host_pause_host"] == "example-forum.com"
+        if status == 503:
+            assert live.meta["host_pause_address"] == final_url
+        assert "Quota reached." in render_document(live)
+        assert "Recovery failed 1 min ago on another address" in render_document(live)
+        assert "in 900 s" in render_document(live)
+        advance(60)
+        assert "in 840 s" in render_document(live) and "failed 2 min ago" in render_document(live)
+        held = await engine.scrape(
+            SIBLING if status == 429 else final_url, ScrapeOptions(fresh=True)
+        )
+        assert held.cached and held.block and "unlock" not in held.block.suggestion
+        assert site.pages == [URL, REFUSED] and site.recoveries == [URL]
+        advance(840)
+        assert "reported pause has ended" in render_document(live)
 
 
 async def test_a_live_retry_after_outlasts_the_window_even_for_a_fresh_read(
@@ -203,13 +260,12 @@ async def test_first_repeat_after_a_short_pause_can_retry_now(
 
 
 async def test_an_address_pause_does_not_forbid_a_fresh_sibling(
-    monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None]
+    monkeypatch: pytest.MonkeyPatch, site: Site
 ) -> None:
     site.retry, site.status = "900", 503
     site.readable.add(SIBLING)
     async with reader(monkeypatch, site) as engine:
         await engine.scrape(URL)
-        advance(180)
         assert (await engine.scrape(SIBLING, ScrapeOptions(fresh=True))).ok
         assert site.pages == [URL, SIBLING]
 

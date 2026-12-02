@@ -132,6 +132,8 @@ class ScrapeResult:
     stop_recovery: bool = False
     # Source for a row query or save from the cached workbook preview.
     workbook: bytes | None = None
+    # The recovery advice is transient. Never store it as a new failure at this address.
+    remembered_recovery: bool = False
 
 
 def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
@@ -518,13 +520,14 @@ class Engine:
                 document = self._hint(reused.document, url, retry_on_block)
                 return replace(reused, document=noted(document, recovered.note))
             result = recovered
-        elif (
-            recent_answer := recent_answer
-            or await self._recent_recovery(url, cache_options, retry_on_block, trace, started)
-        ) is not None:
-            return recent_answer
         else:
-            result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
+            result = recent_answer or await self._page_or_copy(
+                url, options, budget.deadline, retry_on_block, cache_options
+            )
+            if recent_answer is not None or result.remembered_recovery:
+                return recent_answer or replace(
+                    result, document=self._stamped(trace, result.document, started)
+                )
         document = reddit.explain_block(result.document)
         if not result.stop_recovery and not refused_public_http(document):
             async with watching(url, options) if document.status == "blocked" else nullcontext():
@@ -600,18 +603,16 @@ class Engine:
         url: str,
         options: ScrapeOptions,
         retry_on_block: bool,
-        trace: RouteTrace,
-        started: float,
-    ) -> ScrapeResult | None:
-        if (
-            retry_on_block
-            and options.browser_recovery
-            and not options.screenshots
-            and (failure := self._checks.failed_recovery(url, options, self.gate)) is not None
-            and not await self.passes.newer_than(url, failure.fetched_at)
-        ):
-            return ScrapeResult(self._stamped(trace, failure, started))
-        return None
+        *,
+        refused: Document | None = None,
+    ) -> Document | None:
+        if not retry_on_block or not options.browser_recovery or options.screenshots:
+            return None
+        match = self._checks.failed_recovery(url, options, self.gate, refused=refused)
+        if match is None:
+            return None
+        answer, checked_at = match
+        return None if await self.passes.newer_than(url, checked_at) else answer
 
     async def _cached_native(
         self, url: str, options: ScrapeOptions, doc: Document | None
@@ -651,9 +652,16 @@ class Engine:
         return await self._browser_scrape(url, options, deadline)
 
     async def _page_or_copy(
-        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        retry_on_block: bool,
+        cache_options: ScrapeOptions,
     ) -> ScrapeResult:
         """The ladder, then an open or archived copy when the page is blocked or gone."""
+        if (failure := await self._recent_recovery(url, cache_options, retry_on_block)) is not None:
+            return ScrapeResult(failure, remembered_recovery=True)
         try:
             async with watching(url, options):
                 with reader_phase("ordinary"):
@@ -678,9 +686,16 @@ class Engine:
                 raise
             return recovered
         self._retain_batch_refusal(result.document, url, retry_on_block)
-        # An interactive puzzle is a terminal observation. Leave every control untouched.
-        if result.document.block and result.document.block.kind == "verification_widget":
-            return replace(result, stop_recovery=True)
+        if result.document.status == "blocked" and result.document.block:
+            public = self._hint(reddit.explain_block(result.document), url, retry_on_block)
+            failure = await self._recent_recovery(
+                url, cache_options, retry_on_block, refused=public
+            )
+            if failure is not None:
+                return replace(result, document=failure, remembered_recovery=True)
+            # An interactive puzzle is a terminal observation. Leave every control untouched.
+            if result.document.block.kind == "verification_widget":
+                return replace(result, stop_recovery=True)
         async with watching(url, options) if not result.document.ok else nullcontext():
             return await self._after_public(url, options, deadline, result, retry_on_block)
 

@@ -421,7 +421,7 @@ out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeo
 After a detected check, the URL is retried once in a separate Chrome with automation markers
 off. On by default for single reads and `scrape_top` after a held-out study
 ([2026-11-20](evals/browser-recovery-2026-11-20.md)); never in crawls, glances or `evidence`
-reads. A failed recovery is remembered for its origin and reader for ten minutes, like a connected check. `fresh` retries once the server’s pause ends. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
+reads. For ten minutes a failed recovery answers repeats of that address. A sibling gets an ordinary read. Success clears the record and another refusal skips recovery. `fresh` retries once the server’s pause ends. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
 
 ### Explicit connected browser
 

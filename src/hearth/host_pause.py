@@ -60,7 +60,15 @@ def reported_pause(document: Document, now: datetime) -> BlockInfo | None:
         return None
     block = _pause_block(*pause, now)
     if evidence := document.meta.get("host_pause_recovery_evidence"):
-        age = max(0, int((now - document.fetched_at).total_seconds()))
+        checked_at = document.fetched_at
+        if stamp := document.meta.get("host_pause_recovery_at"):
+            try:
+                parsed = datetime.fromisoformat(stamp)
+                if parsed.tzinfo is not None:
+                    checked_at = parsed
+            except ValueError:
+                pass  # Older or invalid receipts still have the document's timestamp.
+        age = max(0, int((now - checked_at).total_seconds()))
         evidence = recovery_evidence(evidence, age, sibling="host_pause_sibling" in document.meta)
         step = document.meta.get("host_pause_recovery_step", "")
         active = pause[2] > now.timestamp()
@@ -106,12 +114,15 @@ class HostCooldown(PermissionError):
             meta["host_pause_address"] = self.address
         return document.model_copy(update={"block": self.block, "meta": meta})
 
-    def describe_recovery(self, document: Document, *, sibling: bool) -> Document:
+    def describe_recovery(
+        self, document: Document, *, sibling: bool, checked_at: datetime
+    ) -> Document:
         """Keep the earlier refusal alongside this reset so saved replies can age both."""
         assert document.block is not None
         details = {
             "host_pause_recovery_evidence": document.block.evidence,
             "host_pause_recovery_step": document.block.suggestion,
+            "host_pause_recovery_at": checked_at.isoformat(),
         }
         if sibling:
             details["host_pause_sibling"] = "true"
