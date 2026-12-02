@@ -1215,3 +1215,140 @@
   query: "What is the default of AcceptPathInfo?"
   needles: ["## AcceptPathInfo Directive", "AcceptPathInfo Default"]
   max_reply: 31500
+
+# Section frequency in questions about the subject of a page; four bare subjects check the lead.
+
+# https://zh.wikipedia.org/wiki/土星
+- id: runs-saturn-synodic
+  pages: [runs-zh-saturn]
+  query: "土星的會合週期是多少"
+  needles: ["378.09"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://developer.mozilla.org/zh-CN/docs/Web/JavaScript/Reference/Global_Objects/String
+- id: runs-string-surrogates
+  pages: [runs-zh-string]
+  query: "字符串的代理对范围是多少"
+  needles: ["`0xD800` 和 `0xDFFF`"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://docs.python.org/zh-cn/3/library/stdtypes.html
+- id: runs-builtin-kinds
+  pages: [runs-zh-sets]
+  query: "主要内置类型有哪些？"
+  needles: ["主要内置类型有数字、序列、映射、类、实例和异常。"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://ja.wikipedia.org/wiki/富士山
+- id: runs-fuji-triangulation
+  pages: [runs-ja-fuji]
+  query: "富士山の三角点の標高は何メートルですか"
+  needles: ["3775.56"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://www.jma.go.jp/jma/kishou/know/faq/faq7.html
+- id: runs-quake-source
+  pages: [runs-ja-earthquakes]
+  query: "地震の震源域とは何ですか"
+  needles: ["岩盤のずれ（断層）が生じた領域"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://www.jaxa.jp/projects/sas/hayabusa2/index_j.html
+- id: runs-hayabusa-sample
+  pages: [runs-ja-hayabusa]
+  query: "はやぶさ２が採取したサンプルは何グラムですか"
+  needles: ["目標（0.1g）を大きく上回る5.4g"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://ko.wikipedia.org/wiki/한강
+- id: runs-han-length
+  pages: [runs-ko-river]
+  query: "한강의 본류 총연장은 얼마인가요?"
+  needles: ["본류 총연장은 494km"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://docs.aws.amazon.com/ko_kr/AmazonS3/latest/userguide/UsingBucket.html
+- id: runs-bucket-namespace
+  pages: [runs-ko-bucket]
+  query: "버킷의 글로벌 네임스페이스에서는 이름이 어디에서 고유해야 하나요?"
+  needles: ["파티션 내 모든 AWS 리전의 AWS 계정에서 고유해야 합니다"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://encykorea.aks.ac.kr/Article/E0061508
+- id: runs-hangul-syllables
+  pages: [runs-ko-hangeul]
+  query: "한글의 모아쓰기는 어떻게 하나요?"
+  needles: ["한 음절을 한 묶음으로 하여 모아쓰도록 되어 있다"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://zh.wikipedia.org/wiki/土星
+- id: runs-saturn-lead
+  pages: [runs-zh-saturn]
+  query: "土星"
+  needles: ["第六近的"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://docs.python.org/zh-cn/3/library/stdtypes.html
+- id: runs-builtin-lead
+  pages: [runs-zh-sets]
+  query: "内置类型"
+  needles: ["以下部分描述了解释器中内置的标准类型。"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://www.jaxa.jp/projects/sas/hayabusa2/index_j.html
+- id: runs-hayabusa-lead
+  pages: [runs-ja-hayabusa]
+  query: "はやぶさ２"
+  needles: ["2019年2月22日に小惑星リュウグウへのタッチダウン"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://encykorea.aks.ac.kr/Article/E0061508
+- id: runs-hangul-lead
+  pages: [runs-ko-hangeul]
+  query: "한글"
+  needles: ["세종대왕이 훈민정음이라는 이름으로 창제하여 1446년"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://encykorea.aks.ac.kr/Article/E0061508
+- id: runs-hangul-tones
+  pages: [runs-ko-hangeul]
+  query: "한글의 방점법은 어떻게 표기했나요?"
+  needles: ["상성(上聲)에는 2점, 거성(去聲)에는 1점"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://zh.wikipedia.org/wiki/土星
+- id: runs-saturn-density
+  pages: [runs-zh-saturn]
+  query: "土星的平均密度是多少"
+  needles: ["0.687公克/公分³"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
