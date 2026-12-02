@@ -256,6 +256,7 @@ def _already_verified(lead: Offer, verified: list[Offer]) -> bool:
         if (
             own.source == row.source
             and own.via is None
+            and own.sold_by == "store"  # Marketplace labels can refer to different merchants.
             and own.url != row.url
             and own.url.removesuffix("#lnk=sametab") == url
             and own.price == row.price

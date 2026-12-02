@@ -303,3 +303,5 @@ def test_verified_target_item_already_covers_its_same_tab_link() -> None:
     report = assemble(q, (lead, *others, own), (), ())
     assert len(report.offers) == 6 and report.summary and report.summary.median_of == 1
     assert {o.listing for o in report.offers} == {own, *others}
+    marketplace = own.model_copy(update={"sold_by": "marketplace seller", "condition": "new"})
+    assert len(assemble(q, (marketplace, others[1]), (), ()).offers) == 2
