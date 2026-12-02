@@ -7,9 +7,70 @@ from pathlib import Path
 import hard_tasks_report
 import pytest
 import real_tasks
+import real_tasks_agent
+import real_tasks_compare
 from real_tasks_agent import Record, cited_blocks, grade_inputs, metrics, read_calls
 from real_tasks_providers import ALLOWED
 from real_tasks_tavily import rejected
+
+
+def test_builtin_answerer_has_only_the_two_web_tools_and_no_servers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = real_tasks.rival_config("builtin", tmp_path / "absent", tmp_path)
+    assert json.loads(config.read_text()) == {"mcpServers": {}}
+    tools = ["WebSearch", "WebFetch"]
+    init = {"type": "system", "subtype": "init", "tools": tools}
+
+    def run(cmd: list[str], **kwargs: object) -> object:
+        for flag in ("--tools", "--allowedTools"):
+            assert cmd[cmd.index(flag) + 1] == ",".join(tools)
+        assert cmd[cmd.index("--max-turns") + 1] == "8"
+        assert cmd[cmd.index("--mcp-config") + 1] == str(config)
+        assert "--strict-mcp-config" in cmd
+        return real_tasks_agent.subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(init))
+
+    monkeypatch.setattr(real_tasks_agent.subprocess, "run", run)
+    real_tasks_agent.call("system", "question", tmp_path, config, "builtin")
+    with pytest.raises(RuntimeError, match="Missing builtin tools"):
+        read_calls([{**init, "tools": tools[:1]}], "builtin")
+    with pytest.raises(RuntimeError, match="MCP server"):
+        read_calls([{**init, "mcp_servers": [{"name": "extra", "status": "connected"}]}], "builtin")
+
+
+def test_builtin_evidence_uses_fetched_page_or_individual_search_title() -> None:
+    url = "https://official.example/rate"
+    other = "https://other.example/"
+    links = [{"title": "March 5: 5%", "url": url}, {"title": "March 6: 7%", "url": other}]
+    init = {"type": "system", "subtype": "init", "tools": ["WebFetch", "WebSearch"]}
+    use = {"type": "tool_use", "id": "s", "name": "WebSearch", "input": {"query": "rates"}}
+    reply = "Links: " + json.dumps(links) + "\n\nEstimate: 9%"
+    result = {"type": "tool_result", "tool_use_id": "s", "content": reply}
+    event = {
+        "message": {"content": [result]},
+        "tool_use_result": {"results": [{"content": links}, "Estimate: 9%"]},
+    }
+    blocks = cited_blocks(
+        url,
+        ["official.example"],
+        read_calls([init, {"message": {"content": [use]}}, event], "builtin"),
+    )
+    assert (
+        len(blocks) == 1 and "5%" in blocks[0] and "7%" not in blocks[0] and "9%" not in blocks[0]
+    )
+    use = {"type": "tool_use", "id": "f", "name": "WebFetch", "input": {"url": other}}
+    result = {"type": "tool_result", "tool_use_id": "f", "content": "March 5: 5%"}
+    event = {"message": {"content": [result]}, "tool_use_result": {"url": url, "code": 200}}
+    events = [init, {"message": {"content": [use]}}]
+    trace = read_calls([*events, event], "builtin")
+    assert "March 5: 5%" in cited_blocks(url, ["official.example"], trace)[0]
+    assert not cited_blocks(other, ["other.example"], trace)
+    assert not cited_blocks(url, ["official.example"], [{**trace[0], "error": True}])
+    for status in (301, 403):
+        trace = read_calls(
+            [*events, {**event, "tool_use_result": {"url": url, "code": status}}], "builtin"
+        )
+        assert not cited_blocks(url, ["official.example"], trace)
 
 
 def test_moving_grade_uses_the_cited_publishers_section() -> None:
@@ -53,6 +114,69 @@ def test_input_cost_includes_cached_input() -> None:
         )["tokens_in"]
         == 5182
     )
+
+
+def test_single_run_recount_pools_paired_questions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sets = {"real": "core", "hard": "core"}
+
+    def read_arm(directory: Path, arm: str, panel_dir: Path, repeat: bool) -> Record:
+        assert directory == panel_dir and not repeat
+        marks = [True, True] if directory.name == "real" else [False]
+        rows = [
+            {
+                "question_hash": str(i),
+                "started_question": directory.name,
+                "domain": "research",
+                "cause": "table",
+                "grade": "CORRECT" if mark == (arm == "hearth") else "INCORRECT",
+                "tools": ["search"],
+                "tokens_in": 10,
+                "tokens_out": 5,
+                "cost": 0,
+                "seconds": 2,
+            }
+            for i, mark in enumerate(marks)
+        ]
+        return {
+            "revision": "a",
+            "protocol": 3,
+            "model": "test",
+            "grader": "test",
+            "started": directory.name,
+            "hearth_tools": sets[directory.name],
+            "rows": rows,
+            "grader_calls": [],
+        }
+
+    monkeypatch.setattr(real_tasks_compare, "read_arm", read_arm)
+    panels = {name: tmp_path / name for name in sets}
+    real_tasks_compare.tables(tmp_path, ["hearth", "builtin"], panels, full_only=True)
+    combined = capsys.readouterr().out.split("## Both panels")[1]
+    assert "| hearth | 2/3 | 3 | 30 | 2.00 |" in combined
+    assert "| hearth / builtin | 2 | 1 | 0 | 0 | 1.00000 |" in combined
+    sets["hard"] = "all"
+    with pytest.raises(ValueError, match="tool set"):
+        real_tasks_compare.tables(tmp_path, ["hearth", "builtin"], panels, full_only=True)
+
+
+def test_grader_retries_a_transient_failure_and_stops_at_a_usage_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    case = {"id": "a", "grade": "CORRECT"}
+    failures = iter(
+        [
+            {"is_error": True, "result": "Temporary server error"},
+            {"result": json.dumps({"cases": [case]})},
+            {"is_error": True, "result": "You've hit your limit"},
+        ]
+    )
+    monkeypatch.setattr(real_tasks_agent, "call", lambda *args: (next(failures), [], 1))
+    votes, attempts = real_tasks_agent.grade([case], tmp_path)
+    assert votes == {"a": case} and len(attempts) == 2
+    with pytest.raises(RuntimeError, match="hit your limit"):
+        real_tasks_agent.grade([case], tmp_path)
 
 
 def test_world_bank_page_size_preserves_only_the_shared_first_observation() -> None:

@@ -11,6 +11,7 @@ from hearth.engine import Engine
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.output import render_document
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 ISSUE = "https://github.com/owner/project/issues/7"
@@ -92,7 +93,16 @@ async def test_endpoint_failure_falls_back_to_the_browser_page(
     assert browser.calls == [ISSUE]
     assert result.status == "ok" and result.tier == "browser"
     assert "whole discussion" in result.markdown
-    assert result.diagnostics.warnings.count("site_api_unavailable") == 1
+    assert "site_api_unavailable" not in result.diagnostics.warnings
+
+
+async def test_api_field_query_distinguishes_missing_record_from_readable_prose(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    browser = FakeBrowser(_page("ok", "Issue discussion and some prose." * 15))
+    result = await _scrape(monkeypatch, _api(lambda _: httpx.Response(503)), browser)
+    assert "site_api_unavailable" not in render_document(result, query="issue discussion")
+    assert "site_api_unavailable" in render_document(result, query="$.comments_url")
 
 
 async def test_rate_limited_endpoint_and_blocked_browser_report_the_adapter_failure(
@@ -107,7 +117,7 @@ async def test_rate_limited_endpoint_and_blocked_browser_report_the_adapter_fail
     assert result.http_status == 403
     assert result.block and result.block.kind == "rate_limited"
     assert "x-ratelimit-remaining: 0" in result.block.evidence
-    assert "site_api_unavailable" not in result.diagnostics.warnings
+    assert "site_api_unavailable" in result.diagnostics.warnings
 
 
 async def test_browser_machinery_failure_reports_the_adapter_failure(

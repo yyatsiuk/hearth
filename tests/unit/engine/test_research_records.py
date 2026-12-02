@@ -15,6 +15,8 @@ from hearth.engine.adapters.official_queries import Record
 from hearth.engine.adapters.official_urls import target
 from hearth.engine.direct import RawResource
 from hearth.models import ScrapeOptions
+from hearth.output import render_document
+from hearth.read_focus import focused
 from hearth.request_context import current_job
 
 STAMP = datetime(2024, 6, 3, tzinfo=UTC)
@@ -172,6 +174,50 @@ def test_pypi_exact_release_uses_first_upload_and_spdx() -> None:
     }
     text = AdapterCapture("pypi_record", url, (raw(url, body),)).parse(ScrapeOptions()).markdown
     assert all(s in text for s in ("MIT", "2024-01-03", "2024-06-03"))
+
+
+@pytest.mark.parametrize("kind", ["pypi_record", "pypi"])
+@pytest.mark.parametrize("requirement", [">=3.11,<4", None])
+def test_release_field_lookup_uses_registry_values_even_when_readme_disagrees(
+    kind: str, requirement: str | None
+) -> None:
+    url = "https://pypi.org/project/example/"
+    metadata = "https://pypi.org/pypi/example/json"
+    body = {
+        "info": {
+            "name": "example",
+            "version": "2.0",
+            "description": "Install: the old build requires Python 3.6.",
+            "requires_python": requirement,
+        },
+        "urls": [{"upload_time_iso_8601": "2024-01-03T11:00:00Z"}],
+    }
+    doc = AdapterCapture(kind, url, (raw(metadata, body),)).parse(ScrapeOptions())
+    assert "Install: the old build" in doc.markdown
+    field = "Requires-Python: " + (requirement or "not supplied")
+    assert field in doc.markdown
+    for query in (
+        "latest version Requires: Python",
+        "Requires-Python",
+        "requires_python",
+        "What is the Requires-Python for example?",
+        "What Python version does example require?",
+    ):
+        reply = render_document(doc, query=query)
+        assert field in reply
+        assert "3.6" not in reply
+    assert "Latest version: 2.0" in render_document(doc, query="latest version Requires: Python")
+    date_reply = render_document(doc, query="release date")
+    assert "2024-01-03T11:00:00Z" in date_reply and "3.6" not in date_reply
+    assert "old build" in render_document(
+        doc, query="What Python version did the old build require?"
+    )
+    manifest = AdapterCapture(kind, metadata, (raw(metadata, body),))
+    with focused("latest version Requires: Python", 1000):
+        native = manifest.parse(ScrapeOptions())
+    native_reply = render_document(native, query="latest version Requires: Python")
+    assert field in native_reply and "Latest version: 2.0" in native_reply
+    assert "old build" not in native_reply
 
 
 def test_ep_patent_distinguishes_filing_date_and_applicant_and_keeps_whole_first_claim() -> None:

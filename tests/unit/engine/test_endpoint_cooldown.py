@@ -112,7 +112,7 @@ async def test_rate_limited_api_is_not_asked_for_the_next_page(
     assert browser.calls == list(QUESTIONS)
     for document in (first, second):
         assert document.status == "ok" and document.tier == "browser"
-        assert document.diagnostics.warnings.count("site_api_unavailable") == 1
+        assert "site_api_unavailable" not in document.diagnostics.warnings
 
 
 async def test_api_is_asked_again_after_the_cool_down(monkeypatch: pytest.MonkeyPatch) -> None:

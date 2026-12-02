@@ -150,3 +150,61 @@ async def test_batch_query_reads_registry_manifest_fresh_and_from_cache(
         mixed = request.model_copy(update={"urls": (url, "https://[broken")})
         good, failed = await batch_scrape(engine, mixed, settings)
         assert good.ok and failed.status == "error"
+
+
+async def test_project_query_reads_arbitrary_fields_from_the_current_release(
+    tmp_path: Path,
+) -> None:
+    url = "https://pypi.org/project/example/"
+    calls = []
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pypistats.org":
+            return httpx.Response(404)
+        assert request.url.path == "/pypi/example/json"
+        calls.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                "info": {
+                    "name": "example",
+                    "version": "2.0",
+                    "summary": "Current release summary.",
+                    "description": "Old summary in the README. Installation requires nothing.",
+                    "requires_dist": ["widget>=2"],
+                    "requires_python": ">=3.11",
+                },
+                "releases": {"1.0": [{"requires_python": ">=3.6"}]},
+            },
+        )
+
+    request = BatchRowRequest(
+        cwd=str(tmp_path),
+        urls=(url,),
+        query="summary",
+        max_chars_each=1000,
+        options=ScrapeOptions(fallback=False),
+    )
+    cache = SQLiteCache(tmp_path / "cache.db")
+    async with Engine(cache=cache, gate=SchemeGate()) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(transport))
+        for cached, query, required in (
+            (False, "summary", "Current release summary."),
+            (True, "requires_dist", "widget>=2"),
+            (True, "requires_python requires_dist", "widget>=2"),
+        ):
+            (doc,) = await batch_scrape(
+                engine, request.model_copy(update={"query": query}), Settings()
+            )
+            assert doc.ok and doc.cached is cached
+            assert required in doc.markdown
+            assert "README" not in doc.markdown and ">=3.6" not in doc.markdown
+        assert len(calls) == 1
+        saved = await cache.get(url, request.options)
+        assert saved
+        source = await cache.input_for(url, request.options, saved)
+        assert source and "releases" not in json.loads(source[0])
+        await cache.put(url, request.options, saved.model_copy(update={"meta": {}}))
+        (refreshed,) = await batch_scrape(engine, request, Settings())
+        assert "Current release summary." in refreshed.markdown and len(calls) == 2

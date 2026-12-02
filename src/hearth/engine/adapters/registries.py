@@ -73,6 +73,7 @@ class _Project(BaseModel):
     name: str
     version: str
     description: str
+    requires_python: str | None = None
     description_content_type: str | None = None
     project_urls: dict[str, str] | None = None
 
@@ -118,7 +119,7 @@ def target(url: str) -> tuple[str, str] | None:
 
 
 def record_address(url: str) -> str | None:
-    """The manifest URL only when the caller requested that record, including a scoped alias."""
+    """The native manifest for a registry record or a Python package project page."""
     try:
         registry = target(url)
     except ValueError:
@@ -127,7 +128,9 @@ def record_address(url: str) -> str | None:
     if registry is None:
         return None
     name, endpoint = registry
-    record = endpoint + "/latest" if name == "npm" else endpoint
+    if name == "pypi":
+        return endpoint
+    record = endpoint + "/latest"
     return record if unquote(url.rstrip("/")) == unquote(record) else None
 
 
@@ -186,7 +189,31 @@ def parse(url: str, name: str, payload: object, options: ScrapeOptions) -> Docum
         if npm.homepage:
             body += f"\n\n[Homepage]({npm.homepage})"
         return document(url, npm.name, body, options)
-    info = _PyPI.model_validate(payload).info
+    project = _PyPI.model_validate(payload)
+    release = _release(project)
+    body = "\n\n".join(
+        (
+            "# " + project.info.name,
+            " · ".join(release.values()),
+            _description(url, project.info, options),
+        )
+    )
+    doc = document(url, project.info.name, body, options)
+    return doc.model_copy(update={"meta": release})
+
+
+def _release(project: _PyPI) -> dict[str, str]:
+    published = min(
+        (f.upload_time_iso_8601 for f in project.urls if f.upload_time_iso_8601), default=None
+    )
+    return {
+        "release_version": f"Latest version: {project.info.version}",
+        "release_date": f"Published (first file): {published or 'not supplied'}",
+        "release_python": f"Requires-Python: {project.info.requires_python or 'not supplied'}",
+    }
+
+
+def _description(url: str, info: _Project, options: ScrapeOptions) -> str:
     description = close_fences(info.description)
     # The type may carry parameters: "text/markdown; charset=UTF-8; variant=GFM".
     content_type = (info.description_content_type or "").split(";")[0].strip().lower()
@@ -194,11 +221,11 @@ def parse(url: str, name: str, payload: object, options: ScrapeOptions) -> Docum
         description = readme_markdown(description, url, include_images=options.include_images)
     else:
         description = close_fences(rst_markdown(info.description))
-    body = f"# {info.name}\n\nLatest version: {info.version}\n\n{description}"
-    body += "\n\n" + "\n".join(
-        f"- [{label}]({target})" for label, target in (info.project_urls or {}).items()
+    return (
+        description
+        + "\n\n"
+        + "\n".join(f"- [{label}]({target})" for label, target in (info.project_urls or {}).items())
     )
-    return document(url, info.name, body, options)
 
 
 def _text_field(value: str | dict[str, object] | None, key: str) -> str:
@@ -280,20 +307,13 @@ def pypi_record(url: str, resources: tuple[RawResource, ...], options: ScrapeOpt
     if not license_name and info.license:
         # The legacy license field can contain the complete license text.
         license_name = info.license.strip().splitlines()[0][:160] if info.license.strip() else None
-    published = min(
-        (f.upload_time_iso_8601 for f in project.urls if f.upload_time_iso_8601), default=None
-    )
     repository, _ = parse_pypi_metadata(raw.body)
-    facts = [f"PyPI · As of {raw.fetched_at.date()} UTC", f"Latest version: {info.version}"]
-    facts += [
-        s
-        for s in (
-            f"Published (first file): {published}" if published else "",
-            f"License: {license_name}" if license_name else "",
-            f"Repository: {repository}" if repository else "",
-        )
-        if s
-    ]
+    release = _release(project)
+    facts = [f"PyPI · As of {raw.fetched_at.date()} UTC", *release.values()]
+    if license_name:
+        facts.append("License: " + license_name)
+    if repository:
+        facts.append("Repository: " + repository)
     count = ""
     if len(resources) > 1:
         try:
@@ -314,6 +334,11 @@ def pypi_record(url: str, resources: tuple[RawResource, ...], options: ScrapeOpt
         )
     )
     if urlsplit(url).path.startswith("/project/"):
-        original = parse(url, "pypi", project.model_dump(), options)
-        body += "\n\n" + original.markdown.partition("Latest version: " + info.version)[2].strip()
-    return document(url, info.name, body, options)
+        body += "\n\n" + _description(url, info, options)
+    release.update(
+        release_license=f"License: {license_name or 'not supplied'}",
+        release_repo=f"Repository: {repository or 'not supplied'}",
+        release_downloads=count or "Weekly downloads unavailable.",
+    )
+    doc = document(url, info.name, body, options)
+    return doc.model_copy(update={"meta": release})
