@@ -214,6 +214,4 @@ def served_tabs(root: Node, parents: Mapping[int, Node], missing: set[int]) -> d
         for name, panel in panels.items():
             if id(panel) in missing and _example(source[name]):
                 result[id(panel)] = _caption(panel, name, source[name].children)
-                selected = panels[key[1]]
-                result[id(selected)] = _caption(selected, key[1], selected.children)
     return result

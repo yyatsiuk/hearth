@@ -263,6 +263,8 @@ def _loaded(node: Node, caption: Node | None = None) -> bool:
 def _has_caption(panel: Node, label: str) -> bool:
     # The first line may already be the tab name, or a more informative nested heading.
     for child in walk(panel):
+        if child.tag == "pre":
+            return False  # The first token of a command can also be the tab name.
         if child.tag in _HEADINGS or child.tag == "input":
             return True
         if child.tag == "#text" and child.text.strip():
@@ -435,6 +437,7 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
     parents: dict[int, Node] = {}
     targets: dict[str, tuple[Node, int] | None] = {}
     missing: dict[int | str, str] = {}
+    selected_tabs: list[Node] = []
     tab_groups: list[Node] = []
     scripts: set[str] = set()
     pending: list[tuple[Node, Node | None, bool]] = [(root, None, False)]
@@ -456,6 +459,12 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
             continue
         if ident := node.attrs.get("id"):
             targets[ident] = None if ident in targets else (node, order)
+        if (
+            node.attrs.get("role") == "tab"
+            and node.attrs.get("aria-selected") == "true"
+            and visible(node)
+        ):
+            selected_tabs.append(node)
         if _toggle(node, heading is not None):
             for target_id in node.attrs["aria-controls"].split():
                 controls[target_id] = _Control(node, heading or node, order)
@@ -493,6 +502,21 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
             _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
     recovered = served_tabs(root, parents, {k for k in missing if isinstance(k, int)})
     bodies.update(recovered)
+    for tab in selected_tabs:
+        if target := targets.get(tab.attrs.get("aria-controls", "")):
+            panel = target[0]
+            label = _label(tab)
+            if (
+                panel.rect
+                and panel.attrs.get("role") == "tabpanel"
+                and label
+                and id(panel) not in bodies
+                and not _has_caption(panel, label)
+                and any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(panel))
+            ):
+                heading = Node("h3", children=(Node("#text", text=label),))
+                bodies[id(panel)] = replace(panel, children=(heading, *panel.children))
+
     for key in recovered:
         missing.pop(key, None)
     _drop_empty_controls(empty, parents, bodies, missing)

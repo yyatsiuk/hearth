@@ -170,3 +170,12 @@ def test_malformed_text_length_cannot_supply_partial_or_misdecoded_code() -> Non
         script = f"<script>self.__next_f.push({json.dumps([1, malformed])})</script>"
         doc = read(html + script)
         assert any("1 collapsed section" in w for w in doc.diagnostics.warnings)
+
+
+def test_visible_and_hidden_dom_panels_keep_their_tab_names_without_a_stream() -> None:
+    tabs = markup("x", "raise gate").replace(
+        "hidden></section>", "hidden><pre>lower gate</pre></section>"
+    )
+    doc = read("<main><h1>Gate manual</h1>" + tabs + "</main>")
+    for label, command in (("Lift", "raise gate"), ("Lower", "lower gate")):
+        assert f"### {label}\n\n```\n{command}\n```" in doc.markdown
