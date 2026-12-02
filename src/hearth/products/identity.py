@@ -129,8 +129,15 @@ def _accessory(raw: str, title: tuple[str, ...], last: int) -> str | None:
     spare = "replacement" in title and not _with_clause(title, title.index("replacement"))
     if spare or re.search(r"\b(?:case|left|right|earbud|charger)s? only\b", text):
         return "a replacement part"
+    # A console camera carries the system's model name. A camera model may itself end in "Camera".
+    if title[last + 1 : last + 2] == ("camera",) and (
+        {"console", "playstation", "xbox"}.intersection(title[: last + 1])
+        or {"nintendo", "switch"}.issubset(title[: last + 1])
+    ):
+        return "a camera for the console"
     for index in range(last + 1, min(last + 4, len(title))):
-        if title[index] in PARTS and not _with_clause(title, index):
+        grip_caps = title[index : index + 2] in {("grip", "cap"), ("grip", "caps")}
+        if (title[index] in PARTS or grip_caps) and not _with_clause(title, index):
             return f"a part named after the model ({title[index]})"
     return None
 
