@@ -57,5 +57,5 @@ def test_whole_tree_preserves_files_marked_export_ignore_or_subst(
     assert (tree / "README.md").read_text() == "$Format:%H$"
     assert (tree / "offers.py").read_text() == "# public"
     (tree / "offers.py").unlink()
-    with pytest.raises(ValueError, match="offers.py"):
+    with pytest.raises(ValueError, match=r"offers\.py"):
         snapshot.describe(tree, commit)
