@@ -1,6 +1,6 @@
-"""Withhold the account holder's identity and saved location from an owner-browser read.
+"""Withhold the account holder's identity and saved location from a connected-browser read.
 
-The page arrives rendered as the signed-in owner sees it. This runs on the decoded snapshot
+The page arrives rendered as the signed-in user sees it. This runs on the decoded snapshot
 before anything else reads it: redaction, the visitor-check review, the distiller, the
 product and card parsers, and so the reply, an `-o` file and the logs. Both ways in, always:
 an element whose id, class, data test id or aria-label marks an account or location widget

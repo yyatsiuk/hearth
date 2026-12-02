@@ -1,6 +1,6 @@
 """Widgets in a snapshot: marker words in an element's names, and each node's short text.
 
-Shared by the owner-browser identity pass (`connected_browser/identity.py`) and the reader's
+Shared by the connected-browser identity pass (`connected_browser/identity.py`) and the reader's
 own-place pass (`engine/own_place.py`). A marker is a run of words matched, in order, in an
 element's id, a class, a data test id or its aria-label, after camelCase and punctuation are
 split into lower-case words: "account menu" matches `account-menu` and `AccountMenu`.

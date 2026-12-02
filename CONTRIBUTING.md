@@ -22,8 +22,7 @@ uv sync --frozen
 
 One script runs the gates a pull request must pass (ruff check, ruff format, mypy and the
 unit tests, which need no browser and no network). Run it before you push; the local run is
-the gate. The workflow in `.github/workflows/ci.yml` runs the same script, and it is
-disabled for now.
+the gate. The workflow in `.github/workflows/ci.yml` runs the same script on pushes to `main` and on pull requests.
 
 ```bash
 ./scripts/check.sh            # one line per gate; the failing gate's output on failure
@@ -71,8 +70,9 @@ spends Firecrawl credits and is run by the maintainer only.
 ## License
 
 hearth is licensed under [Apache-2.0](LICENSE), and contributions are accepted under the
-same license. A new dependency must have a permissive license (MIT, BSD, Apache-2.0 or
-similar): nothing under GPL, AGPL or LGPL may be imported by hearth or its tests.
+same license. New runtime dependencies must pass the license allowlist in
+`tests/unit/test_repo_rules.py`. Its MPL-2.0 exception is specific to unmodified certifi.
+Keep GPL, AGPL and LGPL packages out of hearth and its tests.
 
 ## Pull requests
 

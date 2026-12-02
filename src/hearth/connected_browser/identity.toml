@@ -1,4 +1,4 @@
-# Account and saved-location widgets withheld from every page read through the owner's
+# Account and saved-location widgets withheld from every page read through the user's
 # browser (connected_browser/identity.py). A marker is a run of words matched, in order, in an
 # element's id, a class, a data test id or its aria-label, after camelCase and punctuation are
 # split into lower-case words: "account menu" matches `account-menu` and `AccountMenu`.

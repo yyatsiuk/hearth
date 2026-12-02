@@ -466,8 +466,7 @@ async def test_deep_search_uses_effective_dates_missing_from_the_listings() -> N
 
 
 async def test_the_reply_prints_the_whole_passage_and_the_dates_beside_a_bounded_quote() -> None:
-    # Until 2026-11-30 the reply cut the whole snippet at 600 characters: the engine's quote
-    # took most of it, the passage was cut and the dates never reached the caller.
+    # The quote must not use up the space reserved for the passage and dates.
     facts = " ".join(
         f"Relay {n} carries {30 + n} tonnes of lunar shielding past the far-side station."
         for n in range(40)

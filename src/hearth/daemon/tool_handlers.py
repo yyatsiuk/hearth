@@ -97,7 +97,7 @@ _CONNECTED_BROWSER = (
     if _SETTINGS and _SETTINGS.connected_mcp
     else "browser='connected' (a signed-in session) is switched off in this install."
 )
-# Evidence reads named pages in the owner's browser only in any-site mode
+# Evidence reads named pages in the user's browser only in any-site mode
 # (daemon/evidence.py); other installs are not told about it on every turn.
 _EVIDENCE_BROWSER = (
     " Named pages can use the owner's browser when any-site mode is enabled."

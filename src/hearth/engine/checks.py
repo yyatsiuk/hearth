@@ -14,7 +14,7 @@ PASSABLE_KINDS = frozenset({"cloudflare_challenge", "datadome", "perimeterx", "w
 # A person can also solve a puzzle in the unlock window. The connected browser cannot.
 _UNLOCK_KINDS = PASSABLE_KINDS | {"verification_widget"}
 # How long a check that clears on its own is waited for: by the recovery browser instead of
-# the ordinary 15 s, and by the owner's browser, which otherwise watched a check until its
+# the ordinary 15 s, and by the user's browser, which otherwise watched a check until its
 # read's time ran out. On 2026-11-26 checks cleared 1.8-2.0 s (FlightAware twice, wikidocs),
 # 4.9 s (Broadway Direct) and 6.3-7.1 s (TickPick twice) after they showed; a Broadway Direct
 # and a congress.gov check that never cleared held their reads 15.1 s each (docs/DESIGN.md

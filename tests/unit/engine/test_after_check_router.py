@@ -353,7 +353,7 @@ async def test_any_site_reads_a_page_whose_http2_stream_the_site_ended(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 2026-11-23: a shop ended the public reader's HTTP/2 stream on every product page and
-    # served the same pages to the owner's Chrome.
+    # served the same pages to the user's Chrome.
     spy, cache = Spy(), StoreCache()
     result = await scrape(
         monkeypatch,
@@ -388,14 +388,14 @@ async def test_other_network_failures_and_per_site_mode_stay_errors(
 async def test_any_site_reads_a_loading_shell_once_and_keeps_the_fuller_reading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 2026-11-23: an airline page gave the public reader 6 words and the owner's Chrome 1,681.
+    # 2026-11-23: an airline page gave the public reader 6 words and the user's Chrome 1,681.
     spy = Spy()
     result = await scrape(
         monkeypatch, FakeBrowser({PAGE: shell()}), await any_site_browser(monkeypatch, spy)
     )
     assert result.tier == "connected_browser" and SIGNED_IN_TEXT in result.markdown
     assert spy.calls == [PAGE]
-    # The owner's browser showing no more than the shell leaves the public reading as it was.
+    # The user's browser showing no more than the shell leaves the public reading as it was.
     thin = Spy(shell().model_copy(update={"tier": "connected_browser"}))
     stands = await scrape(
         monkeypatch, FakeBrowser({PAGE: shell()}), await any_site_browser(monkeypatch, thin)

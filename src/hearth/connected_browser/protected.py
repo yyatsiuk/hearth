@@ -1,4 +1,4 @@
-"""Owner-selected exceptions to the curated protected-host rules."""
+"""User-selected exceptions to the curated protected-host rules."""
 
 import re
 import tomllib

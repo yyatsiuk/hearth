@@ -1,4 +1,4 @@
-"""A page read through the owner's browser never carries the account holder's identity."""
+"""A page read through the user's browser never carries the account holder's identity."""
 
 import asyncio
 import json

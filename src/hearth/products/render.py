@@ -59,7 +59,7 @@ def _searched(r: ProductReport) -> str:
 
 
 def owner_hint(stores: tuple[str, ...]) -> str:
-    """Once in the first line: stores the owner's browser could read once set up."""
+    """Once in the first line: stores the user's browser could read once set up."""
     if not stores:
         return ""
     return (

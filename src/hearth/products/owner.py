@@ -1,9 +1,9 @@
-"""A store's own search page through the owner's browser, when the owner opted the store in.
+"""A store's own search page through the user's browser, when the user opted the store in.
 
-The owner lists the shops agents may read automatically through their own Chrome in
+The user lists the shops agents may read automatically through their own Chrome in
 `[[connected_shops]]`, each with an hourly allowance, and that alone opens product pages
-only. A search runs in the owner's account and lands in its history, so a product call reads
-a store's search page this way only when the owner also lists the shop in
+only. A search runs in the user's account and lands in its history, so a product call reads
+a store's search page this way only when the user also lists the shop in
 `[connected_offers_search]` (docs/CONNECTED_BROWSER.md, "Set up a shop"). Then, when the
 store's search page is refused, blocked or times out on the public reader, the call reads
 that same search address once through the connected route, which keeps every rule of its
@@ -11,7 +11,7 @@ own: the grant, the protected sites, the identity withholding, the hourly allowa
 clicks and no forms. Amazon, which answers the public reader with 503, is read only this
 way. Any other store is left to the public reader, with a hint when it refused.
 
-One object serves one call: it counts the call's reads through the owner's browser, at most
+One object serves one call: it counts the call's reads through the user's browser, at most
 one search page and one product page a store.
 """
 
@@ -31,7 +31,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.products.shops import Shop
 
 THROUGH = "through the owner's browser"
-# A coverage reason: a search page read through the owner's browser, or why it was not.
+# A coverage reason: a search page read through the user's browser, or why it was not.
 READ = "Through the owner's browser: "
 FAILED = " Owner's browser: "
 DOC = 'docs/CONNECTED_BROWSER.md, "Set up a shop"'
@@ -70,7 +70,7 @@ class OwnerShops:
     pages: set[str] = field(default_factory=set)
 
     def configured(self, shop: Shop) -> bool:
-        """A store whose search a product call may run through the owner's browser."""
+        """A store whose search a product call may run through the user's browser."""
         return shop.origin in self.origins and shop.origin in self.searches and readable(shop)
 
     def search_target(self, shop: Shop, url: str) -> str | None:
@@ -101,8 +101,8 @@ def readable(shop: Shop) -> bool:
 
 
 def owner_shops(browser: OwnerBrowser | None, settings: Settings, source: str) -> OwnerShops | None:
-    """The call's route through the owner's browser, or None: no configured shop, no
-    connected browser, or an MCP call where the owner has not allowed MCP reads."""
+    """The call's route through the user's browser, or None: no configured shop, no
+    connected browser, or an MCP call where the user has not allowed MCP reads."""
     if browser is None or not settings.connected_shops:
         return None
     if source == "mcp" and not settings.connected_mcp:
@@ -113,7 +113,7 @@ def owner_shops(browser: OwnerBrowser | None, settings: Settings, source: str) -
 
 
 def why_not(doc: Document) -> str:
-    """Why a read through the owner's browser gave no rows, in a few words."""
+    """Why a read through the user's browser gave no rows, in a few words."""
     if doc.error in _WHY:
         return _WHY[doc.error]
     if doc.error and doc.error.endswith(ALLOW):
@@ -129,7 +129,7 @@ def why_not(doc: Document) -> str:
 def hint(
     owner: OwnerShops | None, shops: Mapping[str, Shop], coverage: Collection[Coverage]
 ) -> tuple[str, ...]:
-    """Stores the owner's browser could read once set up for product-call searches: a store
+    """Stores the user's browser could read once set up for product-call searches: a store
     the public reader refused, and Amazon when it is a configured shop without the opt-in."""
     if owner is None:
         return ()

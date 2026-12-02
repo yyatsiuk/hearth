@@ -5,7 +5,7 @@ Walmart's rows come from its page state; Best Buy, Target, Newegg and B&H from r
 cards; Bing Shopping from its organic grid, naming each merchant. Klarna answered with a
 visitor check (HTTP 405), and Amazon, eBay, Google Shopping and camelcamelcamel refused an
 earlier probe, so none of them is asked by the public reader. Amazon is read only through
-the owner's own browser, when the owner set it up as a connected shop (products/owner.py).
+the user's own browser, when the user set it up as a connected shop (products/owner.py).
 """
 
 import re

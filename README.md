@@ -3,9 +3,10 @@
 hearth gives an AI agent the web as Markdown: it searches, reads pages in a hidden Google
 Chrome, reads files and site APIs, and returns passages sized for a context window, with
 their sources and dates. It is an MCP server and a command line for Claude Code, Codex,
-Cursor, Claude Desktop or any other MCP client. It runs on your own Mac, needs no API key,
-and reports a bot check, login wall or empty search as that, never as content. Version 0.1.0
-is alpha.
+Cursor, Claude Desktop or any other MCP client. It runs on your own Mac and needs no API key.
+It reports a detected bot check, login wall or empty search as such. Detection is heuristic.
+The [recovery evaluation](docs/evals/browser-recovery-2026-11-20.md) records a page index
+mistaken for content. Version 0.1.0 is alpha.
 
 ## Quick start
 
@@ -122,9 +123,9 @@ What a site operator may care about, with the default of each:
   [Connected browser](docs/CONNECTED_BROWSER.md)
 - **A paid reading service (off).** You can configure Firecrawl, with a monthly credit
   cap, to read pages hearth could not.
-- **An HTTP client with Chrome's network signature (off).** For public HTML and files,
-  hearth can use an HTTP client that presents Chrome's TLS and header signature instead of
-  opening the browser. It needs an optional extra install.
+- **Optional HTTP readers (off).** For public HTML, hearth can send a request that identifies
+  itself. For a typed file behind a detected bot check, an optional extra can retry the
+  file with Chrome's network signature.
   [Browser-like HTTP](docs/BROWSER_HTTP.md)
 - **Video captions.** Platforms withhold captions from automated browsers, so hearth fetches
   captions and metadata with [yt-dlp](https://github.com/yt-dlp/yt-dlp). It never downloads
@@ -139,7 +140,10 @@ What a site operator may care about, with the default of each:
 
 ## Licence
 
-[Apache-2.0](LICENSE); keep the licence and [NOTICE](NOTICE) files when you redistribute
-hearth. Its Python dependencies are permissively licensed, and a test enforces it. Search
-runs SearXNG (AGPL-3.0) as its unmodified official container, a separate service hearth
-talks to over HTTP.
+Keep the [Apache-2.0 licence](LICENSE) and [NOTICE](NOTICE) when redistributing hearth.
+Its Python runtime dependencies are permissively licensed except for certifi
+(MPL-2.0), which hearth uses unmodified. A repository test checks installed runtime
+dependencies against the licence allowlist. Search runs the official SearXNG container
+(AGPL-3.0) as a separate service that hearth talks to over HTTP.
+
+The place and ZIP Code Tabulation Area points come from the public-domain 2025 U.S. Census Bureau Gazetteer files. [NOTICE](NOTICE)

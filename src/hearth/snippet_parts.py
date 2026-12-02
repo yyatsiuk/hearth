@@ -1,10 +1,9 @@
 """A deep-search result's snippet: the engine's quote, then what reading the page added.
 
 Deep search (search/deep.py) appends the page passage and the page dates to a result's
-snippet on marked lines. The wire keeps them in that one field, so older clients, the
-stored search cache and the eval scorer read it unchanged; a reply prints the three as
-separate lines, each with its own bound (search_output.py). Until 2026-11-30 the reply
-cut the whole field at 600 characters, which dropped most of the passage and every date.
+snippet on marked lines. The wire format, cache and eval scorer use that one field.
+The reply gives the quote, passage and dates separate lines and size limits so a long
+quote cannot displace the other two (search_output.py).
 """
 
 from dataclasses import dataclass

@@ -24,7 +24,7 @@ search engine; `hearth doctor --quick` skips the live search queries.
 ## Search
 
 - **Search is degraded.** Some engines refuse some networks, and `hearth doctor` shows which.
-  General search needs at least two working engines; hearth enables five. Google is not
+  General search needs at least two working engines. hearth enables four. Google is not
   among them: it refuses automated searches.
 - **A search returns nothing.** Every search reply ends with the health of each engine, so
   an empty result with failing engines means the engines failed, not that nothing exists.
@@ -33,10 +33,11 @@ search engine; `hearth doctor --quick` skips the live search queries.
 
 - **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
   it and pass the check in the window it opens; the next read uses the pass. A bare 403 can
-  also mean the site refused access. After a detected bot check hearth has already retried
-  once in its recovery browser, which can add up to about 40 seconds before a blocked reply;
-  `--no-browser-recovery` (MCP `browser_recovery=false`) or `[browser_recovery] enabled =
-  false` turns that retry off. A `browser_recovery_failed` warning means the public reader's
+  also mean the site refused access. After a detected bot check, a recovery retry can run
+  within the read's deadline (30 seconds by default, up to 120 with `--timeout`). The
+  remaining time must cover startup and cleanup. `--no-browser-recovery`, MCP
+  `browser_recovery=false` or `[browser_recovery] enabled = false` turns the retry off.
+  A `browser_recovery_failed` warning means the public reader's
   block still stands. [Browser recovery](BROWSER_RECOVERY.md)
 - **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
   Internet Archive's copy or an open-access copy of the paper. The note gives an archive

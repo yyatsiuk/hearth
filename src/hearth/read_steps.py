@@ -2,7 +2,7 @@
 
 A refused read's log line had one number, and a reply said how the time went only for a
 timeout. Each read now keeps the seconds of the steps it ran: the plain attempt, the render
-and its settling, each recovery, the read through the owner's browser, the copy lookup and
+and its settling, each recovery, the read through the user's browser, the copy lookup and
 the paid fallback, plus the time it waited for the host's turn (pacing, which falls inside
 the others). The steps travel in the document's `meta` (`read_steps`, never cached), reach
 the daemon's log line, and a failed reply of 10 s or more states them in one line.

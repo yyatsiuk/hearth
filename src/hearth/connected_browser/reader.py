@@ -182,7 +182,7 @@ def document_from_capture(
         http_status=capture.http_status,
         headers=capture.headers,
     )
-    # Before every reader below: the signed-in owner's name and saved places never reach them.
+    # Before every reader below: the signed-in user's name and saved places never reach them.
     snapshot, withheld = _without_identity(snapshot)
     root, omitted = _redact(snapshot.root)
     document = _challenge(snapshot, root)
