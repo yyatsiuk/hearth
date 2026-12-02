@@ -422,6 +422,13 @@ class Engine:
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
         cache_options, cached = await self._lookup_cached(url, options)
+        # The original URL was admitted on entry. A previous redirect may now be denied.
+        if (
+            cached
+            and cached.final_url != url
+            and not (await self.gate.allows(cached.final_url)).allowed
+        ):
+            cached = None
         incomplete_copy = cached is not None and cached.ok and marked_incomplete(cached)
         recent_answer = None
         if (

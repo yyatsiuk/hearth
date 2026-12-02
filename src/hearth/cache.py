@@ -568,16 +568,21 @@ class SQLiteCache:
         )
 
     async def get_search(
-        self, query: str, options: SearchOptions, *, disabled: tuple[str, ...] = ()
+        self,
+        query: str,
+        options: SearchOptions,
+        *,
+        disabled: tuple[str, ...] = (),
+        partition: str | None = None,
     ) -> SearchResponse | None:
         response = await self._load(
-            "searches", _search_key(query, options, disabled=disabled), SearchResponse
+            "searches",
+            _search_key(query, options, disabled=disabled, partition=partition),
+            SearchResponse,
         )
-        return (
-            response.model_copy(update={"cached": True, "requested_results": options.max_results})
-            if response is not None
-            else None
-        )
+        if response is None or (listing := _engine_listing(options, response)) is None:
+            return None
+        return listing.model_copy(update={"cached": True, "requested_results": options.max_results})
 
     async def put_search(
         self,
@@ -587,13 +592,17 @@ class SQLiteCache:
         *,
         day: date | None = None,
         disabled: tuple[str, ...] = (),
+        partition: str | None = None,
     ) -> None:
         if response.warnings or response.for_limit(options.max_results).status != "ok":
             return
+        listing = _engine_listing(options, response)
+        if listing is None:
+            return
         await self._store(
             "searches",
-            _search_key(query, options, day, disabled=disabled),
-            json.dumps(response.with_engine_ranks(), ensure_ascii=False, separators=(",", ":")),
+            _search_key(query, options, day, disabled=disabled, partition=partition),
+            json.dumps(listing.with_engine_ranks(), ensure_ascii=False, separators=(",", ":")),
             self._clock(),
             self.settings.ttl_search_s,
         )
@@ -637,8 +646,31 @@ class SQLiteCache:
         return await asyncio.to_thread(self._stats, True)
 
 
+def _engine_listing(options: SearchOptions, response: SearchResponse) -> SearchResponse | None:
+    # A verified time window uses page dates. Deep annotations can incorporate page text
+    # in the snippet itself. Neither may outlive the page or its admission.
+    if options.time_range or any(row.page is not None for row in response.results):
+        return None
+    # Keep only the engines' listings, including on reads of legacy rows: attachments
+    # use the page reader's current host policy, paid opt-in and per-document lifetime.
+    if any(row.document is not None for row in response.results):
+        return response.model_copy(
+            update={
+                "results": tuple(
+                    row.model_copy(update={"document": None}) for row in response.results
+                )
+            }
+        )
+    return response
+
+
 def _search_key(
-    query: str, options: SearchOptions, day: date | None = None, *, disabled: tuple[str, ...] = ()
+    query: str,
+    options: SearchOptions,
+    day: date | None = None,
+    *,
+    disabled: tuple[str, ...] = (),
+    partition: str | None = None,
 ) -> str:
     dumped = options.model_dump(exclude={"fallback"} if options.fallback is None else set())
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
@@ -648,4 +680,7 @@ def _search_key(
     parts: list[object] = ["listings-v6", query, dumped, stamp]
     if disabled:
         parts.append(disabled)
+    route = cache_partition() if partition is None else partition
+    if route:
+        parts.append(route)
     return _key(parts)
