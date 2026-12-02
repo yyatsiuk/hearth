@@ -36,6 +36,7 @@ from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
 from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
+from hearth.engine.odometer import reel_value
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import explicit_option_group, with_option_groups
 from hearth.engine.page_chrome import prune_page_chrome
@@ -51,6 +52,7 @@ from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, tex
 from hearth.engine.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.story_lists import prune_story_lists
 from hearth.engine.urls import clean_url
+from hearth.engine.widget_chrome import orphan_control_label
 from hearth.models import Mode
 
 _DROP = {
@@ -356,6 +358,7 @@ class _VisibleContext:
     in_feedback_form: bool = False
     product: bool = False
     include_images: bool = False
+    trim_labels: bool = False
 
 
 def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
@@ -415,7 +418,9 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         or (hidden and not reveal and not semantic)
     ):
         return None, 1
-    if not hidden and (value := display_value(node, schedule, in_link=ctx.in_link)):
+    if not hidden and (
+        value := display_value(node, schedule, in_link=ctx.in_link) or reel_value(node)
+    ):
         return value, 0
     skip_options = ctx.in_link or ctx.in_feedback_form
     if not (hidden or skip_options) and (
@@ -441,6 +446,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
             in_feedback_form=feedback_form,
             product=ctx.product,
             include_images=ctx.include_images,
+            trim_labels=ctx.trim_labels,
         ),
         in_link=ctx.in_link,
     )
@@ -461,7 +467,11 @@ def _visible_children(
     removed = 0
     # Open times written as a group of buttons are reading material (open_times.py, Resy).
     groups = open_time_groups(node, in_link)
+    label = orphan_control_label(node) if child_ctx.trim_labels else None
     for child in node.children:
+        if child is label:
+            removed += 1
+            continue
         if id(child) in groups:
             children.extend(time_items(groups[id(child)], child))
             continue
@@ -649,7 +659,12 @@ def distill(
     panels = reading_panels(snapshot.root, include_images=include_images, product=bool(product))
     root, removed = _visible_tree(
         snapshot.root,
-        _VisibleContext(panels=panels, product=product is not None, include_images=include_images),
+        _VisibleContext(
+            panels=panels,
+            product=product is not None,
+            include_images=include_images,
+            trim_labels=mode == "main",
+        ),
     )
     root = root or Node("body")
     summary = citation_summary(root) if mode == "main" else None

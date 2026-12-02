@@ -48,6 +48,7 @@ from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_queue import BrowserQueue
 from hearth.engine.browser_recovery.controller import (
     BrowserRecovery,
+    failed_recovery,
     same_with_recovery,
     with_failed_recovery,
 )
@@ -131,6 +132,8 @@ class ScrapeResult:
     stop_recovery: bool = False
     # Source for a row query or save from the cached workbook preview.
     workbook: bytes | None = None
+    # The recovery advice is transient. Never store it as a new failure at this address.
+    remembered_recovery: bool = False
 
 
 def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
@@ -418,18 +421,7 @@ class Engine:
         retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
-        # Screenshot files are written per read; a cached document would point at old images.
-        reuse = not options.fresh and not options.screenshots
-        cache_options = self._browser_http.options(self._recovery.options(options), url)
-        cached = await timed("cache_read", self.cache.get(url, cache_options)) if reuse else None
-        if cached is None and reuse and cache_options.browser_recovery:
-            # A batch, evidence or deep-search read is taken with recovery off and cached
-            # under that key. Its ok reading is what this read would get: recovery acts
-            # only on a block (browser_recovery/controller.py).
-            unrecovered = cache_options.model_copy(update={"browser_recovery": False})
-            earlier = await timed("cache_read", self.cache.get(url, unrecovered))
-            if earlier is not None and same_with_recovery(earlier):
-                cached, cache_options = earlier, unrecovered
+        cache_options, cached = await self._lookup_cached(url, options)
         incomplete_copy = cached is not None and cached.ok and marked_incomplete(cached)
         recent_answer = None
         if (
@@ -528,10 +520,14 @@ class Engine:
                 document = self._hint(reused.document, url, retry_on_block)
                 return replace(reused, document=noted(document, recovered.note))
             result = recovered
-        elif recent_answer is not None:
-            return recent_answer
         else:
-            result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
+            result = recent_answer or await self._page_or_copy(
+                url, options, budget.deadline, retry_on_block, cache_options
+            )
+            if recent_answer is not None or result.remembered_recovery:
+                return recent_answer or replace(
+                    result, document=self._stamped(trace, result.document, started)
+                )
         document = reddit.explain_block(result.document)
         if not result.stop_recovery and not refused_public_http(document):
             async with watching(url, options) if document.status == "blocked" else nullcontext():
@@ -547,6 +543,11 @@ class Engine:
             # the batch returns that reading in place of the earlier refusal.
             budget.timing.retained_document = self._hint(document, url, retry_on_block)
         self._checks.clear_on_success(document)
+        # A connected reader may have a setup or grant that the user can fix immediately.
+        if result.note is None and not document.cached and failed_recovery(document):
+            self._checks.remember(
+                url, self._hint(document, url, retry_on_block), recovery=cache_options
+            )
         # A glance can hold less than the page; the next scrape must read the page itself.
         # What a glance reads whole, by the route a scrape takes, is cached: a site API, a
         # file, a trusted host's plain reading (deep search and evidence calls alike).
@@ -575,6 +576,43 @@ class Engine:
             if document.tier == "fallback"
             else replace(result, document=document)
         )
+
+    async def _lookup_cached(
+        self, url: str, options: ScrapeOptions
+    ) -> tuple[ScrapeOptions, Document | None]:
+        # Screenshot files are written per read; a cached document would point at old images.
+        reuse = not options.fresh and not options.screenshots
+        cache_options = self._browser_http.options(self._recovery.options(options), url)
+        cached = await timed("cache_read", self.cache.get(url, cache_options)) if reuse else None
+        if cached is None and reuse and cache_options.browser_recovery:
+            # A batch, evidence or deep-search read is taken with recovery off and cached
+            # under that key. Its ok reading is what this read would get: recovery acts
+            # only on a block (browser_recovery/controller.py).
+            unrecovered = cache_options.model_copy(update={"browser_recovery": False})
+            earlier = await timed("cache_read", self.cache.get(url, unrecovered))
+            if earlier is not None and same_with_recovery(earlier):
+                cached, cache_options = earlier, unrecovered
+        if cached is not None and failed_recovery(cached) and self._checks.recorded_recovery(url):
+            # The origin record below owns this failure. A later success on another URL
+            # clears it too; an old blocked row in SQLite must not resurrect it.
+            cached = None
+        return cache_options, cached
+
+    async def _recent_recovery(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        retry_on_block: bool,
+        *,
+        refused: Document | None = None,
+    ) -> Document | None:
+        if not retry_on_block or not options.browser_recovery or options.screenshots:
+            return None
+        match = self._checks.failed_recovery(url, options, self.gate, refused=refused)
+        if match is None:
+            return None
+        answer, checked_at = match
+        return None if await self.passes.newer_than(url, checked_at) else answer
 
     async def _cached_native(
         self, url: str, options: ScrapeOptions, doc: Document | None
@@ -614,9 +652,16 @@ class Engine:
         return await self._browser_scrape(url, options, deadline)
 
     async def _page_or_copy(
-        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        retry_on_block: bool,
+        cache_options: ScrapeOptions,
     ) -> ScrapeResult:
         """The ladder, then an open or archived copy when the page is blocked or gone."""
+        if (failure := await self._recent_recovery(url, cache_options, retry_on_block)) is not None:
+            return ScrapeResult(failure, remembered_recovery=True)
         try:
             async with watching(url, options):
                 with reader_phase("ordinary"):
@@ -641,9 +686,16 @@ class Engine:
                 raise
             return recovered
         self._retain_batch_refusal(result.document, url, retry_on_block)
-        # An interactive puzzle is a terminal observation. Leave every control untouched.
-        if result.document.block and result.document.block.kind == "verification_widget":
-            return replace(result, stop_recovery=True)
+        if result.document.status == "blocked" and result.document.block:
+            public = self._hint(reddit.explain_block(result.document), url, retry_on_block)
+            failure = await self._recent_recovery(
+                url, cache_options, retry_on_block, refused=public
+            )
+            if failure is not None:
+                return replace(result, document=failure, remembered_recovery=True)
+            # An interactive puzzle is a terminal observation. Leave every control untouched.
+            if result.document.block.kind == "verification_widget":
+                return replace(result, stop_recovery=True)
         async with watching(url, options) if not result.document.ok else nullcontext():
             return await self._after_public(url, options, deadline, result, retry_on_block)
 
@@ -1298,6 +1350,7 @@ class Engine:
                     response,
                     seen_visible=settled.visible_nodes,
                     observed_articles=settled.articles,
+                    numbers=settled.numbers,
                     diagrams=diagrams,
                 )
                 snapshot = await capture_table_rows(

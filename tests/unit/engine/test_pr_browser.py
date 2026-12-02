@@ -92,7 +92,7 @@ async def test_loading_marker_is_honored_after_short_placeholder_grace(
     clock = [0.0]
     observed_loaded = []
 
-    async def evaluate(expression):
+    async def evaluate(expression, mode):
         loaded = clock[0] >= loaded_at
         observed_loaded.append(loaded)
         return {

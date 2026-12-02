@@ -165,6 +165,7 @@ async def inspect_later(  # noqa: PLR0915 - ordered capture with response-identi
                     url,
                     seen_visible=settled.visible_nodes,
                     observed_articles=settled.articles,
+                    numbers=settled.numbers,
                     diagrams=diagrams,
                 )
                 if normalize_url(snapshot.final_url) != normalize_url(response_url):

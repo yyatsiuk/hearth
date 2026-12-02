@@ -19,12 +19,55 @@ def _rows(node: ContentNode) -> list[ContentNode]:
     return [row for child in node.children if child.tag != "table" for row in _rows(child)]
 
 
-def _row_groups(node: ContentNode) -> Iterator[list[ContentNode]]:
+def _section_cells(
+    section: ContentNode, render: Callable[[ContentNode], str]
+) -> list[list[tuple[str, str, str]]]:
+    # Compare the emitted values (including links) and spans; a sortable header can have
+    # extra presentation wrappers around the same labels as its footer copy (DataTables).
+    return [
+        [
+            (render(c).strip(), c.attrs.get("colspan", "1"), c.attrs.get("rowspan", "1"))
+            for c in row.children
+            if c.tag in {"th", "td"}
+        ]
+        for row in _rows(section)
+    ]
+
+
+def _header_section(table: ContentNode) -> ContentNode | None:
+    header = next((c for c in table.children if c.tag == "thead"), None)
+    if header:
+        return header
+    # Native tables may put their column headings in the first ordinary row.
+    first = next((c for c in table.children if c.tag in {"tr", "tbody"}), None)
+    if first and first.tag == "tbody":
+        first = next((c for c in first.children if c.tag == "tr"), None)
+    cells = [c for c in first.children if c.tag in {"th", "td"}] if first else []
+    return (
+        first
+        if cells
+        and all(c.tag == "th" and c.attrs.get("scope") not in {"row", "rowgroup"} for c in cells)
+        else None
+    )
+
+
+def _row_groups(
+    node: ContentNode, render: Callable[[ContentNode], str]
+) -> Iterator[list[ContentNode]]:
     implicit: list[ContentNode] = []
     for child in node.children:
         if child.tag in {"thead", "tbody", "tfoot"}:
             yield implicit
             implicit = []
+            if (
+                child.tag == "tfoot"
+                and (header := _header_section(node))
+                and not any(
+                    n.tag == "table" for section in (header, child) for n in _descendants(section)
+                )
+                and _section_cells(child, render) == _section_cells(header, render)
+            ):
+                continue
             yield _rows(child)
         elif child.tag != "table":
             implicit.extend(_rows(child))
@@ -178,7 +221,7 @@ def _count_repeated_descriptions(
 
 
 def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
-    groups = list(_row_groups(node))
+    groups = list(_row_groups(node, render))
     rows = [row for group in groups for row in group]
     if not rows:
         return ""

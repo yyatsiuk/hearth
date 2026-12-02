@@ -10,6 +10,7 @@ from playwright.async_api import Page
 
 from hearth.config import SettleSettings
 from hearth.engine.detect import LOADING_TEXT, SECURITY_TITLE
+from hearth.engine.numeric_settle import WATCH_NUMBERS, NumberReading, finish_numbers
 from hearth.engine.page_completeness import EMPTY_RESULT, PENDING_MAIN
 from hearth.engine.reader_world import ReaderWorld, reader_world
 from hearth.engine.scroll_activity import ScrollActivity
@@ -42,6 +43,7 @@ class SettleResult:
     visible_nodes: frozenset[int]
     articles: ArticleHistory = field(default_factory=ArticleHistory)
     scroll_ms: int = 0
+    numbers: tuple[NumberReading, ...] = ()
 
 
 def is_ready(sample: Sample) -> bool:
@@ -71,7 +73,8 @@ def advance(state: SettleState, sample: Sample, settings: SettleSettings) -> Set
     return SettleState(sample.length, stable, done)
 
 
-_SAMPLE = """() => {
+_SAMPLE = """(mode) => {
+    const numbers = globalThis.hearthNumbers ??= (__WATCH_NUMBERS__)(mode);
     const text = document.body?.innerText || '';
     const isDisplayed = element => {
         for (let parent = element; parent; parent = parent.parentElement) {
@@ -135,7 +138,7 @@ _SAMPLE = """() => {
     const loading = indicators.some(element => element.matches(selector)
         && element.getClientRects().length > 0
         && element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
-    return {length: text.length, ready: document.readyState,
+    return {length: text.length, ready: document.readyState, changingNumbers: numbers.pending(),
         awaitingData: emptyArticle
             || new RegExp(__EMPTY_RESULT__, 'im').test(main?.innerText || text),
         // A page can have no root at all during replacement; it is still pending below.
@@ -181,7 +184,8 @@ _SAMPLE = """() => {
 }"""
 
 _SAMPLE = (
-    _SAMPLE.replace("__LOADING__", json.dumps(LOADING_TEXT))
+    _SAMPLE.replace("__WATCH_NUMBERS__", WATCH_NUMBERS)
+    .replace("__LOADING__", json.dumps(LOADING_TEXT))
     .replace("__SECURITY_TITLE__", json.dumps(SECURITY_TITLE))
     .replace("__EMPTY_RESULT__", json.dumps(EMPTY_RESULT))
     .replace("__PENDING_MAIN__", PENDING_MAIN)
@@ -207,6 +211,7 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
     settings: SettleSettings,
     deadline: float,
     *,
+    mode: Mode = "main",
     activity: ScrollActivity | None = None,
     before_scroll: bool = False,
     stop_on_check: Callable[[], bool] | None = None,
@@ -224,12 +229,13 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
     #   placeholder section), so the page has already been still since the pre-scroll sample.
     early = max(2, settings.stable_samples - 1)
     while not state.done and time.monotonic() < deadline:
-        data = await world.evaluate(_SAMPLE)
+        data = await world.evaluate(_SAMPLE, mode)
         scroll_pending = activity is not None and activity.pending(
             data["length"], data["height"], data["pendingSections"]
         )
         pending = (
-            data.get("pending", False)
+            data.get("changingNumbers", False)
+            or data.get("pending", False)
             or (data.get("awaitingData", False) and data_pending is not None and data_pending())
             or (activity is not None and data.get("pendingCode", False))
             or scroll_pending
@@ -335,15 +341,20 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
                 world,
                 glance_settings(settings),
                 deadline,
+                mode=mode,
                 before_scroll=True,
                 data_pending=data_pending,
             )
-            return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
+            numbers = await finish_numbers(world, scroll=False)
+            return SettleResult(
+                int((time.monotonic() - start) * 1000), frozenset(), numbers=numbers
+            )
         origin = time.monotonic()
         await _quiesce(
             world,
             settings,
             deadline,
+            mode=mode,
             before_scroll=True,
             origin=origin,
             stop_on_check=stop_on_check,
@@ -353,9 +364,12 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
             "() => (document.documentElement?.scrollHeight ?? 0) > innerHeight"
         )
         if not taller:
-            return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
+            numbers = await finish_numbers(world, scroll=False)
+            return SettleResult(
+                int((time.monotonic() - start) * 1000), frozenset(), numbers=numbers
+            )
         scroll_start = time.monotonic()
-        before = await world.evaluate(_SAMPLE)
+        before = await world.evaluate(_SAMPLE, mode)
         with ScrollActivity(page, before["length"], before["height"]) as activity:
             scrolled = await _scroll(
                 world, settings, deadline, mode, scroll_start, activity, origin
@@ -413,6 +427,7 @@ async def _scroll(
         world,
         settings,
         scroll_deadline,
+        mode=mode,
         activity=activity,
         origin=origin,
     )
@@ -421,11 +436,12 @@ async def _scroll(
     bottom = bottom and await world.evaluate(
         "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
     )
-    await world.evaluate("() => window.scrollTo({top: 0, left: 0, behavior: 'instant'})")
+    numbers = await finish_numbers(world, scroll=True)
     scroll_ms = int((time.monotonic() - scroll_start) * 1000)
     return SettleResult(
         scroll_ms,
         tracker.visible,
         replace(tracker.articles, truncated=True) if virtual and not bottom else tracker.articles,
         scroll_ms,
+        numbers,
     )

@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.snapshot import Node, PageSnapshot, _with_children, text_content, walk
 from hearth.engine.urls import clean_url
+from hearth.engine.widget_chrome import trailing_policy_row
 
 _GROUP = {"div", "section", "header", "ul", "ol"}
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -346,14 +347,19 @@ def _leading_body(nodes: list[Node], drop: set[int]) -> Node | None:
 
 def prune_page_chrome(root: Node, snapshot: PageSnapshot) -> tuple[Node, int]:
     nodes, ends = _document_order(root)
+    policy = trailing_policy_row(nodes, ends, snapshot.final_url)
+    if policy is not None:
+        root = _rewrite(root, {id(policy)}, {})
+        nodes, ends = _document_order(root)
+    policy_count = int(policy is not None)
     headings = [i for i, n in enumerate(nodes) if n.tag == "h1" and _label(n)]
     if len(headings) != 1:
-        return root, 0
+        return root, policy_count
     title = headings[0]
     heading = nodes[title]
     titles = re.split(r"\s+[|\u2013\u2014-]\s+", snapshot.title.casefold())
     if _label(heading) not in {snapshot.title.casefold(), *titles}:
-        return root, 0
+        return root, policy_count
     # A page made of links or form labels has no independent prose body.
     prose = [
         i
@@ -363,7 +369,7 @@ def prune_page_chrome(root: Node, snapshot: PageSnapshot) -> tuple[Node, int]:
         and not _only(nodes[i], {"a", "label"})
     ]
     if not prose:
-        return root, 0
+        return root, policy_count
     prefix = [n for n in nodes[:title] if ends[id(n)] <= title]
     drop = {
         id(n) for n in prefix if _site_links(n, snapshot.final_url) or _empty_search(n, snapshot)
@@ -391,7 +397,7 @@ def prune_page_chrome(root: Node, snapshot: PageSnapshot) -> tuple[Node, int]:
     drop.update(id(n) for n in bars)
     body = _leading_body(nodes[title + 1 :], drop) if document_controls else None
     if not drop:
-        return root, 0
+        return root, policy_count
     replaced = {id(heading): Node("div", children=(heading, body))} if body is not None else {}
     navigation = _navigation(bars)
     if end_bar and navigation:
@@ -401,4 +407,4 @@ def prune_page_chrome(root: Node, snapshot: PageSnapshot) -> tuple[Node, int]:
         replaced[id(end_bar)] = Node("div", children=navigation)
         navigation = ()
     kept = _rewrite(root, drop, replaced)
-    return _with_children(kept, kept.children + navigation), len(drop)
+    return _with_children(kept, kept.children + navigation), len(drop) + policy_count
