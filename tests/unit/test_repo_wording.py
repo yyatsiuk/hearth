@@ -24,7 +24,8 @@ def tracked() -> list[str]:
     if not (ROOT / ".git").exists():
         pytest.skip("requires a git checkout")
     paths = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "src", "tests", "evals"], cwd=ROOT
+        ["git", "ls-files", "-z", "--", "src", "tests", "evals", "scripts"],
+        cwd=ROOT,
     )
     return paths.decode().split("\0")[:-1]
 
