@@ -64,7 +64,7 @@ from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.navigation_check import PendingCheck, navigate
-from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.page_completeness import marked_incomplete
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recent_failures import RecentFailures
@@ -409,6 +409,8 @@ class Engine:
             earlier = await self.cache.get(url, unrecovered)
             if earlier is not None and same_with_recovery(earlier):
                 cached, cache_options = earlier, unrecovered
+        incomplete_copy = cached is not None and cached.ok and marked_incomplete(cached)
+        recent_answer = None
         if (
             not options.fresh
             and retry_on_block
@@ -428,7 +430,9 @@ class Engine:
                 and cached.meta.get("read_instead")
                 else None
             )
-            return ScrapeResult(mark_remote_shopping(recent.answer(url, copy)))
+            recent_answer = ScrapeResult(mark_remote_shopping(recent.answer(url, copy)))
+            if not incomplete_copy:
+                return recent_answer
         if (
             cached
             and retry_on_block
@@ -471,6 +475,10 @@ class Engine:
             reused = ScrapeResult(
                 mark_remote_shopping(read.model_copy(update={"cached": True, "tier": tier}))
             )
+            if incomplete_copy:
+                # The public copy already answered this URL. Even a configured second
+                # reader or a refusal on a sibling URL must not interrupt its continuation.
+                return reused
             if (
                 cached.block
                 and cached.block.kind == "rate_limited"
@@ -497,6 +505,8 @@ class Engine:
                 document = self._hint(reused.document, url, retry_on_block)
                 return replace(reused, document=noted(document, recovered.note))
             result = recovered
+        elif recent_answer is not None:
+            return recent_answer
         else:
             result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
         document = reddit.explain_block(result.document)
@@ -530,7 +540,7 @@ class Engine:
             and not partial
             and not remembered.cached
             and not remembered.meta.get("focused_read")
-            and not any(w.startswith(INCOMPLETE) for w in remembered.diagnostics.warnings)
+            and (not marked_incomplete(remembered) or (remembered.ok and result.replaced is None))
             and remembered.tier != "connected_browser"
         ):
             await self._store_read(url, options, remembered, result)

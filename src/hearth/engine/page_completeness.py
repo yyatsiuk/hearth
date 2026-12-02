@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 from hearth.engine.detect import LOADING_TEXT
 from hearth.engine.snapshot import Node
+from hearth.models import Document
 
 INCOMPLETE = "incomplete: "
 # A standalone empty result is provisional while the main frame is receiving its data.
@@ -42,6 +43,10 @@ _SCOPE = {
 }
 _CHROME = {"navigation", "banner", "contentinfo", "dialog", "complementary", "alertdialog"}
 _SLOT_ATTRS = ("id", "class", "data-test", "data-testid", "data-module-type")
+
+
+def marked_incomplete(document: Document) -> bool:
+    return any(w.startswith(INCOMPLETE) for w in document.diagnostics.warnings)
 
 
 def visible(root: Node) -> Iterator[Node]:
