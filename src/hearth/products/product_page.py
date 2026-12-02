@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Iterator, Mapping
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
@@ -40,9 +41,7 @@ def _text(value: object) -> str | None:
     return " ".join(value.split())[:200] if isinstance(value, str) and value.strip() else None
 
 
-def _single_offer(item: Mapping[str, Any], doc: Document) -> Mapping[str, Any]:
-    offers = item.get("offers")
-    offer = offers[0] if isinstance(offers, list) and len(offers) == 1 else offers
+def _valid_offer(offer: object, doc: Document) -> Mapping[str, Any]:
     if not isinstance(offer, Mapping) or schema_types(offer.get("@type")) != {"Offer"}:
         return {}
     if offer.get("itemOffered") or offer.get("eligibleQuantity") or offer.get("validForMemberTier"):
@@ -64,6 +63,34 @@ def _same_page(row: Listing, doc: Document) -> bool:
     return doc.final_url == row.url
 
 
+def _at_price_terms(offers: object, price: Decimal | None, doc: Document) -> tuple[str, str | None]:
+    """Terms shared by this SKU's offers at the visible price, without choosing a seller."""
+    if price is None or not isinstance(offers, list):
+        return "", None
+    matches = [
+        _valid_offer(entry, doc)
+        for entry in offers
+        if isinstance(entry, Mapping)
+        and entry.get("priceCurrency") == "USD"
+        and plain_amount(entry.get("price")) == price
+    ]
+    active = [
+        entry
+        for entry in matches
+        if not unavailable(_STOCK.get(str(entry.get("availability")).rsplit("/", 1)[-1].casefold()))
+    ]
+    if matches and not active:
+        return "", "Unavailable"
+    terms = {str(entry.get("itemCondition") or "").rsplit("/", 1)[-1] for entry in active}
+    if len(terms) == 1:
+        return next(iter(terms)), None
+    if terms and terms <= {"UsedCondition", "RefurbishedCondition"}:
+        return "UsedCondition", None  # Both belong to the used market.
+    if terms and terms <= {"UsedCondition", "RefurbishedCondition", "DamagedCondition"}:
+        return "NonNewCondition", None
+    return "", None
+
+
 def refine(listing: Listing, doc: Document) -> Listing:
     """Never attach a newly identified variant to its family card's terms."""
     if not doc.ok or not _same_page(listing, doc):
@@ -79,7 +106,10 @@ def refine(listing: Listing, doc: Document) -> Listing:
         return listing
     if listing.source == "target" and str(item.get("sku")) != selected_id(doc.final_url):
         item = {}
-    offer = _single_offer(item, doc)
+    offers = item.get("offers")
+    offer = _valid_offer(
+        offers[0] if isinstance(offers, list) and len(offers) == 1 else offers, doc
+    )
     price = plain_amount(offer.get("price")) if offer.get("priceCurrency") == "USD" else None
     stock = _STOCK.get(str(offer.get("availability")).rsplit("/", 1)[-1].casefold())
     label = "listed price"
@@ -124,19 +154,23 @@ def refine(listing: Listing, doc: Document) -> Listing:
         )
     ):
         merchant = "store"
-    same_card = (
+    same_title = (
         listing.source == "target"
         and not listing.price_range
-        and listing.item_id == selected_id(listing.url)
         and listing.title.casefold() == title.casefold()
-        and listing.sold_by in {None, merchant}
+        and (not merchant or listing.sold_by in {None, merchant})
     )
+    same_card = same_title and listing.item_id == selected_id(listing.url)
     if price is None and not unavailable(stock):
         if same_card and merchant == "store":
             return listing.model_copy(update={"sold_by": merchant})
         return listing
     item_condition = item.get("itemCondition") if offer or "offers" not in item else None
     condition = str(offer.get("itemCondition") or item_condition or "").rsplit("/", 1)[-1]
+    if not offer:
+        shared_condition, shared_stock = _at_price_terms(offers, price, doc)
+        condition = condition or shared_condition
+        stock = stock or shared_stock
     conditions: dict[str, Condition] = {
         "NewCondition": "new",
         "UsedCondition": "used",
@@ -144,6 +178,9 @@ def refine(listing: Listing, doc: Document) -> Listing:
     }
     known_condition = conditions.get(condition)
     card_terms = same_card and listing.price == price
+    # A family card can rule out the named offer even when it cannot confirm the child's stock.
+    card_stock = same_title and listing.price == price and unavailable(listing.stock)
+    keep_stock = not stock and (card_terms or card_stock)
     return Listing(
         source=listing.source,
         store=listing.store,
@@ -156,7 +193,8 @@ def refine(listing: Listing, doc: Document) -> Listing:
         ids=tuple((k, value) for k in ("mpn", "sku", "model") if (value := _text(item.get(k)))),
         price=price if price is not None else listing.price,
         price_label=label,
-        stock=stock,
+        stock=listing.stock if keep_stock else stock,
+        stock_where=listing.stock_where if keep_stock else None,
         condition=known_condition,
         sold_by=merchant,
         condition_text=(

@@ -54,7 +54,7 @@ async def test_a_product_page_settles_the_colour_and_a_refusal_is_reported(
     assert ("walmart", "refused") in statuses
     assert ("target", "ok") in statuses
     text = render(report)
-    assert f"1. $349.99 at Target · online price · new · <{ITEM}>" in text
+    assert f"1. $349.99 at Target · online price · new · seller not stated · <{ITEM}>" in text
     assert "Not stated on most rows: stock, shipping, seller." in text
     assert report.offers[0].not_stated == ("stock", "shipping", "sold_by")
     assert "5 of 6 stores read; Walmart: refused (perimeterx check)." in text.splitlines()[0]
@@ -121,7 +121,7 @@ async def test_a_second_wording_runs_at_the_stores_that_read_when_no_store_page_
     first = render(report).splitlines()[0]
     assert first.endswith(
         'searched "Apple iPhone 17 256GB unlocked", then "Apple iPhone 17" at 5 stores:'
-        " no store page had the first"
+        " no store confirmed the first"
     )
     assert first.startswith("Apple iPhone 17 · 256GB · unlocked · new: 5 of 6 stores read;")
 

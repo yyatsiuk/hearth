@@ -60,7 +60,7 @@ async def test_range_needs_the_selected_items_own_price(monkeypatch: pytest.Monk
         "itemCondition": "https://schema.org/NewCondition",
     }
     reply = await result((family, wrong, used), detail, state=(json.dumps(selected),))
-    assert "lowest $240.00 at Target" in reply
+    assert "$240.00 at Target" in reply and "seller not stated" in reply and "lowest" not in reply
     assert "online price" in reply
     for price in ("125.00", "95.00", "85.00", "12.00"):
         assert f"${price}" not in reply
@@ -97,7 +97,13 @@ async def test_unavailable_and_unpriced_matching_cards_explain_a_store_zero() ->
 async def test_the_requested_pack_is_not_a_bundle_or_a_different_part() -> None:
     q = ProductQuery(model="Luma Pebble 4 pack ZZ4100/A")
     cards = tuple(
-        card(f"Luma Pebble {n}-Pack {part}", price, ITEM.replace("40001", str(i)), "New")
+        card(
+            f"Luma Pebble {n}-Pack {part}",
+            price,
+            ITEM.replace("40001", str(i)),
+            "New",
+            "Sold by Target",
+        )
         for i, (n, part, price) in enumerate(
             [(4, "ZZ4100/A", "$74.00"), (8, "ZZ4100/A", "$60.00"), (4, "ZZ4100/AB", "$50.00")],
             start=45000,
@@ -116,9 +122,13 @@ async def test_the_requested_pack_is_not_a_bundle_or_a_different_part() -> None:
 async def test_jacket_and_hooded_jacket_are_distinct_named_styles() -> None:
     name = "Lumen Ridge Insulated Jacket"
     cards = (
-        card(name, "$190.00", ITEM, "New"),
+        card(name, "$190.00", ITEM, "New", "Sold by Target"),
         card(
-            "Lumen Ridge Hooded Insulated Jacket", "$128.00", ITEM.replace("40001", "40004"), "New"
+            "Lumen Ridge Hooded Insulated Jacket",
+            "$128.00",
+            ITEM.replace("40001", "40004"),
+            "New",
+            "Sold by Target",
         ),
     )
 
@@ -163,6 +173,7 @@ async def test_stock_at_one_store_does_not_withdraw_a_shippable_offer() -> None:
                 "at Example Store",
                 "Free shipping",
                 "New",
+                "Sold by Target",
             ),
         )
     )
@@ -187,8 +198,8 @@ async def test_a_marketplace_condition_badge_overrides_an_unqualified_title() ->
 
 async def test_an_unmarked_store_price_is_not_a_new_price() -> None:
     reply = await result((card(f"{NAME} Black", "$129.00"),))
-    assert "1 with no stated condition" in reply and "0 for this product" in reply
-    assert "$129.00" not in reply
+    assert "1 for this product (1 unconfirmed)" in reply and "lowest" not in reply
+    assert "$129.00 at Target" in reply and "condition and seller not stated" in reply
 
 
 @pytest.mark.parametrize("multiple", [False, True])
@@ -211,7 +222,11 @@ async def test_a_different_priced_offer_cannot_supply_the_displayed_condition(
     }
     body = f"# {NAME} - Black\n\n$129.00\n\nWhen purchased online"
     reply = await result((card(NAME, "$125.00 - $240.00"),), body, state=(json.dumps(selected),))
-    assert "$129.00" not in reply and "1 with no stated condition" in reply
+    assert "lowest" not in reply
+    if multiple:
+        assert "$129.00" not in reply and "refurbished, open box or used" in reply
+    else:
+        assert "$129.00" in reply and "condition and seller not stated" in reply
 
 
 @pytest.mark.parametrize("seller", ["Target", "Example Merchant"])
@@ -232,7 +247,7 @@ async def test_only_first_party_stock_can_default_to_new(seller: str) -> None:
         assert "lowest $180.00 at Target" in reply
         assert "condition not stated; sold by the store" in reply
     else:
-        assert "0 for this product" in reply
+        assert "1 for this product (1 unconfirmed)" in reply and "marketplace seller" in reply
 
 
 async def test_store_default_never_admits_an_unknown_seller_or_older_model() -> None:
@@ -242,7 +257,8 @@ async def test_store_default_never_admits_an_unknown_seller_or_older_model() -> 
         ),
         await result((card("Lumen LX-2100 Black", "$130.00", ITEM, "Sold by Target"),)),
     ]
-    assert all("0 for this product" in reply for reply in replies)
+    assert "1 for this product (1 unconfirmed)" in replies[0] and "lowest" not in replies[0]
+    assert "0 for this product" in replies[1]
 
 
 async def test_a_stated_damaged_condition_is_never_defaulted_to_new() -> None:
@@ -260,6 +276,43 @@ async def test_a_stated_damaged_condition_is_never_defaulted_to_new() -> None:
     }
     reply = await result((card(NAME, "$140.00 - $180.00"),), state=(json.dumps(selected),))
     assert "0 for this product" in reply and "unrecognized condition" in reply
+
+
+@pytest.mark.parametrize(
+    ("terms", "card_labels"),
+    [
+        ([("UsedCondition", "InStock"), ("RefurbishedCondition", "InStock")], ()),
+        ([("NewCondition", "OutOfStock"), ("UsedCondition", "OutOfStock")], ()),
+        ([("NewCondition", "OutOfStock"), ("UsedCondition", "InStock")], ()),
+        ([], ("Out of stock",)),
+        ([], ("Condition: Refurbished", "Sold and shipped by Example Market")),
+    ],
+)
+async def test_non_new_or_unavailable_selected_prices_cannot_be_leads(
+    terms: list[tuple[str, str]], card_labels: tuple[str, ...]
+) -> None:
+    title = f"{NAME} - Black"
+    data = {
+        "@type": "Product",
+        "sku": "40002",
+        "name": title,
+        "offers": [
+            {
+                "@type": "Offer",
+                "priceCurrency": "USD",
+                "price": 129,
+                "itemCondition": condition,
+                "availability": stock,
+            }
+            for condition, stock in terms
+        ],
+    }
+    reply = await result(
+        (card(title, "$129.00", ITEM, *card_labels),),
+        f"# {title}\n\n$129.00\n\nWhen purchased online",
+        state=(json.dumps(data),),
+    )
+    assert "$129.00" not in reply
 
 
 async def test_store_selling_a_like_new_item_cannot_supply_a_new_price() -> None:

@@ -1,5 +1,6 @@
 """The summary, variants, aggregator join and price check on synthetic listings."""
 
+import json
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -8,6 +9,7 @@ from hearth.products.contracts import Listing
 from hearth.products.join import assemble
 from hearth.products.query import ProductQuery
 from hearth.products.render import render
+from hearth.products.reply_json import report_json
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 
@@ -20,6 +22,7 @@ def _row(source: str, store: str, title: str, price: str, **extra: object) -> Li
         "title": title,
         "price": Decimal(price),
         "condition_text": "New",
+        "sold_by": "store",
         "url": f"https://{source}.example.com/p/{abs(hash((title, price, store)))}",
         "ref": ref,
     }
@@ -28,6 +31,47 @@ def _row(source: str, store: str, title: str, price: str, **extra: object) -> Li
 
 SONY = ProductQuery(model="Sony WH-1000XM6", features=("black",))
 BLACK = "Sony WH-1000XM6 Headphones - Black"
+
+
+def test_missing_terms_keep_matching_store_prices_as_leads_only() -> None:
+    name = "Lumen Nova 2 Console"
+    query = ProductQuery(model="Lumen Nova 2")
+    direct = _row("shop", "Shop", name, "210", sold_by="store")
+    leads = (
+        _row(
+            "target", "Target", name, "80", condition_text=None, sold_by=None, regular=Decimal(400)
+        ),
+        _row("target", "Target", name, "90", condition_text="New", sold_by=None),
+        _row("other", "Other", name, "100", condition_text=None, sold_by="marketplace seller"),
+    )
+    excluded = (
+        *(
+            _row("target", "Target", name, "20", condition_text=text, sold_by="marketplace seller")
+            for text in ("Used", "Refurbished", "Open box")
+        ),
+        _row("shop", "Shop", "Lumen Nova 1 Console", "30", condition_text=None),
+        _row("shop", "Shop", name, "40", condition_text=None, price_range=True),
+        _row("shop", "Shop", name, "50", condition_text=None, stock="Out of stock"),
+    )
+    via = _row("bing", "Elsewhere", name, "150", via="Bing Shopping", sold_by="store")
+    report = assemble(query, (direct, via, *leads, *excluded), (), ())
+    assert report.summary and (report.summary.lowest, report.summary.median) == (210, 210)
+    assert report.summary.median_of == 1
+    before, after = render(report).split("not confirmed on a store page:\n")
+    assert "$210.00 at Shop" in before
+    for row, missing in zip(leads, ("condition and seller", "seller", "condition"), strict=True):
+        assert row.url not in before
+        assert any(
+            row.url in line and f"{missing} not stated" in line for line in after.splitlines()
+        )
+    assert "Bing Shopping" in after and via.url in after
+    assert "check: price may be monthly or partial" in after
+    assert all(row.url not in after for row in excluded)
+    data = json.loads(report_json(report))
+    assert all(o.get("unconfirmed_reason") for o in data["offers"] if o["store"] == "Target")
+    only = assemble(query, leads, (), ())
+    assert only.summary is None or only.summary.lowest is only.summary.median is None
+    assert "No confirmed store price" in render(only) and leads[0].url in render(only)
 
 
 def test_summary_counts_only_confirmed_offers_cheapest_first() -> None:
@@ -221,8 +265,21 @@ def test_a_console_with_a_game_the_call_also_found_is_a_bundle() -> None:
 
 
 def test_a_store_with_no_condition_cannot_consume_a_labeled_aggregator_lead() -> None:
-    own = _row("shop", "Shop", BLACK, "199.99", condition_text=None)
+    own = _row("shop", "Shop", BLACK, "199.99", condition_text=None, sold_by=None)
     via = _row("bing", "Shop", BLACK, "199.99", condition="new", via="Bing Shopping")
     report = assemble(SONY, (own, via), (), ())
-    assert report.matched == 1 and report.offers[0].listing.via == "Bing Shopping"
+    assert report.matched == 2
+    assert report.offers[0].unconfirmed_reason == "condition and seller not stated"
+    assert report.offers[1].listing.via == "Bing Shopping"
     assert report.summary is not None and report.summary.lowest is None
+
+
+def test_matching_price_does_not_supply_the_direct_rows_missing_seller() -> None:
+    own = _row("shop", "Shop", BLACK, "199.99", sold_by=None)
+    via = _row("bing", "Shop", BLACK, "199.99", via="Bing Shopping", sold_by="marketplace seller")
+    report = assemble(SONY, (own, via), (), ())
+    assert [(o.listing.via, o.unconfirmed_reason) for o in report.offers] == [
+        (None, "seller not stated"),
+        ("Bing Shopping", None),
+    ]
+    assert report.summary is not None and report.summary.lowest is report.summary.median is None
