@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from contextlib import closing
 from contextvars import Context
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
@@ -128,6 +129,12 @@ def _key(value: object) -> str:
     ).hexdigest()
 
 
+@dataclass(frozen=True)
+class _Sibling:
+    key: str
+    require_source: bool  # An offline projection must still have its original reading.
+
+
 class SQLiteCache:
     def __init__(
         self,
@@ -190,15 +197,18 @@ class SQLiteCache:
         created: float,
         ttl: float,
         source: bytes | None = None,
-        sibling: str | None = None,
+        sibling: _Sibling | None = None,
     ) -> None:
         with self._lock, cache_maintenance.writing(self.path), closing(self._connect()) as conn:
             # An offline projection may finish after a concurrent fresh read.
             if sibling is not None:
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute(
-                    "SELECT created FROM documents WHERE key=?", (sibling,)
+                    "SELECT created FROM documents WHERE key=?", (sibling.key,)
                 ).fetchone()
+                # A 404 may already have replaced the source and itself expired.
+                if sibling.require_source and (row is None or row[0] != created):
+                    return
                 if row and row[0] > created:
                     return
             written = conn.execute(
@@ -214,7 +224,7 @@ class SQLiteCache:
                 # An expired 404 must not expose a PDF from before the file disappeared.
                 if sibling is not None:
                     conn.execute(
-                        "DELETE FROM documents WHERE key=? AND created<?", (sibling, created)
+                        "DELETE FROM documents WHERE key=? AND created<?", (sibling.key, created)
                     )
                 if source is None:
                     conn.execute("DELETE FROM document_inputs WHERE key=?", (key,))
@@ -245,8 +255,14 @@ class SQLiteCache:
         with cache_maintenance.maintenance_turn(self.path) as acquired:
             if not acquired:
                 return False
-            with closing(self._connect()) as conn:
-                return self._prune(conn)
+            try:
+                with closing(self._connect()) as conn:
+                    return self._prune(conn)
+            except sqlite3.OperationalError as exc:
+                # A writer without the cooperative lock may already own SQLite's write lock.
+                if exc.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY:
+                    return False
+                raise
 
     async def maintain(self) -> None:
         try:
@@ -265,10 +281,27 @@ class SQLiteCache:
             await self._maintenance
 
     def _prune(self, conn: sqlite3.Connection) -> bool:
+        conn.execute("PRAGMA busy_timeout=0")
+        conn.execute("PRAGMA secure_delete=ON")
+        with cache_maintenance.writer_probe(self.path, self._lock.locked) as busy:
+            if not cache_maintenance.expire(conn, self._clock(), busy) or not self._evict(
+                conn, busy
+            ):
+                return False
+            # Old frames can contain deleted text even after a passive checkpoint. Retry if
+            # a reader still holds its snapshot, without waiting for its transaction to end.
+            if busy():
+                return False
+            conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+            return not conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+
+    def _evict(self, conn: sqlite3.Connection, busy: Callable[[], bool]) -> bool:
         page_size = conn.execute("PRAGMA page_size").fetchone()[0]
         target = self.settings.max_bytes // page_size
         limit = target
         while True:
+            if busy():
+                return False
             pages = conn.execute("PRAGMA page_count").fetchone()[0]
             free = conn.execute("PRAGMA freelist_count").fetchone()[0]
             live = pages - free
@@ -298,7 +331,7 @@ class SQLiteCache:
             conn.commit()
         # SQLite reuses free pages. Compact only to return excess disk space.
         if pages > target and free:
-            return cache_maintenance.compact(conn, self.path, self._lock.locked)
+            return cache_maintenance.compact(conn, busy, self._lock.locked)
         return True
 
     def _warn_once(self, exc: Exception) -> None:
@@ -330,7 +363,7 @@ class SQLiteCache:
         created: float,
         ttl: float,
         source: bytes | None = None,
-        sibling: str | None = None,
+        sibling: _Sibling | None = None,
     ) -> None:
         try:
             await asyncio.to_thread(self._write, table, key, payload, created, ttl, source, sibling)
@@ -488,7 +521,7 @@ class SQLiteCache:
             document.fetched_at.timestamp(),
             min(ttl, expires - document.fetched_at.timestamp()) if expires is not None else ttl,
             source,
-            ordinary if searching else expanded,
+            _Sibling(ordinary if searching else expanded, require_source=expires is not None),
         )
 
     async def get_search(self, query: str, options: SearchOptions) -> SearchResponse | None:
