@@ -48,7 +48,14 @@ def private_database(path: Path) -> Path:
 
 
 def _lock_file(path: Path, suffix: str) -> IO[bytes]:
-    return open(path.with_name(path.name + suffix), "ab", opener=_private_opener)
+    name = path.with_name(path.name + suffix)
+    try:
+        return open(name, "r+b", opener=_private_opener)
+    except FileNotFoundError:
+        # Set the owner bits even under a restrictive umask, only on first use.
+        with open(name, "ab", opener=_private_opener) as new:
+            os.fchmod(new.fileno(), 0o600)
+        return open(name, "r+b", opener=_private_opener)
 
 
 def _exclusive(file: IO[bytes]) -> bool:

@@ -1,3 +1,4 @@
+import os
 import stat
 from contextlib import closing
 from pathlib import Path
@@ -82,3 +83,19 @@ async def test_doctor_reports_an_unusable_cache_path(
     settings = Settings()
     assert not (await doctor._credit_check(settings)).passed
     assert "could not be read" in doctor._http_first_check(settings).detail
+
+
+def test_first_lock_open_preserves_owner_access_under_a_restrictive_umask(tmp_path: Path) -> None:
+    path = tmp_path / "cache.db"
+    previous = os.umask(0o777)
+    try:
+        cache = SQLiteCache(path)
+        for _ in range(2):
+            with (
+                cache_maintenance.writing(cache.path),
+                cache_maintenance.maintenance_turn(cache.path) as owns,
+            ):
+                assert owns
+    finally:
+        os.umask(previous)
+    assert set(cache_modes(path).values()) == {0o600}
