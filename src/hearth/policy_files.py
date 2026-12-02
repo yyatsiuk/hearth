@@ -1,5 +1,6 @@
 """Validated policy files and identities, independent of secret-bearing settings."""
 
+import errno
 import hashlib
 import ipaddress
 import json
@@ -97,6 +98,7 @@ def policy_token(policy: dict[str, object]) -> str:
 
 type FileStamp = tuple[Path, int, int, int, int, int, int] | tuple[Path]
 MAX_POLICY_BYTES = 64 * 1024
+_NOT_REGULAR = "expected a regular file (no symlinks or special files)"
 
 
 def file_stamp(path: Path) -> FileStamp:
@@ -191,12 +193,16 @@ def _read_policy(path: Path, prefix: str, *, required: bool) -> tuple[bytes, Fil
             raise PolicyError(f"{prefix}: file changed while reading; retry")
         return raw, stamp
     except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            # O_NOFOLLOW met a symlink. Python 3.13+ no longer raises for a loop in
+            # Path.resolve, so a file swapped for a symlink is refused here instead.
+            raise PolicyError(f"{prefix}: {_NOT_REGULAR}") from None
         raise PolicyError(f"{prefix}: {exc.strerror or type(exc).__name__}") from None
 
 
 def _check_regular(mode: int, size: int, prefix: str) -> None:
     if not stat.S_ISREG(mode):
-        raise PolicyError(f"{prefix}: expected a regular file (no symlinks or special files)")
+        raise PolicyError(f"{prefix}: {_NOT_REGULAR}")
     if size > MAX_POLICY_BYTES:
         raise PolicyError(f"{prefix}: exceeds the 64 KB policy file limit")
 

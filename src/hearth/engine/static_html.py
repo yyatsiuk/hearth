@@ -115,6 +115,14 @@ class _Page(_Fragment):
     def unknown_decl(self, data: str) -> None:
         raise ValueError("Unrecognized HTML declaration")
 
+    def parse_html_declaration(self, i: int) -> int:
+        # Python 3.13 parses a non-CDATA "<![...]>" as a bogus comment instead of calling
+        # unknown_decl, so marked sections would read statically there. Refuse them on
+        # every version, as 3.12 does.
+        if self.rawdata.startswith("<![", i) and not self.rawdata.startswith("<![CDATA[", i):
+            raise ValueError("Unrecognized HTML declaration")
+        return int(super().parse_html_declaration(i))
+
 
 def _needs_rendering(tag: str, attrs: Mapping[str, str]) -> bool:
     # Scripts, styling, hidden content and delayed navigation can change what is actually readable.

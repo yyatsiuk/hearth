@@ -221,7 +221,9 @@ async def test_large_index_reads_the_matching_child_first_and_stops_at_the_file_
     seen: list[str] = []
     result = await found(site(payloads, seen), ROOT + "docs/latest/")
     assert result.urls[0] == ROOT + "docs/latest/get-started/"
-    assert seen[2] == "/docs/latest/sitemap.xml"  # robots, the index, then the docs child
+    # Robots, the index, then the docs child in the first concurrent batch. Which of the
+    # batch reaches the host first depends on thread scheduling (it differs on 3.13.13).
+    assert "/docs/latest/sitemap.xml" in seen[2 : 2 + sitemaps.CONCURRENCY]
     assert len([path for path in seen if path != "/robots.txt"]) == 6
     assert any("sitemaps were not read: the cap of 6 sitemap files" in n for n in result.notes)
 
