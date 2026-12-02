@@ -31,9 +31,15 @@ publishers must be represented for the case to reach the grader.
 
 ## Run
 
+Supply a hard-task panel (`PANEL`) with the fields above. For a live run, also supply
+a synced checkout (`TARGET`), a new output directory (`OUT`), a signed-in Claude Code CLI
+with access to the pinned model, and a Python script (`LOCK_RUNNER`) that accepts
+`-- COMMAND ARG...`, runs the command under a shared live-search lock and returns its
+exit status. The wrapper and the measured hard-task panel are not in the repository.
+
 ```sh
-.venv/bin/python evals/tools/real_tasks.py --hard --dry-run
-.venv/bin/python evals/tools/real_tasks.py --hard \
+.venv/bin/python evals/tools/real_tasks.py --hard --panel "$PANEL" --dry-run
+.venv/bin/python evals/tools/real_tasks.py --hard --panel "$PANEL" \
   --checkout "$TARGET" --out "$OUT" --lock-runner "$LOCK_RUNNER"
 ```
 

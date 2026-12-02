@@ -69,9 +69,9 @@ On the original 60 questions, the combined calls completed 24 before and 31 afte
 
 - On the six comparisons, default evidence received 6 → 12 of 18 required URLs in its ten candidates. Deep search displayed 4 → 12 required URLs and supplied 1 → 6 of the 18 answers. The comparison median for default evidence was 2.5 → 6.1 seconds. Each comparison can issue three searches; in this run they ran one after another. They now start together within the client's two query slots and start pacing (measured afterwards on six live comparison questions with the order balanced: about 1.1 s faster per question). The 2.5 → 6.1 s figure predates that change.
 - Holding the final deep rankings, reads and engine snippets fixed, stripping only the labelled page passages lowers complete deep answers from 23 to 14. On the same replies, 22 required facts already appeared in the listings, and 35 appeared with the passages. NASA’s Pluto fact sheet, for example, supplied the requested equatorial diameter in the page passage.
-- Across all three calls on the same candidate replies, keeping the page passages raised complete questions from 25 to 31. Three German government pages had DNS errors in the baseline evidence reads and loaded successfully in the after arm. All three entered the final deep top ten, and their engine snippets already contained the answers. Two had already been answered by baseline evidence. Thus one combined gain on the original panel coincided with a live-site recovery.
+- Across all three calls on the same replies from the revised reader, keeping the page passages raised complete questions from 25 to 31. Three German government pages had DNS errors in the baseline evidence reads and loaded successfully in the after arm. All three entered the final deep top ten, and their engine snippets already contained the answers. Two had already been answered by baseline evidence. Thus one combined gain on the original panel coincided with a live-site recovery.
 - The 48 known-item searches passed in both runs, at identical per-case ranks, with all four site restrictions honored. Median search time was 1.8 s before and 1.6 s after. [Paired ranks and times](known-items.tsv).
-- An actual MCP `tools/list` handshake measured 11,914 → 11,885 characters for the 14-tool set and 6,311 → 6,282 for the four-tool set, serialized as compact JSON. Both shrank by 29 characters. The earlier README numbers of 11,822 and 6,263 were measured on November 19. Ten already-open MCP versions spanning the builds of 2026-11-19 to 2026-11-20 read a cached deep reply from the upgraded daemon. The PID and policy fingerprint stayed stable.
+- An actual MCP `tools/list` handshake measured 11,914 → 11,885 characters for the 14-tool set and 6,311 → 6,282 for the four-tool set, serialized as compact JSON. Both shrank by 29 characters.
 
 ### Remaining misses across all 64 questions
 
@@ -129,7 +129,7 @@ Run from the checkout containing these eval scripts after `uv sync`. This comman
 uv run python evals/tools/research_report.py evals/research/before.jsonl evals/research/after.jsonl
 ```
 
-For a new paired run, give each revision its own home and use one private SearXNG for the pair. The published numbers were measured on the builds of 2026-11-20, which are older than the public repository's first commit, so the command below reproduces the method on any two revisions you have. The recorder listens only on loopback. Both ports must be free.
+For a new paired run, give each revision its own home and use one private SearXNG for the pair. The measurements used two builds from 2026-11-20 that are not included in this tree. Use the command below with two revisions you want to compare. The recorder listens only on loopback. Both ports must be free.
 
 ```sh
 set -eu

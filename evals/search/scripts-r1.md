@@ -1,6 +1,6 @@
 # Search engines by query script, 2026-12-01
 
-The reported Chinese retrieval problem remains unresolved. No tested Chinese mix beat the packaged mix on both relevance and known-item retrieval. The tested replacement tied the defaults on both held-out Chinese questions.
+Chinese retrieval remains weak on known-item searches. No tested Chinese mix beat the packaged mix on both relevance and known-item retrieval. The tested replacement tied the defaults on both held-out Chinese questions.
 
 For ordinary non-Latin queries, the packaged default asks DuckDuckGo Web, Yahoo, Yandex and Naver concurrently. On 2026-12-01, DuckDuckGo Web returned no listings in 12 probes. Yahoo returned 667 listings. Only 11 were on topic, all for Japanese queries. Yandex returned 729 on-topic listings out of 1,070, but only 1/90 in Thai. Naver returned 220/552 on topic, including 95/109 in Korean. In the pinned image `searxng/searxng:2026.11.14-a7128d5d1`, Baidu and Sogou WeChat each had 48 parsing errors across the Chinese, Japanese and Korean panel. Sogou crashed seven times handling redirects. Quark crashed six times and then returned a CAPTCHA. 360Search reported no engine errors but returned nothing on 36/48 questions, including 18/24 Chinese questions. Its other six Chinese answers contained 19 on-topic listings out of 26.
 
@@ -10,17 +10,17 @@ For ordinary non-Latin queries, the packaged default asks DuckDuckGo Web, Yahoo,
 
 - Wrote [84 tuning questions](scripts-tuning.yaml) and [120 held-out questions](scripts-held-out.yaml) before collecting the corresponding results. Half of each language panel asks for a known host and half asks about a topic. Simplified and Traditional Chinese have separate panels. Every recorded query came from an authored case or the existing public control.
 - Used image `searxng/searxng:2026.11.14-a7128d5d1` on loopback port 18972 with its own Compose project. Tested 45 distinct engines. All 19 packaged engines are accounted for. Brave News shared the origin that had just returned 429 to Brave, so it received no request. Wikipedia could not register without a contact URL. The image marks Startpage and Mojeek inactive with proof-of-work challenges.
-- Candidate engines ran first. Healthy CJK specialists received 12 questions in each Chinese variant, Japanese and Korean. Yandex, Yahoo and Naver each received six questions in each Chinese variant, twelve each in Japanese and Korean, and six in each of the other scripts. The three then received six held-out questions and two English controls each. DuckDuckGo Web stopped after twelve empty responses. It was explicitly unavailable when replaying the four-engine defaults after retirement.
+- The candidate engines (alternatives to the packaged mix) ran first. Healthy CJK specialists received 12 questions in each Chinese variant, Japanese and Korean. Yandex, Yahoo and Naver each received six questions in each Chinese variant, twelve each in Japanese and Korean, and six in each of the other scripts. The three then received six held-out questions and two English controls each. DuckDuckGo Web stopped after twelve empty responses. It was explicitly unavailable when replaying the four-engine defaults after retirement.
 - There were 1,636 engine dispatch reservations, including the telemetry pilot. The shortest same-engine interval was 5.100 seconds. Yandex, Yahoo, Naver and Bing News reached 80 each. No further upstream requests were made to those engines. The requested 120 held-out baselines alone would have needed 120 dispatches to each healthy default. Six of the 120 held-out questions and two of the 48 live known-item controls were run. The full held-out panel remains available for a separately budgeted run.
 - On the isolated instance the collector exposed each engine's results and duration before cross-engine fusion. An initial pilot loaded the stock compiled module and omitted that telemetry. Its dispatches still counted. Explicit HTTP failures were recovered from the engine log, and missing answers from healthy engines were remeasured within budget. DuckDuckGo Web returned HTTP 202 with no first-page link twelve times and exposed no duration in JSON. Its CSV times run from dispatch to the dated engine error, 0.132–0.226 seconds. Pixiv ran through the stock single-engine recorder and reports loopback round-trip time. Other timings use the engine timing when available. Tail values from a single attempt describe only that attempt.
-- The case rule looks for a declared subject string in the title, snippet or decoded URL, ignoring case and accents. A known hit additionally needs the expected host and a non-root page unless the case asks for the home page. Across 78 title-only checks, the reviewer agreed with the rule on 50, judged six rule positives unrelated, and could not decide 22 from the title. The sample was stratified by language, engine group and rule outcome. It cannot estimate population error rates. Sogou Videos echoed the whole query in the returned URL even for unrelated titles, which explains its apparent perfect score. In a separate spot check, 360Search returned a relevant tofu title with a synonym missing from the case.
+- The case rule looks for a declared subject string in the title, snippet or decoded URL, ignoring case and accents. A known hit additionally needs the expected host and a non-root page unless the case asks for the home page. Across 78 title-only checks, manual review agreed with the rule on 50, identified six unrelated titles marked positive by the rule, and left 22 undecided. The sample was stratified by language, engine group and rule outcome. It cannot estimate population error rates. Sogou Videos echoed the whole query in the returned URL even for unrelated titles, which explains its apparent perfect score. In a separate spot check, 360Search returned a relevant tofu title with a synonym missing from the case.
 - Mixes used Hearth's fusion and ranking on the same captured engine lists. Timings did not determine those offline rankings. Held-out runs used independent daemons from the two checkouts through a loopback recorder pointing at the isolated SearXNG. Each first engine response was captured once. Subsequent identical requests replayed its payload and observed delay. This controls upstream drift, and it does not measure how long a second independent live search would take.
 
 ## Routing decisions
 
 “Known” counts the expected hosts found in the first ten. The default column is the packaged general mix with DuckDuckGo Web subject to the retirement above.
 
-The Chinese tuning questions separate two effects. On the six topical questions the defaults returned 59/60 on-topic listings. On the six known-item questions they returned 44/60 on topic. The expected hosts ranked 8, 3 and miss in Simplified Chinese and 5, 1 and 6 in Traditional Chinese. The held-out Antikythera article still missed. The November eight-item finding therefore does not establish reliable broad Chinese retrieval on this connection.
+The Chinese tuning questions separate two effects. On the six topical questions the defaults returned 59/60 on-topic listings. On the six known-item questions they returned 44/60 on topic. The expected hosts ranked 8, 3 and miss in Simplified Chinese and 5, 1 and 6 in Traditional Chinese. The held-out Antikythera article still missed.
 
 | Language | Default on topic, known | Candidate on topic, known | Decision |
 |---|---:|---|---|
@@ -179,39 +179,6 @@ Both questions came from [the tuning panel](scripts-tuning.yaml). **A** was `zh-
 
 **Quark repair estimate.** Handle the object-title variant in its card parser and skip an unreadable card while retaining valid siblings. Estimated scope is one engine module, roughly 5–15 production lines and a synthetic mixed-card test. The captures establish the outer title type. Which nested field is suitable for a displayed title, how many valid URLs survive and whether they improve held-out rank still need verification. No engine patch or larger panel ran.
 
-**How the responses were observed.** A private Compose project (`hearth-cn-r1-jkx`) exposed the pinned image on `127.0.0.1:18976` with just these five engines registered. Each query went through `GET /search` with `q`, one explicit `engines` value, `language=all` and `format=json`. An observer at `curl_cffi.requests.AsyncSession.request` collected the response before the stock parser, kept the path and field types, and correlated it with the engine traceback and the returned row count. A one-use reservation gated every outbound HTTP call, including the 360Search warm-up. It made nine upstream requests, at most two per engine. The shortest same-engine start interval was 7.740 s. All three CAPTCHA redirects ended that engine's run without following the redirect. No 429 occurred. The setup allowed extra time to inspect the 360Search warm-up and disabled the unrelated tracker-list download after it prevented the first startup. Teardown removed the container and network. Port 8081 received no requests from this study.
+**How the responses were observed.** An isolated SearXNG container exposed the pinned image on loopback with only the engines under test registered. Each query went through `GET /search` with `q`, one explicit `engines` value, `language=all` and `format=json`. An observer at `curl_cffi.requests.AsyncSession.request` collected the response before the stock parser, kept the path and field types, and correlated it with the engine traceback and the returned row count. A one-use reservation gated every outbound HTTP call, including the 360Search warm-up. It made nine upstream requests, at most two per engine. The shortest same-engine start interval was 7.740 s. All three CAPTCHA redirects ended that engine's run without following the redirect. No 429 occurred. The setup allowed extra time to inspect the 360Search warm-up and disabled the unrelated tracker-list download after it prevented the first startup. Teardown removed the container and network. Port 8081 received no requests from this study.
 
 **Measurement decision.** Without a fixed candidate, the runs on the full 24-question tuning panel and 12 held-out questions, the fusion trials and both general search checks were skipped. No default engine received a query. The new measurements are diagnostic timings only. Relevance, known-item ranks and median/p95 search times for a repaired route remain unmeasured.
-
-<details>
-<summary>First 400 decoded characters received for each query</summary>
-
-The observer took `response.text[:400]` before masking request IDs, addresses, keys, timestamps and signatures. Identical prefixes are shown once. The empty string is the complete body for the indicated responses.
-
-**Baidu A**
-
-```text
-<a href="https://bioc-static.cdn.bcebos.com/pages/ds_svcp.html?logid=[redacted]&amp;ak=[redacted]&amp;backurl=https%3A%2F%2Fwww.baidu.com%2Fs%3Fwd%3D%25E6%2595%2585%25E5%25AE%25AB%25E5%258D%259A%25E7%2589%25A9%25E9%2599%25A2%2B%25E6%2595%25B0%25E5%25AD%2597%25E6%2596%2587%25E7%2589%25A9%25E5%25BA%2593%26rn%3D10%26pn%3D0%26tn%3Djson&amp;ts=[redacted]&amp;sign=[redacted]
-```
-
-**Sogou A**
-
-```text
-<!DOCTYPE html><html data-vtype="default"> <!--nodeserverinfo:[address]--><!--searchhubserverinfo:[address]:11349--><!--uuid:[redacted]><!--xmlLen:94122--> <head><meta http-equiv="X-UA-Compatible" content="IE=Edge"><meta http-equiv="x-dns-prefetch-control" content="on"><meta charset="utf-8"><meta name="referrer" content="always"><meta name="viewport" content="widt
-```
-
-**Sogou B**
-
-```text
-Redirecting to <a href="https://www.sogou.com/captcha/?m=1&amp;antip=web_hd&amp;from=%2Fsogou%3Fquery%3D%25E5%259C%258B%25E7%25AB%258B%25E6%2595%2585%25E5%25AE%25AE%25E5%258D%259A%25E7%2589%25A9%25E9%2599%25A2%2B%25E7%25BF%25A0%25E7%258E%2589%25E7%2599%25BD%25E8%258F%259C%26page%3D1&amp;suuid=[redacted]">https://www.sogou.com/captcha/?m=1&amp;antip=web_hd&amp;from=%2Fsogo
-```
-
-**Quark A and B**
-
-```text
-<div ad_dot_url="" ad_display_dot="" ad_seid="" ad_aid="" class="cpc-card cpc_img c-container ad-wolong-container ad-dot-container " cpc_img="0" id="" name="cpc_img" click_area="idea_id"><style id="ad[kx]">div.cpc_img{position:relative;padding:0}div.cpc_img .pic-img{display:block;width:100%;font-size:0;line-height:0;border-radius:0}div.cpc_img .cpc-img-ad{height:18px;width:36px;opacity:.39;backgro
-```
-
-**Sogou WeChat A and B, and 360Search A after warm-up** — `""` (zero characters).
-
-</details>

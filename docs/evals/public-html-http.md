@@ -14,7 +14,7 @@ The November 18, 2026 development sample had 34 URLs on 34 hosts, with 14 histor
 | Redirect outside the selected host, excluded by the capture harness | 0 | 1 |
 | Validated documents produced directly from those HTML responses | 0 | 0 |
 
-A historical refusal alone cannot establish a recovery. Of the three historical wall URLs that now served ordinary HTML, a fresh standard Chrome read matched the reference on one, returned a 403 on one, and timed out on one. The identified reader deferred on all three. The static extractor supplied no document on the one URL blocked in the contemporary Chrome read. The full candidate was not sent back to that URL. The other eleven currently refusing URLs received no second request. The sample cannot establish a current browser-only success rate for the full group.
+A historical refusal alone cannot establish a recovery. Of the three historical wall URLs that now served ordinary HTML, a fresh standard Chrome read matched the reference on one, returned a 403 on one, and timed out on one. The identified reader deferred on all three. The static extractor supplied no document on the one URL blocked in the contemporary Chrome read. The full reader with identified HTTP enabled (the candidate) was not tested on that URL. The other eleven currently refusing URLs received no second request. The sample cannot establish a current browser-only success rate for the full group.
 
 The direct measurements used the production HTTP client, an eight-second budget, the configured machine network policy, an HTML Accept header and no credentials. Raw headers were reduced to those needed for extraction and refusal scoring. The capture harness restricted redirects to the selected host. Production admits each redirect under the machine policy. A direct wall recovery needed the correct page, at least 150 words and a matching reference quote. A control passed when its output contained two of its three reference passages. Status 200 alone earned no credit.
 
@@ -61,6 +61,8 @@ did not establish a speed improvement.
 
 ## Extraction quality and independent checks
 
+The table compares the 2026-11-18 builds with identified HTTP disabled and enabled.
+
 | Frozen quality check | Before | After |
 |---|---:|---:|
 | Scrapinghub precision, 181 articles | 80.06% | 80.06% |
@@ -86,7 +88,7 @@ a recovered blocked page.
 
 ## Reproduction
 
-The live case selection and individual result journals are local benchmark artifacts.
+The original live results are not included in the repository.
 Replicate the archived quality test with the clean checkout and pinned browser
 listed in the [independent article benchmark](../../evals/reader-comparison/independent-articles.md).
 Run the exporter twice, adding `--public-html` for the second run, then run the

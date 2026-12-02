@@ -1,6 +1,6 @@
 # Travel lookup measurements, round 3
 
-The original twelve questions went from 6/12 to 9/12 answered in one or two agent calls on the finished snapshots. A second live run of the Seattle week returned only the Alaska calendar, making the repeat result 8/12. In the separate fixed panel of 21 new trips, 12 were answered on the base and 17 on the candidate. A flight comparison counts as answered when the two sources each supply a dated fare. A hotel comparison requires a numerical difference between comparable rates.
+The original twelve questions went from 6/12 to 9/12 answered in one or two agent calls on the finished snapshots. A second live run of the Seattle week returned only the Alaska calendar, making the repeat result 8/12. In the separate fixed panel of 21 new trips, the reader answered 12 before the changes and 17 after. A flight comparison counts as answered when the two sources each supply a dated fare. A hotel comparison requires a numerical difference between comparable rates.
 
 Across 39 dated replay inputs, displayed offer rows rose from 86 to 161. These inputs include the original tasks, the new panel, and comparison and fallback cases. All 181 offer-to-card checks passed, including both sources wherever a row claimed agreement. All 101 daily prices and 23 additional comparison amounts or calendar minima passed their checks. The historical replay retained all 109 offer rows.
 

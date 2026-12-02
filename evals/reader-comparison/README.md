@@ -2,7 +2,7 @@
 
 On the 106 expected-readable pages with an archived attempt by all four readers, Hearth passed every check on 102, Firecrawl on 72, wigolo on 59 and PageSift on 48. The pages and checks are Hearth's own development suite, and the other readers' versions, settings and cache state were not pinned (see the conditions below). Firecrawl returned text on all 106 and had the highest required-passage recall at 98.6%. Hearth returned text on 104 and had 97.2% recall. Firecrawl missed a full pass on 17 pages solely because it retained text the case marked for removal. No reader had the best result on every page type.
 
-**Independent result.** On Scrapinghub’s 181 archived articles, Hearth scored 89.9% F1 (82.4% precision, 99.1% recall), below Readability.js at 94.7% and Trafilatura at 95.8%, with the highest recall of the three. Whole-article precision counts the comments, captions and headlines Hearth keeps on purpose as extra text, along with site boilerplate it still misses. [Independent benchmark, measurements and reproduction](independent-articles.md)
+**Independent result.** In the 2026-11-19 Chrome 158 run on Scrapinghub’s 181 archived articles, Hearth scored 90.18% F1 (82.75% precision, 99.07% recall), below Readability.js at 94.7% and Trafilatura at 95.8%, with the highest recall of the three. Whole-article precision counts the comments, captions and headlines Hearth keeps on purpose as extra text, along with site boilerplate it still misses. [Benchmark summary](../../docs/BENCHMARKS.md) · [Measurements and reproduction](independent-articles.md)
 
 [Full results by page type, per-reader coverage and recorded duration](2026-11-17.md) · [Download the per-case scores](2026-11-17.csv)
 
@@ -39,7 +39,7 @@ For a new comparison, capture each reader's full Markdown as `<case-id>.md` and 
 
 ## What the scores tell us
 
-The suite has 129 public cases. Of the 108 expected-readable pages, 106 have four-way coverage. The two missing Firecrawl captures are PDFs. Of the 21 other cases, 11 have four-way coverage. Firecrawl has no archived records for the ten error cases. Four explicit Firecrawl provider refusals have metadata and no Markdown and count as observed attempts. These four readers have 504 observed case/reader pairs. Missing Firecrawl records have unknown outcomes and an unknown reason for absence.
+The suite had 129 public cases on 2026-11-17. Of the 108 expected-readable pages, 106 have four-way coverage. The two missing Firecrawl captures are PDFs. Of the 21 other cases, 11 have four-way coverage. Firecrawl has no archived records for the ten error cases. Four explicit Firecrawl provider refusals have metadata and no Markdown and count as observed attempts. These four readers have 504 observed case/reader pairs. Missing Firecrawl records have unknown outcomes and an unknown reason for absence.
 
 - **Full pass** requires the expected status, every reference passage, every applicable Markdown structure check, zero listed boilerplate markers and no execution error. Each page gets one vote. This measures the known checks. Unmarked omissions or unwanted passages can still escape detection.
 - **All passages and OK status** requires every reference passage on one page, independent of formatting and unwanted text. Those counts were Hearth 103, Firecrawl 97, wigolo 68 and PageSift 58.
@@ -58,7 +58,7 @@ Structure-only misses occurred on 9 wigolo pages, 7 PageSift pages, 5 Firecrawl 
 
 | Reader | Captures used | Recorded configuration |
 | --- | --- | --- |
-| Hearth | November 16, 2026 UTC, live run `20261116T215652.397271Z-compare-hearth` | Fresh reads, paid fallback disabled, zero reused blocked captures. Predates the new recovery features. |
+| Hearth | November 16, 2026 UTC | Fresh reads, paid fallback disabled, zero reused blocked captures. Browser recovery was unavailable in the measured build. |
 | wigolo | November 16, final local API exports | Local `/v1/fetch`. The collector requested a 400,000-token cap for full output. Final saved artifacts include selected re-reads. Cache freshness and per-attempt version were unrecorded. |
 | PageSift | November 16, local API exports | Local `/v2/scrape`, Markdown requested, 90-second client timeout. Optional OCR and deployment configuration were unrecorded. |
 | Firecrawl | November 15 UTC, hosted results | 117 source URLs match the current case URLs. Request metadata records status, duration and capture time. The exact service build, cache state and request options for this archive are unknown. |
@@ -93,16 +93,16 @@ Frozen input SHA-256 digests for that larger comparison:
 | Public difficult PDFs | `188fea2eea57176a5b6b17cf7b4932558fe873ddde0f17f1d32b9e0d3ec1558c` |
 | Committed public search queries | `5531e87473853292bd86c5e612be1c40664860676959b70d189a9c2890a00015` |
 
-## Features relevant to engineers
+## Reader features and measurements
 
-| Feature | Hearth on main | Rival evidence |
-| --- | --- | --- |
-| Read public documentation, discussions and code | CLI and MCP ship today. On 18 matched documentation pages, Hearth passed 18, wigolo 13, PageSift 12 and Firecrawl 11. | All four produced Markdown in the archived comparison. |
-| Try another route on a blocked page | Optional automatic browser recovery, retained recovery cookies and a budgeted Firecrawl fallback are shipped. Repeat-visit gains from retained cookies remain unmeasured. | wigolo documents HTTP and browser reading. PageSift documents adaptive capture. Hosted Firecrawl offers separate browser sessions. There is no four-way protected-page result yet. |
-| Read an application using an existing login | A granted Chrome origin can be read automatically after a detected login through normal CLI/MCP. Verified against a local Django admin and a JavaScript fixture. External SaaS coverage and passive saving of pages a user visits remain open. | wigolo documents authenticated reads using a stored session. Firecrawl offers managed persistent browser profiles. These are different session environments. |
-| Read PDFs and scanned documents | Native PDF text and bounded long-document reads ship. Scanned-page OCR and remote range reading remain open. | PageSift and Firecrawl document OCR. PageSift's archived endpoint passed zero of seven matched PDFs. Its OCR configuration is unknown. |
-| Public copies of unavailable pages | Internet Archive copies and OpenAlex DOI lookup ship. Dated archive copies yielded 22 results in one 162-page run, 20 containing a reference quote. The DOI route had zero live wins in that panel. | No matched rival measurements for these copy routes. |
-| Platform-specific sources | GitHub, Hacker News, Stack Exchange and other site APIs ship. A failed or exhausted API can fall back to ordinary page reading. The proposed WordPress, Discourse, MediaWiki, Substack and OpenReview routes, plus project-repository fallback for a blocked docs site, remain open. | The general reader suite includes platform URLs. It does not isolate adapter success. |
-| Speed, alternate browser drivers and remaining gaps | The optional [public HTML reader](../../docs/evals/public-html-http.md) accepts simple static pages directly and can render an already received response in Chrome. Generic embedded-page-data recovery remains open. Optional browser-like HTTP shipped for typed files, with zero gains in its one valid pilot pair. The alternative driver experiment closed without adoption. Learning the best fetch route per host, snippet-only recovery and the macOS hidden-Chrome Dock behavior remain open. Reddit API setup remains deferred. | wigolo and PageSift document HTTP-first or adaptive reading. Archived speed and feature documentation cannot establish a speedup for Hearth. |
+| Feature | What was measured |
+| --- | --- |
+| Public documentation | On 18 matched documentation pages, Hearth passed 18, wigolo 13, PageSift 12 and Firecrawl 11. [2026-11-17 comparison](2026-11-17.md) |
+| Browser recovery | Five of 13 pages blocked in both baseline reads yielded relevant text in the [48-host recovery study](../../docs/evals/browser-recovery-2026-11-17.md). Repeat-visit gains from retained cookies were unmeasured. |
+| Signed-in pages | The connected reader used an explicitly granted Chrome origin after a detected login. The checks used a local Django admin and a JavaScript fixture. [Connected browser](../../docs/CONNECTED_BROWSER.md) |
+| PDF reading | On 104 problem PDFs, Hearth recovered text on 42/42 earlier parser failures or timeouts, including 37 complete documents. Scanned-page OCR uses Vision on macOS. [PDF measurements](../../docs/DESIGN.md#5-the-fetch-ladder) |
+| Platform-specific sources | The general reader comparison includes pages from sites with dedicated API readers. It did not measure how often those readers succeeded on their own. [Site adapters](../../src/hearth/engine/adapters/README.md) |
+| Unavailable pages | Dated archive copies yielded 22 results in one 162-page run, 20 containing a reference quote. DOI lookup had zero live wins in that panel. |
+| HTTP reading | The [public HTML reader](../../docs/evals/public-html-http.md) accepted simple static pages directly and could render a received response in Chrome. [Browser-like HTTP for PDFs](../../docs/evals/browser-http-2026-11-17.md) had zero gains in its one valid pair. |
 
 [Hearth access features](../../docs/DESIGN.md#access-features-and-their-evidence) · [wigolo tools](https://wigolo.app/docs/tools/) · [PageSift project](https://github.com/YOLOW92/pagesift) · [Firecrawl document parsing](https://docs.firecrawl.dev/features/document-parsing) · [Firecrawl browser](https://docs.firecrawl.dev/features/browser)

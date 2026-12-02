@@ -2,7 +2,7 @@
 
 The panel covers 39 primary lookups across 30 distinct dated public URLs. It includes source probes and repeated reads during development. All 109 displayed prices matched their original source cards. Four additional daemon-backed hotel and rental lookups returned 15 priced rows. All 15 matched the corresponding room or listing and displayed price in the source Markdown. The complete journal contains 55 public page starts, a maximum of four per site in any rolling hour, a minimum within-site gap of 5.10 seconds and zero reads after the one HTTP 429.
 
-Of the twelve ledger questions, six yielded a dated price answer to their central question in one or two agent calls: the JFK nonstop, London return, Lisbon hotel, Tahoe home, LAX SUV and London–Paris train. Four yielded a qualified answer: priced Tokyo carriers without an exhaustive route schedule, Alaska’s own calendar, Louvre distance without a walking route, and Zephyr quotes with different rooms or availability. The remaining two asked about airline policy and government entry requirements.
+Of the twelve questions, six yielded a dated price answer to their central question in one or two agent calls: the JFK nonstop, London return, Lisbon hotel, Tahoe home, LAX SUV and London–Paris train. Four yielded a qualified answer: priced Tokyo carriers without an exhaustive route schedule, Alaska’s own calendar, Louvre distance without a walking route, and Zephyr quotes with different rooms or availability. The remaining two asked about airline policy and government entry requirements.
 
 ## What qualifies
 
@@ -42,19 +42,19 @@ A row needs a current public source, the requested trip and a price attached to 
 
 ## Comparison with November 20
 
-Both renderers also read the twenty original documents at their captured URLs. Each of the eight KAYAK documents had an unfinished-results marker. The base renderer had printed five fares on each. The revised renderer withheld all forty. All twelve Booking documents continued to return five rooms from Markdown alone. All 60 previously displayed property, room and price triples remained in the revised eligible lists. The earlier audit’s 100/100 card matches tested association with visible prices. It did not test whether the upstream search had finished. [Original measurement](availability-2026-11-20.md)
+The base renderer (November 20) and the revised renderer (November 23) each read the twenty original documents at their captured URLs. Each of the eight KAYAK documents had an unfinished-results marker. The base renderer had printed five fares on each. The revised renderer withheld all forty. All twelve Booking documents continued to return five rooms from Markdown alone. All 60 previously displayed property, room and price triples remained in the revised eligible lists. The earlier audit’s 100/100 card matches tested association with visible prices. It did not test whether the upstream search had finished. [Original measurement](availability-2026-11-20.md)
 
 
 ## The twelve November 23 tasks
 
 A call here means one agent request. A one-way comparison can read two sources inside that request. The published panel identifies repeated engineering probes separately from the calls a traveler needs. Prices are observations for the specified future dates.
 
-| Ledger question | Previous calls | Calls on the revised path | What the evidence answers |
+| Question | Previous calls | Calls on the revised path | What the evidence answers |
 |---|---:|---:|---|
 | 1. SFO–JFK cheapest nonstop, Jan 15 | 2 | 1 with `max_stops=0, compare=true` | The final same-minute sample identified 14 matching fares, with American lowest at $173. Six were omitted, including JetBlue at $166 versus Google’s $173. Only loaded, eligible schedules qualify. |
 | 2. SFO–LHR return, Feb 10–17 | 2 | 1 with `max_stops=1` | The completed search returned 50 eligible fares from $577. One Scandinavian Airlines Light fare showed 16h 55m out, with 4h 25m in Copenhagen, and 16h 10m back, with 3h 10m there. A second seller did not confirm the paired itinerary. |
 | 3. SFO–Tokyo nonstop return, Jan 25–Feb 1 | 4 | 2, one per airport | HND returned ANA from $1,092 with both directions, durations, fare brand and bags. Narita returned ZIPAIR from $665, 11h 10m out and 9h 20m back, with carry-on included. The source applied the $1,800 cap. Priced cards can identify bookable carriers on these dates. The full list of airlines serving Tokyo requires a schedule source. |
-| 4. SFO–SEA cheapest day, Jan 11–17 | 8 | 1 calendar | Alaska’s seven cells gave four $89 dates, Jan 11–14. The original ledger also found a $67 connecting Frontier flight. The Alaska calendar cannot answer the market-wide minimum or guarantee nonstop. |
+| 4. SFO–SEA cheapest day, Jan 11–17 | 8 | 1 calendar | Alaska’s seven cells gave four $89 dates, Jan 11–14. The earlier lookup also found a $67 connecting Frontier flight. The Alaska calendar cannot answer the market-wide minimum or guarantee nonstop. |
 | 5. Lisbon hotel for two, Feb 9–12, free cancellation, rating ≥8, $150/night | 4 | 1 | The lowest qualifying room was a queen with shared bathroom at Saldanha 63 Guest House. $167.85 plus $26.36 in listed extras came to $194.21, $64.74 per night. Its $8.09 of included charges was already in the quote. The card gave 8.1/10 from 42 reviews, 1.4 miles from downtown and a Feb 2 cancellation deadline. |
 | 6. Paris hotel with breakfast, ten minutes on foot from the Louvre, Mar 5–7 | 4 | 1 for radius and breakfast | Hôtel du Pont Neuf’s double room was 0.2 miles from the Louvre, $291.54 plus $69.98, or $361.52 for two nights. The source gives distance. A ten-minute walking route remains unverified. |
 | 7. Hotel Zephyr direct versus Booking, Jan 22–24 | 7 | 1 named lookup + 1 direct read | At 16:09 Booking quoted a $363 Standard King. The direct site had a $182/night Deluxe King. They were different rooms. The later exact-name Booking card explicitly said the property was unavailable on its site for those dates. Both quotes carry their own read times. |
@@ -72,9 +72,9 @@ For rentals, Paris illustrated the place constraint. Eighteen dated Airbnb cards
 
 ## Measurement method
 
-The public reader in a separate checkout opened each dated URL in a background tab. The capture journal recorded the start before dispatch, including unsuccessful reads and the independent source. No web search or paid fallback was used. An hourly check grouped starts by site, and a 429 ended collection on that site. Source apps made their own normal subresource requests. Reading an already-delivered JSON response or rescoring saved bytes did not open another URL.
+The public reader opened each dated URL in a background tab. The capture journal recorded the start before dispatch, including unsuccessful reads and the independent source. No web search or paid fallback was used. An hourly check grouped starts by site, and a 429 ended collection on that site. Source apps made their own normal subresource requests. Reading an already-delivered JSON response or rescoring saved bytes did not open another URL.
 
-The panel renders the revised options from each observed document and, where retained, that **same read’s** DOM and completed responses. Early exploratory documents can therefore be scored against a later parser. Missing captures remain missing. The product’s response listener reads only completed KAYAK poll or Eurostar journey responses already received by the public page. The measurements also include direct calls through the CLI and the MCP tool over the scratch daemon.
+The panel renders the revised options from each observed document and, where retained, that **same read’s** DOM and completed responses. Early exploratory documents can therefore be scored against a later parser. Missing captures remain missing. The product’s response listener reads only completed KAYAK poll or Eurostar journey responses already received by the public page. The measurements also include direct calls through the CLI and the MCP tool through the daemon.
 
 A separate inspection compared each displayed row to its original card. For hotels it checked the price on the card, the exact unit and dates, the room block, the price in cents, charge arithmetic and the displayed terms. For rentals it inspected the listing URL, guests, nights, place and current price. For flights it checked the selected price anchor, schedule and duration. Opaque flight anchors additionally require the corresponding booking option and dated segments. For cars it checked the selected seller, whole-vehicle amount, model, seats, desk and both search hours. For trains it checked the specific fare button, time, train, class and GBP price. A second script separately checked ordering, caps and other requested filters.
 
@@ -130,9 +130,9 @@ Each link is the exact public URL. Times are UTC on November 23. The reply colum
 
 ## Repeat lookups through MCP
 
-These calls went from the actual MCP registration through the separate checkout's daemon. The source-card panel above retains full DOMs for the earlier reads. The repeat used the daemon’s returned document and saved the exact reply. A repeat can legitimately have different inventory or prices.
+These repeat lookups used the MCP tool and daemon. The source-card panel above retains full DOMs for the earlier reads. The repeat used the daemon’s returned document and saved the exact reply. A repeat can legitimately have different inventory or prices.
 
-| Ledger lookup | UTC read | Rows | Reply chars | First row |
+| Lookup | UTC read | Rows | Reply chars | First row |
 |---|---|---:|---:|---|
 | [H5-mcp](https://www.booking.com/searchresults.html?ss=Lisbon&checkin=2027-02-09&checkout=2027-02-12&group_adults=2&no_rooms=1&group_children=0&selected_currency=USD&nflt=ht_id%3D204%3Bfc%3D2%3Breview_score%3D80%3Bprice%3DUSD-min-150-1&order=price) | 18:09:43 | 5 | 1,688 | 194.21 · 64.74/night · Saldanha 63 Guest House · Queen Room with Shared Bathroom |
 | [H6-mcp](https://www.booking.com/searchresults.html?ss=Louvre%2C+Paris&checkin=2027-03-05&checkout=2027-03-07&group_adults=2&no_rooms=1&group_children=0&selected_currency=USD&nflt=ht_id%3D204%3Bmealplan%3D1%3Bdistance%3D805&order=price) | 18:10:23 | 5 | 1,470 | 361.52 · 180.76/night · Hôtel du Pont Neuf · Double Room |
@@ -169,7 +169,7 @@ On the same final URLs and source bytes, both trees used the five-row default. T
 
 Cars, vacation rentals, trains and calendars had no equivalent base-tool reply. On the captured inputs the revised sole Alaska week answer used 299 / 128 characters / tokens, the Tahoe five-home answer used 1,609 / 597 and the five Eurostar fares used 717 / 295. The hotel and return-flight rows can cost more because they retain room terms, charge arithmetic or two full legs.
 
-## Hearth problems
+## Failed and partial reads
 
 | Public reads | What happened |
 |---|---|
@@ -185,18 +185,6 @@ Cars, vacation rentals, trains and calendars had no equivalent base-tool reply. 
 | [Rail](https://www.eurostar.com/search/uk-en?origin=7015400&destination=8727100&adult=1&outbound=2027-02-12) · [Rail-wait](https://www.eurostar.com/search/uk-en?origin=7015400&destination=8727100&adult=1&outbound=2027-02-12) · [Rail-rev](https://www.eurostar.com/search/uk-en?origin=8727100&destination=7015400&adult=1&outbound=2027-02-15) | The first Eurostar read was still finding times. Two early probes produced a timetable but retained no matching adult pricing response. An enabled fare button and the completed price response were both needed. |
 | [R8](https://www.airbnb.com/s/South%20Lake%20Tahoe/homes?checkin=2027-01-29&checkout=2027-02-01&adults=4&room_types%5B%5D=Entire+home%2Fapt&currency=USD&price_max=400) · [R5](https://www.airbnb.com/s/Paris/homes?checkin=2027-03-05&checkout=2027-03-07&adults=2&room_types%5B%5D=Entire+home%2Fapt&currency=USD&price_max=280) | Tahoe’s detached state described Kingston. Paris cards gave districts or nearby towns without a verified city field. The reader uses only request-bound card information. |
 | [H5](https://www.booking.com/searchresults.html?ss=Lisbon&checkin=2027-02-09&checkout=2027-02-12&group_adults=2&no_rooms=1&group_children=0&selected_currency=USD&nflt=ht_id%3D204%3Bfc%3D2%3Breview_score%3D80%3Bprice%3DUSD-min-150-1&order=price) · [T5](https://www.trip.com/hotels/list?city=1231&checkin=2027-02-09&checkout=2027-02-12&adult=2&children=0&crn=1&curr=USD&locale=en-US) · [H4](https://www.booking.com/searchresults.html?ss=London&checkin=2027-03-16&checkout=2027-03-19&group_adults=2&no_rooms=1&group_children=0&selected_currency=USD&nflt=ht_id%3D204&order=price) · [T4](https://www.trip.com/hotels/list?city=338&checkin=2027-03-16&checkout=2027-03-19&adult=2&children=0&crn=1&curr=USD&locale=en-US) · [H7](https://www.booking.com/searchresults.html?ss=Hotel+Zephyr+San+Francisco&checkin=2027-01-22&checkout=2027-01-24&group_adults=2&no_rooms=1&group_children=0&selected_currency=USD&nflt=ht_id%3D204&order=price) · [D7](https://be.synxis.com/?hotel=64626&arrive=2027-01-22&depart=2027-01-24&adult=2&rooms=1&currency=USD) | Hotel comparison yielded no shared displayed property in the London and Lisbon samples, and different room categories for Zephyr. These reads could not confirm an identical room and total. |
-| [Rail-live](https://www.eurostar.com/search/uk-en?origin=7015400&destination=8727100&adult=1&outbound=2027-02-12) · [Greturn](https://www.google.com/travel/flights/search?tfs=CBwQAhoeEgoyMDI3LTAyLTEwagcIARIDU0ZPcgcIARIDTEhSGh4SCjIwMjctMDItMTdqBwgBEgNMSFJyBwgBEgNTRk9AAUgBcAGAAQGKAQsI____________AZgBAQ&hl=en&curr=USD) | During scratch instrumentation, one extra Eurostar response body expired after the tab closed; the adult journey response had already been retained. Google’s returned body was not JSON. These are recorded observer errors. |
+| [Rail-live](https://www.eurostar.com/search/uk-en?origin=7015400&destination=8727100&adult=1&outbound=2027-02-12) · [Greturn](https://www.google.com/travel/flights/search?tfs=CBwQAhoeEgoyMDI3LTAyLTEwagcIARIDU0ZPcgcIARIDTEhSGh4SCjIwMjctMDItMTdqBwgBEgNMSFJyBwgBEgNTRk9AAUgBcAGAAQGKAQsI____________AZgBAQ&hl=en&curr=USD) | One extra Eurostar response body expired after the tab closed; the adult journey response had already been retained. Google’s returned body was not JSON. These are recorded observer errors. |
 
-## Verification and reproduction
-
-| Check on the separate checkout | Result |
-|---|---|
-| `.venv/bin/python -m pytest -q -p no:cacheprovider tests/unit/test_availability*.py` | 25 passed. Fixtures cover conflicting dates, guests, rooms, prices, seller-specific car totals and daily rates, both flight legs, incomplete pages, filters, rail classes and named unavailability. |
-| `.venv/bin/ruff check .` and `.venv/bin/ruff format --check .` | Both passed. 651 files already matched the formatter. |
-| `.venv/bin/mypy` | Passed on 280 source files. |
-| `pytest -q -p no:cacheprovider -m browser tests/browser/test_availability_ready.py` | One real-Chrome fixture passed. It exercised both a finishing list and a page that stayed pending under the deadline. |
-| Base and revised policy/contract check | Identical policy fingerprint and identical JSON-schema hashes for Document, Health and ScrapeRequest. |
-| Full unit and browser suites | Run separately from the targeted checks above. |
-| Scratch runtime | The daemon was stopped after the reads. No Chrome process retained the scratch profile. |
-
-The run's scripts and evidence index were kept with the run's private captures and are not part of the repository. No third-party page contents are checked into the repository.
+The captures and scripts for these measurements are not included in the repository.

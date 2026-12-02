@@ -47,7 +47,7 @@ Across the 12 hotel comparisons, Trip.com supplied 139 dated, tax-inclusive room
 | Holiday rentals | Airbnb’s URL takes check-in, check-out, adults and `room_types[]=Entire home/apt`. | Alternate dates appeared alongside the requested dates. The public Markdown separated some amounts from their property links. The two city readings could support discovery, with individual listings needing a dated check. Vrbo rate-limited the first read. |
 | Cars | KAYAK’s dated SFO and LAX car pages showed models or classes, suppliers and totals while the search was 50% complete. | Airport pick-up and nearby pick-up differ. The SFO results included a Turo location revealed after booking. The request’s driver age was unconfirmed. Rentalcars returned 400 and Travelocity returned 429. |
 | Rail | National Rail and Trainline accepted journey-planner URLs. | A planner error, timeout or visitor check left both itineraries without a fare. Realtime Trains did not establish priced inventory. |
-| Restaurant tables | OpenTable and Resy have URLs carrying local datetime and party size. | No dated available tables were verified. OpenTable’s retry returned 403, Resy failed and Tock returned San Francisco for two other cities. An owner-authorized read of the relevant origin is a possible next step. |
+| Restaurant tables | OpenTable and Resy have URLs carrying local datetime and party size. | No dated available tables were verified. OpenTable’s retry returned 403, Resy failed and Tock returned San Francisco for two other cities. The user can grant Chrome access to the relevant origin for a connected read. |
 | Event tickets | Dated Ticketmaster artist pages showed 12 Knicks games and 11 Bulls games. The Bulls page confirmed the February 9 Warriors matchup from the search. | The Knicks February 1 event link led to a login wall. A scheduled game and an on-sale date can be read without a seat quote. Discovery can identify an event. Priced inventory needs a readable event page or authorized partner access. |
 | Stock at a shop | Read the merchant’s exact product URL. Hearth already exposes the declared item, price and availability. | At Adafruit, SKU 50 was out of stock at USD 17.50. The name in the second question belonged to SKU 3405, in stock at USD 19.95 for the loose-header variant. The frozen SKU 3400 identified a Raspberry Pi Zero W and remains a failed identity check. A shop’s own declaration and its own visible text are one seller’s evidence. |
 
@@ -70,16 +70,16 @@ A visitor check leaves availability unknown. Follow a returned `hearth unlock "$
 
 ## Programmatic alternatives
 
-| Source | What a lookup could return | What a user would need and what it costs |
+| Source | What a lookup could return | Access and pricing as read on 2026-11-20 |
 |---|---|---|
 | Duffel Flights | Offer requests take passengers and travel segments. A return request can contain both segments. | A Duffel account and production access token. The getting-started guide uses a test token. The US pricing page lists $0.005 per excess search above a 1,500:1 search-to-book ratio and $3 per confirmed order. A lookup-only workload needs its commercial terms confirmed before use. [Offer requests](https://duffel.com/docs/api/v2/offer-requests) · [Access](https://duffel.com/docs/guides/getting-started-with-flights) · [Pricing](https://duffel.com/pricing) |
 | Duffel Stays | A dated accommodation search returns the cheapest available rate. Duffel identifies its total as reliable and warns that room and rate details at this stage can be incomplete. | A production integration approved for Stays. The published price model is profit share on completed stays. The cited page gives no per-search price for a lookup-only account. [Search](https://duffel.com/docs/api/v2/search) · [Pricing](https://duffel.com/pricing) |
 | Expedia Group Rapid Lodging | The Shopping API accepts occupancy and up to 250 property IDs per call. The response includes cancellation and price breakdowns, including amounts payable at the property. A city lookup also needs a property-ID list. | Approved partner, API key, shared secret and production site review. The setup and shopping pages give no public unit price. Obtain commercial terms from the partner manager. [Shopping](https://developers.expediagroup.com/rapid/lodging/shopping/about-shopping-api) · [Partner setup](https://developers.expediagroup.com/rapid/setup) |
-| Amadeus | The current enterprise portal advertises air, hotel and car APIs. | The former self-service production and pricing URLs now announce the portal’s July 17 decommissioning. Enterprise access and a quote would be required. No current self-service quota or fee was verified. [Amadeus portal](https://developers.amadeus.com/pricing) |
+| Amadeus | The current enterprise portal advertises air, hotel and car APIs. | The former self-service production and pricing URLs announced the portal’s July 17 decommissioning. Enterprise access and a quote would be required. No current self-service quota or fee was verified. [Amadeus portal](https://developers.amadeus.com/pricing) |
 | Skyscanner Travel APIs | Flight, hotel and car search. The car API creates a search and polls for vehicle classes and live quotes. | Skyscanner invites established businesses with a large audience to apply and issues API keys. No price for personal lookup use was verified. [Application](https://www.partners.skyscanner.net/affiliates/travel-apis) · [Car searches](https://developers.skyscanner.net/docs/carhire-live-prices/overview) |
 | Ticketmaster | Discovery supplies dated events and purchase URLs. Seat-level or offer availability requires a different agreement. | A Discovery API key has a published default limit of 5,000 calls/day and five/second. The Partner API is restricted to official distribution partners. No per-call commercial price was verified. [Discovery](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2/) · [Partner API](https://developer.ticketmaster.com/products-and-docs/apis/partner/) |
 
-OpenTable's developer portal required a partner sign-in. Trainline Partner Solutions invites commercial enquiries. Airbnb's published software programme is for host-management providers. None of those pages established a public personal key and price for guest-facing inventory. An exact-origin grant can permit an owner-approved URL read in Chrome. It cannot create a quote that the page itself omits. [OpenTable](https://platform.opentable.com/documentation/) · [Trainline](https://tps.thetrainline.com/) · [Airbnb](https://www.airbnb.com/software-partners)
+On 2026-11-20 OpenTable's developer portal required a partner sign-in. Trainline Partner Solutions invites commercial enquiries. Airbnb's published software programme is for host-management providers. None of those pages established a public personal key and price for guest-facing inventory. The user can grant access to an exact origin for a URL read in Chrome. It cannot create a quote that the page itself omits. [OpenTable](https://platform.opentable.com/documentation/) · [Trainline](https://tps.thetrainline.com/) · [Airbnb](https://www.airbnb.com/software-partners)
 
 For a second machine-readable price, evaluate a production offer agreement that permits read-only shopping. Test credentials cannot validate real inventory. A future integration would need protected credential storage, policy-gated and paced requests to the supplier, no order endpoints, and comparable fare or room terms. The travel lookup adds no account, key, paid route or supplier integration.
 
@@ -130,21 +130,6 @@ Seller stock
 ```bash
 hearth scrape 'https://www.adafruit.com/product/3405' --fresh --browser public --no-browser-recovery --no-fallback
 ```
-
-## Checks run on the separate checkout
-
-| Check | Result |
-|---|---|
-| `.venv/bin/python -m pytest -q -p no:cacheprovider tests/unit/test_availability.py tests/unit/test_tool_sets.py` | 11 passed. The fixtures cover complete and incomplete flight pairs, the return-price stage, mismatched currencies and dates, tax labels, current room prices and member-only rooms. |
-| `.venv/bin/ruff check .` and `.venv/bin/ruff format --check .` | Passed. 607 files already formatted. |
-| `.venv/bin/mypy` | Passed on 260 source files. |
-| Existing client contracts | The current tree and ten exported revisions agreed on the machine-policy fingerprint and the JSON schemas for Health and Document. The policy digest began `2d7f2c8a`. |
-| Open-session upgrade in scratch | One actual base-version MCP stdio session stayed open while a private package copy was upgraded. Its original 14-tool listing remained usable. Both versions answered the library call and returned the expected daemon 404 for a well-formed missing job ID. A repeated old-client call retained the new daemon PID. This check used the original agent connection throughout. The isolated daemon stopped afterwards. |
-| CLI and MCP | A public JFK–Paris CLI read and a public London MCP read produced priced rows. On the final entry points, recorded responses also exercised the two-source mode through both CLI and MCP, including the two-fare partial result. |
-| Stable evals | The amounts, inventory and ranking in this panel can change. No live-price assertion was added. The full unit and browser suites were run separately as part of the standard test gates. |
-
-At the tested revision, the original travel tool definition occupied 731 characters of compact JSON in the 15-tool full set. The four-tool set added zero characters for it. The current definition is shared with car sale lookups under `offers`. The change introduces no setting, schema field or daemon endpoint. After the last measurement all four scratch daemon sockets were inactive and the process check found no remaining Chrome process for these profiles.
-
 
 ## Initial panel
 
@@ -359,7 +344,7 @@ At the tested revision, the original travel tool definition occupied 731 charact
 | H12 | 0/5 | 12 Trip.com room totals incl. taxes and fees with USD, dates and occupancy on the property link. 1 exact property-name overlaps among the full Booking cards. Riu Plaza Manhattan Times Square: Booking $907, Trip.com $1057. Travel sellers can use different room or tax terms. 0/5 displayed room prices confirmed with the same room and tax treatment. |
 
 
-## Hearth problems
+## Failed and partial reads
 
 The initial and additional tables identify each failed URL, its status, block kind, word count and the missing evidence. An HTTP 200 alone did not establish a usable price. Expedia, Hotels.com, Vrbo and Travelocity returned HTTP 429. Marriott returned HTTP 403 classified as rate-limited. All five sites stopped at the first limit. Skyscanner showed PerimeterX. SeatGeek showed DataDome. The stock endpoint for SKU 3400 returned 404. The Hilton rates for Tempo and Hilton Garden Inn North returned 403 even after obtaining their property codes from the official city directory. The experimental Google flight encoding and plain Google hotel date parameters returned live pages for the wrong trips. The initial Bulls artist ID and the initial Feather SKU resolved to other items. These were URL or identity mistakes in the experiment.
 
@@ -455,8 +440,8 @@ The initial table also lists each planned request withheld after a rate limit. P
 | [Duffel pricing](https://duffel.com/pricing) | ok · 200 · — | 247 | Supplier pricing including the flight excess-search fee and Stays model. |
 | [Duffel air offers](https://duffel.com/docs/api/v2/offer-requests) | ok · 200 · — | 3294 | Offer requests and fare availability. |
 | [Duffel stays search](https://duffel.com/docs/api/v2/search) | ok · 200 · — | 697 | Stays search results and rate limitations. |
-| [Expedia Rapid shopping](https://developers.expediagroup.com/rapid/lodging/shopping) | ok · 200 · — | 53 | Only a navigation page. A09 provided the shopping contract. |
-| [Expedia Rapid onboarding](https://developers.expediagroup.com/rapid/setup/getting-started) | ok · 200 · — | 34 | Soft not-found page. A10 provided the working setup guide. |
+| [Expedia Rapid shopping](https://developers.expediagroup.com/rapid/lodging/shopping) | ok · 200 · — | 53 | Navigation only. See the Rapid shopping details below. |
+| [Expedia Rapid onboarding](https://developers.expediagroup.com/rapid/setup/getting-started) | ok · 200 · — | 34 | Soft not-found page. See the Rapid requirements below. |
 | [Amadeus production](https://developers.amadeus.com/self-service/apis-docs/guides/developer-guides/moving-to-production/) | ok · 200 · — | 203 | Former self-service route redirected to the enterprise landing page. |
 | [Amadeus pricing](https://developers.amadeus.com/pricing) | ok · 200 · — | 203 | Retired self-service pricing page. No current per-search price. |
 | [Duffel authentication](https://duffel.com/docs/guides/getting-started-with-flights) | ok · 200 · — | 1503 | Getting a test token and creating a flights integration. |

@@ -1,10 +1,13 @@
 # Independent article extraction benchmark
 
-Removing what follows an article's named body, leaving out image lines that repeat nearby text, and reading both of two separate main regions raised precision from **80.06% to 82.36%**, recall from 98.46% to 99.07% and F1 from **88.31% to 89.95%** across the 181 archived articles. Eighty pages gained precision; no page lost precision or recall. MacRumors' article and reader thread matched the previous Markdown byte for byte. GiveWell's two pages lost only their "Previous Post" and "Next Post" links; both discussions were byte-identical.
+On the 2026-11-19 build run with Google Chrome 158, Hearth scored **90.18% F1, 82.75% precision and 99.07% recall** on 181 archived articles. The [benchmark summary](../../docs/BENCHMARKS.md) reports this run.
+
+In the earlier 2026-11-19 comparison with Playwright’s headless Chromium 151, removing text after named article bodies, suppressing repeated image lines and reading separate main regions raised precision from 80.06% to 82.36%, recall from 98.46% to 99.07% and F1 from 88.31% to 89.95%. Eighty pages gained precision. No page lost precision or recall. MacRumors' article and reader thread matched the earlier output byte for byte. GiveWell's two pages lost only their "Previous Post" and "Next Post" links. Both discussions were byte-identical.
 
 | Extractor | F1 | Precision | Recall | Exact article match |
 | --- | ---: | ---: | ---: | ---: |
-| Hearth, article tail, repeated image lines, separate main regions (build of 2026-11-19) | **89.95%** | **82.36%** | **99.07%** | 1.66% |
+| Hearth, 2026-11-19 later build, Google Chrome 158 | **90.18%** | **82.75%** | **99.07%** | 1.66% |
+| Hearth, 2026-11-19 article tail, repeated image lines, separate main regions, Playwright headless Chromium 151 | 89.95% | 82.36% | 99.07% | 1.66% |
 | Hearth, gallery captions and suggested posts (build of 2026-11-17) | 88.31% | 80.06% | 98.46% | 1.66% |
 | Hearth, page title protection (build of 2026-11-17) | 87.79% | 79.20% | 98.46% | 1.66% |
 | Hearth, publisher controls (build of 2026-11-17) | 87.78% | 79.19% | 98.46% | 1.66% |
@@ -18,7 +21,7 @@ The story-list change alone (dropping lists of other stories and unmarked site m
 
 Hearth's separate offline regression suite gave the same scores on all 129 cases before and after both fixes. Eleven Markdown outputs changed. The same 104 of 108 expected-readable pages passed every check. Both revisions had the same two failures against the older accepted record, a timeout on Blind and missing passages on TechCrunch.
 
-The benchmark publisher supplied the saved HTML, reference article bodies, rival predictions and scoring code. We generated Hearth's predictions from all 181 HTML files with Chrome for Testing 156.0.8078.4. The browser had JavaScript and networking disabled. Each page had its own context with a 1280×900 viewport. The archive supplied inline styles only. Hearth's production snapshot and extraction functions generated Markdown. We kept link labels and removed their destinations for comparison with plain article text. All 181 outputs were nonempty. The publisher's original scorer re-scored every system, including Hearth. No live site, login, search, or acquisition latency is measured here. [Pinned dataset and published outputs](https://github.com/scrapinghub/article-extraction-benchmark/tree/4a3bc979f76c0df73cb95fe272e2fc1b96f9f010)
+The benchmark publisher supplied the saved HTML, reference article bodies, rival predictions and scoring code. The 2026-11-17 runs generated Hearth's predictions from all 181 HTML files with Chrome for Testing 156.0.8078.4. The browser had JavaScript and networking disabled. Each page had its own context with a 1280×900 viewport. The archive supplied inline styles only. Hearth's production snapshot and extraction functions generated Markdown. We kept link labels and removed their destinations for comparison with plain article text. All 181 outputs were nonempty. The publisher's original scorer re-scored every system, including Hearth. No live site, login, search, or acquisition latency is measured here. [Pinned dataset and published outputs](https://github.com/scrapinghub/article-extraction-benchmark/tree/4a3bc979f76c0df73cb95fe272e2fc1b96f9f010)
 
 The scorer matches ordered four-word sequences and averages precision and recall across documents, then computes their harmonic mean for F1. Precision measures how much of the returned text belongs to the reference. Recall measures how much of the reference survives. Exact match requires the whole token sequence to agree. This makes extra sentences count even when nobody chose them as boilerplate markers in Hearth's own regression suite. The independent corpus evaluates article bodies only. Engineering docs, forum comments, code blocks and PDF layout have separate requirements. [Scorer](https://github.com/scrapinghub/article-extraction-benchmark/blob/4a3bc979f76c0df73cb95fe272e2fc1b96f9f010/evaluate.py)
 
@@ -150,7 +153,7 @@ The new pass matches the publisher’s Open Graph title to a visible headline an
 
 ## Reproduce
 
-The published numbers were measured on the builds of 2026-11-17 and 2026-11-19, which are older than the public repository's first commit, so the commands below reproduce the method on any Hearth revision you have. Run them from a Hearth checkout with its development dependencies installed. For the recorded browser version, pass its executable path to the exporter with `--chrome`. The default uses Playwright's installed Chromium. The final command runs the publisher's scorer. Keep the predictions outside Hearth's repository because they contain third-party article text.
+The measurements used builds from 2026-11-17 and 2026-11-19 that are not included in this tree. The commands below reproduce the method on your chosen revision. Run them from a Hearth checkout with its development dependencies installed. For the recorded browser version, pass its executable path to the exporter with `--chrome`. The default uses Playwright's installed Chromium. The final command runs the publisher's scorer. Keep the predictions outside Hearth's repository because they contain third-party article text.
 
 ```sh
 dataset="$HOME/.hearth/evals/reader-comparison/scrapinghub-articles-4a3bc97"

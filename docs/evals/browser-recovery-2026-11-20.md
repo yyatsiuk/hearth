@@ -5,8 +5,7 @@ held-out hosts on the build of 2026-11-20. The frozen scorer
 passed on both halves. The content audit credits 23 gains to the recovery
 browser across 11 hosts. All 23 pages carry the same protection label,
 `cloudflare_challenge`. One held-out read returned a page index as successful content.
-After this study browser recovery became the default;
-`[browser_recovery] enabled = false` turns it off.
+Browser recovery is on by default. Set `[browser_recovery] enabled = false` to turn it off.
 
 ## Method and decision rule
 
@@ -122,7 +121,7 @@ after 31 active seconds across the read. The longest of the 23 wins took 28.674 
 to end. The longest accepted marked reading took 30.532 s. Neither threshold comparison
 requires an estimate of when an individual page settled. Future checks can take longer.
 
-On a persistent local 403 fixture, the pre-change 32.042 s comprised 16.079 s inside
+On a persistent local 403 fixture, the baseline time of 32.042 s comprised 16.079 s inside
 the ordinary ladder, 0.001 s between ladder and retry, 0.480 s of setup, 0.283 s from
 inspection start through attachment/admission, 15.065 s settling, 0.036 s from settle
 return to inspection return, and 0.094 s from inspection return through teardown and
@@ -131,22 +130,10 @@ requests to one (4.614 → 1.294 s), as did a reference refusal (2.988 → 1.049
 A bare 403 took one request each time. These are single local measurements. The new
 live p90 is unknown.
 
-## Offline reproduction
+## Study inputs
 
-With `D` set to the study's `recovery-larger-2026-11-20` directory, run the frozen
-scorer from the repository checkout. These commands only read stored rows and manifests.
-
-```sh
-for split in dev holdout; do
-    for baseline in hearth baseline_b; do
-        timeout 60 .venv/bin/python -m evals.walls.score \
-            "$D/runs/$split-01/results.candidate.jsonl" --cases "$D/cases.public.jsonl" \
-            --compare "$D/runs/$split-01/results.$baseline.jsonl" --split "$split"
-    done
-done
-```
-
-Computed SHA-256 digests of the public inputs follow. The rows include the full returned bodies.
+The study inputs are not included in the repository. If you have a copy, compare its files
+with these SHA-256 digests. The result files include the full returned bodies.
 
 | Input | SHA-256 |
 |---|---|

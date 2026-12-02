@@ -48,9 +48,7 @@ The default endpoint is `http://127.0.0.1:8081`. The runner keeps a separate rea
 The free toolset needs `uvx` and network access to its two packages. Tavily needs Node's
 `npx` and a key with credits. [Search setup](../../docs/CONFIGURATION.md#search)
 
-The published runs used the builds of 2026-11-29 (the protocol run) and 2026-11-30, from
-history that predates this repository's first public commit, so those exact builds cannot
-be checked out here. A run tests the current checkout's `.venv/bin/hearth`; to test another
+The published runs used the 2026-11-29 and 2026-11-30 builds, which are not included in this tree. A run tests the current checkout's `.venv/bin/hearth`; to test another
 build, install it in a separate checkout and set `NEUTRAL_HEARTH` to its executable.
 
 ```sh
