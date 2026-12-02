@@ -35,8 +35,8 @@ def headed_ranges(
     return bounds
 
 
-def _families(
-    page: tuple[Block, ...], bounds: dict[Heading, tuple[int, int]]
+def section_families(
+    page: tuple[Block, ...], bounds: dict[Heading, tuple[int, int]], *, signatures: bool = False
 ) -> Iterator[list[Entry]]:
     siblings: dict[tuple[int, int], list[Entry]] = defaultdict(list)
     for h, (start, end) in bounds.items():
@@ -45,12 +45,14 @@ def _families(
         parent = path[depth - 1].number if depth else 0
         siblings[parent, h.level].append((h.title, start, end))
     yield from siblings.values()
+    # A bold command signature may contain italic operands between its outer bold marks.
+    labels_re = re.compile(r"\*\*(.+)\*\*") if signatures else _STRONG
     # Definition lists with short addresses or numbers also use bold standalone labels.
     for _, run in groupby(enumerate(page), key=lambda item: item[1].path):
         labels = []
         end = 0
         for end, block in run:
-            if block.kind == "prose" and (m := _STRONG.fullmatch(block.text.strip())):
+            if block.kind == "prose" and (m := labels_re.fullmatch(block.text.strip())):
                 labels.append((end, m[1]))
         if len(labels) >= 2:
             yield [
@@ -91,7 +93,7 @@ def _fields(page: tuple[Block, ...], entry: Entry) -> set[str]:
 def _candidate_families(
     page: tuple[Block, ...], asked: str, bounds: dict[Heading, tuple[int, int]]
 ) -> Iterator[Family]:
-    for peers in _families(page, bounds):
+    for peers in section_families(page, bounds):
         if len(peers) < 2:
             continue
         named = [

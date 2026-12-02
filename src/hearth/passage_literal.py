@@ -12,9 +12,11 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from hearth.engine.content import _CJK
 from hearth.engine.text_price import shows_price
 from hearth.match_text import LINK_TARGET, compatible
 from hearth.passage_blocks import Block
+from hearth.passage_english import forms
 from hearth.passage_product_facts import product_facts
 from hearth.passage_spelling import (
     NUMBER_GROUPS,
@@ -29,10 +31,10 @@ from hearth.search.words import WORD_OR_MARK
 _QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
 _IDENTIFIER = re.compile(
-    r"--\w+(?:-\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[A-Za-z][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
+    r"--?[A-Za-z]\w*(?:[.-]\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[A-Za-z][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
 )
 _ASKED_TOKEN = re.compile(
-    NUMBER_GROUPS + r"|(?:--|\.)?[^\W_]+(?:(?:[-./'\u2019]|_+)[^\W_]+)*(?:\+\+)?"
+    NUMBER_GROUPS + r"|(?:--?|\.)?[^\W_]+(?:(?:[-./'\u2019]|_+)[^\W_]+)*(?:\+\+)?"
 )
 _VERSION = re.compile(r"v?(\d+(?:\.\d+)+(?:-[a-z\d]+(?:[.-][a-z\d]+)*)?)", re.I)
 _STOP = frozenset(
@@ -90,9 +92,24 @@ def asked_words(query: str) -> list[str]:
     return [query[m.start() : m.end()] for m in _ASKED_TOKEN.finditer(letters)]
 
 
+_SCRIPT_QUESTION = re.compile(
+    r"[?\uff1f]|請問|请问|如何|什麼|什么|為什麼|为什么|怎麼|怎么|どのように|なぜ|"
+    r"(?:ですか|ますか|ましたか|ください|나요|까요|습니까|吗|嗎)[。.]?\s*$"
+)
+
+
+def script_question(query: str) -> bool:
+    return bool(_CJK.search(query) and _SCRIPT_QUESTION.search(query))
+
+
 def asked_terms(query: str) -> Asked:
     quoted = tuple(p for m in _QUOTED.finditer(query) if (p := (m[1] or m[2]).strip()))
     words = _content(asked_words(_QUOTED.sub(" ", query)))
+    if script_question(query):
+        # Words run together with particles and question endings. An unquoted
+        # sentence is not a literal name the page ought to reproduce verbatim.
+        names = [w for w in words if w.isascii() and (distinctive(w) or _technical_pattern(w))]
+        return Asked(tuple(dict.fromkeys((*quoted, *names))), False)
     if not quoted and 0 < len(words) <= _SHORT_WORDS:
         return Asked(tuple(dict.fromkeys(words)), True)
     # Case cannot mark a name in Japanese, and ordinary words in a non-English
@@ -148,14 +165,20 @@ _LONG_FORMS = {short: long for long, shorts in _SHORT_FORMS.items() for short in
 
 
 def _word_forms(word: str) -> tuple[str, ...]:
-    forms = [
-        word,
-        *_SHORT_FORMS.get(word, ()),
-        *((_LONG_FORMS[word],) if word in _LONG_FORMS else ()),
-    ]
-    if word.isalpha() and len(word) > 3:
-        forms.append(word[:-1] if word.endswith("s") else word + "s")
-    return tuple(dict.fromkeys(forms))
+    folded = word.casefold()
+    # Capitalized plural labels ("Paragraphs") already admit a singular in a literal notice.
+    singular = (folded[:-1],) if word.istitle() and folded.endswith("s") else ()
+    return tuple(
+        dict.fromkeys(
+            (
+                folded,
+                *_SHORT_FORMS.get(folded, ()),
+                *((_LONG_FORMS[folded],) if folded in _LONG_FORMS else ()),
+                *forms(word),
+                *singular,
+            )
+        )
+    )
 
 
 def _technical_pattern(term: str) -> re.Pattern[str] | None:
@@ -166,8 +189,8 @@ def _technical_pattern(term: str) -> re.Pattern[str] | None:
         return None  # Ordinary initialisms such as U.S. keep their punctuation-free forms.
     # Signs belong to an identifier: "--flag-name" and "C+++" are different names.
     boundary = r"\w"
-    if term.startswith("--"):
-        boundary = r"[\w-]"
+    if term.startswith("-"):
+        return re.compile(r"(?<![\w-])" + re.escape(term) + r"(?![\w-]|\.\w)", re.I)
     elif term.endswith("++"):
         boundary = r"[\w+]"
     elif "." in term:
@@ -188,7 +211,7 @@ def _found_form(read: str, text: str, term: str) -> str | None:
     if " " + " ".join(words) + " " in text:
         return term
     if len(words) == 1:
-        for form in _word_forms(words[0])[1:]:
+        for form in _word_forms(term)[1:]:
             if f" {form} " in text:
                 return form
         return german_form(term, read)
@@ -212,6 +235,8 @@ def _pattern(term: str) -> re.Pattern[str]:
     term = compatible(term)
     if literal := _literal_pattern(term):
         return literal
+    if len(spellings := forms(term)) > 1:
+        return re.compile(r"(?<!\w)(?:" + "|".join(spellings) + r")(?!\w)", re.I)
     parts = (re.escape(p) for p in _WORDS.findall(term))
     return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(parts) + r"(?![^\W_])", re.I)
 
@@ -366,7 +391,7 @@ def other_forms(markdown: str, asked: Asked) -> tuple[tuple[str, ...], tuple[str
     for term in asked.terms:
         form = _found_form(read, text, term)
         if form and form != compatible(term):
-            forms = ordinary if form.casefold() in _word_forms(term.casefold()) else compounds
+            forms = ordinary if form.casefold() in _word_forms(term) else compounds
             forms.append(form)
     return tuple(ordinary), tuple(compounds)
 

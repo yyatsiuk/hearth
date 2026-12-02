@@ -20,6 +20,7 @@ from hearth.passage_blocks import (
     table_passages,
     without_captions,
 )
+from hearth.passage_english import question_forms
 from hearth.passage_field_values import stated
 from hearth.passage_headed import link_strip
 from hearth.passage_literal import asked_words
@@ -69,7 +70,8 @@ _REFERENCE = re.compile(
 )
 
 
-_OPTION = re.compile(r"(?<![\w-])--[a-z][\w-]*")
+_OPTION = re.compile(r"(?<![\w-])--?[a-z][\w-]*(?:\.[\w-]+)*")
+_DATED_NOUN = re.compile(r"\b(?:what|which) ((?:1[0-9]|20)\d{2}) ([a-zA-Z]+)\b", re.I)
 _UPPER_PHRASE = re.compile(r"(?<!\w)[A-Z]{2,}(?:[ \t]+[A-Z]{2,})+(?!\w)")
 
 
@@ -93,7 +95,9 @@ def _plain(text: str, *, identifiers: bool = False) -> str:
     return text.casefold().replace(r"\_", " ").replace("_", " ")
 
 
-def _pattern(query: str, *, focused: bool = False) -> re.Pattern[str]:
+def _pattern(
+    query: str, *, focused: bool = False, aliases: dict[str, str] | None = None
+) -> re.Pattern[str]:
     plain = _plain(query, identifiers=focused)
     runs: list[str] = []
     if substring_word(plain):
@@ -118,19 +122,19 @@ def _pattern(query: str, *, focused: bool = False) -> re.Pattern[str]:
         terms.update(re.findall(r"\b[b-hj-z]\b", plain))
     if not terms and not runs and not options:
         return re.compile(r"(?!)")
+    if aliases:
+        terms.update(w for w, asked in aliases.items() if asked in terms)
     ordered = sorted(terms, key=lambda w: (-len(w), w))
     # A word of a script written without spaces sits inside a run of letters ("地址" in
     # "大厅地址"): it needs no word boundary, which a spaced word does. A vowel sign is part
     # of a Hindi word: "कर" is not a word of "करें".
     # Match each printed run as a contiguous substring, never as scattered bigrams.
     bare = [re.escape(w) for w in sorted(set(runs), key=lambda w: (-len(w), w))]
-    bounded = [
-        # A plural question can name a singular label ("hooks", "flags").
-        re.escape(w[:-1]) + "s?" if focused and re.fullmatch(r"[a-z]{3,}[^s]s", w) else re.escape(w)
-        for w in ordered
-        if not substring_word(w)
-    ]
-    bare.extend(r"(?<![\w-])" + re.escape(option) + r"(?![\w-])" for option in options)
+    dotted = {w for w in ordered if focused and re.search(r"\w\.\w", w)}
+    bounded = [re.escape(w) for w in ordered if w not in dotted and not substring_word(w)]
+    bare.extend(r"(?<!\w)(?<!\w\.)" + re.escape(w) + r"(?!\w|\.\w)" for w in sorted(dotted))
+
+    bare.extend(r"(?<![\w-])" + re.escape(option) + r"(?![\w-]|\.\w)" for option in options)
     edge = WORD_OR_MARK if not plain.isascii() else r"\w"
     around = f"(?<!{edge})(?:" + "|".join(bounded) + f")(?!{edge})"
     return re.compile("|".join(([around] if bounded else []) + bare))
@@ -161,7 +165,8 @@ def _matcher(
     numbers = any(c.isdecimal() for c in words)
     for phrase in printed:
         words = words.replace(phrase, " ")
-    pattern = _pattern(words, focused=focused)
+    aliases = question_forms(words) if focused else {}
+    pattern = _pattern(words, focused=focused, aliases=aliases)
     upper = [m[0].casefold() for m in _UPPER_PHRASE.finditer(query)] if focused else []
     # "Figure 9" names one figure; its number alone is too short a word to be matched.
     named = (m[0] for m in _REFERENCE.finditer(_plain(query)))
@@ -172,10 +177,9 @@ def _matcher(
     }
 
     query_matches = pattern.findall(_plain(words, identifiers=focused))
-    asked = set(query_matches)
 
     def term(m: re.Match[str]) -> str:
-        return m[0] if not focused or m[0] in asked else m[0] + "s"
+        return aliases.get(m[0], m[0])
 
     query_pairs = set(pairwise(query_matches))
     # "401(k)" names a plan; "$401" in a table is an amount. A number the question does
@@ -625,6 +629,15 @@ def rank(
         # Widely shared words can be a whole question. They give a poor partial
         # match only when the caller also asked about terms the passage misses.
         asked = match(query).terms
+        # "Which 1980 report ...?" identifies one dated work. A second report in
+        # another chapter cannot contribute solely by repeating the requested action.
+        if dated := _DATED_NOUN.search(query):
+            qualifier = match(dated[0]).terms
+            if (
+                qualifier.issubset(best.terms)
+                and len(re.findall(r"\b(?:1[0-9]|20)\d{2}\b", query)) == 1
+            ):
+                ranked = [c for c in ranked if c.section == best.section or dated[1] in c.terms]
         weak = not asked.issubset(best.terms) and (
             set(best.terms) <= evidence.common or len(best.terms) * 3 < len(asked)
         )
