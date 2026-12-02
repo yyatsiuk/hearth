@@ -33,7 +33,7 @@ _MIXED = re.compile(
     r"instacart|shipt|gopuff|uber)",
     re.I,
 )
-_CONDITION = re.compile(r"^(?:used|refurbished|renewed|open box|pre-owned)$", re.I)
+_CONDITION = re.compile(r"^(?:new|brand new|used|refurbished|renewed|open box|pre-owned)$", re.I)
 
 
 def merchant(name: str) -> str:

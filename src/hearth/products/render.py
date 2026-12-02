@@ -21,7 +21,12 @@ def _name(source: str) -> str:
     return shop.name if shop else source
 
 
-_SINGULAR = {"bundles": "bundle", "accessories": "accessory", "other products": "other product"}
+_SINGULAR = {
+    "bundles": "bundle",
+    "accessories": "accessory",
+    "other products": "other product",
+    "price ranges without a selected-item price": "price range without a selected-item price",
+}
 
 
 def _one(name: str, count: int) -> str:
@@ -139,7 +144,7 @@ def _row(index: int, o: Offer, variants: bool) -> str:
     seller = {"store": "sold by the store", "marketplace seller": "marketplace seller"}
     fields = [
         f"{price} at {store}",
-        _sale(o),
+        _sale(o) or row.price_label,
         _condition(o),
         f"{row.stock} at {row.stock_where}" if row.stock and row.stock_where else row.stock,
         row.shipping,
@@ -190,6 +195,7 @@ def _sources(r: ProductReport) -> list[str]:
     read = [
         f"{_name(s.source)}{f', {THROUGH},' if s.owner else ''} {s.read} offers, "
         f"{s.matched} for this product"
+        + (f" ({s.ranges} with only a range, no selected-item price)" if s.ranges else "")
         for s in r.sources
     ]
     seen = {s.source for s in r.sources}

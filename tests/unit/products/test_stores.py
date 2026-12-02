@@ -256,10 +256,17 @@ def test_product_page_title_settles_the_preselected_colour() -> None:
     assert missing_feature(q, row, variant(q, row)) == "black"
     url = "https://www.target.com/p/sony-headphones/-/A-94760871?preselect=94649372"
     title = "Sony WH-1000XM6 Wireless Noise-Canceling Headphones - Black : Target"
-    page = ProductPage(url=url, final_url=url, status="ok", fetched_at=AT, title=title)
+    page = ProductPage(
+        url=url,
+        final_url=url,
+        status="ok",
+        fetched_at=AT,
+        title=title,
+        markdown=f"# {title.removesuffix(' : Target')}\n\n$379.99\n\nWhen purchased online",
+    )
     settled = refine(row, page)
     assert missing_feature(q, settled, variant(q, settled)) is None
-    assert settled.price == row.price and "product page" in settled.ref.locator
+    assert settled.price == Decimal("379.99") and settled.ref.url == url
 
 
 def test_stock_says_a_store_was_named_and_never_which() -> None:

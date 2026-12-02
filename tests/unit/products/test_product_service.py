@@ -30,7 +30,14 @@ async def _read(target: ReadTarget) -> Document:
         )
     if url == ITEM:
         title = "Sony WH-1000XM6 Wireless Noise-Canceling Headphones - Black : Target"
-        return ProductPage(url=url, final_url=url, status="ok", title=title, fetched_at=AT)
+        return ProductPage(
+            url=url,
+            final_url=url,
+            status="ok",
+            title=title,
+            fetched_at=AT,
+            markdown=f"# {title.removesuffix(' : Target')}\n\n$349.99\n\nWhen purchased online",
+        )
     cards = (CARD,) if "target.com" in url else ()
     return ProductPage(url=url, final_url=url, status="ok", cards=cards, fetched_at=AT)
 
@@ -47,7 +54,7 @@ async def test_a_product_page_settles_the_colour_and_a_refusal_is_reported(
     assert ("walmart", "refused") in statuses
     assert ("target", "ok") in statuses
     text = render(report)
-    assert f"1. $349.99 at Target · sale, reg $458.99 · <{ITEM}>" in text
+    assert f"1. $349.99 at Target · online price · <{ITEM}>" in text
     assert "Not stated on most rows: condition, stock, shipping, seller." in text
     assert report.offers[0].not_stated == ("condition", "stock", "shipping", "sold_by")
     assert "5 of 6 stores read; Walmart: refused (perimeterx check)." in text.splitlines()[0]

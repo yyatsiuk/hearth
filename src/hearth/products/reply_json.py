@@ -21,6 +21,7 @@ def _offer(offer: Offer, sources: dict[str, int]) -> dict[str, Any]:
         "at": row.ref.locator,
         "via": row.via,
         "owner_browser": row.owner or None,
+        "price_label": row.price_label,
         "price_range": row.price_range or None,
         "sale": row.sale or None,
         "regular": row.regular,
@@ -73,6 +74,7 @@ def report_json(r: ProductReport) -> str:
         "per_site": {
             s.source: {"read": s.read, "matched": s.matched}
             | ({"owner_browser": True} if s.owner else {})
+            | ({"price_range_only": s.ranges} if s.ranges else {})
             for s in r.sources
         },
         "sources": coverage,

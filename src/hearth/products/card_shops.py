@@ -14,6 +14,7 @@ from hearth.products.rows import (
     PRICE_PIECE,
     absolute,
     after,
+    condition_badge,
     list_price,
     listing,
     membership,
@@ -35,6 +36,7 @@ def _first_price(texts: tuple[str, ...]) -> Decimal | None:
 
 def _common(card: Card) -> dict[str, object]:
     return {
+        "condition_text": condition_badge(card.texts),
         "stock": stock(card.texts),
         "stock_where": stock_where(card.texts),
         "shipping": shipping(card.texts),
@@ -117,11 +119,6 @@ def _split(texts: tuple[str, ...]) -> Decimal | None:
     return _first_price(texts)
 
 
-def _condition_piece(texts: tuple[str, ...]) -> str | None:
-    pattern = re.compile(r"^(?:refurbished|open box|used|renewed|pre-owned)\b", re.I)
-    return next((t for t in texts if pattern.match(t)), None)
-
-
 def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
     name, url = title(card), absolute(page, card.href, "newegg")
     price = _split(card.texts)
@@ -144,7 +141,6 @@ def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular_label="was" if was and was > price else None,
         sale=bool(ends) or bool(was and was > price),
         sale_end=ends,
-        condition_text=_condition_piece(card.texts),
         sold_by=newegg_sellers(page.state).get(item),
         item_id=item,
         **_common(card),

@@ -1,17 +1,18 @@
-"""Settle a card's identity or variant from its product page's own Product data."""
+"""Resolve a search card with a price and variant from the same selected product."""
 
 import json
 import re
 from collections.abc import Iterator, Mapping
+from datetime import date
 from typing import Any
 
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 from hearth.models import Document
 from hearth.products.contracts import Listing, ProductPage
+from hearth.products.stock import unavailable
+from hearth.products.target_price import online_terms, selected_id
+from hearth.products.text import plain_amount
 
-_IDS = (("gtin13", "gtin"), ("gtin12", "gtin"), ("gtin14", "gtin"), ("gtin", "gtin"))
-# Measured 2026-11-26: Target, Walmart and Newegg product pages read through the public reader
-# declared no Product JSON-LD, but their titles name the selected variant ("... - Black : Target").
 _STORE_SUFFIX = re.compile(
     r"\s*[:|-]\s*(?:Target|Walmart\.com|Newegg\.com|B&H Photo Video|Best Buy)\s*$", re.I
 )
@@ -19,6 +20,7 @@ _STOCK = {
     "instock": "In stock",
     "outofstock": "Out of stock",
     "soldout": "Sold out",
+    "discontinued": "Discontinued",
     "preorder": "Pre-order",
     "backorder": "Backordered",
     "limitedavailability": "Limited availability",
@@ -28,7 +30,7 @@ _STOCK = {
 def _products(page: ProductPage) -> Iterator[Mapping[str, Any]]:
     for data in ld_documents(page.state):
         for item in ld_items(data):
-            if schema_types(item.get("@type")) & {"Product", "ProductGroup"}:
+            if "Product" in schema_types(item.get("@type")):
                 yield item
 
 
@@ -38,39 +40,80 @@ def _text(value: object) -> str | None:
     return " ".join(value.split())[:200] if isinstance(value, str) and value.strip() else None
 
 
-def _availability(item: Mapping[str, Any]) -> str | None:
+def _single_offer(item: Mapping[str, Any], doc: Document) -> Mapping[str, Any]:
     offers = item.get("offers")
-    offer = offers[0] if isinstance(offers, list) and offers else offers
-    if not isinstance(offer, Mapping):
-        return None
-    token = str(offer.get("availability", "")).rsplit("/", 1)[-1].casefold()
-    return _STOCK.get(token)
+    offer = offers[0] if isinstance(offers, list) and len(offers) == 1 else offers
+    if not isinstance(offer, Mapping) or schema_types(offer.get("@type")) != {"Offer"}:
+        return {}
+    if offer.get("itemOffered") or offer.get("eligibleQuantity") or offer.get("validForMemberTier"):
+        return {}
+    until = offer.get("priceValidUntil")
+    if until:
+        try:
+            if date.fromisoformat(str(until)) < doc.fetched_at.date():
+                return {}
+        except ValueError:
+            return {}
+    return offer
 
 
-def _title(doc: Document) -> str | None:
-    if not doc.title or not _STORE_SUFFIX.search(doc.title):
-        return None  # Only a title that ends with its store's name is the item's own title.
-    return _text(_STORE_SUFFIX.sub("", doc.title))
+def _same_page(row: Listing, doc: Document) -> bool:
+    if row.source == "target":
+        child = selected_id(row.url)
+        return child is not None and child == selected_id(doc.final_url)
+    return doc.final_url == row.url
 
 
 def refine(listing: Listing, doc: Document) -> Listing:
-    """The page's product name, colour, identifiers and stock, or its own title."""
-    if not isinstance(doc, ProductPage) or not doc.ok:
+    """Never attach a newly identified variant to its family card's terms."""
+    if not isinstance(doc, ProductPage) or not doc.ok or not _same_page(listing, doc):
         return listing
-    items = list(_products(doc))
-    item: Mapping[str, Any] = items[0] if len(items) == 1 else {}
-    ids = [(kind, v) for key, kind in _IDS if (v := _text(item.get(key)))]
-    ids += [(kind, v) for kind in ("mpn", "sku", "model") if (v := _text(item.get(kind)))]
-    name = _text(item.get("name")) or _title(doc)
-    if name is None:
+    title = _text(_STORE_SUFFIX.sub("", doc.title or ""))
+    items = [item for item in _products(doc) if _text(item.get("name")) == title]
+    item = items[0] if len(items) == 1 else {}
+    if not title:
         return listing
-    locator = f"{listing.ref.locator}; product page {json.dumps(doc.url)}"
-    return listing.model_copy(
-        update={
-            "title": name,
-            "colour": _text(item.get("color")) or listing.colour,
-            "ids": tuple(dict.fromkeys((*listing.ids, *ids))),
-            "stock": _availability(item) or listing.stock,
-            "ref": listing.ref.model_copy(update={"locator": locator}),
-        }
+    if listing.source == "target" and str(item.get("sku")) != selected_id(doc.final_url):
+        item = {}
+    offer = _single_offer(item, doc)
+    price = plain_amount(offer.get("price")) if offer.get("priceCurrency") == "USD" else None
+    stock = _STOCK.get(str(offer.get("availability")).rsplit("/", 1)[-1].casefold())
+    label = "listed price"
+    if listing.source == "target":
+        displayed, stated = online_terms(doc, title)
+        if displayed is not None:
+            price, label = displayed, "online price"
+        stock = stated or stock
+    if price is None and not unavailable(stock):
+        return listing
+    condition = str(offer.get("itemCondition", "")).rsplit("/", 1)[-1]
+    seller = _text(offer.get("seller"))
+    return Listing(
+        source=listing.source,
+        store=listing.store,
+        via=listing.via,
+        owner=listing.owner,
+        title=title,
+        url=listing.url,
+        item_id=listing.item_id,
+        colour=_text(item.get("color")),
+        ids=tuple((k, value) for k in ("mpn", "sku", "model") if (value := _text(item.get(k)))),
+        price=price if price is not None else listing.price,
+        price_label=label,
+        stock=stock,
+        condition={
+            "NewCondition": "new",
+            "UsedCondition": "used",
+            "RefurbishedCondition": "refurbished",
+        }.get(condition),
+        sold_by=("store" if seller.casefold() == listing.store.casefold() else "marketplace seller")
+        if seller
+        else None,
+        ref=listing.ref.model_copy(
+            update={
+                "url": doc.url,
+                "read_at": doc.fetched_at,
+                "locator": f"selected product on {json.dumps(doc.url)}",
+            }
+        ),
     )

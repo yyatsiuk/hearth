@@ -20,6 +20,7 @@ from hearth.products.head import LABEL, holds_name, label_name
 from hearth.products.identity import classify, model_words
 from hearth.products.owner import FAILED
 from hearth.products.query import ProductQuery
+from hearth.products.stock import unpriced_reason
 from hearth.products.text import normalize, words
 from hearth.products.variants import condition, missing_feature, variant
 
@@ -67,14 +68,23 @@ def _with_named(q: ProductQuery, offers: list[Offer]) -> list[Offer]:
     return marked
 
 
+def _condition_reason(q: ProductQuery, row: Listing) -> str | None:
+    # A secondary-market search result can describe either a new or a used item.
+    stated = condition(row)
+    if row.via and row.sold_by == "marketplace seller" and stated is None:
+        return "marketplace offers with no stated condition"
+    used = stated in _USED
+    if used != (q.market == "used"):
+        return "refurbished, open box or used" if used else "new"
+    return None
+
+
 def _exclusion(q: ProductQuery, offer: Offer) -> str | None:
     row = offer.listing
     if offer.verdict != "match":
         return _LEFT_OUT[offer.verdict]
-    # Stores label refurbished, open box and used offers; an unlabelled one is sold as new.
-    used = condition(row) in _USED
-    if used != (q.market == "used"):
-        return "refurbished, open box or used" if used else "new"
+    if why := _condition_reason(q, row):
+        return why
     if feature := missing_feature(q, row, offer.variant):
         return f"without {feature!r}"
     carrier = dict(offer.variant).get("carrier")
@@ -84,7 +94,7 @@ def _exclusion(q: ProductQuery, offer: Offer) -> str | None:
     low, high = q.min_price, q.max_price
     if (low is not None and row.price < low) or (high is not None and row.price > high):
         return "outside the price bounds"
-    return None
+    return unpriced_reason(row)
 
 
 def _pinned(q: ProductQuery) -> frozenset[str]:
@@ -353,6 +363,9 @@ def assemble(
     sources = Counter(r.source for r in rows)
     through = {r.source for r in rows if r.owner}
     matched = Counter(o.listing.source for o in confirmed)
+    ranged = Counter(
+        o.listing.source for o in offers if o.verdict == "match" and o.listing.price_range
+    )
     return ProductReport(
         query=q,
         offers_read=len(rows),
@@ -368,7 +381,7 @@ def assemble(
         variants=variants,
         left_out=tuple(sorted(left.items(), key=lambda item: -item[1])),
         sources=tuple(
-            SourceLine(source=s, read=n, matched=matched[s], owner=s in through)
+            SourceLine(source=s, read=n, matched=matched[s], owner=s in through, ranges=ranged[s])
             for s, n in sources.items()
         ),
         coverage=coverage,

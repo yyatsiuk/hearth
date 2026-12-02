@@ -17,6 +17,7 @@ from hearth.products.owner_reads import owner_pages, owner_searches
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS, Shop
+from hearth.products.stock import stock_reasons
 from hearth.products.variants import condition, feature_dimension, missing_feature, variant
 from hearth.products.wording import wordings
 
@@ -159,7 +160,7 @@ def _undecided(q: ProductQuery, row: Listing) -> bool:
     dims = dict(variant(q, row))
     feature = missing_feature(q, row, tuple(dims.items()))
     dimension = feature_dimension(feature) if feature else None
-    return dimension is not None and dimension not in dims
+    return (dimension is not None and dimension not in dims) or (row.price_range and not feature)
 
 
 def _page_url(shop: Shop, row: Listing, owner: OwnerShops | None) -> str | None:
@@ -293,6 +294,32 @@ async def _settle(
     return [refined.get(id(row), row) for row in rows], coverage
 
 
+def _stock_notes(
+    q: ProductQuery,
+    report: ProductReport,
+    searched: list[tuple[ReadTarget, Document | None, Coverage]],
+    shops: Mapping[str, Shop],
+) -> tuple[str, ...]:
+    if any(o.listing.via is None for o in report.offers):
+        return ()
+    found: dict[str, set[str]] = {}
+    for target, doc, _ in searched:
+        if target.source != "bing" and isinstance(doc, ProductPage):
+            found.setdefault(target.source, set()).update(stock_reasons(q, doc))
+    parts = [
+        f"{shops[source].name} ({', '.join(sorted(reasons))})"
+        for source, reasons in found.items()
+        if reasons
+    ]
+    no_match = [
+        shops[s.source].name for s in report.sources if s.source in found and not found[s.source]
+    ]
+    clauses = ["Matching cards: " + ", ".join(parts)] if parts else []
+    if no_match:
+        clauses.append("No matching priced offer on " + ", ".join(no_match))
+    return (" · ".join(clauses) + ".",) if clauses else ()
+
+
 async def research(
     q: ProductQuery,
     read: Read,
@@ -318,6 +345,7 @@ async def research(
     return report.model_copy(
         update={
             "searched": used,
+            "notes": (*report.notes, *_stock_notes(q, report, searched, shops)),
             "second_skipped": skipped,
             "second_stores": again,
             "owner_hint": hint(owner, shops, every),

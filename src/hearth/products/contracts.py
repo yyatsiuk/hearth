@@ -32,23 +32,31 @@ class ProductPage(Document):
     state: tuple[str, ...] = ()
 
 
-class Listing(Frozen):
+class ProductIdentity(Frozen):
+    """Product and variant facts shared by priced and unpriced cards."""
+
+    title: str
+    ids: tuple[tuple[str, str], ...] = ()
+    colour: str | None = None
+    condition: Condition | None = None
+    condition_text: str | None = None
+
+
+class Listing(ProductIdentity):
     """One offer as one page shows it, before identity is decided."""
 
     source: str
     store: str
-    title: str
     price: Decimal
     url: str
     ref: Ref
     via: str | None = None
     price_range: bool = False
+    price_label: str | None = None
     regular: Decimal | None = None
     regular_label: str | None = None
     sale: bool = False
     sale_end: str | None = None
-    condition: Condition | None = None
-    condition_text: str | None = None
     stock: str | None = None
     # The marker for the store the page chose for its stock line, when it names one; never
     # the store itself (engine/own_place.py).
@@ -57,8 +65,6 @@ class Listing(Frozen):
     membership: str | None = None
     sold_by: SoldBy | None = None
     item_id: str | None = None
-    ids: tuple[tuple[str, str], ...] = ()
-    colour: str | None = None
     list_price: Decimal | None = None
     # Read through the user's own browser (a configured connected shop), not the public reader.
     owner: bool = False
@@ -109,6 +115,7 @@ class SourceLine(Frozen):
     source: str
     read: int
     matched: int
+    ranges: int = 0
     owner: bool = False
 
 

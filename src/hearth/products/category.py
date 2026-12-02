@@ -19,6 +19,7 @@ from hearth.products.identity import part_number, with_add_on
 from hearth.products.labels import label
 from hearth.products.lexicon import BUNDLE, CONDITIONS, CONNECTORS, MEASURE, PARTS
 from hearth.products.query import _Feature, _Price, _selector
+from hearth.products.stock import unpriced_reason
 from hearth.products.text import compact, has_phrase, normalize, words
 
 # Words before the brand in a title ("Restored", "65 Inch Class LG ...").
@@ -110,7 +111,7 @@ def _excluded(q: CategoryQuery, row: Listing) -> str | None:
     low, high = q.min_price, q.max_price
     if (low is not None and row.price < low) or (high is not None and row.price > high):
         return "outside the price bounds"
-    return None
+    return unpriced_reason(row)
 
 
 def _identity(row: Listing) -> tuple[str, str | None, str | None, str | None]:

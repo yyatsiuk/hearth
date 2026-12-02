@@ -9,7 +9,7 @@ and must not be an accessory "for" it. When in doubt the listing is not joined.
 import re
 from collections.abc import Callable
 
-from hearth.products.contracts import Listing, Verdict
+from hearth.products.contracts import ProductIdentity, Verdict
 from hearth.products.head import another_product, brandless, core_words
 from hearth.products.lexicon import (
     ADD_ONS,
@@ -68,7 +68,7 @@ def model_span(q: ProductQuery, title: tuple[str, ...]) -> Span | str:
     return max(s[0] for s in spans), max(s[1] for s in spans)
 
 
-def _required(q: ProductQuery, listing: Listing) -> tuple[tuple[str, ...], Verdict, str]:
+def _required(q: ProductQuery, listing: ProductIdentity) -> tuple[tuple[str, ...], Verdict, str]:
     """The words the title must hold, and the verdict it gets once it holds them."""
     asked = model_words(q)
     parts = [w for w in asked if part_number(w)]
@@ -135,8 +135,22 @@ def _accessory(raw: str, title: tuple[str, ...], last: int) -> str | None:
     return None
 
 
-def _named_bundle(raw: str) -> str | None:
+_PACK = re.compile(r"\b(?:(\d+)[- ]?pack|pack of (\d+))\b")
+
+
+def _pack(match: re.Match[str]) -> str:
+    return match[1] or match[2]
+
+
+def _named_bundle(raw: str, query: str) -> str | None:
     text = normalize(raw)
+    # A four-pack is the item itself when the caller explicitly asked for four.
+    asked = _PACK.search(normalize(query))
+    if asked:
+        found = _PACK.findall(text)
+        if not found or any((a or b) != _pack(asked) for a, b in found):
+            return "another pack size or pack size unstated"
+        text = _PACK.sub("", text)
     if BUNDLE.search(text) or re.search(r"\bkit\b", text):
         return "a bundle"
     if re.search(r"\+\s*(?!cellular|lte|5g|unlocked)[a-z0-9]", text):
@@ -164,26 +178,31 @@ def with_add_on(title: str) -> str | None:
     return _with_bundle(words(title), -1)
 
 
-def _identifiers(q: ProductQuery, listing: Listing) -> str | None:
+def _identifiers(q: ProductQuery, listing: ProductIdentity) -> str | None:
     """A model number the page states in its identifiers must agree with the asked one."""
     numbers = [compact(w) for w in model_words(q) if re.search(r"[a-z]", normalize(w))]
     numbers = [n for n in numbers if re.search(r"\d", n) and len(n) >= 5]
-    stated = [compact(value) for kind, value in listing.ids if kind in {"mpn", "model"}]
+    stated = [words(value) for kind, value in listing.ids if kind in {"mpn", "model"}]
     if not numbers or not stated:
         return None
-    if any(n in s for n in numbers for s in stated):
+    if any(word_span(tokens, n) is not None for n in numbers for tokens in stated):
         return None
     return "its stated model number is another product"
 
 
 def _placed(
-    q: ProductQuery, listing: Listing, title: tuple[str, ...]
+    q: ProductQuery, listing: ProductIdentity, title: tuple[str, ...]
 ) -> tuple[tuple[str, ...], list[Span] | str, Verdict, str]:
     """The words the title must hold and where they stand; Best Buy may leave out the brand."""
     required, verdict, reason = _required(q, listing)
     if verdict == "other":
         return required, reason, verdict, reason
     spans = _spans(required, title)
+    if isinstance(spans, str) and reason == "title shows the model number" and title:
+        # Some store cards put the part number only in the separate MFR field.
+        source_ids = [words(value) for key, value in listing.ids if key in {"mpn", "model"}]
+        if all(any(word_span(value, r) is not None for value in source_ids) for r in required):
+            spans = [(len(title) - 1, len(title) - 1)]
     brand = model_words(q)[0]
     if isinstance(spans, str) and compact(spans) == compact(brand):
         core = core_words(required, brand)
@@ -192,7 +211,7 @@ def _placed(
     return required, spans, verdict, reason
 
 
-def classify(q: ProductQuery, listing: Listing) -> tuple[Verdict, str]:
+def classify(q: ProductQuery, listing: ProductIdentity) -> tuple[Verdict, str]:
     title = words(listing.title)
     required, spans, verdict, reason = _placed(q, listing, title)
     if verdict == "other":
@@ -200,6 +219,11 @@ def classify(q: ProductQuery, listing: Listing) -> tuple[Verdict, str]:
     if isinstance(spans, str):
         return "other", f"title lacks {spans!r}"
     start, last = max(s[0] for s in spans), max(s[1] for s in spans)
+    # Apparel merchants list a line's hooded jacket under the plain jacket's name.
+    # The named style qualifier distinguishes the two even when the base words agree.
+    hood = {"hooded", "hoodie", "hoody"}
+    if "jacket" in required and hood.intersection(title) and not hood.intersection(required):
+        return "other", "the hooded jacket"
     by_number = reason == "title shows the model number"
     cut = listing.title.rstrip().endswith(("…", "..."))
     brand = model_words(q)[0]
@@ -212,7 +236,7 @@ def classify(q: ProductQuery, listing: Listing) -> tuple[Verdict, str]:
         ),
         ("other", lambda: None if by_number else _tier(required, title, spans)),
         ("accessory", lambda: "a list of fitting models" if _lists_models(q, title) else None),
-        ("bundle", lambda: _named_bundle(listing.title)),
+        ("bundle", lambda: _named_bundle(listing.title, q.model)),
         ("accessory", lambda: _accessory(listing.title, title, last)),
         ("bundle", lambda: _with_bundle(title, last)),
         (

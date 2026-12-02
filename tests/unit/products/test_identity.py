@@ -86,7 +86,7 @@ def test_stated_model_number_overrides_a_title_match() -> None:
         ("Restored Sony WH-1000XM6 Headphones - Midnight Blue", "refurbished"),
         ("(Open Box) Sony WH-1000XM6 Headphones, Black", "open box"),
         ("Pre-Owned Sony WH-1000XM6 Headphones", "used"),
-        ("Sony WH-1000XM6 Headphones (Brand New)", None),
+        ("Sony WH-1000XM6 Headphones (Brand New)", "new"),
     ],
 )
 def test_condition_from_title(title: str, expected: str | None) -> None:
