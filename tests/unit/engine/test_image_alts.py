@@ -40,3 +40,14 @@ def test_a_linked_image_keeps_its_line_and_link() -> None:
 def test_with_images_on_the_picture_and_its_address_stay() -> None:
     output = md(n("figure", "", photo(), n("figcaption", ALT)), images=True)
     assert f"![{ALT}](https://example.com/photo.jpg)" in output
+
+
+def test_link_to_the_picture_keeps_its_hover_caption() -> None:
+    image = n("img", alt="Soundings", title="Depths recorded before the storm.", src="/map.png")
+    for linked in (
+        n("a", "", image, href="/map.png"),
+        n("figure", "", n("a", "", image, href="/big.png")),
+    ):
+        for images in (False, True):
+            output = md(linked, images=images)
+            assert "Soundings" in output and "Depths recorded before the storm." in output

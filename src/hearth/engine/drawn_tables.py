@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from itertools import pairwise
 
-from hearth.engine.snapshot import Node, text_content, walk
+from hearth.engine.snapshot import Node, _with_children, text_content, walk
 
 _GRID = frozenset({"table", "grid", "treegrid"})
 _CELL_ROLES = {"columnheader": "th", "rowheader": "th", "gridcell": "td", "cell": "td"}
@@ -46,16 +46,32 @@ def is_cell(node: Node) -> bool:
     return node.tag in {"td", "th"} or node.attrs.get("role") in _CELL_ROLES
 
 
-def tooltip_label(node: Node) -> bool:
-    # A price or its unit can be a glossary trigger (the Anthropic price table).
-    # Keep the literal label of a displayed help button, without its popup or action.
-    return (
-        node.tag == "button"
-        and node.rect is not None
-        and "cursor-help" in node.attrs.get("class", "").split()
-        and len(node.children) == 1
-        and node.children[0].tag == "#text"
-        and bool(node.children[0].text.strip())
+def cell_button(node: Node) -> Node:
+    """Keep a button's displayed field value, including its inline formatting."""
+    if re.match(r"add to (?:cart|basket|bag)\b", node.attrs.get("aria-label", ""), re.I) and (
+        re.fullmatch(r"add(?: to (?:cart|basket|bag))?", text_content(node).strip(), re.I)
+    ):
+        return node
+
+    def displayed(child: Node) -> Node | None:
+        box = child.rect
+        # A small positioned wrapper can still contain visible values. Only omit a toggle prompt.
+        if (
+            box
+            and box.width <= 2
+            and box.height <= 2
+            and child.styles.get("position") == "absolute"
+            and re.fullmatch(
+                r"(?:collapse|expand) (?:group |section )?heading",
+                text_content(child).strip(),
+                re.I,
+            )
+        ):
+            return None
+        return _with_children(child, tuple(v for c in child.children if (v := displayed(c))))
+
+    return replace(
+        node, tag="span", children=tuple(v for c in node.children if (v := displayed(c)))
     )
 
 

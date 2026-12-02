@@ -326,9 +326,9 @@ the call supplies its own limit. Titles and other header fields have separate
 display caps. Large JSON and XML previews use the content budget for the shape
 or requested fields. Raw paging and saved files retain access to the source.
 
-`scrape` and `outline` return at most `default_max_chars` characters per call. A truncated
-result says so at the top and bottom and gives the next `offset`. Follow the returned
-offset: it can be earlier than the requested budget, to keep paragraphs and lines whole.
+For a sequential `scrape`, `--max-chars` limits the number of source characters in the
+body. Headers, delimiters and continuation instructions are extra. When a page is cut short,
+the next `offset` can be earlier than the limit to keep a paragraph, line or word whole.
 Code fences are closed and reopened at slice boundaries. Untrusted-content delimiters
 carry a fresh random token on every response.
 

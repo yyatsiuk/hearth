@@ -20,6 +20,7 @@ _NOTES = {
     "virtualized_content_limit": "Some items loaded during scrolling could not be retained.",
     "empty_search_app": "The page contains a search form. No results were available to read.",
     "board_list_not_read": "The board lists more jobs than the reader could identify.",
+    "site_api_unavailable": "The site API could not supply the requested content.",
     "incomplete_comments": "Some comments in the thread were not available in the response.",
     "arxiv_pdf_only": "The paper's full text was read from its PDF.",
     "pdf_pages_without_text": "Some of the PDF pages read supplied no text.",

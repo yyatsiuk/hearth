@@ -8,9 +8,10 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from playwright.async_api import CDPSession, Error, Page
+from playwright.async_api import Error
 
 from hearth.engine.cdp_reply import send_unwrapped
+from hearth.engine.reader_world import ReaderWorld
 from hearth.engine.snapshot import STYLES, _Nodes, _RawSnapshot, decode_snapshot
 from hearth.engine.snapshot_articles import ArticleHistory, remember_articles
 from hearth.models import Mode
@@ -133,41 +134,39 @@ def _has_article_stream(value: Mapping[str, Any]) -> bool:
 
 
 class RevealTracker:
-    def __init__(self, page: Page, mode: Mode = "main") -> None:
-        self.page = page
+    def __init__(self, world: ReaderWorld, mode: Mode = "main") -> None:
+        self.world = world
         self.mode = mode
-        self.session: CDPSession | None = None
+        self.observing = False
         self.candidates: tuple[tuple[int, str], ...] = ()
         self.visible: frozenset[int] = frozenset()
         self.articles = ArticleHistory()
 
-    async def __aenter__(self) -> RevealTracker:
-        if not await self.page.evaluate(_NEEDS_HISTORY, self.mode):
-            return self
-        session = await self.page.context.new_cdp_session(self.page)
-        self.session = session
-        try:
-            raw = await send_unwrapped(
-                session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+    async def start(self) -> None:
+        if not await self.world.evaluate(_NEEDS_HISTORY, self.mode):
+            return
+        self.observing = True
+        session = self.world.session
+        raw = await send_unwrapped(
+            session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+        )
+        candidates = []
+        await self._remember(raw)
+        for backend_id in await asyncio.to_thread(_candidate_ids, raw, self.mode):
+            remote = await session.send(
+                "DOM.resolveNode",
+                {"backendNodeId": backend_id, "executionContextId": self.world.context_id},
             )
-            candidates = []
-            await self._remember(raw)
-            for backend_id in await asyncio.to_thread(_candidate_ids, raw, self.mode):
-                remote = await session.send("DOM.resolveNode", {"backendNodeId": backend_id})
-                if identifier := remote["object"].get("objectId"):
-                    candidates.append((backend_id, identifier))
-            self.candidates = tuple(candidates)
-            return self
-        except (Error, ValueError):
-            await session.detach()
-            raise
+            if identifier := remote["object"].get("objectId"):
+                candidates.append((backend_id, identifier))
+        self.candidates = tuple(candidates)
 
     async def observe(self, deadline: float) -> None:
-        if self.session is None:
+        if not self.observing:
             return
         if self.articles.articles and time.monotonic() < deadline:
             raw = await send_unwrapped(
-                self.session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+                self.world.session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
             )
             await self._remember(raw)
         for identifier, remote in self.candidates:
@@ -176,7 +175,7 @@ class RevealTracker:
             if identifier in self.visible:
                 continue
             try:
-                result = await self.session.send(
+                result = await self.world.session.send(
                     "Runtime.callFunctionOn",
                     {
                         "objectId": remote,
@@ -189,15 +188,10 @@ class RevealTracker:
             except Error as exc:
                 log.debug("Scroll observation target disappeared (%s)", type(exc).__name__)
 
-    @property
-    def observing(self) -> bool:
-        """Whether scroll steps must pause for reveal candidates or remembered articles."""
-        return self.session is not None
-
     async def needs_grace(self, deadline: float) -> bool:
         if self.articles.articles:
             return True
-        if self.session is None:
+        if not self.observing:
             return False
         for identifier, remote in self.candidates:
             if time.monotonic() >= deadline:
@@ -205,7 +199,7 @@ class RevealTracker:
             if identifier in self.visible:
                 continue
             try:
-                result = await self.session.send(
+                result = await self.world.session.send(
                     "Runtime.callFunctionOn",
                     {"objectId": remote, "functionDeclaration": _IN_VIEW, "returnByValue": True},
                 )
@@ -218,13 +212,5 @@ class RevealTracker:
     async def _remember(self, raw: Mapping[str, Any]) -> None:
         if not self.articles.articles and not await asyncio.to_thread(_has_article_stream, raw):
             return
-        assert self.session is not None
-        snapshot = await asyncio.to_thread(decode_snapshot, raw, url=self.page.url)
+        snapshot = await asyncio.to_thread(decode_snapshot, raw, url=self.world.page.url)
         self.articles = await asyncio.to_thread(remember_articles, snapshot.root, self.articles)
-
-    async def __aexit__(self, *exc: object) -> None:
-        if self.session:
-            try:
-                await self.session.detach()
-            except Error as error:
-                log.debug("Scroll observation session closed (%s)", type(error).__name__)

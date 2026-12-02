@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from hearth.caller import arg, words
 from hearth.match_text import compatible
 from hearth.models import Document
+from hearth.reference_names import signature_names
 from hearth.statute import heading_id
 
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
@@ -181,6 +182,7 @@ def find(document_sections: tuple[Section, ...], query: str) -> Section | None:
     tests: tuple[Callable[[Section], bool], ...] = (
         lambda s: compatible(s.title).casefold() == folded,
         lambda s: compatible(" > ".join(s.path)).casefold() == folded,
+        lambda s: folded in signature_names(s.title),
         lambda s: compatible(s.title).casefold().startswith(folded),
         lambda s: folded in compatible(s.title).casefold(),
     )
