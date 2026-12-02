@@ -648,3 +648,316 @@
     - "You are a victim of [branch prediction]"
     - "This is branch prediction."
   max_reply: 8000
+
+# Questions on unfamiliar settings, manuals and page subjects
+
+# Named settings, options, flags and comparisons on ten English documentation pages
+
+# https://nginx.org/en/docs/http/ngx_http_proxy_module.html
+# Answer block: 423 characters.
+- id: nginx-proxy-read-timeout
+  pages:
+  - ans2-nginx-proxy
+  query: Does proxy_read_timeout limit the whole upstream response or the gap between reads, and what is its default?
+  needles:
+  - proxy_read_timeout 60s;
+  - only between two successive read operations, not for the transmission of the whole response
+  max_reply: 1500
+
+# https://cmake.org/cmake/help/latest/command/add_custom_command.html
+# Answer block: 478 characters.
+- id: cmake-custom-command-verbatim
+  pages:
+  - ans2-cmake-add-custom-command
+  query: How does VERBATIM affect arguments passed to the build tool by add_custom_command?
+  needles:
+  - the invoked command receives each argument unchanged
+  - one level of escapes is still used by the CMake language processor
+  max_reply: 1500
+
+# https://httpd.apache.org/docs/2.4/mod/mod_expires.html
+# Answer block: 309 characters.
+- id: httpd-expires-base-times
+  pages:
+  - ans2-httpd-mod-expires
+  query: When configuring ExpiresByType, what is the difference between M and A as the base time?
+  needles:
+  - '`M` means that the file''s last modification time should be used as the base time'
+  - '`A` means the client''s access time should be used'
+  max_reply: 1500
+
+# https://caddyserver.com/docs/caddyfile/directives/file_server
+# Answer block: 563 characters.
+- id: caddy-file-server-pass-thru
+  pages:
+  - ans2-caddy-file-server
+  query: What happens to a missing file when file_server uses pass_thru, and where is the setting useful?
+  needles:
+  - continues to the next HTTP handler in the route if the requested file is not found
+  - other handler directives following `file_server`
+  max_reply: 1689
+
+# https://curl.se/docs/manpage.html
+# Answer block: 441 characters.
+- id: curl-retry-delay-zero
+  pages:
+  - ans2-curl-manpage
+  query: What delay does curl use between retries when --retry-delay is set to zero?
+  needles:
+  - Setting this delay to zero makes curl use the default backoff time.
+  - curl uses an exponentially increasing timeout between retries
+  max_reply: 1500
+
+# https://rsync.samba.org/ftp/rsync/rsync.1
+# Answer block: 278 characters.
+- id: rsync-ignore-existing
+  pages:
+  - ans2-rsync-manpage
+  query: Which existing items on the destination does rsync skip with --ignore-existing, and what happens to directories?
+  needles:
+  - skip updating files that already exist on the destination
+  - does not ignore existing directories
+  max_reply: 1500
+
+# https://nginx.org/en/docs/http/ngx_http_gzip_module.html
+# Answer block: 286 characters.
+- id: nginx-gzip-min-length
+  pages:
+  - ans2-nginx-gzip
+  query: Where does nginx get the length it compares with gzip_min_length, and what is the default threshold?
+  needles:
+  - gzip_min_length 20;
+  - determined only from the “Content-Length” response header field
+  max_reply: 1500
+
+# https://cmake.org/cmake/help/latest/command/install.html
+# Answer block: 170 characters.
+- id: cmake-install-exclude-from-all
+  pages:
+  - ans2-cmake-install
+  query: When is a file installed if its CMake install rule has EXCLUDE_FROM_ALL?
+  needles:
+  - the file is excluded from a full installation
+  - only installed as part of a component-specific installation
+  max_reply: 1500
+
+# https://httpd.apache.org/docs/2.4/mod/mod_deflate.html
+# Answer block: 266 characters.
+- id: httpd-deflate-compression-level
+  pages:
+  - ans2-httpd-mod-deflate
+  query: What range does DeflateCompressionLevel accept and what is the cost of a higher value?
+  needles:
+  - the more CPU time is required
+  - between 1 (less compression) and 9 (more compression)
+  max_reply: 1500
+
+# https://caddyserver.com/docs/caddyfile/directives/reverse_proxy
+# Answer block: 425 characters.
+- id: caddy-backend-retry-limits
+  pages:
+  - ans2-caddy-reverse-proxy
+  query: If lb_retries and lb_try_duration are both set, which limit takes precedence when Caddy retries an upstream?
+  needles:
+  - retries may stop early if the duration is reached
+  - the retry duration takes precedence over the retry count
+  max_reply: 1500
+
+# https://www.gnu.org/software/coreutils/manual/html_node/sort-invocation.html
+- id: sort-exponent-tradeoff
+  pages: [ans2-gnu-sort]
+  query: "I’m sorting measurements like 6e9. Which numerical mode understands that spelling, and what precision or speed penalty can it incur?"
+  needles:
+    - "exponential notation is recognized. To compare such strings numerically, use the --general-numeric-sort (-g) option."
+    - "it is much slower than --numeric-sort (-n) and it can lose information when converting to floating point."
+  max_reply: 1500
+
+# https://go.dev/blog/loopvar-preview
+- id: go-loop-announcement
+  pages: [ans2-go-loopvar]
+  query: "Who wrote the Go blog announcement about fixing for loops in 1.22, and when was it published?"
+  needles:
+    - "David Chase and Russ Cox"
+    - "19 September 2023"
+  max_reply: 1500
+
+# https://doc.rust-lang.org/book/ch15-04-rc.html
+- id: rust-shared-list-lifetime
+  pages: [ans2-rust-rc]
+  query: "In the Rust book’s shared-list example, does giving a second owner a handle duplicate the payload, and who updates the tally when that handle dies?"
+  needles:
+    - "doesn’t make a deep copy of all the data"
+    - "The implementation of the `Drop` trait decreases the reference count automatically"
+  max_reply: 3378
+
+# https://www.lua.org/about.html
+- id: lua-maintainers-and-name
+  pages: [ans2-lua-about]
+  query: "Which university maintains Lua, and what does the language’s name translate to?"
+  needles:
+    - "the Pontifical Catholic University of Rio de Janeiro in Brazil"
+    - "means \"Moon\" in Portuguese"
+  max_reply: 3213
+
+# https://www.gnu.org/software/make/manual/html_node/Secondary-Expansion.html
+- id: make-second-pass-stem
+  pages: [ans2-gnu-make-secondary]
+  query: "On the second pass over dependencies, how does GNU make fill in $$* for an explicit rule versus a static pattern rule?"
+  needles:
+    - "The variables `$$?` and `$$*` are not available and expand to the empty string."
+    - "for static pattern rules the `$$*` variable is set to the pattern stem"
+  max_reply: 1500
+
+# https://go.dev/ref/mem
+- id: go-worker-ordering
+  pages: [ans2-go-memory-model]
+  query: "When I spawn a background worker in Go, which ordering guarantees exist when it begins and when it terminates?"
+  needles:
+    - "is synchronized before the start of the goroutine's execution"
+    - "The exit of a goroutine is not guaranteed to be synchronized before any event in the program"
+  max_reply: 1500
+
+# https://doc.rust-lang.org/book/ch13-02-iterators.html
+- id: rust-uninvoked-callback
+  pages: [ans2-rust-iterators]
+  query: "When I call map by itself, why isn’t my callback invoked, and how do I materialize the results as a vector?"
+  needles:
+    - "the closure we’ve specified never gets called"
+    - "Iterator adapters are lazy"
+    - "let v2: Vec<_> = v1.iter().map(|x| x + 1).collect();"
+  max_reply: 2067
+
+# https://git-scm.com/docs/git-stash
+- id: git-stash-conflict-and-apply
+  pages: [ans2-git-stash]
+  query: "If git stash pop hits a merge conflict, do I lose the saved work? How is that different from a successful git stash apply?"
+  needles:
+    - "in this case, it is not removed from the stash list"
+    - "Like `pop`, but do not remove the state from the stash list."
+  max_reply: 2103
+
+# https://www.gnu.org/software/make/manual/html_node/Empty-Recipes.html
+- id: make-suppress-implicit-recipe
+  pages: [ans2-gnu-empty-recipes]
+  query: "How do I spell a make target that deliberately runs nothing so make won’t pick a default build command?"
+  needles:
+    - "target: ;"
+    - "prevent a target from getting implicit recipes"
+  max_reply: 2457
+
+# https://ffmpeg.org/ffprobe.html
+- id: ffprobe-packets-and-seeking
+  pages: [ans2-ffprobe]
+  query: "In ffprobe, how can I read 42 packets starting at 1:23, and why could a twenty-second interval end somewhere other than twenty seconds past the timestamp I requested?"
+  needles:
+    - "01:23%+#42"
+    - "by adding the duration to the interval start point found by seeking the file, rather than to the specified start value"
+  max_reply: 1500
+
+# https://www.miraikan.jst.go.jp/visit/
+# Answer block: 63 characters.
+- id: miraikan-holiday-tuesday
+  pages:
+  - ans2-miraikan-visit
+  query: 火曜日が祝日と重なった場合も休館ですか？
+  needles:
+  - 火曜日（火曜日が祝日の場合は開館）
+  max_reply: 1500
+
+# https://www.boj.or.jp/about/outline/history/index.htm
+# Answer block: 113 characters.
+- id: boj-policy-framework-date
+  pages:
+  - ans2-boj-history
+  query: 日本銀行が金融政策の枠組みを見直すと発表したのは何年何月ですか？
+  needles:
+  - 2024（令和6）年3月 | [「金融政策の枠組みの見直しについて」
+  max_reply: 1500
+
+# https://www.ruby-lang.org/ja/about/
+# Answer block: 174 characters.
+- id: ruby-designer-influences-ja
+  pages:
+  - ans2-ruby-about-ja
+  query: Rubyを設計したのは誰で、どんな言語の影響を受けましたか？
+  needles:
+  - Rubyの作者である、Matzこと[まつもと ゆきひろ]
+  - 好みの言語(Perl、Smalltalk、Eiffel、Ada、Lisp)
+  max_reply: 1500
+
+# https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Global_Objects/Set
+# Answer block: 284 characters.
+- id: set-duplicate-order-ko
+  pages:
+  - ans2-mdn-set-ko
+  query: Set에 같은 값을 두 번 넣은 뒤 차례로 꺼내면 중복과 순서는 어떻게 처리되나요?
+  needles:
+  - Set의 값은 **한 번만 나타날 수 있으며**
+  - Set의 요소를 삽입 순서대로 순회할 수 있습니다.
+  max_reply: 1500
+
+# https://developer.mozilla.org/zh-TW/docs/Web/HTTP/Guides/Cookies
+# Answer block: 129 characters.
+- id: cookie-survives-restart-zh
+  pages:
+  - ans2-mdn-cookies-zh
+  query: 如果網站沒有替 Cookie 設定到期日，關掉瀏覽器後再打開，它一定會消失嗎？
+  needles:
+  - 會在目前會話結束時被刪除。
+  - 有些瀏覽器在重新啟動時會使用*會話還原*。
+  max_reply: 1500
+
+# https://www.jma.go.jp/jma/kishou/know/jishin/eew/shikumi/shikumi.html
+# Answer block: 291 characters.
+- id: jma-early-shaking-warning
+  pages:
+  - ans2-jma-eew-method
+  query: 大きな揺れが届く前に警報を出せるのはなぜですか？
+  needles:
+  - 震源付近でＰ波を検知した地震計から送られてきたデータを解析し
+  - Ｓ波が伝わってくる前にお知らせすることが可能となります。
+  max_reply: 1500
+
+# https://www.blender.org/about/history/
+# Answer block: 1134 characters.
+- id: blender-founder-birthday
+  pages:
+  - ans2-blender-history
+  query: Who started Blender, and what day does the project count as its birthday?
+  needles:
+  - Blender was created by Ton Roosendaal
+  - 2nd of January, 1994, still considered Blender’s official birthday.
+  max_reply: 3402
+
+# https://science.nasa.gov/saturn/facts/
+# Answer block: 362 characters.
+- id: saturn-probe-touchdown
+  pages:
+  - ans2-nasa-saturn
+  query: Could a probe touch down on Saturn or travel all the way through it?
+  needles:
+  - Saturn doesn’t have a true surface.
+  - crush, melt, and vaporize any spacecraft
+  max_reply: 1500
+
+# https://www.usgs.gov/programs/earthquake-hazards/science-earthquakes
+# Answer block: 355 characters.
+- id: usgs-quake-start-and-surface
+  pages:
+  - ans2-usgs-earthquakes
+  query: Where does a quake begin underground, and what do we call the spot directly overhead?
+  needles:
+  - where the earthquake starts is called the **hypocenter**
+  - on the surface of the earth is called the **epicenter**
+  max_reply: 1500
+
+# https://www.loc.gov/exhibits/jefferson/jeffdec.html
+# Answer block: 691 characters.
+- id: declaration-writing-furniture
+  pages:
+  - ans2-loc-jefferson
+  query: Who made the piece of furniture on which Jefferson wrote the Declaration of Independence, and to whom did he later give it?
+  needles:
+  - built by Philadelphia cabinet maker Benjamin Randolph
+  - Jefferson gave it to Joseph Coolidge, Jr.
+  max_reply: 2073
