@@ -15,7 +15,7 @@ from hearth.passage_budget import Budget as _Budget
 from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
 from hearth.passage_definitions import with_terms
-from hearth.passage_entries import entry_answer
+from hearth.passage_entries import entry_answer, option_entries
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_headed import headed_sections, numbered_script_heading
 from hearth.passage_history import History, previously_shown
@@ -607,6 +607,8 @@ def _ranked(
             named = _focused_selection(section, seen, total, limit=max_chars)
             if not _bare(named.excerpt):
                 return named
+    if required is None and reading_size(markdown) > max_chars:
+        pinned += option_entries(page, query)
     if asked and asked.compounds:
         # A printed alternative can rank a passage but adds no requested word to its title.
         query = " ".join((query, *asked.compounds))
