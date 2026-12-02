@@ -10,15 +10,14 @@ from hearth.engine.content import has_cjk, word_count
 from hearth.match_text import compatible
 from hearth.passage_blocks import Block, Heading, blocks, prefix, without_captions
 from hearth.passage_han import chinese_question, fold_han
-from hearth.passage_literal import text_read
-from hearth.passage_script_opening import Opening, names_opening, prepare_opening
+from hearth.passage_literal import QUOTED, text_read
+from hearth.passage_script_opening import Opening, opening_subjects, prepare_opening
 from hearth.sections import strip_links
 
 _HAN = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003134f"
 _HAN_RUN = re.compile(rf"[{_HAN}]{{2,}}")
 _LETTERS = _HAN + "\u3041-\u3096\u30a1-\u30fa\u30fc\u31f0-\u31ff\uac00-\ud7a3"
 _RUN = re.compile(rf"[{_LETTERS}]{{2,}}")
-_QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 _PARTICLE = re.compile(r"[가-힣]{2,}(?:의|은|는|을|를|에서)(?![가-힣])")
 _QUESTION = re.compile(
     r"いくつ|いくら|どこ|どの|なぜ|何|多少|什么|什麼|如何|哪[個个里裡些]|얼마|어떻게"
@@ -31,7 +30,7 @@ _NUMBERING = re.compile(r"^\d+(?:\.\d+)*[.、]\s*")
 def _runs(query: str) -> tuple[str, ...]:
     if query.isascii():
         return ()
-    plain = _QUOTED.sub(" ", query)
+    plain = QUOTED.sub(" ", query)
     runs = tuple(dict.fromkeys(_RUN.findall(plain)))
     if not runs:
         return ()
@@ -71,16 +70,16 @@ def missing_script_terms(markdown: str, query: str, absent: tuple[str, ...]) -> 
             return tuple(t for t in absent if t != query)
         return absent
     read = text_read(markdown)
-    quoted = {m[0][1:-1] for m in _QUOTED.finditer(query)}
+    quoted = {m[0][1:-1] for m in QUOTED.finditer(query)}
 
     @cache
-    def page() -> tuple[Block, ...]:
-        return blocks(markdown, 1000)
+    def subject_runs() -> frozenset[str]:
+        return opening_subjects(blocks(markdown, 1000), query, _RUN)
 
     missing: list[str] = []
     for word in absent:
         if word in quoted or not any(
-            run in word and (_longest(run, read) or (fold and names_opening(page(), run, _RUN)))
+            run in word and (_longest(run, read) or (fold and fold_han(run) in subject_runs()))
             for run in runs
         ):
             missing.append(word)

@@ -26,7 +26,7 @@ from hearth.passage_spelling import (
 from hearth.passage_table_headers import NUMBER_CELL, cells
 from hearth.search.words import WORD_OR_MARK
 
-_QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
+QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
 _IDENTIFIER = re.compile(
     r"--\w+(?:-\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[A-Za-z][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
@@ -91,8 +91,8 @@ def asked_words(query: str) -> list[str]:
 
 
 def asked_terms(query: str) -> Asked:
-    quoted = tuple(p for m in _QUOTED.finditer(query) if (p := (m[1] or m[2]).strip()))
-    words = _content(asked_words(_QUOTED.sub(" ", query)))
+    quoted = tuple(p for m in QUOTED.finditer(query) if (p := (m[1] or m[2]).strip()))
+    words = _content(asked_words(QUOTED.sub(" ", query)))
     if not quoted and 0 < len(words) <= _SHORT_WORDS:
         return Asked(tuple(dict.fromkeys(words)), True)
     # Case cannot mark a name in Japanese, and ordinary words in a non-English
@@ -104,7 +104,7 @@ def asked_terms(query: str) -> Asked:
 
 def named_words(query: str) -> frozenset[str]:
     """The question's words written as names, codes or numbers, folded to lower case."""
-    tokens = _TOKEN.findall(grouped_digits(_QUOTED.sub(" ", query)))
+    tokens = _TOKEN.findall(grouped_digits(QUOTED.sub(" ", query)))
     # A short number after a name is part of it: "Town 7", "Terminal 3".
     found = [
         w

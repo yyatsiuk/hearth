@@ -10,6 +10,7 @@ from hearth.match_text import compatible
 from hearth.passage_blocks import Block, is_list_item, table_rows, without_captions
 from hearth.passage_budget import Budget
 from hearth.passage_han import chinese_question, fold_han
+from hearth.passage_literal import QUOTED
 from hearth.passage_table_headers import cells
 from hearth.sections import strip_links
 
@@ -68,9 +69,31 @@ def _labelled(table: Block) -> bool:
     return bool(fields) and (len(labels) == 1 or len(fields) > 1)
 
 
+def _named_runs(
+    query: str, runs: re.Pattern[str], names: set[str], printed: set[str], title: str
+) -> frozenset[str]:
+    # When the spelling occurs only through folding, distinguish a subject followed
+    # by a predicate (银湾多深) from a longer place name (银湾水库多深).
+    literal_titles = runs.findall(title)
+    matched = {
+        fold_han(run)
+        for run in runs.findall(query)
+        if run in printed or any(t in run for t in literal_titles)
+    }
+    for run in runs.findall(QUOTED.sub(" ", query)):
+        topic = run.removeprefix("请问").removeprefix("請問")
+        form = fold_han(topic)
+        if topic.startswith(tuple(printed)) or any(
+            form.startswith(n) and (form == n or form[len(n)] in "的是有在从從距多几幾何哪最")
+            for n in names
+        ):
+            matched.add(fold_han(run))
+    return frozenset(matched)
+
+
 def _intro(
     page: tuple[Block, ...], query: str, runs: re.Pattern[str]
-) -> tuple[list[int], int | None, bool]:
+) -> tuple[list[int], int | None, frozenset[str]]:
     # A masthead may precede the H1. With no H1 the introduction ends at the first
     # section; an H2 heading and its records cannot stand in for a page title.
     heading = next((h for b in page for h in b.path if not h.caption and not h.table), None)
@@ -80,10 +103,11 @@ def _intro(
         takewhile(lambda b: all(h == root or h.table or h.caption for h in b.path), page[start:])
     )
     box = next((i for i, b in enumerate(top, start) if b.kind == "table" and _labelled(b)), None)
-    fold = chinese_question(query)
+    fold = root is not None and chinese_question(query)
     title = compatible(root.subject_title or root.title) if root else ""
+    printed = set(runs.findall(title))
     if fold:
-        title, query = fold_han(title), fold_han(query)
+        title = fold_han(title)
     names = set(runs.findall(title))
     prose = {}
     for i, b in enumerate(top, start):
@@ -94,6 +118,8 @@ def _intro(
             continue
         text = compatible(_plain(b.text))
         if fold:
+            # A lead can print the full H1 in the other spelling, including after an alias.
+            printed.update(n for n in re.findall(r"\*\*([^*]+)\*\*", text) if fold_han(n) == title)
             text = fold_han(text)
         plain = text.replace("**", "")
         if _SENTENCE.search(text) or any(plain.startswith(n) and plain != n for n in names):
@@ -104,7 +130,11 @@ def _intro(
         if m and runs.fullmatch(m[1]) and (m[1] in title if root else i == next(iter(prose))):
             definitions[i] = m[1]
             names.add(m[1])
-    named = any(n in query for n in names)
+    named = (
+        _named_runs(query, runs, names, printed, root.title)
+        if root and fold
+        else frozenset(n for n in names if n in query)
+    )
     if not root and not definitions:
         return [], box, named
     if not prose:
@@ -121,6 +151,7 @@ def _intro(
     leads = [lead]
     # In an unheaded article the subject can introduce consecutive defining paragraphs.
     if not root and named:
+        query = fold_han(query) if fold else query
         while (next_i := leads[-1] + 1) in prose and any(
             prose[next_i].startswith(n) for n in names if n in query
         ):
@@ -137,9 +168,9 @@ def _intro(
     return leads, box, named
 
 
-def names_opening(page: tuple[Block, ...], term: str, runs: re.Pattern[str]) -> bool:
-    leads, box, named = _intro(page, term, runs)
-    return named and bool(leads or box is not None)
+def opening_subjects(page: tuple[Block, ...], query: str, runs: re.Pattern[str]) -> frozenset[str]:
+    leads, box, named = _intro(page, query, runs)
+    return named if leads or box is not None else frozenset()
 
 
 def _compact_row(row: Block) -> Block:

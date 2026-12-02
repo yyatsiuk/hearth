@@ -310,3 +310,18 @@ def test_unnamed_subject_keeps_the_exact_field_among_competing_measurements() ->
     )
     answer = select(gauge, "水深計の最大測定距離は何メートルですか", 85)
     assert "90 m" in answer.text and "37 m" not in answer.text
+
+
+def test_folding_a_shorter_place_name_does_not_answer_for_another_place() -> None:
+    page = "# 銀灣[編輯](/edit)\n\n**銀灣**是潟湖。水面距海平面十九米。"
+    for query in ("东银湾多深?", "银湾水库多深?", "银湾大桥有多高?"):
+        assert not select(page, query, 95).matched
+    assert "十九米" in select(page, "请问银湾多深?", 95).text
+
+
+def test_quoting_the_printed_subject_preserves_its_opening() -> None:
+    page = (
+        "# 青湖\n\n| 青湖 | 數值 |\n| --- | --- |\n| 水面 | 十九米 |\n| 面積 | 二十里 |\n\n"
+        "**青湖**是一座淡水湖。\n\n## 測量\n\n高度的測量方法仍然存在分歧。\n\n" + "資料。 " * 90
+    )
+    assert "十九米" in select(page, '"青湖"的高度是多少?', 150).text
