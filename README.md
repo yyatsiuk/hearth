@@ -106,6 +106,12 @@ each method and how to repeat it.
   of the free toolset.
 - **Cost of the tool list.** Input tokens a turn with the tools loaded and none called:
   `core` 2,980, `all` 6,052, Tavily's server 3,819.
+- **Research questions from real use.** On 148 questions taken from hearth's own use, a
+  set it has been developed against, hearth answered 137 and Claude Code's built-in tools
+  127. The 90 everyday questions were level (84 and 83). The 58 hard ones were not (53 and
+  44): the built-in tools ran out of turns or were refused the page. hearth made a third
+  fewer tool calls and took 12 seconds a question against 17.
+  [Method and limits](docs/evals/builtin-2026-12-02.md)
 - **Official statistics.** On twelve tasks that need figures from statistics offices and
   central agencies, hearth answered 10 and Claude Code's built-in tools 8.
 - **Where it is weaker.** It is slower than a hosted search API: about 8 to 11 seconds a

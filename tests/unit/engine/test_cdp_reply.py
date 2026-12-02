@@ -99,10 +99,7 @@ async def test_reveal_tracker_reads_the_snapshot_without_the_wrapper(monkeypatch
         raise AssertionError(f"{method} went through the wrapper")
 
     session = SimpleNamespace(_impl_obj=impl, send=wrapped, detach=AsyncMock())
-    page = SimpleNamespace(
-        evaluate=AsyncMock(return_value=True),
-        context=SimpleNamespace(new_cdp_session=AsyncMock(return_value=session)),
-    )
-    async with RevealTracker(page) as tracker:  # type: ignore[arg-type]
-        assert tracker.session is session
+    world = SimpleNamespace(session=session, evaluate=AsyncMock(return_value=True))
+    tracker = RevealTracker(world)  # type: ignore[arg-type]
+    await tracker.start()
     assert seen == [REPLY] and seen[0] is REPLY

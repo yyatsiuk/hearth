@@ -22,6 +22,7 @@ from hearth.engine.code_lines import code_lines
 from hearth.engine.collapsed_panels import Panels, reading_panels
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.drawn_tables import (
+    cell_button,
     citation_summary,
     empty_table,
     filtered_checkbox_row,
@@ -29,7 +30,6 @@ from hearth.engine.drawn_tables import (
     is_table,
     normalize_div_table,
     normalize_grid,
-    tooltip_label,
 )
 from hearth.engine.duplicate_blocks import deduplicate_blocks
 from hearth.engine.gallery_captions import prune_gallery_captions
@@ -384,8 +384,9 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     heading = ctx.heading or re.fullmatch(r"h[1-6]", node.tag) is not None
     if node.tag == "svg":
         return _diagram(node), 1
-    if ctx.in_cell and tooltip_label(node):
-        node = replace(node, tag="span")
+    # Data cells can put their value inside a button that also opens a definition.
+    if node.tag == "button" and (ctx.in_cell or is_cell(node)):
+        node = cell_button(node)
     schedule = schedule_label(node, ctx.in_link)
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}

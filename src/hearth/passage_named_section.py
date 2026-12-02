@@ -12,6 +12,7 @@ from hearth.passage_definitions import definitions
 from hearth.passage_entries import headed_ranges
 from hearth.passage_literal import text_read
 from hearth.passage_ranking import competing_passages
+from hearth.reference_names import signature_names
 from hearth.search.words import STOP
 
 _WORD = re.compile(r"\d+(?:\.\d+)+|[^\W\d][\w]*(?:[.+-][\w]+)*|\d+", re.UNICODE)
@@ -162,11 +163,27 @@ def _procedure_blocks(group: tuple[Block, ...], title: str, limit: int) -> tuple
     return tuple(group[i] for i in budget.chosen)
 
 
+def _named_definition(
+    page: tuple[Block, ...], sections: list[_Section], query: str, limit: int
+) -> tuple[Block, ...]:
+    # A signature names the callable before its argument list. Argument names alone
+    # cannot identify it, and two definitions with the same short name are ambiguous.
+    words = set(re.findall(r"(?:--?)?\w+(?:(?:[.-]|::)\w+)*", query.casefold()))
+    found = [s for s in sections if not words.isdisjoint(signature_names(s.title))]
+    if len(found) != 1:
+        return ()
+    section = found[0]
+    group = page[section.start : section.end]
+    return () if competing_passages(page, opening(group, limit), query, limit) else group
+
+
 def named_section(
     page: tuple[Block, ...], query: str, limit: int, *, exact: bool = False
 ) -> tuple[Block, ...]:
     """The uniquely best named subtree, with nested entries, in their original order."""
     sections = list(_sections(page))
+    if group := _named_definition(page, sections, query, limit):
+        return group
     names = [_NUMBERING.sub("", compatible(s.title)) for s in sections]
     procedure = _procedure_query(query, names)
     procedural = procedure != query
@@ -174,10 +191,11 @@ def named_section(
     asked = _words(query)
     titles = [_words(name) for name in names]
     hits = [t & asked for t in titles]
-    if not any(hits) or (exact and asked not in titles):
-        return ()
-    distinctive = _distinctive(page, sections, titles, asked)
-    if not distinctive:
+    if (
+        not any(hits)
+        or (exact and asked not in titles)
+        or not (distinctive := _distinctive(page, sections, titles, asked))
+    ):
         return ()
     scored = []
     for s, title, found in zip(sections, titles, hits, strict=True):

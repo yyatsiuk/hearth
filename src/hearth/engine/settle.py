@@ -11,6 +11,7 @@ from playwright.async_api import Page
 from hearth.config import SettleSettings
 from hearth.engine.detect import LOADING_TEXT, SECURITY_TITLE
 from hearth.engine.page_completeness import EMPTY_RESULT, PENDING_MAIN
+from hearth.engine.reader_world import ReaderWorld, reader_world
 from hearth.engine.scroll_activity import ScrollActivity
 from hearth.engine.snapshot_articles import ArticleHistory
 from hearth.engine.visibility import RevealTracker
@@ -202,7 +203,7 @@ _VIRTUAL_STREAM = """() => {
 
 
 async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and after scrolling
-    page: Page,
+    world: ReaderWorld,
     settings: SettleSettings,
     deadline: float,
     *,
@@ -223,7 +224,7 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
     #   placeholder section), so the page has already been still since the pre-scroll sample.
     early = max(2, settings.stable_samples - 1)
     while not state.done and time.monotonic() < deadline:
-        data = await page.evaluate(_SAMPLE)
+        data = await world.evaluate(_SAMPLE)
         scroll_pending = activity is not None and activity.pending(
             data["length"], data["height"], data["pendingSections"]
         )
@@ -279,10 +280,10 @@ _STEP = """timeout => new Promise(resolve => {
 })"""
 
 
-async def _render_scroll(page: Page, deadline: float) -> None:
+async def _render_scroll(world: ReaderWorld, deadline: float) -> None:
     # Two frames let scroll handlers and intersection observers paint without a fixed pause.
     # The timer bounds waiting if a hidden document does not receive animation frames.
-    await page.evaluate(
+    await world.evaluate(
         """timeout => new Promise(resolve => {
             const timer = setTimeout(resolve, timeout);
             requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -327,36 +328,43 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
         await page.wait_for_selector(
             wait_for, timeout=max(1, (deadline - start) * 1000), state="attached"
         )
-    if glance:
-        # What the page shows once it is still: no scroll pass for what loads further down.
+    async with reader_world(page) as world:
+        if glance:
+            # What the page shows once it is still: no scroll pass for what loads further down.
+            await _quiesce(
+                world,
+                glance_settings(settings),
+                deadline,
+                before_scroll=True,
+                data_pending=data_pending,
+            )
+            return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
+        origin = time.monotonic()
         await _quiesce(
-            page, glance_settings(settings), deadline, before_scroll=True, data_pending=data_pending
+            world,
+            settings,
+            deadline,
+            before_scroll=True,
+            origin=origin,
+            stop_on_check=stop_on_check,
+            data_pending=data_pending,
         )
-        return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
-    origin = time.monotonic()
-    await _quiesce(
-        page,
-        settings,
-        deadline,
-        before_scroll=True,
-        origin=origin,
-        stop_on_check=stop_on_check,
-        data_pending=data_pending,
-    )
-    taller = await page.evaluate(
-        "() => (document.documentElement?.scrollHeight ?? 0) > innerHeight"
-    )
-    if not taller:
-        return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
-    scroll_start = time.monotonic()
-    before = await page.evaluate(_SAMPLE)
-    with ScrollActivity(page, before["length"], before["height"]) as activity:
-        scrolled = await _scroll(page, settings, deadline, mode, scroll_start, activity, origin)
-    return replace(scrolled, elapsed_ms=int((time.monotonic() - start) * 1000))
+        taller = await world.evaluate(
+            "() => (document.documentElement?.scrollHeight ?? 0) > innerHeight"
+        )
+        if not taller:
+            return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
+        scroll_start = time.monotonic()
+        before = await world.evaluate(_SAMPLE)
+        with ScrollActivity(page, before["length"], before["height"]) as activity:
+            scrolled = await _scroll(
+                world, settings, deadline, mode, scroll_start, activity, origin
+            )
+        return replace(scrolled, elapsed_ms=int((time.monotonic() - start) * 1000))
 
 
 async def _scroll(
-    page: Page,
+    world: ReaderWorld,
     settings: SettleSettings,
     deadline: float,
     mode: Mode,
@@ -365,60 +373,59 @@ async def _scroll(
     origin: float,
 ) -> SettleResult:
     """The scroll pass; its result counts only the pass, and `settle` adds the time before."""
-    virtual = await page.evaluate(_VIRTUAL_STREAM)
+    virtual = await world.evaluate(_VIRTUAL_STREAM)
     scroll_seconds = settings.virtual_scroll_max_s if virtual else settings.scroll_max_s
     steps = settings.virtual_scroll_max_steps if virtual else settings.scroll_max_steps
     scroll_deadline = min(deadline, scroll_start + scroll_seconds)
     bottom = False
-    async with RevealTracker(page, mode) as tracker:
-        for _ in range(steps):
-            if time.monotonic() >= scroll_deadline:
-                break
-            if not tracker.observing:
-                # Nothing to observe between frames: scroll, render and test the bottom in one
-                # round trip. The order and both bottom checks match the observed path below.
-                timeout = min(100, max(0, (scroll_deadline - time.monotonic()) * 1000))
-                bottom = await page.evaluate(_STEP, timeout)
-                if bottom:
-                    break
-                continue
-            bottom = await page.evaluate("""() => {
-                // Smooth CSS scrolling can keep the pass from reaching later viewports.
-                window.scrollBy({top: innerHeight, behavior: 'instant'});
-                return scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0);
-            }""")
-            if await tracker.needs_grace(scroll_deadline):
-                # Debounced reveals/virtualized posts need time inside each viewport;
-                # an 80 ms reveal can disappear before two fast frames have observed it.
-                await asyncio.sleep(min(0.15, max(0, scroll_deadline - time.monotonic())))
-            else:
-                await _render_scroll(page, scroll_deadline)
-            await tracker.observe(scroll_deadline)
-            # Loading another page of a thread can move the bottom after the scroll event.
-            bottom = bottom and await page.evaluate(
-                "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
-            )
+    tracker = RevealTracker(world, mode)
+    await tracker.start()
+    for _ in range(steps):
+        if time.monotonic() >= scroll_deadline:
+            break
+        if not tracker.observing:
+            # Nothing to observe between frames: scroll, render and test the bottom in one
+            # round trip. The order and both bottom checks match the observed path below.
+            timeout = min(100, max(0, (scroll_deadline - time.monotonic()) * 1000))
+            bottom = await world.evaluate(_STEP, timeout)
             if bottom:
                 break
-        await _quiesce(
-            page,
-            settings,
-            scroll_deadline,
-            activity=activity,
-            origin=origin,
-        )
-        await tracker.observe(deadline)
-        # A delayed infinite-scroll response can extend the page during final quiescence.
-        bottom = bottom and await page.evaluate(
+            continue
+        bottom = await world.evaluate("""() => {
+            // Smooth CSS scrolling can keep the pass from reaching later viewports.
+            window.scrollBy({top: innerHeight, behavior: 'instant'});
+            return scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0);
+        }""")
+        if await tracker.needs_grace(scroll_deadline):
+            # Debounced reveals/virtualized posts need time inside each viewport;
+            # an 80 ms reveal can disappear before two fast frames have observed it.
+            await asyncio.sleep(min(0.15, max(0, scroll_deadline - time.monotonic())))
+        else:
+            await _render_scroll(world, scroll_deadline)
+        await tracker.observe(scroll_deadline)
+        # Loading another page of a thread can move the bottom after the scroll event.
+        bottom = bottom and await world.evaluate(
             "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
         )
-        await page.evaluate("window.scrollTo({top: 0, left: 0, behavior: 'instant'})")
-        scroll_ms = int((time.monotonic() - scroll_start) * 1000)
-        return SettleResult(
-            scroll_ms,
-            tracker.visible,
-            replace(tracker.articles, truncated=True)
-            if virtual and not bottom
-            else tracker.articles,
-            scroll_ms,
-        )
+        if bottom:
+            break
+    await _quiesce(
+        world,
+        settings,
+        scroll_deadline,
+        activity=activity,
+        origin=origin,
+    )
+    await tracker.observe(deadline)
+    # A delayed infinite-scroll response can extend the page during final quiescence.
+    bottom = bottom and await world.evaluate(
+        "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
+    )
+    await world.evaluate("() => window.scrollTo({top: 0, left: 0, behavior: 'instant'})")
+    scroll_ms = int((time.monotonic() - scroll_start) * 1000)
+    return SettleResult(
+        scroll_ms,
+        tracker.visible,
+        replace(tracker.articles, truncated=True) if virtual and not bottom else tracker.articles,
+        scroll_ms,
+    )
