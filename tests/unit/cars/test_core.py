@@ -14,7 +14,7 @@ from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row, r
 from hearth.cars.render import render
 from hearth.cars.vin import join_vin, normalize_vin
 
-VIN = "VINREMOVED0000000"
+VIN = "4T1B11HK6KUZZ0001"
 OTHER_VIN = "000TEST023X000341"
 AT = datetime.fromisoformat("2026-11-26T00:45:49.575005+00:00")
 TC = datetime.fromisoformat("2026-11-26T00:44:47.653+00:00")
@@ -22,7 +22,7 @@ AD_URL = "https://autotrader.example.com/cars-for-sale/vehicle/800000101"
 INDEX_URL = (
     "https://truecar.example.com/used-cars/toyota/camry/?searchRadius=50&yearHigh=2022&yearLow=2019"
 )
-LOT_URL = "https://auction.example.com/lot/64217539"
+LOT_URL = "https://auction.example.com/lot/88002001"
 
 
 def _report(*rows: Row, coverage: tuple[Coverage, ...] = ()) -> Report:
@@ -91,8 +91,8 @@ def test_vin_join_keeps_observed_chassis_identity_separate() -> None:
     mutated = VIN[:8] + "0" + VIN[9:]
     assert normalize_vin(mutated) == mutated
     assert join_vin(mutated) is None
-    assert join_vin("VINREMOVED0000000") == "VINREMOVED0000000"
-    for masked in ("4T1B11HK1KU28****", "4T1B11HK1KU2XXXXX", "FJ40-12345", "4T1B11HK1KU28471Q"):
+    assert join_vin("4T1DAACK6SUZZ0001") == "4T1DAACK6SUZZ0001"
+    for masked in ("4T1B11HK6KUZZ****", "4T1B11HK1KU2XXXXX", "FJ40-12345", "4T1B11HK6KUZZ000Q"):
         assert normalize_vin(masked) is None
 
     ref = Ref(source="hemmings", url=AD_URL, read_at=AT, locator="classified")
@@ -214,9 +214,9 @@ def test_registry_skips_absence_and_surfaces_broken_families(
 
 
 def test_c11_zero_bid_estimate_and_unknown_mileage_remain_distinct() -> None:
-    ref = Ref(source="copart", url=LOT_URL, read_at=AT, locator="lot 64217539")
+    ref = Ref(source="copart", url=LOT_URL, read_at=AT, locator="lot 88002001")
     lot = Row(
-        key="copart/64217539",
+        key="copart/88002001",
         kind="lot",
         refs=(ref,),
         claims=(

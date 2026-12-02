@@ -1,9 +1,11 @@
 """Bind typed gold assertions to a dated publisher and the intended subject."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
+from urllib.parse import urlsplit
 
 from panel import Case, Gold, GoldValue, Probe, route_key, source_key, url_key
 from transport import Attempt, refused
@@ -48,20 +50,13 @@ _ALIASES = {
 _BINDINGS: dict[str, dict[str, str]] = {
     "C01/autotempest": {"location": "Auburn, WA", "model": "Camry", "trim": "SE"},
     "C02/carvana": {"year": "2017", "model": "Camry", "trim": "XLE"},
-    "C04/truecar": {"vin": "VINREMOVED0000000"},
     "C06/hemmings": {"year": "1965", "model": "Mustang"},
     "C08/bat_live": {"year": "2014", "make": "Ferrari", "model": "F12berlinetta"},
     "C09/cab": {"year": "1989", "make": "BMW", "model": "318i"},
     "C09/cab_sold": {"year": "1989", "make": "BMW", "model": "318i"},
     "C10/cab": {"year": "2021", "make": "Mercedes-AMG", "model": "G63"},
-    "C11/copart_lot": {"lot_id": "64217539"},
-    "C12/iaa": {"stock_id": "53048216"},
-    "C13/bidcars_lot": {"lot_id": "51830674"},
-    "C14/history_lot": {"lot_id": "52176493"},
     "C15/autotrader_detail": {"year": "2019", "model": "Camry"},
     "C15/truecar": {"year": "2019", "model": "Camry"},
-    "C16/autotrader_detail": {"vin": "VINREMOVED0000000"},
-    "C17/autotrader_detail": {"vin": "VINREMOVED0000000"},
     "C18/autotrader_detail": {"year": "2019", "model": "Camry"},
     "C19/kbb": {"valuation_period": "Now"},
     "C20/caredge": {"age_years": "5"},
@@ -73,10 +68,8 @@ _BINDINGS: dict[str, dict[str, str]] = {
     "C31/complaints": {"component": "STEERING"},
     "C35/epa": {"epa_id": "31873"},
     "C37/cab_sold": {"year": "1989", "make": "BMW", "model": "318i"},
-    "C40/history_lot": {"lot_id": "52176493"},
 }
 _COHORT_FIELDS = {"unique_vehicles", "sample_median_usd", "sorted_asks_usd"}
-_EXPECTED_C16_SUFFIXES = {"284716", "258307", "768214"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,9 +128,18 @@ def _bound_rows(case: Case, gold: Gold, binding: Binding, report: Report) -> tup
     expected = dict(_BINDINGS.get(f"{case.id}/{gold.probe}", {}))
     if case.id == "C32" and gold.locator.startswith("PE22003:"):
         expected["action_id"] = "PE22003"
-    vin = case.query().vin
-    if vin:
-        expected.setdefault("vin", vin)
+    # The panel supplies the subject in its selectors, labelled card, or detail URL.
+    # A captured or live listing can have a different identity from the bundled replay.
+    if vin := case.query().vin:
+        expected["vin"] = vin
+    elif isinstance(vin_field := gold.expect.get("vin"), str) and len(vin_field) == 17:
+        expected["vin"] = vin_field
+    if stock := gold.expect.get("stock_id"):
+        expected["stock_id"] = str(stock)
+    if lot := re.search(r"/lot/(?:[12]-)?(\d+)(?:/|$)", urlsplit(binding.url).path):
+        expected["lot_id"] = lot[1]
+    elif gold.probe == "history_lot" and (label := re.search(r"\b(\d{6,12})\b", gold.locator)):
+        expected["lot_id"] = label[1]
     selected: list[Row] = []
     for row in report.rows:
         if not (
@@ -275,13 +277,16 @@ def _category(
     return ()
 
 
-def _c16(report: Report) -> bool:
+def _c16(report: Report, locator: str) -> bool:
     vins = {
         row.key.removeprefix("vin/")[-6:]
         for row in report.rows
         if row.key.startswith("vin/") and any(c.field == "comparable_price_usd" for c in row.claims)
     }
-    return vins == _EXPECTED_C16_SUFFIXES
+    # The dated panel names the three comparable serials independently of the rows.
+    cohort = locator.partition("VIN suffixes ")[2].split(";", 1)[0]
+    required = set(re.findall(r"\b[A-HJ-NPR-Z0-9]{6}\b", cohort.upper(), re.ASCII))
+    return len(required) == 3 and vins == required
 
 
 def grade_gold(
@@ -333,7 +338,7 @@ def _grade_field(
     exact = special == (expected,) if special else _same_values(name, observed, expected)
     found = bool(special or rows)
     if case.id == "C16" and name in _COHORT_FIELDS and not live:
-        exact &= _c16(report)
+        exact &= _c16(report, gold.locator)
     status: Verdict
     if found and exact:
         status = "pass"

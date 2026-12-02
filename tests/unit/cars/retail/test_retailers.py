@@ -127,9 +127,9 @@ def test_split_labels_keep_financing_and_trade_in_values_out_of_the_ask() -> Non
 def test_split_spec_labels_on_detail_and_no_store_distance_as_odometer() -> None:
     body = """# 2020 Toyota Camry LE
 VIN
-VINREMOVED0000000
+4T1K61AK8NUZZ0002
 Stock number
-C853
+TEST853
 Mileage
 17,507
 Distance to store • 12 mi
@@ -139,7 +139,7 @@ Pickup at CarMax Renton
     (row,) = page(CARVANA, VANA_VEHICLE, body).rows
     assert [c.value for c in row.claims if c.field == "miles"] == [17507]
     fields = {c.field: c.value for c in row.claims}
-    assert fields["vin"] == "VINREMOVED0000000" and fields["stock_id"] == "C853"
+    assert fields["vin"] == "4T1K61AK8NUZZ0002" and fields["stock_id"] == "TEST853"
     assert {"origin_zip", "distance_mi"}.isdisjoint(fields)
 
 
@@ -175,7 +175,7 @@ def test_detail_page_title_supplies_primary_subject_before_other_named_cars() ->
         url=VANA_VEHICLE,
         final_url=VANA_VEHICLE,
         title="2020 Toyota Camry",
-        markdown="VIN\nVINREMOVED0000000\nPrice $18,000\n17,000 miles\n"
+        markdown="VIN\n4T1K61AK8NUZZ0002\nPrice $18,000\n17,000 miles\n"
         "## Also viewed\n2022 Toyota Camry LE\nPrice $29,999",
         status="ok",
         fetched_at=STAMP,

@@ -41,7 +41,7 @@ def test_collection_offer_uses_its_own_vin_price_and_url() -> None:
                         "name": "2020 Toyota Camry SE",
                         "url": VDP,
                         "itemCondition": "https://schema.org/UsedCondition",
-                        "vehicleIdentificationNumber": "VINREMOVED0000000",
+                        "vehicleIdentificationNumber": "4T1B11HK6KUZZ0001",
                         "mileageFromOdometer": {"value": 47812, "unitCode": "SMI"},
                         "offers": {
                             "@type": "Offer",
@@ -76,14 +76,14 @@ def test_collection_offer_uses_its_own_vin_price_and_url() -> None:
     assert fields["listing_url"] == VDP
     assert fields["ask_usd"] == 18731
     assert fields["miles"] == 47812
-    assert fields["vin"] == "VINREMOVED0000000"
+    assert fields["vin"] == "4T1B11HK6KUZZ0001"
     assert "Private Example" not in doc.model_dump_json()
     assert "202-555-0119" not in doc.model_dump_json()
 
 
 def test_truecar_uses_primary_search_nodes_when_the_client_failed() -> None:
     url = "https://www.truecar.com/used-cars-for-sale/listings/toyota/camry/location-seattle-wa/"
-    vin = "VINREMOVED0000000"
+    vin = "4T1B11HK6KUZZ0001"
     listing = {
         "__typename": "ConsumerSummaryListing",
         "pricing": {"listPrice": 19950, "offerPrice": 325},

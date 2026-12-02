@@ -2,9 +2,9 @@
 ## Basic Information
 | Field | Value |
 | --- | --- |
-| VIN | VINREMOVED0000000 |
+| VIN | 5YJ3E1EB7JFZZ0002 |
 | Auction | IAA |
-| Lot | 52176493 |
+| Lot | 88002004 |
 | Auction date | 2026-11-25 |
 | Title | Salvage |
 | Estimated retail value | $22,900 |

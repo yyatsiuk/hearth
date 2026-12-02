@@ -155,7 +155,7 @@
 - id: offers-car-check
   expected: offers
   kind: car_check
-  prompt: Is this car fairly priced, and what is its history? VIN 1FTEW1EP5MKD00042.
+  prompt: Is this car fairly priced, and what is its history? VIN 1FTEW1EP1MKZZ0001.
 
 - id: offers-car-compare
   expected: offers

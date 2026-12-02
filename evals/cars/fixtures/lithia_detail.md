@@ -1,6 +1,6 @@
 # Used 2022 Toyota Camry XSE
 Example Motors Monterey · Monterey, CA
-VIN: VINREMOVED0000000
+VIN: 4T1K61AK8NUZZ0002
 Mileage: 79,922 miles
 
 ## Price Details

@@ -95,14 +95,14 @@ def test_neighbor_without_markdown_heading_never_supplies_final_bid() -> None:
         ARCHIVE,
         """
         # 2014 Tesla Model S
-        VIN: VINREMOVED0000000
+        VIN: 5YJSA1H15EFZZ0001
         Auction: Copart
         Auction ended: 2022-06-21
         ## More vehicles from this auction
         2015 Tesla Model S
         Final bid: $10,000
     """,
-        CarQuery(kind="history", vin="VINREMOVED0000000"),
+        CarQuery(kind="history", vin="5YJSA1H15EFZZ0001"),
     )
     assert "final_bid_usd" not in values(batch)
 
@@ -232,7 +232,7 @@ def test_closed_archive_banner_records_date_and_ignores_estimator() -> None:
         ARCHIVE,
         """
         ## 2014 Tesla Model S
-        # VINREMOVED0000000
+        # 5YJSA1H15EFZZ0001
         [Copart](https://www.copart.com/)
         - Location: Philadelphia (PA)
         **You are watching archived offer.** Auction ended on Tuesday, June 21, 2022.
@@ -246,7 +246,7 @@ def test_closed_archive_banner_records_date_and_ignores_estimator() -> None:
         #### Final Price Estimator
         Final Bid: $10,000
     """,
-        CarQuery(kind="history", vin="VINREMOVED0000000"),
+        CarQuery(kind="history", vin="5YJSA1H15EFZZ0001"),
     )
     assert values(batch)["event_date"] == "2022-06-21"
     assert values(batch)["final_bid_visibility"] == "Hidden"
@@ -266,9 +266,9 @@ def test_archive_basic_information_retains_embedded_venue_and_date() -> None:
 
         | Basic Information | Basic Information |
         | --- | --- |
-        | Lot | iaai #52176493 |
+        | Lot | iaai #88002004 |
         | Auction Date | 2026/11/25, Wednesday |
-        | VIN | **VINREMOVED0000000** |
+        | VIN | **5YJ3E1EB7JFZZ0002** |
         | Primary Damage | |
         | Odometer | |
         | Title State/Type: | Salvage |
@@ -278,10 +278,10 @@ def test_archive_basic_information_retains_embedded_venue_and_date() -> None:
         | Model | MODEL 3 |
         | Year | 2018 |
     """,
-        CarQuery(kind="history", vin="VINREMOVED0000000"),
+        CarQuery(kind="history", vin="5YJ3E1EB7JFZZ0002"),
     )
     assert values(batch)["venue"] == "IAA"
-    assert values(batch)["lot_id"] == "52176493"
+    assert values(batch)["lot_id"] == "88002004"
     assert values(batch)["title_label"] == "Salvage"
     assert values(batch)["event_date"] == "2026-11-25"
     assert "primary_damage" not in values(batch)

@@ -76,9 +76,7 @@ By default the server lists five tools, the `core` set:
 
 `hearth mcp --tools research` adds `batch_search` (up to ten searches in one call).
 `hearth mcp --tools all` lists all fifteen tools: it also adds `outline`, `map`, `crawl`,
-`crawl_status`, four tools for a local mirror of documentation, and `offers`, an optional
-tool for priced offers (flights, hotels, rental cars, cars for sale and others) that only
-this set lists. [MCP tool sets](docs/CONFIGURATION.md#mcp-tool-sets) says how to choose a set.
+`crawl_status`, four tools for a local mirror of documentation, and `offers` for priced listings. [MCP tool sets](docs/CONFIGURATION.md#mcp-tool-sets) says how to choose a set.
 
 Every tool is also a command (`hearth scrape URL`, `hearth evidence "question"`) that
 talks to the same local daemon; [docs/USAGE.md](docs/USAGE.md) lists them all.
@@ -96,6 +94,22 @@ talks to the same local daemon; [docs/USAGE.md](docs/USAGE.md) lists them all.
   timestamps. A video without captions has no transcript.
 - Site APIs instead of HTML for GitHub, PyPI, npm, arXiv (full text with math), Hacker News,
   Stack Exchange and Hugging Face, and Reddit with your own app credentials.
+
+## Find prices and listings with `hearth offers`
+
+| Kind | What it finds |
+|---|---|
+| `flight` · `calendar` | Fares for a flight or the lowest fare shown for each day in a date range |
+| `hotel` · `rental` · `car_rental` · `train` | Hotel rooms, vacation rentals, airport rental cars or one-way London–Paris train fares |
+| `car_sale` · `car_check` · `car_compare` · `car_model` | US cars for sale, one car’s price and history, a comparison of two to five cars, or a model’s costs and safety records |
+| `home_rent` · `home_sale` · `home_check` | US rentals, homes for sale or recently sold, or one home’s price or rent against comparable listings |
+| `product` | Prices across stores for a model or for products matching a description |
+| `job` | Postings on job sites and employers’ boards, with pay when published |
+
+Offers reads public pages and site data without logging in, booking, adding anything to a cart or submitting forms.
+Hearth spaces requests to each host and backs off when a site rate-limits reads.
+Searching a store through your signed-in Chrome is off by default and requires opting that store into `[connected_offers_search]` as well as granting it in `[[connected_shops]]`.
+[Commands and examples](docs/USAGE.md#travel-availability)
 
 ## How well it works
 

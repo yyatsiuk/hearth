@@ -13,9 +13,9 @@ from hearth.models import Document, Status
 BAT = "https://bringatrailer.com/auctions/"
 CAB = "https://carsandbids.com/past-auctions/"
 BMW = "https://carsandbids.com/auctions/demo48aZ/1989-bmw-318i-touring"
-COPART = "https://www.copart.com/lot/70000001/clean-title-2023-toyota-camry-xse-ca-van-nuys"
+COPART = "https://www.copart.com/lot/70000001/example-toyota-sedan"
 IAA = "https://www.iaai.com/VehicleListing/Toyota/Camry"
-ARCHIVE = "https://bid.cars/en/lot/1-70000002/2014-Tesla-Model-S-VINREMOVED0000000"
+ARCHIVE = "https://bid.cars/en/lot/1-70000002/2014-Tesla-Model-S-5YJSA1H15EFZZ0001"
 IAA_ARCHIVE = "https://autoauctionhistory.com/automobile/tesla/model-3/demo123-tesla_model_3/"
 CLASSIC = "https://www.classic.com/m/toyota/land-cruiser/60-series/"
 AT = datetime(2026, 11, 26, 0, 47, tzinfo=UTC)
@@ -92,12 +92,12 @@ def test_sold_for_and_reserve_high_bid_remain_separate(kind: str) -> None:
         "cars_bids",
         CAB,
         f"""
-        ### [1989 BMW 318i Touring M42 Swap]({BMW})
+        ### [1989 BMW 318i Touring]({BMW})
         Sold for $25,250
         11/25/26
         Vehicle Location: Van Nuys, CA
 
-        ### [2021 Mercedes-AMG G63 Brabus Widestar](https://carsandbids.com/auctions/demo49aZ/2021-mercedes-amg-g63)
+        ### [2021 Mercedes-AMG G63](https://carsandbids.com/auctions/demo49aZ/2021-mercedes-amg-g63)
         Bid to $120,500
         11/25/26
         Reserve not met
@@ -118,9 +118,9 @@ def test_detail_retains_service_record_and_odometer_qualifier_without_seller_tex
         "cars_bids",
         BMW,
         """
-        1989 BMW 318i Touring M42 Swap
-        # 1989 BMW 318i Touring M42 Swap
-        | VIN | VINREMOVED0000000 |
+        1989 BMW 318i Touring
+        # 1989 BMW 318i Touring
+        | VIN | WBAAG71080EZZ0001 |
         | Mileage | 107,700 (Indicated) |
         | Title Status | Clean (CA) |
         | Seller Type | Private Party |
@@ -137,7 +137,7 @@ def test_detail_retains_service_record_and_odometer_qualifier_without_seller_tex
         CarQuery(kind="history", urls=(BMW,)),
     )
     row = values(result)
-    assert row["vin"] == "VINREMOVED0000000"
+    assert row["vin"] == "WBAAG71080EZZ0001"
     assert row["indicated_miles"] == 107700
     assert row["service_records_label"] == "Service records"
     assert row["mileage_inconsistency_month"] == "2026-06"
@@ -241,7 +241,7 @@ def test_hidden_bid_does_not_pick_up_other_auctions_or_calculator() -> None:
         Auction: Copart
         Lot: 70000002
         Location: Philadelphia, PA
-        VIN: VINREMOVED0000000
+        VIN: 5YJSA1H15EFZZ0001
         Auction ended: 2022-06-21
         Final bid: Hidden
         ## Cost Calculator
@@ -250,13 +250,13 @@ def test_hidden_bid_does_not_pick_up_other_auctions_or_calculator() -> None:
         ### 2015 Tesla Model S
         Final bid: $12,500
     """,
-        CarQuery(kind="history", topic="salvage", vin="VINREMOVED0000000"),
+        CarQuery(kind="history", topic="salvage", vin="5YJSA1H15EFZZ0001"),
     )
     assert len(result.rows) == 1
     row = values(result)
     assert row["event_date"] == "2022-06-21"
     assert row["venue"] == "Copart"
-    assert row["vin"] == "VINREMOVED0000000"
+    assert row["vin"] == "5YJSA1H15EFZZ0001"
     assert row["final_bid_visibility"] == "Hidden"
     assert "final_bid_usd" not in row and "sold_price_usd" not in row
     assert "Hidden" in result.coverage[0].reason
@@ -269,8 +269,8 @@ def test_archived_iaa_blanks_stay_blank_and_events_survive_vin_join() -> None:
         """
         # 2018 Tesla Model 3
         ## Basic Information
-        | VIN | VINREMOVED0000000 |
-        | Lot # | 52176493 |
+        | VIN | 5YJ3E1EB7JFZZ0002 |
+        | Lot # | 88002004 |
         | Auction | IAA |
         | Auction Date | 11/25/2026 |
         | Title Brand | Salvage |
@@ -284,7 +284,7 @@ def test_archived_iaa_blanks_stay_blank_and_events_survive_vin_join() -> None:
         | Odometer | 56,920 mi |
         | Final Bid | $10,000 |
     """,
-        CarQuery(kind="history", topic="salvage", vin="VINREMOVED0000000"),
+        CarQuery(kind="history", topic="salvage", vin="5YJ3E1EB7JFZZ0002"),
     )
     row = values(result)
     assert row["title_label"] == "Salvage"
@@ -292,18 +292,18 @@ def test_archived_iaa_blanks_stay_blank_and_events_survive_vin_join() -> None:
     assert not set(row).intersection({"primary_damage", "miles", "final_bid_usd", "sold_price_usd"})
 
     # Same checksum-valid VIN appeared on another lot at a different venue and date.
-    other_url = "https://bid.cars/en/lot/1-70000003/2018-Tesla-Model-3-VINREMOVED0000000"
+    other_url = "https://bid.cars/en/lot/1-70000003/2018-Tesla-Model-3-5YJ3E1EB7JFZZ0002"
     other = parse(
         "bidcars",
         other_url,
         """
         # 2018 Tesla Model 3
-        VIN: VINREMOVED0000000
+        VIN: 5YJ3E1EB7JFZZ0002
         Auction: Copart
         Auction ended: 2024-04-02
         Final bid: $9,800
     """,
-        CarQuery(kind="history", vin="VINREMOVED0000000"),
+        CarQuery(kind="history", vin="5YJ3E1EB7JFZZ0002"),
     )
     assert values(other)["final_bid_usd"] == 9800
     assert "sold_price_usd" not in values(other)

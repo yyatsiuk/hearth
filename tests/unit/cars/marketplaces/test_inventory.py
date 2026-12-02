@@ -372,12 +372,12 @@ def test_hemmings_filter_is_not_seller_evidence_and_make_offer_is_unpriced() -> 
         """
 ## 230 results
 Private Seller
-### [1965 Ford Mustang GT Convertible](/classifieds/listing/1965-ford-mustang-70171)
+### [1965 Ford Mustang GT Convertible](/classifieds/listing/1965-ford-mustang-88002005)
 Gaylordsville, CT
 Asking price: $50,925
 Seller: Synthetic Name · 202-555-0142
 
-### [1964 Chevrolet Impala](/classifieds/listing/1964-chevrolet-impala-70172)
+### [1964 Chevrolet Impala](/classifieds/listing/1964-chevrolet-impala-88002006)
 Dayton, OH
 Make Offer
 """,

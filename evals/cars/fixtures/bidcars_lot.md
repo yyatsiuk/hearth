@@ -1,6 +1,6 @@
 # 2014 Tesla Model S
-VIN: VINREMOVED0000000
-Lot: 51830674
+VIN: 5YJSA1H15EFZZ0001
+Lot: 88002003
 Auction: Copart
 Location: Philadelphia, PA
 Auction date: 2022-06-21

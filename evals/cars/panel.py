@@ -16,6 +16,7 @@ Scalar = str | int | float | bool | None
 GoldValue = Scalar | list[Scalar]
 
 _ALIASES = {
+    "autotempest_compare": "autotempest",
     "cars": "cars_com",
     "bat_live": "bat",
     "cab": "cars_bids",

@@ -50,17 +50,30 @@ _C01_INVENTORY = {
 }
 
 
+# C18 follows each listing with a search near the subject. Both year windows
+# include the 2021 Camry on the authored comparison card.
+_C18_INVENTORY = {
+    route_key(
+        "https://www.autotempest.com/results?make=toyota&model=camry&zip=98037&radius=200"
+        f"&minyear={low}&maxyear={high}"
+    )
+    for low, high in ((2016, 2022), (2019, 2025))
+}
+
+
 def filtered_fixture(
     q: CarQuery | None, target: ReadTarget, probes: dict[str, Probe]
 ) -> Probe | None:
-    if q != _C01 or target.role != "inventory":
+    if q is None or target.role != "inventory" or not (original := probes.get(target.source)):
         return None
-    if _C01_INVENTORY.get(target.source) != route_key(target.url):
-        return None
-    original = probes.get(target.source)
-    if not original:
-        return None
-    return original.model_copy(update={"requested": target.url, "landed": target.url})
+    route = route_key(target.url)
+    if q == _C01 and _C01_INVENTORY.get(target.source) == route:
+        return original.model_copy(update={"requested": target.url, "landed": target.url})
+    if q.kind == "compare" and target.source == "autotempest" and route in _C18_INVENTORY:
+        return original.model_copy(
+            update={"id": "autotempest_compare", "requested": target.url, "landed": target.url}
+        )
+    return None
 
 
 def _complaints() -> str:
