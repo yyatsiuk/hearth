@@ -186,11 +186,18 @@ def prefer_reference(
         "source" in query.lower().split(),
     )
     chosen = []
+    seen_entries: set[tuple[str, str]] = set()
     for item in ordered:
         url = item.result.url
         page = pages.get(url)
         if page is not None and not page.readable:
             continue
+        # A mirror can use the project name as its domain. The same passage at the
+        # same manual path provides no reason to move it above the earlier copy.
+        entry = urlsplit(url).path, item.result.snippet
+        if entry[1] and entry in seen_entries:
+            continue
+        seen_entries.add(entry)
         scoped = (scope.active and scope.allows(url)) or bool(site and on_site(url, site))
         if request.answers(item, scoped):
             if item is ordered[0]:
