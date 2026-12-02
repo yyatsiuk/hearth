@@ -468,8 +468,8 @@ async def _search_check(
                 Check(
                     name="Web search",
                     passed=False,
-                    detail="Could not verify the engine exclusions. Run hearth setup, or remove the "
-                    "excluded engine definitions from your own SearXNG and restart it.",
+                    detail="Could not verify the engine exclusions. Run hearth setup, or "
+                    "remove the excluded engine definitions from your own SearXNG and restart it.",
                 )
             ]
         if (
