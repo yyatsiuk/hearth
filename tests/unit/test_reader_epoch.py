@@ -15,6 +15,7 @@ from hearth import cache
         "sections.py",
         "passage_table_headers.py",
         "data_tree.py",
+        "cache_inputs.py",
         "availability/public_page.py",
     ],
 )

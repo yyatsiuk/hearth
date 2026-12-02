@@ -92,6 +92,7 @@ _READER_FILES = (
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",
     "connected_browser/shops.toml",
+    "cache_inputs.py",
     "caller.py",
     "data_dates.py",
     "data_output.py",
