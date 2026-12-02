@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import hearth.cache as cache_module
+from hearth import cache_maintenance
 from hearth.cache import SQLiteCache
 from hearth.config import CacheSettings
 from hearth.models import EngineHealth, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
@@ -76,7 +77,7 @@ async def test_interrupted_compaction_retries_without_another_write(
     monkeypatch.setattr(restarted, "_maintain", observe)
     monkeypatch.setattr(cache_module, "_MAINTENANCE_INTERVAL_S", 0.01)
     try:
-        with restarted._lock:  # another foreground operation owns this connection turn
+        with cache_maintenance.writing(path):  # a different cache user owns the write
             await restarted.maintain()
             assert path.stat().st_size > restarted.settings.max_bytes
         assert await asyncio.to_thread(finished.wait, 5)

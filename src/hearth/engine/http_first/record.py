@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from hearth.cache_maintenance import writing
 from hearth.config import paths
 
 log = logging.getLogger(__name__)
@@ -102,7 +103,7 @@ class HostRecords:
             return self._row(connection, host)
 
     def _update[T](self, host: str, change: Callable[[HostRecord], tuple[HostRecord, T]]) -> T:
-        with self._lock, closing(self._connect()) as connection:
+        with self._lock, writing(self.path), closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 record, result = change(self._row(connection, host))

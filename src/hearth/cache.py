@@ -18,7 +18,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from hearth import cache_inputs
+from hearth import cache_inputs, cache_maintenance
 from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
@@ -190,7 +190,7 @@ class SQLiteCache:
         source: bytes | None = None,
         sibling: str | None = None,
     ) -> None:
-        with self._lock, closing(self._connect()) as conn:
+        with self._lock, cache_maintenance.writing(self.path), closing(self._connect()) as conn:
             # An offline projection may finish after a concurrent fresh read.
             if sibling is not None:
                 conn.execute("BEGIN IMMEDIATE")
@@ -240,8 +240,11 @@ class SQLiteCache:
 
     def _maintain(self) -> bool:
         # A WAL reader can use another connection while this one evicts rows.
-        with closing(self._connect()) as conn:
-            return self._prune(conn)
+        with cache_maintenance.maintenance_turn(self.path) as acquired:
+            if not acquired:
+                return False
+            with closing(self._connect()) as conn:
+                return self._prune(conn)
 
     async def maintain(self) -> None:
         try:
@@ -293,18 +296,7 @@ class SQLiteCache:
             conn.commit()
         # SQLite reuses free pages. Compact only to return excess disk space.
         if pages > target and free:
-            if self._lock.locked():
-                return False
-            # VACUUM takes SQLite's writer lock. Yield it when a foreground operation starts.
-            conn.set_progress_handler(self._lock.locked, 200)
-            try:
-                conn.execute("VACUUM")
-            except sqlite3.OperationalError as exc:
-                if exc.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
-                    return False
-                raise
-            finally:
-                conn.set_progress_handler(None, 0)
+            return cache_maintenance.compact(conn, self.path, self._lock.locked)
         return True
 
     def _warn_once(self, exc: Exception) -> None:
@@ -341,7 +333,7 @@ class SQLiteCache:
         try:
             await asyncio.to_thread(self._write, table, key, payload, created, ttl, source, sibling)
             self.schedule_maintenance()
-        except sqlite3.DatabaseError as exc:
+        except (OSError, sqlite3.DatabaseError) as exc:
             self._warn_once(exc)
 
     async def _reading(self, url: str, options: ScrapeOptions) -> Document | None:
