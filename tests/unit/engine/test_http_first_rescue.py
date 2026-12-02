@@ -15,6 +15,7 @@ from hearth.engine import Engine
 from hearth.engine.http_first.rescue import MARGIN_S, start_after
 from hearth.engine.still_loading import WARNING as STILL_LOADING
 from hearth.models import Document, ScrapeOptions
+from hearth.read_steps import decoded
 from hearth.request_context import glance, request_scope
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_http_first_router import (
@@ -201,6 +202,39 @@ async def test_a_rescue_still_in_flight_never_delays_the_browsers_reply(
         record = await engine.http_first.store.get(HOST)
     assert site.events == ["render", "plain", "rendered"]
     assert record.streak == 1
+
+
+async def test_expired_read_returns_while_its_browser_page_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site = Site(monkeypatch, _shell)
+    site.hold = asyncio.Event()
+    closing, release = asyncio.Event(), asyncio.Event()
+    original_close = site._close_page
+
+    async def close_page() -> None:
+        closing.set()
+        await release.wait()
+        await original_close()
+
+    monkeypatch.setattr(site, "_close_page", close_page)
+    async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
+        request = asyncio.create_task(
+            engine.scrape(HOST + "/slow", ScrapeOptions(fresh=True, timeout_s=0.25))
+        )
+        try:
+            await asyncio.wait_for(closing.wait(), timeout=3)
+            done, _ = await asyncio.wait({request}, timeout=0.5)
+            assert request in done, "Read deadline waited for browser cleanup"
+            document = request.result()
+            assert document.block and document.block.kind == "timeout"
+            assert decoded(document.meta)["render"] >= 0.15
+            assert "page closed" not in site.events
+        finally:
+            release.set()
+            await request
+    assert "page closed" in site.events
+    assert not engine.http_first._abandoned
 
 
 async def test_cancelling_the_request_cancels_the_plain_request_and_leaves_no_task(

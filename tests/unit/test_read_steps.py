@@ -7,6 +7,7 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -61,6 +62,34 @@ def test_the_time_line_names_each_step() -> None:
     )
     assert read_steps.time_line({}, 12_000) == "Time: 12.0 s total"
     assert read_steps.time_line({read_steps.META: "not json"}, 12_000) == "Time: 12.0 s total"
+
+
+async def test_abandoned_render_counts_its_steps_up_to_the_cutoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 1.0
+    monkeypatch.setattr(read_steps, "time", SimpleNamespace(monotonic=lambda: now))
+    settling, release = asyncio.Event(), asyncio.Event()
+
+    async def browser() -> None:
+        nonlocal now
+        with read_steps.step("render"):
+            now = 3.0
+            with read_steps.step("settling"):
+                settling.set()
+                await release.wait()
+
+    with read_steps.read_steps() as steps:
+        task = asyncio.create_task(browser())
+        await settling.wait()
+        now = 8.0
+        read_steps.stop_task_steps(task)
+        at_reply = read_steps.encoded(steps)
+        now = 40.0
+        release.set()
+        await task
+    assert json.loads(at_reply) == {"render": 2.0, "settling": 5.0}
+    assert read_steps.encoded(steps) == at_reply
 
 
 def test_short_read_and_commit_appear_in_json_at_millisecond_precision() -> None:

@@ -8,11 +8,13 @@ the others). The steps travel in the document's `meta` (`read_steps`, never cach
 the daemon's log line, and a failed reply of 10 s or more states them in one line.
 """
 
+import asyncio
 import json
 import time
 from collections.abc import Awaitable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 
 from hearth.models import BrowserTimings, Document
 
@@ -37,8 +39,22 @@ NAMES = {
 # Settling runs inside the render; the render's own time is the rest.
 _INSIDE = {"settling": "render"}
 
+
+@dataclass
+class _Step:
+    name: str
+    seconds: dict[str, float]
+    parent: "_Step | None"
+    started: float | None
+
+    def finish(self, now: float) -> None:
+        if self.started is not None:
+            self.seconds[self.name] = self.seconds.get(self.name, 0.0) + now - self.started
+            self.started = None
+
+
 _steps: ContextVar[dict[str, float] | None] = ContextVar("hearth_read_steps", default=None)
-_open: ContextVar[str | None] = ContextVar("hearth_read_step", default=None)
+_open: ContextVar[_Step | None] = ContextVar("hearth_read_step", default=None)
 
 
 @contextmanager
@@ -61,16 +77,28 @@ def step(name: str) -> Iterator[None]:
     """Time one step. A step inside another counts only where it belongs (settling in the
     render); a render inside a copy route is the copy's time, not a second render."""
     steps = _steps.get()
-    if name not in NAMES or steps is None or _open.get() != _INSIDE.get(name):
+    parent = _open.get()
+    if name not in NAMES or steps is None or (parent.name if parent else None) != _INSIDE.get(name):
         yield
         return
-    token = _open.set(name)
-    started = time.monotonic()
+    running = _Step(name, steps, parent, time.monotonic())
+    token = _open.set(running)
     try:
         yield
     finally:
         _open.reset(token)
-        steps[name] = steps.get(name, 0.0) + time.monotonic() - started
+        running.finish(time.monotonic())
+
+
+def stop_task_steps[T](work: asyncio.Future[T]) -> None:
+    """Count a discarded task's open steps only until the caller stops waiting for it."""
+    if isinstance(work, asyncio.Task):
+        now = time.monotonic()
+        running = work.get_context().get(_open)
+        # A task inherits its caller's surrounding step. That step still belongs to the caller.
+        while running is not None and running is not _open.get():
+            running.finish(now)
+            running = running.parent
 
 
 async def timed[T](name: str, work: Awaitable[T]) -> T:
