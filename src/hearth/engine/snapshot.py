@@ -9,11 +9,11 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, NotRequired, TypedDict
 
 import zstandard
 from playwright.async_api import CDPSession, Frame, Page, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, with_config
 
 from hearth.engine.cdp_reply import send_unwrapped
 from hearth.engine.numeric_settle import NumberReading
@@ -178,8 +178,10 @@ def flatten_dom(root: Node) -> Node:
     return built[id(root)]
 
 
-class _NodeData(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+@with_config(extra="forbid")
+class _NodeData(TypedDict):
+    """Validate stored fields recursively without allocating a model for every node."""
+
     tag: str
     attrs: dict[str, str]
     text: str
@@ -188,24 +190,26 @@ class _NodeData(BaseModel):
     children: tuple[_NodeData, ...]
     shadow_root: bool
     frame_url: str | None
-    backend_node_id: int | None = None
-    was_visible: bool = False
-    input_value: str | None = None
+    backend_node_id: NotRequired[int | None]
+    was_visible: NotRequired[bool]
+    input_value: NotRequired[str | None]
 
-    def node(self) -> Node:
-        return Node(
-            self.tag,
-            self.attrs,
-            self.text,
-            Rect(*self.rect) if self.rect else None,
-            self.styles,
-            tuple(c.node() for c in self.children),
-            self.shadow_root,
-            self.frame_url,
-            self.backend_node_id,
-            self.was_visible,
-            self.input_value,
-        )
+
+def _stored_node(data: _NodeData) -> Node:
+    rect = data["rect"]
+    return Node(
+        data["tag"],
+        data["attrs"],
+        data["text"],
+        Rect(*rect) if rect is not None else None,
+        data["styles"],
+        tuple(_stored_node(child) for child in data["children"]),
+        data["shadow_root"],
+        data["frame_url"],
+        data.get("backend_node_id"),
+        data.get("was_visible", False),
+        data.get("input_value"),
+    )
 
 
 def _node_data(node: Node) -> dict[str, Any]:
@@ -284,7 +288,7 @@ class PageSnapshot:
             data = _SnapshotData.model_validate(json.loads(value))
         except RecursionError as exc:
             raise ValueError("Snapshot DOM nesting limit exceeded") from exc
-        return cls(**data.model_dump(exclude={"root"}), root=data.root.node())
+        return cls(**data.model_dump(exclude={"root"}), root=_stored_node(data.root))
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
