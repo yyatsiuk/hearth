@@ -38,6 +38,7 @@ from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.passage_preformatted import prepare_preformatted
 from hearth.passage_product_facts import facts_block, product_detail, product_facts
+from hearth.passage_prose_sections import ordinary_paragraph, strongest_sections
 from hearth.passage_quantity_item import quantity_item
 from hearth.passage_ranking import (
     Candidate,
@@ -58,18 +59,8 @@ from hearth.passage_subjects import subject_tables
 from hearth.passage_tables import Question, focus
 from hearth.passage_unmatched import literal_selection, unmatched, unseen_selection
 from hearth.passage_value_items import value_items
+from hearth.read_continuation import full_requested
 from hearth.sections import section_names
-
-_LINKS = re.compile(r"!?\[[^\]\n]*\](?:\([^()\n]*\)|\[[^\]\n]*\])?|https?://\S+")
-_WORD = re.compile(r"[^\W\d_]+")
-
-
-def _ordinary_paragraph(block: Block) -> bool:
-    if block.kind != "prose" or is_list_item(block.text) or block.words < 3:
-        return False
-    # A link label can look like a complete sentence. Require prose outside the links.
-    prose = _LINKS.sub("", block.text).rstrip().rstrip("\"'\u2019\u201d)]*_")
-    return prose.endswith((".", "?", "!")) and len(_WORD.findall(prose)) >= 3
 
 
 def _add_neighbors(budget: _Budget, evidence: Evidence, copies: dict[int, str]) -> tuple[str, ...]:
@@ -91,7 +82,7 @@ def _add_neighbors(budget: _Budget, evidence: Evidence, copies: dict[int, str]) 
             if (
                 neighbor.path != block.path
                 or frequencies[neighbor.text] > 1
-                or not _ordinary_paragraph(neighbor)
+                or not ordinary_paragraph(neighbor)
             ):
                 continue
             if j in copies:
@@ -641,6 +632,14 @@ def _ranked(
         and (asked.compounds or substring_word(query))
         and absent_terms(markdown, asked)
     ):
+        if not (pinned or required or copies or full_requested()):
+            group, omitted_sections = strongest_sections(page, ranked, evidence)
+            if group:
+                chosen = _focused_selection(group, seen, total, limit=max_chars)
+                skipped = {c.unit.indices[0] for c in ranked if c.section in omitted_sections}
+                more = _more(page, ranked, skipped, names)
+                excerpt = replace(chosen.excerpt, more=more, more_sections=len(omitted_sections))
+                return replace(chosen, excerpt=excerpt)
         # A partial match inside a printed run (시간표 in 열차시간표) identifies its passage.
         # The whole page includes its headings. A timetable can name the station only
         # there and give just clock times in the body, leaving no passage to rank.

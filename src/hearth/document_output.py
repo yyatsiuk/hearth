@@ -744,22 +744,28 @@ def _passage_lines(
     lines.extend(_quoted_passage(body, chosen.outside_gaps))
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
-    if excerpt.more:
-        lines.extend(_record_content(_section_choices(excerpt.more), record))
+    if excerpt.more or excerpt.more_sections:
+        lines.extend(_record_content(_section_choices(excerpt.more, excerpt.more_sections), record))
     if sizing() or _omitted(chosen, scope):
         lines.append(_passage_footer(excerpt))
     return lines
 
 
-def _section_choices(more: tuple[str, ...]) -> str:
-    prefix = "More matching sections: "
+def _section_choices(more: tuple[str, ...], count: int) -> str:
+    label = (
+        f"{count} more matching section{'s' if count != 1 else ''}"
+        if count
+        else "More matching sections"
+    )
+    if not more:
+        return label + "."
     if command() != "scrape":
-        prefix = words("More with scrape: ", "More with hearth scrape URL: ")
+        label = (label if count else "More") + words(" with scrape", " with hearth scrape URL")
     selectors = (
         words("section=" + json.dumps(s, ensure_ascii=False), "--section " + shlex.quote(s))
         for s in more
     )
-    return _bounded(prefix + ", ".join(selectors) + ".")
+    return _bounded(label + ": " + ", ".join(selectors) + ".")
 
 
 def _omitted(chosen: Selection, scope: str) -> bool:

@@ -512,7 +512,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
    side lists of same-site titles (`engine/side_lists.py`).
 5. Remove appended pages (`engine/appended_pages.py`); choose a main container only if it
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
-6. Remove publisher controls outside the Open Graph headline's story.
+6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text.
 7. On an article naming its body, remove what follows it (`engine/article_tail.py`).
 8. Warn below a quarter of visible text retained. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
 
@@ -879,7 +879,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 - **The reply** keeps headings with selected passages. When a question names a definition-list entry, its list’s descriptions keep their terms.
   A whole page uses the status word count on both sides. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
   names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget
-  comes back whole when no compact answer or named section takes precedence: cutting it to matching passages lost
+  comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
   answers a lexical match does not reach. A cached copy states its age, and a "latest" question
   on a copy over a day old names the caller’s refresh option. `offset` conflicts with `query`; `section` narrows
   before ranking. `evals/tools/focused_reads.py` checks stored replies offline.

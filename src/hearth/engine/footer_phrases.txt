@@ -1,0 +1,42 @@
+# Label groups: footer heading | subscription/social wording (one phrase per field).
+# The French headings "Pied de page de la rubrique DGCCRF" and "Suivez-nous sur
+# les réseaux sociaux et Abonnez-vous à notre lettre d’information" were observed
+# on 2026-12-01 at
+# https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/delais-de-prescription
+# Other entries are authored equivalents. Languages follow verification_phrases.txt.
+footer.en|page footer|site footer|footer
+footer.es|pie de página
+footer.de|fußzeile|seitenfuß
+footer.ja|フッター
+footer.fr|pied de page|bas de page
+footer.pt|rodapé
+footer.ru|подвал сайта|нижний колонтитул
+footer.it|piè di pagina
+footer.nl|voettekst
+footer.pl|stopka strony|stopka
+footer.zh|页脚|頁尾
+social.en|follow us|social media|social networks|subscribe to our newsletter|newsletter|rss feed
+social.es|síguenos|redes sociales|boletín
+social.de|folgen sie uns|soziale medien|newsletter
+social.ja|フォロー|ソーシャルメディア|メールマガジン
+social.fr|suivez-nous|réseaux sociaux|lettre d'information|lettres d'information|flux rss
+social.pt|siga-nos|redes sociais|boletim informativo
+social.ru|подпишитесь на нас|социальные сети|рассылка
+social.it|seguici|social network|newsletter
+social.nl|volg ons|sociale media|nieuwsbrief
+social.pl|obserwuj nas|media społecznościowe|newsletter
+social.zh|关注我们|關注我們|社交媒体|社群媒體|电子报|電子報
+# A qualified footer name or an invitation can include the publisher's name.
+# These are prefixes, unlike the complete generic heading "social media".
+prefix.en|follow us on|subscribe to our
+prefix.es|síguenos en
+prefix.de|folgen sie uns auf
+prefix.ja|フォローしてください
+qualified.fr|pied de page de
+prefix.fr|suivez-nous sur|abonnez-vous à
+prefix.pt|siga-nos nas
+prefix.ru|подпишитесь на нас в
+prefix.it|seguici su
+prefix.nl|volg ons op
+prefix.pl|obserwuj nas na
+prefix.zh|关注我们|關注我們
