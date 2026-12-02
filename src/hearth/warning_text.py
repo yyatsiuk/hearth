@@ -1,8 +1,13 @@
 """Reader-facing explanations for document diagnostics that otherwise print as identifiers."""
 
 import re
+from typing import TYPE_CHECKING
 
-UNFILLED_VALUES = "incomplete: unfilled values"
+if TYPE_CHECKING:
+    from hearth.models import Document
+
+INCOMPLETE = "incomplete: "
+UNFILLED_VALUES = INCOMPLETE + "unfilled values"
 ABSTRACT_PREVIEW = "abstract_access_required"
 
 _NOTES = {
@@ -50,6 +55,10 @@ _COUNTS = {
 }
 _TOKEN = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
 _HTTP = re.compile(r"http_([0-9]{3})_with_content")
+
+
+def marked_incomplete(document: "Document") -> bool:
+    return any(w.startswith(INCOMPLETE) for w in document.diagnostics.warnings)
 
 
 def explanation(warning: str) -> str:

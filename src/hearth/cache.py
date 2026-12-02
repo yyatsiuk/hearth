@@ -26,6 +26,7 @@ from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.policy import normalize_url
 from hearth.read_focus import PDF_SEARCH, searching_pdf
 from hearth.shopping import STOCK_TTL_S, stock_bearing
+from hearth.warning_text import marked_incomplete
 
 type Table = Literal["documents", "searches"]
 # 4: PDFs cached before open tables and scripts were kept would stay flattened for a week.
@@ -382,6 +383,7 @@ class SQLiteCache:
         source: bytes | None = None,
         expires: float | None = None,
     ) -> None:
+        incomplete = document.ok and marked_incomplete(document)
         # A copy read instead of the page stands in for it only as long as a block is
         # remembered; after that the live page is asked again.
         if document.status == "blocked" or {"archived_copy", "open_copy"} & set(
@@ -397,6 +399,7 @@ class SQLiteCache:
             document.diagnostics.warnings
         ):
             # A read stopped by the clock depends on load; a later read may get further.
+            # A thin reading has nothing to continue from, so it is asked again each time.
             ttl = (
                 self.settings.ttl_file_s
                 if document.tier != "fallback"
@@ -412,6 +415,10 @@ class SQLiteCache:
             )
         else:
             return
+        # Continue the reading the caller saw. A retry may show more, so an incomplete
+        # copy lasts at most as long as a remembered block, even for a normally week-long file.
+        if incomplete:
+            ttl = min(ttl, self.settings.ttl_blocked_s)
         # Forecasts and alert feeds can change within the ordinary 24-hour page lifetime.
         if document.tier == "adapter" and document.meta.get("official_weather") in (
             "forecast",

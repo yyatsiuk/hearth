@@ -294,3 +294,31 @@ async def test_newest_compatible_read_wins_across_existing_keys(tmp_path: Path) 
     later = document(fetched_at=datetime.fromtimestamp(1002, UTC), markdown="later")
     cache._write("documents", document_key(later.url, on), later.model_dump_json(), 1002, 60)
     assert (found := await cache.get(later.url, off)) and found.markdown == "later"
+
+
+async def test_incomplete_stock_reading_keeps_the_stock_freshness_limit(tmp_path: Path) -> None:
+    now = 1059.0
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: now)
+    doc = document(
+        markdown="Desk lamp $12.50. Pickup today.",
+        diagnostics=Diagnostics(warnings=("incomplete: times absent",)),
+    )
+    options = ScrapeOptions()
+    await cache.put(doc.url, options, doc)
+    hit = await cache.get(doc.url, options)
+    assert hit and hit.cached and hit.diagnostics.warnings == doc.diagnostics.warnings
+    now += 1
+    assert await cache.get(doc.url, options) is None
+
+
+async def test_thin_incomplete_reading_is_asked_again(tmp_path: Path) -> None:
+    # Nothing to continue from: a retry may find the page loaded.
+    cache = SQLiteCache(tmp_path / "cache.db")
+    doc = document(
+        markdown="Loading",
+        diagnostics=Diagnostics(
+            warnings=("incomplete: main content is still loading", "thin_content")
+        ),
+    )
+    await cache.put(doc.url, ScrapeOptions(), doc)
+    assert await cache.get(doc.url, ScrapeOptions()) is None

@@ -46,6 +46,11 @@ _ROLES = {
 _TAB = re.compile(r"(?:^|[\s_-])tab(?!le)", re.I)
 _SR_ONLY = {"sr-only", "visually-hidden", "screen-reader-only", "screen-reader-text"}
 _SKIPPED = {"input", "button", "select", "textarea", "option"}
+_COUNT = re.compile(r"\(\s*(\d[\d,]*)\s*\)(?=\s|$)")
+_EMPTY_COLLECTION = re.compile(
+    r"(?:(?:no|zero) |0 (?:[\w-]+ )?)(?:reviews|comments|answers|questions|items|results|entries)",
+    re.I,
+)
 
 
 _FURNITURE = re.compile(
@@ -119,6 +124,18 @@ def _leading_heading(node: Node) -> Node | None:
     return first if first and first.tag in _HEADINGS else None
 
 
+def _missing_names(names: tuple[str, ...]) -> tuple[str, ...]:
+    # Check the whole heading before clipping it for the warning. A mixed count such
+    # as "Reviews (12) and comments (0)" still promises text.
+    def missing(name: str) -> bool:
+        counts = _COUNT.findall(name)
+        if counts:
+            return any(count.strip("0") for count in counts)
+        return _EMPTY_COLLECTION.fullmatch(name) is None
+
+    return tuple(name[:80] for name in names if missing(name))
+
+
 @dataclass(frozen=True)
 class Panels:
     # A replacement enters the visibility pass at the original node's position.
@@ -126,7 +143,8 @@ class Panels:
     missing: tuple[str, ...]
 
     def warning(self, empty_sections: tuple[str, ...] = ()) -> str | None:
-        missing = (*empty_sections, *self.missing)
+        empty_sections = _missing_names(empty_sections)
+        missing = (*empty_sections, *_missing_names(self.missing))
         if not missing:
             return None
         count = len(missing)
@@ -178,7 +196,7 @@ def _tab_group(
         if panel and heading:
             if not _loaded(panel, heading):
                 bodies[id(child)] = None
-                missing[id(child)] = _label(heading)
+                missing[id(child)] = _label(heading, limit=None)
             else:
                 bodies[id(child)] = panel
     if selector:
@@ -206,7 +224,7 @@ def _toggle(node: Node, in_heading: bool) -> bool:
     )
 
 
-def _label(node: Node | None) -> str:
+def _label(node: Node | None, *, limit: int | None = 80) -> str:
     if node is None:
         return ""
     raw = (
@@ -222,7 +240,7 @@ def _label(node: Node | None) -> str:
             "",
         )
     )
-    return " ".join("".join(ch for ch in raw if ch.isprintable() or ch.isspace()).split())[:80]
+    return " ".join("".join(ch for ch in raw if ch.isprintable() or ch.isspace()).split())[:limit]
 
 
 def _loaded(node: Node, caption: Node | None = None) -> bool:
@@ -277,6 +295,10 @@ class _Control:
     caption: Node
     order: int
 
+    def missing_name(self) -> str:
+        # A count badge can sit beside the button inside the same heading.
+        return _label(self.caption, limit=None) or _label(self.node, limit=None)
+
 
 def _body(
     target: Node,
@@ -313,7 +335,7 @@ def _body(
     if not _loaded(panel, _leading_heading(panel)):
         bodies[id(target)] = None
         empty.append(control)
-        missing[id(target)] = label
+        missing[id(target)] = control.missing_name()
         return
     if not existing and _link_menu(panel):
         return
@@ -339,13 +361,13 @@ def _empty_disclosure(
     if node.tag == "details" and "open" not in node.attrs and node.rect:
         caption = next((c for c in node.children if c.tag == "summary"), None)
         if caption and not _loaded(node, caption):
-            missing[id(node)] = _label(caption)
+            missing[id(node)] = _label(caption, limit=None)
             bodies[id(node)] = None
     if node.attrs.get("role") == "tabpanel" and not node.rect:
         caption = _leading_heading(node)
-        name = node.attrs.get("aria-label") or _label(caption)
+        name = node.attrs.get("aria-label") or _label(caption, limit=None)
         if name and not _loaded(node, caption):
-            missing[id(node)] = " ".join(name.split())[:80]
+            missing[id(node)] = " ".join(name.split())
             bodies[id(node)] = None
 
 
@@ -400,7 +422,7 @@ def _drop_empty_controls(
         ):
             continue
         if not ctl.node.attrs.get("aria-controls"):
-            missing[id(ctl.node)] = name
+            missing[id(ctl.node)] = ctl.missing_name()
         remove.add(id(ctl.caption))
     bodies.update(dict.fromkeys(remove))
 
@@ -490,6 +512,5 @@ def _missing_targets(
             ctl = controls[ident]
             if product and visible_tab_section(ctl.node, ident, parents):
                 continue
-            name = _label(ctl.node) or _label(ctl.caption)
-            missing[ident] = name
+            missing[ident] = ctl.missing_name()
             empty.append(ctl)

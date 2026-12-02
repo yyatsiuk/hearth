@@ -344,10 +344,10 @@ a challenge by waiting (`engine/refusal_exit.py`).
 
 #### Still loading
 
-A navigation unfinished 2.5 s before the deadline is captured as it stands
-(`engine/still_loading.py`). With 50 or more units of main text it is the reply, warned
-`incomplete: still loading when the time ran out`, and is not cached; without text it is a
-timeout that says whether the site sent anything.
+A navigation unfinished 2.5 s before the deadline is captured as it stands (`engine/still_loading.py`).
+With 50 or more units of main text it returns `incomplete: still loading when the time ran out`.
+Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 600 s, subject to shorter freshness limits); a thin one is not kept and is asked again.
+`fresh` asks the site again. Without readable text, the timeout says whether the site sent anything.
 
 #### Two-minute memory
 
