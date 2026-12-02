@@ -124,9 +124,12 @@ def blocks(notes: str) -> tuple[Block, ...]:
         ancestors = tuple(h for h, _ in stack)
         in_key_section = any(flag for _, flag in stack)
         indent = len(text) - len(text.lstrip(" \t"))
-        continues_item = list_indent is not None and indent > list_indent
-        if _ITEM.match(text):
-            list_indent, continues_item = indent, False
+        continues_item = list_indent is not None and indent >= list_indent
+        if item := _ITEM.match(text):
+            list_indent, continues_item = item.end() - 1, False
+            # Kubernetes wraps " - text" at column two, one space before its content column.
+            if text.startswith(" - ") and re.search(r"\n  \S", text):
+                list_indent = 2
         elif not continues_item:
             list_indent = None
         result.append(
