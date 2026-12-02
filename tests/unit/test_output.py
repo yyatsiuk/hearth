@@ -1,3 +1,5 @@
+import errno
+import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -118,6 +120,25 @@ def test_output_paths_and_front_matter(tmp_path: Path) -> None:
         save_document(doc("new"), destination, (root,))
     save_document(doc("new"), destination, (root,), overwrite=True)
     assert destination.read_text().endswith("new")
+
+
+def test_overwrite_reports_temporary_open_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "saved.md"
+    target.write_text("old")
+    open_file = os.open
+
+    def full(path: str | Path, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+        if flags & os.O_CREAT:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return open_file(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "open", full)
+    with pytest.raises(OSError) as failure:
+        save_document(doc("new"), target, (tmp_path,), overwrite=True)
+    assert failure.value.errno == errno.ENOSPC
+    assert target.read_text() == "old"
 
 
 def test_aggregate_keeps_other_results_when_one_line_exceeds_budget() -> None:

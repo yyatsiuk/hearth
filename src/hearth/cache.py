@@ -1,16 +1,18 @@
 """SQLite WAL cache. Each operation runs entirely on a worker thread."""
 
 import asyncio
+import fcntl
 import functools
 import hashlib
 import json
 import logging
 import math
+import shutil
 import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, nullcontext
 from contextvars import Context
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -220,7 +222,11 @@ class SQLiteCache:
             for stored_key, payload, created, expires in rows:
                 if now >= expires or (max_age is not None and now - created >= max_age):
                     continue
-                result = model.model_validate_json(payload)
+                try:
+                    result = model.model_validate_json(payload)
+                except ValidationError as exc:
+                    self._warn_once(exc)
+                    continue
                 if stored_key == key or (isinstance(result, Document) and _free_success(result)):
                     return result
         return None
@@ -387,7 +393,7 @@ class SQLiteCache:
     ) -> T | None:
         try:
             return await asyncio.to_thread(self._read, table, key, model, max_age, alternate)
-        except (sqlite3.DatabaseError, ValidationError) as exc:
+        except (OSError, sqlite3.DatabaseError) as exc:
             self._warn_once(exc)
             return None
 
@@ -464,7 +470,7 @@ class SQLiteCache:
             return await asyncio.to_thread(
                 self._input, key(url, opts), document.fetched_at.timestamp(), options.max_age_s
             )
-        except sqlite3.DatabaseError as exc:
+        except (OSError, sqlite3.DatabaseError) as exc:
             self._warn_once(exc)
             return None
 
@@ -591,13 +597,31 @@ class SQLiteCache:
             self.settings.ttl_search_s,
         )
 
+    def _clear_tables(self) -> None:
+        tables = self.path.parent / "cache" / "tables"
+        if tables.parent.is_symlink() or tables.is_symlink():
+            raise OSError("Cannot clear tables through a symbolic link")
+        try:
+            index = (tables / "index.lock").open("a")
+        except FileNotFoundError:
+            return  # No table source has been published in this home.
+        with index:
+            # TableStore pins, publishes and evicts under this lock. Keep its lock inodes
+            # in place so another process cannot open a second lock for the same operation.
+            fcntl.flock(index, fcntl.LOCK_EX)
+            for entry in tables.iterdir():
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+
     def _stats(self, clear: bool) -> dict[str, int]:
-        with self._lock, closing(self._connect()) as conn:
+        writing = cache_maintenance.writing(self.path) if clear else nullcontext()
+        with self._lock, writing, closing(self._connect()) as conn:
             if clear:
                 conn.execute("DELETE FROM documents")
                 conn.execute("DELETE FROM searches")
                 conn.commit()
                 conn.execute("VACUUM")
+                self._clear_tables()
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             return {
                 "documents": conn.execute("SELECT count(*) FROM documents").fetchone()[0],

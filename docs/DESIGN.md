@@ -1111,7 +1111,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   Other requests can finish after the caller leaves. A retry can use the committed reading.
 - SQLite commits readings and retained inputs before the reply (lifetimes in section 4). The 30 s timer at startup or after a write usually removes expired rows within a minute, then checks capacity.
   Maintenance yields to writers, zeroes deleted content and truncates old WAL frames once readers release them.
-  The database, WAL, SHM and both locks are 0600. `hearth cache clear` removes readings, inputs and searches.
+  The database, WAL, SHM and both locks are 0600. `hearth cache clear` removes readings, retained inputs, table sources and searches.
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.
