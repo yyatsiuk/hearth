@@ -163,18 +163,86 @@ def _procedure_blocks(group: tuple[Block, ...], title: str, limit: int) -> tuple
     return tuple(group[i] for i in budget.chosen)
 
 
+def _definition_names(
+    page: tuple[Block, ...], section: _Section, methods: set[str]
+) -> tuple[str, ...]:
+    names = signature_names(section.title)
+    if not methods.intersection(names):
+        return names
+    path = page[section.start].path
+    if len(path) < 2 or path[-1].title != section.title:
+        return names
+    parent = path[-2].title
+    if parent.lstrip("`").startswith("class ") and "." not in names[0]:
+        # A manual can print method() under class Owner instead of writing Owner.method().
+        return (*names, *(f"{owner}.{names[0]}" for owner in signature_names(parent)))
+    owner, dot, method = names[0].rpartition(".")
+    if dot:
+        # A common operation can be declared on a family whose heading lists the types
+        # it covers, e.g. Sequence Types — `list`, `tuple` above sequence.index().
+        for heading in reversed(path[:-1]):
+            family = re.sub(r"`[^`]*`", "", heading.title)
+            if re.search(rf"(?<!\w){re.escape(owner)}(?!\w)", family, re.I):
+                members = re.findall(r"`([^\W\d]\w*)`", heading.title)
+                if members:
+                    return (*names, *(f"{member.casefold()}.{method}" for member in members))
+    return names
+
+
+def _mentioning(page: tuple[Block, ...], name: str) -> tuple[Block, ...]:
+    mention = re.compile(rf"(?<![\w.]){re.escape(name)}(?!\w|\.\w)", re.I)
+    headings = {h for b in page for h in b.path if mention.search(h.title)}
+    return tuple(b for b in page if not headings.isdisjoint(b.path) or mention.search(b.text))
+
+
 def _named_definition(
     page: tuple[Block, ...], sections: list[_Section], query: str, limit: int
 ) -> tuple[Block, ...]:
     # A signature names the callable before its argument list. Argument names alone
     # cannot identify it, and two definitions with the same short name are ambiguous.
     words = set(re.findall(r"(?:--?)?\w+(?:(?:[.-]|::)\w+)*", query.casefold()))
-    found = [s for s in sections if not words.isdisjoint(signature_names(s.title))]
+    qualified = {w for w in words if re.fullmatch(r"[^\W\d]\w*(?:(?:\.|::)[^\W\d]\w*)+", w)}
+    methods = {w.rpartition(".")[2] for w in qualified}
+    found = [
+        (s, matched)
+        for s in sections
+        if (matched := words.intersection(_definition_names(page, s, methods)))
+    ]
     if len(found) != 1:
         return ()
-    section = found[0]
+    section, matched = found[0]
     group = page[section.start : section.end]
-    return () if competing_passages(page, opening(group, limit), query, limit) else group
+    competition = page
+    if len(qualified) == 1 and qualified <= matched:
+        # Generic question words in another API's prose cannot displace the explicitly
+        # named callable. Its uses elsewhere can still answer a more specific question.
+        competition = _mentioning(page, next(iter(qualified)))
+    return () if competing_passages(competition, opening(group, limit), query, limit) else group
+
+
+# These requests spell the entry name as a phrase. An index row repeating the name
+# can identify the entry, but the definition is printed under its own heading.
+_DEFINITION = re.compile(
+    r"what does (.+?) mean|what is the (?:meaning|definition) of (.+?)"
+    r"|(?:what|which) [^?!.]+ of ([\w]+(?:-[\w]+)+)",
+    re.I,
+)
+
+
+def _asked_definition(
+    page: tuple[Block, ...], sections: list[_Section], names: list[str], query: str, limit: int
+) -> tuple[Block, ...]:
+    if definition := _DEFINITION.fullmatch(query.strip().rstrip("?.!")):
+        term = next(part for part in definition.groups() if part is not None).casefold()
+        entries = [s for s, name in zip(sections, names, strict=True) if name.casefold() == term]
+        if len(entries) == 1:
+            group = page[entries[0].start : entries[0].end]
+            # A named field's limits or other properties can be specified elsewhere.
+            if not definition[3] or not competing_passages(
+                _mentioning(page, term), opening(group, limit), query, limit
+            ):
+                return group
+    return ()
 
 
 def named_section(
@@ -182,9 +250,12 @@ def named_section(
 ) -> tuple[Block, ...]:
     """The uniquely best named subtree, with nested entries, in their original order."""
     sections = list(_sections(page))
-    if group := _named_definition(page, sections, query, limit):
-        return group
     names = [_NUMBERING.sub("", compatible(s.title)) for s in sections]
+    group = _named_definition(page, sections, query, limit) or _asked_definition(
+        page, sections, names, query, limit
+    )
+    if group:
+        return group
     procedure = _procedure_query(query, names)
     procedural = procedure != query
     query = procedure
