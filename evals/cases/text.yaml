@@ -34,7 +34,7 @@
   needles:
     - "description = \"A simple framework for building complex web applications.\""
     - "license = \"BSD-3-Clause\""
-    - "email = \"contact@palletsprojects.com\""
+    - "build-backend = \"flit_core.buildapi\""
     - "Topic :: Internet :: WWW/HTTP :: Dynamic Content"
     - "Topic :: Software Development :: Libraries :: Application Frameworks"
     - "\"pallets-sphinx-themes\","

@@ -1,6 +1,4 @@
-"""Phrasings the 2026-11-26 health, research and fresh-facts re-runs used, with their twins
-that must name nothing: drugs, labels, shortages, recalls, trials, PubMed, rates, papers
-and releases."""
+"""Selection of records for drugs, trials, research papers, rates and releases."""
 
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
@@ -67,7 +65,7 @@ def test_two_drugs_give_two_labels_each_by_its_own_name() -> None:
     assert 'openfda.generic_name:"sertraline"' in controls(sertraline.url)["search"]
     assert 'openfda.generic_name:"escitalopram"' in controls(escitalopram.url)["search"]
     assert sertraline.title.endswith("· Zoloft (sertraline)")
-    # The word "and" never reaches the search (health run, H6).
+    # The word "and" never reaches the search.
     assert all('"and"' not in controls(r.url)["search"] for r in (sertraline, escitalopram))
 
 
@@ -123,9 +121,7 @@ def test_a_drug_class_lists_the_window_unfiltered_and_says_so() -> None:
         ("recruiting clinical trials for type 1 diabetes near Boston, MA", None),
     ],
 )  # fmt: skip
-def test_the_health_runs_trial_wordings_name_the_registry_search(
-    question: str, ages: str | None
-) -> None:
+def test_trial_questions_name_the_registry_search(question: str, ages: str | None) -> None:
     (record,) = trials(question, TODAY)
     asked = controls(record.url)
     assert asked["query.cond"] == "type 1 diabetes" and asked.get("aggFilters") == ages

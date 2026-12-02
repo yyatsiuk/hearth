@@ -15,7 +15,7 @@ def _holdings(count: int) -> str:
 
 
 def test_a_counted_request_keeps_the_first_rows_of_the_table_it_names() -> None:
-    # stockanalysis.com VTI holdings, 2026-11-26: "top 10" picked the row numbered 10.
+    # "Top 10" names a count of rows, whereas "holding 10" below names a single row.
     excerpt = select(_holdings(25), "[private text removed]", 30_000)
     assert "| 1 | SYM1 |" in excerpt.text and "| 10 | SYM10 |" in excerpt.text
     assert "SYM11 " not in excerpt.text and excerpt.omitted_rows == 15
@@ -28,7 +28,7 @@ def test_a_list_request_keeps_the_whole_table_its_caption_names() -> None:
     names = ("Art", "Books", "Health and Fitness", "Local", "Travel", "Work and Career")
     rows = "\n".join(f"| {name} | About {name.lower()}. |" for name in names)
     page = (
-        "# Copilot usage\n\n" + "We studied many conversations over nine months. " * 30 + "\n\n"
+        "# Quillchat usage\n\n" + "We studied many conversations over nine months. " * 30 + "\n\n"
         "Table 1: Conversation topics and descriptions\n\n| Topic | Description |\n"
         f"| --- | --- |\n{rows}\n\n" + "Usage shifts by device and hour of the day. " * 30
     )
@@ -61,8 +61,7 @@ def test_a_numbered_caption_brings_the_tables_below_it() -> None:
 
 
 def test_a_matching_label_or_heading_keeps_the_short_values_below_it() -> None:
-    # zoomcare.com clinic page: "Choose a date and time" and "#### Clinic hours" were
-    # selected while the times and the hours under them were skipped.
+    # Appointment slots and weekday hours belong with the labels immediately above them.
     days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
     hours = "\n\n".join(f"{day}\n\n8 a.m. - 12 a.m." for day in days)
     faq = "\n\n".join(
@@ -121,14 +120,14 @@ def _rental(name: str, street: str, amenities: str, beds: str, price: str) -> st
     return (
         f"{photos}\n\n-\n-\n-\n-\n\nRent special\n\n2h ago\n\n9.4\n\nExcellent\n\n"
         f"[{name}](https://example.com/b/{name.lower().replace(' ', '-')})\n\n"
-        f"{street}, Chicago, IL 60614\n\n{amenities}\n\n{beds}\n\n"
+        f"{street}, Vellwick, IL 00000\n\n{amenities}\n\n{beds}\n\n"
         f"1\u20132 baths\n\n{price}\n\n"
     )
 
 
 def test_cards_written_as_lines_are_selected_by_the_fields_a_question_names() -> None:
-    # zumper.com neighbourhood rentals: the question named fields of the cards (beds,
-    # laundry, price, address), not their titles, and got an average-rent table row.
+    # Both the cards and the average-rent table mention beds and prices. Only the cards
+    # also list laundry and street addresses.
     cards = (
         _rental("Wren", "1200 Zed St", "In-unit laundry | Pool", "Studio\u20132 beds", "$3,739")
         + _rental("Quill 601", "601 Quill St", "In-unit laundry", "2 beds", "$7,300")
@@ -145,7 +144,7 @@ def test_cards_written_as_lines_are_selected_by_the_fields_a_question_names() ->
     )
     excerpt = select(page, "2 bedroom in-unit laundry price sqft address", 30_000)
     assert "Wren](https://example.com/b/wren)\n" in excerpt.text
-    assert "1200 Zed St, Chicago, IL 60614 · In-unit laundry | Pool · Studio\u20132 beds" in (
+    assert "1200 Zed St, Vellwick, IL 00000 · In-unit laundry | Pool · Studio\u20132 beds" in (
         excerpt.text
     )
     assert "$7,300" in excerpt.text and "$5,268" in excerpt.text
@@ -187,19 +186,18 @@ def test_a_number_in_a_name_does_not_match_a_money_amount() -> None:
     )
     text = select(page, "2026 401(k) contribution limits", 1500).text
     assert "401(k) plan" in text and "$401" not in text
-    # tsla-20260930 10-Q: "10" of "10-Q" matched the tranche and milestone numbered 10.
+    # The form number 10-Q must not select the unrelated milestone numbered 10.
     milestones = "\n".join(f"| {n} | ${n * 50} billion of revenue |" for n in range(1, 13))
     filing = (
         f"# Form 10-Q\n\n## Milestones\n\n| Milestone # | Target |\n| --- | --- |\n{milestones}"
         "\n\n## Results\n\nNet income for the quarter was $804 million, down 42% from a year ago."
     )
-    text = select(filing, "Tesla 10-Q net income quarter", 400).text
+    text = select(filing, "Vezlo 10-Q net income quarter", 400).text
     assert "Net income for the quarter" in text and "| 10 |" not in text
 
 
 def test_nothing_matched_returns_a_short_map_of_the_page() -> None:
-    # redfin.com ZIP list, "days on market": no block matched and the reply was the
-    # first 30,000 characters of the page.
+    # When no listing gives days on market, the headings can still identify the sections.
     sections = "\n\n".join(
         f"## Homes on street {n}\n\nCard {n}: three beds, two baths, garden. " + "Detail. " * 600
         for n in range(8)

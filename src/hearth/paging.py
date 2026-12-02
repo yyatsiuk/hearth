@@ -38,7 +38,7 @@ def page_end(text: str, max_chars: int, offset: int) -> int:
         elif line_end >= offset and line_end + 1 >= minimum:
             end = line_end + 1
         else:
-            # Minified files still need a non-empty, lossless continuation (review 8).
+            # Minified files still need a non-empty, lossless continuation.
             whitespace = next(
                 (i for i in range(end - 1, minimum - 2, -1) if text[i].isspace()), None
             )
