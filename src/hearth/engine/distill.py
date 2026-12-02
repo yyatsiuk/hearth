@@ -36,6 +36,7 @@ from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
 from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
+from hearth.engine.markdown_headings import document_page, heading_children
 from hearth.engine.odometer import reel_value
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import explicit_option_group, with_option_groups
@@ -595,7 +596,7 @@ def _deduplicate_details(
     return result, removed, seen
 
 
-def _content(node: Node, base_url: str) -> ContentNode:
+def _content(node: Node, base_url: str, page_url: str) -> ContentNode:
     # CSDN's keyword widget adds indentation around the original word; never trust a replacement.
     word = node.attrs.get("data-tit", "")
     if (
@@ -605,6 +606,8 @@ def _content(node: Node, base_url: str) -> ContentNode:
     ):
         return Inline("#text", text=word)
     base_url = _base(node, node.frame_url) if node.frame_url else base_url
+    if node.frame_url:
+        page_url = document_page(node.frame_url)
     attrs = dict(node.attrs)
     if node.rect:
         attrs["rendered-width"] = str(node.rect.width)
@@ -616,7 +619,10 @@ def _content(node: Node, base_url: str) -> ContentNode:
     cls = Block if node.tag in _BLOCKS else Inline
     # A code block can show its line breaks through layout alone (pydantic.dev docs).
     children = code_lines(node).children if node.tag == "pre" else node.children
-    return cls(node.tag, node.text, tuple(_content(c, base_url) for c in children), attrs)
+    content = cls(
+        node.tag, node.text, tuple(_content(c, base_url, page_url) for c in children), attrs
+    )
+    return heading_children(content, base_url, page_url)
 
 
 def _base(root: Node, url: str) -> str:
@@ -712,8 +718,9 @@ def distill(
         selected = with_selected_state(snapshot, selected)
     selected = normalize_code_blocks(selected)
     selected = normalize_key_value_rows(selected, product=bool(product) and mode == "main")
+    page = document_page(snapshot.final_url)
     return DistillResult(
-        ContentTree(_content(spaced(selected), base), base, snapshot.diagrams),
+        ContentTree(_content(spaced(selected), base, page), base, snapshot.diagrams),
         confidence,
         removed,
         warnings,
