@@ -115,3 +115,15 @@ def test_empty_native_search_widget_keeps_its_label_out_of_the_reading(field: st
     output = read("<main><h1>Harbour</h1><p>Only three crates arrived.</p>" + field + "</main>")
     assert "Only three crates arrived." in output.markdown
     assert "Find a crate:" not in output.markdown
+
+
+@pytest.mark.parametrize(
+    "field",
+    ['<input id="response" type="email">', '<textarea id="response"></textarea>'],
+)
+def test_empty_prompt_in_feedback_form_does_not_follow_the_article(field: str) -> None:
+    body = (
+        "<main><h1>Crate sizes</h1><p>Wide crates fit two trays.</p>"
+        f'<form><p><label for="response">Your response:</label>{field}</p></form></main>'
+    )
+    assert "Your response:" not in read(body).markdown

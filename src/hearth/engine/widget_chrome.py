@@ -8,27 +8,32 @@ from hearth.engine.snapshot import Node, text_content, walk
 from hearth.engine.story_lists import is_article_body
 from hearth.engine.urls import clean_url
 
+_FIELDS = {"input", "select", "textarea"}
+_TEXT_INPUTS = {"text", "search", "email", "tel", "url", "password", "number"}
+
 
 def _discarded_field(node: Node) -> bool:
     if node.tag == "select":
         # An external results widget has any readable selection attached to the result
         # by selected_state. An ordinary form may display its selected option as a value.
         return bool(node.attrs.get("aria-controls"))
+    if node.tag == "textarea":
+        return not (node.input_value or text_content(node).strip())
     return (
         node.tag == "input"
-        and node.attrs.get("type", "text").lower() in {"text", "search"}
+        and node.attrs.get("type", "text").lower() in _TEXT_INPUTS
         and not (node.input_value or node.attrs.get("value"))
     )
 
 
 def orphan_control_label(parent: Node) -> Node | None:
     """A lone label would survive when its only neighbour, the widget, is omitted."""
-    if len(parent.children) < 2 or not any(c.tag in {"input", "select"} for c in parent.children):
+    if len(parent.children) < 2 or not any(c.tag in _FIELDS for c in parent.children):
         return None
     parts = [c for c in parent.children if c.tag != "#text" or c.text.strip()]
     if len(parts) != 2:
         return None
-    field, label = parts if parts[0].tag in {"input", "select"} else reversed(parts)
+    field, label = parts if parts[0].tag in _FIELDS else reversed(parts)
     if not _discarded_field(field):
         return None
     if label.tag == "label":
