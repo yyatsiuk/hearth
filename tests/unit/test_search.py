@@ -50,8 +50,8 @@ async def test_routing_dedup_health_and_scrape_top() -> None:
         assert result.results[0].engines == ("a", "b")
         assert result.results[0].document is not None
         assert [(e.name, e.ok) for e in result.engines] == [("a", True), ("b", True), ("c", False)]
-        assert sorted(r.url.params["engines"] for r in seen) == ["a", "b", "c"]
-        assert {r.url.params["q"] for r in seen} == {"site:example.com 异步"}
+        assert sorted(r.url.params["engines"] for r in seen) == ["a", "a", "b", "b", "c", "c"]
+        assert {r.url.params["q"] for r in seen} == {"site:example.com 异步", "异步"}
         assert {r.url.params["pageno"] for r in seen} == {"1"}
         await client.search("かな", SearchOptions(engines="explicit"))
         assert seen[-1].url.params["engines"] == "explicit"

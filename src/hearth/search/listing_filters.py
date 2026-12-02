@@ -1,8 +1,12 @@
 """Apply explicit search constraints to complete, ranked listings before taking the top N."""
 
+import re
 from calendar import monthrange
+from collections import defaultdict
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
+from locale import locale_alias
+from urllib.parse import urlsplit
 
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
 from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
@@ -22,12 +26,50 @@ def window_start(window: TimeRange, today: date) -> date:
     return date(year, month, min(today.day, monthrange(year, month)[1]))
 
 
+# R02: /docs/tasks/... and /ja/docs/tasks/... are translations of the same manual.
+# A two-letter directory alone (for example /v1 or /go) is insufficient evidence.
+_LOCALES = frozenset(k.partition("_")[0] for k in locale_alias if len(k.partition("_")[0]) == 2)
+_PREFIX = re.compile(r"^/([a-z]{2})(?:-([a-zA-Z]{2,4}))?(/.+)$", re.I)
+
+
 def site_listings(
-    query: str, results: tuple[SearchResult, ...], site: SiteFilter
+    query: str, results: tuple[SearchResult, ...], site: SiteFilter, *, lang: str | None = None
 ) -> tuple[SearchResult, ...]:
-    if site.active and (terms := site_content_words(query)):
-        return tuple(r for r in results if site_word_match(r, terms))
-    return results
+    if not site.active:
+        return results
+    terms = site_content_words(query)
+    preferred = (lang or "").lower()
+    eligible = [r for r in results if not terms or site_word_match(r, terms)]
+    groups: dict[tuple[str, str, str], list[tuple[str, int]]] = defaultdict(list)
+    for index, result in enumerate(eligible):
+        parts = urlsplit(result.url)
+        path, locale = parts.path, ""
+        if (match := _PREFIX.match(path)) and match[1].lower() in _LOCALES:
+            path = match[3]
+            locale = "-".join(x.lower() for x in match.groups()[:2] if x)
+        groups[parts.netloc.lower(), path, parts.query].append((locale, index))
+
+    skipped: set[int] = set()
+    for (_, path, _), variants in groups.items():
+        locales = {locale for locale, _ in variants if locale}
+        # /it/support can be an IT department. Require a docs tree, a language-region
+        # tag, or two different locale prefixes naming exactly the same page.
+        if len(variants) < 2 or not (
+            path.startswith("/docs/")
+            or any("-" in locale for locale in locales)
+            or len(locales) > 1
+        ):
+            continue
+        _, selected = min(variants, key=lambda pair: _locale_preference(pair[0], preferred))
+        first = variants[0][1]
+        eligible[first] = eligible[selected]
+        skipped.update(index for _, index in variants[1:])
+    return tuple(result for i, result in enumerate(eligible) if i not in skipped)
+
+
+def _locale_preference(locale: str, preferred: str) -> tuple[bool, bool, bool]:
+    # Keep the first slot and choose the requested locale, then the default path.
+    return locale != preferred, not locale or locale != preferred.partition("-")[0], bool(locale)
 
 
 def restrict_time(

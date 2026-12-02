@@ -15,6 +15,7 @@ _YANDEX = {"CYRILLIC", "ARABIC", "HEBREW", "GREEK", "DEVANAGARI"}
 # These reasons travel in the existing engine-health wire format, including cached replies.
 SLOW_PREFIX = "slow; stopped waiting after "
 PARTIAL_PREFIX = "incomplete comparison searches: "
+FORM_PARTIAL_PREFIX = "one search form incomplete: "
 
 
 def _script_engines(query: str) -> set[str]:
@@ -34,7 +35,7 @@ def retry_fact(engine: EngineHealth) -> str:
     reason = engine.reason or ""
     if engine.ok and reason.startswith(SLOW_PREFIX):
         return f"Hearth stopped waiting for {name} after {reason.removeprefix(SLOW_PREFIX)}"
-    if engine.ok and reason.startswith(PARTIAL_PREFIX):
+    if engine.ok and reason.startswith((PARTIAL_PREFIX, FORM_PARTIAL_PREFIX)):
         return f"some requests to {name} failed or were cut off"
     if engine.ok or reason == OFF_TOPIC:
         return ""

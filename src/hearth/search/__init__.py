@@ -5,7 +5,6 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx
@@ -27,12 +26,11 @@ from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
+from hearth.search.forms import EngineOutcome as EngineOutcome
+from hearth.search.forms import engine_lists, follow_up_notice, form_health, topicality
 from hearth.search.fusion import EngineList, FusedResult, fuse
-from hearth.search.health import SLOW_PREFIX
 from hearth.search.listing_filters import final_filter_notes, restrict_time, site_listings
 from hearth.search.parsing import (
-    PLAIN_WORDS_ENGINE,
-    PLAIN_WORDS_NOTE,
     ConfigPayload,
     SearchPayload,
     SiteFilter,
@@ -41,11 +39,13 @@ from hearth.search.parsing import (
     engine_query,
     has_search_syntax,
     routed_options,
+    site_content_words,
     site_filter,
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
-from hearth.search.topic import OFF_TOPIC, identifier_miss, keep_on_topic, off_topic_engines
+from hearth.search.subject import SubjectSite, resolve_site
+from hearth.search.topic import identifier_miss, keep_on_topic
 from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
@@ -61,17 +61,6 @@ _FAST_MAJORITY = _FAST_CORE | {"yahoo"}
 _FAST_MAJORITY_MIN_S = 1.35
 _FAST_MAJORITY_GRACE_S = 0.30
 _FAST_FOUR_GRACE_S = 0.20
-
-
-@dataclass(frozen=True)
-class EngineOutcome:
-    """One engine's answer, or why its request failed."""
-
-    engine: str
-    payload: SearchPayload | None = None
-    reason: str | None = None
-    connection_failed: bool = False
-    stopped_after_s: float | None = None
 
 
 type AugmentSearch = Callable[
@@ -172,6 +161,7 @@ class SearxngClient:
         fresh: bool,
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
         comparison_candidates: bool = False,
+        comparison_row: bool = False,
     ) -> SearchResponse:
         sent = engine_query(query, options)
         cacheable = not fresh and not comparison_candidates
@@ -200,6 +190,7 @@ class SearxngClient:
                             fresh=fresh,
                             on_answer=None,
                             comparison_candidates=options.time_range is not None,
+                            comparison_row=True,
                         )
                         for row_query in row_queries
                     )
@@ -225,14 +216,41 @@ class SearxngClient:
             return SearchResponse(
                 query=query, warnings=("Engine inventory is empty; search health is unknown.",)
             )
+        deadline = asyncio.get_running_loop().time() + self.settings.timeout_s
         outcomes = await self._ask_engines(sent, options, requested, on_answer)
-        if all(o.payload is None for o in outcomes):
+        additional: tuple[EngineOutcome, ...] = ()
+        follow_site = None
+        scoped = site_filter(query, options.site)
+        subject = SubjectSite() if scoped.active else resolve_site(query, engine_lists(outcomes))
+        if subject.missing and not comparison_row:
+            follow_site = subject.host
+        if options.site or follow_site:
+            # A site operator can change page-one recall in either direction (R02/R03).
+            # Run the other form directly, preserving the original page if time runs out.
+            engines = tuple(o.engine for o in outcomes if o.may_ask_again)
+            another = query if options.site else f"site:{follow_site} {query}"
+            if engines and asyncio.get_running_loop().time() < deadline:
+                additional = await self._ask_engines(another, options, engines, deadline=deadline)
+        if all(o.payload is None for o in (*outcomes, *additional)):
             return _failed_search(query, requested, outcomes)
         response = await self._fused_response(
-            query, sent, options, requested, outcomes, comparison_candidates=comparison_candidates
+            query,
+            sent,
+            options,
+            requested,
+            outcomes,
+            comparison_candidates=comparison_candidates,
+            additional=additional,
+            additional_site=follow_site,
+            subject=subject,
         )
         if self._cache and cacheable:
-            await self._cache.put_search(query, options, response, day=cache_day)
+            notice = (
+                follow_up_notice(follow_site)
+                if follow_site and additional and all(o.answered for o in additional)
+                else None
+            )
+            await self._cache.put_search(query, options, response, day=cache_day, notice=notice)
         return response
 
     async def _comparison(
@@ -289,7 +307,7 @@ class SearxngClient:
             warnings=(*warnings, *notes),
         )
 
-    async def _fused_response(
+    async def _fused_response(  # noqa: PLR0913 - replay supplies each recorded form separately
         self,
         query: str,
         sent: str,
@@ -298,31 +316,33 @@ class SearxngClient:
         outcomes: tuple[EngineOutcome, ...],
         *,
         comparison_candidates: bool = False,
+        additional: tuple[EngineOutcome, ...] = (),
+        additional_site: str | None = None,
+        subject: SubjectSite | None = None,
     ) -> SearchResponse:
-        failed = {o.engine: o.reason for o in outcomes if o.payload is None}
-        lists: list[EngineList] = []
-        for outcome in outcomes:
-            if outcome.payload is not None:
-                # Only an engine's own response speaks for it: SearXNG answers an unknown
-                # engine name with its default engines and reports their failures there.
-                own = dict(outcome.payload.unresponsive_engines).get(outcome.engine)
-                if own is not None:
-                    failed[outcome.engine] = own
-                lists.append(EngineList(outcome.engine, outcome.payload.results))
-        # An engine whose whole answer shares nothing with the query is not ok, and pages
-        # returned only by off-topic engines are left out (search/topic.py).
-        off_topic = off_topic_engines(query, lists)
-        # An engine that answered a rewritten query says so; it is a note, not a failure.
-        notes = {PLAIN_WORDS_ENGINE: PLAIN_WORDS_NOTE} if has_search_syntax(sent) else {}
-        reasons = dict.fromkeys(off_topic, OFF_TOPIC) | failed
-        health = tuple(_engine_health(o, reasons, notes) for o in outcomes)
+        lists, extra = engine_lists(outcomes), engine_lists(additional)
+        off_topic = topicality(query, lists, extra, additional_site)
+        health, failed = form_health(
+            outcomes,
+            additional,
+            off_topic,
+            uses_syntax=has_search_syntax(sent) or bool(additional_site and additional),
+        )
         model = self._model()
         if model_applies(model, requested, frozenset(failed)) and model is not None:
             # Ties in the formula go to the engine listed first; the model was trained with
             # the lists in its own engine order.
             lists.sort(key=lambda item: model.engines.index(item.engine))
+            extra.sort(key=lambda item: model.engines.index(item.engine))
         active_site = site_filter(query, options.site)
-        all_fused = fuse(lists, None)
+        if subject is None:
+            subject = resolve_site(query, lists)
+        all_fused = fuse(
+            lists,
+            additional=extra,
+            additional_site=additional_site,
+            terms=site_content_words(query) if active_site.active else frozenset(),
+        )
         if active_site.active:
             fused = tuple(item for item in all_fused if active_site.allows(item.result.url))
             dropped = len(
@@ -337,11 +357,11 @@ class SearxngClient:
         # off-topic engine's pages as it was trained to; pages only off-topic engines listed
         # are then left out while shared pages keep their place.
         ordered, omitted, unread, documents = await self._ordered(
-            sent, fused, requested, frozenset(failed), options, off_topic
+            sent, fused, requested, frozenset(failed), options, off_topic, site=subject.host
         )
         # Date the combined comparison once, after interleaving distinct URLs (and any
         # deep reads). Keeping its candidates also lets later rows fill filtered slots.
-        ordered = site_listings(query, ordered, active_site)
+        ordered = site_listings(query, ordered, active_site, lang=options.lang)
         constraints: tuple[str, ...] = ()
         if options.time_range and not comparison_candidates:
             ordered, constraints = await self._time_window(ordered, options.time_range, documents)
@@ -354,12 +374,13 @@ class SearxngClient:
         results, warnings = await self._scrape_top(
             shown, options.scrape_top, fallback=options.fallback
         )
+        follow_note = (follow_up_notice(additional_site),) if additional and additional_site else ()
         return SearchResponse(
             query=query,
             results=results,
             engines=health,
             requested_results=options.max_results,
-            warnings=(*dropped_note, *constraints, *unread, *warnings),
+            warnings=(*follow_note, *dropped_note, *constraints, *unread, *warnings),
             topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
         )
 
@@ -388,6 +409,8 @@ class SearxngClient:
         failed: frozenset[str],
         options: SearchOptions,
         off_topic: frozenset[str] = frozenset(),
+        *,
+        site: str | None = None,
     ) -> tuple[
         tuple[SearchResult, ...],
         tuple[FusedResult, ...],
@@ -397,7 +420,7 @@ class SearxngClient:
         """Every kept result, best first; a deep search reads its first results to decide."""
         model = self._model()
         ordered, omitted = keep_on_topic(
-            rank(query, fused, requested, failed, model=model), off_topic
+            rank(query, fused, requested, failed, model=model, site=site), off_topic
         )
         if not options.deep:
             return tuple(f.listing() for f in ordered), omitted, (), None
@@ -424,7 +447,7 @@ class SearxngClient:
             )
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
-        reranked = rank(query, fused, requested, failed, pages=pages, model=model)
+        reranked = rank(query, fused, requested, failed, pages=pages, model=model, site=site)
         kept, omitted = keep_on_topic(reranked, off_topic)
         results = tuple(f.listing() for f in kept)
         return (
@@ -548,6 +571,8 @@ class SearxngClient:
         options: SearchOptions,
         engines: tuple[str, ...],
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
+        *,
+        deadline: float | None = None,
     ) -> tuple[EngineOutcome, ...]:
         """One search is one paced query: a slot and a start, then every engine at once.
 
@@ -558,29 +583,38 @@ class SearxngClient:
         queries = engine_queries(query, engines)
         language = engine_language(query, options)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
-        async with self._query_slots:
-            await self._pace()
-            tasks = [
-                asyncio.create_task(self._ask_engine(queries[engine], language, options, engine))
-                for engine in engines
-            ]
-            if on_answer is not None:
-                for task in tasks:
-                    task.add_done_callback(lambda _: on_answer(_answered(tasks)))
-            prioritize = (
-                frozenset(engines) in _FAST_MIXES
-                and options.site is None
-                and options.engines is None
-                and not options.deep
-                and not has_search_syntax(query)
-            )
-            try:
-                wait_s = await self._enough(tasks, prioritize)
-            finally:
-                late = [task for task in tasks if not task.done()]
-                for task in late:
-                    task.cancel()
-                await asyncio.gather(*late, return_exceptions=True)
+        tasks: list[asyncio.Task[EngineOutcome]] = []
+        began = asyncio.get_running_loop().time()
+        try:
+            async with asyncio.timeout_at(deadline), self._query_slots:
+                await self._pace()
+                tasks = [
+                    asyncio.create_task(
+                        self._ask_engine(queries[engine], language, options, engine)
+                    )
+                    for engine in engines
+                ]
+                if on_answer is not None:
+                    for task in tasks:
+                        task.add_done_callback(lambda _: on_answer(_answered(tasks)))
+                prioritize = (
+                    frozenset(engines) in _FAST_MIXES
+                    and options.site is None
+                    and options.engines is None
+                    and not options.deep
+                    and not has_search_syntax(query)
+                )
+                try:
+                    wait_s = await self._enough(tasks, prioritize)
+                finally:
+                    late = [task for task in tasks if not task.done()]
+                    for task in late:
+                        task.cancel()
+                    await asyncio.gather(*late, return_exceptions=True)
+        except TimeoutError:
+            if not tasks:
+                return ()  # The shared queue or start pacing used the remaining budget.
+            wait_s = asyncio.get_running_loop().time() - began
         return tuple(
             _late(engine, wait_s) if task.cancelled() else task.result()
             for engine, task in zip(engines, tasks, strict=True)
@@ -730,24 +764,6 @@ def _late(engine: str, wait_s: float) -> EngineOutcome:
     return EngineOutcome(engine, stopped_after_s=wait_s)
 
 
-def _engine_health(
-    outcome: EngineOutcome, reasons: dict[str, str | None], notes: dict[str, str]
-) -> EngineHealth:
-    name = outcome.engine
-    if outcome.stopped_after_s is not None:
-        return EngineHealth(
-            name=name,
-            ok=True,
-            reason=f"{SLOW_PREFIX}{outcome.stopped_after_s:.3g} s",
-        )
-    if name in reasons:
-        return EngineHealth(name=name, ok=False, reason=reasons[name])
-    note = notes.get(name)
-    if outcome.payload and not outcome.payload.results:
-        note = f"no results ({note})" if note else "no results"
-    return EngineHealth(name=name, ok=True, reason=note)
-
-
 def _failure(engine: str, exc: Exception) -> EngineOutcome:
     logger.warning(
         {
@@ -758,7 +774,12 @@ def _failure(engine: str, exc: Exception) -> EngineOutcome:
         }
     )
     connection = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
-    return EngineOutcome(engine, reason=type(exc).__name__, connection_failed=connection)
+    reason = (
+        "HTTP 429"
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429
+        else type(exc).__name__
+    )
+    return EngineOutcome(engine, reason=reason, connection_failed=connection)
 
 
 def _failed_search(

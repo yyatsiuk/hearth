@@ -17,7 +17,7 @@ def bare_host(host: str) -> str:
     return bare if "." in bare and not bare.rsplit(".", 1)[-1].isdigit() else host
 
 
-def _publisher_parts(host: str) -> tuple[str, str] | None:
+def publisher_parts(host: str) -> tuple[str, str] | None:
     """Split an already www-stripped host by its shape, identically on every machine."""
     labels = host.split(".")
     if len(labels) < 2 or not all(labels) or ":" in host or labels[-1].isdigit():
@@ -111,7 +111,7 @@ class Alias:
             self.path == "/" and self.snippet != other.snippet
         ):
             return False  # Matching home-page titles can introduce different services.
-        left, right = _publisher_parts(self.host), _publisher_parts(other.host)
+        left, right = publisher_parts(self.host), publisher_parts(other.host)
         if left is None or right is None:
             return False
         if left[1] == right[1]:
