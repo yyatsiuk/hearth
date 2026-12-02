@@ -115,9 +115,12 @@ def main() -> int:
     private = [] if args.public_only or not private_file.exists() else load_cases(private_file)
     print(f"Loaded {len(public)} public cases and {len(private)} private cases.")
     cases = public + private
-    if len({case.id for case in cases}) != len(cases):
+    case_ids = {case.id for case in cases}
+    if len(case_ids) != len(cases):
         parser.error("case IDs must be unique across the loaded files")
     wanted = set(filter(None, args.only.split(",")))
+    if unknown := wanted - case_ids:
+        parser.error(f"unknown case IDs in --only: {', '.join(sorted(unknown))}")
     failed = 0
     for case in cases:
         if wanted and case.id not in wanted:
