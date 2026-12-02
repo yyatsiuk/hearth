@@ -395,11 +395,11 @@ class SQLiteCache:
             # again each time). Without it a client that loops on one missing file sends the
             # site a request on every call.
             ttl = self.settings.ttl_not_found_s
-        elif (
-            document.ok
-            and "pdf_time_limit" not in document.diagnostics.warnings
-            and (incomplete or "thin_content" not in document.diagnostics.warnings)
+        elif document.ok and not {"thin_content", "pdf_time_limit"} & set(
+            document.diagnostics.warnings
         ):
+            # A read stopped by the clock depends on load; a later read may get further.
+            # A thin reading has nothing to continue from, so it is asked again each time.
             ttl = (
                 self.settings.ttl_file_s
                 if document.tier != "fallback"
