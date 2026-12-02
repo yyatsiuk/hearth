@@ -7,6 +7,7 @@ heading alone (2026-11-30). In English the section's own sentences carry the que
 words, so this applies to question words written in such a script only.
 """
 
+import re
 from collections.abc import Sequence
 
 from hearth.match_text import compatible
@@ -25,6 +26,16 @@ def _asked(query: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(w for w in words if len(w) >= 2 and substring_word(w)))
 
 
+_LINK = re.compile(r"\[[^\[\]\n]+\]\([^()\s]+\)")
+
+
+def link_strip(text: str) -> bool:
+    """A run of adjacent links with no description, sometimes after a short label."""
+    return (
+        text.count("](") >= 4 and len(_LINK.sub("", text).strip()) <= 15 and text.count(")[") >= 3
+    )
+
+
 def _opening(page: Sequence[Block], heading: Heading, room: int) -> tuple[int, ...]:
     """The blocks directly under the heading, in order, up to the section's share."""
     group: list[int] = []
@@ -32,6 +43,10 @@ def _opening(page: Sequence[Block], heading: Heading, room: int) -> tuple[int, .
     for i, block in enumerate(page):
         if not block.text or block.path[-1:] != (heading,):
             continue
+        if group and link_strip(block.text) and not compatible(page[group[-1]].text).endswith(":"):
+            # A strip below an answer can repeat the topic in every link. A heading
+            # opening with links, or a list explicitly introduced here, still keeps them.
+            break
         size += len(block.text) + 2
         if size > room:
             break
