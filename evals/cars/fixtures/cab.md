@@ -1,5 +1,5 @@
 # Past Auctions
-### [1989 BMW 318i Touring](https://carsandbids.com/auctions/Demo0001/example-bmw-wagon)
+### [1989 BMW 318i Touring](https://carsandbids.com/auctions/Demo0001/1989-bmw-318i-example)
 Sold for $25,250 on November 25, 2026
 
 ### [2021 Mercedes-AMG G63](https://carsandbids.com/auctions/Km111111/2021-mercedes-amg-g63)

@@ -11,7 +11,7 @@ from transport import Attempt
 from hearth.cars.analysis import analyze
 from hearth.cars.contracts import Batch, CarQuery, Claim, Ref, Report, Row
 from hearth.cars.render import render
-from hearth.cars.vin import join_vin
+from hearth.cars.vin import check_digit
 
 SUBJECT_VIN = "4T1B11HK6KUZZ0001"
 _ATTRS: dict[str, str | int] = {
@@ -38,8 +38,9 @@ _ATTRS: dict[str, str | int] = {
 
 def synthetic_vin(index: int) -> str:
     prefix = "4T1B11HK"
-    remainder = f"KU{index:06d}"
-    return next(vin for digit in "0123456789X" if join_vin(vin := f"{prefix}{digit}{remainder}"))
+    remainder = f"KUTT{index:04d}"
+    digit = check_digit(f"{prefix}0{remainder}")
+    return f"{prefix}{digit}{remainder}"
 
 
 @dataclass(frozen=True, slots=True)

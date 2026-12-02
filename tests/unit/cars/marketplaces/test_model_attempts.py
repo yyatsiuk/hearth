@@ -140,7 +140,7 @@ async def test_lithia_is_read_only_when_the_other_sources_found_under_twenty_car
         body = "0 Vehicles Matching"
         if t.source == "truecar":
             body = "\n".join(
-                f"### [Used 2021 Ford F-150](/used-cars-for-sale/listing/1FTEW1E53LF{n:06d}/"
+                f"### [Used 2021 Ford F-150](/used-cars-for-sale/listing/1FTEW1E53LFTT{n:04d}/"
                 "2021-ford-f-150/)\n$20,000\nDallas, TX"
                 for n in range(found)
             )

@@ -158,7 +158,7 @@ unverified. The archived salvage appearance in C40 similarly supported an estima
 and left the repair bill and completed price unknown. The evaluator expected an abstention.
 
 The positive C17 variation used 35,000 subject miles. Its five eligible synthetic VIN suffixes
-were `000001` through `000005` at $19k, $20k, $21k, $22k and $23k, with common local, vehicle and
+were `TT0001` through `TT0005` at $19k, $20k, $21k, $22k and $23k, with common local, vehicle and
 price basis evidence. Identity excluded the subject repeat, and geography excluded the 51-mi
 observation. The hybrid, rebuilt-title, and 25-hour-old observations failed active filters.
 The unpriced observation had no compatible price basis. The repeated $20k VIN supplied
@@ -181,7 +181,9 @@ The VINs, auction lot numbers and listing identifiers in the bundled fixtures ar
 The C16 VINs keep the manufacturer and year codes and have invented ZZ serials with valid
 check digits so the replay can join the repeated listing. C18 uses a separate synthetic
 AutoTempest card for the two year windows around its compared cars.
-Use the fixture identifiers in your panel and probe ledger for synthetic replay. Some provider
+Use the fixture identifiers in your panel and probe ledger for synthetic replay, including
+the three C16 comparables in the TrueCar gold locator (`VIN suffixes A, B and C`).
+For authorized captures, keep the identifiers from those pages in the panel instead. Some provider
 targets emit query pairs in a different order from the ledger. Replay matches equivalent query
 pairs while keeping the source URL and timestamp on each claim. The two-trim question C24
 has no two-trim selector in the shared query. The analysis presents the low-to-high span with

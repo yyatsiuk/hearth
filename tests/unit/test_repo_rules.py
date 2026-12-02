@@ -257,26 +257,36 @@ _INVENTED_SERIALS = {"ZZ0001", "ZZ0002", "ZZ0003", "ZZ0004"}
 _TEST_SERIALS = {"000310", "000320", "000330", "000341", "000350", "000360", "000371"}
 
 
-def test_only_invented_vins_in_tracked_files() -> None:
+def _private_vin_offsets(data: bytes) -> list[int]:
     from hearth.cars.vin import check_digit  # noqa: PLC0415
 
+    offsets = []
+    for match in _VIN_TOKEN.finditer(data):
+        if match[1] is None:
+            continue
+        vin = match[1].decode("ascii").upper()
+        if vin[-6:] in _INVENTED_SERIALS or (
+            vin.startswith("000TEST") and vin[-6:] in _TEST_SERIALS
+        ):
+            continue
+        if vin[8] == check_digit(vin):
+            offsets.append(match.start())
+    return offsets
+
+
+def test_only_invented_vins_in_tracked_files() -> None:
     tracked = _tracked_files(include_locks=True)
     if tracked is None:
         pytest.skip("not a git checkout")
     findings = []
     for name, path in tracked:
+        if _private_vin_offsets(name.encode()):
+            findings.append("VIN in a tracked pathname (redacted)")
+            continue
         data = path.read_bytes()
-        for match in _VIN_TOKEN.finditer(data):
-            if match[1] is None:
-                continue
-            vin = match[1].decode("ascii").upper()
-            if vin[-6:] in _INVENTED_SERIALS or (
-                vin.startswith("000TEST") and vin[-6:] in _TEST_SERIALS
-            ):
-                continue
-            if vin[8] == check_digit(vin):
-                line = data.count(b"\n", 0, match.start()) + 1
-                findings.append(f"{name}:{line}")
+        for offset in _private_vin_offsets(data):
+            line = data.count(b"\n", 0, offset) + 1
+            findings.append(f"{name}:{line}")
     assert not findings, f"Valid VIN outside the invented serials: {findings}"
 
 
