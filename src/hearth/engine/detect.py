@@ -679,10 +679,8 @@ def network_kind(message: str) -> str:
         return "browser_config"
     if message.startswith("BrowserType.launch: Executable doesn't exist at "):
         return "chromium_missing"
-    if message.startswith("Reader evaluation: "):
-        return "script_error"
     # Playwright prefixes an exception from evaluated JavaScript with the operation.
-    if re.match(
+    if message.startswith("Reader evaluation: ") or re.match(
         r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "
         r"(?:[A-Za-z]*Error|DOMException):",
         message,
