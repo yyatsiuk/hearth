@@ -20,13 +20,14 @@ from hearth.passage_blocks import context_copies
 from hearth.passage_counts import visible_words
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, remember
+from hearth.passage_more import selector_names
 from hearth.passages import selection
 from hearth.read_continuation import full_requested, next_read
 from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line
 from hearth.read_timing import render_step
 from hearth.saved_body import html_at_pdf_address, writes_body
-from hearth.sections import locate, render_outline, section_names, section_view, sections
+from hearth.sections import locate, render_outline, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.table_hints import next_row, row_hints
 from hearth.temporal import document_dates, document_period, requested_period
@@ -375,7 +376,7 @@ def render_document(
             outline, part = locate(doc.markdown, section)
             doc, where = section_view(doc, outline, part)
             if query is not None and not saved_path:
-                absolute = section_names((s.number, s.path) for s in outline)
+                absolute = selector_names(outline)
                 names = {
                     s.number - part.number + 1: absolute[s.number]
                     for s in outline
