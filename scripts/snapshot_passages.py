@@ -75,11 +75,8 @@ class Text:
 def _readme(root: Path) -> None:
     text = Text(root / "README.md")
     text.replace("all fifteen tools", "all fourteen tools")
-    text.span(
-        "`crawl_status`, four tools",
-        "this set lists.",
-        "`crawl_status` and four tools for a local mirror of documentation.",
-    )
+    text.replace("`crawl_status`, four", "`crawl_status` and four")
+    text.span(", and `offers`, an optional", "this set lists.", ".")
     text.replace(", `all` 6,052", "")
     text.save()
 
@@ -91,11 +88,7 @@ def _design(root: Path) -> None:
     text.drop_line("| `offers` |")
     text.replace("all fifteen,", "all fourteen,")
     text.replace("the library tools and `offers` included", "and the library tools included")
-    text.span(
-        "The default is lean because",
-        "known tool outside",
-        "The default is lean because the listing is paid on every turn. A known tool outside",
-    )
+    text.span(", and on public questions the", "known tool outside", ". A known tool outside")
     for title in (
         "The offer kinds are optional",
         "Live offers",

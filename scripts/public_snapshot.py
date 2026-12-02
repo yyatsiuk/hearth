@@ -41,8 +41,6 @@ def destination(path: Path) -> Path:
     ]
     if any(path.is_relative_to(root) for root in roots):
         raise ValueError(f"Output must be outside the repository: {path}")
-    if not path.parent.is_dir():
-        raise ValueError(f"Output parent does not exist: {path.parent}")
     return path
 
 
@@ -85,7 +83,9 @@ def make_snapshot(path: Path, revision: str, *, include: bool, skip_tests: bool)
         git("rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}").decode().strip()
     )
     print(f"Archiving {commit} with offers {'included' if include else 'excluded'}", flush=True)
-    with TemporaryDirectory(dir=output.parent, prefix=".snapshot-") as stage:
+    # Stage on the destination filesystem. New parent directories can wait for verification.
+    parent = next(folder for folder in output.parents if folder.exists())
+    with TemporaryDirectory(dir=parent, prefix=".snapshot-") as stage:
         root = Path(stage) / "tree"
         archived = archive(commit, root)
         print("PASS git archive", flush=True)
@@ -102,7 +102,7 @@ def make_snapshot(path: Path, revision: str, *, include: bool, skip_tests: bool)
         if not skip_tests:
             verify(root, source=REPO)
         # Reserve the final name exclusively, even if two exporters ran concurrently.
-        output.mkdir()
+        output.mkdir(parents=True)
         try:
             root.replace(output)
         except OSError:
