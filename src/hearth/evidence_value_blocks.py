@@ -185,6 +185,18 @@ def _records(page: tuple[Block, ...], indices: set[int]) -> Iterator[Block]:
         yield _joined(tuple(group)) if len(group) > 1 else group[0]
 
 
+def supplied_field(group: tuple[Block, ...], question: str) -> bool:
+    """A field and its already supplied value can identify the subject of another request."""
+    if len(group) != 1 or group[0].kind != "prose":
+        return False
+    label, sep, value = group[0].text.partition("\n\n")
+    query = fold(question)
+    if not sep or not _label(label, query) or not value or "\n" in value:
+        return False
+    phrase = fold(label).strip(_FIELD_MARKUP) + " " + fold(value).strip()
+    return bool(re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", query))
+
+
 def requested_fields(page: tuple[Block, ...], question: str, room: int) -> tuple[Block, ...]:
     """Prefer unambiguous, bounded field groups in the most subject-specific section."""
     if not page or room < 1:

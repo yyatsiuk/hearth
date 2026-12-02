@@ -18,7 +18,7 @@ from hearth.evidence_kinds import page_kind
 from hearth.evidence_official import PRIMARY_MARK, publisher
 from hearth.evidence_section import section_quote
 from hearth.evidence_subjects import Witness
-from hearth.evidence_value_blocks import amount_lists, related_hours_link
+from hearth.evidence_value_blocks import amount_lists, related_hours_link, supplied_field
 from hearth.evidence_values import (
     Amount,
     Figure,
@@ -31,11 +31,12 @@ from hearth.evidence_works import work_groups, work_keys
 from hearth.host_pause import pause_receipt
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
+from hearth.passage_citation import passage_question
 from hearth.passage_definitions import with_terms
 from hearth.passage_facts import plan_cards
 from hearth.passage_preformatted import preformatted_parts
 from hearth.passage_ranking import answering_rows
-from hearth.passages import focus_or_rank
+from hearth.passages import focus_or_rank, selection
 from hearth.policy import normalize_url
 from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.result_copies import page_key
@@ -253,6 +254,7 @@ class Source:
     later: str = ""  # after fresher pages: "archived", "past" or "old" (evidence_bodies.py)
     section_quote: bool = False
     work: int | None = None
+    passage_query: str = ""
 
 
 def missing_primary(items: Sequence[Source]) -> str:
@@ -330,6 +332,26 @@ def _standing(
     return replace(stand, marks=marks), primary
 
 
+def _unread_reason(doc: Document | None, partial_record: bool) -> str:
+    if doc is None:
+        return "outside page limit"
+    if not doc.ok:
+        return _reason(doc)
+    return "full text unavailable" if partial_record else ""
+
+
+def _cited_passage(
+    section: tuple[Block, ...], visible: str, question: str, local_query: str, room: int
+) -> tuple[Block, ...]:
+    if supplied_field(section, question) or (not section and local_query != question):
+        # The field may name the document without answering the question. Give its
+        # reading the same within-page selection as scrape, within this source's share.
+        pick = selection(visible, local_query, room)
+        if pick.excerpt.matched and pick.visible:
+            return pick.visible
+    return section
+
+
 def sources(
     response: SearchResponse,
     docs: Sequence[Document],
@@ -379,6 +401,7 @@ def sources(
         doc_title = doc.title if doc and doc.ok else ""
         heading = markdown.partition("\n")[0].lstrip("# ") if markdown.startswith("#") else ""
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
+        local_query = passage_question(question, markdown, doc_title or "")
         lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
         visible = lookup or _visible_links(markdown, question)
         original = (
@@ -390,7 +413,7 @@ def sources(
             original, rows_query, limit, max_chars, dated=figure is not None, amount=amount
         )
         room = max(0, share - len(head) - 2)
-        focused, page = focus_or_rank(original, question, room, ranked_page=page)
+        focused, page = focus_or_rank(original, local_query, room, ranked_page=page)
         if figure and figure.kind == "price":
             # A price card can put a short description and a promotion above the price.
             focused = plan_cards(original, question, room, price_lead=3) or focused
@@ -401,17 +424,13 @@ def sources(
         # A selected column or row is more precise than the whole table under its heading.
         section = (
             section_quote(
-                original, question, max_chars, exact=bool(focused), field_room=min(limit, room)
+                original, local_query, max_chars, exact=bool(focused), field_room=min(limit, room)
             )
             if not (figure or amount)
             else ()
         )
-        if doc is None:
-            unread = "outside page limit"
-        elif not doc.ok:
-            unread = _reason(doc)
-        else:
-            unread = "full text unavailable" if partial_record else ""
+        if room and not (figure or amount or lookup):
+            section = _cited_passage(section, visible, question, local_query, room)
         result.append(
             Source(
                 head,
@@ -428,7 +447,7 @@ def sources(
                 unrequested,
                 bool(section or focused),
                 primary,
-                unread,
+                _unread_reason(doc, partial_record),
                 page_date,
                 snippet_date,
                 whole=visible.strip() if doc and doc.ok else "",
@@ -437,6 +456,7 @@ def sources(
                 later=stand.later,
                 section_quote=bool(section),
                 work=works[i],
+                passage_query=local_query,
             )
         )
     return _bodies_without_amounts(result, docs, question, limit, max_chars, amount)

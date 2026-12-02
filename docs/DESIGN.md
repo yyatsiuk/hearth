@@ -1236,7 +1236,7 @@ original reply.
 
 ### Evidence for a question
 
-`evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; passage selection uses the original question. It drops listings that are copies of an earlier one (`result_copies.py`:
+`evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; each page is searched for the question’s subject when its own title or front matter supplies the citation. It drops listings that are copies of an earlier one (`result_copies.py`:
 the same address but for a referral parameter, fragment, scheme, trailing slash, a `.md` twin
 or an index file; `?ref=main` and `?amp=` stay distinct), and reads up to `pages` (5) of them,
 recognized publisher and government listings first, then search order, within the same deadline
