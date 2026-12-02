@@ -1,0 +1,179 @@
+engine,language,queries,returned,on_topic,share,known_ranks,timed,median_s,p95_s,errors
+360search,ja,12,14,4,0.286,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.821,2.160,{}
+360search,ko,12,16,1,0.062,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.835,2.182,{}
+360search,zh-Hans,12,11,10,0.909,zh-Hans-2=2 zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.776,2.446,{}
+360search,zh-Hant,12,15,9,0.600,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.825,2.362,{}
+360search videos,ja,12,40,10,0.250,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.247,0.619,"{""unexpected crash"": 7}"
+360search videos,ko,12,6,0,0.000,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.220,0.246,"{""unexpected crash"": 11}"
+360search videos,zh-Hans,12,76,66,0.868,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,0.413,3.412,"{""unexpected crash"": 3}"
+360search videos,zh-Hant,12,44,32,0.727,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.263,0.593,"{""unexpected crash"": 6}"
+acfun,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.707,1.351,{}
+acfun,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.693,1.438,{}
+acfun,zh-Hans,12,21,6,0.286,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.772,1.522,{}
+acfun,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.772,1.412,{}
+arxiv,zh-Hans,1,0,0,,zh-Hans-1=miss,1,0.690,0.690,"{""HTTP 403"": 1}"
+baidu,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.175,0.535,"{""parsing error"": 12}"
+baidu,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.178,0.532,"{""parsing error"": 12}"
+baidu,zh-Hans,12,0,0,,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.179,0.644,"{""parsing error"": 12}"
+baidu,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.182,0.566,"{""parsing error"": 12}"
+baidu images,ja,12,106,13,0.123,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.964,1.107,{}
+baidu images,ko,12,75,3,0.040,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.833,1.002,{}
+baidu images,zh-Hans,12,120,113,0.942,zh-Hans-1=miss zh-Hans-2=3 zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,1.024,2.021,{}
+baidu images,zh-Hant,12,120,70,0.583,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.977,1.264,{}
+baidu kaifa,ja,12,120,3,0.025,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.894,1.151,{}
+baidu kaifa,ko,12,120,0,0.000,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.824,0.985,{}
+baidu kaifa,zh-Hans,12,120,74,0.617,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,0.926,2.199,{}
+baidu kaifa,zh-Hant,12,120,35,0.292,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.976,1.203,{}
+bilibili,ja,12,240,34,0.142,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.537,0.570,{}
+bilibili,ko,12,240,0,0.000,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.489,0.564,{}
+bilibili,zh-Hans,12,240,157,0.654,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.518,0.684,{}
+bilibili,zh-Hant,12,240,110,0.458,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.546,0.778,{}
+bing,el,6,60,0,0.000,el-1=miss el-2=miss el-3=miss,6,0.109,0.275,{}
+bing,ja,12,120,2,0.017,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.155,1.060,{}
+bing,ko,12,120,0,0.000,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.127,0.221,{}
+bing,zh-Hans,12,111,20,0.180,zh-Hans-2=1 zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=1 zh-Hans-1=miss,12,0.123,0.318,{}
+bing,zh-Hant,12,111,0,0.000,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.135,0.332,{}
+bing news,ar,6,19,7,0.368,ar-1=miss ar-2=2 ar-3=miss,6,0.170,0.225,"{""parsing error"": 2}"
+bing news,he,6,1,0,0.000,he-1=miss he-2=miss he-3=miss,6,0.168,0.222,"{""parsing error"": 5}"
+bing news,hi,6,15,13,0.867,hi-1=miss hi-2=miss hi-3=miss,6,0.177,0.194,"{""parsing error"": 2}"
+bing news,ja,12,68,58,0.853,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.236,0.280,{}
+bing news,ko,12,38,36,0.947,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.202,0.399,"{""parsing error"": 5}"
+bing news,ru,6,14,12,0.857,ru-1=miss ru-2=miss ru-3=miss,6,0.162,0.341,"{""parsing error"": 3}"
+bing news,th,6,20,5,0.250,th-1=miss th-2=miss th-3=miss,6,0.193,0.228,"{""parsing error"": 2}"
+bing news,zh-Hans,12,55,49,0.891,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,0.246,0.382,"{""parsing error"": 1}"
+bing news,zh-Hant,12,61,55,0.902,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.214,0.294,{}
+brave,zh-Hans,1,0,0,,zh-Hans-1=miss,1,0.446,0.446,"{""HTTP 429"": 1}"
+chinaso news,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.555,1.041,{}
+chinaso news,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.556,0.922,{}
+chinaso news,zh-Hans,12,24,24,1.000,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.650,1.611,"{""server API error"": 5}"
+chinaso news,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.591,0.868,"{""server API error"": 8}"
+duckduckgo news,zh-Hans,1,0,0,,zh-Hans-1=miss,1,0.615,0.615,"{""HTTP 403"": 1}"
+duckduckgo web,ar,1,0,0,,ar-1=miss,1,0.144,0.144,"{""HTTP 202, missing first-page link (engine log)"": 1}"
+duckduckgo web,el,1,0,0,,el-1=miss,1,0.135,0.135,"{""HTTP 202, missing first-page link (engine log)"": 1}"
+duckduckgo web,he,1,0,0,,he-1=miss,1,0.136,0.136,"{""HTTP 202, missing first-page link (engine log)"": 1}"
+duckduckgo web,hi,1,0,0,,hi-1=miss,1,0.137,0.137,"{""HTTP 202, missing first-page link (engine log)"": 1}"
+duckduckgo web,ja,1,0,0,,ja-1=miss,1,0.145,0.145,"{""HTTP 202, missing first-page link (engine log)"": 1}"
+duckduckgo web,ko,1,0,0,,ko-1=miss,1,0.155,0.155,"{""HTTP 202, missing first-page link (engine log)"": 1}"
+duckduckgo web,ru,1,0,0,,ru-1=miss,1,0.141,0.141,"{""HTTP 202, missing first-page link (engine log)"": 1}"
+duckduckgo web,th,1,0,0,,th-1=miss,1,0.135,0.135,"{""HTTP 202, missing first-page link (engine log)"": 1}"
+duckduckgo web,zh-Hans,2,0,0,,zh-Hans-1=miss,2,0.179,0.226,"{""HTTP 202, missing first-page link (engine log)"": 2}"
+duckduckgo web,zh-Hant,2,0,0,,zh-Hant-1=miss,2,0.137,0.141,"{""HTTP 202, missing first-page link (engine log)"": 2}"
+github,ja,12,1,1,1.000,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.187,0.345,{}
+github,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.192,0.252,{}
+github,zh-Hans,12,34,0,0.000,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.325,0.938,{}
+github,zh-Hant,12,6,0,0.000,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.257,1.342,{}
+google,zh-Hans,1,0,0,,zh-Hans-1=miss,1,0.454,0.454,"{""HTTP 403"": 1}"
+google news,zh-Hans,1,0,0,,zh-Hans-1=miss,1,0.291,0.291,"{""access denied"": 1}"
+habrahabr,ru,6,0,0,,ru-1=miss ru-2=miss ru-3=miss,6,0.260,0.450,{}
+hackernews,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.785,3.479,{}
+hackernews,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.761,5.269,{}
+hackernews,zh-Hans,12,0,0,,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,1.444,2.738,{}
+hackernews,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,1.064,5.395,{}
+iqiyi,ja,12,262,0,0.000,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.483,0.700,{}
+iqiyi,ko,12,199,1,0.005,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.349,1.005,{}
+iqiyi,zh-Hans,12,304,188,0.618,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.575,0.960,{}
+iqiyi,zh-Hant,12,299,113,0.378,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.573,0.811,{}
+jisho,ja,12,41,7,0.171,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.341,0.906,{}
+jisho,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.130,0.151,{}
+jisho,zh-Hans,12,126,3,0.024,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.332,0.809,{}
+jisho,zh-Hant,12,75,6,0.080,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.264,0.635,{}
+mwmbl,ar,6,53,2,0.038,ar-1=miss ar-2=1 ar-3=miss,6,0.200,0.245,{}
+mwmbl,el,6,16,13,0.812,el-1=2 el-2=miss el-3=miss,6,0.208,0.493,{}
+mwmbl,he,6,4,2,0.500,he-1=miss he-2=1 he-3=miss,6,0.178,0.444,{}
+mwmbl,hi,6,22,1,0.045,hi-1=miss hi-2=miss hi-3=miss,6,0.183,0.676,{}
+mwmbl,ru,6,2,1,0.500,ru-1=miss ru-2=miss ru-3=miss,6,0.203,0.538,{}
+mwmbl,th,6,2,0,0.000,th-1=miss th-2=miss th-3=miss,6,0.170,0.183,{}
+naver,ar,6,22,1,0.045,ar-1=miss ar-2=miss ar-3=miss,6,0.906,1.113,{}
+naver,el,6,39,7,0.179,el-1=miss el-2=miss el-3=miss,6,0.945,1.196,{}
+naver,he,6,7,0,0.000,he-1=miss he-2=miss he-3=miss,6,0.883,1.140,{}
+naver,hi,6,17,0,0.000,hi-1=miss hi-2=miss hi-3=miss,6,0.884,1.076,{}
+naver,ja,12,194,79,0.407,ja-1=1 ja-2=9 ja-3=1 ja-4=4 ja-5=2 ja-6=miss,12,0.882,1.329,{}
+naver,ko,12,109,95,0.872,ko-1=miss ko-2=2 ko-3=1 ko-4=2 ko-5=1 ko-6=1,12,1.037,1.340,{}
+naver,ru,6,29,1,0.034,ru-1=miss ru-2=miss ru-3=miss,6,0.845,1.102,{}
+naver,th,6,0,0,,th-1=miss th-2=miss th-3=miss,6,0.798,1.143,{}
+naver,zh-Hans,6,72,20,0.278,zh-Hans-1=8 zh-Hans-2=2 zh-Hans-3=miss,6,0.818,2.178,{}
+naver,zh-Hant,6,63,17,0.270,zh-Hant-1=2 zh-Hant-2=1 zh-Hant-3=4,6,0.833,1.108,{}
+naver images,ja,12,365,11,0.030,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.950,1.105,{}
+naver images,ko,12,600,447,0.745,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=4 ko-6=miss,12,1.071,1.170,{}
+naver images,zh-Hans,12,0,0,,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,0.550,1.200,{}
+naver images,zh-Hant,12,50,46,0.920,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.570,1.373,{}
+naver news,ja,12,1,1,1.000,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.678,0.734,{}
+naver news,ko,12,102,92,0.902,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.714,0.810,{}
+naver news,zh-Hans,12,0,0,,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.675,1.845,{}
+naver news,zh-Hant,12,4,4,1.000,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.670,1.800,{}
+naver videos,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,1.146,1.466,{}
+naver videos,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,1.144,1.323,{}
+naver videos,zh-Hans,12,0,0,,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,1.148,2.217,{}
+naver videos,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.984,1.382,{}
+niconico,zh-Hans,1,0,0,,zh-Hans-1=miss,1,0.836,0.836,"{""HTTP 404"": 1}"
+nyaa,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.249,0.319,{}
+nyaa,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.246,0.252,{}
+nyaa,zh-Hans,12,0,0,,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.249,0.307,{}
+nyaa,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.250,0.344,{}
+pixiv,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.691,0.844,{}
+pixiv,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.187,0.782,{}
+pixiv,zh-Hans,12,0,0,,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,0.173,0.814,{}
+pixiv,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.690,0.790,{}
+quark,ja,2,10,10,1.000,ja-1=2,2,1.294,1.307,"{""unexpected crash"": 1}"
+quark,ko,2,0,0,,ko-1=miss,2,1.677,1.866,"{""unexpected crash"": 2}"
+quark,zh-Hans,2,0,0,,zh-Hans-2=miss,2,1.223,2.357,"{""CAPTCHA"": 1, ""unexpected crash"": 1}"
+quark,zh-Hant,2,0,0,,zh-Hant-1=miss,2,2.207,2.377,"{""unexpected crash"": 2}"
+quark images,ja,12,120,56,0.467,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.559,0.592,{}
+quark images,ko,12,120,1,0.008,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.571,0.621,{}
+quark images,zh-Hans,12,120,111,0.925,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=8 zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,0.568,0.977,{}
+quark images,zh-Hant,12,120,78,0.650,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.561,0.676,{}
+qwant,ru,1,0,0,,ru-1=miss,1,0.552,0.552,"{""access denied"": 1}"
+semantic scholar,ja,12,10,2,0.200,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.036,0.653,"{""parsing error"": 11}"
+semantic scholar,ko,12,1,1,1.000,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.037,0.290,"{""parsing error"": 10}"
+semantic scholar,zh-Hans,12,10,10,1.000,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.038,0.716,"{""parsing error"": 10}"
+semantic scholar,zh-Hant,12,10,1,0.100,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.036,0.482,"{""parsing error"": 10}"
+seznam,ja,1,0,0,,ja-1=miss,1,0.000,0.000,"{""Suspended: timeout"": 1}"
+seznam,zh-Hans,1,0,0,,zh-Hans-1=miss,1,3.057,3.057,"{""timeout"": 1}"
+seznam,zh-Hant,1,0,0,,zh-Hant-1=miss,1,3.042,3.042,"{""timeout"": 1}"
+sina,ja,12,111,5,0.045,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.346,0.366,{}
+sina,ko,12,44,0,0.000,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.301,0.402,{}
+sina,zh-Hans,12,97,59,0.608,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.342,1.992,"{""unexpected crash"": 1}"
+sina,zh-Hant,12,116,7,0.060,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.336,1.914,{}
+sogou,ja,2,0,0,,ja-1=miss,2,0.367,0.400,"{""unexpected crash"": 2}"
+sogou,ko,2,0,0,,ko-1=miss,2,0.363,0.436,"{""unexpected crash"": 2}"
+sogou,zh-Hans,1,0,0,,,1,0.349,0.349,"{""unexpected crash"": 1}"
+sogou,zh-Hant,2,0,0,,zh-Hant-1=miss,2,0.626,0.899,"{""unexpected crash"": 2}"
+sogou images,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.846,1.883,{}
+sogou images,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.696,1.149,{}
+sogou images,zh-Hans,12,0,0,,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,1.197,2.304,{}
+sogou images,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,1.230,1.808,{}
+sogou videos,ja,12,46,46,1.000,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.592,0.753,"{""server API error"": 1}"
+sogou videos,ko,12,237,237,1.000,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.862,1.096,{}
+sogou videos,zh-Hans,12,179,179,1.000,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,0.762,1.367,{}
+sogou videos,zh-Hant,12,105,105,1.000,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.781,0.979,"{""server API error"": 1}"
+sogou wechat,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.220,0.224,"{""parsing error"": 12}"
+sogou wechat,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.219,0.227,"{""parsing error"": 12}"
+sogou wechat,zh-Hans,12,0,0,,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss,12,0.222,0.686,"{""parsing error"": 12}"
+sogou wechat,zh-Hant,12,0,0,,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.220,0.255,"{""parsing error"": 12}"
+stackoverflow,ja,12,0,0,,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.129,0.246,{}
+stackoverflow,ko,12,0,0,,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.115,0.269,{}
+stackoverflow,zh-Hans,12,2,0,0.000,zh-Hans-2=miss zh-Hans-3=miss zh-Hans-4=miss zh-Hans-5=miss zh-Hans-6=miss zh-Hans-1=miss,12,0.119,0.200,{}
+stackoverflow,zh-Hant,12,12,0,0.000,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss zh-Hant-4=miss zh-Hant-5=miss zh-Hant-6=miss,12,0.134,0.252,{}
+tokyotoshokan,zh-Hans,1,0,0,,zh-Hans-1=miss,1,0.405,0.405,"{""HTTP 403"": 1}"
+yahoo,ar,6,60,0,0.000,ar-1=miss ar-2=miss ar-3=miss,6,0.388,0.476,{}
+yahoo,el,6,60,0,0.000,el-1=miss el-2=miss el-3=miss,6,0.413,0.514,{}
+yahoo,he,6,58,0,0.000,he-1=miss he-2=miss he-3=miss,6,0.390,0.422,{}
+yahoo,hi,6,51,0,0.000,hi-1=miss hi-2=miss hi-3=miss,6,0.400,0.488,{}
+yahoo,ja,12,109,11,0.101,ja-1=miss ja-2=miss ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.461,0.707,{}
+yahoo,ko,12,117,0,0.000,ko-1=miss ko-2=miss ko-3=miss ko-4=miss ko-5=miss ko-6=miss,12,0.406,0.539,{}
+yahoo,ru,6,52,0,0.000,ru-1=miss ru-2=miss ru-3=miss,6,0.408,0.459,{}
+yahoo,th,6,60,0,0.000,th-1=miss th-2=miss th-3=miss,6,0.318,0.328,{}
+yahoo,zh-Hans,6,50,0,0.000,zh-Hans-1=miss zh-Hans-2=miss zh-Hans-3=miss,6,0.467,0.759,{}
+yahoo,zh-Hant,6,50,0,0.000,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss,6,0.372,0.429,{}
+yandex,ar,6,90,67,0.744,ar-1=1 ar-2=1 ar-3=miss,6,0.552,0.653,{}
+yandex,el,6,90,81,0.900,el-1=miss el-2=3 el-3=miss,6,0.610,0.814,{}
+yandex,he,6,90,73,0.811,he-1=12 he-2=1 he-3=miss,6,0.501,0.591,{}
+yandex,hi,6,90,50,0.556,hi-1=miss hi-2=miss hi-3=10,6,0.517,0.891,{}
+yandex,ja,12,180,106,0.589,ja-1=miss ja-2=2 ja-3=miss ja-4=miss ja-5=miss ja-6=miss,12,0.557,0.639,{}
+yandex,ko,12,180,134,0.744,ko-1=2 ko-2=3 ko-3=1 ko-4=miss ko-5=2 ko-6=1,12,0.519,0.722,{}
+yandex,ru,6,80,76,0.950,ru-1=1 ru-2=2 ru-3=1,6,0.546,0.660,{}
+yandex,th,6,90,1,0.011,th-1=miss th-2=miss th-3=miss,6,0.657,0.828,{}
+yandex,zh-Hans,6,90,76,0.844,zh-Hans-1=miss zh-Hans-2=3 zh-Hans-3=11,6,0.633,1.230,{}
+yandex,zh-Hant,6,90,65,0.722,zh-Hant-1=miss zh-Hant-2=miss zh-Hant-3=miss,6,0.527,0.584,{}
+yandex images,ru,6,180,131,0.728,ru-1=1 ru-2=3 ru-3=miss,6,0.957,1.583,{}
+yandex music,ru,6,0,0,,ru-1=miss ru-2=miss ru-3=miss,6,0.211,1.352,"{""parsing error"": 6}"

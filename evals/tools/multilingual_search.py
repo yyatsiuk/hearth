@@ -105,10 +105,12 @@ def report(case: dict[str, Any], response: dict[str, Any], first: int = FIRST) -
         for engine in response.get("engines", [])
         if not engine.get("ok") or engine.get("reason")
     ]
+    health = "; ".join(unhealthy) or ("all ok" if response.get("engines") else "no engine report")
+    warnings = " | ".join(response.get("warnings", ()))
     print(
         f"{case['id']:18s} {case['lang']:3s} {hits}/{len(results)} on-topic"
         f"{rank} | off-topic: {', '.join(off) or '-'}"
-        f" | engines: {'; '.join(unhealthy) or 'all ok'}",
+        f" | engines: {health}" + (f" | {warnings}" if warnings else ""),
         flush=True,
     )
     return hits, len(results)
@@ -138,7 +140,7 @@ def engine_report(
                 seen.add(key)
                 groups[engine, case["lang"]].append((case, answer))
 
-    out = csv.writer(sys.stdout)
+    out = csv.writer(sys.stdout, lineterminator="\n")
     out.writerow(
         (
             "engine",
