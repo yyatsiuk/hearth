@@ -52,7 +52,9 @@ def compact(conn: sqlite3.Connection, path: Path, local_busy: Callable[[], bool]
 
         if busy():
             return False
-        conn.set_progress_handler(busy, 200)
+        # A database of a few large PDF inputs can be copied in under 200 VM instructions.
+        # A single native instruction or filesystem flush still has to finish.
+        conn.set_progress_handler(busy, 1)
         try:
             conn.execute("VACUUM")
         except sqlite3.OperationalError as exc:
