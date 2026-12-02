@@ -263,7 +263,18 @@ def _already_verified(lead: Offer, verified: list[Offer]) -> bool:
             and row.sold_by in {None, own.sold_by}
             and row.condition in {None, own.condition or "new"}
             and row.membership == own.membership
-            and (not row.shipping or not own.shipping or row.shipping == own.shipping)
+            and all(
+                given is None or given == covered
+                for given, covered in (
+                    (row.stock, own.stock),
+                    (row.stock_where, own.stock_where),
+                    (row.shipping, own.shipping),
+                    (row.regular, own.regular),
+                    (row.sale_end, own.sale_end),
+                    (row.list_price, own.list_price),
+                )
+            )
+            and (not row.sale or own.sale)
         ):
             return True
     return False

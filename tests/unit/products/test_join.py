@@ -297,7 +297,9 @@ def test_verified_target_item_already_covers_its_same_tab_link() -> None:
         lead.model_copy(update={"price": Decimal(125)}),
         lead.model_copy(update={"sold_by": "marketplace seller"}),
         lead.model_copy(update={"url": url.replace("40002", "40003")}),
+        lead.model_copy(update={"regular": Decimal(879)}),
+        lead.model_copy(update={"stock": "Pre-order", "shipping": "free shipping"}),
     )
     report = assemble(q, (lead, *others, own), (), ())
-    assert len(report.offers) == 4 and report.summary and report.summary.median_of == 1
+    assert len(report.offers) == 6 and report.summary and report.summary.median_of == 1
     assert {o.listing for o in report.offers} == {own, *others}
