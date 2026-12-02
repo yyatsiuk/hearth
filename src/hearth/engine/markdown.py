@@ -212,9 +212,6 @@ class _Emitter:
 
     def _picture(self, node: ContentNode, url: str | None) -> str:
         alt = node.attrs.get("alt", "")
-        # Asked for images, the caller gets every one's address, described or not.
-        if not alt and not self.options.include_images:
-            return ""
         try:
             width = float(node.attrs.get("rendered-width", "0"))
             height = float(node.attrs.get("rendered-height", "0"))
@@ -222,18 +219,20 @@ class _Emitter:
             return ""
         if width <= 1 or height <= 1:
             return ""
-        if not self.options.include_images:
-            # Long alt text describes content; short logos and icons are usually chrome. A
-            # figure-sized image that is not a link is content whatever its alt: a model
-            # card's "Evaluation" section was one chart with a two-word alt and came back
-            # empty. Linked ones are ad banners (paper-acm-taso, article-devto-eventloop).
-            figure = (
-                width >= _FIGURE_MIN[0] and height >= _FIGURE_MIN[1] and id(node) not in self.linked
-            )
-            if id(node) in self.repeated:
-                return ""
-            return f"[Image: {_escape(alt)}]" if figure or len(alt.split()) >= 3 else ""
-        return f"![{_escape(alt)}]({url})" if url else ""
+        figure = (
+            width >= _FIGURE_MIN[0] and height >= _FIGURE_MIN[1] and id(node) not in self.linked
+        )
+        # A figure's hover text can be its caption, even when its alt is repeated in the page.
+        title = " ".join(node.attrs.get("title", "").split()) if figure else ""
+        if title == " ".join(alt.split()):
+            title = ""
+        if self.options.include_images:
+            image = f"![{_escape(alt)}]({url})" if url else ""
+        elif alt and (figure or len(alt.split()) >= 3) and id(node) not in self.repeated:
+            image = f"[Image: {_escape(alt)}]"
+        else:
+            image = ""
+        return f"{image or '[Image]'} — {_escape(title)}" if title else image
 
     def _special(self, node: ContentNode) -> str | None:  # noqa: PLR0911 - semantic tag dispatch
         tag = node.tag

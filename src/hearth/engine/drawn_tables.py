@@ -46,19 +46,6 @@ def is_cell(node: Node) -> bool:
     return node.tag in {"td", "th"} or node.attrs.get("role") in _CELL_ROLES
 
 
-def tooltip_label(node: Node) -> bool:
-    # A price or its unit can be a glossary trigger (the Anthropic price table).
-    # Keep the literal label of a displayed help button, without its popup or action.
-    return (
-        node.tag == "button"
-        and node.rect is not None
-        and "cursor-help" in node.attrs.get("class", "").split()
-        and len(node.children) == 1
-        and node.children[0].tag == "#text"
-        and bool(node.children[0].text.strip())
-    )
-
-
 def _parts(root: Node, *, rows: bool) -> Iterator[Node]:
     pending = list(reversed(root.children))
     while pending:
