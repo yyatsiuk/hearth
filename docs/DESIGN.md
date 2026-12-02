@@ -1139,11 +1139,11 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   resolved to engines in hearth and not forwarded.
 - A search does not wait for a stalled engine: one with no answer `search.straggler_wait_s`
   (2.5 s) after the start is given up once more than half the engines have answered with
-  results. Its health line gives the elapsed wait and identifies Hearth's cutoff. For the
-  packaged engine mix with no site, explicit engines, `deep` or search
-  syntax, the wait ends 0.2 s after four engines including DuckDuckGo and Yandex answered (or
-  soon after the third of those three); those two supply the most unique top results and are
-  never cut.
+  results. Its health line gives the elapsed wait and identifies Hearth's cutoff. On a plain,
+  unscoped, non-deep default search, results from DuckDuckGo Web, Yandex and Yahoo shorten the
+  cutoff to 0.30 s after the third answer, at least 1.35 s from the start. Four answers including
+  DuckDuckGo Web and Yandex shorten it to 0.20 s after the fourth. Both rules keep the earlier
+  cutoff. If every engine finishes first, the search returns immediately.
 - Fusion: a page's rank in one engine is its 1-based place after that engine's own
   duplicates; `score = len(ranks) * sum(1 / rank)`; ties break on the best rank, then engine
   order, then URL.
