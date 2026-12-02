@@ -122,7 +122,7 @@ class Hit:
 _EMPTY = Hit(frozenset(), 0.0, ())
 
 
-def _matcher(
+def lexical_matcher(
     query: str, required: re.Pattern[str] | None = None, printed: Sequence[str] = ()
 ) -> Callable[[str], Hit]:
     query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
@@ -196,7 +196,7 @@ def _table_pointer_only(block: Block, query_words: set[str]) -> bool:
 
 def answering_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     """Split each table that cannot fit; keep the rows that say most about the question."""
-    match = _matcher(query)
+    match = lexical_matcher(query)
 
     def words(row: Block) -> frozenset[str]:
         # "example.com" counts as both of its words, so a row naming only ".com" compares.
@@ -226,7 +226,7 @@ def supporting_facts(
     table = focused[0]
     if table.kind != "table":
         return focused
-    match = _matcher(query)
+    match = lexical_matcher(query)
     # A single row already identifies one answer. A nearby value for a different
     # column or scope (such as a headline about another cohort) can muddy it.
     fields = sum(
@@ -270,7 +270,7 @@ def supporting_facts(
 
 def coverage(focused: Sequence[Block], query: str) -> frozenset[str]:
     """Question terms a focused answer covers, with its headings and stated values."""
-    match = _matcher(query)
+    match = lexical_matcher(query)
     text = assemble(focused)[0]
     return (match(text).terms | stated(text)) & match(query).terms
 
@@ -292,7 +292,7 @@ def competing_passages(
     """Return rankable source blocks when they offer stronger evidence than a focused answer."""
     # Any focused form can be incidental: a table row, or lines read as label and value
     # (a list of abbreviations has that shape) that only name words of the question.
-    match = _matcher(query)
+    match = lexical_matcher(query)
     asked = match(query).terms
     covered = coverage(focused, query)
     if listed:
@@ -484,7 +484,7 @@ def rank(
 ) -> tuple[list[Candidate], Evidence]:
     # Only the passages a reply shows use phrase-only matching. A focused answer is
     # compared with competing passages by their words, as before.
-    match = _matcher(query, required, _printed_phrases(page, query) if phrases else ())
+    match = lexical_matcher(query, required, _printed_phrases(page, query) if phrases else ())
     return _rank(page, _evidence(page, match), limit, copies)
 
 
@@ -517,7 +517,7 @@ def rank_collection(
     normalize: Callable[[str], str] | None = None,
 ) -> list[tuple[list[Candidate], Evidence]]:
     """Comparable scores across texts, with units and heading scope local to each text."""
-    lexical = _matcher(query)
+    lexical = lexical_matcher(query)
 
     @cache
     def match(text: str) -> Hit:

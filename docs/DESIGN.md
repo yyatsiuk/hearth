@@ -859,10 +859,10 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (`passage_subjects.py`); a list question's first rows; card grids as compact records;
   list items with their values (`passage_value_items.py`); a value with the line that dates
   it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
-- **Ranking otherwise.** A named entry wins among siblings with shared fields, even on a fitting page. Document link labels can identify a downloads section. English how-to questions can name a gerund heading. A partial match yields to prose covering more of the question than the section opening.
+- **Ranking otherwise.** An exact option name identifies its entry. A complete section number and title identify the section and its children. A question matching the page’s own question gives its attributed accepted response priority. Each fitting group leaves the remaining budget for other matches. Named entries, download labels and how-to headings can also identify a section.
   Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
   heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
-  section is preferred, and related short blocks (a label and its list, a run of short
+  section is preferred, and a highest-ranked passage in a section with a code example brings the whole section when it fits. Related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
   run of letters, including Hangul compounds. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
@@ -876,9 +876,9 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
   A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
-  names up to four omitted matching sections and offers a whole-page save only for an incomplete view. A page that fits the budget
+  counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
-  answers a lexical match does not reach. A cached copy states its age, and a "latest" question
+  answers a lexical match does not reach. Focused reads keep the 30,000-character default: on 60 stored questions, even 16,000 lost answers found at 30,000. Explicit limits apply as supplied. A cached copy states its age, and a "latest" question
   on a copy over a day old names the caller’s refresh option. `offset` conflicts with `query`; `section` narrows
   before ranking. `evals/tools/focused_reads.py` checks stored replies offline.
 

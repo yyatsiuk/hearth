@@ -2,7 +2,7 @@
 
 import re
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from itertools import groupby, pairwise, zip_longest
 
@@ -64,6 +64,37 @@ def _name(text: str) -> str:
     return " ".join(_WORD.findall(compatible(text).casefold()))
 
 
+# Preserve one complete option name when deciding which record a question names.
+# A short option ("--output") does not name "--output-format", even if both have
+# similar descriptions. Ordinary prose still uses the punctuation-free spelling.
+_OPTION_NAME = (
+    r"(?<![\w./+-])(?:--?[A-Za-z][\w-]*|[A-Za-z]\w*_[\w-]+)"
+    r"(?:\.[\w-]+)*(?![\w/+-]|\.\w)"
+)
+_OPTION_OR_WORD = re.compile(_OPTION_NAME + r"|[^\W_]+")
+_OPTION = re.compile(_OPTION_NAME)
+
+
+def _entry_name(text: str) -> str:
+    tokens = _OPTION_OR_WORD.findall(compatible(text).replace(r"\_", "_"))
+    return " ".join(t if _OPTION.fullmatch(t) else t.casefold() for t in tokens)
+
+
+def option_entries(page: tuple[Block, ...], query: str) -> tuple[tuple[int, ...], ...]:
+    """Reserve the whole local entry for an option named exactly in the question."""
+    names = set(_OPTION.findall(query))
+    if not names:
+        return ()
+    matches: dict[str, list[tuple[int, ...]]] = defaultdict(list)
+    for heading, (start, end) in headed_ranges(page).items():
+        name = compatible(heading.title).replace(r"\_", "_").strip(" `")
+        if name in names and end - start < len(page):
+            matches[name].append(tuple(range(start, end)))
+    # Two manuals can define the same option differently. Leave the choice to
+    # context when its heading alone cannot identify the intended entry.
+    return tuple(entries[0] for entries in matches.values() if len(entries) == 1)
+
+
 def _fields(page: tuple[Block, ...], entry: Entry) -> set[str]:
     """Only a record's own field labels identify its template among siblings."""
     title, start, end = entry
@@ -89,7 +120,10 @@ def _fields(page: tuple[Block, ...], entry: Entry) -> set[str]:
 
 
 def _candidate_families(
-    page: tuple[Block, ...], asked: str, bounds: dict[Heading, tuple[int, int]]
+    page: tuple[Block, ...],
+    asked: str,
+    bounds: dict[Heading, tuple[int, int]],
+    spell: Callable[[str], str],
 ) -> Iterator[Family]:
     for peers in _families(page, bounds):
         if len(peers) < 2:
@@ -97,7 +131,7 @@ def _candidate_families(
         named = [
             e
             for e in peers
-            if (name := _name(e[0]))
+            if (name := spell(e[0]))
             and not name.isdecimal()
             and name not in STOP
             and f" {name} " in asked
@@ -152,9 +186,13 @@ def _named_family(page: tuple[Block, ...], families: list[Family], query: str) -
 
 
 def _named_entries(
-    page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
+    page: tuple[Block, ...],
+    query: str,
+    bounds: dict[Heading, tuple[int, int]],
+    limit: int,
 ) -> tuple[Block, ...]:
-    families = list(_candidate_families(page, f" {_name(query)} ", bounds))
+    spell = _entry_name if _OPTION.search(query) else _name
+    families = list(_candidate_families(page, f" {spell(query)} ", bounds, spell))
     family = _named_family(page, families, query)
     if family is None:
         return ()

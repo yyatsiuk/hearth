@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from itertools import chain
 
 from hearth.engine.content import word_count
+from hearth.evidence_section import accepted_reply
 from hearth.match_text import compatible
 from hearth.passage_addresses import nearby_addresses
 from hearth.passage_announced import add_prefix, announced, first_item
@@ -15,7 +16,7 @@ from hearth.passage_budget import Budget as _Budget
 from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
 from hearth.passage_definitions import with_terms
-from hearth.passage_entries import entry_answer
+from hearth.passage_entries import entry_answer, option_entries
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_headed import headed_sections, numbered_script_heading
 from hearth.passage_history import History, previously_shown
@@ -31,14 +32,16 @@ from hearth.passage_literal import (
     other_forms,
     terms_pattern,
 )
+from hearth.passage_more import matching_sections, other_named_matches, remaining_selectors
 from hearth.passage_named_parts import named_parts
 from hearth.passage_named_section import named_section
+from hearth.passage_numbered_heading import numbered_heading
 from hearth.passage_page_map import asks_for_images, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.passage_preformatted import prepare_preformatted
 from hearth.passage_product_facts import facts_block, product_detail, product_facts
-from hearth.passage_prose_sections import ordinary_paragraph, strongest_sections
+from hearth.passage_prose_sections import example_section, ordinary_paragraph, strongest_sections
 from hearth.passage_quantity_item import quantity_item
 from hearth.passage_ranking import (
     Candidate,
@@ -60,7 +63,6 @@ from hearth.passage_tables import Question, focus
 from hearth.passage_unmatched import literal_selection, unmatched, unseen_selection
 from hearth.passage_value_items import value_items
 from hearth.read_continuation import full_requested
-from hearth.sections import section_names
 
 
 def _add_neighbors(budget: _Budget, evidence: Evidence, copies: dict[int, str]) -> tuple[str, ...]:
@@ -203,34 +205,6 @@ def _topic(
     named = " ".join(m[0].casefold() for m in required.finditer(query))
     parts = frozenset(w for c in ranked for w in c.terms if w in named)
     return _Topic(ranked, evidence, parts)
-
-
-def _more(
-    page: tuple[Block, ...],
-    ranked: list[Candidate],
-    omitted: set[int],
-    names: dict[int, str] | None,
-) -> tuple[str, ...]:
-    # Column headers and unit captions travel with the row. Only real outline
-    # headings are selectors a caller can use to retrieve the omitted rows.
-    outlines = {b.path: tuple(h for h in b.path if not h.table and not h.caption) for b in page}
-    if names is None:
-        titles = {
-            heading.number: tuple(h.title for h in path[:depth])
-            for path in outlines.values()
-            for depth, heading in enumerate(path, 1)
-        }
-        names = section_names(titles.items())
-    roots = {path[0].number for path in outlines.values() if path}
-    enclosing = next(iter(roots)) if len(roots) == 1 else None
-    selectors = dict.fromkeys(
-        names[path[-1].number]
-        for c in ranked
-        if c.unit.indices[0] in omitted
-        and (path := outlines[page[c.unit.indices[0]].path])
-        and path[-1].number != enclosing
-    )
-    return tuple(selectors)[:4]
 
 
 def _phrase_plurals(query: str, markdown: str) -> str:
@@ -483,6 +457,7 @@ def _led(
     room = max_chars - len(block) - 2
     if room < len(block):
         return None
+    names = remaining_selectors(markdown, rest, names)
     chosen = _selection(rest, query, room, names=names, seen=seen)
     return _with_lead(block, markdown, chosen)
 
@@ -527,6 +502,7 @@ def _selection(
             return replace(chosen, excerpt=excerpt)
     expanded, required = prepare_preformatted(original, query, max_chars)
     entire = entry_answer(original, query, max_chars) if required is None else ()
+    named_records = bool(entire)
     focused, page = (
         (entire, expanded)
         if entire
@@ -540,6 +516,10 @@ def _selection(
             entire or focused, seen, total, limit=max_chars if entire else None
         )
         if not _bare(chosen.excerpt):
+            if entire:
+                chosen = other_named_matches(
+                    chosen, markdown, original, query, names, seen, records=named_records
+                )
             return chosen
         # Never a few labels, or nothing, of a page that was read (flightaware.com,
         # 2026-11-26: "showing 0 of 655 words"). The passages are ranked instead.
@@ -572,6 +552,32 @@ class _Page:
     total: int
 
 
+def _numbered_entry(page: tuple[Block, ...], query: str, limit: int) -> tuple[tuple[int, ...], ...]:
+    entry = numbered_heading(page, query)
+    if entry is None:
+        return ()
+    group = tuple(i for i, block in enumerate(page) if entry in block.path)
+    return (group,) if _Budget(page, limit).add(*group) else ()
+
+
+def _named_selection(
+    source: _Page,
+    query: str,
+    limit: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+    *,
+    exact: bool,
+) -> Selection | None:
+    group = named_section(source.original, query, limit, exact=exact)
+    if not group:
+        return None
+    chosen = _focused_selection(group, seen, source.total, limit=limit)
+    if _bare(chosen.excerpt):
+        return None
+    return other_named_matches(chosen, source.markdown, source.original, query, names, seen)
+
+
 def _ranked(
     source: _Page,
     query: str,
@@ -593,20 +599,24 @@ def _ranked(
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
     page, records = value_items(page, query, max_chars)
+    priority = _numbered_entry(page, query, max_chars) if required is None else ()
     pinned = (
-        tuple((i,) for i in product_prices(page, query))
+        priority
+        + tuple((i,) for i in product_prices(page, query))
         + hours_lists(page, query, max_chars)
         + subjects
         + records
         + named_parts(page, query, max_chars)
         + headed_sections(page, query, max_chars)
     )
-    if required is None:
-        section = named_section(original, query, max_chars, exact=bool(pinned))
-        if section:
-            named = _focused_selection(section, seen, total, limit=max_chars)
-            if not _bare(named.excerpt):
-                return named
+    if (
+        required is None
+        and not priority
+        and (named := _named_selection(source, query, max_chars, names, seen, exact=bool(pinned)))
+    ):
+        return named
+    if required is None and reading_size(markdown) > max_chars:
+        pinned += option_entries(page, query)
     if asked and asked.compounds:
         # A printed alternative can rank a passage but adds no requested word to its title.
         query = " ".join((query, *asked.compounds))
@@ -636,9 +646,9 @@ def _ranked(
             group, omitted_sections = strongest_sections(page, ranked, evidence)
             if group:
                 chosen = _focused_selection(group, seen, total, limit=max_chars)
-                skipped = {c.unit.indices[0] for c in ranked if c.section in omitted_sections}
-                more = _more(page, ranked, skipped, names)
-                excerpt = replace(chosen.excerpt, more=more, more_sections=len(omitted_sections))
+                skipped = (c.unit.indices[0] for c in ranked if c.section in omitted_sections)
+                more, count = matching_sections(markdown, page, chosen.visible, skipped, names)
+                excerpt = replace(chosen.excerpt, more=more, more_sections=count)
                 return replace(chosen, excerpt=excerpt)
         # A partial match inside a printed run (시간표 in 열차시간표) identifies its passage.
         # The whole page includes its headings. A timetable can name the station only
@@ -647,8 +657,18 @@ def _ranked(
         return unseen_selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )
+    if (
+        not copies
+        and required is None
+        and (response := accepted_reply(page, query))
+        and _Budget(page, max_chars).add(*response)
+    ):
+        pinned = (response, *pinned)
+        matched = True
     if not matched:
         return unmatched(markdown, original, total, max_chars, seen, whole=False)
+    if ranked and not (pinned or copies or required):
+        pinned = example_section(page, ranked[0])
     visible, omitted, neighbors_seen = _choose(
         page,
         ranked,
@@ -658,13 +678,30 @@ def _ranked(
         _topic(page, query, max_chars, copies, required),
         pinned=pinned,
     )
-    more = _more(page, ranked, omitted, names) if omitted else ()
+    eligible = (
+        i
+        for c in ranked
+        if c.unit.indices[0] in omitted
+        for i in c.unit.indices
+        if evidence.body[i] and i not in repeats and i not in copies
+    )
+    more, count = matching_sections(markdown, page, visible, eligible, names, partial=True)
     ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
     reserved_copies = (copies[i] for group in pinned for i in group if i in copies)
     earlier = tuple(dict.fromkeys(chain(ranked_copies, reserved_copies, neighbors_seen)))
     text, shown = assemble(visible)
     left = sum(b.omitted_records for b in visible if b.kind == "prose")
-    return Selection(Excerpt(text, True, shown, total, more, omitted_items=left), visible, earlier)
+    excerpt = Excerpt(
+        text,
+        True,
+        shown,
+        total,
+        more,
+        omitted_items=left,
+        budget_limited=bool(omitted),
+        more_sections=count,
+    )
+    return Selection(excerpt, visible, earlier)
 
 
 def select(markdown: str, query: str, max_chars: int) -> Excerpt:

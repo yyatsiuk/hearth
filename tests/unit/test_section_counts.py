@@ -177,3 +177,21 @@ def test_full_view_explains_why_it_keeps_weaker_sections() -> None:
     assert "Showing the whole document" in reply
     assert "The full view was requested." in reply
     assert "No passage matched" not in reply
+
+
+def test_budget_that_excludes_a_match_is_named_on_the_word_count_line() -> None:
+    paragraphs = [
+        f"## Station {i}\n\nThe regulator serves workbench {i} during the afternoon shift."
+        for i in range(550)
+    ]
+    doc = page(URL, text="\n\n".join(paragraphs))
+    for limit in (None, 310, 30_000):
+        reply = (
+            render_document(doc, query="regulator")
+            if limit is None
+            else render_document(doc, limit, query="regulator")
+        )
+        status = next(line for line in reply.splitlines() if line.startswith("Passages for"))
+        assert (
+            "showing about" in status and f"Passage budget {limit or 30_000:,} characters" in status
+        )
