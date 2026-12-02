@@ -1426,3 +1426,75 @@
   absent: ["Nothing matched the query"]
   max_chars: 1000
   max_reply: 2200
+
+# https://zh.wikipedia.org/wiki/明蓋切維爾水庫
+- id: fold-reservoir-area
+  pages: [fold-zh-reservoir]
+  query: "明盖切维尔水库有多大？"
+  needles: ["605平方公里"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://zh.wikipedia.org/wiki/托羅斯山脈
+- id: fold-taurus-peak
+  pages: [fold-zh-taurus]
+  query: "托罗斯山脉最高的地方有多高？"
+  needles: ["3756米"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://zh.wikipedia.org/wiki/上揚斯克山脈
+- id: fold-verkhoyansk-length
+  pages: [fold-zh-verkhoyansk]
+  query: "上扬斯克山脉从一端到另一端有多远？"
+  needles: ["1,000公里"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://zh.wikipedia.org/wiki/重慶嘉陵江大橋
+- id: fold-jialing-width
+  pages: [fold-zh-jialing]
+  query: "重庆嘉陵江大桥横向有多少米？"
+  needles: ["21.5米"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://zh.wikipedia.org/wiki/加爾赫峰
+- id: fold-galdho-elevation
+  pages: [fold-zh-galdho]
+  query: "加尔赫峰的高度是多少？"
+  needles: ["2469米"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://ja.wikipedia.org/wiki/富士山
+- id: opening-fuji-elevation
+  pages: [runs-ja-fuji]
+  query: "標高は何メートルですか"
+  needles: ["3776.12"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://ja.wikipedia.org/wiki/北岳
+- id: opening-kita-elevation
+  pages: [fold-ja-kita]
+  query: "標高は何メートルですか"
+  needles: ["3,193.2"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
+
+# https://ja.wikipedia.org/wiki/筑波山
+- id: opening-tsukuba-elevation
+  pages: [fold-ja-tsukuba]
+  query: "標高は何メートルですか"
+  needles: ["877 m"]
+  absent: ["Nothing matched the query"]
+  max_chars: 1000
+  max_reply: 2200
