@@ -114,11 +114,12 @@ class EarlyReadSet(ReadSet):
         question: str = "",
         snippets: Sequence[str] = (),
         titles: Sequence[str] = (),
+        preferred: frozenset[str] = frozenset(),
     ) -> None:
         """The search's final order; the pages begun early keep their place or end."""
         self._ordered = True
         self.deadline = deadline
-        marked = self._primary_listings.close()
+        marked = self._primary_listings.close() | preferred
         self._set_order(urls)
         for page in self._pages:
             title = titles[page.index] if page.index < len(titles) else ""

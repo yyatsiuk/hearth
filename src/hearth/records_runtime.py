@@ -107,12 +107,29 @@ def _means_release(following: str | None) -> bool:
     return _version_token(following)
 
 
-def _listed(tokens: list[str]) -> set[int]:
+def _current_qualifier(words: list[str]) -> bool:
+    """A qualifier must touch this release phrase, never a neighbouring project's name."""
+    for word in words:
+        if word in _STRONG:
+            return True
+        if word not in _QUALIFIERS | _NOUNS | {"is", "are", "the", "date", "dates", "of", "for"}:
+            break
+    return False
+
+
+def _listed(tokens: list[str], *, current_only: bool = False) -> set[int]:
     """The names in a list after "version(s) of", "release dates of" or "releases for"."""
     found: set[int] = set()
     for at, token in enumerate(tokens[1:], start=1):
         if token not in {"of", "for"} or tokens[at - 1] not in _NOUNS | {"date", "dates"}:
             continue
+        if current_only:
+            prefix = tokens[:at]
+            # A single qualifier can govern "current versions and release dates of ...".
+            if prefix[-3:] == ["and", "release", "dates"]:
+                prefix = prefix[:-3]
+            if not _current_qualifier(prefix[::-1]):
+                continue
         names = []
         for k in range(at + 1, len(tokens)):
             word = tokens[k]
@@ -127,11 +144,11 @@ def _listed(tokens: list[str]) -> set[int]:
     return found
 
 
-def asked(question: str) -> tuple[Asked, ...]:
+def asked(question: str, *, current_only: bool = False) -> tuple[Asked, ...]:
     """The projects whose release the question asks for, in the question's order."""
     tokens = _tokens(question)
     words = set(tokens)
-    listed = _listed(tokens)
+    listed = _listed(tokens, current_only=current_only)
     out: dict[str, Asked] = {}
     for at, word in enumerate(tokens):
         key = _NAMES.get(word)
@@ -141,7 +158,11 @@ def asked(question: str) -> tuple[Asked, ...]:
             continue
         nxt = tokens[at + 1] if at + 1 < len(tokens) else ""
         line = _line(key, nxt) if _version_token(nxt) else ""
-        if at in listed or _adjacent(tokens, at, _version_token(nxt)):
+        adjacent = _adjacent(tokens, at, _version_token(nxt))
+        if current_only and adjacent:
+            after = at + 1 + int(_version_token(nxt))
+            adjacent = _current_qualifier(tokens[:at][::-1]) or _current_qualifier(tokens[after:])
+        if at in listed or adjacent:
             out[key] = Asked(key, line, "lts" in words)
     return tuple(out.values())
 
