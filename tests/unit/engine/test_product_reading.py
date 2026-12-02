@@ -188,7 +188,7 @@ def test_product_detail_uses_only_the_price_paired_with_its_asin() -> None:
     assert "In Stock" in facts and "4.1" in facts and "123" in facts
 
 
-def test_a_review_box_which_repeats_the_headline_is_not_the_page_item() -> None:
+def test_a_customer_feedback_box_which_repeats_the_headline_is_not_the_page_item() -> None:
     article = (
         "<article><h1>Desk lamp</h1><p>Our design column.</p>"
         '<aside><script type="application/ld+json">'

@@ -2,7 +2,7 @@
 
 A question of one or two words, a quoted phrase, or a name, code or number inside a longer
 question is something the caller expects to see. Ranked passages could not say whether
-such a word was on the page: "Wicked" on a 201,848-character Fandango listing came back as
+such a word was on the page: a film title on a 201,848-character listing came back as
 "Nothing matched" with a map of headings, and "Submitted on" on an arXiv page the same way
 (2026-11-26). The reply now says which of these words the text read does not contain.
 """
@@ -71,8 +71,8 @@ def _content(words: Sequence[str]) -> list[str]:
 
 
 def distinctive(word: str) -> bool:
-    # A code or number ("N-400", "1726"), a ticker or acronym ("MRVL"), or a name
-    # ("Seattle", "MongoDB"): words a page either prints or does not.
+    # A code or number ("N-400", "4732"), a ticker or acronym ("JQVN"), or a name
+    # ("Fenquay", "VindleDB"): words a page either prints or does not.
     letters = [c for c in word if c.isalpha()]
     if any(c.isdigit() for c in word):
         return len(word) >= 3
@@ -292,8 +292,8 @@ def _stated_value(kind: str, markdown: str, read: str) -> bool:
 def absent_values(markdown: str, query: str) -> tuple[str, ...]:
     """Kinds of value the question asks for that the text read never states.
 
-    msg.com's Jingle Ball page states its date and no time or price; asked for "show time
-    doors price", the reply showed "Mobile Tickets" and said nothing of the rest
+    A concert listing stated its date without a time or price. For "show time doors
+    price", the reply showed "Mobile Tickets" and said nothing of the rest
     (2026-11-26). A table of plain numbers under a title that names prices or money states
     prices without a currency sign (`priced_numbers`).
     """

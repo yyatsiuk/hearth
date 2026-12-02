@@ -213,7 +213,7 @@ async def test_no_engine_on_topic_leaves_nothing_out() -> None:
 
 
 async def test_degraded_warning_agrees_with_engine_health() -> None:
-    # Reviewer reproduction shape: ddg ok (empty), yandex unresponsive (timeout),
+    # DuckDuckGo answered with no results, Yandex timed out,
     # yahoo off-topic (7 pages), naver ok (1 on-topic page).
     seven_junk = [
         {"title": f"Container cache bug {i}", "url": f"https://qa.example/{i}"} for i in range(7)

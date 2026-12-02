@@ -197,8 +197,8 @@ def _median_case(case: Case, probes: dict[str, Probe]) -> Variation:
         url_key(case.sources["truecar"]),
         probes["truecar"].at,
     )
-    # Only the subject's full VIN was supplied in the panel. Construct the other fixture
-    # VINs with the reported serial suffixes and verify their check digits.
+    # The subject row takes a full VIN. Each comparable takes a serial suffix,
+    # which synthetic_vin expands to a VIN with a valid check digit.
     trim: dict[str, str | int] = {"trim": "SE Automatic"}
     rows = (
         fixture.row(

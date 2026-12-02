@@ -125,7 +125,7 @@ def test_unattributed_currency_or_condition_keeps_each_sellers_offer(
     assert any("348" in line and "West" in line for line in facts.splitlines())
 
 
-def test_item_url_identified_by_page_canonical_with_customer_review(read: Reader) -> None:
+def test_item_url_identified_by_page_canonical_with_customer_feedback(read: Reader) -> None:
     canonical = "/items/brass-lamp/123"
     data = [product([offer("Maker", "123")], url=canonical), {"@type": "Review", "name": "Good"}]
     head = f'<link rel="canonical" href="{canonical}"><meta property="og:type" content="product">'
@@ -212,7 +212,7 @@ def test_separate_products_with_no_page_identity_do_not_inherit_the_heading(read
     assert "product_source" not in doc.meta
 
 
-def test_review_box_cannot_override_a_link_to_a_different_product(read: Reader) -> None:
+def test_customer_feedback_box_cannot_override_a_link_to_a_different_product(read: Reader) -> None:
     data = [product([offer("Maker", "123")], url="/items/999"), {"@type": "Review"}]
     doc = read(page(data, head='<meta property="og:type" content="product">'))
     assert "**Price** USD" not in doc.markdown
@@ -250,7 +250,7 @@ def test_one_sellers_different_skus_stay_identifiable(read: Reader) -> None:
     assert "small" in facts and "large" in facts
 
 
-def test_page_reference_cannot_move_a_foreign_product_onto_a_review(read: Reader) -> None:
+def test_page_reference_cannot_move_a_foreign_product_onto_customer_feedback(read: Reader) -> None:
     data = {
         "@graph": [
             {"@type": "WebPage", "url": URL, "mainEntity": {"@id": "#other"}},

@@ -13,7 +13,7 @@ from hearth.engine.signed_in import after_check
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.search import SearxngClient
 from tests.support.fake_engine import FakeEngine, page
-from tests.unit.test_review_service import service_client
+from tests.unit.test_batch_output_files import service_client
 
 ENDPOINTS = (
     ("batch", lambda url: {"urls": [url]}),

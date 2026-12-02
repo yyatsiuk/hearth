@@ -28,7 +28,7 @@ _FOLDS = (
     (re.compile(r"\bregistered[\s-]+nurses?\b|\brns\b"), "rn"),
     (re.compile(r"\b(?:newgrad|graduate)\s+nurses?\b"), "newgrad rn"),
     (re.compile(r"\b(?:nurse|rn)\s+residen(?:t|ts|cy)\b"), "newgrad rn"),
-    # Named in the round-2 brief; no "SWE" title was in the 2026-11-26 sample.
+    # Match the title abbreviation to the same words as its expanded form.
     (re.compile(r"\bswes?\b"), "software engineer"),
 )
 # A nursing "residency" is the new-graduate program ("HCA Healthcare Residency Program", K2).

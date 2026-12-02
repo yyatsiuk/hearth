@@ -1,4 +1,4 @@
-"""Regression inputs from the Wave 2 correctness review."""
+"""Vehicle identity, listing status, mileage limits and asking prices."""
 
 from datetime import UTC, datetime
 

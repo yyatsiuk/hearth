@@ -10,20 +10,20 @@ _PROSE = "\n\n".join(
 
 
 def test_tables_named_by_their_heading_are_kept_with_their_as_of_line() -> None:
-    # investor.vanguard.com VOO, 2026-11-26: prose about returns and expense ratios
-    # outranked the "Total returns" and "Expense ratio" tables and their dates.
+    # Both the prose and the tables mention returns and expenses. The values and dates
+    # appear together under the table headings.
     years = "\n".join(f"| {2025 - n} | {n}.10% | {n}.20% |" for n in range(15))
     page = (
-        f"# VOO Fund\n\n## Overview\n\n{_PROSE}\n\n## Performance and fees\n\n### Total returns"
+        f"# QZV Fund\n\n## Overview\n\n{_PROSE}\n\n## Performance and fees\n\n### Total returns"
         "\n\n*as of 10/31/2026*\n\nAverage annual\n\n|  | 1-yr | 10-yr |\n| --- | --- | --- |\n"
-        "| VOO (NAV) | 12.07% | 15.40% |\n\n*as of 12/31/2025*\n\n| Year | Capital | Income |\n"
-        f"| --- | --- | --- |\n{years}\n\n### Expense ratio\n\n| VOO | 0.03% |\n| --- | --- |\n\n"
+        "| QZV (NAV) | 12.07% | 15.40% |\n\n*as of 12/31/2025*\n\n| Year | Capital | Income |\n"
+        f"| --- | --- | --- |\n{years}\n\n### Expense ratio\n\n| QZV | 0.03% |\n| --- | --- |\n\n"
         f"## Literature\n\n{_PROSE}"
     )
     query = "expense ratio; 10 year average annual total return as of; top ten holdings"
     text = select(page, query, 1500).text
-    assert "*as of 10/31/2026*" in text and "| VOO (NAV) | 12.07% | 15.40% |" in text
-    assert "| VOO | 0.03% |" in text
+    assert "*as of 10/31/2026*" in text and "| QZV (NAV) | 12.07% | 15.40% |" in text
+    assert "| QZV | 0.03% |" in text
 
 
 def test_the_latest_year_table_under_a_named_subject_is_kept() -> None:
