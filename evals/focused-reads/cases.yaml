@@ -373,3 +373,278 @@
     - "pl\\_bmassprov†"
     - "† **Default column:**"
   max_reply: 2500
+
+# Answer-sized passages on long pages
+# Limits are three times the measured answer block, with a 1,500-character floor and an 8,000-character ceiling.
+
+# https://docs.python.org/3/library/itertools.html
+- id: itertools-batched
+  pages: [ans-python-itertools]
+  query: "How does itertools.batched handle an incomplete last batch with strict?"
+  needles:
+    - "If *strict* is true, will raise a [`ValueError`]"
+    - "if the final batch is shorter than *n*."
+  max_reply: 4011
+
+# https://www.postgresql.org/docs/17/sql-select.html
+- id: postgres-with-ties
+  pages: [ans-postgres-select]
+  query: "What does FETCH FIRST ... WITH TIES do in a PostgreSQL SELECT?"
+  needles:
+    - "return any additional rows that tie for the last place in the result set"
+    - "`ORDER BY` is mandatory in this case"
+  max_reply: 1500
+
+# https://www.postgresql.org/docs/17/sql-select.html
+- id: postgres-skip-locked
+  pages: [ans-postgres-select]
+  query: "What does SKIP LOCKED do in a SELECT locking clause?"
+  needles:
+    - "With `SKIP LOCKED`, any selected rows that cannot be immediately locked are skipped."
+    - "avoid lock contention with multiple consumers accessing a queue-like table"
+  max_reply: 1590
+
+# https://www.sqlite.org/lang_with.html
+- id: sqlite-materialized-fence
+  pages: [ans-sqlite-with]
+  query: "Why does SQLite call AS MATERIALIZED an optimization fence?"
+  needles:
+    - "MATERIALIZED keyword as an \"optimization fence\""
+    - "[query flattening]"
+  max_reply: 1626
+
+# https://docs.python.org/3/library/asyncio-task.html
+- id: asyncio-timeout-exception
+  pages: [ans-python-asyncio-task]
+  query: "Which exception does asyncio.timeout raise and where can it be caught?"
+  needles:
+    - "can only be caught *outside* of the context manager"
+    - "The long operation timed out, but we've handled it."
+  max_reply: 3531
+
+# https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/
+- id: k8s-prestop-grace-period
+  pages: [ans-k8s-pod-termination]
+  query: "How do preStop hooks interact with terminationGracePeriodSeconds when a pod terminates?"
+  needles:
+    - "the kubelet requests a small, one-off grace period extension of 2 seconds"
+    - "The default `terminationGracePeriodSeconds` setting is 30 seconds."
+  max_reply: 1950
+
+# https://www.rfc-editor.org/rfc/rfc9110.html
+- id: rfc9110-retry-after
+  pages: [ans-rfc9110]
+  query: "Retry-After header field allowed formats HTTP-date delay-seconds"
+  needles:
+    - "The Retry-After field value can be either an HTTP-date or a number of seconds to delay after receiving the response."
+    - "Retry-After = HTTP-date / delay-seconds"
+  max_reply: 2238
+
+# https://www.rfc-editor.org/rfc/rfc9110.html
+- id: rfc9110-idempotent-methods
+  pages: [ans-rfc9110]
+  query: "9.2.2 Idempotent Methods safe request methods"
+  needles:
+    - "A request method is considered \"idempotent\""
+    - "A proxy MUST NOT automatically retry non-idempotent requests."
+  max_reply: 8000
+
+# https://www.w3.org/TR/css-color-4/
+# note: in the stored page the colour-name cell of this row is empty, so the needles are the row's values
+- id: css-rebeccapurple
+  pages: [ans-css-color-4]
+  query: "What are the hex and decimal values of rebeccapurple?"
+  needles:
+    - "#663399"
+    - "102 51 153"
+  max_reply: 1500
+
+# https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf
+- id: fips197-a3-key-expansion
+  pages: [ans-fips197-pdf]
+  query: "A.3 Expansion of a 256-bit Key"
+  needles:
+    - "Key = 60 3d eb 10 15 ca 71 be 2b 73 ae f0 85 7d 77 81"
+    - "for Nk = 8"
+  max_reply: 1500
+
+# https://arxiv.org/pdf/2307.09288
+- id: llama2-co2-table
+  pages: [ans-llama2-pdf]
+  query: "Table 2 CO2 emissions during pretraining time GPU hours 70B total"
+  needles:
+    - "| 70B | 1720320 | 400 | 291.42 |"
+    - "| Total | 3311616 |  | 539.00 |"
+  max_reply: 1500
+
+# https://arxiv.org/pdf/1706.03762
+- id: transformer-base-heads
+  pages: [ans-transformer-pdf]
+  query: "number of attention heads h and d_model base model"
+  needles:
+    - "In this work we employ h = 8 parallel attention layers, or heads."
+    - "d<sub>k</sub> = d<sub>v</sub> = d<sub>model</sub>/h = 64"
+  max_reply: 1500
+
+# https://arxiv.org/pdf/2407.21783
+- id: llama3-405b-architecture
+  pages: [ans-llama3-pdf]
+  query: "How many layers and attention heads does Llama 3 405B have?"
+  needles:
+    - "Llama 3 405B uses an architecture with 126 layers, a token representation dimension of 16,384, and 128 attention heads"
+    - "Layers 32 80 126 Model Dimension 4,096 8192 16,384"
+  max_reply: 1500
+
+# https://en.wikipedia.org/wiki/ISO_4217
+- id: iso4217-bhd-row
+  pages: [ans-iso4217-wikipedia]
+  query: "BHD Bahraini dinar"
+  needles:
+    - "| BHD | 048 | 3 |"
+    - "[Bahraini dinar]"
+  max_reply: 1500
+
+# https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml
+- id: iana-tls-two-rows
+  pages: [ans-iana-tls-parameters]
+  query: "TLS_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+  needles:
+    - "| 0x13,0x01 | TLS\\_AES\\_128\\_GCM\\_SHA256 | Y | Y |"
+    - "| 0xC0,0x2F | TLS\\_ECDHE\\_RSA\\_WITH\\_AES\\_128\\_GCM\\_SHA256 | Y | Y |"
+  max_reply: 1500
+
+# https://en.wikipedia.org/wiki/List_of_HTTP_status_codes
+- id: http-status-418
+  pages: [ans-wikipedia-http-status]
+  query: "What does HTTP status 418 mean?"
+  needles:
+    - "**418 I'm a teapot (RFC 2324, RFC 7168)**"
+    - "This code was defined in 1998 as one of the traditional"
+  max_reply: 3741
+
+# https://en.wikipedia.org/wiki/Alan_Turing
+- id: turing-death-inquest-pardon
+  pages: [ans-wikipedia-turing]
+  query: "Turing death 1954 cause inquest pardon"
+  needles:
+    - "He died on 7 June 1954, aged 41, by [cyanide poisoning]"
+    - "The inquest ruled his death a suicide."
+    - "granted Turing a [pardon]"
+  max_reply: 8000
+
+# https://en.wikipedia.org/wiki/Alan_Turing
+- id: turing-test-paper
+  pages: [ans-wikipedia-turing]
+  query: "Which 1950 paper by Turing introduced the Turing test?"
+  needles:
+    - "In 1950 Turing published in the philosophy journal"
+  max_reply: 2241
+
+# https://ja.wikipedia.org/wiki/東京都
+- id: tokyo-area-population
+  pages: [ans-ja-wikipedia-tokyo]
+  query: "面積 総人口 推計人口"
+  needles:
+    - "**2,199.94**"
+    - "**14,292,733**"
+  max_reply: 1500
+
+# https://www.bls.gov/news.release/cpi.nr0.htm
+- id: bls-cpi-october-2026
+  pages: [ans-bls-cpi]
+  query: "consumer price index all items 12 months"
+  needles:
+    - "increased 0.4 percent on a seasonally adjusted basis in October"
+    - "cannot publish 12-month percent changes"
+  max_reply: 4830
+
+# https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/html/index.en.html
+- id: ecb-deposit-facility-rate
+  pages: [ans-ecb-key-rates]
+  query: "deposit facility rate current"
+  needles:
+    - "| 16 Sep. | 2.50 | 2.65 |"
+    - "| Deposit facility |"
+  max_reply: 1500
+
+# https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/december2024
+- id: ons-cpi-december-2024
+  pages: [ans-ons-cpi-dec2024]
+  query: "CPI CPIH 12 months December 2024"
+  needles:
+    - "CPIH) rose by 3.5% in the 12 months to December 2024"
+    - "The Consumer Prices Index (CPI) rose by 2.5% in the 12 months to December 2024"
+  max_reply: 3867
+
+# https://fastapi.tiangolo.com/release-notes/
+- id: fastapi-0100-pydantic-v2
+  pages: [ans-fastapi-release-notes]
+  query: "0.100.0 Pydantic v2 support release"
+  needles:
+    - "✨ Support for **Pydantic v2** ✨"
+    - "Pydantic version 2 has the **core** re-written in **Rust**"
+  max_reply: 1500
+
+# https://github.com/jqlang/jq/releases/tag/jq-1.7.1
+- id: jq-1-7-1-cli-changes
+  pages: [ans-jq-1-7-1-release]
+  query: "What are the user-visible CLI changes in jq 1.7.1?"
+  needles:
+    - "Allow passing the inline jq script after `--`."
+    - "Make the default background color more suitable for bright backgrounds."
+  max_reply: 2433
+
+# https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0
+- id: ripgrep-16-new-flags
+  pages: [ans-ripgrep-16-release]
+  query: "Which new flags does ripgrep 16.0.0 add?"
+  needles:
+    - "ripgrep now has a `-G/--glob-not` flag"
+    - "`RIPGREP_THREADS` environment variable"
+  max_reply: 2898
+
+# https://numpy.org/news/
+- id: numpy-1-26-0-release
+  pages: [ans-numpy-news]
+  query: "When was NumPy 1.26.0 released and what did it add?"
+  needles:
+    - "*Sep 16, 2023*"
+    - "Python 3.12.0 support"
+  max_reply: 1968
+
+# https://docs.python.org/3/whatsnew/3.13.html
+- id: python-313-free-threaded
+  pages: [ans-python-whatsnew-313]
+  query: "Is free-threaded mode in Python 3.13 experimental and how do I run it?"
+  needles:
+    - "This is an experimental feature and therefore is not enabled by default."
+    - "usually called `python3.13t` or `python3.13t.exe`"
+  max_reply: 4527
+
+# https://news.ycombinator.com/item?id=8863
+- id: hn-dropbox-fuse-alternative
+  pages: [ans-hn-8863]
+  query: "Which Linux tools did a commenter suggest instead of Dropbox?"
+  needles:
+    - "Two that I use are curlftpfs and sshfs"
+    - "You might want to check out FUSE for Linux."
+  max_reply: 2403
+
+# https://stackoverflow.com/questions/77213053
+- id: so-werkzeug-url-quote
+  pages: [ans-so-werkzeug-url-quote]
+  query: "How do I fix the url_quote ImportError from werkzeug.urls in Flask?"
+  needles:
+    - "**Solution**: Just set a fix version for Werkzeug such as `Werkzeug==2.2.2` in your `requirements.txt`"
+    - "`Werkzeug 3.0.0` was released"
+  max_reply: 1500
+
+# https://stackoverflow.com/questions/11227809
+# note: the answer is the accepted answer's opening and its 'What is Branch Prediction?' section
+- id: so-sorted-array-branch
+  pages: [ans-so-branch-prediction]
+  query: "Why is a sorted array faster to process than an unsorted array?"
+  needles:
+    - "You are a victim of [branch prediction]"
+    - "This is branch prediction."
+  max_reply: 8000
