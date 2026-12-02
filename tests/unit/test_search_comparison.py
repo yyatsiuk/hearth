@@ -47,8 +47,8 @@ async def test_explicit_comparison_keeps_each_rows_first_source_and_search_restr
         )
     finally:
         await client.close()
-    assert len(asked) == 3
-    assert all(q.startswith("site:example.org ") and "annual report" in q for q in asked)
+    rows = comparison_queries(question)
+    assert sorted(asked) == sorted([*rows, *(f"site:example.org {q}" for q in rows)])
     assert [r.url for r in response.results] == [
         f"https://example.org/{c}/0" for c in ("Red", "Green", "Blue")
     ]

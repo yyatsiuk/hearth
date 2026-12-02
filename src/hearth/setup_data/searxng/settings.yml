@@ -79,6 +79,9 @@ outgoing:
   enable_http2: true
 
 engines:
+  # December 2026, 36 frozen official-page searches (evals/search/official-first.yaml).
+  # With both --site forms and matching excerpts: first 17 -> 19, top 3 21 -> 23, top 10
+  # 25 -> 27. Kubernetes and PostgreSQL moved to first. All 299 public top tens held.
   # 2026-12-01, isolated instance, same public questions per compared engine. On-topic
   # listings / listings returned (all raw positions; twelve Chinese, twelve Japanese,
   # twelve Korean queries on the three answering defaults, in that order):

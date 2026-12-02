@@ -1,5 +1,6 @@
 """One page under two addresses is one result; nothing else is merged."""
 
+from dataclasses import replace
 from itertools import permutations
 
 import pytest
@@ -44,6 +45,17 @@ def test_other_values_titles_or_paths_stay_apart() -> None:
     for (first, second), (one, two) in zip(cases, titles, strict=True):
         ordered = (result(first, one, "yahoo"), result(second, two, "naver"))
         assert merge_same_pages(ordered) == ordered, (first, second)
+
+
+def test_merged_alias_keeps_the_best_observed_rank_per_engine() -> None:
+    kept = replace(result("https://manual.example/page", "Fruit", "a"), ranks=(("a", 4),))
+    alias = result("http://manual.example/page", "Fruit", "a")
+    other = result("https://other.example/page", "Fruit", "b")
+    rows = merge_same_pages((kept, other, alias))
+    assert [(r.result.url, r.listing().engine_ranks) for r in rows] == [
+        (kept.result.url, {"a": 1}),
+        (other.result.url, {"b": 1}),
+    ]
 
 
 def test_www_and_bare_host_merge_keeping_better_place_and_its_address() -> None:

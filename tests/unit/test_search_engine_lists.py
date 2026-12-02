@@ -24,6 +24,7 @@ class EngineBackend:
         self.lists, self.status = lists, status or {}
         self.queries: dict[str, str] = {}
         self.calls = 0
+        self.forms: dict[str, list[str]] = {}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         params = request.url.params
@@ -33,8 +34,10 @@ class EngineBackend:
         engines = params["engines"].split(",")
         assert len(engines) == 1, f"one request named {len(engines)} engines"
         engine = engines[0]
-        assert engine not in self.queries, f"{engine} was asked twice"
-        self.queries[engine] = params["q"]
+        queries = self.forms.setdefault(engine, [])
+        assert params["q"] not in queries, f"{engine} was asked the same form twice"
+        queries.append(params["q"])
+        self.queries.setdefault(engine, params["q"])
         self.calls += 1
         if engine in self.status:
             return httpx.Response(self.status[engine])
@@ -52,6 +55,7 @@ class EngineBackend:
 
     def reset(self) -> None:
         self.queries = {}
+        self.forms = {}
 
 
 def client_for(backend: EngineBackend, **kwargs: Any) -> SearxngClient:
@@ -109,6 +113,14 @@ async def test_search_syntax_reaches_duckduckgo_as_plain_words_and_health_says_s
         "yahoo": sent,
         PLAIN_WORDS_ENGINE: "github.com RuntimeError CUDA out of memory fix",
         "yandex": sent,
+    }
+    assert backend.forms == {
+        "yahoo": [sent, query],
+        PLAIN_WORDS_ENGINE: [
+            "github.com RuntimeError CUDA out of memory fix",
+            "RuntimeError CUDA out of memory fix",
+        ],
+        "yandex": [sent, query],
     }
     # Plain-words rewrite stays a note on the engine's health line; the dropped off-site
     # result is reported in one warning line because fewer than max_results remained.
