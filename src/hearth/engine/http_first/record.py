@@ -135,7 +135,7 @@ class HostRecords:
         host = host_of(url)
         try:
             record = await asyncio.to_thread(self._read, host)
-        except sqlite3.Error as exc:
+        except (OSError, sqlite3.Error) as exc:
             log.warning("HTTP-first host record unreadable (%s)", type(exc).__name__)
             return HostRecord(host)
         return replace(record, trusted=False) if host in self._distrusted else record
@@ -149,7 +149,7 @@ class HostRecords:
 
         try:
             updated = await asyncio.to_thread(self._update, host, change)
-        except sqlite3.Error as exc:
+        except (OSError, sqlite3.Error) as exc:
             log.warning("HTTP-first host record not updated (%s)", type(exc).__name__)
             if not agreed:
                 self._distrusted.add(host)
@@ -163,6 +163,6 @@ class HostRecords:
 
         try:
             return await asyncio.to_thread(self._update, host_of(url), change)
-        except sqlite3.Error as exc:
+        except (OSError, sqlite3.Error) as exc:
             log.warning("HTTP-first host record not updated (%s)", type(exc).__name__)
             return False
