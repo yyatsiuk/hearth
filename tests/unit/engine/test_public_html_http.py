@@ -196,7 +196,12 @@ async def test_only_complete_public_html_can_supply_the_browser_navigation(
     )
     async with Engine(gate=SchemeGate(), passes=None) as engine:
         doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
-    assert doc.ok and len(requests) == 1 and len(handoffs) == 1
+    assert doc.ok and len(requests) == 1
+    if headers.get("content-type") == "text/plain":
+        assert doc.content_type == "text" and doc.markdown == shell
+        assert not handoffs
+        return
+    assert len(handoffs) == 1
     if not headers or headers == {"vary": "Accept-Encoding"}:
         assert handoffs[0] and handoffs[0].body == shell.encode()
         assert handoffs[0].headers["content-security-policy"] == "script-src 'self'"
