@@ -1,6 +1,7 @@
 """Installed definitions and implementation of the web-reading tools."""
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import date
 from typing import Annotated
@@ -37,7 +38,6 @@ from hearth.models import (
     Mode,
     ScrapeOptions,
     SearchOptions,
-    SearchResponse,
     TimeRange,
 )
 from hearth.output import (
@@ -71,7 +71,6 @@ DEFAULT_MAX_CHARS = (
 )
 # An evidence call's read window when the caller sets none (docs/DESIGN.md section 10).
 DEFAULT_EVIDENCE_WAIT_S = 6.0
-_SEARCH_RESPONSES = TypeAdapter(tuple[SearchResponse, ...])
 _URLS = TypeAdapter(tuple[str, ...])
 
 
@@ -310,7 +309,11 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     )
     response = await call.search(request)
     if call.body.json_output:
-        return await call.finish(lambda: reported_search(response).model_dump_json(indent=2))
+        return await call.finish(
+            lambda: json.dumps(
+                reported_search(response).with_engine_ranks(), ensure_ascii=False, indent=2
+            )
+        )
     return await call.finish(render_search, response, max_chars_each)
 
 
@@ -403,12 +406,16 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
             fallback=fallback,
         ),
     )
-    responses = await call.reads.batch_search(request, call.request)
+    responses = await call.reads.batch_search(
+        request, call.request, engine_ranks=call.body.json_output
+    )
     if call.body.json_output:
         return await call.finish(
-            lambda: _SEARCH_RESPONSES.dump_json(
-                tuple(map(reported_search, responses)), indent=2
-            ).decode()
+            lambda: json.dumps(
+                [reported_search(r).with_engine_ranks() for r in responses],
+                ensure_ascii=False,
+                indent=2,
+            )
         )
     return await call.finish(render_batch_search, responses, max_chars_each)
 

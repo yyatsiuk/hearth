@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from itertools import zip_longest
 
 from hearth.models import EngineHealth, SearchResponse, SearchResult
+from hearth.search.fusion import best_ranks
 from hearth.search.health import PARTIAL_PREFIX, retry_fact
 from hearth.search.topic import OFF_TOPIC
 
@@ -47,9 +48,14 @@ def interleave(groups: Sequence[Sequence[SearchResult]]) -> tuple[SearchResult, 
             if result is None:
                 continue
             first = ordered.setdefault(result.url, result)
-            if extra := set(result.engines) - set(first.engines):
+            if first is not result:
                 ordered[result.url] = first.model_copy(
-                    update={"engines": tuple(sorted(extra.union(first.engines)))}
+                    update={
+                        "engines": tuple(sorted(set(result.engines).union(first.engines))),
+                        "engine_ranks": best_ranks(
+                            first.engine_ranks.items(), result.engine_ranks.items()
+                        ),
+                    }
                 )
     return tuple(ordered.values())
 
@@ -58,7 +64,14 @@ def listings(reply: SearchResponse) -> tuple[SearchResult, ...]:
     """Credit each engine for the rows it contributed to before pooling comparison results."""
     excluded = {e.name for e in reply.engines if not e.ok}
     return tuple(
-        r.model_copy(update={"engines": tuple(e for e in r.engines if e not in excluded)})
+        r.model_copy(
+            update={
+                "engines": tuple(e for e in r.engines if e not in excluded),
+                "engine_ranks": {
+                    e: rank for e, rank in r.engine_ranks.items() if e not in excluded
+                },
+            }
+        )
         if excluded.intersection(r.engines)
         else r
         for r in reply.results

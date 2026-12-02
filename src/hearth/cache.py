@@ -458,13 +458,17 @@ class SQLiteCache:
         response: SearchResponse,
         *,
         day: date | None = None,
+        notice: str | None = None,
     ) -> None:
-        if response.warnings or response.for_limit(options.max_results).status != "ok":
+        # A completed follow-up is reported in the existing wire-format warnings slot.
+        if any(w != notice for w in response.warnings) or (
+            response.for_limit(options.max_results).status != "ok"
+        ):
             return
         await self._store(
             "searches",
             _search_key(query, options, day),
-            response.model_dump_json(),
+            json.dumps(response.with_engine_ranks(), ensure_ascii=False, separators=(",", ":")),
             self._clock(),
             self.settings.ttl_search_s,
         )
@@ -495,5 +499,5 @@ def _search_key(query: str, options: SearchOptions, day: date | None = None) -> 
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
     # also changes both ends of the window, so previously future pages can enter it.
     stamp = (day or datetime.now(UTC).date()).isoformat() if options.time_range else None
-    # v3 stored search-engine datelines as publication dates and admitted undated pages.
-    return _key(["listings-v4", query, dumped, stamp])
+    # Earlier caches lack engine ranks and contain only one wording of site searches.
+    return _key(["listings-v5", query, dumped, stamp])

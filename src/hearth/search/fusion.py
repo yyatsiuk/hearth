@@ -7,13 +7,13 @@ order is the starting point; `ranker.py` reorders it from the per-engine ranks k
 
 import logging
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
 from hearth.models import SearchResult
 from hearth.policy import normalize_url
-from hearth.search.parsing import RawResult, SiteFilter, on_site
+from hearth.search.parsing import RawResult, SiteFilter, on_site, site_word_match
 from hearth.snippet_parts import DATES, PASSAGE
 from hearth.temporal import without_index_dateline
 
@@ -40,6 +40,7 @@ class FusedResult:
     # (engine, rank) for every engine that listed the page, in requested engine order.
     ranks: tuple[tuple[str, int], ...]
     snippet_engine: str = ""
+    other_snippets: tuple[str, ...] = ()
 
     def listing(self) -> SearchResult:
         """Engine dates are ranking features, never verified publication dates."""
@@ -53,7 +54,19 @@ class FusedResult:
             # F14 and the stored Serbian snippet both end in a separated ellipsis + control.
             for marker in (" … ещё.", " … још."):
                 snippet = snippet.removesuffix(marker)
-        return self.result.model_copy(update={"snippet": snippet, "published": None})
+        return self.result.model_copy(
+            update={"snippet": snippet, "published": None, "engine_ranks": dict(self.ranks)}
+        )
+
+
+def best_ranks(
+    first: Iterable[tuple[str, int]], other: Iterable[tuple[str, int]]
+) -> dict[str, int]:
+    """Keep the best observed place of a page's aliases or comparison rows in each engine."""
+    ranks = dict(first)
+    for engine, rank in other:
+        ranks[engine] = min(ranks.get(engine, rank), rank)
+    return ranks
 
 
 @dataclass(frozen=True)
@@ -70,22 +83,41 @@ def _site_allows(url: str, site: str | SiteFilter | None) -> bool:
 
 
 def fuse(
-    lists: Sequence[EngineList], limit: int | None = None, site: str | SiteFilter | None = None
+    lists: Sequence[EngineList],
+    limit: int | None = None,
+    site: str | SiteFilter | None = None,
+    *,
+    additional: Sequence[EngineList] = (),
+    additional_site: str | None = None,
+    terms: frozenset[str] = frozenset(),
 ) -> tuple[FusedResult, ...]:
-    """Merge engine lists given in requested engine order, best first.
+    """Best rank per engine across query forms. Only the second form can be scoped alone."""
+    order = dict.fromkeys(item.engine for item in (*lists, *additional))
+    engine_order = {name: index for index, name in enumerate(order)}
+    pages: dict[str, dict[str, _Listing]] = {}
+    for group, scope in ((lists, None), (additional, additional_site)):
+        for item in group:
+            for rank, (url, raw) in enumerate(_engine_pages(item), start=1):
+                if not _site_allows(url, scope):
+                    continue
+                engines = pages.setdefault(url, {})
+                best = _Listing(item.engine, rank, raw)
+                if old := engines.get(item.engine):
+                    excerpt = max((old.raw, raw), key=lambda row: _excerpt_key(row, terms))
+                    best = _Listing(item.engine, min(rank, old.rank), excerpt)
+                engines[item.engine] = best
+    kept = [(url, tuple(ls.values())) for url, ls in pages.items() if _site_allows(url, site)]
+    ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], engine_order))
+    return tuple(_merge(url, listings, terms) for url, listings in ranked[:limit])
 
-    At most ``limit`` results; every result when it is None, for a ranker to reorder.
-    """
-    order = {item.engine: index for index, item in enumerate(lists)}
-    pages: dict[str, list[_Listing]] = {}
-    for item in lists:
-        for rank, (url, raw) in enumerate(_engine_pages(item), start=1):
-            pages.setdefault(url, []).append(_Listing(item.engine, rank, raw))
-    # Engines that ignore `site:` or receive plain words (DuckDuckGo) still return off-site
-    # pages; the host restriction is enforced here.
-    kept = [(url, ls) for url, ls in pages.items() if _site_allows(url, site)]
-    ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], order))
-    return tuple(_merge(url, listings) for url, listings in ranked[:limit])
+
+def _excerpt_key(raw: RawResult, terms: frozenset[str]) -> tuple[bool, int]:
+    # R02/R03: one engine's longer navigation text hid another engine's matching excerpt,
+    # and the site relevance filter then removed the page entirely.
+    matches = bool(terms) and site_word_match(
+        SearchResult(url=raw.url, title=raw.title, snippet=raw.content), terms
+    )
+    return matches, len(_CRAWL_AGE.sub("", raw.content))
 
 
 def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
@@ -124,12 +156,10 @@ def _sort_key(
     return (-_score(listings), best_rank, first_engine, url)
 
 
-def _merge(url: str, listings: Sequence[_Listing]) -> FusedResult:
+def _merge(url: str, listings: Sequence[_Listing], terms: frozenset[str]) -> FusedResult:
     # max keeps the first engine on a tie, including when its quote has a UI suffix.
-    snippet, engine = max(
-        ((_CRAWL_AGE.sub("", x.raw.content), x.engine) for x in listings),
-        key=lambda pair: len(pair[0]),
-    )
+    source = max(listings, key=lambda entry: _excerpt_key(entry.raw, terms))
+    snippet, engine = _CRAWL_AGE.sub("", source.raw.content), source.engine
     result = SearchResult(
         title=next((x.raw.title for x in listings if x.raw.title), ""),
         url=url,
@@ -138,6 +168,13 @@ def _merge(url: str, listings: Sequence[_Listing]) -> FusedResult:
         engines=tuple(sorted({x.engine for x in listings})),
         score=float(_score(listings)),
     )
+    if terms and source.raw.title and not site_word_match(result, terms):
+        result = result.model_copy(update={"title": source.raw.title})
     return FusedResult(
-        result=result, ranks=tuple((x.engine, x.rank) for x in listings), snippet_engine=engine
+        result=result,
+        ranks=tuple((x.engine, x.rank) for x in listings),
+        snippet_engine=engine,
+        other_snippets=tuple(
+            x.raw.content for x in listings if x != source and x.raw.content != source.raw.content
+        ),
     )

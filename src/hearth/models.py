@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PositiveInt
 
 Status = Literal[
     "ok",
@@ -185,6 +185,8 @@ class SearchResult(Frozen):
     snippet: str = ""
     published: str | None = None
     engines: tuple[str, ...] = ()
+    # Raw daemon clients reject unknown fields. The CLI JSON and the cache opt in below.
+    engine_ranks: dict[str, PositiveInt] = Field(default_factory=dict, exclude=True)
     score: float | None = None
     document: Document | None = None
     # Set by a deep search for the results it read.
@@ -211,6 +213,12 @@ class SearchResponse(Frozen):
 
     def for_limit(self, limit: int) -> SearchResponse:
         return self.model_copy(update={"requested_results": limit})
+
+    def with_engine_ranks(self) -> dict[str, Any]:
+        data = self.model_dump(mode="json")
+        for row, result in zip(data["results"], self.results, strict=True):
+            row["engine_ranks"] = dict(result.engine_ranks)
+        return data
 
     @property
     def coverage_issues(self) -> tuple[str, ...]:
