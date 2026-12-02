@@ -186,6 +186,22 @@ async def test_a_live_retry_after_outlasts_the_window_even_for_a_fresh_read(
         assert site.pages == site.recoveries == [URL, URL]
 
 
+async def test_first_repeat_after_a_short_pause_can_retry_now(
+    monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None]
+) -> None:
+    site.retry = "3"
+    async with reader(monkeypatch, site) as engine:
+        await engine.scrape(URL)
+        advance(10)
+        with replying("cli", "scrape"):
+            reply = render_document(await engine.scrape(URL))
+        assert "reported pause has ended" in reply and "Recovery failed 10 s ago" in reply
+        assert "Wait for the reported Retry-After" not in reply and "--fresh" in reply
+        assert site.recoveries == [URL]
+        await engine.scrape(URL, ScrapeOptions(fresh=True))
+        assert site.recoveries == [URL, URL]
+
+
 async def test_an_address_pause_does_not_forbid_a_fresh_sibling(
     monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None]
 ) -> None:

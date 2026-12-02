@@ -11,7 +11,7 @@ from hearth.egress.context import current_trace
 from hearth.engine.checks import unlock_command
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import after_check
-from hearth.host_pause import HostCooldown, recovery_evidence
+from hearth.host_pause import RECOVERY_RATE_LIMIT_STEP, HostCooldown, recovery_evidence
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions, Tier
 from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
@@ -44,7 +44,7 @@ class RecoveryScope:
 @dataclass(frozen=True, slots=True)
 class RecoveryFailure:
     final_url: str
-    keep_s: float
+    retry_s: float
     tier: Tier
     retry_after: str
     warnings: tuple[str, ...]
@@ -106,6 +106,10 @@ class RecentCheck:
         step = self.block.suggestion.replace(unlock_command(self.url), unlock_command(url))
         if pause is None:
             evidence = recovery_evidence(evidence, age, sibling=not same)
+            if 0 < failure.retry_s <= age:
+                evidence += " The reported pause has ended."
+                if step == RECOVERY_RATE_LIMIT_STEP:
+                    step = "Use another source or read the page now."
             step += " A scrape with fresh=true asks the site again."
         document = Document(
             url=url,
@@ -156,7 +160,7 @@ class RecentChecks:
         failure = recent.recovery
         now = asyncio.get_running_loop().time()
         age = now - recent.when
-        if age >= failure.keep_s:
+        if age >= max(_TTL_S, failure.retry_s):
             self._origins[key] = None
             return None
         # The scheduler saw the response headers. It owns the actual deadline and whether
@@ -186,7 +190,7 @@ class RecentChecks:
         failure = (
             RecoveryFailure(
                 public.final_url,
-                max(_TTL_S, retry_after_seconds(retry)),
+                retry_after_seconds(retry),
                 public.tier,
                 retry,
                 public.diagnostics.warnings,
