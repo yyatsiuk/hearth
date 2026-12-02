@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from itertools import chain
 
 from hearth.engine.content import word_count
+from hearth.evidence_section import accepted_reply
 from hearth.match_text import compatible
 from hearth.passage_addresses import nearby_addresses
 from hearth.passage_announced import add_prefix, announced, first_item
@@ -649,6 +650,14 @@ def _ranked(
         return unseen_selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )
+    if (
+        not copies
+        and required is None
+        and (response := accepted_reply(page, query))
+        and _Budget(page, max_chars).add(*response)
+    ):
+        pinned = (response, *pinned)
+        matched = True
     if not matched:
         return unmatched(markdown, original, total, max_chars, seen, whole=False)
     visible, omitted, neighbors_seen = _choose(
