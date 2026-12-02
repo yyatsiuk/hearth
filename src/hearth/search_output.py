@@ -13,7 +13,12 @@ from hearth.models import (
 )
 from hearth.passage_history import History
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE
-from hearth.search.health import FORM_PARTIAL_PREFIX, PARTIAL_PREFIX, SLOW_PREFIX
+from hearth.search.health import (
+    FORM_PARTIAL_PREFIX,
+    PARTIAL_PREFIX,
+    SLOW_PREFIX,
+    engine_choice_note,
+)
 from hearth.search.topic import OFF_TOPIC
 from hearth.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
@@ -106,11 +111,14 @@ def _coverage_warning(response: SearchResponse) -> str:
 
 
 def _reported_search(response: SearchResponse) -> dict[str, object]:
-    if response.failed:
-        return {**response.with_engine_ranks(), "status": "error"}
-    if warning := _coverage_warning(response):
+    if not response.failed and (warning := _coverage_warning(response)):
         response = response.model_copy(update={"warnings": (warning, *response.warnings)})
-    return response.with_engine_ranks()
+    data = response.with_engine_ranks()
+    if response.failed:
+        data["status"] = "error"
+    if response.disabled_engines:
+        data["disabled_engines"] = list(response.disabled_engines)
+    return data
 
 
 def render_search_json(response: SearchResponse | Sequence[SearchResponse]) -> str:
@@ -184,12 +192,17 @@ def _body(response: SearchResponse, limit: int, seen: History, room: int | None)
 
 
 def _render(response: SearchResponse, limit: int, seen: History, budget: int | None) -> str:
+    off = engine_choice_note(response)
     if response.failed:
         query = _bounded(_line(response.query), 320)
-        return f"Status: ERROR\n{response.error}\nSearch: {query}"
+        return f"Status: ERROR\n{response.error}\nSearch: {query}" + (
+            f"\nEngine health: {off}" if off else ""
+        )
     header = _header(response, budget is not None)
     opening, closing = _delimiters("search results")
     health = "; ".join(_line(e.name) + _health(e) for e in response.engines)
+    if off:
+        health = "; ".join(filter(None, (off, health)))
     health = _bounded(
         "Engine health: " + (health or "unknown; no engine inventory available"), 1000
     )
@@ -207,7 +220,9 @@ def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
 
 def render_batch_search(responses: Sequence[SearchResponse], max_chars_each: int = 6000) -> str:
     """Keep every query's health visible while limiting the whole batch to 60,000 chars."""
-    if responses and all(r.failed and r.error == responses[0].error for r in responses):
+    if responses and all(
+        r.failed and not r.disabled_engines and r.error == responses[0].error for r in responses
+    ):
         return f"Status: ERROR\n{responses[0].error}"
     seen: History = {}
     return "\n\n".join(

@@ -350,6 +350,15 @@ class SearchSettings(_Section):
     # Optional engine list for queries containing Han, Kana or Hangul. An explicit empty
     # string uses the backend defaults. See searxng/settings.yml for results by script.
     cjk_engines: str = ""
+    disabled_engines: tuple[str, ...] = ()
+
+    @field_validator("disabled_engines")
+    @classmethod
+    def engine_names(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not value.strip() or "," in value or not value.isprintable() for value in values):
+            raise ValueError("Use one SearXNG engine name per disabled_engines entry.")
+        return tuple(sorted({value.strip().lower() for value in values}))
+
     # A deep search reads this many of its first results, all within the one deadline.
     deep_results: int = Field(default=10, ge=1, le=20)
     # At most 15 s: a batch of ten deep searches reads two at a time inside 110 s.
@@ -422,7 +431,10 @@ class RecoverySettings(_Section):
 
 # List new fields of fingerprinted sections here. Omitting them at their default lets
 # clients with different field sets recognize the same daemon.
-_LATER_FIELDS: dict[str, frozenset[str]] = {"browser_http": frozenset({"public_html"})}
+_LATER_FIELDS: dict[str, frozenset[str]] = {
+    "browser_http": frozenset({"public_html"}),
+    "search": frozenset({"disabled_engines"}),
+}
 
 # Preserve a stable hash for unset fields when their runtime defaults change. Explicit
 # settings use their actual values. An unset field and its recorded default share
@@ -430,7 +442,9 @@ _LATER_FIELDS: dict[str, frozenset[str]] = {"browser_http": frozenset({"public_h
 _LEGACY_DEFAULTS: dict[str, dict[str, Any]] = {"browser_recovery": {"enabled": False}}
 
 
-def _fingerprinted(name: str, section: BaseModel) -> dict[str, Any]:
+def _fingerprinted(
+    name: str, section: BaseModel, *, include: set[str] | None = None
+) -> dict[str, Any]:
     later = _LATER_FIELDS.get(name, frozenset())
     legacy = {
         key: value
@@ -440,7 +454,7 @@ def _fingerprinted(name: str, section: BaseModel) -> dict[str, Any]:
     fields = type(section).model_fields
     return {
         key: legacy.get(key, value)
-        for key, value in section.model_dump(mode="json").items()
+        for key, value in section.model_dump(mode="json", include=include).items()
         if key not in later or getattr(section, key) != fields[key].default
     }
 
@@ -590,6 +604,8 @@ class Settings(BaseSettings):
         # Only the daemon applies connected fallback, product rules and read/idle limits.
         # Their tables stay outside the hash so clients that ignore them recognize the
         # same daemon. The daemon reloads config.toml when it changes.
+        if choice := _fingerprinted("search", self.search, include={"disabled_engines"}):
+            inputs["search"] = choice
         return inputs
 
     def policy_files_changed(self) -> bool:

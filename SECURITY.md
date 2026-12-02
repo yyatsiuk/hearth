@@ -21,9 +21,10 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   on host IPv4 loopback, normally `127.0.0.1:8081`.
 - **Search queries.** `search`, and `evidence` without URLs, send the query text from the
   local SearXNG container to the enabled engines: by default Yahoo, DuckDuckGo, Yandex and
-  Naver ([Engines](docs/CONFIGURATION.md#engines)). The list is in
-  `$HEARTH_HOME/search/searxng/settings.yml`. `hearth setup` replaces an edited copy with
-  the shipped list, so run it again only after saving your changes elsewhere.
+  Naver. Set `[search] disabled_engines` in `$HEARTH_HOME/config.toml` and run `hearth setup`
+  to remove named engines from the managed server across setups and upgrades. Hearth checks
+  those exclusions before dispatching queries, including doctor probes and script-specific
+  searches. [Engines](docs/CONFIGURATION.md#engines)
 - **Private-network access.** By default the public reader checks destinations on
   navigation, redirects and subresource requests. It rejects private, loopback, link-local,
   CGNAT and reserved addresses, including IPv4-mapped forms. The relay connects to an

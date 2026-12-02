@@ -17,6 +17,8 @@ from errno import EADDRINUSE
 from importlib.resources import files
 from pathlib import Path
 
+import yaml
+
 from hearth.config import SearchSettings
 from hearth.policy_files import policy_document
 
@@ -89,8 +91,15 @@ def _saved_port(path: Path) -> int | None:
     return _port(ports[0].decode("ascii", errors="replace"))
 
 
-def _asset(directory: Path, name: str) -> Asset:
+def _asset(directory: Path, name: str, disabled: tuple[str, ...] = ()) -> Asset:
     content = files("hearth").joinpath("setup_data", *name.split("/")).read_bytes()
+    if disabled and name == "searxng/settings.yml":
+        # keep_only limits built-ins; an explicit engine definition can add one back.
+        settings = yaml.safe_load(content)
+        inventory = settings["use_default_settings"]["engines"]
+        inventory["keep_only"] = [e for e in inventory["keep_only"] if e not in disabled]
+        settings["engines"] = [e for e in settings["engines"] if e["name"] not in disabled]
+        content = yaml.safe_dump(settings, sort_keys=False, allow_unicode=True).encode()
     path = directory / name
     _managed_file(path)
     if not path.exists():
@@ -126,7 +135,13 @@ def _available_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def plan_search(home: Path, requested_port: str | None, env_url: str | None) -> SearchPlan:
+def plan_search(
+    home: Path,
+    requested_port: str | None,
+    env_url: str | None,
+    *,
+    disabled_engines: tuple[str, ...] | None = None,
+) -> SearchPlan:
     """Read only. Check the on-disk endpoint even when the caller's env masks it."""
     directory = home.resolve() / "search"
     env = directory / ".env"
@@ -141,12 +156,17 @@ def plan_search(home: Path, requested_port: str | None, env_url: str | None) -> 
     expected = f"http://127.0.0.1:{port}"
     if env_url is not None and env_url.rstrip("/") != expected:
         raise ValueError(f"Unset HEARTH_SEARCH__SEARXNG_URL or set it to {expected}.")
+    search = SearchSettings()
     if config.exists():
         data, _, _ = policy_document(config, "home", required=True)
-        current = SearchSettings.model_validate(data.get("search", {})).searxng_url
-        if current.rstrip("/") != expected:
+        search = SearchSettings.model_validate(data.get("search", {}))
+        if search.searxng_url.rstrip("/") != expected:
             raise ValueError(f"Set search.searxng_url to {expected} in {config} and rerun setup.")
-    assets = tuple(_asset(directory, name) for name in ("compose.yaml", "searxng/settings.yml"))
+    disabled = search.disabled_engines if disabled_engines is None else disabled_engines
+    assets = (
+        _asset(directory, "compose.yaml"),
+        _asset(directory, "searxng/settings.yml", disabled),
+    )
     project = "hearth-" + hashlib.sha256(os.fsencode(directory)).hexdigest()[:12]
     return SearchPlan(
         directory,

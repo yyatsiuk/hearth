@@ -524,8 +524,12 @@ class SQLiteCache:
             _Sibling(ordinary if searching else expanded, require_source=expires is not None),
         )
 
-    async def get_search(self, query: str, options: SearchOptions) -> SearchResponse | None:
-        response = await self._load("searches", _search_key(query, options), SearchResponse)
+    async def get_search(
+        self, query: str, options: SearchOptions, *, disabled: tuple[str, ...] = ()
+    ) -> SearchResponse | None:
+        response = await self._load(
+            "searches", _search_key(query, options, disabled=disabled), SearchResponse
+        )
         return (
             response.model_copy(update={"cached": True, "requested_results": options.max_results})
             if response is not None
@@ -539,12 +543,13 @@ class SQLiteCache:
         response: SearchResponse,
         *,
         day: date | None = None,
+        disabled: tuple[str, ...] = (),
     ) -> None:
         if response.warnings or response.for_limit(options.max_results).status != "ok":
             return
         await self._store(
             "searches",
-            _search_key(query, options, day),
+            _search_key(query, options, day, disabled=disabled),
             json.dumps(response.with_engine_ranks(), ensure_ascii=False, separators=(",", ":")),
             self._clock(),
             self.settings.ttl_search_s,
@@ -571,10 +576,15 @@ class SQLiteCache:
         return await asyncio.to_thread(self._stats, True)
 
 
-def _search_key(query: str, options: SearchOptions, day: date | None = None) -> str:
+def _search_key(
+    query: str, options: SearchOptions, day: date | None = None, *, disabled: tuple[str, ...] = ()
+) -> str:
     dumped = options.model_dump(exclude={"fallback"} if options.fallback is None else set())
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
     # also changes both ends of the window, so previously future pages can enter it.
     stamp = (day or datetime.now(UTC).date()).isoformat() if options.time_range else None
     # Earlier caches can contain publisher promotions or results from an inferred site query.
-    return _key(["listings-v6", query, dumped, stamp])
+    parts: list[object] = ["listings-v6", query, dumped, stamp]
+    if disabled:
+        parts.append(disabled)
+    return _key(parts)

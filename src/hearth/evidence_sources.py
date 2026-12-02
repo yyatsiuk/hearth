@@ -39,7 +39,7 @@ from hearth.passages import focus_or_rank
 from hearth.policy import normalize_url
 from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.result_copies import page_key
-from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX
+from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, engine_choice_note
 from hearth.search.words import tokens
 from hearth.search_output import _health, format_warning
 from hearth.sections import fence_after_line
@@ -578,7 +578,8 @@ def health(response: SearchResponse) -> str:
         for e in response.engines
         if not e.ok or (e.reason or "").startswith((SLOW_PREFIX, PARTIAL_PREFIX, "no results"))
     ]
-    if not issues and not response.warnings and not noteworthy:
+    off = engine_choice_note(response)
+    if not issues and not response.warnings and not noteworthy and not off:
         return ""
     details = [*noteworthy, *(e for e in response.engines if e not in noteworthy)]
     engines = ", ".join(_short(_line(e.name) + _health(e), 90) for e in details[:4])
@@ -592,7 +593,7 @@ def health(response: SearchResponse) -> str:
         if response.warnings
         else "Engine health"
     )
-    return "\n" + " · ".join(filter(None, (label, engines, warnings)))
+    return "\n" + " · ".join(filter(None, (label, off, engines, warnings)))
 
 
 def _related_links(docs: Sequence[Document], question: str) -> tuple[tuple[str, list[int]], ...]:

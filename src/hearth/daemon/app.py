@@ -53,6 +53,7 @@ from hearth.policy import PolicyGate
 from hearth.read_journal import ReadJournal, record_search
 from hearth.search import SearxngClient as SearchClient
 from hearth.search.fusion import EngineList
+from hearth.search.parsing import EngineChoiceMismatch
 from hearth.stats import UsageStats, collect_stats
 
 # Keep usage rows from these tools under the existing stats categories.
@@ -95,7 +96,11 @@ class Service:
         self.reader = SiteReader(gate=self.gate)
         self.search_sources = SearchSources(self.gate)
         self.search = SearxngClient(
-            settings.search, engine=self.engine, cache=self.cache, augment=self.search_sources
+            settings.search,
+            engine=self.engine,
+            cache=self.cache,
+            augment=self.search_sources,
+            gate=self.gate,
         )
         self.jobs = Jobs(self.engine, self.reader, settings, operation=self.engine.operation)
         self.batch_tasks: BatchTasks = set()
@@ -244,6 +249,10 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
             fields = {"status": status, **getattr(request.state, "log_fields", {})}
             if not native and not getattr(request.state, "batch_stream", False):
                 log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
+
+    @app.exception_handler(EngineChoiceMismatch)
+    async def engine_choice_mismatch(request: Request, exc: Exception) -> Response:
+        return JSONResponse(status_code=412, content={"detail": str(exc)})
 
     @app.exception_handler(ValueError)
     @app.exception_handler(OSError)
