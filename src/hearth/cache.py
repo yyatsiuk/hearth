@@ -79,14 +79,46 @@ def _page_window(document: Document) -> bool:
     )
 
 
-# Reader inputs not covered by the Python source scan under engine/.
+# Data used during extraction and shared helpers that produce a stored reading.
+# Keep this explicit: a CLI or daemon-only change should not expire every page.
 _READER_FILES = (
-    "engine/verification_phrases.txt",
+    "engine/abstract_access_phrases.txt",
+    "engine/ad_hosts.txt",
     "engine/footer_phrases.txt",
+    "engine/verification_phrases.txt",
     "connected_browser/catalog.py",
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",
     "connected_browser/shops.toml",
+    "caller.py",
+    "data_dates.py",
+    "data_output.py",
+    "data_shape.py",
+    "data_tree.py",
+    "json_terms.py",
+    "keyed_rows.py",
+    "match_text.py",
+    "ordinals.py",
+    "paging.py",
+    "passage_table_headers.py",
+    "period_text.py",
+    "read_focus.py",
+    "reference_names.py",
+    "registry.py",
+    "search/words.py",
+    "sections.py",
+    "shopping.py",
+    "statute.py",
+    "text_cut.py",
+    "warning_text.py",
+)
+# When installed, the travel hooks enrich ordinary page reads with extracted fares and rooms.
+_OPTIONAL_READER_INPUTS = (
+    "offers.py",
+    "availability_types.py",
+    "availability/*.py",
+    "availability/airport_names.tsv",
+    "availability/countries.tab",
 )
 
 
@@ -111,11 +143,15 @@ def reader_epoch() -> str:
     After an update the cache answered for hours with pages read by the old rules: a library
     page without its facts block and a store locator without its "search app" line, both
     "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use: every Python file
-    under `engine/` and the additional reader inputs in `_READER_FILES`.
+    under `engine/`, shared extraction inputs and installed travel reader hooks.
     """
     base = Path(__file__).parent
     try:
-        return source_epoch(base / "engine", tuple(base / name for name in _READER_FILES))
+        extra = tuple(base / name for name in _READER_FILES)
+        optional = sorted(
+            path for pattern in _OPTIONAL_READER_INPUTS for path in base.glob(pattern)
+        )
+        return source_epoch(base / "engine", (*extra, *optional))
     except OSError as exc:
         logger.warning(
             "Reader source could not be hashed for the cache key (%s)", type(exc).__name__
