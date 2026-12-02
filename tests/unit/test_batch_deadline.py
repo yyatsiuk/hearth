@@ -20,7 +20,7 @@ from hearth.daemon.schemas import BatchRequest, Health
 from hearth.models import Document, ScrapeOptions
 from hearth.read_timing import timing_scope
 from tests.support.fake_engine import FakeEngine
-from tests.unit.test_review_service import service_client
+from tests.unit.test_batch_output_files import service_client
 
 URLS = ("https://fast.test/one", "https://slow.test/two", "https://blocked.test/three")
 QUEUED = "https://paced.test/four"

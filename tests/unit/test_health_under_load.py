@@ -9,7 +9,7 @@ import pytest
 
 from hearth.config import PolicySettings, Settings
 from tests.support.fake_engine import FakeEngine
-from tests.unit.test_review_service import service_client
+from tests.unit.test_batch_output_files import service_client
 
 
 class BusyBrowserEngine(FakeEngine):

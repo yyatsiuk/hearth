@@ -8,7 +8,7 @@ import pytest
 from hearth import policy_files
 from hearth.config import Settings
 from tests.support.fake_engine import FakeEngine, page
-from tests.unit.test_review_service import service_client
+from tests.unit.test_batch_output_files import service_client
 
 
 def observe_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
