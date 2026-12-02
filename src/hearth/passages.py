@@ -18,6 +18,7 @@ from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
 from hearth.passage_comparison import compared_sections
 from hearth.passage_definitions import with_terms
+from hearth.passage_english import distinct_spellings
 from hearth.passage_entries import entry_answer
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_headed import headed_sections, numbered_script_heading
@@ -375,6 +376,8 @@ def selection(
     forms, compounds = other_forms(markdown, asked)
     if compounds:
         asked = replace(asked, compounds=compounds)
+    compact_forms = seen is None and not full_requested() and reading_size(markdown) > _SHORT_PAGE
+    forms = distinct_spellings(forms, original_query) if forms and compact_forms else forms
     if forms:
         # The page prints "Sun" for "Sunday": those passages are the match.
         query = " ".join((query, *forms))

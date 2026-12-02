@@ -59,3 +59,9 @@ def question_forms(query: str) -> dict[str, str]:
         for spelling in forms(word):
             aliases.setdefault(spelling, word)
     return aliases
+
+
+def distinct_spellings(printed: tuple[str, ...], query: str) -> tuple[str, ...]:
+    """The focused matcher already credits regular inflections to the caller's spelling."""
+    variants = question_forms(query)
+    return tuple(form for form in printed if form not in variants or form in variants.values())

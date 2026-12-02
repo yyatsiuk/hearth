@@ -1,6 +1,6 @@
 """Passages about the named subject while part of the question remains unanswered."""
 
-from hearth.passages import select
+from hearth.passages import select, selection
 
 
 def _handbook() -> str:
@@ -102,3 +102,21 @@ def test_a_complete_explanation_outranks_an_unrelated_worked_example() -> None:
         source, "How do I adjust the cobalt spindle and why does the crank warm?", 30_000
     ).text
     assert "dial gauge" in text and "rusts brass" not in text
+
+
+def test_a_person_action_with_a_different_object_does_not_answer_the_question() -> None:
+    source = (
+        "# Driftwheel\n\nThe Driftwheel is a wind-powered instrument for long voyages.\n\n"
+        "## Display\n\nThe Driftwheel turns slowly. The curator hopes to create a new exhibition."
+        "\n\n" + _handbook()
+    )
+    answer = selection(source, "Who created Driftwheel?", 30000, title="Driftwheel").excerpt
+    assert answer.weak and "wind-powered" in answer.text and "exhibition" not in answer.text
+    answered = source.replace(
+        "The curator hopes to create a new exhibition.",
+        "The inventor Lysa North created Driftwheel.",
+    )
+    assert (
+        "Lysa North"
+        in selection(answered, "Who created Driftwheel?", 30000, title="Driftwheel").excerpt.text
+    )

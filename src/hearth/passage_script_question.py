@@ -24,6 +24,8 @@ _GRAMMAR = re.compile(
     r"どうして|なぜ|について|如果|請問|请问|什麼|什么|是否|어떻게|나요|까요|습니까"
 )
 _WHO = re.compile("誰|だれ|どなた|谁|누가|누구")
+_SUBJECT_MARKERS = ("は", "が", "은", "는", "이", "가", "是", "為", "为")
+_ASKED_UNIT = re.compile(r"(?:何|幾|几|多少|몇)\s*([a-z%°µμ]+(?:/[a-zµμ]+)*)", re.I)
 
 
 def _features(text: str) -> set[str]:
@@ -48,6 +50,7 @@ class _Match:
     owner: Heading | None
     hits: set[str]
     score: float
+    values: frozenset[str]
 
 
 def _rank(page: tuple[Block, ...], query: str, words: set[str], native: set[str]) -> list[_Match]:
@@ -66,6 +69,19 @@ def _rank(page: tuple[Block, ...], query: str, words: set[str], native: set[str]
     def weight(hits: set[str]) -> float:
         return sum(weights[w] for w in sorted(hits))
 
+    # Preserve the grammatical relation removed from the search words. A direct
+    # statement using the question's subject marker beats a compound mentioning it.
+    predicates = {
+        h: next((h.title + marker for marker in _SUBJECT_MARKERS if h.title + marker in query), "")
+        for h in titles
+        if h
+    }
+    unit = _ASKED_UNIT.search(query)
+    measure = (
+        re.compile(r"(\d+(?:[.,]\d+)*)\s*" + re.escape(unit[1]) + r"(?![a-z/])", re.I)
+        if unit
+        else None
+    )
     matches = []
     scopes: dict[Heading | None, set[str]] = defaultdict(set)
     for i in readable:
@@ -78,8 +94,15 @@ def _rank(page: tuple[Block, ...], query: str, words: set[str], native: set[str]
         # answer without repeating any of its words.
         exact = owner and owner.title in query and head & native
         score = weight(bodies[i]) + weight(head) * (2.0 if exact else 0.8)
+        values: frozenset[str] = frozenset()
+        if exact and owner:
+            body = text_read(page[i].text)
+            if (predicate := predicates[owner]) and predicate in body:
+                score += weight(head)
+            if measure and owner.title in body:
+                values = frozenset(measure.findall(body))
         scopes[owner].update(hits)
-        matches.append(_Match(i, owner, hits, score))
+        matches.append(_Match(i, owner, hits, score, values))
     scope_scores = {owner: weight(hits) * 0.18 for owner, hits in scopes.items()}
     return sorted(matches, key=lambda m: -(m.score + scope_scores[m.owner]))
 
@@ -103,6 +126,19 @@ def _choose(
     if best is None:
         return set()
     covered = set(best.hits)
+    # A definition may give both nominal and observed values. A second value in
+    # the requested unit is evidence even when every question word already matched.
+    if best.values:
+        other = next(
+            (
+                m
+                for m in ranked
+                if m.owner == best.owner and m.values - best.values and budget.add(m.index)
+            ),
+            None,
+        )
+        if other:
+            covered.update(other.hits)
     if not native <= covered and page[best.index].kind == "prose":
         for i in lead:
             budget.add(i)

@@ -185,6 +185,34 @@ def other_clause(
     return result if len(assemble(result)[0]) <= min(2500, limit) else chosen
 
 
+def _person_subject(
+    page: Sequence[Block], query: str, title: str, text: str, limit: int
+) -> tuple[Block, ...]:
+    """An action mentioned elsewhere on the page may have a different object."""
+    question = re.fullmatch(r"who\s+(\w+)\s+(?:the\s+)?(.+?)[?]?", query.strip(), re.I)
+    if not question or not title or not _PERSON.match(query):
+        return ()
+    action, subject = question.groups()
+    words = _matcher(subject, focused=True)
+    if not words(subject).terms or not words(subject).terms <= words(title).terms:
+        return ()
+    verb = _matcher(action, focused=True)
+    # A nearby subject connects the actor's verb to the requested object in either
+    # active or passive prose. New sentences do not inherit the previous verb.
+    subject_words = words(subject).terms
+    for sentence in re.split(r"[.!?\n]", text):
+        tokens = sentence.split()
+        for i, token in enumerate(tokens):
+            if verb(token).terms:
+                adjacent = " ".join(tokens[max(0, i - 4) : i + 5])
+                if subject_words <= words(adjacent).terms:
+                    return ()
+    lead = _subject_lead(page, query)
+    if lead is None or len(assemble((page[lead],))[0]) > min(limit, MAP_CHARS):
+        return ()
+    return (page[lead],)
+
+
 def complete_partial(
     page: tuple[Block, ...],
     ranked: Sequence[Candidate],
@@ -197,6 +225,8 @@ def complete_partial(
     named = " ".join(re.findall(r"(?<!\w)(?:[A-Z][A-Z0-9_]+|[a-z]+[A-Z]\w*)\b", query))
     asked = match(query).terms - (match(title).terms & match(named).terms)
     text = assemble(visible)[0]
+    if lead := _person_subject(page, query, title, text, limit):
+        return lead, True
     if asked <= match(text).terms | stated(text):
         return visible, False
     if example := explained_example(page, ranked, query, min(MAP_CHARS, limit)):

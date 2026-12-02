@@ -93,3 +93,18 @@ def test_short_page_stays_whole_and_reports_a_real_heading_match() -> None:
     assert answer.matched and not answer.weak and answer.text == text
     unrelated = select(text, "水温は何度ですか", 1000)
     assert not unrelated.matched and unrelated.text == text
+
+
+def test_named_quantity_prefers_the_statement_and_keeps_a_competing_measurement() -> None:
+    text = "# 貯水設備\n\n## 総則\n\n" + "点検を続けています。" * 120
+    text += (
+        "\n\n## 定格容量\n\n設計時の定格容量450 Lを目安に製造されました。"
+        "\n\n交換後の定格容量は820 Lです。"
+        "\n\n本体の質量は390 kgです。"
+    )
+    answer = select(text, "定格容量は何Lですか", 1500)
+    assert "820 L" in answer.text and "450 L" in answer.text
+    assert "390 kg" not in answer.text
+    # If both paragraphs do not fit, preserve the direct statement of the property.
+    compact = select(text, "定格容量は何Lですか", 45)
+    assert "820 L" in compact.text and "450 L" not in compact.text
