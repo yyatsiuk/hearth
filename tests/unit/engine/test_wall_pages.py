@@ -85,6 +85,39 @@ def test_subscription_declaration_on_a_complete_read_is_insufficient() -> None:
     assert doc.ok and "possible_paywall" not in doc.diagnostics.warnings
 
 
+@pytest.mark.parametrize(
+    ("notice", "first"),
+    [
+        (
+            "You have a preview view of this article while we are checking your access. "
+            "When we have confirmed access, the full article content will load.",
+            True,
+        ),
+        ("Continue reading your article with <em>a Daily Journal subscription</em>", False),
+    ],
+)
+def test_the_publishers_own_preview_notice_can_precede_or_follow_the_text(
+    notice: str, first: bool
+) -> None:
+    label = f"<p>{notice}</p>"
+    doc = read("", f"<article>{label + OPEN if first else OPEN + label}</article>")
+    header = render_header(doc)
+    assert "possible_paywall" in doc.diagnostics.warnings
+    assert "Likely subscription preview" in header and f"{doc.stats.words} words" in header
+    quoted = read("", f"<article><blockquote>{notice}</blockquote>{OPEN}</article>")
+    assert "possible_paywall" not in quoted.diagnostics.warnings
+
+
+def test_paid_article_with_far_less_text_than_the_published_count() -> None:
+    count = '<meta property="article:word_count" content="726">'
+    body = f"<article>{OPEN * 3}<p>Copyright 2026. All rights reserved.</p></article>"
+    assert "possible_paywall" in read(schema() + count, body).diagnostics.warnings
+    for head in ("", count, schema(), schema("https://example.com/other") + count):
+        assert "possible_paywall" not in read(head, body).diagnostics.warnings
+    complete = read(schema() + count, f"<article>{OPEN * 60}</article>")
+    assert "possible_paywall" not in complete.diagnostics.warnings
+
+
 def test_paid_metadata_for_a_related_story_does_not_describe_this_page() -> None:
     doc = read(
         schema("https://example.com/another"), f'<article class="articleBlur">{OPEN}</article>'

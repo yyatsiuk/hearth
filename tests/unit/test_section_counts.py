@@ -2,9 +2,10 @@
 
 import re
 
-from hearth.models import DocStats
+from hearth.models import DocStats, ScrapeOptions
 from hearth.output import render_document
 from hearth.passage_counts import visible_words
+from hearth.read_continuation import paginating
 from tests.support.fake_engine import page
 
 URL = "https://example.com/guide"
@@ -33,9 +34,9 @@ def counts(text: str) -> tuple[int, int, int]:
 def test_a_whole_section_is_counted_by_its_own_words() -> None:
     doc = page(URL, text=guide(3000, 120))
     doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 6300})})
-    shown, total, body = counts(render_document(doc, query="flash size", section="Usage"))
-    assert abs(shown - body) <= body * 0.05
-    assert abs(total - body) <= body * 0.05
+    reply = render_document(doc, query="flash size", section="Usage")
+    assert "Showing the whole section (125 words)" in reply
+    assert "setup119" in reply and "intro0" not in reply
 
 
 def test_a_section_cut_short_counts_its_own_total() -> None:
@@ -62,7 +63,7 @@ def test_only_the_requested_sections_visible_words_contribute() -> None:
     markdown = '## Usage\n\n1. [Open form](guide "extra hidden title")\n\n## Other\n\nOther words'
     doc = page(URL, text=markdown).model_copy(update={"stats": DocStats(words=734)})
     reply = render_document(doc, query="form", section="Usage")
-    assert " · 734 words · " in reply and "showing 3 of 3 words" in reply
+    assert " · 734 words · " in reply and "Showing the whole section (3 words)" in reply
 
 
 def test_shown_count_comes_from_the_quoted_body_after_image_filtering() -> None:
@@ -78,7 +79,7 @@ def test_complete_cjk_table_uses_the_exact_status_even_when_markdown_count_diffe
     markdown = "# Rates\n\n| City | Cost |\n| --- | --- |\n| 北京 | $21 |"
     doc = page(URL, text=markdown).model_copy(update={"stats": DocStats(words=17)})
     reply = render_document(doc, 3000, query="Cost for 北京")
-    assert markdown in reply and "showing 17 of 17 words." in reply
+    assert markdown in reply and "Showing the whole document (17 words)." in reply
 
 
 def test_a_whole_received_fragment_is_still_only_part_of_the_page() -> None:
@@ -128,3 +129,51 @@ def test_record_header_counts_the_assembled_citation_once() -> None:
     reply = render_document(doc, query="rivers")
     assert reply.count("Public register") == 1
     assert "showing about 10 of 12 words." in reply
+
+
+def test_whole_query_reply_explains_why_no_passage_was_selected() -> None:
+    text = "# Price index\n\n```\nAll items rose in the last twelve months.\n```"
+    reply = render_document(page(URL, text=text), query="all items last twelve months")
+    assert text in reply
+    assert "Showing the whole document" in reply
+    assert "No passage matched the query better than the rest." in reply
+    assert "Passages for" not in reply
+
+
+def test_legacy_spreadsheet_preview_is_not_called_a_whole_workbook() -> None:
+    text = (
+        "## Sheet: Prices (701 rows x 2 columns)\n\n| Item | Price |\n|---|---|\n| Book | 3 |"
+        "\n\nShowing the first 200 rows and 30 columns; the rest of the sheet is not included."
+    )
+    book = page(URL, text=text).model_copy(update={"content_type": "office"})
+    reply = render_document(book, query="the rest of the sheet")
+    assert "Showing the whole spreadsheet preview" in reply
+    assert "This format has no passages." in reply
+    assert "Passages for" not in reply
+
+
+def test_whole_extracted_text_does_not_claim_missing_comments_were_read() -> None:
+    doc = page(URL, text="One comment about permits.")
+    doc = doc.model_copy(
+        update={
+            "diagnostics": doc.diagnostics.model_copy(update={"warnings": ("incomplete_comments",)})
+        }
+    )
+    reply = render_document(doc, query="permits")
+    assert "Showing all the text read" in reply and "whole document" not in reply
+
+
+def test_full_view_explains_why_it_keeps_weaker_sections() -> None:
+    question = "habitat survey permits renewal"
+    filler = "Field workers review the printed guidance before starting. " * 32
+    content = "\n\n".join(
+        f"## Site {label}\n\n{filler}{words}."
+        for label, words in (("A", question), ("B", "habitat"), ("C", "survey"))
+    )
+    doc = page(URL, text=content)
+    assert "Passages for" in render_document(doc, query=question)
+    with paginating(URL, ScrapeOptions(mode="full")):
+        reply = render_document(doc, query=question)
+    assert "Showing the whole document" in reply
+    assert "The full view was requested." in reply
+    assert "No passage matched" not in reply

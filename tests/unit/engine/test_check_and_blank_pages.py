@@ -107,5 +107,5 @@ def test_requested_image_links_do_not_add_words_to_an_empty_text_reading() -> No
     doc = read('<img src="/photo.jpg">', ScrapeOptions(include_images=True))
     reply = render_document(doc, query="photo")
     assert doc.ok and doc.stats.words == 0
-    assert "showing 0 of 0 words" in reply and "the text read (0 words)" in reply
+    assert "Showing the whole document (0 words)" in reply and "the text read (0 words)" in reply
     assert "![](https://shop.example-forum.com/photo.jpg)" in reply

@@ -17,6 +17,15 @@ _GATE = re.compile(
     r"|this (?:article|story) continues for subscribers)[.!]?",
     re.I,
 )
+# A publisher can identify the excerpt before its opening paragraph, or put the
+# subscription notice before the copyright and recommendations that follow it.
+_PREVIEW_NOTICE = re.compile(
+    r"you have a preview(?: view)? of this article while we are checking your access\.?"
+    r"(?: when we have confirmed access, the full article content will load\.?)?"
+    r"|continue reading (?:your|this) (?:article|story) with a "
+    r"(?:[^.!?]{1,70} )?subscription[.!]?",
+    re.I,
+)
 # Bloomberg's rendered body is blurred; the Post places its excerpt in teaser-content.
 _CLIPPED = re.compile(
     r"(?:^|[\s_-])(?:(?:article|story|post|content)[_-]?(?:blur(?:red)?|truncated)"
@@ -152,6 +161,22 @@ def _visible_text(node: Node) -> str:
     return " ".join(" ".join(n.text for n, _ in _surface(node) if n.rect is not None).split())
 
 
+def _missing_published_words(snapshot: PageSnapshot, read: int) -> bool:
+    # The word count describes the entire article. Allow for editorial counting
+    # differences: even the whole extracted page is at least 100 words and a third short.
+    for node in _page_nodes(snapshot.root):
+        if node.tag == "body":
+            break
+        if node.tag != "meta":
+            continue
+        name = node.attrs.get("property") or node.attrs.get("name", "")
+        count = node.attrs.get("content", "").strip()
+        if name.lower() == "article:word_count" and re.fullmatch(r"[0-9]{1,8}", count):
+            total = int(count)
+            return total - read >= 100 and 3 * read <= 2 * total
+    return False
+
+
 def subscription_preview(snapshot: PageSnapshot, read: int) -> bool:
     """An access notice at the boundary, or a paid declaration plus a visibly clipped body."""
     clipped = None
@@ -169,6 +194,8 @@ def subscription_preview(snapshot: PageSnapshot, read: int) -> bool:
         if node.rect is None:
             continue
         if node.tag == "#text":
+            if len(node.text) < 220 and _PREVIEW_NOTICE.fullmatch(" ".join(node.text.split())):
+                return True
             if (
                 (article or titled_gate)
                 and len(node.text) < 160
@@ -186,12 +213,17 @@ def subscription_preview(snapshot: PageSnapshot, read: int) -> bool:
         ):
             return True
         if article and node.tag == "p" and (paragraph := _visible_text(node)):
+            # A notice can wrap the subscription name in a separate inline element.
+            if len(paragraph) < 220 and _PREVIEW_NOTICE.fullmatch(paragraph):
+                return True
             last_paragraph = paragraph
             ends_at_gate = False
         if article and node.tag in {"article", "section", "div", "p"} and _CLIPPED.search(names):
             clipped = node
     return ends_at_gate or (
         read < TEASER_UNITS
-        and bool(clipped or _CUTOFF.search(last_paragraph))
+        and bool(
+            clipped or _CUTOFF.search(last_paragraph) or _missing_published_words(snapshot, read)
+        )
         and _declares_paid(snapshot, clipped)
     )

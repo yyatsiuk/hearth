@@ -94,7 +94,7 @@ async def test_mixed_batch_keeps_rows_and_ordinary_passages(doors: None) -> None
     for item in reply.split("## ")[1:3]:
         assert "1 matched · 0 omitted" in item and "| East Bay | 2012 | 234.56 |" in item
         assert "123.45" not in item
-    assert "Passages for" in reply and "published each spring" in reply
+    assert "Showing the whole document" in reply and "published each spring" in reply
 
 
 async def test_one_batch_query_selects_two_rows_in_one_workbook_scan(doors: None) -> None:

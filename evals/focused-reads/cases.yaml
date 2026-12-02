@@ -30,8 +30,8 @@
 - id: elixir-release-version
   pages: [elixir-v1-20-release]
   query: breaking changes deprecations Elixir 1.20
-  needles: ["v1.20", "Hard deprecations", "showing 2,319 of 2,319 words"]
-  absent: ["does not contain"]
+  needles: ["v1.20", "Hard deprecations", "Showing the whole document (2,319 words)"]
+  absent: ["does not contain", "Passages for"]
   max_reply: 25000
 
 # https://docs.python.org/3/library/json.html

@@ -40,8 +40,9 @@ def test_a_word_the_page_does_not_have_is_stated_absent_in_one_line() -> None:
     assert not excerpt.matched and 'does not contain "Nimveil"' in excerpt.absent
     reply = render_document(_doc(_listing()), 30_000, query="Nimveil")
     lines = [line for line in reply.splitlines() if "does not contain" in line]
-    assert len(lines) == 1 and lines[0].startswith(
+    assert len(lines) == 1 and (
         'Nothing matched the query: the text read (1,000 words) does not contain "Nimveil".'
+        in lines[0]
     )
     # The notice and the whole short page still make a compact reply.
     assert len(render_document(_doc("# A\n\nOne line.\n\n# B\n\nTwo."), 30_000, query="x9z")) < 600
