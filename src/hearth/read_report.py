@@ -38,6 +38,12 @@ class _Process(BaseModel):
     start: float = Field(allow_inf_nan=False)
 
 
+def _started(seconds: float) -> str:
+    # Process ID and start time identify one session; the raw epoch float is unreadable.
+    when = datetime.fromtimestamp(seconds, UTC).isoformat(sep=" ", timespec="milliseconds")
+    return when.removesuffix("+00:00") + "Z"
+
+
 class _Entry(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
     start: AwareDatetime
@@ -60,10 +66,10 @@ class _Entry(BaseModel):
             return "(unknown client)"
         for process in self.client:
             if agent := _AGENTS.get(process.name.casefold()):
-                return f"{agent} (PID {process.pid}, start {process.start!r})"
+                return f"{agent} (PID {process.pid}, started {_started(process.start)})"
         parent = self.client[1] if len(self.client) > 1 else self.client[0]
         names = " ← ".join(p.name for p in self.client)
-        return f"{names} (PID {parent.pid}, start {parent.start!r})"
+        return f"{names} (PID {parent.pid}, started {_started(parent.start)})"
 
 
 @dataclass(frozen=True)
