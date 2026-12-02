@@ -71,6 +71,8 @@ _CONDITION_BADGE = re.compile(
 
 def condition_badge(texts: tuple[str, ...]) -> str | None:
     for i, text in enumerate(texts):
+        if re.fullmatch(r"(?:Item )?Condition: .{1,60}", text, re.I):
+            return text
         if _CONDITION_BADGE.fullmatch(text) and not (
             i + 1 < len(texts) and texts[i + 1].casefold().startswith("from")
         ):

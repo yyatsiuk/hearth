@@ -30,6 +30,7 @@ class ProductPage(Document):
 
     cards: tuple[Card, ...] = ()
     state: tuple[str, ...] = ()
+    target_store_item: str | None = None
 
 
 class ProductIdentity(Frozen):

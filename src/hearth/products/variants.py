@@ -17,7 +17,9 @@ def condition(listing: ProductIdentity) -> Condition | None:
         return marked
     if listing.condition == "new":
         return "new"
-    if listing.condition_text and re.search(r"\bnew$", listing.condition_text, re.I):
+    if listing.condition_text and re.fullmatch(
+        r"(?:(?:item )?condition:\s*)?(?:brand )?new", listing.condition_text, re.I
+    ):
         return "new"
     if re.search(r"\b(?:brand new|new sealed|new in box|new with tags|nwt)\b", listing.title, re.I):
         return "new"
@@ -27,6 +29,10 @@ def condition(listing: ProductIdentity) -> Condition | None:
 def condition_exclusion(market: Market, row: Listing) -> str | None:
     stated = condition(row)
     if stated is None:
+        if row.condition_text:
+            return "offers with an unrecognized condition"
+        if row.sold_by == "store" and row.via is None:
+            return None if market == "new" else "new"
         if row.sold_by == "marketplace seller":
             return "marketplace offers with no stated condition"
         return "offers with no stated condition"

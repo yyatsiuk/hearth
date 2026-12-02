@@ -8,7 +8,7 @@ from hearth.products.contracts import Card, ProductPage
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS
-from hearth.products.variants import missing_feature, variant
+from hearth.products.variants import condition_exclusion, missing_feature, variant
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 
@@ -346,6 +346,8 @@ def test_each_store_says_who_sells_the_offer_from_its_own_field() -> None:
                 {
                     "ItemCell": {
                         "Item": "78-966-017",
+                        "Description": {"Title": "Nintendo Switch 2 System"},
+                        "FinalPrice": 499.99,
                         "Seller": {"SellerId": "", "SellerName": None},
                     }
                 },
@@ -353,6 +355,8 @@ def test_each_store_says_who_sells_the_offer_from_its_own_field() -> None:
                     "ItemCell": {
                         "Item": "9SIDEMOM3R3206",
                         "ParentItem": "3BJ-0075-00003",
+                        "Description": {"Title": "Abourt Switch 2 Dock for Nintendo Switch 2"},
+                        "FinalPrice": 499.99,
                         "Seller": {"SellerId": "DEMO", "SellerName": "Example Shop"},
                     }
                 },
@@ -470,3 +474,51 @@ def test_bestbuy_explicit_sku_selects_its_own_market_and_seller() -> None:
     conflict = card.model_copy(update={"texts": (name, "$199.00", "Sold by Example Outlet")})
     (row,) = SHOPS["bestbuy"].parse(_page("bestbuy", (conflict,), state=(state,)))
     assert row.condition is None and row.sold_by == "marketplace seller"
+
+    explicit_store = card.model_copy(
+        update={
+            "texts": (name, "$199.00", "Sold by Best Buy"),
+            "href": link.replace("/sku/999", "/sku/12912071"),
+        }
+    )
+    (conflicted,) = SHOPS["bestbuy"].parse(_page("bestbuy", (explicit_store,), state=(state,)))
+    assert conflicted.condition is None and conflicted.sold_by != "store"
+
+
+def test_newegg_parent_cannot_lend_its_seller_to_another_price() -> None:
+    name = "Lumen LX Wireless"
+    item = "8AB-1000-00001"
+    cell = {
+        "ParentItem": item,
+        "Item": "TESTITEM",
+        "Seller": {"SellerName": "Newegg"},
+        "Description": {"Title": name},
+        "FinalPrice": 215,
+    }
+    card = Card(href="/p/" + item, labels=(name,), texts=(name, "$99.00"))
+    page = _page(
+        "newegg",
+        (card,),
+        state=("window.__initialState__ = " + json.dumps({"Products": [{"ItemCell": cell}]}),),
+    )
+    assert SHOPS["newegg"].parse(page)[0].sold_by is None
+
+
+def test_first_party_walmart_condition_must_be_absent_to_default_to_new() -> None:
+    items = [
+        _walmart_item(
+            str(i),
+            "Lumen Whisper 3",
+            [("CURRENT_PRICE", "129")],
+            sellerName="Walmart.com",
+            conditionV2={"code": code},
+        )
+        for i, code in enumerate(("5", True, 90, None), 120)
+    ]
+    data = {
+        "props": {
+            "pageProps": {"initialData": {"searchResult": {"itemStacks": [{"items": items}]}}}
+        }
+    }
+    rows = SHOPS["walmart"].parse(_page("walmart", state=(json.dumps(data),)))
+    assert [condition_exclusion("new", r) is None for r in rows] == [False, False, False, True]

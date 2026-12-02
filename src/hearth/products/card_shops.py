@@ -68,7 +68,7 @@ def bestbuy(page: ProductPage, index: int, card: Card) -> Listing | None:
         if code and selector is not None
         else None
     )
-    seller, stated = terms or (None, None)
+    seller, stated, unknown = terms or (None, None, False)
     merchant = _labelled(card.texts, "Sold by")
     visible: SoldBy | None = (
         ("store" if merchant.casefold() == "best buy" else "marketplace seller")
@@ -77,6 +77,8 @@ def bestbuy(page: ProductPage, index: int, card: Card) -> Listing | None:
     )
     if visible and seller and seller != visible:
         stated = None
+        if visible == "store":
+            visible = seller = None
     row = listing(
         page,
         "bestbuy",
@@ -92,6 +94,8 @@ def bestbuy(page: ProductPage, index: int, card: Card) -> Listing | None:
         item_id=url.rstrip("/").rsplit("/", 1)[-1],
         **_common(card),
     )
+    if unknown and row.condition is None:
+        return row.model_copy(update={"condition_text": "unrecognized condition"})
     if stated and (row.condition is None or stated != "new"):
         return row.model_copy(update={"condition": stated})
     return row
@@ -115,7 +119,12 @@ def target(page: ProductPage, index: int, card: Card) -> Listing | None:
     for i, text in enumerate(card.texts[:-1]):
         if text.casefold() == "reg" and (found := _range(card.texts[i + 1])):
             regular = found[0]
-    sold = any(re.match(r"^Sold (?:&|and) shipped by\b", t, re.I) for t in card.texts)
+    byline = re.search(
+        r"(?:^|\n)Sold (?:(?:&|and) shipped )?by[ \n]+([^\n]+)", "\n".join(card.texts), re.I
+    )
+    seller: SoldBy | None = None
+    if byline:
+        seller = "store" if byline[1].strip().casefold() == "target" else "marketplace seller"
     return listing(
         page,
         "target",
@@ -128,7 +137,7 @@ def target(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular=regular if regular and regular > price else None,
         regular_label="reg" if regular and regular > price else None,
         sale="Sale" in card.texts,
-        sold_by="marketplace seller" if sold else None,
+        sold_by=seller,
         item_id=item[1],
         **_common(card),
     )
@@ -168,7 +177,7 @@ def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular_label="was" if was and was > price else None,
         sale=bool(ends) or bool(was and was > price),
         sale_end=ends,
-        sold_by=sellers.get(key),
+        sold_by=sellers.get((key, name, price)),
         item_id=key or None,
         **_common(card),
     )

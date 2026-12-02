@@ -51,7 +51,7 @@ def _walk(value: Any, kind: str) -> Iterator[Mapping[str, Any]]:
             yield from _walk(item, kind)
 
 
-BestBuyTerms = tuple[SoldBy | None, Condition | None]
+BestBuyTerms = tuple[SoldBy | None, Condition | None, bool]
 
 
 def _bestbuy_rows(product: Mapping[str, Any]) -> Iterator[tuple[tuple[str, str], BestBuyTerms]]:
@@ -68,9 +68,10 @@ def _bestbuy_rows(product: Mapping[str, Any]) -> Iterator[tuple[tuple[str, str],
         label = row.get("condition")
         value = label.get("type") if isinstance(label, dict) else None
         terms = _CLASSES.get(str(kind)), _CONDITIONS.get(str(value).casefold().replace("_", " "))
-        yield (code, sku), terms
+        known_terms = (*terms, bool(label and terms[1] is None))
+        yield (code, sku), known_terms
         if sku == product.get("skuId"):
-            yield (code, ""), terms
+            yield (code, ""), known_terms
 
 
 @lru_cache(maxsize=16)
@@ -85,7 +86,7 @@ def bestbuy_offers(state: tuple[str, ...]) -> Mapping[tuple[str, str], BestBuyTe
             product = item.get("product")
             if isinstance(product, dict):
                 for key, terms in _bestbuy_rows(product):
-                    found[key] = terms if found.get(key, terms) == terms else (None, None)
+                    found[key] = terms if found.get(key, terms) == terms else (None, None, True)
     return found
 
 
@@ -113,15 +114,38 @@ def _selected_new(properties: Any) -> bool:
     return False
 
 
+def _newegg_seller(cell: Mapping[str, Any]) -> SoldBy | None:
+    merchant = cell.get("Seller")
+    if not isinstance(merchant, dict):
+        return None
+    name = merchant.get("SellerName")
+    if isinstance(name, str) and name.strip():
+        return "store" if name.strip().casefold() == "newegg" else "marketplace seller"
+    if merchant.get("SellerId"):
+        return "marketplace seller"
+    # Newegg's own numbered stock uses an explicitly empty seller ID and null name.
+    if (
+        merchant.get("SellerId") == ""
+        and "SellerName" in merchant
+        and name is None
+        and _NEWEGG_ITEM.fullmatch(str(cell.get("Item")))
+    ):
+        return "store"
+    return None
+
+
+NeweggQuote = tuple[str, str, Decimal]
+
+
 @lru_cache(maxsize=16)
 def newegg_offers(
     state: tuple[str, ...],
-) -> tuple[Mapping[str, SoldBy], frozenset[tuple[str, str, Decimal]]]:
+) -> tuple[Mapping[NeweggQuote, SoldBy], frozenset[NeweggQuote]]:
     """Join the catalog's active condition facet to exact items, excluding recommendation cards."""
-    found: dict[str, SoldBy] = {}
+    found: dict[NeweggQuote, SoldBy | None] = {}
     item_ids: dict[str, str] = {}
     ambiguous: set[str] = set()
-    new: set[tuple[str, str, Decimal]] = set()
+    new: set[NeweggQuote] = set()
     for text in state:
         if not text.lstrip().startswith(NEWEGG_STATE):
             continue
@@ -132,21 +156,23 @@ def newegg_offers(
         new_only = _selected_new(data.get("PropertyList"))
         for product in products if isinstance(products, list) else ():
             cell = product.get("ItemCell") if isinstance(product, dict) else None
-            if not isinstance(cell, dict) or not isinstance(cell.get("Seller"), dict):
+            if not isinstance(cell, dict):
                 continue
-            name = cell["Seller"].get("SellerName")
-            seller: SoldBy = "marketplace seller" if name and name != "Newegg" else "store"
+            seller = _newegg_seller(cell)
             description = cell.get("Description")
             title = description.get("Title") if isinstance(description, dict) else None
             price = plain_amount(cell.get("FinalPrice"))
             for key in _newegg_keys(cell):
                 child = str(cell.get("Item", ""))
-                if child != item_ids.setdefault(key, child) or found.get(key, seller) != seller:
+                if not child or child != item_ids.setdefault(key, child):
                     ambiguous.add(key)
-                found.setdefault(key, seller)
-                if new_only and isinstance(title, str) and price is not None:
-                    new.add((key, title, price))
+                if isinstance(title, str) and price is not None:
+                    quote = (key, title, price)
+                    if found.setdefault(quote, seller) != seller:
+                        ambiguous.add(key)
+                    if new_only:
+                        new.add(quote)
     return (
-        {k: seller for k, seller in found.items() if k not in ambiguous},
+        {k: seller for k, seller in found.items() if k[0] not in ambiguous and seller is not None},
         frozenset(terms for terms in new if terms[0] not in ambiguous),
     )

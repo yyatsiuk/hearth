@@ -82,6 +82,7 @@ class CategoryProduct(Frozen):
     specs: tuple[str, ...]
     # False when the product's prices were seen only through an aggregator.
     confirmed: bool
+    condition_note: str | None = None
 
 
 class CategoryReport(Frozen):
@@ -203,6 +204,11 @@ def _product(key: str, rows: list[Listing], sized: bool) -> CategoryProduct:
         offers=len(rows),
         specs=_specs(rows),
         confirmed=bool(pages),
+        condition_note=(
+            "condition not stated; sold by the store"
+            if best.sold_by == "store" and not best.via and best.condition is None
+            else None
+        ),
     )
 
 

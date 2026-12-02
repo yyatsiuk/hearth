@@ -8,7 +8,7 @@ from typing import Any
 
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 from hearth.models import Document
-from hearth.products.contracts import Listing, ProductPage
+from hearth.products.contracts import Condition, Listing, ProductPage, SoldBy
 from hearth.products.stock import unavailable
 from hearth.products.target_price import online_terms, selected_id
 from hearth.products.text import plain_amount
@@ -106,11 +106,44 @@ def refine(listing: Listing, doc: Document) -> Listing:
             ):
                 stock = "Discontinued"
                 title = heading[0][2:].strip()
+    merchant: SoldBy | None = None
+    seller = _text(offer.get("seller"))
+    if seller:
+        merchant = (
+            "store" if seller.casefold() == listing.store.casefold() else "marketplace seller"
+        )
+    elif (
+        listing.source == "target"
+        and isinstance(doc, ProductPage)
+        and doc.target_store_item
+        and doc.target_store_item == selected_id(listing.url)
+        and listing.sold_by != "marketplace seller"
+        and not item.get("offers")
+        and not re.search(
+            r"\b(?:Target Plus[™®]? Partner|sold (?:(?:and |& )?shipped )?by)\b", doc.markdown, re.I
+        )
+    ):
+        merchant = "store"
+    same_card = (
+        listing.source == "target"
+        and not listing.price_range
+        and listing.item_id == selected_id(listing.url)
+        and listing.title.casefold() == title.casefold()
+        and listing.sold_by in {None, merchant}
+    )
     if price is None and not unavailable(stock):
+        if same_card and merchant == "store":
+            return listing.model_copy(update={"sold_by": merchant})
         return listing
     item_condition = item.get("itemCondition") if offer or "offers" not in item else None
     condition = str(offer.get("itemCondition") or item_condition or "").rsplit("/", 1)[-1]
-    seller = _text(offer.get("seller"))
+    conditions: dict[str, Condition] = {
+        "NewCondition": "new",
+        "UsedCondition": "used",
+        "RefurbishedCondition": "refurbished",
+    }
+    known_condition = conditions.get(condition)
+    card_terms = same_card and listing.price == price
     return Listing(
         source=listing.source,
         store=listing.store,
@@ -124,14 +157,18 @@ def refine(listing: Listing, doc: Document) -> Listing:
         price=price if price is not None else listing.price,
         price_label=label,
         stock=stock,
-        condition={
-            "NewCondition": "new",
-            "UsedCondition": "used",
-            "RefurbishedCondition": "refurbished",
-        }.get(condition),
-        sold_by=("store" if seller.casefold() == listing.store.casefold() else "marketplace seller")
-        if seller
-        else None,
+        condition=known_condition,
+        sold_by=merchant,
+        condition_text=(
+            condition
+            if condition and not known_condition
+            else listing.condition_text
+            if card_terms
+            else None
+        ),
+        regular=listing.regular if card_terms else None,
+        regular_label=listing.regular_label if card_terms else None,
+        sale=card_terms and listing.sale,
         ref=listing.ref.model_copy(
             update={
                 "url": doc.url,

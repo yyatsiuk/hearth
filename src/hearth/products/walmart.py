@@ -15,7 +15,12 @@ log = logging.getLogger(__name__)
 SOURCE = "walmart"
 STORE = "Walmart"
 # Walmart's conditionV2 codes as its badges name them: Restored, Open Box, Pre-Owned.
-_CONDITIONS: Mapping[int, Condition] = {1: "new", 5: "refurbished", 9: "open box", 11: "used"}
+_CONDITIONS: Mapping[str, Condition] = {
+    "1": "new",
+    "5": "refurbished",
+    "9": "open box",
+    "11": "used",
+}
 _SALE_BADGES = ("rollback", "clearance", "deal", "reduced price")
 
 
@@ -85,7 +90,9 @@ def _row(page: ProductPage, item: Mapping[str, Any], texts: tuple[str, ...] = ()
     shipping = "free shipping" if any("free shipping" in b.casefold() for b in badges) else None
     if "SHIPPING" in lines:
         shipping = f"shipping ${lines['SHIPPING']}"
-    code = (item.get("conditionV2") or {}).get("code")
+    marker = item.get("conditionV2")
+    code = marker.get("code") if isinstance(marker, dict) else marker
+    stated = _CONDITIONS.get(str(code)) if type(code) in {int, str} else None
     words = next(
         (b for b in badges if b.split(":")[0] in {"Restored", "Open Box", "Pre-Owned"}), None
     )
@@ -100,8 +107,9 @@ def _row(page: ProductPage, item: Mapping[str, Any], texts: tuple[str, ...] = ()
         regular=regular if marked else None,
         regular_label="was" if marked else None,
         sale=marked or any(b.casefold() in _SALE_BADGES for b in badges),
-        condition=_CONDITIONS.get(code) if isinstance(code, int) else None,
-        condition_text=words,
+        condition=stated,
+        condition_text=words
+        or ("unrecognized condition" if code is not None and stated is None else None),
         stock=_stock((item.get("availabilityStatusV2") or {}).get("display"), texts),
         shipping=shipping,
         sold_by=_seller(item.get("sellerName")),

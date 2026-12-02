@@ -8,9 +8,12 @@ import pytest
 from hearth.cars.contracts import ReadTarget
 from hearth.products import service
 from hearth.products.contracts import Card, ProductPage
+from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.render import render
 from hearth.products.shops import SHOPS
+from hearth.products.target_price import store_holds
+from hearth.products.variants import condition_exclusion
 
 AT = datetime(2026, 12, 2, tzinfo=UTC)
 ITEM = "https://www.target.com/p/lumen-cans/-/A-40001?preselect=40002"
@@ -209,3 +212,91 @@ async def test_a_different_priced_offer_cannot_supply_the_displayed_condition(
     body = f"# {NAME} - Black\n\n$129.00\n\nWhen purchased online"
     reply = await result((card(NAME, "$125.00 - $240.00"),), body, state=(json.dumps(selected),))
     assert "$129.00" not in reply and "1 with no stated condition" in reply
+
+
+@pytest.mark.parametrize("seller", ["Target", "Example Merchant"])
+async def test_only_first_party_stock_can_default_to_new(seller: str) -> None:
+    selected = {
+        "@type": "Product",
+        "sku": "40002",
+        "name": f"{NAME} - Black",
+        "offers": {
+            "@type": "Offer",
+            "price": 180,
+            "priceCurrency": "USD",
+            "seller": {"name": seller},
+        },
+    }
+    reply = await result((card(NAME, "$140.00 - $180.00"),), state=(json.dumps(selected),))
+    if seller == "Target":
+        assert "lowest $180.00 at Target" in reply
+        assert "condition not stated; sold by the store" in reply
+    else:
+        assert "0 for this product" in reply
+
+
+async def test_store_default_never_admits_an_unknown_seller_or_older_model() -> None:
+    replies = [
+        await result(
+            (card(f"{NAME} Black", "$160.00", ITEM, "Sold and shipped by Example Market"),)
+        ),
+        await result((card("Lumen LX-2100 Black", "$130.00", ITEM, "Sold by Target"),)),
+    ]
+    assert all("0 for this product" in reply for reply in replies)
+
+
+async def test_a_stated_damaged_condition_is_never_defaulted_to_new() -> None:
+    selected = {
+        "@type": "Product",
+        "sku": "40002",
+        "name": f"{NAME} - Black",
+        "offers": {
+            "@type": "Offer",
+            "price": 180,
+            "priceCurrency": "USD",
+            "seller": {"name": "Target"},
+            "itemCondition": "https://schema.org/DamagedCondition",
+        },
+    }
+    reply = await result((card(NAME, "$140.00 - $180.00"),), state=(json.dumps(selected),))
+    assert "0 for this product" in reply and "unrecognized condition" in reply
+
+
+async def test_store_selling_a_like_new_item_cannot_supply_a_new_price() -> None:
+    reply = await result(
+        (card(f"{NAME} Black", "$160.00", ITEM, "Sold by Target", "Condition: Like New"),)
+    )
+    assert "0 for this product" in reply and "$160.00" not in reply
+
+
+def test_target_store_hold_belongs_to_the_selected_item_and_respects_a_seller_byline() -> None:
+
+    def module(sku: str, active: bool) -> dict[str, object]:
+        product = {"tcin": sku, "item": {"eligibility_rules": {"hold": {"is_active": active}}}}
+        return {"module_data": {"data": {"product": product}}}
+
+    def state(*modules: dict[str, object]) -> tuple[str, ...]:
+        query = {"state": {"data": {"data": {"data_source_modules": modules}}}}
+        return (json.dumps({"props": {"dehydratedState": {"queries": [query]}}}),)
+
+    assert store_holds(state(module("40002", True)), "40002")
+    assert not store_holds(state(module("40003", True)), "40002")
+    assert not store_holds(state(module("40002", True), module("40002", False)), "40002")
+    page = ProductPage(
+        url=ITEM,
+        final_url=ITEM,
+        status="ok",
+        fetched_at=AT,
+        cards=(card(f"{NAME} - Black", "$170.00"),),
+        target_store_item="40002",
+        title=f"{NAME} - Black : Target",
+    )
+    (row,) = SHOPS["target"].parse(page)
+    for byline in ("", "Sold by Example Merchant", "Sold & shipped by Example Merchant"):
+        md = (
+            f"# {NAME} - Black\n\nRarely returned\n\n$170.00 reg $250.00\n\n"
+            f"$80 off ends today\n\nWhen purchased online\n\n{byline}"
+        )
+        selected = refine(row, page.model_copy(update={"markdown": md}))
+        assert (condition_exclusion("new", selected) is None) == (not byline)
+        assert condition_exclusion("used", selected)
