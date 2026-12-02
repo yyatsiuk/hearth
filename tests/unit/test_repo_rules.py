@@ -186,11 +186,13 @@ FORBIDDEN_PHRASES = (
 _WORKTREE = re.compile(r"\bworktree\b", re.IGNORECASE)
 _PUBLIC_WORDING = re.compile(
     r"\b(?:"
-    r"(?:before|from before) this (?:change|release)|until 2026-11-30|older checkouts"
+    r"before this (?:change|release)|until 2026-11-(?:26|30)|older checkouts"
+    r"|code from before 2026-11-30|user-requested pause|against main['\u2019]s client"
     r"|sessions? from before|this release['\u2019]s|the (?:old|earlier) README"
     r"|took (?:the|a) (?:live |working )?install down|Hearth problems"
     r"|checks run on the separate checkout|open-session upgrade in scratch"
     r"|ledger questions?|dogfood tasks|private agent search log|the reviewer agreed"
+    r"|the November eight-item finding|after integrating the latest main branch"
     r"|Chrome Web Store distribution|out[/\\]shipping"
     r"|predates? this repository|older than the public repository['\u2019]s first commit"
     r")\b".replace(" ", r"\s+"),
