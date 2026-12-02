@@ -52,6 +52,40 @@ async def test_prune_reclaims_once_after_bulk_eviction(
     assert await small.get(latest.url, ScrapeOptions()) is not None
 
 
+async def test_interrupted_compaction_retries_without_another_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "cache.db"
+    cache = SQLiteCache(path, CacheSettings(max_bytes=128_000))
+    opts = ScrapeOptions()
+    for i in range(40):
+        doc = page(f"https://example.com/{i}", text="x" * 8000)
+        await cache.put(doc.url, opts, doc)
+    # A restarted daemon with an over-cap file schedules a check even without a write.
+    await cache.close()
+    restarted = SQLiteCache(path, cache.settings)
+    finished = threading.Event()
+    maintain = restarted._maintain
+
+    def observe() -> bool:
+        complete = maintain()
+        if complete:
+            finished.set()
+        return complete
+
+    monkeypatch.setattr(restarted, "_maintain", observe)
+    monkeypatch.setattr(cache_module, "_MAINTENANCE_INTERVAL_S", 0.01)
+    try:
+        with restarted._lock:  # another foreground operation owns this connection turn
+            await restarted.maintain()
+            assert path.stat().st_size > restarted.settings.max_bytes
+        assert await asyncio.to_thread(finished.wait, 5)
+        assert path.stat().st_size <= restarted.settings.max_bytes
+        assert await restarted.get(doc.url, opts) is not None
+    finally:
+        await restarted.close()
+
+
 async def test_writes_commit_while_one_scheduled_pass_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

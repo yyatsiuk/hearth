@@ -293,6 +293,8 @@ class SQLiteCache:
             conn.commit()
         # SQLite reuses free pages. Compact only to return excess disk space.
         if pages > target and free:
+            if self._lock.locked():
+                return False
             # VACUUM takes SQLite's writer lock. Yield it when a foreground operation starts.
             conn.set_progress_handler(self._lock.locked, 200)
             try:
