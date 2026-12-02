@@ -59,19 +59,12 @@ def _display(block: Block, text: str) -> Block:
 
 def _labelled(table: Block) -> bool:
     rows = [cells(line) for line in table.text.splitlines()[2:]]
-    return (
-        bool(rows)
-        and all(len(row) == 2 for row in rows)
-        and len(
-            {
-                re.sub(r"\d+", "", _plain(label)).strip()
-                for label, value in rows
-                if label and value and label != value
-            }
-            - {""}
-        )
-        >= 2
-    )
+    if not rows or any(len(row) != 2 for row in rows):
+        return False
+    labels = [_plain(label) for label, value in rows if label and value and label != value]
+    # A table may state just one property. Repeated numbered records are a series.
+    fields = {re.sub(r"\d+", "", label).strip() for label in labels} - {""}
+    return bool(fields) and (len(labels) == 1 or len(fields) > 1)
 
 
 def _intro(
@@ -93,10 +86,8 @@ def _intro(
         if b.kind != "prose" or is_list_item(b.text):
             continue
         text = compatible(_plain(b.text))
-        if _SENTENCE.search(text) or any(
-            text.startswith(f"**{name}**") and text.removeprefix(f"**{name}**").strip()
-            for name in names
-        ):
+        plain = text.replace("**", "")
+        if _SENTENCE.search(text) or any(plain.startswith(n) and plain != n for n in names):
             prose[i] = text
     definitions = {}
     for i, text in prose.items():

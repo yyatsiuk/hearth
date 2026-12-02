@@ -171,6 +171,10 @@ def test_measurement_under_another_name_keeps_the_lead_and_only_the_first_box() 
     assert "八十米" in answer.text and "42公里" in answer.text
     assert "測量方法" in answer.text
     assert "上午九點" not in answer.text and "小船" not in answer.text
+    short = page.replace("**青川湖**的水面距海平面八十米。", "青川湖的水面距海平面八十米")
+    short = short.replace("| 水面 | 17公頃 |\n", "")
+    answer = select(short, "青川湖的高度是多少", 195)
+    assert "八十米" in answer.text and "42公里" in answer.text
 
 
 def test_only_common_overlap_can_reach_the_box_without_naming_the_subject() -> None:
