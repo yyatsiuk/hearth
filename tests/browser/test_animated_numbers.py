@@ -3,6 +3,7 @@ import pytest
 from conftest import PAGES
 from hearth.config import Settings, SettleSettings
 from hearth.engine import Engine
+from hearth.models import ScrapeOptions
 
 pytestmark = pytest.mark.browser
 
@@ -95,3 +96,73 @@ async def test_declared_counter_waits_for_its_first_rewrite(
     else:
         assert "## 0" not in doc.markdown.splitlines()
         assert any("Crates remaining" in w for w in doc.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["article", "full-page"])
+async def test_side_meter_only_holds_a_read_that_includes_it(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch, full: bool
+) -> None:
+    monkeypatch.setitem(
+        PAGES,
+        "/side",
+        """<main><h1>Warehouse inventory</h1>
+        <p>The survey counted every carton in both buildings after the shift ended.</p>
+        <p>Damaged parcels: <b data-count-to="0">0</b></p></main>
+        <aside>Clock: <b id="sideClock">73100</b></aside><script>
+        let n=73100;setInterval(()=>sideClock.textContent=++n,30)</script>""",
+    )
+    async with Engine(Settings(settle=SettleSettings(max_s=1.2))) as engine:
+        doc = await engine.scrape(
+            fixture_server + "/side", ScrapeOptions(mode="full" if full else "main")
+        )
+    assert doc.ok and doc.diagnostics.settle_ms is not None
+    assert "Damaged parcels: **0**" in doc.markdown
+    if full:
+        assert "still changing" in doc.markdown
+        assert any("Clock" in w for w in doc.diagnostics.warnings)
+    else:
+        assert "Clock" not in doc.markdown
+        assert not any("changing" in w for w in doc.diagnostics.warnings)
+        assert doc.diagnostics.settle_ms < 1000
+
+
+async def test_many_changing_numbers_withhold_every_value(
+    fixture_server: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fields = "".join(f"<p>Dock {i}: <b>73100</b></p>" for i in range(43))
+    monkeypatch.setitem(
+        PAGES,
+        "/many",
+        f"""<main><h1>Dock counters</h1>
+        <p>Daily capacity: <em>258</em></p>{fields}</main>
+        <script>let n=73100;setInterval(()=>{{ n++;
+        document.querySelectorAll('b').forEach(el=>el.textContent=n)}},35);</script>""",
+    )
+    async with Engine(Settings(settle=SettleSettings(max_s=0.7, scroll_max_s=0.5))) as engine:
+        doc = await engine.scrape(fixture_server + "/many")
+    assert doc.ok
+    assert doc.markdown.count("still changing") == 43
+    assert "258" in doc.markdown
+    assert any("43" in w for w in doc.diagnostics.warnings)
+
+
+async def test_unmarked_scroll_meter_keeps_the_value_seen_before_its_reset(
+    fixture_server: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(
+        PAGES,
+        "/reset",
+        """<main><h1>Turnstile report</h1>
+    <p>The report records passenger totals at the final gate.</p><div style="height:1800px"></div>
+    <p>Arrivals: <b id="stat">0</b></p></main><script>
+    let t, n=0; new IntersectionObserver(es => {
+      clearInterval(t);
+      if (!es[0].isIntersecting) {stat.textContent='0'; return}
+      t=setInterval(()=>{stat.textContent=++n;if(n===16)clearInterval(t)},20)
+    }).observe(stat)</script>""",
+    )
+    async with Engine() as engine:
+        doc = await engine.scrape(fixture_server + "/reset")
+    assert doc.ok and "Arrivals: **16**" in doc.markdown

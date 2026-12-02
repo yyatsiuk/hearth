@@ -522,12 +522,15 @@ async def capture(
         if observed_articles and observed_articles.articles:
             root = await asyncio.to_thread(flatten_dom, root)
         attached = await attach_frames(page, session, root, read_frame)
+        warnings = tuple(r.warning for r in numbers if r.warning)
+        if len(warnings) > 8:
+            warnings = (f"{len(warnings)} counters had unconfirmed values.", *warnings[:8])
         return await asyncio.to_thread(
             replace,
             snapshot,
             root=attached,
             diagrams=dict(diagrams or {}),
-            number_warnings=tuple(r.warning for r in numbers if r.warning),
+            number_warnings=warnings,
         )
     finally:
         await session.detach()

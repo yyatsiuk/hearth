@@ -14,9 +14,23 @@ class NumberReading:
 
 # Runs in the reader's isolated world. JS timers can replace a text node on every frame
 # even when rounding shows the same digit. Look at the writes after seeing a value change.
-WATCH_NUMBERS = r"""() => {
-    const numbers = new Map();
-    const excluded = 'nav,footer,button,select,textarea,script,style,pre,code,[hidden]';
+WATCH_NUMBERS = r"""mode => {
+    // Keep direct references only to the small sampling set. Overflow history is weak:
+    // replacing a DOM subtree does not keep its counters alive.
+    const numbers = new WeakMap(), samples = new Set();
+    let overflowUntil = 0;
+    const excluded = 'button,select,textarea,script,style,pre,code,[hidden]'
+        + (mode === 'main' ? ',nav,footer,[role="navigation"],[role="contentinfo"],'
+            + '[role="banner"],[role="menu"],[role="dialog"]' : '');
+    const omitted = el => {
+        if (el.closest(excluded)) return true;
+        if (mode !== 'main') return false;
+        const aside = el.closest('aside,[role="complementary"]');
+        if (!aside) return false;
+        const content = 'main,[role="main"],article';
+        return aside.getAttribute('aria-label')?.toLowerCase() === 'advertisement'
+            || (!el.closest(content) && !!document.querySelector(content));
+    };
     const numeric = /^[+\u2212-]?\s*\p{Sc}?\s*\p{Nd}[\p{Nd}.,'\u2019\s]*\s*[%‰\p{Sc}]?$/u;
     const isNumber = s => s && s.length <= 48 && numeric.test(s.trim());
     const shown = el => el.isConnected && el.getClientRects().length
@@ -31,12 +45,16 @@ WATCH_NUMBERS = r"""() => {
                 && r.removedNodes[0].nodeType === Node.TEXT_NODE && r.removedNodes[0].data;
             const next = el.firstChild.data;
             if (!isNumber(next) || !isNumber(old)) continue;
-            if (!numbers.has(el) && (next === old || numbers.size >= 32 || el.closest(excluded)))
+            if (!numbers.has(el) && (next === old || omitted(el)))
                 continue;
             const now = performance.now();
             const previous = numbers.get(el);
-            numbers.set(el, {last: now, quiet: previous
-                ? Math.max(300, Math.min(1500, 2 * (now - previous.last))) : 600});
+            const quiet = previous ? Math.max(300, Math.min(1500, 2 * (now - previous.last))) : 600;
+            numbers.set(el, {last: now, quiet});
+            if (samples.size < 32) samples.add(el);
+            else if (!samples.has(el) && shown(el)) {
+                overflowUntil = Math.max(overflowUntil, now + quiet);
+            }
         }
     });
     observer.observe(document, {childList:true, characterData:true, characterDataOldValue:true,
@@ -73,77 +91,90 @@ WATCH_NUMBERS = r"""() => {
             + '[data-countup],[data-count-to]';
         const target = ':is(h1,h2,h3,h4,h5,h6):is([id*="target" i],[id*="counter" i])';
         const selector = marked + (library ? ',' + target : '');
-        declared = [];
+        declared = new Set();
         for (const el of document.querySelectorAll(selector)) {
             if (!el.childElementCount && isNumber(el.textContent) && shown(el)
-                && !el.closest(excluded)) declared.push(el);
-            if (declared.length === 32) break;
+                && !omitted(el)) declared.add(el);
         }
         return declared;
     };
-    const waiting = el => zero(el.textContent) && !numbers.has(el);
+    // A declared numeric target of zero confirms a stationary zero without any write.
+    const unconfirmedZero = el => zero(el.textContent)
+        && !zero(el.getAttribute('data-count-to') || '');
+    const waiting = el => unconfirmedZero(el) && !numbers.has(el);
     const reads = [];
     return {
-        pending: () => [...numbers.keys()].some(changing)
-            || widgets().some(el => waiting(el) && shown(el) && inView(el)),
-        nodes: reads,
+        pending: () => performance.now() < overflowUntil || [...samples].some(changing)
+            || Array.from(widgets()).some(el => waiting(el) && shown(el) && inView(el)),
+        reads,
         finish: scroll => {
             observer.disconnect();
-            const results = [];
-            const add = (el, text, warning) => {
-                reads.push(el);
-                results.push({text, warning});
-            };
-            for (const el of new Set([...numbers.keys(), ...widgets()])) {
-                if (!shown(el) || !isNumber(el.textContent)) continue;
+            const declared = new Set(widgets());
+            const add = (el, text, warning) => reads.push([el, text, warning]);
+            const read = el => {
+                if (!shown(el) || !isNumber(el.textContent)) return;
                 const value = el.textContent.trim();
                 if (changing(el)) add(el, '[value still changing]',
                     'Could not confirm the final value of ' + label(el)
                         + ': it was still changing.');
-                else if (widgets().includes(el)) {
-                    // Scroll-triggered counters can reset on leaving the viewport.
-                    if (waiting(el) || (zero(value) && !inView(el))) add(el, '[value unconfirmed]',
+                else if (declared.has(el) && unconfirmedZero(el)
+                    && (!numbers.has(el) || !inView(el))) {
+                    add(el, '[value unconfirmed]',
                         'The counter for ' + label(el) + ' did not show a confirmed value.');
-                    else if (scroll && numbers.has(el)) add(el, value, '');
+                } else if (scroll && numbers.has(el)) {
+                    // Returning to the top may reset even an entirely unmarked scroll counter.
+                    add(el, value, '');
                 }
+            };
+            if (overflowUntil) {
+                // Only on overflow: one pass over live elements, including all changes
+                // beyond the sampling window, with no retained references to removed nodes.
+                const walker = document.createTreeWalker(document, NodeFilter.SHOW_ELEMENT);
+                for (let el; (el = walker.nextNode());) {
+                    if (numbers.has(el) || declared.has(el)) read(el);
+                }
+            } else {
+                for (const el of new Set([...samples, ...declared])) read(el);
             }
-            return results;
+            return reads.length;
         }
     };
 }"""
 
 
 async def finish_numbers(world: ReaderWorld, *, scroll: bool) -> tuple[NumberReading, ...]:
-    """Resolve only changed fields to snapshot node IDs, before resetting the scroll."""
-    results = await world.evaluate(
+    """Chrome serializes the backend IDs of a page of DOM references in one reply."""
+    count = await world.evaluate(
         """scroll => {
-            const results = globalThis.hearthNumbers?.finish(!!scroll) || [];
-            if (!results.length) delete globalThis.hearthNumbers;
+            const count = globalThis.hearthNumbers?.finish(!!scroll) || 0;
+            if (!count) delete globalThis.hearthNumbers;
             if (scroll) window.scrollTo({top: 0, left: 0, behavior: 'instant'});
-            return results;
+            return count;
         }""",
         int(scroll),
     )
     readings = []
-    for i, result in enumerate(results):
+    for offset in range(0, count, 64):
         reply = await world.session.send(
             "Runtime.callFunctionOn",
             {
                 "executionContextId": world.context_id,
-                "functionDeclaration": """i => {
-                    const nodes = globalThis.hearthNumbers.nodes;
-                    if (i + 1 === nodes.length) delete globalThis.hearthNumbers;
-                    return nodes[i];
+                "functionDeclaration": """start => {
+                    const reads = globalThis.hearthNumbers.reads;
+                    if (start + 64 >= reads.length) delete globalThis.hearthNumbers;
+                    return reads.slice(start, start + 64);
                 }""",
-                "arguments": [{"value": i}],
+                "arguments": [{"value": offset}],
+                "serializationOptions": {
+                    "serialization": "deep",
+                    "maxDepth": 3,
+                    "additionalParameters": {"maxNodeDepth": 0},
+                },
             },
         )
-        remote = reply["result"]["objectId"]
-        try:
-            node = await world.session.send("DOM.describeNode", {"objectId": remote, "depth": 0})
+        for entry in reply["result"]["deepSerializedValue"]["value"]:
+            node, text, warning = entry["value"]
             readings.append(
-                NumberReading(node["node"]["backendNodeId"], result["text"], result["warning"])
+                NumberReading(node["value"]["backendNodeId"], text["value"], warning["value"])
             )
-        finally:
-            await world.session.send("Runtime.releaseObject", {"objectId": remote})
     return tuple(readings)

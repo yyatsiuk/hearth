@@ -73,8 +73,8 @@ def advance(state: SettleState, sample: Sample, settings: SettleSettings) -> Set
     return SettleState(sample.length, stable, done)
 
 
-_SAMPLE = """() => {
-    const numbers = globalThis.hearthNumbers ??= (__WATCH_NUMBERS__)();
+_SAMPLE = """(mode) => {
+    const numbers = globalThis.hearthNumbers ??= (__WATCH_NUMBERS__)(mode);
     const text = document.body?.innerText || '';
     const isDisplayed = element => {
         for (let parent = element; parent; parent = parent.parentElement) {
@@ -211,6 +211,7 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
     settings: SettleSettings,
     deadline: float,
     *,
+    mode: Mode = "main",
     activity: ScrollActivity | None = None,
     before_scroll: bool = False,
     stop_on_check: Callable[[], bool] | None = None,
@@ -228,7 +229,7 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
     #   placeholder section), so the page has already been still since the pre-scroll sample.
     early = max(2, settings.stable_samples - 1)
     while not state.done and time.monotonic() < deadline:
-        data = await world.evaluate(_SAMPLE)
+        data = await world.evaluate(_SAMPLE, mode)
         scroll_pending = activity is not None and activity.pending(
             data["length"], data["height"], data["pendingSections"]
         )
@@ -340,6 +341,7 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
                 world,
                 glance_settings(settings),
                 deadline,
+                mode=mode,
                 before_scroll=True,
                 data_pending=data_pending,
             )
@@ -352,6 +354,7 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
             world,
             settings,
             deadline,
+            mode=mode,
             before_scroll=True,
             origin=origin,
             stop_on_check=stop_on_check,
@@ -366,7 +369,7 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
                 int((time.monotonic() - start) * 1000), frozenset(), numbers=numbers
             )
         scroll_start = time.monotonic()
-        before = await world.evaluate(_SAMPLE)
+        before = await world.evaluate(_SAMPLE, mode)
         with ScrollActivity(page, before["length"], before["height"]) as activity:
             scrolled = await _scroll(
                 world, settings, deadline, mode, scroll_start, activity, origin
@@ -424,6 +427,7 @@ async def _scroll(
         world,
         settings,
         scroll_deadline,
+        mode=mode,
         activity=activity,
         origin=origin,
     )
