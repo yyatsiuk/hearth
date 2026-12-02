@@ -44,7 +44,7 @@ from hearth.search.parsing import (
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
-from hearth.search.topic import identifier_miss, keep_on_topic
+from hearth.search.topic import keep_on_topic, listing_word_warning
 from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
@@ -134,11 +134,7 @@ class SearxngClient:
         search = self._search(query, options, fresh=fresh, on_answer=on_answer)
         response = await self._augment(query, options, search) if self._augment else await search
         response = final_filter_notes(response.for_limit(options.max_results), options)
-        if identifier_miss(query, response.results):
-            warning = (
-                "None of the query's keywords appears as a whole word in the returned titles, "
-                "snippets or URLs. A linked page may still contain a match."
-            )
+        if warning := listing_word_warning(query, response.results):
             response = response.model_copy(update={"warnings": (*response.warnings, warning)})
         if response.topic_notes and response.degraded:
             response = response.model_copy(
