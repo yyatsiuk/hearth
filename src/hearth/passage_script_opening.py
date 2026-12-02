@@ -85,6 +85,9 @@ def _intro(
     for i, b in enumerate(top, start):
         if b.kind != "prose" or is_list_item(b.text):
             continue
+        # A related-page link can begin with the subject too (the JAXA countdown).
+        if "](" in b.text and not strip_links(b.text, keep_labels=False).strip():
+            continue
         text = compatible(_plain(b.text))
         plain = text.replace("**", "")
         if _SENTENCE.search(text) or any(plain.startswith(n) and plain != n for n in names):
