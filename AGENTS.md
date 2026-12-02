@@ -136,7 +136,7 @@ prohibited packages and imports, and personal paths in tracked files.
 
 ## Code
 
-- Python 3.12, full type annotations, `mypy --strict` clean.
+- Python 3.12 and 3.13 (code must run on 3.12), full type annotations, `mypy --strict` clean.
 - Values are immutable: frozen pydantic models and frozen dataclasses. Functions return
   new values; they do not mutate their arguments. The distiller and the Markdown emitter
   are pure functions of their input.

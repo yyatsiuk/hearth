@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB">
+  <img alt="Python 3.12 and 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB">
   <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-555555">
   <img alt="MCP server over stdio" src="https://img.shields.io/badge/MCP-stdio-E65100">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-yellow">
@@ -67,23 +67,24 @@ Version 0.1.0 is alpha.
 ## Quick start
 
 On a Mac with Google Chrome, Git and [uv](https://docs.astral.sh/uv/) on your `PATH`,
-one command installs the reader. uv installs Python 3.12 if needed. Put uv's tool
+one command installs the reader. hearth runs on Python 3.13 (3.12 also works), and uv
+installs it if needed. Put uv's tool
 directory on your `PATH` so your shell can find `hearth`.
 
 ```bash
-uv tool install --python 3.12 git+https://github.com/yyatsiuk/hearth
+uv tool install --python 3.13 git+https://github.com/yyatsiuk/hearth
 ```
 
 You can now run `hearth scrape https://example.org`. hearth uses your installed Chrome
 in a separate profile and downloads no browser. On one Apple silicon Mac, a cold install
-from a local source copy took about 5–7 seconds, excluding the Git clone. The first page
+from a local source copy took about 4 seconds, excluding the Git clone. The first page
 took 3.2 seconds with the daemon and Chrome starting, and the next uncached page took 1.2 seconds.
 
 Run `hearth setup` to add web search. With Docker and Compose running, setup starts
 SearXNG by default and prints its address and Compose project. On the same Mac the image
 was about 100 MB to download and 272 MB on disk. The reader install itself downloaded
-about 105 MiB including Python. Its files totalled 659 MB across the tool, Python and
-uv's cache. Shared APFS blocks put the estimated disk use at about 0.43 GB.
+about 101 MiB including Python. Its files totalled 654 MB across the tool, Python and
+uv's cache.
 
 `hearth setup --no-search` checks the reader and skips Docker. You can also configure
 your own SearXNG server for search and for `evidence` without URLs. Interactive setup
