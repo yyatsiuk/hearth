@@ -72,3 +72,7 @@ def test_stored_child_fields_remain_validated_with_old_capture_defaults() -> Non
         data["root"]["children"] = [child | invalid]
         with pytest.raises(ValidationError):
             PageSnapshot.from_json(json.dumps(data))
+    data["root"]["children"] = [1]
+    with pytest.raises(ValidationError) as error:
+        PageSnapshot.from_json(json.dumps(data))
+    assert error.value.errors()[0]["type"] == "model_type"

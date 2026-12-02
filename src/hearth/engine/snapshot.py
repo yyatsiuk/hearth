@@ -9,11 +9,11 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, NamedTuple, NotRequired, TypedDict
+from typing import Any, NamedTuple
 
 import zstandard
 from playwright.async_api import CDPSession, Frame, Page, Response
-from pydantic import BaseModel, ConfigDict, Field, with_config
+from pydantic import BaseModel, ConfigDict, Field
 
 from hearth.engine.cdp_reply import send_unwrapped
 from hearth.engine.numeric_settle import NumberReading
@@ -55,6 +55,9 @@ class SubtreeStats(NamedTuple):
         return max(0, self.chars - self.leading - self.trailing)
 
 
+_EMPTY_MAP: Mapping[str, str] = MappingProxyType({})
+
+
 @dataclass(frozen=True, slots=True)
 class Node:
     tag: str
@@ -71,8 +74,12 @@ class Node:
     _stats: SubtreeStats | None = field(default=None, init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "attrs", MappingProxyType(dict(self.attrs)))
-        object.__setattr__(self, "styles", MappingProxyType(dict(self.styles)))
+        object.__setattr__(
+            self, "attrs", MappingProxyType(dict(self.attrs)) if self.attrs else _EMPTY_MAP
+        )
+        object.__setattr__(
+            self, "styles", MappingProxyType(dict(self.styles)) if self.styles else _EMPTY_MAP
+        )
 
 
 def walk(node: Node) -> Iterator[Node]:
@@ -178,10 +185,8 @@ def flatten_dom(root: Node) -> Node:
     return built[id(root)]
 
 
-@with_config(extra="forbid")
-class _NodeData(TypedDict):
-    """Validate stored fields recursively without allocating a model for every node."""
-
+class _NodeData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     tag: str
     attrs: dict[str, str]
     text: str
@@ -190,26 +195,24 @@ class _NodeData(TypedDict):
     children: tuple[_NodeData, ...]
     shadow_root: bool
     frame_url: str | None
-    backend_node_id: NotRequired[int | None]
-    was_visible: NotRequired[bool]
-    input_value: NotRequired[str | None]
+    backend_node_id: int | None = None
+    was_visible: bool = False
+    input_value: str | None = None
 
-
-def _stored_node(data: _NodeData) -> Node:
-    rect = data["rect"]
-    return Node(
-        data["tag"],
-        data["attrs"],
-        data["text"],
-        Rect(*rect) if rect is not None else None,
-        data["styles"],
-        tuple(_stored_node(child) for child in data["children"]),
-        data["shadow_root"],
-        data["frame_url"],
-        data.get("backend_node_id"),
-        data.get("was_visible", False),
-        data.get("input_value"),
-    )
+    def node(self) -> Node:
+        return Node(
+            self.tag,
+            self.attrs,
+            self.text,
+            Rect(*self.rect) if self.rect else None,
+            self.styles,
+            tuple(c.node() for c in self.children) if self.children else (),
+            self.shadow_root,
+            self.frame_url,
+            self.backend_node_id,
+            self.was_visible,
+            self.input_value,
+        )
 
 
 def _node_data(node: Node) -> dict[str, Any]:
@@ -250,7 +253,8 @@ class PageSnapshot:
             node, depth = pending.pop()
             if depth > 128:
                 raise ValueError("Snapshot DOM nesting limit exceeded (128)")
-            pending.extend((child, depth + 1) for child in node.children)
+            if node.children:
+                pending.extend((child, depth + 1) for child in node.children)
         object.__setattr__(
             self,
             "headers",
@@ -288,7 +292,7 @@ class PageSnapshot:
             data = _SnapshotData.model_validate(json.loads(value))
         except RecursionError as exc:
             raise ValueError("Snapshot DOM nesting limit exceeded") from exc
-        return cls(**data.model_dump(exclude={"root"}), root=_stored_node(data.root))
+        return cls(**data.model_dump(exclude={"root"}), root=data.root.node())
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
