@@ -40,6 +40,8 @@ def site_listings(
     terms = site_content_words(query)
     preferred = (lang or "").lower()
     eligible = [r for r in results if not terms or site_word_match(r, terms)]
+    if not site.explicit:
+        return tuple(eligible)
     groups: dict[tuple[str, str, str], list[tuple[str, int]]] = defaultdict(list)
     for index, result in enumerate(eligible):
         parts = urlsplit(result.url)

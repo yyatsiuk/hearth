@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from hearth.models import SearchResult
 from hearth.policy import normalize_url
-from hearth.search.parsing import RawResult, SiteFilter, on_site, site_word_match
+from hearth.search.parsing import RawResult, SiteFilter, on_site
 from hearth.snippet_parts import DATES, PASSAGE
 from hearth.temporal import without_index_dateline
 
@@ -87,7 +87,6 @@ def fuse(
     site: str | SiteFilter | None = None,
     *,
     additional: Sequence[EngineList] = (),
-    terms: frozenset[str] = frozenset(),
 ) -> tuple[FusedResult, ...]:
     """Best rank per engine across both forms of an explicitly scoped search."""
     order = dict.fromkeys(item.engine for item in (*lists, *additional))
@@ -98,21 +97,16 @@ def fuse(
             engines = pages.setdefault(url, {})
             best = _Listing(item.engine, rank, raw)
             if old := engines.get(item.engine):
-                excerpt = max((old.raw, raw), key=lambda row: _excerpt_key(row, terms))
+                excerpt = max((old.raw, raw), key=_excerpt_length)
                 best = _Listing(item.engine, min(rank, old.rank), excerpt)
             engines[item.engine] = best
     kept = [(url, tuple(ls.values())) for url, ls in pages.items() if _site_allows(url, site)]
     ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], engine_order))
-    return tuple(_merge(url, listings, terms) for url, listings in ranked[:limit])
+    return tuple(_merge(url, listings) for url, listings in ranked[:limit])
 
 
-def _excerpt_key(raw: RawResult, terms: frozenset[str]) -> tuple[bool, int]:
-    # R02/R03: one engine's longer navigation text hid another engine's matching excerpt,
-    # and the site relevance filter then removed the page entirely.
-    matches = bool(terms) and site_word_match(
-        SearchResult(url=raw.url, title=raw.title, snippet=raw.content), terms
-    )
-    return matches, len(_CRAWL_AGE.sub("", raw.content))
+def _excerpt_length(raw: RawResult) -> int:
+    return len(_CRAWL_AGE.sub("", raw.content))
 
 
 def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
@@ -151,9 +145,9 @@ def _sort_key(
     return (-_score(listings), best_rank, first_engine, url)
 
 
-def _merge(url: str, listings: Sequence[_Listing], terms: frozenset[str]) -> FusedResult:
+def _merge(url: str, listings: Sequence[_Listing]) -> FusedResult:
     # max keeps the first engine on a tie, including when its quote has a UI suffix.
-    source = max(listings, key=lambda entry: _excerpt_key(entry.raw, terms))
+    source = max(listings, key=lambda entry: _excerpt_length(entry.raw))
     snippet, engine = _CRAWL_AGE.sub("", source.raw.content), source.engine
     result = SearchResult(
         title=next((x.raw.title for x in listings if x.raw.title), ""),
@@ -163,8 +157,6 @@ def _merge(url: str, listings: Sequence[_Listing], terms: frozenset[str]) -> Fus
         engines=tuple(sorted({x.engine for x in listings})),
         score=float(_score(listings)),
     )
-    if terms and source.raw.title and not site_word_match(result, terms):
-        result = result.model_copy(update={"title": source.raw.title})
     return FusedResult(
         result=result,
         ranks=tuple((x.engine, x.rank) for x in listings),

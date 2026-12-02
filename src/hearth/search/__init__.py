@@ -27,7 +27,7 @@ from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.forms import EngineOutcome as EngineOutcome
-from hearth.search.forms import engine_lists, form_health, topicality
+from hearth.search.forms import engine_lists, form_health, has_site_results, topicality
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.listing_filters import final_filter_notes, restrict_time, site_listings
 from hearth.search.parsing import (
@@ -39,7 +39,6 @@ from hearth.search.parsing import (
     engine_query,
     has_search_syntax,
     routed_options,
-    site_content_words,
     site_filter,
 )
 from hearth.search.ranker import model_applies, packaged_model, rank
@@ -310,18 +309,19 @@ class SearxngClient:
             off_topic,
             uses_syntax=has_search_syntax(sent),
         )
-        model = self._model()
-        if model_applies(model, requested, frozenset(failed)) and model is not None:
-            # Ties in the formula go to the engine listed first; the model was trained with
-            # the lists in its own engine order.
+        active_site = site_filter(query, options.site)
+        # The model learned positions from one query per engine. Across two forms the
+        # positions are minima, so combine them with the ordinary fusion formula (R03).
+        combined = (
+            bool(extra)
+            and has_site_results(lists, active_site)
+            and has_site_results(extra, active_site)
+        )
+        model = None if combined else self._model()
+        if model_applies(model, requested, failed) and model is not None:
             lists.sort(key=lambda item: model.engines.index(item.engine))
             extra.sort(key=lambda item: model.engines.index(item.engine))
-        active_site = site_filter(query, options.site)
-        all_fused = fuse(
-            lists,
-            additional=extra,
-            terms=site_content_words(query) if active_site.active else frozenset(),
-        )
+        all_fused = fuse(lists, additional=extra)
         if active_site.active:
             fused = tuple(item for item in all_fused if active_site.allows(item.result.url))
             dropped = len(
@@ -331,12 +331,8 @@ class SearxngClient:
             )
         else:
             fused, dropped = all_fused, 0
-        # The ranker sees the query as the engines did, with the site: prefix the site
-        # option adds: that is how a site-restricted query looked in training. It ranks the
-        # off-topic engine's pages as it was trained to; pages only off-topic engines listed
-        # are then left out while shared pages keep their place.
         ordered, omitted, unread, documents = await self._ordered(
-            sent, fused, requested, frozenset(failed), options, off_topic
+            sent, fused, requested, failed, options, off_topic, model
         )
         # Date the combined comparison once, after interleaving distinct URLs (and any
         # deep reads). Keeping its candidates also lets later rows fill filtered slots.
@@ -386,7 +382,8 @@ class SearxngClient:
         requested: tuple[str, ...],
         failed: frozenset[str],
         options: SearchOptions,
-        off_topic: frozenset[str] = frozenset(),
+        off_topic: frozenset[str],
+        model: TreeModel | None,
     ) -> tuple[
         tuple[SearchResult, ...],
         tuple[FusedResult, ...],
@@ -394,7 +391,6 @@ class SearxngClient:
         Mapping[str, Document] | None,
     ]:
         """Every kept result, best first; a deep search reads its first results to decide."""
-        model = self._model()
         ordered, omitted = keep_on_topic(
             rank(query, fused, requested, failed, model=model), off_topic
         )

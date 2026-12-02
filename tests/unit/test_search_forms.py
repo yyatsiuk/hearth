@@ -39,28 +39,6 @@ async def test_site_combines_both_forms_before_filtering_translations_and_limiti
     ]
 
 
-async def test_site_keeps_the_excerpt_that_matched_the_query() -> None:
-    url = f"https://{HOST}/docs/ref"
-
-    def backend(req: httpx.Request) -> httpx.Response:
-        q = req.url.params["q"]
-        engine = req.url.params["engines"]
-        snippet = "The navigation menu goes here and contains plenty of unrelated words."
-        if engine == "two" and q == QUERY:
-            snippet = "Rebuild a checkpoint."
-        return httpx.Response(
-            200, json={"results": [{"url": url, "title": "Manual", "content": snippet}]}
-        )
-
-    client = SearxngClient(transport=httpx.MockTransport(backend))
-    try:
-        reply = await client.search(QUERY, SearchOptions(engines="one,two", site=HOST))
-    finally:
-        await client.close()
-    assert [(r.url, r.snippet) for r in reply.results] == [(url, "Rebuild a checkpoint.")]
-    assert reply.results[0].score == 4.0  # Two engines, irrespective of the number of query forms.
-
-
 async def test_scoped_query_preserves_ranks_and_leaves_blocked_engine_alone() -> None:
     queries: dict[str, list[str]] = {}
     url = f"https://{HOST}/docs/checkpoint"

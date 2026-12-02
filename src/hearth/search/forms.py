@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from hearth.models import EngineHealth
 from hearth.search.fusion import EngineList
 from hearth.search.health import FORM_PARTIAL_PREFIX, SLOW_PREFIX
-from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPayload
+from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPayload, SiteFilter
 from hearth.search.topic import OFF_TOPIC, off_topic_engines
 
 
@@ -42,6 +42,15 @@ class EngineOutcome:
 
 def engine_lists(outcomes: Sequence[EngineOutcome]) -> list[EngineList]:
     return [EngineList(o.engine, o.payload.results) for o in outcomes if o.payload is not None]
+
+
+def has_site_results(lists: Sequence[EngineList], site: SiteFilter) -> bool:
+    return any(
+        site.allows(row.url)
+        for group in lists
+        for row in group.results
+        if not row.engines or group.engine in row.engines
+    )
 
 
 def topicality(

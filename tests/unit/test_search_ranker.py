@@ -3,9 +3,12 @@
 from pathlib import Path
 from typing import Any
 
+import httpx
+import pytest
 import yaml
 
-from hearth.models import SearchResult
+from hearth.models import SearchOptions, SearchResult
+from hearth.search import SearxngClient
 from hearth.search.features import PAGE_FEATURES, PageText, listing_features
 from hearth.search.fusion import FusedResult
 from hearth.search.ranker import model_applies, packaged_model, rank
@@ -58,6 +61,34 @@ def test_the_model_reorders_and_equal_scores_keep_the_formulas_order() -> None:
     ordered = rank("retry budget", RESULTS, ENGINES, NONE, model=TITLE_MODEL)
 
     assert names(ordered) == ["second", "first", "third"]
+
+
+@pytest.mark.parametrize("has_plain_result", [False, True])
+async def test_site_union_uses_best_engine_places_when_both_forms_contribute(
+    has_plain_result: bool,
+) -> None:
+    query = "retry budget limit exceeded"
+    site = "manual.example"
+    popular = {"url": f"https://{site}/common", "title": "Guide", "content": query}
+    exact = {"url": f"https://{site}/exact", "title": query}
+
+    def backend(request: httpx.Request) -> httpx.Response:
+        form, engine = (request.url.params[key] for key in ("q", "engines"))
+        if form == query:
+            rows = [popular] if has_plain_result else []
+        else:
+            assert form == f"site:{site} {query}"
+            rows = [popular, exact] if engine == ENGINES[0] else [popular]
+        return httpx.Response(200, json={"results": rows})
+
+    client = SearxngClient(transport=httpx.MockTransport(backend), model=lambda: TITLE_MODEL)
+    try:
+        reply = await client.search(query, SearchOptions(engines=",".join(ENGINES), site=site))
+    finally:
+        await client.close()
+    assert [row.url for row in reply.results] == (
+        [popular["url"], exact["url"]] if has_plain_result else [exact["url"], popular["url"]]
+    )
 
 
 def test_the_model_orders_only_searches_of_the_engines_it_was_trained_on() -> None:
