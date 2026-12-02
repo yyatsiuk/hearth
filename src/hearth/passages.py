@@ -58,7 +58,14 @@ from hearth.passage_ranking import (
 )
 from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_repeats import repeated
-from hearth.passage_scripts import missing_script_terms, script_passages
+from hearth.passage_script_opening import Opening
+from hearth.passage_scripts import (
+    ScriptMatches,
+    missing_script_terms,
+    question_opening,
+    script_passages,
+    split_subject_lead,
+)
 from hearth.passage_spelling import substring_word
 from hearth.passage_statute import provision
 from hearth.passage_subjects import subject_tables
@@ -68,13 +75,17 @@ from hearth.passage_value_items import value_items
 from hearth.read_continuation import full_requested
 
 
-def _add_neighbors(budget: _Budget, evidence: Evidence, copies: dict[int, str]) -> tuple[str, ...]:
+def _add_neighbors(
+    budget: _Budget, evidence: Evidence, copies: dict[int, str], context: frozenset[int]
+) -> tuple[str, ...]:
     page = budget.page
     frequencies = Counter(block.text for block in page)
     anchors = tuple(budget.chosen)
     shown = set(anchors)
     earlier = []
     for i in anchors:
+        if i in context:
+            continue
         block = page[i]
         if not evidence.body[i] or block.kind != "prose" or is_list_item(block.text):
             continue
@@ -108,16 +119,16 @@ class _Topic:
 
 
 def _choose(
-    page: tuple[Block, ...],
+    budget: _Budget,
     ranked: list[Candidate],
     evidence: Evidence,
-    limit: int,
     copies: dict[int, str],
     topic: _Topic | None = None,
     *,
     pinned: tuple[tuple[int, ...], ...] = (),
+    context: frozenset[int] = frozenset(),
 ) -> tuple[tuple[Block, ...], set[int], tuple[str, ...]]:
-    budget = _Budget(page, limit, repeated(page))
+    page = budget.page
     omitted: set[int] = set()
     for group in pinned:
         if fresh := tuple(i for i in group if i not in copies):
@@ -191,7 +202,7 @@ def _choose(
         choose(rest, topic.evidence.weights, taker(topic.evidence, set()), answered=answered)
     for group in nearby_addresses(page, budget.chosen):
         budget.add(*group)
-    earlier = _add_neighbors(budget, evidence, copies)
+    earlier = _add_neighbors(budget, evidence, copies, context)
     return tuple(budget.page[i] for i in budget.chosen), omitted, earlier
 
 
@@ -641,10 +652,10 @@ def _rank_inputs(
     max_chars: int,
     seen: History | None,
     required: re.Pattern[str] | None,
-) -> tuple[tuple[Block, ...], dict[int, str], _Groups, _Groups]:
+) -> tuple[tuple[Block, ...], dict[int, str], _Groups, _Groups, Opening]:
     if source.reserve:
         page, copies = previously_shown(source.original, seen)
-        return page, copies, (source.reserve,), ()
+        return page, copies, (source.reserve,), (), Opening()
     # A table larger than the budget can never be shown whole. Its rows compete one by
     # one, each under the table's column headings.
     candidates = (
@@ -652,12 +663,26 @@ def _rank_inputs(
         if reading_size(source.markdown) > max_chars
         else source.candidates
     )
-    page = answering_rows(candidates, query, max_chars)
+    opening = Opening()
+    if required is None:
+        candidates, opening = question_opening(candidates, query, max_chars)
+    page = answering_rows(split_subject_lead(candidates, query, max_chars), query, max_chars)
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
     page, records = value_items(page, query, max_chars)
     priority = _numbered_entry(page, query, max_chars) if required is None else ()
-    return page, copies, priority, subjects + records
+    return page, copies, priority, subjects + records, opening
+
+
+def _distinct_matches(
+    ranked: list[Candidate], asked: Asked | None, common: frozenset[str]
+) -> tuple[list[Candidate], Asked | None]:
+    """A common script word cannot re-admit the same passage through ordinary ranking."""
+    if common:
+        ranked = [c for c in ranked if not common.issuperset(c.terms)]
+        if asked:
+            asked = replace(asked, terms=tuple(t for t in asked.terms if t not in common))
+    return ranked, asked
 
 
 def _ranked(
@@ -670,8 +695,11 @@ def _ranked(
     asked: Asked | None = None,
 ) -> Selection:
     markdown, original, total = source.markdown, source.original, source.total
-    page, copies, priority, table_groups = _rank_inputs(source, query, max_chars, seen, required)
-    shared = script_passages(page, query) if required is None else ()
+    page, copies, priority, table_groups, opening = _rank_inputs(
+        source, query, max_chars, seen, required
+    )
+    scripts = script_passages(page, query) if required is None else ScriptMatches()
+    shared = opening.rank(page, scripts.groups)
     pinned = (
         priority
         + shared
@@ -679,7 +707,7 @@ def _ranked(
         + hours_lists(page, query, max_chars)
         + table_groups
         + named_parts(page, query, max_chars)
-        + headed_sections(page, query, max_chars)
+        + headed_sections(page, query, max_chars, common=scripts.common)
     )
     if (
         required is None
@@ -698,6 +726,7 @@ def _ranked(
         # Every line holding the reference was already shown in this conversation.
         required = None
         ranked, evidence = rank(page, query, max_chars, copies, phrases=True)
+    ranked, asked = _distinct_matches(ranked, asked, scripts.common)
     # A second copy of the page's own text is never shown (passage_repeats.py).
     repeats = repeated(page)
     if repeats:
@@ -722,7 +751,8 @@ def _ranked(
         # A partial match inside a printed run (시간표 in 열차시간표) identifies its passage.
         # The whole page includes its headings. A timetable can name the station only
         # there and give just clock times in the body, leaving no passage to rank.
-        matched = matched or heading_matches(original, query, asked or asked_terms(query))
+        heading_query = " ".join(asked.terms) if asked and scripts.common else query
+        matched = matched or heading_matches(original, heading_query, asked or asked_terms(query))
         return strong or unseen_selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )
@@ -740,13 +770,15 @@ def _ranked(
     if ranked and not (copies or required) and set(pinned).issubset(shared):
         pinned += example_section(page, ranked[0])
     visible, omitted, neighbors_seen = _choose(
-        page,
+        _Budget(page, max_chars, repeats),
         ranked,
         evidence,
-        max_chars,
         copies,
         _topic(page, query, max_chars, copies, required),
         pinned=pinned,
+        context=frozenset(i for (i,) in set(shared).difference(scripts.groups))
+        if opening.lead or opening.box
+        else frozenset(),
     )
     delivered = set(visible)
     shared_left = [
@@ -791,6 +823,14 @@ def _ranked(
         omitted_items=left,
         budget_limited=bool(omitted or shared_left),
         more_sections=count,
+        note=(
+            "Only common wording matched. Showing the article opening for context."
+            if scripts.common_only
+            and not scripts.groups
+            and not ranked
+            and (opening.lead or opening.box)
+            else ""
+        ),
     )
     return Selection(excerpt, visible, earlier)
 

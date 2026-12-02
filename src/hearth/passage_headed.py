@@ -45,9 +45,11 @@ def _rare(word: str, page: Sequence[Block]) -> bool:
     return found <= max(_FEW, len(page) // 4)
 
 
-def headed_sections(page: tuple[Block, ...], query: str, limit: int) -> tuple[tuple[int, ...], ...]:
+def headed_sections(
+    page: tuple[Block, ...], query: str, limit: int, *, common: frozenset[str] = frozenset()
+) -> tuple[tuple[int, ...], ...]:
     """Groups to keep: the opening text of each section headed by a word of the question."""
-    asked = tuple(w for w in _asked(query) if _rare(w, page))
+    asked = tuple(w for w in _asked(query) if w not in common and _rare(w, page))
     if not asked:
         return ()
     headings: dict[str, Heading] = {}
