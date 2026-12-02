@@ -1,5 +1,7 @@
 """Bound batch search responses before they cross the daemon transport."""
 
+import json
+
 from hearth.caller import words
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
 from hearth.output import _slice
@@ -64,9 +66,18 @@ def _health(response: SearchResponse) -> tuple[EngineHealth, ...]:
     )
 
 
-def bound_batch_response(response: SearchResponse) -> SearchResponse:
+def _fits(response: SearchResponse, engine_ranks: bool) -> bool:
+    payload = (
+        json.dumps(response.with_engine_ranks(), ensure_ascii=False, separators=(",", ":"))
+        if engine_ranks
+        else response.model_dump_json()
+    )
+    return len(payload.encode("utf-8")) <= QUERY_BUDGET_BYTES
+
+
+def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False) -> SearchResponse:
     """Limit each query to 1 MB of UTF-8 JSON, retaining useful content when possible."""
-    if len(response.model_dump_json().encode("utf-8")) <= QUERY_BUDGET_BYTES:
+    if _fits(response, engine_ranks):
         return response
     results = tuple(
         SearchResult(
@@ -75,6 +86,9 @@ def bound_batch_response(response: SearchResponse) -> SearchResponse:
             snippet=_snippet(r.snippet),
             published=r.published[:100] if r.published else None,
             engines=tuple(engine[:100] for engine in r.engines[:20]),
+            engine_ranks={
+                e[:100]: r.engine_ranks[e] for e in r.engines[:20] if e in r.engine_ranks
+            },
             score=r.score,
             document=(
                 _excerpt(r.document)
@@ -97,13 +111,19 @@ def bound_batch_response(response: SearchResponse) -> SearchResponse:
         cached=response.cached,
         requested_results=response.requested_results,
     )
-    if len(limited.model_dump_json().encode("utf-8")) <= QUERY_BUDGET_BYTES:
+    if _fits(limited, engine_ranks):
         return limited
     # Pathological escaped text can still exceed the cap; retain summaries and health.
     return SearchResponse(
         query=response.query[:4096],
         results=tuple(
-            SearchResult(title=r.title[:100], url=r.url, snippet=r.snippet[:200], engines=r.engines)
+            SearchResult(
+                title=r.title[:100],
+                url=r.url,
+                snippet=r.snippet[:200],
+                engines=r.engines,
+                engine_ranks=r.engine_ranks,
+            )
             for r in results[:10]
         ),
         engines=_health(response)[:20],

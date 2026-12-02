@@ -182,6 +182,7 @@ def with_primary(
             "document": existing.document if existing else None,
             "page": existing.page if existing else None,
             "engines": existing.engines if existing else (),
+            "engine_ranks": existing.engine_ranks if existing else {},
             "score": existing.score if existing else None,
         }
     )

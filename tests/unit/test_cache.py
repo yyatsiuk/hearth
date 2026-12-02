@@ -92,12 +92,20 @@ async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path)
     cache = SQLiteCache(tmp_path / "cache.db", CacheSettings(ttl_search_s=10), clock=lambda: now[0])
     good = SearchResponse(
         query="q",
-        results=(SearchResult(title="A", url="https://example.com", engines=("a", "b")),),
+        results=(
+            SearchResult(
+                title="A",
+                url="https://example.com",
+                engines=("a", "b"),
+                engine_ranks={"a": 5, "b": 1},
+            ),
+        ),
         engines=(EngineHealth(name="a", ok=True), EngineHealth(name="b", ok=True)),
     )
     options = SearchOptions(max_results=1)
     await cache.put_search("q", options, good)
-    assert (await cache.get_search("q", options)).cached
+    hit = await cache.get_search("q", options)
+    assert hit is not None and hit.cached and hit.results[0].engine_ranks == {"a": 5, "b": 1}
     for changed in (
         options.model_copy(update={"site": "example.com"}),
         options.model_copy(update={"lang": "de"}),

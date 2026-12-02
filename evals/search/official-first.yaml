@@ -1,0 +1,292 @@
+# Official-page panel, December 2026. search_eval.py uses expect; ranking/official.py uses
+# pages to distinguish the requested document from a different page of the same publisher.
+# Addresses are exact after removing the scheme, www, trailing slash and fragment.
+# {version} accepts a numeric release of the same document. S07 counts the man page;
+# T06 includes the Ecma edition accepted in the original diagnosis. S05 and the Ukrainian
+# query have weak targets: the former quotes an error absent from the manual, and the
+# latter has no Ukrainian edition. They are retained in all totals.
+
+- id: of-sw-python-zoneinfo
+  query: zoneinfo IANA time zone support Python standard library documentation
+  expect:
+  - docs.python.org
+  within: 3
+  pages:
+  - docs.python.org/{version}/library/zoneinfo.html
+- id: of-sw-sqlite-wal-starvation
+  query: SQLite WAL checkpoint starvation long running readers
+  expect:
+  - sqlite.org
+  within: 3
+  pages:
+  - sqlite.org/wal.html
+- id: of-sw-redis-agpl
+  query: Redis 8 license change AGPL
+  expect:
+  - redis.io
+  within: 3
+  pages:
+  - redis.io/blog/agplv3/
+- id: of-sw-go-map-iteration-error
+  query: '"concurrent map iteration and map write" Go runtime iterator fatal source'
+  expect:
+  - go.dev
+  within: 3
+  pages:
+  - go.dev/src/internal/runtime/maps/table.go
+  - go.dev/src/runtime/map_noswiss.go
+- id: of-sw-git-unrelated-histories
+  query: 'git "fatal: refusing to merge unrelated histories"'
+  expect:
+  - git-scm.com
+  within: 3
+  pages:
+  - git-scm.com/docs/git-merge
+  - git-scm.com/docs/git-merge/{version}
+- id: of-sw-rust-e0382
+  query: 'error[E0382]: borrow of moved value'
+  expect:
+  - doc.rust-lang.org
+  within: 3
+  pages:
+  - doc.rust-lang.org/error_codes/E0382.html
+- id: of-sw-curl-retry-all-errors
+  query: curl --retry-all-errors option
+  expect:
+  - curl.se
+  within: 3
+  pages:
+  - curl.se/docs/manpage.html
+- id: of-sw-systemd-restart-on-failure
+  query: systemd Restart=on-failure when does service restart
+  expect:
+  - freedesktop.org
+  within: 3
+  pages:
+  - freedesktop.org/software/systemd/man/latest/systemd.service.html
+- id: of-sw-pandas-merge
+  query: pandas DataFrame.merge how outer join parameters
+  expect:
+  - pandas.pydata.org
+  within: 3
+  pages:
+  - pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html
+  - pandas.pydata.org/docs/dev/reference/api/pandas.DataFrame.merge.html
+  - pandas.pydata.org/pandas-docs/stable/reference/api/pandas.DataFrame.merge.html
+- id: of-sw-nginx-proxy-pass-slash
+  query: nginx proxy_pass trailing slash URI replaced
+  expect:
+  - nginx.org
+  within: 3
+  pages:
+  - nginx.org/en/docs/http/ngx_http_proxy_module.html
+- id: of-sw-git-rebase-onto
+  query: git rebase --onto newbase upstream branch
+  expect:
+  - git-scm.com
+  within: 3
+  pages:
+  - git-scm.com/docs/git-rebase
+  - git-scm.com/docs/git-rebase/{version}
+- id: of-sw-ts-satisfies
+  query: TypeScript satisfies operator
+  expect:
+  - typescriptlang.org
+  within: 3
+  pages:
+  - typescriptlang.org/docs/handbook/release-notes/typescript-4-9.html
+- id: of-std-rfc9457
+  query: RFC problem details HTTP APIs obsoletes 7807
+  expect:
+  - rfc-editor.org
+  - datatracker.ietf.org
+  within: 3
+  pages:
+  - rfc-editor.org/rfc/rfc9457.html
+  - rfc-editor.org/rfc/rfc9457.pdf
+  - datatracker.ietf.org/doc/html/rfc9457
+- id: of-std-rfc9110-idempotent
+  query: RFC 9110 Section 9.2.2 idempotent methods
+  expect:
+  - rfc-editor.org
+  - datatracker.ietf.org
+  - httpwg.org
+  within: 3
+  pages:
+  - rfc-editor.org/rfc/rfc9110.html
+  - rfc-editor.org/rfc/rfc9110.pdf
+  - datatracker.ietf.org/doc/html/rfc9110
+  - httpwg.org/specs/rfc9110.html
+- id: of-std-wcag22-focus-not-obscured
+  query: WCAG 2.2 success criterion focus not obscured minimum
+  expect:
+  - w3.org
+  within: 3
+  pages:
+  - w3.org/TR/WCAG22/
+  - w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html
+  - w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum
+- id: of-std-iana-example-domains
+  query: IANA example domains reserved can they be registered
+  expect:
+  - iana.org
+  within: 3
+  pages:
+  - iana.org/help/example-domains
+  - iana.org/domains/reserved
+- id: of-std-unicode-uax15
+  query: Unicode normalization forms NFC NFD NFKC NFKD specification
+  expect:
+  - unicode.org
+  within: 3
+  pages:
+  - unicode.org/reports/tr15/
+- id: of-std-ecmascript-tosorted
+  query: ECMAScript specification Array.prototype.toSorted
+  expect:
+  - tc39.es
+  - 262.ecma-international.org
+  within: 3
+  pages:
+  - tc39.es/ecma262/
+  - 262.ecma-international.org/14.0/
+- id: of-std-json-schema-unevaluated
+  query: JSON Schema 2020-12 unevaluatedProperties keyword
+  expect:
+  - json-schema.org
+  within: 3
+  pages:
+  - json-schema.org/draft/2020-12/json-schema-core
+- id: of-std-openapi-discriminator
+  query: OpenAPI 3.1 specification discriminator object
+  expect:
+  - spec.openapis.org
+  within: 3
+  pages:
+  - spec.openapis.org/oas/v3.1.0.html
+- id: of-gov-us-bls-cpi
+  query: BLS consumer price index news release
+  expect:
+  - bls.gov
+  within: 3
+  pages:
+  - bls.gov/news.release/cpi.nr0.htm
+- id: of-gov-eu-eurostat-hicp
+  query: Eurostat harmonised index of consumer prices HICP
+  expect:
+  - ec.europa.eu
+  within: 3
+  pages:
+  - ec.europa.eu/eurostat/web/hicp
+- id: of-gov-de-destatis-cpi
+  query: Destatis consumer price index Germany inflation rate
+  expect:
+  - destatis.de
+  within: 3
+  pages:
+  - destatis.de/EN/Themes/Economy/Prices/Consumer-Price-Index/_node.html
+- id: of-gov-ca-cra-tfsa-room
+  query: Canada Revenue Agency TFSA contribution room calculate
+  expect:
+  - canada.ca
+  within: 3
+  pages:
+  - canada.ca/en/revenue-agency/services/tax/individuals/topics/tax-free-savings-account.html
+  - canada.ca/en/revenue-agency/services/tax/individuals/topics/tax-free-savings-account/contributing/calculate-room.html
+- id: of-gov-au-abs-cpi
+  query: ABS consumer price index Australia latest release
+  expect:
+  - abs.gov.au
+  within: 3
+  pages:
+  - abs.gov.au/statistics/economy/price-indexes-and-inflation/consumer-price-index-australia/latest-release
+- id: of-gov-us-nasa-saturn-moons
+  query: how many moons does Saturn have confirmed
+  expect:
+  - nasa.gov
+  within: 3
+  pages:
+  - science.nasa.gov/saturn/moons/
+- id: of-gov-nz-rbnz-ocr
+  query: Reserve Bank of New Zealand official cash rate
+  expect:
+  - rbnz.govt.nz
+  within: 3
+  pages:
+  - rbnz.govt.nz/monetary-policy/about-monetary-policy/the-official-cash-rate
+- id: of-gov-uk-boe-bank-rate
+  query: Bank of England Bank Rate current
+  expect:
+  - bankofengland.co.uk
+  within: 3
+  pages:
+  - bankofengland.co.uk/monetary-policy/the-interest-rate-bank-rate
+- id: of-nl-ja-jma-moushobi
+  query: 気象庁 猛暑日 日最高気温 何度
+  expect:
+  - jma.go.jp
+  within: 3
+  pages:
+  - jma.go.jp/jma/kishou/know/faq/faq3.html
+- id: of-nl-uk-nginx-reverse-proxy
+  query: як налаштувати nginx як reverse proxy для docker контейнера
+  expect:
+  - nginx.org
+  - docs.nginx.com
+  within: 3
+  pages:
+  - docs.nginx.com/nginx/admin-guide/web-server/reverse-proxy/
+  - nginx.org/en/docs/http/ngx_http_proxy_module.html
+- id: of-nl-zh-python-pathlib
+  query: Python pathlib 模块 路径操作 官方文档
+  expect:
+  - docs.python.org
+  within: 3
+  pages:
+  - docs.python.org/{version}/library/pathlib.html
+  - docs.python.org/zh-cn/{version}/library/pathlib.html
+- id: of-nl-ko-bok-base-rate
+  query: 한국은행 기준금리 추이
+  expect:
+  - bok.or.kr
+  within: 3
+  pages:
+  - bok.or.kr/portal/singl/baseRate/progress.do?dataSeCd=01&menuNo=200656
+- id: of-site-python-taskgroup
+  query: TaskGroup cancels remaining tasks ExceptionGroup
+  site: docs.python.org
+  expect:
+  - docs.python.org
+  within: 3
+  all_on: docs.python.org
+  pages:
+  - docs.python.org/{version}/library/asyncio-task.html
+- id: of-site-k8s-prestop
+  query: preStop terminationGracePeriodSeconds
+  site: kubernetes.io
+  expect:
+  - kubernetes.io
+  within: 3
+  all_on: kubernetes.io
+  pages:
+  - kubernetes.io/docs/concepts/workloads/pods/pod-termination/
+  - kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
+- id: of-site-pg-skip-locked
+  query: SKIP LOCKED queue-like table inconsistent view
+  site: postgresql.org
+  expect:
+  - postgresql.org
+  within: 3
+  all_on: postgresql.org
+  pages:
+  - postgresql.org/docs/current/sql-select.html
+  - postgresql.org/docs/{version}/sql-select.html
+- id: of-site-ons-cpi-dec2024
+  query: Consumer price inflation UK December 2024 CPI CPIH
+  site: ons.gov.uk
+  expect:
+  - ons.gov.uk
+  within: 3
+  all_on: ons.gov.uk
+  pages:
+  - ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/december2024

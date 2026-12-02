@@ -131,10 +131,12 @@ class Reads:
         return await self.service.search.enabled_engines(fresh=True)
 
     async def batch_search(
-        self, body: BatchSearchRequest, request: Request
+        self, body: BatchSearchRequest, request: Request, *, engine_ranks: bool = False
     ) -> tuple[SearchResponse, ...]:
         reports = await self.service.search.batch_search(body.queries, body.options)
-        responses = tuple(bound_batch_response(report) for report in reports)
+        responses = tuple(
+            bound_batch_response(report, engine_ranks=engine_ranks) for report in reports
+        )
         statuses = {r.status for r in responses}
         request.state.log_fields = {
             "status": next(iter(statuses)) if len(statuses) == 1 else "degraded",

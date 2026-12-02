@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from urllib.parse import parse_qsl, urlsplit
 
-from hearth.search.fusion import FusedResult
+from hearth.search.fusion import FusedResult, best_ranks
 from hearth.search.page_alias import Alias, bare_host, selectors
 
 type _AddressKey = tuple[str, int | None, str, str]
@@ -36,8 +36,7 @@ def _merged(kept: FusedResult, other: FusedResult, url: str) -> FusedResult:
             "published": kept.result.published or other.result.published,
         }
     )
-    seen = {engine for engine, _ in kept.ranks}
-    ranks = (*kept.ranks, *(rank for rank in other.ranks if rank[0] not in seen))
+    ranks = tuple(best_ranks(kept.ranks, other.ranks).items())
     snippet_engine = kept.snippet_engine if kept.result.snippet else other.snippet_engine
     return replace(kept, result=result, ranks=ranks, snippet_engine=snippet_engine)
 

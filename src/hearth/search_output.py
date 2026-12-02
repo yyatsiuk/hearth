@@ -1,8 +1,7 @@
 """Search replies with a shared, display-only budget and passage history."""
 
+import json
 from collections.abc import Sequence
-
-from pydantic import TypeAdapter
 
 from hearth.caller import arg, notice_budget, words
 from hearth.document_output import _bounded, _delimiters, _line, aggregate_document
@@ -14,7 +13,7 @@ from hearth.models import (
 )
 from hearth.passage_history import History
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE
-from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX
+from hearth.search.health import FORM_PARTIAL_PREFIX, PARTIAL_PREFIX, SLOW_PREFIX
 from hearth.search.topic import OFF_TOPIC
 from hearth.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
@@ -24,7 +23,11 @@ def _health(engine: EngineHealth) -> str:
     if engine.reason == OFF_TOPIC:
         # It answered, with pages about something else (search/topic.py).
         return f": {OFF_TOPIC}"
-    if engine.ok and engine.reason and engine.reason.startswith((SLOW_PREFIX, PARTIAL_PREFIX)):
+    if (
+        engine.ok
+        and engine.reason
+        and engine.reason.startswith((SLOW_PREFIX, PARTIAL_PREFIX, FORM_PARTIAL_PREFIX))
+    ):
         return f": {_line(engine.reason)}"
     if not engine.ok:
         return f": unresponsive ({_line(engine.reason or 'unknown')})"
@@ -102,16 +105,12 @@ def _coverage_warning(response: SearchResponse) -> str:
     return "WARNING: search is degraded; " + "; ".join(issues) + "." if issues else ""
 
 
-type _SearchReport = SearchResponse | dict[str, object]
-_JSON_REPORT = TypeAdapter(_SearchReport | tuple[_SearchReport, ...])
-
-
-def _reported_search(response: SearchResponse) -> _SearchReport:
+def _reported_search(response: SearchResponse) -> dict[str, object]:
     if response.failed:
-        return {**response.model_dump(mode="json"), "status": "error"}
+        return {**response.with_engine_ranks(), "status": "error"}
     if warning := _coverage_warning(response):
-        return response.model_copy(update={"warnings": (warning, *response.warnings)})
-    return response
+        response = response.model_copy(update={"warnings": (warning, *response.warnings)})
+    return response.with_engine_ranks()
 
 
 def render_search_json(response: SearchResponse | Sequence[SearchResponse]) -> str:
@@ -120,7 +119,7 @@ def render_search_json(response: SearchResponse | Sequence[SearchResponse]) -> s
         if isinstance(response, SearchResponse)
         else tuple(_reported_search(item) for item in response)
     )
-    return _JSON_REPORT.dump_json(report, indent=2).decode()
+    return json.dumps(report, indent=2, ensure_ascii=False)
 
 
 def _header(response: SearchResponse, bounded: bool) -> str:

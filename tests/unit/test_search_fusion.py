@@ -1,5 +1,6 @@
 from typing import Any
 
+from hearth.models import SearchResponse
 from hearth.search.fusion import EngineList, fuse
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
@@ -31,6 +32,10 @@ def test_one_page_from_two_engines_is_one_result_with_both_ranks() -> None:
     # len(ranks) * sum(1 / rank): 2 * (1/2 + 1/1)
     assert fused[0].result.score == 3.0
     assert fused[1].ranks == (("a", 1),) and fused[1].result.score == 1.0
+    response = SearchResponse(query="pages", results=tuple(f.listing() for f in fused))
+    assert response.with_engine_ranks()["results"][0]["engine_ranks"] == {"a": 2, "b": 1}
+    # Old raw clients validate SearchResult with extra="forbid".
+    assert all("engine_ranks" not in r for r in response.model_dump()["results"])
 
 
 def test_ties_break_on_best_rank_then_requested_engine_order_then_url() -> None:

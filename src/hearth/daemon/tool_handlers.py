@@ -416,7 +416,9 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
             fallback=fallback,
         ),
     )
-    responses = await call.reads.batch_search(request, call.request)
+    responses = await call.reads.batch_search(
+        request, call.request, engine_ranks=call.body.json_output
+    )
     return await _search_reply(responses, max_chars_each)
 
 

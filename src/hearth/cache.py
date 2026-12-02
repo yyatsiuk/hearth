@@ -545,7 +545,7 @@ class SQLiteCache:
         await self._store(
             "searches",
             _search_key(query, options, day),
-            response.model_dump_json(),
+            json.dumps(response.with_engine_ranks(), ensure_ascii=False, separators=(",", ":")),
             self._clock(),
             self.settings.ttl_search_s,
         )
@@ -576,5 +576,5 @@ def _search_key(query: str, options: SearchOptions, day: date | None = None) -> 
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
     # also changes both ends of the window, so previously future pages can enter it.
     stamp = (day or datetime.now(UTC).date()).isoformat() if options.time_range else None
-    # v3 stored search-engine datelines as publication dates and admitted undated pages.
-    return _key(["listings-v4", query, dumped, stamp])
+    # Earlier caches can contain publisher promotions or results from an inferred site query.
+    return _key(["listings-v6", query, dumped, stamp])
