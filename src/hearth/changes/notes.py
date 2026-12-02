@@ -19,6 +19,8 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from hearth.passage_table_headers import cells
+
 # Headings whose entire section is kept first when an entry is cut (D4).
 HEADING_KEY_WORDS = re.compile(
     r"\bbreaking\b|\bbreaks\b|incompatib"
@@ -42,6 +44,8 @@ _HEADING = re.compile(r"\s{0,3}(#{1,6})\s+\S")
 # A line that is only bold text works as a heading in many changelogs: "**Breaking:**".
 _BOLD_HEADING = re.compile(r"\s{0,3}(?:\*\*|__)[^*_\n]+(?:\*\*|__):?\s*")
 _ITEM = re.compile(r"\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+\S")
+_DOWNLOAD_HEADING = re.compile(r"\s*#{1,6}\s+downloads?(?:\s+for\s+\S+)?\s*", re.I)
+_CHECKSUM = re.compile(r"sha-?(?:256|512)(?: hash)?|checksum", re.I)
 BOLD_LEVEL = 7
 REPEATED = "[repeated above]"
 
@@ -170,6 +174,49 @@ def render_blocks(
         open_path = block.headings
         lines.append(text)
     return lines
+
+
+def _inventory_columns(text: str) -> tuple[str, ...]:
+    header, _, rows = text.partition("\n")
+    if "|" not in header:
+        return ()
+    rule, _, data = rows.partition("\n")
+    separators = cells(rule)
+    if len(separators) != 2 or not all(re.fullmatch(r":?-{3,}:?", c) for c in separators):
+        return ()
+    return cells(header.casefold()) if "|" in data.partition("\n")[0] else ()
+
+
+def order_downloads(parsed: tuple[Block, ...]) -> tuple[tuple[Block, ...], frozenset[int]]:
+    """Show confirmed Downloads sections last. Only artifact tables lose allocation priority."""
+    sections: set[int] = set()
+    tables: set[int] = set()
+    for i, block in enumerate(parsed):
+        heading = next((h for h in block.headings if _DOWNLOAD_HEADING.fullmatch(h.text)), None)
+        if heading is None:
+            continue
+        columns = _inventory_columns(block.text)
+        if (
+            len(columns) == 2
+            and columns[0] in {"file", "filename"}
+            and _CHECKSUM.fullmatch(columns[1])
+        ):
+            sections.add(heading.id)
+            tables.add(i)
+        elif columns == ("name", "architectures"):
+            tables.add(i)
+    if not sections:
+        return parsed, frozenset()
+    changes, downloads = [], []
+    inventory: list[int] = []
+    for i, block in enumerate(parsed):
+        if any(h.id in sections for h in block.headings):
+            if i in tables:
+                inventory.append(len(downloads))
+            downloads.append(block)
+        else:
+            changes.append(block)
+    return (*changes, *downloads), frozenset(len(changes) + i for i in inventory)
 
 
 def rendered_chars(

@@ -522,3 +522,46 @@ def test_repeat_marker_counts_a_wrapped_item_up_to_its_distinct_backport_note() 
 def test_distinct_repeated_paragraphs_each_get_a_marker(body: str) -> None:
     report = _report(_release("2.0.1", 2, body), _release("1.0.1", 1, body))
     assert _notes(render_changes(report)).endswith("[repeated above]\n[repeated above]")
+
+
+def test_download_inventory_follows_changes_and_yields_space_to_older_fixes() -> None:
+    table = "filename | sha512 hash\n-------- | -----------\n" + "\n".join(
+        f"tool-{n}.zip | {'a' * 128}" for n in range(14)
+    )
+    downloads = (
+        f"## Downloads for v2.0.1\n### Binaries\n{table}\n\n### Images\nUse the image index."
+    )
+    newest = _release("2.0.1", 2, f"{downloads}\n\n## Fixes\n- Repair stalled uploads.")
+    older = _release("2.0.0", 1, "- Restore pending writes.")
+    report = _report(newest, older)
+
+    full = _notes(render_changes(report))
+    assert full.index("- Repair stalled uploads.") < full.index("## Downloads")
+    assert "### Binaries\n" + table in full
+    assert "### Images\nUse the image index." in full
+
+    cut = _notes(render_changes(report, 1500))
+    assert "- Repair stalled uploads." in cut and "- Restore pending writes." in cut
+    assert "tool-0.zip" not in cut
+    assert f"full notes: {newest.url}]" in cut
+
+
+def test_download_heading_without_an_asset_table_keeps_its_place() -> None:
+    body = (
+        "## Downloads\n- Retry failed transfers.\n"
+        "Status | Behavior\n--- | ---\nTimeout | Retry\n"
+        "## Uploads\n- Support larger files."
+    )
+    notes = _notes(render_changes(_report(_release("2.0.1", 2, body))))
+    assert notes.endswith(body)
+
+
+def test_upgrade_instructions_in_downloads_keep_their_priority() -> None:
+    table = "File | SHA256\n--- | ---\ntool.zip | " + "a" * 64
+    changes = "\n".join(f"{FILLER}{n}" for n in range(25))
+    body = (
+        f"## Downloads\n{table}\n\n### Breaking changes\n- Replace the old signing key.\n"
+        f"## Fixes\n{changes}"
+    )
+    notes = _notes(render_changes(_report(_release("2.0.1", 2, body)), 1500))
+    assert "## Downloads\n### Breaking changes\n- Replace the old signing key." in notes

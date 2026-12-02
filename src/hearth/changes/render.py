@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from hearth.changes.allocate import Item, Plan, allocate, render_body
 from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Release
-from hearth.changes.notes import blocks, rendered_chars
+from hearth.changes.notes import blocks, order_downloads, rendered_chars
 from hearth.changes.target import DEFAULT_MAX_CHARS, MAX_MAX_CHARS, check_max_chars
 from hearth.changes.versions import drop_superseded, release_kind
 from hearth.document_output import _delimiters, _line
@@ -119,7 +119,7 @@ def _item(release: Release) -> Item:
     )
     version, day = _version(release.version), _date(release.published)
     url = _url(release.url)
-    parsed = blocks(release.notes) if release.notes else ()
+    parsed, inventory = order_downloads(blocks(release.notes) if release.notes else ())
     title = f"## {version} · {day}{marks}"
     if release.changelog_url:
         title += f"\nFrom changelog: {release.changelog_url}"
@@ -131,6 +131,7 @@ def _item(release: Release) -> Item:
         entry=f"{version} ({day})",
         url=url,
         blocks=parsed,
+        download_tables=inventory,
         kind=release_kind(release.version, release.prerelease),
         full_chars=rendered_chars(parsed, range(len(parsed))) if parsed else 0,
     )
