@@ -281,7 +281,7 @@ def test_operator_after_script_is_part_of_the_searchable_expression() -> None:
 
 
 def test_missing_word_notice_checks_substrings_of_the_normalised_reading() -> None:
-    page = "# Handbook\n\nNorthＳｈｏｒｅ\n\n| Fee | 1,720円 |\n\n[Guide](/Meadow)"
+    page = "# Handbook\n\nNorthＳｈｏｒｅ\n\n| Fee | 1,720円 |\n\n[Guide](/Meadow)"  # noqa: RUF001 - fullwidth term
     excerpt = select(page, "Shore 1,720 Meadow Ridge", 1500)
     assert excerpt.absent.endswith('does not contain "Meadow", "Ridge".')
     # A substring of a different identifier still is not an exact passage match.
