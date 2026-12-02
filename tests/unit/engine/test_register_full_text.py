@@ -17,7 +17,14 @@ from hearth.document_output import render_document
 from hearth.engine import Engine
 from hearth.engine.direct import DirectClient
 from hearth.evidence import render as render_evidence
-from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
+from hearth.models import (
+    Document,
+    EngineHealth,
+    ScrapeOptions,
+    SearchOptions,
+    SearchResponse,
+    SearchResult,
+)
 from hearth.output import save_document
 from hearth.ports import Admission
 from hearth.read_focus import focused
@@ -237,14 +244,27 @@ async def test_native_query_first_keeps_the_whole_record(tmp_path: Path) -> None
 async def test_search_re_reads_an_old_cached_attachment(tmp_path: Path) -> None:
     gate, publisher = RecordGate(), Publisher()
     cache = SQLiteCache(path=tmp_path / "cache.sqlite")
-    options = SearchOptions(scrape_top=1)
+    options = SearchOptions(scrape_top=1, max_results=1)
+    sources = ("first", "second")
     response = SearchResponse(
         query=QUESTION,
-        results=(SearchResult(title="Example publication", url=PAGE, document=old_record(PAGE)),),
+        results=(
+            SearchResult(title=QUESTION, url=PAGE, document=old_record(PAGE), engines=sources),
+        ),
+        engines=tuple(EngineHealth(name=e, ok=True) for e in sources),
     )
     await cache.put_search(QUESTION, options, response)
+
+    def unexpected_search(_: httpx.Request) -> httpx.Response:
+        raise AssertionError("Refreshing a cached attachment must not contact a search backend")
+
     async with reader(gate, publisher, cache) as engine:
-        search = SearxngClient(Settings().search, engine=engine, cache=cache)
+        search = SearxngClient(
+            Settings().search,
+            engine=engine,
+            cache=cache,
+            transport=httpx.MockTransport(unexpected_search),
+        )
         try:
             found = await search.search(QUESTION, options)
         finally:
