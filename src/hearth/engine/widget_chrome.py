@@ -23,9 +23,7 @@ def _discarded_field(node: Node) -> bool:
 
 def orphan_control_label(parent: Node) -> Node | None:
     """A lone label would survive when its only neighbour, the widget, is omitted."""
-    if parent.tag not in {"div", "span", "label", "form"} or not any(
-        c.tag in {"input", "select"} for c in parent.children
-    ):
+    if len(parent.children) < 2 or not any(c.tag in {"input", "select"} for c in parent.children):
         return None
     parts = [c for c in parent.children if c.tag != "#text" or c.text.strip()]
     if len(parts) != 2:
@@ -37,6 +35,8 @@ def orphan_control_label(parent: Node) -> Node | None:
         linked = field.attrs.get("id") and label.attrs.get("for") == field.attrs["id"]
         if linked and all(n.tag in {"label", "#text", "span"} for n in walk(label)):
             return label
+    if parent.tag == "label" and all(n.tag in {"#text", "span"} for n in walk(label)):
+        return label
     # Old forms put the search prompt in an anonymous text node (Hacker News).
     search = field.attrs.get("type") == "search" or field.attrs.get("name") in {
         "q",
@@ -46,7 +46,7 @@ def orphan_control_label(parent: Node) -> Node | None:
     search_prompt = (
         parent.tag == "form" and search and re.fullmatch(r"\s*[^\n:]{1,40}:\s*", label.text)
     )
-    return label if label.tag == "#text" and (parent.tag == "label" or search_prompt) else None
+    return label if label.tag == "#text" and search_prompt else None
 
 
 _POLICY = re.compile(

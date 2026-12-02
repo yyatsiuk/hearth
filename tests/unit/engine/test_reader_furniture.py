@@ -102,3 +102,16 @@ def test_authored_instructions_keep_their_final_links_inside_main(landmark: str)
         f"{_POLICY}</{landmark.split(maxsplit=1)[0]}>"
     )
     assert "[Privacy]" in read(body).markdown
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        '<label><span>Find a crate:</span><input type="search"></label>',
+        '<p><label for="find">Find a crate:</label><input id="find" type="search"></p>',
+    ],
+)
+def test_empty_native_search_widget_keeps_its_label_out_of_the_reading(field: str) -> None:
+    output = read("<main><h1>Harbour</h1><p>Only three crates arrived.</p>" + field + "</main>")
+    assert "Only three crates arrived." in output.markdown
+    assert "Find a crate:" not in output.markdown
