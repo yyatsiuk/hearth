@@ -17,7 +17,7 @@ _LOGIN = r"(?:join|sign in|sign up|log in)"
 _ACCESS = re.compile(rf"\b(?:{_LOGIN} to (?:view|see|read)|request access)\b", re.I)
 _REPLACES = re.compile(rf"{_LOGIN} to (?:view|see|read) (?P<what>[\w \u2019'-]{{1,75}})[.!]?", re.I)
 _LIMITS = re.compile(
-    rf"to (?:view|see|read) [\w \u2019'-]{{0,65}}\b(?:complete|full) [\w \u2019'-]{{1,65}}, "
+    r"to (?:view|see|read) [\w \u2019'-]{0,65}\b(?:complete|full) (?P<what>[\w \u2019'-]{1,65}), "
     rf"(?:request access|{_LOGIN})[. »→]*",
     re.I,
 )
@@ -70,8 +70,12 @@ def _section_gate(markdown: str) -> bool:
             continue
         prompt = strip_links(last).strip("* ")
         # A generic join link beside public text says nothing about what is missing.
-        if _LIMITS.fullmatch(prompt):
-            return True
+        if limit := _LIMITS.fullmatch(prompt):
+            # An access link for another resource does not limit the section just read.
+            subject = limit["what"].casefold().removesuffix(" history")
+            heading = " ".join(re.findall(r"\w+", section.title.casefold().replace("&", " and ")))
+            if f" {subject} " in f" {heading} ":
+                return True
         if (match := _REPLACES.fullmatch(prompt)) and body == last:
             # The object must name this section. A link to view another profile or an
             # account page in an otherwise empty section proves no omission here.

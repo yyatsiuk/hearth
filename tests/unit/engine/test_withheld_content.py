@@ -28,7 +28,7 @@ def test_distinct_labelled_fields_with_explicit_placeholders() -> None:
     "body",
     [
         '<h2>Sample history</h2><p><a href="/join">Join to view sample history</a></p>',
-        '<h2>Assay history</h2><p>First observation.</p><p><a href="/access">'
+        '<h2>Observation history</h2><p>First observation.</p><p><a href="/access">'
         "To view the complete observation history, request access »</a></p>",
     ],
 )
@@ -42,6 +42,8 @@ def test_access_prompt_replaces_section_or_explicitly_limits_its_preview(body: s
         '<h2>Sample history</h2><p>First observation.</p><a href="/join">Join to view profile</a>',
         '<h2>Sample history</h2><a href="/login">Sign in</a>',
         '<h2>Resources</h2><a href="/account">Sign in to view your account</a>',
+        '<h2>References</h2><a href="https://other.example/data">'
+        "To view the complete source dataset, request access</a>",
         '<h2>Discussion</h2><a href="/join">Sign up to join this conversation</a>',
         "<h2>Template</h2><pre>Join to view profile</pre>",
     ],
