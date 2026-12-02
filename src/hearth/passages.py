@@ -16,6 +16,7 @@ from hearth.passage_budget import Budget as _Budget
 from hearth.passage_budget import reading_size
 from hearth.passage_column_runs import column_tables
 from hearth.passage_definitions import with_terms
+from hearth.passage_directive import missing_default
 from hearth.passage_entries import entry_answer, option_entries
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_headed import headed_sections, numbered_script_heading
@@ -358,6 +359,7 @@ def selection(
             or _with_place_facts(markdown, query, max_chars, names, seen)
             or _selection(markdown, query, max_chars, names=names, seen=seen, asked=asked)
         )
+    chosen = _recover_default(chosen, markdown, original_query, max_chars, names, seen, asked)
     if note:
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
     notice = leading_notice(markdown)
@@ -551,6 +553,33 @@ class _Page:
     original: tuple[Block, ...]
     candidates: tuple[Block, ...]  # the blocks eligible for ranking
     total: int
+    reserve: tuple[int, ...] = ()
+
+
+def _recover_default(
+    chosen: Selection,
+    markdown: str,
+    query: str,
+    limit: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+    asked: Asked,
+) -> Selection:
+    if not re.search(r"\bdefault\b", query, re.I):
+        return chosen
+    original = blocks(markdown, limit)
+    reserve = missing_default(original, query, chosen.excerpt.text, limit)
+    if not reserve:
+        return chosen
+    return _ranked(
+        _Page(markdown, original, original, chosen.excerpt.total_words, reserve),
+        query,
+        limit,
+        names,
+        seen,
+        None,
+        asked,
+    )
 
 
 def _numbered_entry(page: tuple[Block, ...], query: str, limit: int) -> tuple[tuple[int, ...], ...]:
@@ -597,6 +626,34 @@ def _strongest_selection(
     return replace(chosen, excerpt=replace(chosen.excerpt, more=more, more_sections=count))
 
 
+type _Groups = tuple[tuple[int, ...], ...]
+
+
+def _rank_inputs(
+    source: _Page,
+    query: str,
+    max_chars: int,
+    seen: History | None,
+    required: re.Pattern[str] | None,
+) -> tuple[tuple[Block, ...], dict[int, str], _Groups, _Groups]:
+    if source.reserve:
+        page, copies = previously_shown(source.original, seen)
+        return page, copies, (source.reserve,), ()
+    # A table larger than the budget can never be shown whole. Its rows compete one by
+    # one, each under the table's column headings.
+    candidates = (
+        with_terms(source.candidates, query)
+        if reading_size(source.markdown) > max_chars
+        else source.candidates
+    )
+    page = answering_rows(candidates, query, max_chars)
+    page, copies = previously_shown(page, seen)
+    page, subjects = subject_tables(page, query, max_chars)
+    page, records = value_items(page, query, max_chars)
+    priority = _numbered_entry(page, query, max_chars) if required is None else ()
+    return page, copies, priority, subjects + records
+
+
 def _ranked(
     source: _Page,
     query: str,
@@ -607,26 +664,14 @@ def _ranked(
     asked: Asked | None = None,
 ) -> Selection:
     markdown, original, total = source.markdown, source.original, source.total
-    # A table larger than the budget can never be shown whole. Its rows compete one by
-    # one, each under the table's column headings.
-    candidates = (
-        with_terms(source.candidates, query)
-        if reading_size(markdown) > max_chars
-        else source.candidates
-    )
-    page = answering_rows(candidates, query, max_chars)
-    page, copies = previously_shown(page, seen)
-    page, subjects = subject_tables(page, query, max_chars)
-    page, records = value_items(page, query, max_chars)
-    priority = _numbered_entry(page, query, max_chars) if required is None else ()
+    page, copies, priority, table_groups = _rank_inputs(source, query, max_chars, seen, required)
     shared = script_passages(page, query) if required is None else ()
     pinned = (
         priority
         + shared
         + tuple((i,) for i in product_prices(page, query))
         + hours_lists(page, query, max_chars)
-        + subjects
-        + records
+        + table_groups
         + named_parts(page, query, max_chars)
         + headed_sections(page, query, max_chars)
     )
