@@ -373,3 +373,592 @@
     - "pl\\_bmassprov†"
     - "† **Default column:**"
   max_reply: 2500
+
+# Questions on long reference pages
+# Both panels check answer presence at the default passage budget. The complete reply
+# has room for the 30,000-character passage plus headers, delimiters and section selectors.
+
+# https://docs.python.org/3/library/itertools.html
+- id: itertools-batched
+  pages: [ans-python-itertools]
+  query: "How does itertools.batched handle an incomplete last batch with strict?"
+  needles:
+    - "If *strict* is true, will raise a [`ValueError`]"
+    - "if the final batch is shorter than *n*."
+  max_reply: &focused_budget_reply 32000
+
+# https://www.postgresql.org/docs/17/sql-select.html
+- id: postgres-with-ties
+  pages: [ans-postgres-select]
+  query: "What does FETCH FIRST ... WITH TIES do in a PostgreSQL SELECT?"
+  needles:
+    - "return any additional rows that tie for the last place in the result set"
+    - "`ORDER BY` is mandatory in this case"
+  max_reply: *focused_budget_reply
+
+# https://www.postgresql.org/docs/17/sql-select.html
+- id: postgres-skip-locked
+  pages: [ans-postgres-select]
+  query: "What does SKIP LOCKED do in a SELECT locking clause?"
+  needles:
+    - "With `SKIP LOCKED`, any selected rows that cannot be immediately locked are skipped."
+    - "avoid lock contention with multiple consumers accessing a queue-like table"
+  max_reply: *focused_budget_reply
+
+# https://www.sqlite.org/lang_with.html
+- id: sqlite-materialized-fence
+  pages: [ans-sqlite-with]
+  query: "Why does SQLite call AS MATERIALIZED an optimization fence?"
+  needles:
+    - "MATERIALIZED keyword as an \"optimization fence\""
+    - "[query flattening]"
+  max_reply: *focused_budget_reply
+
+# https://docs.python.org/3/library/asyncio-task.html
+- id: asyncio-timeout-exception
+  pages: [ans-python-asyncio-task]
+  query: "Which exception does asyncio.timeout raise and where can it be caught?"
+  needles:
+    - "can only be caught *outside* of the context manager"
+    - "The long operation timed out, but we've handled it."
+  max_reply: *focused_budget_reply
+
+# https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/
+- id: k8s-prestop-grace-period
+  pages: [ans-k8s-pod-termination]
+  query: "How do preStop hooks interact with terminationGracePeriodSeconds when a pod terminates?"
+  needles:
+    - "the kubelet requests a small, one-off grace period extension of 2 seconds"
+    - "The default `terminationGracePeriodSeconds` setting is 30 seconds."
+  max_reply: *focused_budget_reply
+
+# https://www.rfc-editor.org/rfc/rfc9110.html
+- id: rfc9110-retry-after
+  pages: [ans-rfc9110]
+  query: "Retry-After header field allowed formats HTTP-date delay-seconds"
+  needles:
+    - "The Retry-After field value can be either an HTTP-date or a number of seconds to delay after receiving the response."
+    - "Retry-After = HTTP-date / delay-seconds"
+  max_reply: *focused_budget_reply
+
+# https://www.rfc-editor.org/rfc/rfc9110.html
+- id: rfc9110-idempotent-methods
+  pages: [ans-rfc9110]
+  query: "9.2.2 Idempotent Methods safe request methods"
+  needles:
+    - "A request method is considered \"idempotent\""
+    - "A proxy MUST NOT automatically retry non-idempotent requests."
+  max_reply: *focused_budget_reply
+
+# https://www.w3.org/TR/css-color-4/
+# note: in the stored page the colour-name cell of this row is empty, so the needles are the row's values
+- id: css-rebeccapurple
+  pages: [ans-css-color-4]
+  query: "What are the hex and decimal values of rebeccapurple?"
+  needles:
+    - "#663399"
+    - "102 51 153"
+  max_reply: *focused_budget_reply
+
+# https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf
+- id: fips197-a3-key-expansion
+  pages: [ans-fips197-pdf]
+  query: "A.3 Expansion of a 256-bit Key"
+  needles:
+    - "Key = 60 3d eb 10 15 ca 71 be 2b 73 ae f0 85 7d 77 81"
+    - "for Nk = 8"
+  max_reply: *focused_budget_reply
+
+# https://arxiv.org/pdf/2307.09288
+- id: llama2-co2-table
+  pages: [ans-llama2-pdf]
+  query: "Table 2 CO2 emissions during pretraining time GPU hours 70B total"
+  needles:
+    - "| 70B | 1720320 | 400 | 291.42 |"
+    - "| Total | 3311616 |  | 539.00 |"
+  max_reply: *focused_budget_reply
+
+# https://arxiv.org/pdf/1706.03762
+- id: transformer-base-heads
+  pages: [ans-transformer-pdf]
+  query: "number of attention heads h and d_model base model"
+  needles:
+    - "In this work we employ h = 8 parallel attention layers, or heads."
+    - "d<sub>k</sub> = d<sub>v</sub> = d<sub>model</sub>/h = 64"
+  max_reply: *focused_budget_reply
+
+# https://arxiv.org/pdf/2407.21783
+- id: llama3-405b-architecture
+  pages: [ans-llama3-pdf]
+  query: "How many layers and attention heads does Llama 3 405B have?"
+  needles:
+    - "Llama 3 405B uses an architecture with 126 layers, a token representation dimension of 16,384, and 128 attention heads"
+    - "Layers 32 80 126 Model Dimension 4,096 8192 16,384"
+  max_reply: *focused_budget_reply
+
+# https://en.wikipedia.org/wiki/ISO_4217
+- id: iso4217-bhd-row
+  pages: [ans-iso4217-wikipedia]
+  query: "BHD Bahraini dinar"
+  needles:
+    - "| BHD | 048 | 3 |"
+    - "[Bahraini dinar]"
+  max_reply: *focused_budget_reply
+
+# https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml
+- id: iana-tls-two-rows
+  pages: [ans-iana-tls-parameters]
+  query: "TLS_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+  needles:
+    - "| 0x13,0x01 | TLS\\_AES\\_128\\_GCM\\_SHA256 | Y | Y |"
+    - "| 0xC0,0x2F | TLS\\_ECDHE\\_RSA\\_WITH\\_AES\\_128\\_GCM\\_SHA256 | Y | Y |"
+  max_reply: *focused_budget_reply
+
+# https://en.wikipedia.org/wiki/List_of_HTTP_status_codes
+- id: http-status-418
+  pages: [ans-wikipedia-http-status]
+  query: "What does HTTP status 418 mean?"
+  needles:
+    - "**418 I'm a teapot (RFC 2324, RFC 7168)**"
+    - "This code was defined in 1998 as one of the traditional"
+  max_reply: *focused_budget_reply
+
+# https://en.wikipedia.org/wiki/Alan_Turing
+- id: turing-death-inquest-pardon
+  pages: [ans-wikipedia-turing]
+  query: "Turing death 1954 cause inquest pardon"
+  needles:
+    - "He died on 7 June 1954, aged 41, by [cyanide poisoning]"
+    - "The inquest ruled his death a suicide."
+    - "granted Turing a [pardon]"
+  max_reply: *focused_budget_reply
+
+# https://en.wikipedia.org/wiki/Alan_Turing
+- id: turing-test-paper
+  pages: [ans-wikipedia-turing]
+  query: "Which 1950 paper by Turing introduced the Turing test?"
+  needles:
+    - "In 1950 Turing published in the philosophy journal"
+  max_reply: *focused_budget_reply
+
+# https://ja.wikipedia.org/wiki/東京都
+- id: tokyo-area-population
+  pages: [ans-ja-wikipedia-tokyo]
+  query: "面積 総人口 推計人口"
+  needles:
+    - "**2,199.94**"
+    - "**14,292,733**"
+  max_reply: *focused_budget_reply
+
+# https://www.bls.gov/news.release/cpi.nr0.htm
+- id: bls-cpi-october-2026
+  pages: [ans-bls-cpi]
+  query: "consumer price index all items 12 months"
+  needles:
+    - "increased 0.4 percent on a seasonally adjusted basis in October"
+    - "cannot publish 12-month percent changes"
+  max_reply: *focused_budget_reply
+
+# https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/html/index.en.html
+- id: ecb-deposit-facility-rate
+  pages: [ans-ecb-key-rates]
+  query: "deposit facility rate current"
+  needles:
+    - "| 16 Sep. | 2.50 | 2.65 |"
+    - "| Deposit facility |"
+  max_reply: *focused_budget_reply
+
+# https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/december2024
+- id: ons-cpi-december-2024
+  pages: [ans-ons-cpi-dec2024]
+  query: "CPI CPIH 12 months December 2024"
+  needles:
+    - "CPIH) rose by 3.5% in the 12 months to December 2024"
+    - "The Consumer Prices Index (CPI) rose by 2.5% in the 12 months to December 2024"
+  max_reply: *focused_budget_reply
+
+# https://fastapi.tiangolo.com/release-notes/
+- id: fastapi-0100-pydantic-v2
+  pages: [ans-fastapi-release-notes]
+  query: "0.100.0 Pydantic v2 support release"
+  needles:
+    - "✨ Support for **Pydantic v2** ✨"
+    - "Pydantic version 2 has the **core** re-written in **Rust**"
+  max_reply: *focused_budget_reply
+
+# https://github.com/jqlang/jq/releases/tag/jq-1.7.1
+- id: jq-1-7-1-cli-changes
+  pages: [ans-jq-1-7-1-release]
+  query: "What are the user-visible CLI changes in jq 1.7.1?"
+  needles:
+    - "Allow passing the inline jq script after `--`."
+    - "Make the default background color more suitable for bright backgrounds."
+  max_reply: *focused_budget_reply
+
+# https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0
+- id: ripgrep-16-new-flags
+  pages: [ans-ripgrep-16-release]
+  query: "Which new flags does ripgrep 16.0.0 add?"
+  needles:
+    - "ripgrep now has a `-G/--glob-not` flag"
+    - "`RIPGREP_THREADS` environment variable"
+  max_reply: *focused_budget_reply
+
+# https://numpy.org/news/
+- id: numpy-1-26-0-release
+  pages: [ans-numpy-news]
+  query: "When was NumPy 1.26.0 released and what did it add?"
+  needles:
+    - "*Sep 16, 2023*"
+    - "Python 3.12.0 support"
+  max_reply: *focused_budget_reply
+
+# https://docs.python.org/3/whatsnew/3.13.html
+- id: python-313-free-threaded
+  pages: [ans-python-whatsnew-313]
+  query: "Is free-threaded mode in Python 3.13 experimental and how do I run it?"
+  needles:
+    - "This is an experimental feature and therefore is not enabled by default."
+    - "usually called `python3.13t` or `python3.13t.exe`"
+  max_reply: *focused_budget_reply
+
+# https://news.ycombinator.com/item?id=8863
+- id: hn-dropbox-fuse-alternative
+  pages: [ans-hn-8863]
+  query: "Which Linux tools did a commenter suggest instead of Dropbox?"
+  needles:
+    - "Two that I use are curlftpfs and sshfs"
+    - "You might want to check out FUSE for Linux."
+  max_reply: *focused_budget_reply
+
+# https://stackoverflow.com/questions/77213053
+- id: so-werkzeug-url-quote
+  pages: [ans-so-werkzeug-url-quote]
+  query: "How do I fix the url_quote ImportError from werkzeug.urls in Flask?"
+  needles:
+    - "**Solution**: Just set a fix version for Werkzeug such as `Werkzeug==2.2.2` in your `requirements.txt`"
+    - "`Werkzeug 3.0.0` was released"
+  max_reply: *focused_budget_reply
+
+# https://stackoverflow.com/questions/11227809
+# note: the answer is the accepted answer's opening and its 'What is Branch Prediction?' section
+- id: so-sorted-array-branch
+  pages: [ans-so-branch-prediction]
+  query: "Why is a sorted array faster to process than an unsorted array?"
+  needles:
+    - "You are a victim of [branch prediction]"
+    - "This is branch prediction."
+  max_reply: *focused_budget_reply
+
+# Questions on unfamiliar settings, manuals and page subjects
+
+# Named settings, options, flags and comparisons on ten English documentation pages
+
+# https://nginx.org/en/docs/http/ngx_http_proxy_module.html
+# Answer block: 423 characters.
+- id: nginx-proxy-read-timeout
+  pages:
+  - ans2-nginx-proxy
+  query: Does proxy_read_timeout limit the whole upstream response or the gap between reads, and what is its default?
+  needles:
+  - proxy_read_timeout 60s;
+  - only between two successive read operations, not for the transmission of the whole response
+  max_reply: *focused_budget_reply
+
+# https://cmake.org/cmake/help/latest/command/add_custom_command.html
+# Answer block: 478 characters.
+- id: cmake-custom-command-verbatim
+  pages:
+  - ans2-cmake-add-custom-command
+  query: How does VERBATIM affect arguments passed to the build tool by add_custom_command?
+  needles:
+  - the invoked command receives each argument unchanged
+  - one level of escapes is still used by the CMake language processor
+  max_reply: *focused_budget_reply
+
+# https://httpd.apache.org/docs/2.4/mod/mod_expires.html
+# Answer block: 309 characters.
+- id: httpd-expires-base-times
+  pages:
+  - ans2-httpd-mod-expires
+  query: When configuring ExpiresByType, what is the difference between M and A as the base time?
+  needles:
+  - '`M` means that the file''s last modification time should be used as the base time'
+  - '`A` means the client''s access time should be used'
+  max_reply: *focused_budget_reply
+
+# https://caddyserver.com/docs/caddyfile/directives/file_server
+# Answer block: 563 characters.
+- id: caddy-file-server-pass-thru
+  pages:
+  - ans2-caddy-file-server
+  query: What happens to a missing file when file_server uses pass_thru, and where is the setting useful?
+  needles:
+  - continues to the next HTTP handler in the route if the requested file is not found
+  - other handler directives following `file_server`
+  max_reply: *focused_budget_reply
+
+# https://curl.se/docs/manpage.html
+# Answer block: 441 characters.
+- id: curl-retry-delay-zero
+  pages:
+  - ans2-curl-manpage
+  query: What delay does curl use between retries when --retry-delay is set to zero?
+  needles:
+  - Setting this delay to zero makes curl use the default backoff time.
+  - curl uses an exponentially increasing timeout between retries
+  max_reply: *focused_budget_reply
+
+# https://rsync.samba.org/ftp/rsync/rsync.1
+# Answer block: 278 characters.
+- id: rsync-ignore-existing
+  pages:
+  - ans2-rsync-manpage
+  query: Which existing items on the destination does rsync skip with --ignore-existing, and what happens to directories?
+  needles:
+  - skip updating files that already exist on the destination
+  - does not ignore existing directories
+  max_reply: *focused_budget_reply
+
+# https://nginx.org/en/docs/http/ngx_http_gzip_module.html
+# Answer block: 286 characters.
+- id: nginx-gzip-min-length
+  pages:
+  - ans2-nginx-gzip
+  query: Where does nginx get the length it compares with gzip_min_length, and what is the default threshold?
+  needles:
+  - gzip_min_length 20;
+  - determined only from the “Content-Length” response header field
+  max_reply: *focused_budget_reply
+
+# https://cmake.org/cmake/help/latest/command/install.html
+# Answer block: 170 characters.
+- id: cmake-install-exclude-from-all
+  pages:
+  - ans2-cmake-install
+  query: When is a file installed if its CMake install rule has EXCLUDE_FROM_ALL?
+  needles:
+  - the file is excluded from a full installation
+  - only installed as part of a component-specific installation
+  max_reply: *focused_budget_reply
+
+# https://httpd.apache.org/docs/2.4/mod/mod_deflate.html
+# Answer block: 266 characters.
+- id: httpd-deflate-compression-level
+  pages:
+  - ans2-httpd-mod-deflate
+  query: What range does DeflateCompressionLevel accept and what is the cost of a higher value?
+  needles:
+  - the more CPU time is required
+  - between 1 (less compression) and 9 (more compression)
+  max_reply: *focused_budget_reply
+
+# https://caddyserver.com/docs/caddyfile/directives/reverse_proxy
+# Answer block: 425 characters.
+- id: caddy-backend-retry-limits
+  pages:
+  - ans2-caddy-reverse-proxy
+  query: If lb_retries and lb_try_duration are both set, which limit takes precedence when Caddy retries an upstream?
+  needles:
+  - retries may stop early if the duration is reached
+  - the retry duration takes precedence over the retry count
+  max_reply: *focused_budget_reply
+
+# https://www.gnu.org/software/coreutils/manual/html_node/sort-invocation.html
+- id: sort-exponent-tradeoff
+  pages: [ans2-gnu-sort]
+  query: "I’m sorting measurements like 6e9. Which numerical mode understands that spelling, and what precision or speed penalty can it incur?"
+  needles:
+    - "exponential notation is recognized. To compare such strings numerically, use the --general-numeric-sort (-g) option."
+    - "it is much slower than --numeric-sort (-n) and it can lose information when converting to floating point."
+  max_reply: *focused_budget_reply
+
+# https://go.dev/blog/loopvar-preview
+- id: go-loop-announcement
+  pages: [ans2-go-loopvar]
+  query: "Who wrote the Go blog announcement about fixing for loops in 1.22, and when was it published?"
+  needles:
+    - "David Chase and Russ Cox"
+    - "19 September 2023"
+  max_reply: *focused_budget_reply
+
+# https://doc.rust-lang.org/book/ch15-04-rc.html
+- id: rust-shared-list-lifetime
+  pages: [ans2-rust-rc]
+  query: "In the Rust book’s shared-list example, does giving a second owner a handle duplicate the payload, and who updates the tally when that handle dies?"
+  needles:
+    - "doesn’t make a deep copy of all the data"
+    - "The implementation of the `Drop` trait decreases the reference count automatically"
+  max_reply: *focused_budget_reply
+
+# https://www.lua.org/about.html
+- id: lua-maintainers-and-name
+  pages: [ans2-lua-about]
+  query: "Which university maintains Lua, and what does the language’s name translate to?"
+  needles:
+    - "the Pontifical Catholic University of Rio de Janeiro in Brazil"
+    - "means \"Moon\" in Portuguese"
+  max_reply: *focused_budget_reply
+
+# https://www.gnu.org/software/make/manual/html_node/Secondary-Expansion.html
+- id: make-second-pass-stem
+  pages: [ans2-gnu-make-secondary]
+  query: "On the second pass over dependencies, how does GNU make fill in $$* for an explicit rule versus a static pattern rule?"
+  needles:
+    - "The variables `$$?` and `$$*` are not available and expand to the empty string."
+    - "for static pattern rules the `$$*` variable is set to the pattern stem"
+  max_reply: *focused_budget_reply
+
+# https://go.dev/ref/mem
+- id: go-worker-ordering
+  pages: [ans2-go-memory-model]
+  query: "When I spawn a background worker in Go, which ordering guarantees exist when it begins and when it terminates?"
+  needles:
+    - "is synchronized before the start of the goroutine's execution"
+    - "The exit of a goroutine is not guaranteed to be synchronized before any event in the program"
+  max_reply: *focused_budget_reply
+
+# https://doc.rust-lang.org/book/ch13-02-iterators.html
+- id: rust-uninvoked-callback
+  pages: [ans2-rust-iterators]
+  query: "When I call map by itself, why isn’t my callback invoked, and how do I materialize the results as a vector?"
+  needles:
+    - "the closure we’ve specified never gets called"
+    - "Iterator adapters are lazy"
+    - "let v2: Vec<_> = v1.iter().map(|x| x + 1).collect();"
+  max_reply: *focused_budget_reply
+
+# https://git-scm.com/docs/git-stash
+- id: git-stash-conflict-and-apply
+  pages: [ans2-git-stash]
+  query: "If git stash pop hits a merge conflict, do I lose the saved work? How is that different from a successful git stash apply?"
+  needles:
+    - "in this case, it is not removed from the stash list"
+    - "Like `pop`, but do not remove the state from the stash list."
+  max_reply: *focused_budget_reply
+
+# https://www.gnu.org/software/make/manual/html_node/Empty-Recipes.html
+- id: make-suppress-implicit-recipe
+  pages: [ans2-gnu-empty-recipes]
+  query: "How do I spell a make target that deliberately runs nothing so make won’t pick a default build command?"
+  needles:
+    - "target: ;"
+    - "prevent a target from getting implicit recipes"
+  max_reply: *focused_budget_reply
+
+# https://ffmpeg.org/ffprobe.html
+- id: ffprobe-packets-and-seeking
+  pages: [ans2-ffprobe]
+  query: "In ffprobe, how can I read 42 packets starting at 1:23, and why could a twenty-second interval end somewhere other than twenty seconds past the timestamp I requested?"
+  needles:
+    - "01:23%+#42"
+    - "by adding the duration to the interval start point found by seeking the file, rather than to the specified start value"
+  max_reply: *focused_budget_reply
+
+# https://www.miraikan.jst.go.jp/visit/
+# Answer block: 63 characters.
+- id: miraikan-holiday-tuesday
+  pages:
+  - ans2-miraikan-visit
+  query: 火曜日が祝日と重なった場合も休館ですか？
+  needles:
+  - 火曜日（火曜日が祝日の場合は開館）
+  max_reply: *focused_budget_reply
+
+# https://www.boj.or.jp/about/outline/history/index.htm
+# Answer block: 113 characters.
+- id: boj-policy-framework-date
+  pages:
+  - ans2-boj-history
+  query: 日本銀行が金融政策の枠組みを見直すと発表したのは何年何月ですか？
+  needles:
+  - 2024（令和6）年3月 | [「金融政策の枠組みの見直しについて」
+  max_reply: *focused_budget_reply
+
+# https://www.ruby-lang.org/ja/about/
+# Answer block: 174 characters.
+- id: ruby-designer-influences-ja
+  pages:
+  - ans2-ruby-about-ja
+  query: Rubyを設計したのは誰で、どんな言語の影響を受けましたか？
+  needles:
+  - Rubyの作者である、Matzこと[まつもと ゆきひろ]
+  - 好みの言語(Perl、Smalltalk、Eiffel、Ada、Lisp)
+  max_reply: *focused_budget_reply
+
+# https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Global_Objects/Set
+# Answer block: 284 characters.
+- id: set-duplicate-order-ko
+  pages:
+  - ans2-mdn-set-ko
+  query: Set에 같은 값을 두 번 넣은 뒤 차례로 꺼내면 중복과 순서는 어떻게 처리되나요?
+  needles:
+  - Set의 값은 **한 번만 나타날 수 있으며**
+  - Set의 요소를 삽입 순서대로 순회할 수 있습니다.
+  max_reply: *focused_budget_reply
+
+# https://developer.mozilla.org/zh-TW/docs/Web/HTTP/Guides/Cookies
+# Answer block: 129 characters.
+- id: cookie-survives-restart-zh
+  pages:
+  - ans2-mdn-cookies-zh
+  query: 如果網站沒有替 Cookie 設定到期日，關掉瀏覽器後再打開，它一定會消失嗎？
+  needles:
+  - 會在目前會話結束時被刪除。
+  - 有些瀏覽器在重新啟動時會使用*會話還原*。
+  max_reply: *focused_budget_reply
+
+# https://www.jma.go.jp/jma/kishou/know/jishin/eew/shikumi/shikumi.html
+# Answer block: 291 characters.
+- id: jma-early-shaking-warning
+  pages:
+  - ans2-jma-eew-method
+  query: 大きな揺れが届く前に警報を出せるのはなぜですか？
+  needles:
+  - 震源付近でＰ波を検知した地震計から送られてきたデータを解析し
+  - Ｓ波が伝わってくる前にお知らせすることが可能となります。
+  max_reply: *focused_budget_reply
+
+# https://www.blender.org/about/history/
+# Answer block: 1134 characters.
+- id: blender-founder-birthday
+  pages:
+  - ans2-blender-history
+  query: Who started Blender, and what day does the project count as its birthday?
+  needles:
+  - Blender was created by Ton Roosendaal
+  - 2nd of January, 1994, still considered Blender’s official birthday.
+  max_reply: *focused_budget_reply
+
+# https://science.nasa.gov/saturn/facts/
+# Answer block: 362 characters.
+- id: saturn-probe-touchdown
+  pages:
+  - ans2-nasa-saturn
+  query: Could a probe touch down on Saturn or travel all the way through it?
+  needles:
+  - Saturn doesn’t have a true surface.
+  - crush, melt, and vaporize any spacecraft
+  max_reply: *focused_budget_reply
+
+# https://www.usgs.gov/programs/earthquake-hazards/science-earthquakes
+# Answer block: 355 characters.
+- id: usgs-quake-start-and-surface
+  pages:
+  - ans2-usgs-earthquakes
+  query: Where does a quake begin underground, and what do we call the spot directly overhead?
+  needles:
+  - where the earthquake starts is called the **hypocenter**
+  - on the surface of the earth is called the **epicenter**
+  max_reply: *focused_budget_reply
+
+# https://www.loc.gov/exhibits/jefferson/jeffdec.html
+# Answer block: 691 characters.
+- id: declaration-writing-furniture
+  pages:
+  - ans2-loc-jefferson
+  query: Who made the piece of furniture on which Jefferson wrote the Declaration of Independence, and to whom did he later give it?
+  needles:
+  - built by Philadelphia cabinet maker Benjamin Randolph
+  - Jefferson gave it to Joseph Coolidge, Jr.
+  max_reply: *focused_budget_reply

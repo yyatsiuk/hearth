@@ -20,13 +20,14 @@ from hearth.passage_blocks import context_copies
 from hearth.passage_counts import visible_words
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, remember
+from hearth.passage_more import selector_names
 from hearth.passages import selection
 from hearth.read_continuation import full_requested, next_read
 from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line
 from hearth.read_timing import render_step
 from hearth.saved_body import html_at_pdf_address, writes_body
-from hearth.sections import locate, render_outline, section_names, section_view, sections
+from hearth.sections import locate, render_outline, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.table_hints import next_row, row_hints
 from hearth.temporal import document_dates, document_period, requested_period
@@ -375,7 +376,7 @@ def render_document(
             outline, part = locate(doc.markdown, section)
             doc, where = section_view(doc, outline, part)
             if query is not None and not saved_path:
-                absolute = section_names((s.number, s.path) for s in outline)
+                absolute = selector_names(outline)
                 names = {
                     s.number - part.number + 1: absolute[s.number]
                     for s in outline
@@ -777,9 +778,10 @@ def _passage_lines(
         lines = [_whole_read_line(doc, section, total, copy, why)]
     else:
         counted = _excerpt_count(quoted, chosen, total)
+        budget = f" Passage budget {limit:,} characters." if excerpt.budget_limited else ""
         lines = [
             f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-            f"showing {counted}{scope}{copy}."
+            f"showing {counted}{scope}{copy}.{budget}"
         ]
         lines.extend(_match_notes(chosen, absence))
     # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).
@@ -795,7 +797,10 @@ def _passage_lines(
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more or excerpt.more_sections:
-        lines.extend(_record_content(_section_choices(excerpt.more, excerpt.more_sections), record))
+        choices = _section_choices(
+            excerpt.more, excerpt.more_sections, partial=excerpt.budget_limited
+        )
+        lines.extend(_record_content(choices, record))
     if sizing() or (not whole and _omitted(chosen, scope)):
         lines.append(_passage_footer(excerpt))
     return lines
@@ -828,12 +833,14 @@ def _match_notes(chosen: Selection, absence: str) -> list[str]:
     return lines
 
 
-def _section_choices(more: tuple[str, ...], count: int) -> str:
+def _section_choices(more: tuple[str, ...], count: int, *, partial: bool = False) -> str:
     label = (
         f"{count} more matching section{'s' if count != 1 else ''}"
         if count
         else "More matching sections"
     )
+    if partial and count:
+        label = f"More matches in {count} section{'s' if count != 1 else ''}"
     if not more:
         return label + "."
     if command() != "scrape":

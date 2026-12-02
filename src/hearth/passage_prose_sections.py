@@ -18,6 +18,19 @@ def ordinary_paragraph(block: Block) -> bool:
     return prose.endswith((".", "?", "!")) and len(_WORD.findall(prose)) >= 3
 
 
+def example_section(page: tuple[Block, ...], best: Candidate) -> tuple[tuple[int, ...], ...]:
+    """A worked example or configuration can supply the value in its code or surrounding prose."""
+    path = page[best.unit.indices[0]].path
+    heading = next((h for h in reversed(path) if not h.caption and not h.table), None)
+    if heading is None:
+        return ()
+    group = tuple(i for i, block in enumerate(page) if heading in block.path)
+    if len(group) == len(page) or not any(page[i].kind == "code" for i in group):
+        return ()
+    # Budget.add admits the complete section atomically, then ordinary matches fill the rest.
+    return (group,)
+
+
 def strongest_sections(
     page: tuple[Block, ...], ranked: list[Candidate], evidence: Evidence
 ) -> tuple[tuple[Block, ...], set[int]]:

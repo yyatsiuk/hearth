@@ -1,3 +1,5 @@
+from hearth.passage_blocks import blocks
+from hearth.passage_entries import option_entries
 from hearth.passages import select
 
 
@@ -94,3 +96,32 @@ def test_link_match_fits_even_after_a_long_section_introduction() -> None:
     )
     text = select(page, "form B-8 PDF download instructions", 145).text
     assert len(text) <= 145 and "/notes.pdf)" in text and "/form.pdf)" in text
+
+
+def test_a_compound_option_names_its_full_entry_including_subsections() -> None:
+    page = (
+        "# Kiln\n\n## Pump controls\n\n### `--heat`\n\nMode: flash\n\n"
+        "### `--chill`\n\nMode: cool\n\n## Oven controls\n\n"
+        "### `--heat-hold`\n\nRelease note 3.\n\nThe relay stays closed.\n\n"
+        "#### Allowed values\n\n- slow\n- fast\n\n### `--off`\n\nStop the fan.\n\n## Notes\n\n"
+        + "The pulse and heat controls are on the front. "
+        * 50
+    )
+    for budget in (350, 30_000):
+        excerpt = select(page, "Which values are allowed for --heat-hold?", budget)
+        assert "The relay stays closed." in excerpt.text
+        assert "- slow" in excerpt.text and "- fast" in excerpt.text
+        assert "### `--heat-hold`" in excerpt.text
+
+
+def test_option_fragments_and_duplicate_declarations_cannot_reserve_a_section() -> None:
+    chapter = "### `RATE_MODE`\n\nThe transport uses a fixed rate."
+    source = "# Index\n\n## Copper\n\n" + chapter + "\n\n## Fiber\n\nSee the table."
+    page = blocks(source, 1000)
+    assert option_entries(page, "When should I enable RATE_MODE?")
+    assert not option_entries(page, "When should I enable RATE_MODE_AUTO?")
+    assert not option_entries(page, "When should I enable PRE-RATE_MODE?")
+    for query in ("open bin/RATE_MODE", "set RATE_MODE+AUTO"):
+        assert not option_entries(page, query)
+    assert not option_entries(page, "When should I enable rate_mode?")
+    assert not option_entries(blocks(source + "\n\n" + chapter, 1000), "RATE_MODE")
