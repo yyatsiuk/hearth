@@ -117,7 +117,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 6 | Wait for the text to stop changing, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed short delay returned a fraction of a forum thread; `networkidle` hangs on pages that never go quiet. Text-length stability adapts, and static pages finish in under half a second (section 5, Settle). |
 | 7 | Route by content type: PDFs, Office files and text never go through the HTML path | One browser path for everything | PDFs were the largest single class of failures in the setup hearth replaced. |
 | 8 | Adapters for sites with a supported data endpoint | Scraping their HTML | Each returns the whole page as data, and several (Stack Overflow, npm, PyPI after a few visits) challenge an automated browser. Reddit refuses anonymous clients on every route, so its adapter uses the OAuth API with the user's own app credentials and reports `blocked` without them. |
-| 9 | SQLite cache | Redis | No server to run. Failures are never cached and every result reports its age. |
+| 9 | SQLite cache | Redis | No server to run. Page text and URLs last 24 h by default, files and published transcripts 7 d, search queries and results 15 min. Blocks, incomplete reads, substitute copies and site 404/410s last up to 10 min. Stock lasts up to 1 min, weather alerts 30 s, forecasts 5 min and other time-sensitive records 1 min, 5 min or 1 h. |
 | 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the image, listing engines explicitly and reporting engine health on every search. |
 | 11 | Output budgets with loud truncation and `save_to` | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a cut result says so at the top and bottom and gives the next `offset`. |
 | 12 | A throwaway browser context per read, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. A throwaway context forgets a passed check, so the cookies a site sets after a person passes its check (`hearth unlock`) are kept as a pass and added to that site's fresh contexts. The recovery browser can also retain its cookie store when `[browser_recovery] profile = "persistent"`. Evals never use passes. |
@@ -1107,11 +1107,11 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   the batch says so). Clients that ask for `application/x-ndjson` receive indexed documents as
   they finish; a client whose transfer ends early keeps what it received and names what it
   did not.
-- `/v1/evidence` and `/v1/evidence-read` read with one wall-clock deadline and reserve 0.25 s
-  for the reply. They watch their connection: when the caller goes away, the search and the
-  reads are cancelled (section 10, Evidence for a question). A streamed batch does the same.
-  Other requests can finish after their caller leaves, and a finished read answers a retry
-  from the cache. SQLite commits before the reply and checks capacity on a 30 s timer.
+- `/v1/evidence` and `/v1/evidence-read` share one wall-clock deadline and reserve 0.25 s for the reply. They cancel searches and reads on disconnect (section 10, Evidence for a question), as does a streamed batch.
+  Other requests can finish after the caller leaves. A retry can use the committed reading.
+- SQLite commits readings and retained inputs before the reply (lifetimes in section 4). The 30 s timer at startup or after a write usually removes expired rows within a minute, then checks capacity.
+  Maintenance yields to writers, zeroes deleted content and truncates old WAL frames once readers release them.
+  The database, WAL, SHM and both locks are 0600. `hearth cache clear` removes readings, inputs and searches.
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.
