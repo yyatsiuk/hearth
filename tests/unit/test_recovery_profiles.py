@@ -3,9 +3,9 @@
 import json
 
 from hearth.config import paths
-from hearth.engine.browser_recovery import profiles
-from hearth.engine.browser_recovery.browser import reset_profiles
-from hearth.engine.browser_recovery.profiles import acquire_profile, profile_key, prune_profile
+from hearth.engine.challenge import profiles
+from hearth.engine.challenge.browser import reset_profiles
+from hearth.engine.challenge.profiles import acquire_profile, profile_key, prune_profile
 
 
 def test_profile_identity_separates_host_route_and_browser():

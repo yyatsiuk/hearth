@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from hearth.engine.browser_recovery import controller
+from hearth.engine.challenge import controller
 from hearth.models import Document
 
 

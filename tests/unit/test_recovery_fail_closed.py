@@ -10,7 +10,7 @@ import pytest
 from hearth.config import Settings
 from hearth.daemon.logging import JsonFormatter
 from hearth.egress.errors import EgressUnavailable
-from hearth.engine.browser_recovery import reader
+from hearth.engine.challenge import reader
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate

@@ -16,8 +16,8 @@ from playwright.async_api import async_playwright
 from hearth.config import BrowserSettings, Settings, paths
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.engine.browser.driver import ChromeManager, _alive, _finish_cleanup, hidden_launch_args
-from hearth.engine.browser_recovery.cdp import CDP
-from hearth.engine.browser_recovery.profiles import (
+from hearth.engine.challenge.cdp import CDP
+from hearth.engine.challenge.profiles import (
     ProfileLease,
     acquire_profile,
     lock_profile,

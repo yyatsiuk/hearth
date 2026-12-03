@@ -839,7 +839,7 @@ def cache_clear() -> None:
 @recovery_app.command("reset")
 def recovery_reset() -> None:
     """Delete idle recovery profiles; active readers keep their state until they finish."""
-    from hearth.engine.browser_recovery.browser import reset_profiles  # noqa: PLC0415
+    from hearth.engine.challenge.browser import reset_profiles  # noqa: PLC0415
 
     deleted, busy = _guard(lambda: asyncio.run(reset_profiles()))
     typer.echo(f"Recovery profiles deleted: {deleted}; busy: {busy}.")

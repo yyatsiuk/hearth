@@ -5,9 +5,9 @@ import time
 from contextlib import AsyncExitStack, nullcontext
 
 from hearth.config import Settings
-from hearth.engine.browser_recovery.quality import has_reading
-from hearth.engine.browser_recovery.reader import RecoveryRead, read_with_artifact
-from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S
+from hearth.engine.challenge.quality import has_reading
+from hearth.engine.challenge.reader import RecoveryRead, read_with_artifact
+from hearth.engine.challenge.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import RECOVERY_RATE_LIMIT_STEP

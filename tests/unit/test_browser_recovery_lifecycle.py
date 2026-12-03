@@ -9,7 +9,7 @@ from typing import ClassVar
 import pytest
 
 from hearth.config import Settings
-from hearth.engine.browser_recovery import reader
+from hearth.engine.challenge import reader
 from hearth.models import ScrapeOptions
 from hearth.reading.request_budget import RequestBudget, current_budget
 

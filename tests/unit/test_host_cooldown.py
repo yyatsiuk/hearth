@@ -24,7 +24,7 @@ from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
 from hearth.engine.adapters import github, official, official_urls
-from hearth.engine.browser_recovery.guard import NetworkGuard
+from hearth.engine.challenge.guard import NetworkGuard
 from hearth.engine.direct.client import DirectClient
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.output import document as document_output

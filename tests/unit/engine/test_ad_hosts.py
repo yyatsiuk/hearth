@@ -10,7 +10,7 @@ import pytest
 from hearth.config import PolicySettings, Settings
 from hearth.engine.browser.ad_hosts import NEVER_LISTED, AdBlock, listed, listed_hosts, parse_hosts
 from hearth.engine.browser.fetch import BrowserFetch
-from hearth.engine.browser_recovery.guard import NetworkGuard
+from hearth.engine.challenge.guard import NetworkGuard
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 

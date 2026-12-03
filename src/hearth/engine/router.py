@@ -53,7 +53,7 @@ from hearth.engine.browser.queue import BrowserQueue
 from hearth.engine.browser.settle import settle
 from hearth.engine.browser.shots import capture_shots, render_shots
 from hearth.engine.browser.tables import capture_table_rows
-from hearth.engine.browser_recovery.controller import (
+from hearth.engine.challenge.controller import (
     BrowserRecovery,
     failed_recovery,
     same_with_recovery,

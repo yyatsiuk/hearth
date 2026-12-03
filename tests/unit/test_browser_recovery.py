@@ -8,7 +8,7 @@ import pytest
 
 from hearth.cache.store import document_key
 from hearth.config import Settings
-from hearth.engine.browser_recovery import controller
+from hearth.engine.challenge import controller
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions

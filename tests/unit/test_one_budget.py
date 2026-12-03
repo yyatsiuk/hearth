@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from hearth.config import Settings
-from hearth.engine.browser_recovery import controller
+from hearth.engine.challenge import controller
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
