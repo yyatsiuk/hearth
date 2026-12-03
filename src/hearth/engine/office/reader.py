@@ -13,6 +13,7 @@ from datetime import datetime, time
 from typing import Any, Literal
 
 from hearth.engine.direct.client import RawResource
+from hearth.engine.html import html_markdown
 
 OfficeKind = Literal["docx", "pptx", "xlsx"]
 
@@ -122,8 +123,6 @@ def table(rows: Sequence[Sequence[object]]) -> str:
 
 def docx_markdown(body: bytes, base: str) -> str:
     import mammoth  # noqa: PLC0415 - large optional parsers load only for these files
-
-    from hearth.engine.adapters.common import html_markdown  # noqa: PLC0415
 
     # Word's Title and Subtitle styles are the document's headings in practice.
     styles = "p[style-name='Title'] => h1:fresh\np[style-name='Subtitle'] => h2:fresh"

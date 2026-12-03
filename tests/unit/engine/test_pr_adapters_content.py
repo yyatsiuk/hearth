@@ -3,7 +3,7 @@
 import pytest
 
 from hearth.engine.adapters import github, hackernews, reddit, registries, stackexchange
-from hearth.engine.adapters.common import html_markdown
+from hearth.engine.html import html_markdown
 from hearth.models import ScrapeOptions
 
 

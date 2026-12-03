@@ -4,8 +4,9 @@ from pathlib import Path
 import pytest
 
 from hearth.engine.adapters import github, hackernews, reddit, stackexchange
-from hearth.engine.adapters.common import document, html_markdown
+from hearth.engine.adapters.common import document
 from hearth.engine.adapters.source import split_front_matter
+from hearth.engine.html import html_markdown
 from hearth.models import ScrapeOptions
 from hearth.output.sections import sections
 

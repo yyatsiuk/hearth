@@ -25,6 +25,7 @@ from hearth.engine.extract.product.text_price import (
     shows_price,
 )
 from hearth.engine.extract.structured_data import schema_types
+from hearth.engine.html import html_tree
 from hearth.engine.snapshot.dom import text_content
 from hearth.engine.snapshot.page import PageSnapshot
 
@@ -264,8 +265,6 @@ def _description(value: object) -> str:
     text = scalar(value)
     if re.search(r"<(?:p|ul|div|span|br|li)\b", text, re.I):
         # The HTML fragment parser used by API readers drops active content.
-        from hearth.engine.adapters.common import html_tree  # noqa: PLC0415 - imports documents
-
         try:
             text = plain(html_tree(text[:32000], "").root)
         except (ValueError, AssertionError):

@@ -6,7 +6,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from pydantic import BaseModel, ConfigDict
 
-from hearth.engine.adapters.common import attribution, document, html_markdown, nested_comment
+from hearth.engine.adapters.common import attribution, document, nested_comment
+from hearth.engine.html import html_markdown
 from hearth.models import Document, ScrapeOptions
 
 

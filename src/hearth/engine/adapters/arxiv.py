@@ -23,9 +23,10 @@ from urllib.parse import urlencode, urlsplit
 from defusedxml.ElementTree import fromstring
 
 from hearth.engine.adapters.arxiv_subjects import SUBJECTS
-from hearth.engine.adapters.common import document, html_markdown
+from hearth.engine.adapters.common import document
 from hearth.engine.adapters.preprint_publication import doi_name, indexed_publication
 from hearth.engine.direct.client import RawResource
+from hearth.engine.html import html_markdown
 from hearth.models import Document, ScrapeOptions
 
 log = logging.getLogger(__name__)

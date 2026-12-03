@@ -3,9 +3,9 @@
 Every page here is a small hand-written copy of the structure that failed on the live site.
 """
 
-from hearth.engine.adapters.common import html_markdown
 from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.markdown import to_markdown
+from hearth.engine.html import html_markdown
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 

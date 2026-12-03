@@ -21,11 +21,11 @@ import html
 import re
 from collections.abc import Callable, Iterator
 
-from hearth.engine.adapters.common import html_tree
 from hearth.engine.content import ContentNode, ContentTree
 from hearth.engine.extract.markdown import render_marked_inline, to_markdown
 from hearth.engine.extract.markdown_math import is_math_node, tex
 from hearth.engine.extract.markdown_scripts import SCRIPT_TAGS, mark_scripts
+from hearth.engine.html import html_tree
 from hearth.models import ScrapeOptions
 
 # CommonMark 0.31 HTML block start condition 6.
