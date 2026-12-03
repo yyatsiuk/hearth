@@ -16,7 +16,7 @@ from hearth.answers.passages.more import selector_names
 from hearth.answers.passages.select import selection
 from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.adapters.release_fields import release_field_answer
-from hearth.engine.recovery.wayback import snapshot_of
+from hearth.engine.archive.wayback import snapshot_of
 from hearth.models import Document
 from hearth.output.page_downloads import downloads_line
 from hearth.output.paging import _slice

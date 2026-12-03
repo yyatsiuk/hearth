@@ -39,6 +39,7 @@ from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
+from hearth.engine.archive import routes as recovery
 from hearth.engine.browser.ad_hosts import listed_hosts
 from hearth.engine.browser.ad_notice import ad_block_notice
 from hearth.engine.browser.attachments import PendingAttachments
@@ -79,7 +80,6 @@ from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal
 from hearth.engine.ladder.signed_in import SignedIn, after_check, noted
 from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.ladder.unresolved import unresolved_step
-from hearth.engine.recovery import routes as recovery
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.engine.table.read import (
     fetch_table,

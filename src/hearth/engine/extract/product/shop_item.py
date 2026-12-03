@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from hearth.connected_browser.catalog import product_target, public_shop
-from hearth.engine.recovery import wayback
+from hearth.engine.archive import wayback
 from hearth.engine.snapshot.page import Node, text_content, walk
 from hearth.engine.urls import clean_url
 

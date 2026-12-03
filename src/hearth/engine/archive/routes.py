@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from urllib.parse import parse_qsl, urlsplit
 
 from hearth.config import RecoverySettings
-from hearth.engine.recovery import wayback, works
+from hearth.engine.archive import wayback, works
 from hearth.models import Document
 
 log = logging.getLogger(__name__)

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.recovery.wayback import (
+from hearth.engine.archive.wayback import (
     Snapshot,
     availability_url,
     parse_availability,

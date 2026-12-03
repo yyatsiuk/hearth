@@ -435,7 +435,7 @@ the profile before the recovery browser, because the public readers fail there.
 
 ### Copies
 
-After the connected read and before the paid fallback (`engine/recovery/`):
+After the connected read and before the paid fallback (`engine/archive/`):
 
 | Route | Runs when | Identity | Source |
 |---|---|---|---|
@@ -1441,7 +1441,7 @@ src/hearth/
   models.py            contracts: ScrapeOptions, Document, SearchResult, ...
   config/              settings and paths
   engine/              router.py, browser/, snapshot/, extract/, detect/, table/, pdf/, office/,
-                       video/, direct.py, http_first/, browser_recovery/, recovery/, adapters/
+                       video/, direct.py, http_first/, browser_recovery/, archive/, adapters/
   policy/, egress/     host policy, pacing, the private-network guard, routes
   cache/               SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads

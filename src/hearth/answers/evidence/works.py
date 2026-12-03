@@ -7,7 +7,7 @@ from urllib.parse import unquote, urlsplit
 
 from hearth.engine.adapters.arxiv import paper
 from hearth.engine.adapters.rxiv import record
-from hearth.engine.recovery.works import identify
+from hearth.engine.archive.works import identify
 from hearth.models import Document
 
 # The /doi/<view>/<DOI> convention also appears on publishers outside the recovery ladder.

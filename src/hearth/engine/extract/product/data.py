@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from hearth.engine.archive import wayback
 from hearth.engine.extract.product.fulfillment import stated_sku
 from hearth.engine.extract.product.shop_item import matches_page, shop_item
 from hearth.engine.extract.structured_data import ld_documents, ld_items, schema_types
-from hearth.engine.recovery import wayback
 from hearth.engine.snapshot.page import Node, PageSnapshot, text_content
 from hearth.engine.urls import clean_url
 

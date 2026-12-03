@@ -37,9 +37,9 @@ from hearth.answers.passages.preformatted import preformatted_parts
 from hearth.answers.passages.ranking import answering_rows
 from hearth.answers.passages.select import focus_or_rank, selection
 from hearth.engine.adapters.official_view import record_view
+from hearth.engine.archive.wayback import snapshot_of
 from hearth.engine.content import word_count
 from hearth.engine.document.empty_app import WARNING as EMPTY_APP
-from hearth.engine.recovery.wayback import snapshot_of
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.output.document import _line, _source, archive_label, cache_age
 from hearth.output.sections import fence_after_line

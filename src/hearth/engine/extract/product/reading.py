@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from hearth.connected_browser.catalog import public_product, public_shop
+from hearth.engine.archive import wayback
 from hearth.engine.content import plain
 from hearth.engine.extract.product.data import Item, ProductData, objects, product_data, scalar
 from hearth.engine.extract.product.fulfillment import fulfillment_fields
@@ -24,7 +25,6 @@ from hearth.engine.extract.product.text_price import (
     shows_price,
 )
 from hearth.engine.extract.structured_data import schema_types
-from hearth.engine.recovery import wayback
 from hearth.engine.snapshot.page import PageSnapshot, text_content
 
 _MAX_OFFERS = 5
