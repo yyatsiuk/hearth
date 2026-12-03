@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from hearth.answers.passages.select import select
-from hearth.engine.job_board_line import board_line, with_pointer
+from hearth.engine.extract.posting.board_line import board_line, with_pointer
 from hearth.models import Document
 
 ROWS = "\n".join(

@@ -1,6 +1,6 @@
 """A job posting's own facts, the first thing a focused reply answers from.
 
-The reader writes a posting's facts first (engine/posting_facts.py). A question for its
+The reader writes a posting's facts first (engine/extract/posting/facts.py). A question for its
 pay, dates or place is answered from them, then from the posting's own matching passages,
 never from the jobs a page lists below it: builtin.com said "Nothing matched the query"
 for "pay salary range" while its head block read "250K-280K Annually" (2026-11-26).
@@ -59,7 +59,7 @@ def own_part(rest: str) -> str:
 
 
 # The reader's own first line about what the page is (engine/empty_app.py,
-# engine/job_board_line.py) stays at the head of a focused reply that would leave it out.
+# engine/extract/posting/board_line.py) stays at the head of a focused reply.
 _NOTICE = re.compile(
     r"^(?:This page is a (?:search|booking|map) app: |This board lists \d[\d,]* jobs )[^\n]+"
 )

@@ -551,7 +551,7 @@ and address or phone, no block. An unsearched store locator says so (`empty_sear
 ### Job posting pages
 
 A single posting starts with its facts, each line from a named source, nothing estimated
-(`engine/posting_facts.py`); an expired posting says so. A board front page that lists more
+(`engine/extract/posting/facts.py`); an expired posting says so. A board front page that lists more
 jobs than were read says so (`board_list_not_read`).
 
 ### Dates

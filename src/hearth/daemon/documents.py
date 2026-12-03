@@ -11,8 +11,8 @@ from hearth.daemon.tool_support import current
 from hearth.egress.context import RouteTrace
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import selected_route_name
-from hearth.engine.job_board_line import WARNING as BOARD_LIST
-from hearth.engine.job_board_line import with_pointer
+from hearth.engine.extract.posting.board_line import WARNING as BOARD_LIST
+from hearth.engine.extract.posting.board_line import with_pointer
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE
 from hearth.ports import Gatekeeper, ScrapeEngine
@@ -28,7 +28,7 @@ from hearth.reading.pages import _route_failure, failed_document, scrape_page
 def for_caller(document: Document) -> Document:
     """A job board's line names the call that reads the whole board as this caller can make
     it: the `offers` tool when its MCP session lists it, otherwise the command, and nothing
-    when the offer kinds are not installed (engine/job_board_line.py)."""
+    when the offer kinds are not installed (engine/extract/posting/board_line.py)."""
     if BOARD_LIST not in document.diagnostics.warnings or registry.tool("offers") is None:
         return document
     call = current.get(None)

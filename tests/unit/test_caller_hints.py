@@ -235,7 +235,7 @@ def test_literal_hint_options_in_renderers_are_registered_on_their_commands() ->
         "search/output search/budget": "search batch-search scrape",
         "output/render": "map batch-scrape crawl",
         "changes/target changes/render changes/latest": "changes scrape",
-        "engine/job_board_line daemon/offer_jobs offers/jobs/contracts": "offers/job",
+        "engine/extract/posting/board_line daemon/offer_jobs offers/jobs/contracts": ("offers/job"),
         "daemon/offer_home_check": "offers/home_check",
         "daemon/offer_homes offers/homes/contracts offers/homes/render": (
             "offers/home_rent offers/home_sale"
