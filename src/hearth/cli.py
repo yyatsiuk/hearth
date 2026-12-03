@@ -740,7 +740,7 @@ def setup(
     ] = False,
 ) -> None:
     """Set up the reader and optional web search, then offer to connect agents."""
-    from hearth.setup import run_setup  # noqa: PLC0415
+    from hearth.setup.plan import run_setup  # noqa: PLC0415
 
     def run() -> int:
         try:
@@ -770,7 +770,7 @@ def doctor(
 ) -> None:
     """Show what works and how to fix missing setup."""
 
-    from hearth.doctor import diagnose, render_doctor  # noqa: PLC0415
+    from hearth.setup.doctor import diagnose, render_doctor  # noqa: PLC0415
 
     report = _guard(lambda: asyncio.run(diagnose(quick=quick, exhaustive=verbose)))
     typer.echo(render_doctor(report, compact=not verbose))

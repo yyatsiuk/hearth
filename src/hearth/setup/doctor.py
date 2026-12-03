@@ -27,9 +27,9 @@ from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model
-from hearth.setup_agents import pinned_set, registered_tool_sets
-from hearth.setup_files import docker_problem
-from hearth.stray_chrome import stray_pids
+from hearth.setup.agents import pinned_set, registered_tool_sets
+from hearth.setup.files import docker_problem
+from hearth.setup.stray_chrome import stray_pids
 
 # A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
 _OCR_CHECK_S = 90.0

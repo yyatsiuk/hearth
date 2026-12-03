@@ -8,7 +8,7 @@ import pytest
 def test_preview_and_confirmation_are_required_for_agent_file_edits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hearth import setup_agents  # noqa: PLC0415
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
 
     monkeypatch.setattr(setup_agents.Agent, "detected", property(lambda agent: agent.path.exists()))
     codex = tmp_path / ".codex/config.toml"
@@ -49,8 +49,8 @@ def test_preview_and_confirmation_are_required_for_agent_file_edits(
 def test_doctor_names_a_set_the_home_pins_only_when_it_is_not_the_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hearth import setup_agents  # noqa: PLC0415
     from hearth.config import Settings  # noqa: PLC0415
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
 
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     monkeypatch.delenv("HEARTH_MCP__TOOLS", raising=False)

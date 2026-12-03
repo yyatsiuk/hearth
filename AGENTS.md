@@ -59,6 +59,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `mcp_server.py`, `cli.py` | The two front doors; thin, they call the daemon |
 | `unlock/`, `engine/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
 | `tools/` | Tool sets, schemas and error messages shared by clients and the daemon |
+| `setup/` | Installation plans, packaged search settings, and doctor checks |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
 | `daemon/offer_*.py` | The `offers` tool: its definition, dispatch by family and argument errors, under one public read budget |
 | `cars/`, `availability/`, `homes/`, `jobs/`, `products/`, `offers.py` | Priced offers the core runs without, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |

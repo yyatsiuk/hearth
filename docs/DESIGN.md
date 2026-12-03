@@ -1129,7 +1129,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 
 - Backend: SearXNG's JSON API at `search.searxng_url`, from the packaged compose file with the
   image pinned by a dated tag and the engine list curated
-  (`src/hearth/setup_data/searxng/settings.yml`, whose comments hold the measurement behind
+  (`src/hearth/setup/data/searxng/settings.yml`, whose comments hold the measurement behind
   each engine). A query with CJK characters goes to `search.cjk_engines` when that is set.
 - Hearth asks each engine for its list separately and resolves `categories` locally. With `--site`
   it combines the operator query with the original query filtered to the site. CLI JSON includes

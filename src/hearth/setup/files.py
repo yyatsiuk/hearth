@@ -92,7 +92,7 @@ def _saved_port(path: Path) -> int | None:
 
 
 def _asset(directory: Path, name: str, disabled: tuple[str, ...] = ()) -> Asset:
-    content = files("hearth").joinpath("setup_data", *name.split("/")).read_bytes()
+    content = files("hearth.setup").joinpath("data", *name.split("/")).read_bytes()
     if disabled and name == "searxng/settings.yml":
         # keep_only limits built-ins; an explicit engine definition can add one back.
         settings = yaml.safe_load(content)

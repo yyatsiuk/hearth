@@ -39,7 +39,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from typer.testing import CliRunner
 
 import hearth.daemon.app  # noqa: F401
-from hearth import cli, doctor, mcp_server, registry
+from hearth import cli
+from hearth.setup import doctor
+from hearth import mcp_server
+from hearth import registry
 from hearth.daemon.client import reply_once
 from hearth.daemon.documents import for_caller
 from hearth.daemon.reply_protocol import ReplyCall

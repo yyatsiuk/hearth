@@ -1,8 +1,8 @@
 import pytest
 
-from hearth import doctor
 from hearth.config import Settings
 from hearth.fallback.report import CreditStatus, render_credits
+from hearth.setup import doctor
 
 
 async def test_interrupted_paid_calls_are_counted_not_failed(

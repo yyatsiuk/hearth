@@ -591,7 +591,7 @@ each response until it is back.
 
 Four general engines are on: Yahoo, DuckDuckGo (its main site), Yandex and Naver.
 Yahoo and DuckDuckGo draw on Bing's index, while Yandex and Naver crawl their own.
-`src/hearth/setup_data/searxng/settings.yml` records the measurement behind the list.
+`src/hearth/setup/data/searxng/settings.yml` records the measurement behind the list.
 
 To exclude engines, add their SearXNG names under the existing `[search]` section in
 `$HEARTH_HOME/config.toml`. For example:
@@ -619,7 +619,7 @@ Publisher lookups by `evidence` and reads of result URLs follow Hearth's host po
 
 Brave is configured but off. It has its own index, but from the connection the list was
 measured on its public site answered one query and refused the next, so it spent nearly all
-its time suspended. In a development checkout you can enable it in `src/hearth/setup_data/searxng/settings.yml` if `hearth doctor` shows it answering
+its time suspended. In a development checkout you can enable it in `src/hearth/setup/data/searxng/settings.yml` if `hearth doctor` shows it answering
 on your network. Brave's paid Search API (SearXNG's `braveapi` engine, with a key) is the
 dependable way to add its index.
 

@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 
-from hearth import doctor
 from hearth.config import Settings
 from hearth.connected_browser import presence, quota
 from hearth.connected_browser.install import install, installation_state, stage_path
@@ -13,6 +12,7 @@ from hearth.daemon.client import ServiceClient
 from hearth.daemon.paths import paths
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
+from hearth.setup import doctor
 
 SITE = "https://example-forum.com"
 

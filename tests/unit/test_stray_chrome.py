@@ -7,9 +7,9 @@ from unittest.mock import Mock
 
 import psutil
 
-from hearth import doctor
 from hearth.daemon.processes import OwnedProcess, identify
-from hearth.stray_chrome import stray
+from hearth.setup import doctor
+from hearth.setup.stray_chrome import stray
 
 
 def test_identify_requires_browser_executable_and_exact_flag(tmp_path: Path) -> None:

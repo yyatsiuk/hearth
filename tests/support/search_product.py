@@ -128,7 +128,7 @@ def cli(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
 def doctor_canary(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     code = """
 import asyncio
-import hearth.doctor as doctor
+import hearth.setup.doctor as doctor
 async def local(settings):
     return [], True
 async def scrape():

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 if TYPE_CHECKING:
-    from hearth.setup_config import ConfigFile
+    from hearth.setup.config import ConfigFile
 
 app = typer.Typer(
     no_args_is_help=True, help="Connect a Chrome profile for explicit signed-in reads."
@@ -73,8 +73,8 @@ def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
     from hearth.connected_browser.install import install, uninstall  # noqa: PLC0415
     from hearth.daemon.one_shot import DaemonUnavailable, ServiceError  # noqa: PLC0415
     from hearth.daemon.paths import paths  # noqa: PLC0415
-    from hearth.setup_config import ConfigFile  # noqa: PLC0415
-    from hearth.setup_files import setup_lock  # noqa: PLC0415
+    from hearth.setup.config import ConfigFile  # noqa: PLC0415
+    from hearth.setup.files import setup_lock  # noqa: PLC0415
 
     enabled = state is Access.ON
     if not enabled and chrome_user_data_dir is not None:
