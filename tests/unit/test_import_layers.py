@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from hearth import registry
-from tests.support.import_graph import Edge, adjacency, imports, modules, reachable
+from tests.support.import_graph import Edge, adjacency, imports, modules, offer_module, reachable
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -136,11 +136,13 @@ def edges() -> list[Edge]:
 
 def test_the_core_imports_no_offer_module(edges: list[Edge]) -> None:
     # Include annotations and deferred imports. Only the registration call may cross the seam.
-    crossings = [
-        e for e in edges if not registry.offer_module(e.source) and registry.offer_module(e.target)
-    ]
+    crossings = [e for e in edges if not offer_module(e.source) and offer_module(e.target)]
+    for e in edges:
+        assert offer_module(e.target) == registry.offer_module(e.target), str(e)
     assert [e for e in crossings if not e.registration] == [], "\n".join(map(str, crossings))
-    assert [(e.source, e.target) for e in crossings] == [("hearth.registry", "hearth.offers")]
+    assert [(e.source, e.target) for e in crossings] == [("hearth.registry", "hearth.offers")], (
+        "\n".join(map(str, crossings))
+    )
 
 
 def test_engine_imports_neither_front_end(edges: list[Edge]) -> None:
@@ -148,7 +150,7 @@ def test_engine_imports_neither_front_end(edges: list[Edge]) -> None:
         e
         for e in edges
         if e.source.split(".")[:2] == ["hearth", "engine"]
-        and e.target.split(".")[1:2] in (["cli"], ["mcp"])
+        and e.target.split(".")[1:2] in (["cli"], ["mcp"], ["mcp_server"])
     ]
     assert not forbidden, "\n".join(map(str, forbidden))
 
@@ -183,3 +185,25 @@ def test_layers_import_downward(edges: list[Edge]) -> None:
         [e for e in edges if e.scope != "typing" and layer(e.source) < layer(e.target)],
         ALLOWED_UPWARD,
     )
+
+
+def test_literal_imports_of_optional_modules_are_visible_even_if_absent(tmp_path: Path) -> None:
+    package = tmp_path / "hearth"
+    package.mkdir()
+    (package / "caller.py").write_text(
+        "from importlib import import_module as load\n"
+        "from typing import TYPE_CHECKING as checking\n"
+        "if checking:\n"
+        "    from hearth.daemon import offer_missing\n"
+        "if __name__ == '__main__':\n"
+        "    load(name='hearth.offers')\n"
+        "def later():\n"
+        "    load('.offers.missing', package=__package__)\n"
+        "    import hearth.offers.absent\n"
+    )
+    assert [(e.scope, e.target, e.line) for e in imports(modules(tmp_path))] == [
+        ("typing", "hearth.daemon.offer_missing", 4),
+        ("main", "hearth.offers", 6),
+        ("nested", "hearth.offers.missing", 8),
+        ("nested", "hearth.offers.absent", 9),
+    ]
