@@ -43,6 +43,7 @@ from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.browser import ChromeManager
+from hearth.engine.browser_attachments import PendingAttachments
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_queue import BrowserQueue
@@ -196,6 +197,7 @@ class Engine:
         self._failures = RecentFailures()
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self._browser_queue = BrowserQueue()
+        self._attachments = PendingAttachments()
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
         self.direct = DirectClient(self.gate)
@@ -228,14 +230,17 @@ class Engine:
     async def close(self) -> None:
         # Background comparisons may hold a browser page; stop them before the browser.
         await self.http_first.close()
-        await self.browser.close()
-        await self.proxy_browser.close()
-        await self.direct.close()
-        await self._api_data.close()
-        await self._public_html.close()
-        await self._fallback.close()
-        if self._owns_cache and isinstance(self.cache, SQLiteCache):
-            await self.cache.close()
+        try:
+            await self._attachments.close()
+        finally:
+            await self.browser.close()
+            await self.proxy_browser.close()
+            await self.direct.close()
+            await self._api_data.close()
+            await self._public_html.close()
+            await self._fallback.close()
+            if self._owns_cache and isinstance(self.cache, SQLiteCache):
+                await self.cache.close()
 
     @asynccontextmanager
     async def operation(self) -> AsyncIterator[None]:
@@ -1211,6 +1216,7 @@ class Engine:
                 budget=budget,
                 proxy=proxy,
                 abort=partial(manager.abort, page.context.browser),
+                attachments=self._attachments,
                 prefetched=prefetched,
                 ad_hosts=ad_hosts,
                 release_turn=release_turn,

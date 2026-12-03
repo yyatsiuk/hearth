@@ -20,6 +20,7 @@ from hearth.egress.browser import BrowserRouting
 from hearth.egress.errors import EgressUnavailable, OriginRefused
 from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser import _bounded_close, _finish_cleanup
+from hearth.engine.browser_attachments import PendingAttachments
 from hearth.engine.cdp_targets import Session, TargetGuard
 from hearth.engine.detect import detect
 from hearth.engine.direct import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
@@ -89,6 +90,7 @@ class BrowserFetch:
         budget: RequestBudget | None = None,
         proxy: ProxyBridge | None = None,
         abort: Callable[[], Awaitable[bool]] | None = None,
+        attachments: PendingAttachments | None = None,
         prefetched: RawResource | None = None,
         ad_hosts: frozenset[str] = frozenset(),
         release_turn: Callable[[], None] | None = None,
@@ -103,6 +105,7 @@ class BrowserFetch:
         self._document_requests = 0
         self._budget = budget
         self._abort = abort
+        self._attachments = attachments if attachments is not None else PendingAttachments()
         self._prefetched = prefetched
         self._release_turn = release_turn
         self._original_redirect = original_redirect.get()
@@ -177,7 +180,7 @@ class BrowserFetch:
         try:
             self._browser_session = await asyncio.shield(opening)
         except asyncio.CancelledError:
-            await _finish_cleanup(self._discard_attachment(opening))
+            await _finish_cleanup(self._attachments.discard(opening))
             raise
         info = await self.session.send("Target.getTargetInfo")
         await self._targets.block_shared_workers(
@@ -207,17 +210,6 @@ class BrowserFetch:
         if self._feedback and not self._observed and len(exc) > 1:
             self._feedback.failure(exc[1] if isinstance(exc[1], BaseException) else None)
         await _finish_cleanup(self._cleanup())
-
-    async def _discard_attachment(self, opening: asyncio.Task[CDPSession]) -> None:
-        async def detach() -> None:
-            try:
-                session = await opening
-                await session.detach()
-            except Error as error:
-                log.debug("Browser attachment already closed: %s", error)
-
-        if not await _bounded_close(detach(), "pending browser attachment") and self._abort:
-            await self._abort()
 
     async def _cleanup(self) -> None:
         # Keep admission active until the throwaway context can no longer issue requests.
