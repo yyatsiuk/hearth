@@ -39,12 +39,11 @@ def identify(process: psutil.Process, custom_executable: Path | None = None) -> 
     args = process.cmdline()
     executable = Path(process.exe())
     name = executable.name.lower()
-    if (
-        name.startswith("python")
-        and len(args) == 5
-        and args[1:4] == ["-m", "hearth.daemon", "--home"]
+    if name.startswith("python") and args[1:-1] in (
+        ["-m", "hearth.daemon", "--home"],  # Daemon started before safe-path launches.
+        ["-P", "-m", "hearth.daemon", "--home"],
     ):
-        home = Path(args[4])
+        home = Path(args[-1])
         if not home.is_absolute():
             home = Path(process.cwd()) / home
         return OwnedProcess(process, home.resolve(), "hearth daemon")

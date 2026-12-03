@@ -63,7 +63,7 @@ __all__ = [
 
 def hearth_home() -> Path:
     """Directory for all runtime state. Nothing is written outside it."""
-    return Path(os.environ.get("HEARTH_HOME", "~/.hearth")).expanduser()
+    return Path(os.environ.get("HEARTH_HOME", "~/.hearth")).expanduser().absolute()
 
 
 class _Section(BaseModel):

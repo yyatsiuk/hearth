@@ -16,6 +16,8 @@ from pathlib import Path
 from pypdfium2 import PdfiumError
 
 from hearth.config import paths
+from hearth.config.child import child_context
+from hearth.config.private_files import private_directory, private_file_opener
 from hearth.engine.content import content_units
 from hearth.engine.direct.raw_resource import RawResource
 from hearth.engine.extract.doc_stats import stats
@@ -213,9 +215,10 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
 
 def save_bytes(raw: RawResource, suffix: str) -> Path:
     root = paths().out_dir
-    root.mkdir(parents=True, exist_ok=True)
+    private_directory(root)
     path = root / (hashlib.sha256(raw.body).hexdigest()[:24] + suffix)
-    path.write_bytes(raw.body)
+    with open(path, "wb", opener=private_file_opener) as output:
+        output.write(raw.body)
     return path
 
 
@@ -401,21 +404,22 @@ def read_pdf(
 
         deadline = request_deadline(time.monotonic() + PDF_TIMEOUT_S)
     root = paths().home / "run" / "pdf"
-    root.mkdir(parents=True, exist_ok=True)
+    private_directory(root)
     base = _base(raw)
     with tempfile.TemporaryDirectory(dir=root) as temporary:
         directory = Path(temporary)
-        raw.save(directory / "input")
+        raw.save(directory / "input", opener=private_file_opener)
         remaining = deadline - time.monotonic() - 0.05
         if remaining <= 0:
             return _failure(base, "timeout", "PDF parsing timed out")
         # The worker gets a wall-clock deadline: monotonic clocks are not shared by processes.
         stop = time.time() + remaining
         with (
-            (directory / "stderr.txt").open("wb") as errors,
+            open(directory / "stderr.txt", "wb", opener=private_file_opener) as errors,
             subprocess.Popen(  # noqa: S603 - fixed interpreter/module, generated local path
                 [
                     sys.executable,
+                    "-P",
                     "-m",
                     "hearth.engine.pdf.reader",
                     str(directory),
@@ -426,6 +430,8 @@ def read_pdf(
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=errors,
+                umask=0o077,  # The parser also writes its result and optional font warning.
+                **child_context(),
             ) as process,
         ):
             try:
