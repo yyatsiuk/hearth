@@ -7,13 +7,18 @@ from pathlib import Path
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import _write, stage_path
 from hearth.connected_browser.protocol import BUILD_PATTERN, BuildReport
+from hearth.models import BlockInfo
 
 logger = logging.getLogger(__name__)
-FILTER_UPDATE = (
-    "Chrome is running an older extension. Run hearth browser install. The connected profile "
-    "reloads automatically. If this message remains, click Reload on the Hearth card in "
-    "chrome://extensions, then retry."
+FILTER_UPDATE_BLOCK = BlockInfo(
+    kind="connected_extension_update",
+    evidence="Chrome is running an older extension.",
+    suggestion=(
+        "Run hearth browser install. The connected profile reloads automatically. If this "
+        "message remains, click Reload on the Hearth card in chrome://extensions, then retry."
+    ),
 )
+FILTER_UPDATE = f"{FILTER_UPDATE_BLOCK.evidence} {FILTER_UPDATE_BLOCK.suggestion}"
 UNCONFIRMED = (
     "Chrome has not confirmed the staged extension build. Hearth requests one reload per build. "
     "If this persists, check the loaded folder and errors on the Hearth card in chrome://extensions."

@@ -11,6 +11,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
 from hearth.daemon.client import ServiceClient
 from hearth.models import ScrapeOptions
+from hearth.output.document import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.setup import doctor
 
@@ -276,4 +277,15 @@ async def test_running_extension_without_resource_filter_explains_the_upgrade(
     assert note and note.warning and note.detail in line
     failed = await browser.scrape(SITE, ScrapeOptions(timeout_s=1))
     assert failed.status == "blocked" and failed.error == note.detail
+    reply = render_document(failed)
+    assert (
+        "Evidence: Chrome is running an older extension.\nNext step: Run hearth browser install."
+        in reply
+    )
+    assert "then retry." in reply and "Do not retry" not in reply
     assert browser._commands.empty()
+
+    await browser.close()
+    browser.connect(Hello(version=1, connected=True))
+    denied = await browser.scrape(SITE, ScrapeOptions(timeout_s=1))
+    assert denied.status == "blocked" and "Do not retry with this tool" in render_document(denied)

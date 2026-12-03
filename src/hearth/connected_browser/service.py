@@ -36,7 +36,12 @@ from hearth.connected_browser.protocol import (
 )
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
-from hearth.connected_browser.updates import FILTER_UPDATE, ExtensionUpdate, staged_build
+from hearth.connected_browser.updates import (
+    FILTER_UPDATE,
+    FILTER_UPDATE_BLOCK,
+    ExtensionUpdate,
+    staged_build,
+)
 from hearth.engine.browser.driver import _finish_cleanup
 from hearth.engine.detect.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
@@ -476,16 +481,20 @@ class ConnectedBrowser:
             }
         )
 
-    def _access_error(self, url: str) -> str | None:
+    def _access_error(self, url: str) -> Document | None:
         if self.update.needs_resource_filter:
-            return FILTER_UPDATE
+            return _failure(url, FILTER_UPDATE, "blocked").model_copy(
+                update={"block": FILTER_UPDATE_BLOCK}
+            )
         if self._protected(url):
-            return "Protected host excluded from connected reads"
+            return _failure(url, "Protected host excluded from connected reads", "blocked")
         if self._granted(url):
             return None
         if self.gate.settings.connected_any_site.enabled:
-            return "Any-site access unconfirmed. Check hearth browser status."
-        return f"{normalize_origin(url)} is not allowed. {ALLOW}"
+            return _failure(
+                url, "Any-site access unconfirmed. Check hearth browser status.", "blocked"
+            )
+        return _failure(url, f"{normalize_origin(url)} is not allowed. {ALLOW}", "blocked")
 
     async def _preflight(
         self, url: str, options: ScrapeOptions, automatic: bool, after: After
@@ -498,8 +507,8 @@ class ConnectedBrowser:
             )
         if not self._available():
             return _failure(url, CONNECT)
-        if error := self._access_error(url):
-            return _failure(url, error, "blocked")
+        if refused := self._access_error(url):
+            return refused
         admission = await self.gate.allows_connected(url)
         if not admission.allowed or (
             automatic
