@@ -7,6 +7,7 @@ from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 from hearth.caller import words
 from hearth.policy import normalize_url
 from hearth.sections import fence_after_line, sections
+from hearth.untrusted_line import untrusted_line
 
 # Consume inline code first: a Markdown link written inside it is an example.
 _LINK = re.compile(
@@ -110,7 +111,7 @@ def data_downloads(markdown: str, page_url: str) -> tuple[tuple[str, str], ...]:
         in_downloads = any(start <= match.start() < end for start, end in regions)
         if (rank := _rank(url, label, page.hostname, in_downloads)) is not None:
             # The line sits outside the untrusted block: keep only a short label.
-            found[address] = rank, " ".join(label.split())[:30]
+            found[address] = rank, untrusted_line(label, 30)
     ranked = sorted(found.items(), key=lambda item: item[1][0])
     # If a table is offered, keep the instruction about its values focused on those links.
     candidates = [(addr, item) for addr, item in ranked if item[0] < 2] or ranked

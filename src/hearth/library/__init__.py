@@ -7,8 +7,10 @@ from pathlib import Path
 
 from hearth.caller import words
 from hearth.config import LibrarySettings
+from hearth.document_output import _delimiters
 from hearth.library.index import Hit, LibraryIndex, SearchHits
 from hearth.library.layout import Mirror, current, enforce_budget, pinned, prune, write_guide
+from hearth.untrusted_line import untrusted_line
 
 
 def maintain(library: Path, settings: LibrarySettings, keep: Path | None = None) -> list[Mirror]:
@@ -54,13 +56,17 @@ def render_hits(query: str, result: SearchHits, library: Path) -> str:
             "Search the web with hearth search WORDS.",
         )
     lines += [f"{len(hits)} sections for {query!r} in {library} (read only the listed lines):", ""]
+    # Headings, addresses and snippets come from mirrored third-party pages.
+    opening, closing = _delimiters("mirrored page text")
+    lines.append(opening)
     for number, hit in enumerate(hits, 1):
         lines += [
-            f"{number}. {hit.heading or hit.url}",
+            f"{number}. {untrusted_line(hit.heading or hit.url, 200)}",
             f"   {hit.path}:{hit.first}-{hit.last}",
-            f"   {hit.url}",
-            f"   {hit.snippet[:300]}",
+            f"   {untrusted_line(hit.url, 300)}",
+            f"   {untrusted_line(hit.snippet, 300)}",
         ]
+    lines.append(closing)
     return "\n".join(lines)
 
 

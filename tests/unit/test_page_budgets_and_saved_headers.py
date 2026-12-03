@@ -41,7 +41,7 @@ def test_single_saved_scrape_retains_header_without_batch_heading(tmp_path: Path
     assert result.exit_code == 0, result.output
     assert not result.stdout.startswith("## 1\n"), result.output
     assert result.stdout.startswith(f"URL: {source.as_uri()}\n")
-    assert "Title: source.txt" in result.stdout
+    assert 'Title: "source.txt"' in result.stdout
     assert "Status: ok" in result.stdout and "via direct" in result.stdout
     assert f"Saved: {destination}" in result.stdout
     assert "page content (untrusted" not in result.stdout

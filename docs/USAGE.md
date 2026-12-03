@@ -212,7 +212,7 @@ A read opens with a header that says how the page was read and where to continue
 ```text
 $ hearth scrape https://docs.python.org/3/library/asyncio-task.html
 URL: https://docs.python.org/3/library/asyncio-task.html
-Title: Coroutines and tasks — Python 3.15.2 documentation
+Title: "Coroutines and tasks — Python 3.15.2 documentation"
 Network route: direct
 Status: ok · html via browser · 6,115 words · fetched 2026-11-20 03:41 UTC
 Showing characters 0-29,975 of 59,304. Continue with offset=29975.

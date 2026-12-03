@@ -32,6 +32,7 @@ from hearth.sections import locate, render_outline, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.table_hints import next_row, row_hints
 from hearth.temporal import document_dates, document_period, requested_period
+from hearth.untrusted_line import untrusted_line
 from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation, marked_incomplete
 
 
@@ -286,7 +287,10 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
             "The .pdf address led to an HTML page. This reading contains that page's text."
         )
     if doc.title and record_view(doc) is None:
-        lines.append(f"Title: {_bounded(_line(doc.title), 320)}")
+        # A quoted, single, capped line: the title is page text printed above the block.
+        lines.append(
+            "Title: " + json.dumps(_bounded(untrusted_line(doc.title), 320), ensure_ascii=False)
+        )
     if instead:
         lines.append(f"Read instead: {_line(instead)}")
     elif doc.ok and doc.tier == "fallback":
@@ -361,15 +365,21 @@ def render_outline_document(doc: Document, section: str | None = None) -> str:
         outline = render_outline(doc, sections(doc.markdown), section)
     except ValueError as exc:
         outline = _bounded(f"Section: {_line(str(exc))}")
-        if record_view(doc) is None:
-            return "\n".join([*lines, outline])
-    return "\n".join([*lines, "", *_record_content(outline, record_view(doc))])
+    record = record_view(doc)
+    block = _record_content(outline, record) if record else _outline_block(outline)
+    return "\n".join([*lines, "", *block])
 
 
 def _record_content(content: str, record: RecordView | None) -> list[str]:
     if record is None:
         return [content]
     opening, closing = _delimiters("page content")
+    return [opening, content, closing]
+
+
+def _outline_block(content: str) -> list[str]:
+    """An outline is the page's own headings; it never travels outside the untrusted markers."""
+    opening, closing = _delimiters("page outline")
     return [opening, content, closing]
 
 
@@ -586,7 +596,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     evidence = block.evidence if block else doc.error
     result = [status + _status_routes(doc)]
     if evidence:
-        result.append(f"Evidence: {_line(evidence)}")
+        result.append(f"Evidence: {untrusted_line(evidence, 600)}")
     # Some readers store the response header separately from their refusal message.
     if (
         block

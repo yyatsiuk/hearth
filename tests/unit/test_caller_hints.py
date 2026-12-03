@@ -70,6 +70,8 @@ def _check(surface: Surface, command: str, hint: str) -> None:
         assert not _FLAG.search(hint)
         specs = {t["name"]: t["inputSchema"]["properties"] for t in catalog("all").tools}
         for line in hint.splitlines():
+            if line.startswith(("--- page ", "--- end of page ")):  # delimiter lines, not hints
+                continue
             target = "scrape" if "scrape(" in line or "Call scrape" in line else command
             keys = re.findall(r"\b([a-z][a-z_]+)(?==)", line)
             keys += re.findall(r"\b([a-z]+_[a-z]+)\b", line.replace("home_check", ""))
