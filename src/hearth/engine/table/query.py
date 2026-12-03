@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import NamedTuple
 
 from hearth.engine.table.bind import Binding, bindings
-from hearth.keyed_rows import parts
+from hearth.engine.table.keyed_rows import parts
 from hearth.text.match_text import compatible
 
 _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")

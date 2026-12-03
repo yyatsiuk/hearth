@@ -16,8 +16,8 @@ from hearth.answers.data.dates import (
 )
 from hearth.answers.data.json_terms import singular
 from hearth.answers.data.shape import MAX_FIELD_CHARS, MAX_ROWS, PREVIEW_CHARS, at_path, preview
-from hearth.keyed_rows import KeyGroups, alternate, missing, names
-from hearth.keyed_rows import parts as question_parts
+from hearth.engine.table.keyed_rows import KeyGroups, alternate, missing, names
+from hearth.engine.table.keyed_rows import parts as question_parts
 from hearth.search.words import tokens
 from hearth.structured.tree import (
     Array,

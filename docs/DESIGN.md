@@ -297,7 +297,7 @@ exceptions. The ladder, inside one deadline:
 Status is evidence, not a verdict: a full article served with HTTP 521 is `ok` with a
 warning, and 404 or 410 with an empty body is still `not_found`. A service's JSON error is
 shown with its status and up to 300 characters of its message; one that names an unknown
-column gets a next step that lists the columns (`engine/column_errors.py`).
+column gets a next step that lists the columns (`engine/table/column_errors.py`).
 
 **PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `engine/pdf/layout.py`
 builds lines and blocks from positioned characters. Bookmarks and printed heading series supply the outline. Tables
@@ -907,7 +907,7 @@ body received. A site adapter's own view is not JSON content and reads as it is.
 
 **Data files.** CSV, TSV, XLSX, zipped and gzipped data addresses are tables
 (`delimited.py`, `engine/table/text.py`, `engine/table/header.py`, `engine/table/archive.py`, `engine/table/rows.py`,
-`engine/table/bind.py`, `keyed_rows.py`). A text body is a table when most of its first 200 records
+`engine/table/bind.py`, `engine/table/keyed_rows.py`). A text body is a table when most of its first 200 records
 share one width under `,`, tab, `;` or `|` (2 when the server calls it CSV, 3 otherwise, so a
 log is not a table). The header is the first of the top 64 rows filling half the widest row,
 so a title block above it is skipped. A read with a question streams the whole file to a

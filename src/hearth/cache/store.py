@@ -114,7 +114,7 @@ _READER_FILES = (
     "answers/data/shape.py",
     "structured/tree.py",
     "answers/data/json_terms.py",
-    "keyed_rows.py",
+    "engine/table/keyed_rows.py",
     "text/match_text.py",
     "text/ordinals.py",
     "output/paging.py",
