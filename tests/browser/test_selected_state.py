@@ -4,7 +4,7 @@ import pytest
 
 from conftest import PAGES
 from hearth.config import Settings
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.router import Engine
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import ScrapeOptions

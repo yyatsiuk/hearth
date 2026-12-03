@@ -13,7 +13,7 @@ from hearth.daemon.schemas import BatchRequest
 from hearth.engine.adapters.common import document as adapter_document
 from hearth.engine.direct.client import RawResource
 from hearth.engine.direct.resources import from_raw
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import CrawlOptions, ScrapeOptions
 from hearth.output.render import render_batch, render_document, save_document

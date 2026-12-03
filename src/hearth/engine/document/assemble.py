@@ -9,9 +9,9 @@ from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect.consent_dialog import has_page_body, without_consent
 from hearth.engine.detect.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.detect.verdict import detect, unreadable_body
-from hearth.engine.empty_app import WARNING as EMPTY_APP
-from hearth.engine.empty_app import empty_app
-from hearth.engine.empty_article import unrendered_article
+from hearth.engine.document.empty_app import WARNING as EMPTY_APP
+from hearth.engine.document.empty_app import empty_app
+from hearth.engine.document.empty_article import unrendered_article
 from hearth.engine.extract.content_images import content_images
 from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API

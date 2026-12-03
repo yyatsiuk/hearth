@@ -68,7 +68,7 @@ from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource,
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.direct.served_html import read_served
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst

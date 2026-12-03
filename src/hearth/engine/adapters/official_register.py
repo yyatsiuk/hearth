@@ -16,7 +16,7 @@ from hearth.engine.adapters.official_urls import REGISTER, Record, target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS, record_view
 from hearth.engine.content import ContentNode, plain
 from hearth.engine.direct.client import RawResource
-from hearth.engine.documents import stats
+from hearth.engine.document.assemble import stats
 from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.models import Document, ScrapeOptions

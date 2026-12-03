@@ -31,7 +31,7 @@ from hearth.engine.adapters import (
 from hearth.engine.adapters.official_view import SUMMARY_CHARS, record_view
 from hearth.engine.adapters.release_fields import release_field_answer, release_values
 from hearth.engine.direct.client import RawResource
-from hearth.engine.documents import stats
+from hearth.engine.document.assemble import stats
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.reading.focus import current_focus
 

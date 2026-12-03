@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime
 
 from hearth.engine.direct.client import RawResource
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import Document, ScrapeOptions
 from hearth.output.document import render_document

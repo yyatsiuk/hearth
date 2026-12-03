@@ -58,7 +58,7 @@ def own_part(rest: str) -> str:
     return rest[: found.start()].rstrip() if found else rest
 
 
-# The reader's own first line about what the page is (engine/empty_app.py,
+# The reader's own first line about what the page is (engine/document/empty_app.py,
 # engine/extract/posting/board_line.py) stays at the head of a focused reply.
 _NOTICE = re.compile(
     r"^(?:This page is a (?:search|booking|map) app: |This board lists \d[\d,]* jobs )[^\n]+"

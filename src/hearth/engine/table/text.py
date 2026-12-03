@@ -14,7 +14,7 @@ from hearth.cache.store import SQLiteCache
 from hearth.config import hearth_home
 from hearth.config.private_files import private_directory
 from hearth.engine.direct.client import RawResource
-from hearth.engine.documents import stats
+from hearth.engine.document.assemble import stats
 from hearth.engine.table import read as table_read
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import DocumentCache, Gatekeeper

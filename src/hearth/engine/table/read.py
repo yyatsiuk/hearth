@@ -22,7 +22,7 @@ from hearth.engine.direct import client as direct
 from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, content_kind
 from hearth.engine.direct.inflate import body_encoding
 from hearth.engine.direct.resources import from_raw
-from hearth.engine.documents import stats
+from hearth.engine.document.assemble import stats
 from hearth.engine.table.archive import GZIP_MAGIC, data_zip, size_text, zip_kind
 from hearth.engine.table.errors import (
     TRANSFER_LIMIT,

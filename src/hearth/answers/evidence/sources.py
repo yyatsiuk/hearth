@@ -38,7 +38,7 @@ from hearth.answers.passages.ranking import answering_rows
 from hearth.answers.passages.select import focus_or_rank, selection
 from hearth.engine.adapters.official_view import record_view
 from hearth.engine.content import word_count
-from hearth.engine.empty_app import WARNING as EMPTY_APP
+from hearth.engine.document.empty_app import WARNING as EMPTY_APP
 from hearth.engine.recovery.wayback import snapshot_of
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.output.document import _line, _source, archive_label, cache_age
@@ -528,7 +528,7 @@ _EMPTY_TEXT = BlockInfo(
 
 
 def usable(docs: Sequence[Document], *, named: bool = False) -> list[Document]:
-    """A search app read before anything was searched is no reading (engine/empty_app.py).
+    """A search app read before anything was searched is no reading (engine/document/empty_app.py).
 
     Its "no results" line was nearly reported as "no 24-hour pharmacy in Denver"
     (2026-11-26); an evidence reply lists such a page as unread instead of quoting it.

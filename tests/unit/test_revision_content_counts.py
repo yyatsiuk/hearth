@@ -6,7 +6,7 @@ import pytest
 from hearth.cache.store import SQLiteCache
 from hearth.engine.direct.client import RawResource
 from hearth.engine.direct.resources import from_raw
-from hearth.engine.documents import from_snapshot, stats
+from hearth.engine.document.assemble import from_snapshot, stats
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import ScrapeOptions
 from tests.support.pdf_builder import PdfBuilder

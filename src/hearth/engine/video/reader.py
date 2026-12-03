@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 from hearth.egress.errors import EgressUnavailable
 from hearth.engine.direct.client import TEXT_CAP
-from hearth.engine.documents import stats
+from hearth.engine.document.assemble import stats
 from hearth.engine.video.transcript import (
     Chapter,
     Cue,

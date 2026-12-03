@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.extract.drawn_tables import normalize_div_table
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions

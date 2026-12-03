@@ -78,7 +78,9 @@ def test_a_shop_page_keeps_its_availability_and_loses_the_readers_place(
 def test_a_place_named_for_another_reason_stays(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     url, html = UNCHANGED[name]
     doc = reading(html, url=url)
-    monkeypatch.setattr("hearth.engine.documents.withhold_own_place", lambda root, url: (root, 0))
+    monkeypatch.setattr(
+        "hearth.engine.document.assemble.withhold_own_place", lambda root, url: (root, 0)
+    )
     assert doc.markdown == reading(html, url=url).markdown
     assert "00000" in doc.markdown and not any("own_place" in w for w in doc.diagnostics.warnings)
 

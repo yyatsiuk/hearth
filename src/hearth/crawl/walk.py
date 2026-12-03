@@ -17,7 +17,7 @@ from hearth.reading.pages import save_page, scrape_page
 if TYPE_CHECKING:
     from hearth.crawl.run import CrawlContext
 
-# Pages below this are warned thin (engine/documents.py); short bodies such as a bare
+# Pages below this are warned thin (engine/document/assemble.py); short bodies such as a bare
 # "Redirecting" page may legitimately repeat, and repeating them costs little.
 SAME_TEXT_MIN_WORDS = 50
 _LINK_TARGET = re.compile(r"\]\([^)]*\)")

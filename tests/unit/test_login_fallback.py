@@ -8,7 +8,7 @@ from hearth.config import ConnectedBrowserSettings, HostPolicy, PolicySettings, 
 from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.protocol import Authorize, Failure, Hello
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from hearth.answers.passages.blocks import blocks
 from hearth.answers.passages.select import select
 from hearth.answers.passages.units import units
-from hearth.engine.documents import stats
+from hearth.engine.document.assemble import stats
 from hearth.models import Document
 from hearth.output.batch import render_batch
 

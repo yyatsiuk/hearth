@@ -26,7 +26,7 @@ from pathlib import Path
 import yaml
 
 from hearth.answers.evidence.compose import render as render_evidence
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.output.batch import render_batch

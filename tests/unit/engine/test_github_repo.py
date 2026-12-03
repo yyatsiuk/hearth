@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from hearth.engine.adapters.github_repo import homepage
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document, ScrapeOptions
 from hearth.output.sections import sections

@@ -6,7 +6,7 @@ import pytest
 from hearth.config import BrowserSettings, SettleSettings
 from hearth.engine.browser.driver import hidden_launch_args
 from hearth.engine.browser.settle import GLANCE_MAX_S, Sample, SettleState, advance, glance_settings
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import PageSnapshot, decode_snapshot
 from hearth.models import ScrapeOptions
 

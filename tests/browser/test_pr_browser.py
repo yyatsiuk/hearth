@@ -9,7 +9,7 @@ from hearth.config import BrowserSettings, Settings, SettleSettings
 from hearth.engine import Engine
 from hearth.engine.browser.chrome import discover_chrome
 from hearth.engine.browser.settle import settle
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import capture
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate

@@ -30,7 +30,7 @@ from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S, close_within
 from hearth.engine.detect.checks import CHECK_CLEARS_S
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.policy.gate import normalize_url

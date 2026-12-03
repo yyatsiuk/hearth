@@ -68,7 +68,7 @@ def test_a_price_index_is_not_a_money_question() -> None:
 
 def test_a_search_app_that_searched_nothing_is_not_quoted_as_an_answer() -> None:
     # A store locator read before any search says "no results"; that is no answer
-    # (engine/empty_app.py: Walgreens and CVS locators, 2026-11-26).
+    # (engine/document/empty_app.py: Walgreens and CVS locators, 2026-11-26).
     question = "Which pharmacies in the county are open 24 hours?"
     listing = SearchResponse(
         query=question,

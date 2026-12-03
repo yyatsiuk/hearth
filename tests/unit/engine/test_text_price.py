@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.engine.direct.client import RawResource
-from hearth.engine.documents import from_snapshot
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.extract.product.text_price import amounts
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import Document, ScrapeOptions
