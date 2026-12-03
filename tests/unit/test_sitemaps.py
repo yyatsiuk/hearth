@@ -418,3 +418,60 @@ async def test_a_named_sitemap_that_fails_is_reported() -> None:
     result = await found(reader_for(handle))
     assert result.urls == (ROOT + "a",)
     assert result.notes == ("https://docs.example/server-sitemap.xml could not be read: HTTP 503.",)
+
+
+def _entity_sitemap(levels: int = 1) -> str:
+    """A urlset whose `<loc>` is an internal entity, nested `levels` deep (x10 per level)."""
+    entities = ['<!ENTITY e0 "https://docs.example/aaaaaaaaaa">']
+    entities += [f'<!ENTITY e{n} "{f"&e{n - 1};" * 10}">' for n in range(1, levels + 1)]
+    return (
+        f"<?xml version='1.0'?><!DOCTYPE urlset [{''.join(entities)}]>"
+        f"<urlset><url><loc>&e{levels};</loc></url></urlset>"
+    )
+
+
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be", "utf-16", "utf-32-le", "cp037"])
+def test_entities_are_refused_in_every_encoding(codec: str) -> None:
+    """A guard that scans for ASCII `<!ENTITY` never sees it in UTF-16 (706 bytes became 1 MB)."""
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(_entity_sitemap(5).encode(codec))
+    read = stream.finish()
+    assert read.urls == () and read.kind == "none"
+
+
+def test_declared_foreign_encoding_is_refused_even_without_a_dtd() -> None:
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(b"<?xml version='1.0' encoding='cp037'?><urlset><url><loc>https://docs.example/a")
+    stream.feed(b"</loc></url></urlset>")
+    assert stream.finish().urls == ()
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [b"", b"\xef\xbb\xbf", b"  \n"],
+    ids=["plain", "utf8-bom", "leading-space"],
+)
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        b"",
+        b"<?xml version='1.0' encoding='UTF-8'?>",
+        b"<?xml version='1.0' encoding='iso-8859-1'?>",
+    ],
+    ids=["none", "utf-8", "latin-1"],
+)
+def test_ordinary_sitemaps_still_read_in_split_chunks(prefix: bytes, declaration: bytes) -> None:
+    body = prefix + declaration + b"<urlset><url><loc>" + (ROOT + "a").encode() + b"</loc></url>"
+    body += b"<url><loc>" + (ROOT + "b").encode() + b"</loc></url></urlset>"
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    for start in range(0, len(body), 7):  # the declaration arrives split across chunks
+        stream.feed(body[start : start + 7])
+    assert stream.finish().urls == (ROOT + "a", ROOT + "b")
+
+
+def test_gzip_sitemap_with_latin1_declaration_reads() -> None:
+    inner = b"<urlset><url><loc>" + (ROOT + "a").encode() + b"</loc></url></urlset>"
+    body = gzip.compress(b"<?xml version='1.0' encoding='ISO-8859-1'?>" + inner)
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(body)
+    assert stream.finish().urls == (ROOT + "a",)

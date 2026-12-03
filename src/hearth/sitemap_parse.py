@@ -8,6 +8,7 @@ document size. Reaching a cap stops the read and keeps what was read.
 """
 
 import logging
+import re
 import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -24,6 +25,14 @@ GZIP_MAGIC = b"\x1f\x8b"
 MAX_LINE = 8192
 # Declarations are refused: no DTD, no entity expansion (billion laughs).
 UNSAFE = (b"<!DOCTYPE", b"<!ENTITY")
+# The marker scan above reads ASCII bytes, so it only holds for encodings that keep ASCII
+# byte-for-byte. In UTF-16 the markers are not adjacent bytes and internal entities expanded
+# (706 bytes became 1,000,020 characters, x10 per nesting level). Only these are accepted.
+SAFE_ENCODINGS = frozenset(
+    {"utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "latin-1", "latin1"}
+)
+_DECLARED = re.compile(rb"""^<\?xml[^>]{0,400}?\bencoding\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
+_HEAD = 512
 
 
 @dataclass(frozen=True)
@@ -107,9 +116,19 @@ class _Locs:
         self._stack: list[str] = []
         self._root: ElementTree.Element | None = None
         self._tail = b""
+        self._head: bytes | None = b""
         self.kind: SitemapKind = "none"
 
     def feed(self, data: bytes) -> list[str]:
+        if self._head is not None:  # hold back until the XML declaration has arrived whole
+            data = self._head + data
+            if not self._encoding_known(data):
+                self._head = data
+                return []
+            self._head = None
+        return self._push(data)
+
+    def _push(self, data: bytes) -> list[str]:
         window = (self._tail + data).upper()
         if any(marker in window for marker in UNSAFE):
             raise ValueError("Sitemap declares a DTD or entities")
@@ -118,8 +137,28 @@ class _Locs:
         return self._drain()
 
     def close(self) -> list[str]:
+        found: list[str] = []
+        if self._head:  # a document shorter than its own declaration
+            held, self._head = self._head, None
+            self._check_encoding(held)
+            found = self._push(held)
         self._parser.close()
-        return self._drain()
+        return found + self._drain()
+
+    def _encoding_known(self, data: bytes) -> bool:
+        """True once `data` holds the whole declaration (or none); raises for an unsafe encoding."""
+        if data.startswith(b"<?xml") and b"?>" not in data and len(data) < _HEAD:
+            return False
+        self._check_encoding(data)
+        return True
+
+    @staticmethod
+    def _check_encoding(data: bytes) -> None:
+        if b"\x00" in data[:4]:  # UTF-16 or UTF-32 with no byte-order mark
+            raise ValueError("Sitemap is not UTF-8")
+        declared = _DECLARED.match(data)
+        if declared and declared.group(1).decode("ascii", "replace").lower() not in SAFE_ENCODINGS:
+            raise ValueError("Sitemap declares an encoding other than UTF-8")
 
     def _drain(self) -> list[str]:
         found: list[str] = []
