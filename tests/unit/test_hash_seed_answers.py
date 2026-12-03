@@ -99,5 +99,27 @@ def test_comparison_keeps_range_and_single_date_rows(
     ]
 
 
+@pytest.mark.parametrize("prefix", ["According to Code 72, ", "Code 72: "])
+@pytest.mark.parametrize(
+    "subject", ["in Memo 31", "under Memo 31", "per Memo 31", "according to Memo 31", "(Memo 31)"]
+)
+def test_leading_citation_wins_when_the_subject_is_printed_first(prefix: str, subject: str) -> None:
+    front = "**Memo:**\n31\n\n**Code:**\n72\n\n# Limits"
+    question = f"which limit applies {subject}"
+    assert passage_question(f"{prefix}{question}?", front) == question
+
+
+def test_longer_identifier_still_wins_across_citation_positions() -> None:
+    front = "**Code:**\n72\n\n**Memorandum:**\n31\n\n# Limits"
+    question = "According to Code 72, which limit applies"
+    assert passage_question(f"{question} in Memorandum 31?", front) == question
+
+
+def test_bundle_prefers_the_full_name_at_the_same_position() -> None:
+    title = ("console", "with", "lunar", "relay", "deluxe")
+    names = frozenset({("lunar", "relay"), ("lunar", "relay", "deluxe")})
+    assert holds_name(title, names) == "lunar relay deluxe"
+
+
 if __name__ == "__main__":
     print(json.dumps(_answers()))

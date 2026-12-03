@@ -1,6 +1,7 @@
 """A citation identifies the reading in which to look for the subject of a question."""
 
 import re
+from itertools import groupby
 
 from hearth.sections import strip_links
 
@@ -29,14 +30,18 @@ def passage_question(question: str, markdown: str, title: str = "") -> str:
     ]
     query = question.strip().rstrip("?!.").strip()
     folded = query.casefold()
-    # On equal lengths, keep the printed order of the identifiers.
-    for name in sorted(dict.fromkeys([*ids, *titles]), key=len, reverse=True):
-        if not name or name not in folded:
-            continue
-        literal = re.escape(name)
+    names = sorted(
+        dict.fromkeys(name for name in (*ids, *titles) if name and name in folded),
+        key=len,
+        reverse=True,
+    )
+    for _, same_length in groupby(names, key=len):
+        literal = "(?:" + "|".join(map(re.escape, same_length)) + ")"
+        # For equally specific identifiers, an explicit introduction identifies the
+        # citation even if the subject at the end is also printed in the front matter.
+        if start := re.match(rf"(?:according to {literal},\s*|{literal}:\s+)", query, re.I):
+            return query[start.end() :].strip() or question
         suffix = rf"(?:\s+(?:according to|in|under|per)\s+{literal}|\s*\({literal}\))"
         if end := re.search(suffix + "$", query, re.I):
             return query[: end.start()].strip() or question
-        if start := re.match(rf"(?:according to {literal},\s*|{literal}:\s+)", query, re.I):
-            return query[start.end() :].strip() or question
     return question
