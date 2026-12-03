@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("curl_cffi")
 
 from hearth.config import HostPolicy, Settings
-from hearth.engine.browser_http.client import BrowserHTTPClient
+from hearth.engine.impersonate.client import BrowserHTTPClient
 from hearth.policy.gate import PolicyGate
 from tests.support.auth_proxy import AuthProxy, tls_fixture
 from tests.support.browser_http_site import resource_site

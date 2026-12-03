@@ -52,7 +52,6 @@ from hearth.engine.browser.queue import BrowserQueue
 from hearth.engine.browser.settle import settle
 from hearth.engine.browser.shots import capture_shots, render_shots
 from hearth.engine.browser.tables import capture_table_rows
-from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_recovery.controller import (
     BrowserRecovery,
     failed_recovery,
@@ -72,6 +71,7 @@ from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
+from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.ladder.recent_failures import RecentFailures
 from hearth.engine.ladder.refusal_exit import read_at_once

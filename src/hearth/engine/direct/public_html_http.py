@@ -10,7 +10,6 @@ import httpx
 
 from hearth.connected_browser.origins import normalize_origin
 from hearth.engine.browser.pass_use import PassUse
-from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import (
     BodyTooLarge,
@@ -23,6 +22,7 @@ from hearth.engine.direct.client import (
 )
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.direct.static_html import read_html
+from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
 

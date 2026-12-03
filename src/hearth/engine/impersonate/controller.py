@@ -81,7 +81,7 @@ class BrowserHTTP:
         if seconds < 1:
             return None
         try:
-            from hearth.engine.browser_http.client import BrowserHTTPClient  # noqa: PLC0415
+            from hearth.engine.impersonate.client import BrowserHTTPClient  # noqa: PLC0415
 
             async with (
                 RequestBudget(seconds, exclude_queue=current_job.get() == "batch"),

@@ -15,9 +15,9 @@ from curl_cffi.requests.exceptions import Timeout
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import record_route
 from hearth.egress.dispatch import DISPATCH_HEADER, OriginDispatch
-from hearth.engine.browser_http.body import HeaderBody, HeadersComplete
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import DirectClient, RawResource, content_kind
+from hearth.engine.impersonate.body import HeaderBody, HeadersComplete
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import current_budget, network_slot
 from hearth.reading.request_feedback import RequestFeedback

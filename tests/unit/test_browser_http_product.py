@@ -16,10 +16,10 @@ from mcp.types import CallToolResult
 from hearth.cache.store import document_key
 from hearth.config import Settings, paths
 from hearth.daemon.lifecycle import stop_daemon
-from hearth.engine.browser_http.client import BrowserHTTPClient
-from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.direct.client import RawResource
 from hearth.engine.direct.resources import from_raw
+from hearth.engine.impersonate.client import BrowserHTTPClient
+from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.mcp import server as mcp_server
 from hearth.models import ScrapeOptions

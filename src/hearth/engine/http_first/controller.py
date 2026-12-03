@@ -28,7 +28,6 @@ from hearth.config import HTTPFirstSettings, Settings
 from hearth.connected_browser.origins import normalize_origin
 from hearth.egress.context import current_trace, route_scope
 from hearth.engine.browser.pass_use import PassUse
-from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.direct.client import DirectClient, RawResource, looks_direct
 from hearth.engine.direct.public_html_http import render_required
 from hearth.engine.extract.page_completeness import INCOMPLETE
@@ -56,6 +55,7 @@ from hearth.engine.http_first.rescue import (
 )
 from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.stand_in import race, stood_in
+from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder.still_loading import still_loading
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate

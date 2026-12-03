@@ -53,7 +53,7 @@ async def test_missing_extra_preserves_warning_on_browser_result(monkeypatch):
     source = RawResource(
         url, url, 403, {"cf-mitigated": "challenge"}, b"Bot check", datetime.now(UTC)
     )
-    monkeypatch.setitem(sys.modules, "hearth.engine.browser_http.client", None)
+    monkeypatch.setitem(sys.modules, "hearth.engine.impersonate.client", None)
 
     async def direct(*args, **kwargs):
         return source

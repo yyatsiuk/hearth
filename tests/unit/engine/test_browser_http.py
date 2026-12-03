@@ -2,7 +2,7 @@
 
 import pytest
 
-from hearth.engine.browser_http.body import HeaderBody, HeadersComplete
+from hearth.engine.impersonate.body import HeaderBody, HeadersComplete
 
 
 def feed_headers(body, status=200, **headers):
