@@ -21,9 +21,15 @@ def _sources(directory: str, prefix: str = "") -> Iterator[tuple[str, os.stat_re
         return
     for entry in ordered:
         name = prefix + entry.name
-        if name.endswith(".py"):
-            yield name, entry.stat()
-        if entry.is_dir(follow_symlinks=False):
+        try:
+            if name.endswith(".py"):
+                yield name, entry.stat()
+            directory_entry = entry.is_dir(follow_symlinks=False)
+        except OSError:
+            # A file replaced mid-update is skipped; the digest still changes, which is
+            # what tells a long-lived client the install changed.
+            continue
+        if directory_entry:
             yield from _sources(entry.path, name + os.sep)
 
 
