@@ -7,6 +7,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- `hearth --version` prints the installed version.
+
 ## 0.1.0 - Unreleased
 
 First version. hearth is alpha: the CLI, the MCP tools and `config.toml` may change in a

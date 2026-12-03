@@ -12,8 +12,7 @@ body:
     attributes:
       label: hearth version
       description: |
-        The output of `hearth --version`. That flag arrives in a later change; until then give the
-        version from `pip show hearth-reader` or `uv tool list`.
+        The output of `hearth --version`.
     validations:
       required: true
   - type: input

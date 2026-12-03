@@ -24,7 +24,9 @@ uv sync --frozen
 
 One script runs the gates a pull request must pass (ruff check, ruff format, mypy and the
 unit tests, which need no browser and no network). Run it before you push; the local run is
-the gate. The workflow in `.github/workflows/ci.yml` runs the same script on pushes to `main` and on pull requests.
+the gate. The workflow in `.github/workflows/ci.yml` runs the same script on pushes to `main` and on pull
+requests, on macOS with Python 3.13 (the version in `.python-version`). Python 3.12 is supported and
+is not tested in CI; the browser suite (`pytest -m browser`) runs locally only.
 
 ```bash
 ./scripts/check.sh            # one line per gate; the failing gate's output on failure
