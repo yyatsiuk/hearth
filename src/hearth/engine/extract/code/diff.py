@@ -19,9 +19,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from hearth.engine.code_blocks import CODE_LINE_CLASSES, is_code_chrome
-from hearth.engine.code_fields import language_from_attrs
 from hearth.engine.content import ContentNode, plain
+from hearth.engine.extract.code.blocks import CODE_LINE_CLASSES, is_code_chrome
+from hearth.engine.extract.code.fields import language_from_attrs
 
 _DIFF_REMOVE_EXACT = frozenset(
     {

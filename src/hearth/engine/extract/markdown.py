@@ -3,15 +3,15 @@
 import re
 from collections.abc import Iterator
 
-from hearth.engine.code_diff import (
+from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
+from hearth.engine.definition_headings import definition_headings
+from hearth.engine.extract.code.diff import (
     code_heading_text,
     code_inline_text,
     extract_code,
     is_code_heading,
     is_section_list,
 )
-from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
-from hearth.engine.definition_headings import definition_headings
 from hearth.engine.extract.markdown_math import (
     equation_blocks,
     inline_math,

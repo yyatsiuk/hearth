@@ -8,7 +8,7 @@ copy of the page's text in a browser keeps the breaks, so the reader keeps them 
 
 from dataclasses import replace
 
-from hearth.engine.code_blocks import CODE_LINE_CLASSES, is_code_chrome, is_code_gutter
+from hearth.engine.extract.code.blocks import CODE_LINE_CLASSES, is_code_chrome, is_code_gutter
 from hearth.engine.snapshot.page import Node, Rect, _with_children, text_content
 
 # Displays that start a new line box; "inline-block" and "contents" stay on the line.

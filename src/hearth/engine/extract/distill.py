@@ -8,17 +8,6 @@ from urllib.parse import urlsplit
 from hearth.engine.appended_pages import prune_appended_pages
 from hearth.engine.article_chrome import prune_article_chrome
 from hearth.engine.article_tail import prune_article_tail
-from hearth.engine.code_blocks import normalize_code_blocks
-from hearth.engine.code_fields import (
-    is_code_contenteditable,
-    is_code_textarea,
-    is_editor_ancestor,
-    is_form_contenteditable,
-    is_ordinary_form,
-    promote_contenteditable,
-    promote_textarea,
-)
-from hearth.engine.code_lines import code_lines
 from hearth.engine.collapsed_panels import Panels, reading_panels
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.drawn_tables import (
@@ -32,6 +21,17 @@ from hearth.engine.drawn_tables import (
     normalize_grid,
 )
 from hearth.engine.duplicate_blocks import deduplicate_blocks
+from hearth.engine.extract.code.blocks import normalize_code_blocks
+from hearth.engine.extract.code.fields import (
+    is_code_contenteditable,
+    is_code_textarea,
+    is_editor_ancestor,
+    is_form_contenteditable,
+    is_ordinary_form,
+    promote_contenteditable,
+    promote_textarea,
+)
+from hearth.engine.extract.code.lines import code_lines
 from hearth.engine.extract.inline_text import spaced
 from hearth.engine.extract.markdown_headings import clean_block_controls, document_page
 from hearth.engine.extract.side_lists import prune_side_lists
