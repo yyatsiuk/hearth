@@ -432,20 +432,57 @@ def _entity_sitemap(levels: int = 1) -> str:
     )
 
 
-@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be", "utf-16", "utf-32-le", "cp037"])
-def test_entities_are_refused_in_every_encoding(codec: str) -> None:
+def _utf16(text: str, codec: str) -> bytes:
+    """BOM-less UTF-16 as a generator can emit it (the codec adds a BOM only for `utf-16`)."""
+    return text.encode(codec)
+
+
+@pytest.mark.parametrize("codec", ["utf-8", "utf-16-le", "utf-16-be", "utf-16"])
+def test_entities_are_refused_in_every_encoding_and_reported(codec: str) -> None:
     """A guard that scans for ASCII `<!ENTITY` never sees it in UTF-16 (706 bytes became 1 MB)."""
     stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
-    stream.feed(_entity_sitemap(5).encode(codec))
+    stream.feed(_utf16(_entity_sitemap(5), codec))
+    read = stream.finish()
+    assert read.urls == () and read.kind == "none"
+    assert read.cut is not None and "DTD or entities" in read.cut  # not an empty sitemap
+
+
+def test_an_ebcdic_document_is_not_read_as_a_sitemap() -> None:
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(
+        _entity_sitemap(1)
+        .replace("version='1.0'", "version='1.0' encoding='cp037'")
+        .encode("cp037")
+    )
     read = stream.finish()
     assert read.urls == () and read.kind == "none"
 
 
-def test_declared_foreign_encoding_is_refused_even_without_a_dtd() -> None:
+@pytest.mark.parametrize(
+    "encoding", ["windows-1252", "iso-8859-15", "iso-8859-2", "shift_jis", "euc-jp", "utf-8"]
+)
+def test_sitemaps_in_other_encodings_still_return_their_urls(encoding: str) -> None:
+    """ASCII URLs with a foreign declaration and non-ASCII text elsewhere in the file."""
+    text = (
+        f"<?xml version='1.0' encoding='{encoding}'?><urlset><url><loc>{ROOT}a</loc>"
+        f"<changefreq>weekly</changefreq></url><!-- caf\u00e9 -->"
+        f"<url><loc>{ROOT}b</loc></url></urlset>"
+    )
+    codec = "latin-1" if encoding.startswith(("iso", "windows")) else encoding
+    try:
+        data = text.encode(codec)
+    except UnicodeEncodeError:  # the accent has no mapping in this codec: keep the ASCII file
+        data = text.replace("\u00e9", "e").encode(codec)
     stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
-    stream.feed(b"<?xml version='1.0' encoding='cp037'?><urlset><url><loc>https://docs.example/a")
-    stream.feed(b"</loc></url></urlset>")
-    assert stream.finish().urls == ()
+    stream.feed(data)
+    assert stream.finish().urls == (ROOT + "a", ROOT + "b")
+
+
+def test_utf16_sitemap_with_a_byte_order_mark_without_a_dtd_reads() -> None:
+    body = urlset("a").decode().replace('<?xml version="1.0"?>', "")
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(body.encode("utf-16"))
+    assert stream.finish().urls == (ROOT + "a",)
 
 
 @pytest.mark.parametrize(
