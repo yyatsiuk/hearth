@@ -3,7 +3,6 @@
 import asyncio
 from typing import TYPE_CHECKING
 
-from hearth.offers.cars import market_research
 from hearth.offers.cars.analysis import analyze, subjects
 from hearth.offers.cars.analysis.evidence import claims, combine, labels, refs
 from hearth.offers.cars.contracts import (
@@ -17,8 +16,6 @@ from hearth.offers.cars.contracts import (
     Report,
     Row,
 )
-from hearth.offers.cars.fair_service import research_fair
-from hearth.offers.cars.history_report import history_report
 from hearth.offers.cars.inventory_hints import remember
 from hearth.offers.cars.market_reads import _MarketReads
 from hearth.offers.cars.marketplaces.alternate import Pick, first_scope, model_search
@@ -108,6 +105,8 @@ async def research(
 ) -> Report:
     """Read only the selected public forms, then analyze the complete bounded sample."""
     if q.kind == "history" and q.topic is None:
+        from hearth.offers.cars.history_report import history_report  # noqa: PLC0415
+
         return await history_report(
             q, read, families=families, web=history_web, expected_price=expected_price
         )
@@ -124,9 +123,13 @@ async def research(
     queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
     reads = _MarketReads(read, queue, providers)
     if q.effective_topic == "fair" and q.state != "sold" and q.market in {None, "used", "new"}:
+        from hearth.offers.cars.fair_service import research_fair  # noqa: PLC0415
+
         return await research_fair(q, reads, subject=subject)
     if q.urls and q.kind == "compare" and subjects.supports_market(q):
-        return await market_research.research_compare(q, reads)
+        from hearth.offers.cars.market_research import research_compare  # noqa: PLC0415
+
+        return await research_compare(q, reads)
     targets = _explicit(q, providers) if q.urls else _generated(providers, q)
     if not targets and not q.urls and q.kind == "listings" and q.effective_market == "new":
         return listings(q, ()).model_copy(
@@ -137,7 +140,9 @@ async def research(
         )
     if subjects.supports_market(q):
         found = tuple(vin for vin in vins if vin)
-        return await market_research.research_market(q, reads, targets, found)
+        from hearth.offers.cars.market_research import research_market  # noqa: PLC0415
+
+        return await research_market(q, reads, targets, found)
     return await _research_standard(q, read, queue, providers, targets)
 
 
