@@ -4,10 +4,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.document_output import render_document
-from hearth.models import DocStats, Document
-from hearth.passage_blocks import blocks
-from hearth.passage_literal import (
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.literal import (
     absent_terms,
     absent_values,
     asked_terms,
@@ -15,8 +13,10 @@ from hearth.passage_literal import (
     other_forms,
     terms_pattern,
 )
-from hearth.passage_ranking import rank
-from hearth.passages import select
+from hearth.answers.passages.ranking import rank
+from hearth.answers.passages.select import select
+from hearth.document_output import render_document
+from hearth.models import DocStats, Document
 
 
 def _listing(extra: str = "") -> str:

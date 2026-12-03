@@ -7,6 +7,17 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import batched
 
+from hearth.answers.passages.blocks import Block, assemble
+from hearth.answers.passages.ranking import (
+    Candidate,
+    Evidence,
+    Terms,
+    list_introductions,
+    rank_collection,
+)
+from hearth.answers.passages.tables import Question as TableQuestion
+from hearth.answers.passages.tables import row_priority
+from hearth.answers.passages.units import Unit
 from hearth.evidence_headed import headed_first
 from hearth.evidence_names import standings
 from hearth.evidence_official import publisher
@@ -20,11 +31,6 @@ from hearth.evidence_values import (
     figure_target,
     has_amount,
 )
-from hearth.passage_blocks import Block, assemble
-from hearth.passage_ranking import Candidate, Evidence, Terms, list_introductions, rank_collection
-from hearth.passage_tables import Question as TableQuestion
-from hearth.passage_tables import row_priority
-from hearth.passage_units import Unit
 from hearth.result_copies import page_key
 
 

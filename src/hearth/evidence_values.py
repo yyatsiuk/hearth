@@ -12,6 +12,8 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
+from hearth.answers.passages.table_headers import cells
+from hearth.answers.passages.tables import Question as TableQuestion
 from hearth.evidence_official import publisher
 from hearth.evidence_query import words
 from hearth.evidence_release_dates import (
@@ -22,8 +24,6 @@ from hearth.evidence_release_dates import (
     unambiguous,
 )
 from hearth.evidence_subjects import Witness, by_subject
-from hearth.passage_table_headers import cells
-from hearth.passage_tables import Question as TableQuestion
 from hearth.result_copies import page_key
 
 _UNITS = {

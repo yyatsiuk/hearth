@@ -1,8 +1,8 @@
 """The marked writer's complete response, including sibling headings, is the ranking unit."""
 
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.select import select
 from hearth.evidence_section import accepted_reply
-from hearth.passage_blocks import blocks
-from hearth.passages import select
 
 TITLE = "Why does the copper latch jam after cooling?"
 QUESTION = "# " + TITLE + "\n\n**Reader** · score 3 · 2024-05-01\n\n"

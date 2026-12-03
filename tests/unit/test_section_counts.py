@@ -2,9 +2,9 @@
 
 import re
 
+from hearth.answers.passages.counts import visible_words
 from hearth.models import DocStats, ScrapeOptions
 from hearth.output import render_document
-from hearth.passage_counts import visible_words
 from hearth.reading.continuation import paginating
 from tests.support.fake_engine import page
 

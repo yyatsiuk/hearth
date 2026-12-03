@@ -1,7 +1,7 @@
 """Focus keeps values with the source labels and contexts that identify them."""
 
-from hearth.passage_history import History, remember
-from hearth.passages import select, selection
+from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.select import select, selection
 
 
 def test_summary_rows_keep_units_and_add_distinct_facts_from_the_lead() -> None:

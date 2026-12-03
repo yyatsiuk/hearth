@@ -2,9 +2,9 @@
 
 import pytest
 
+from hearth.answers.passages.select import select
 from hearth.evidence import render
 from hearth.models import SearchResponse, SearchResult
-from hearth.passages import select
 from tests.support.fake_engine import page
 
 Q = "What are the current disruptions on the conveyor?"

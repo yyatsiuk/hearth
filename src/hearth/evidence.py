@@ -6,6 +6,14 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 
+from hearth.answers.passages.announced import first_item, list_quote, tail_marker
+from hearth.answers.passages.blocks import Block, assemble, blocks, without_captions
+from hearth.answers.passages.budget import opening
+from hearth.answers.passages.history import History, previously_shown, remember
+from hearth.answers.passages.literal import absent_terms, asked_terms
+from hearth.answers.passages.ranking import Terms, choose, lexical_matcher
+from hearth.answers.passages.scripts import missing_script_terms
+from hearth.answers.passages.select import focus_or_rank, select
 from hearth.caller import replying, words
 from hearth.document_output import _delimiters, _line
 from hearth.engine.content import word_count
@@ -44,14 +52,6 @@ from hearth.evidence_values import (
 )
 from hearth.evidence_wording import script_notice_subject
 from hearth.models import Document, SearchResponse
-from hearth.passage_announced import first_item, list_quote, tail_marker
-from hearth.passage_blocks import Block, assemble, blocks, without_captions
-from hearth.passage_budget import opening
-from hearth.passage_history import History, previously_shown, remember
-from hearth.passage_literal import absent_terms, asked_terms
-from hearth.passage_ranking import Terms, choose, lexical_matcher
-from hearth.passage_scripts import missing_script_terms
-from hearth.passages import focus_or_rank, select
 from hearth.result_copies import page_key
 from hearth.table_hints import row_hints
 

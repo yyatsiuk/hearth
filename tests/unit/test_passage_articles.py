@@ -4,8 +4,8 @@
 
 import pytest
 
-from hearth.passage_statute import provision
-from hearth.passages import select
+from hearth.answers.passages.select import select
+from hearth.answers.passages.statute import provision
 
 
 @pytest.mark.parametrize(

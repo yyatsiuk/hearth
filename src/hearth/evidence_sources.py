@@ -8,6 +8,19 @@ from datetime import UTC, datetime
 from datetime import date as Day
 from urllib.parse import urlsplit
 
+from hearth.answers.passages.blocks import (
+    Block,
+    assemble,
+    blocks,
+    table_passages,
+    with_table_caption,
+)
+from hearth.answers.passages.citation import passage_question
+from hearth.answers.passages.definitions import with_terms
+from hearth.answers.passages.facts import plan_cards
+from hearth.answers.passages.preformatted import preformatted_parts
+from hearth.answers.passages.ranking import answering_rows
+from hearth.answers.passages.select import focus_or_rank, selection
 from hearth.document_output import _line, _source, archive_label, cache_age
 from hearth.engine.adapters.official_view import record_view
 from hearth.engine.content import word_count
@@ -29,13 +42,6 @@ from hearth.evidence_values import (
 )
 from hearth.evidence_works import work_groups, work_keys
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
-from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
-from hearth.passage_citation import passage_question
-from hearth.passage_definitions import with_terms
-from hearth.passage_facts import plan_cards
-from hearth.passage_preformatted import preformatted_parts
-from hearth.passage_ranking import answering_rows
-from hearth.passages import focus_or_rank, selection
 from hearth.policy.gate import normalize_url
 from hearth.policy.host_pause import pause_receipt
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE

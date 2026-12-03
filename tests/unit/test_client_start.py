@@ -41,7 +41,7 @@ _READERS = {
     "hearth.engine.snapshot",
     "hearth.document_output",
     "hearth.output",
-    "hearth.passages",
+    "hearth.answers.passages.select",
     "hearth.daemon.app",
     "hearth.daemon.reads",
     "hearth.cars.reader",

@@ -2,11 +2,11 @@
 
 import pytest
 
+from hearth.answers.passages.blocks import blocks
 from hearth.evidence import render
 from hearth.evidence_section import section_quote
 from hearth.evidence_value_blocks import requested_fields
 from hearth.models import SearchResponse, SearchResult
-from hearth.passage_blocks import blocks
 from tests.support.fake_engine import page
 
 

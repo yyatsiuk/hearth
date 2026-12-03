@@ -4,10 +4,10 @@
 
 import pytest
 
+from hearth.answers.passages.select import select
+from hearth.answers.passages.statute import provision
 from hearth.engine.snapshot import Node
 from hearth.engine.table_query import Columns, Query
-from hearth.passage_statute import provision
-from hearth.passages import select
 from hearth.sections import find, sections
 from tests.unit.engine.test_story_lists import n, read
 

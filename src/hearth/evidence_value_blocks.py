@@ -10,11 +10,11 @@ from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import replace
 
+from hearth.answers.passages.blocks import Block, Heading, assemble, is_list_item
+from hearth.answers.passages.entries import headed_ranges
+from hearth.answers.passages.table_headers import cells
 from hearth.engine.text_price import shows_price
 from hearth.evidence_values import has_amount
-from hearth.passage_blocks import Block, Heading, assemble, is_list_item
-from hearth.passage_entries import headed_ranges
-from hearth.passage_table_headers import cells
 from hearth.search.words import STOP, fold, has_unspaced, script_words, tokens
 from hearth.sections import strip_links
 

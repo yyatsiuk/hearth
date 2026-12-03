@@ -1,4 +1,4 @@
-from hearth.passages import selection
+from hearth.answers.passages.select import selection
 
 BLOCK = (
     "**Job posting** Staff Backend Engineer, Agent Infrastructure\n"

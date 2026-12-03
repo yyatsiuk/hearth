@@ -2,12 +2,12 @@
 
 from datetime import UTC, datetime
 
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.select import select
+from hearth.answers.passages.units import units
 from hearth.batch_output import render_batch
 from hearth.engine.documents import stats
 from hearth.models import Document
-from hearth.passage_blocks import blocks
-from hearth.passage_units import units
-from hearth.passages import select
 
 
 def _flight(number: str, arrival: str) -> str:

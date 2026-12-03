@@ -1,8 +1,8 @@
 from datetime import UTC, datetime
 
+from hearth.answers.passages.select import select
 from hearth.engine.job_board_line import board_line, with_pointer
 from hearth.models import Document
-from hearth.passages import select
 
 ROWS = "\n".join(
     f"| [Engineer {n}](https://job-boards.greenhouse.io/acme/jobs/{5000 + n}) |" for n in range(3)

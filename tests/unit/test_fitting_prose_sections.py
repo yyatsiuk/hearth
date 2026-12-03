@@ -5,11 +5,11 @@ import shlex
 
 import pytest
 
+from hearth.answers.passages.select import select
 from hearth.caller import replying
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.document_output import render_document
 from hearth.models import Document
-from hearth.passages import select
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 from tests.unit.test_read_continuations import invoke

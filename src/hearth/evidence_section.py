@@ -3,10 +3,10 @@
 import re
 from difflib import SequenceMatcher
 
+from hearth.answers.passages.blocks import Block, Heading
+from hearth.answers.passages.budget import opening
+from hearth.answers.passages.named_section import named_section
 from hearth.evidence_value_blocks import requested_fields
-from hearth.passage_blocks import Block, Heading
-from hearth.passage_budget import opening
-from hearth.passage_named_section import named_section
 from hearth.search.words import tokens
 
 _ANSWER = {"accepted answer": 0, "top answer": 1, "answer": 2}

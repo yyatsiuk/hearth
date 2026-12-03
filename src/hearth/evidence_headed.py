@@ -20,8 +20,8 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from hearth.passage_blocks import Block
-from hearth.passage_headed import headed_sections
+from hearth.answers.passages.blocks import Block
+from hearth.answers.passages.headed import headed_sections
 
 if TYPE_CHECKING:
     from hearth.evidence_ranking import Offer

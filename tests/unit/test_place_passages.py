@@ -1,4 +1,4 @@
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 FACTS = (
     "**Place** Corner Clinic (MedicalClinic)\n"

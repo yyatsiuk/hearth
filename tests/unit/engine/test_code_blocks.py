@@ -12,13 +12,13 @@ from typing import Any
 
 import pytest
 
+from hearth.answers.passages.select import select
 from hearth.engine.direct import RawResource
 from hearth.engine.distill import distill
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.markdown import to_markdown
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, decode_snapshot
 from hearth.models import ScrapeOptions
-from hearth.passages import select
 from hearth.sections import heading, sections
 
 URL = "https://docs.example.test/reference"

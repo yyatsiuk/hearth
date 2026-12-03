@@ -1,6 +1,6 @@
 """A ranked example travels with its configuration and its explanation."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 _CHAPTER = """## Calibration
 

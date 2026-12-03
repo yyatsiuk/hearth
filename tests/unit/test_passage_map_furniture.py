@@ -1,5 +1,5 @@
-from hearth.passage_blocks import blocks
-from hearth.passage_page_map import page_map
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.page_map import page_map
 
 
 def test_map_skips_controls_and_keeps_checkbox_items_and_prose_about_editing() -> None:

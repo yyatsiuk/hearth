@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 
 def test_fit_and_unmatched_page_start() -> None:

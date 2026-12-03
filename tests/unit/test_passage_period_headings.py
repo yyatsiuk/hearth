@@ -1,8 +1,8 @@
 """Period labels alone do not establish field-pair evidence."""
 
-from hearth.passage_blocks import blocks
-from hearth.passage_tables import focus
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.select import select
+from hearth.answers.passages.tables import focus
 
 
 def test_period_headings_do_not_mask_the_following_financial_value() -> None:

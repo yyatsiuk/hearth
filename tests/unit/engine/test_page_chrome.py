@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 
+from hearth.answers.passages.select import select
 from hearth.engine.snapshot import Node
-from hearth.passages import select
 from tests.unit.engine.test_article_chrome import read
 from tests.unit.engine.test_story_lists import SENTENCE, n
 

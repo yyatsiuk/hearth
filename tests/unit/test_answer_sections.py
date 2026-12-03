@@ -1,11 +1,11 @@
 """A question can identify a whole section, an item, or one value in a list."""
 
+from hearth.answers.passages.blocks import assemble, blocks
+from hearth.answers.passages.definitions import with_terms
+from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.quantity_item import quantity_item
+from hearth.answers.passages.select import select, selection
 from hearth.document_output import render_document
-from hearth.passage_blocks import assemble, blocks
-from hearth.passage_definitions import with_terms
-from hearth.passage_history import History, remember
-from hearth.passage_quantity_item import quantity_item
-from hearth.passages import select, selection
 from tests.support.fake_engine import page as document
 
 

@@ -854,28 +854,28 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 - **Compact answers first.** A table row the question identifies by its label, columns or
   caption (a code or number in the label wins), with its headers, units and continuation
   rows. Tied labels keep a fitting table. Current questions keep the state and up to three newest entries per matching log, with a count and retrieval hint for older updates, or the newest rows of a dated table
-  (`passage_latest_rows.py`, `passage_row_dates.py`); a row keyed by a name, code or number
-  unique in its column (`passage_row_keys.py`); a table named by its subject
-  (`passage_subjects.py`); a list question's first rows; card grids as compact records;
-  list items with their values (`passage_value_items.py`); a value with the line that dates
-  it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
+  (`answers/passages/latest_rows.py`, `answers/passages/row_dates.py`); a row keyed by a name, code or number
+  unique in its column (`answers/passages/row_keys.py`); a table named by its subject
+  (`answers/passages/subjects.py`); a list question's first rows; card grids as compact records;
+  list items with their values (`answers/passages/value_items.py`); a value with the line that dates
+  it (`answers/passages/stamps.py`). Ordinary words never key a row: that replaced whole pages.
 - **Ranking otherwise.** An exact option name identifies its entry. A complete section number and title identify the section and its children. A question matching the page’s own question gives its attributed accepted response priority. Each fitting group leaves the remaining budget for other matches. Named entries, download labels and how-to headings can also identify a section.
   Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
   heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
   section is preferred, and a highest-ranked passage in a section with a code example brings the whole section when it fits. Related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
-  run of letters, including Hangul compounds. Japanese, Chinese and Korean questions rank shared runs of two or more letters by length and section frequency. A run occurring in most sections cannot rank a passage alone. A named section keeps its answer. A bare subject keeps its lead. A question naming the page subject (including Chinese name variants) or sharing only common runs also keeps its defining lead and first labelled fact box. An explicitly named field can bring its row into the reply on its own. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
+  run of letters, including Hangul compounds. Japanese, Chinese and Korean questions rank shared runs of two or more letters by length and section frequency. A run occurring in most sections cannot rank a passage alone. A named section keeps its answer. A bare subject keeps its lead. A question naming the page subject (including Chinese name variants) or sharing only common runs also keeps its defining lead and first labelled fact box. An explicitly named field can bring its row into the reply on its own. On German pages a noun prefix of at least five letters can match an inflection or compound (`answers/passages/spelling.py`).
 - **Pages with facts.** Product reads within budget can return the requested fields, including stated selector values, and a named table together with its matching FAQ answer.
   Longer product reads and focused place or job reads lead with the page's facts (section 5).
-  Hours questions keep the hours, closure notices and address together (`passage_hours.py`).
+  Hours questions keep the hours, closure notices and address together (`answers/passages/hours.py`).
 - **Absent means absent.** The reply names missing terms after checking ordinary forms
   (abbreviations, plurals, grouped or decimal numbers), printed identifiers, version components, and the same script and compound matches used in selection. On fitting pages,
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
-  and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
+  and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`answers/passages/literal.py`).
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
-  A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
+  A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`answers/passages/repeats.py`),
   counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
   answers a lexical match does not reach. Focused reads keep the 30,000-character default: on 60 stored questions, even 16,000 lost answers found at 30,000. Explicit limits apply as supplied. A cached copy states its age, and a "latest" question
@@ -1446,7 +1446,7 @@ src/hearth/
   cache/                 SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
   crawl.py, site_map.py, sitemaps.py   crawl and map
-  output.py, sections.py, passage_*.py, data_reply.py   what a calling agent reads
+  output.py, sections.py, answers/passages/, data_reply.py   what a calling agent reads
   evidence*.py, read_set.py, early_reads.py, records_*.py   evidence and publisher records
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension

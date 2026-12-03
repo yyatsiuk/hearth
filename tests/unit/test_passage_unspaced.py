@@ -3,7 +3,7 @@
 # Chinese and Japanese text is written with full-width punctuation.
 # ruff: noqa: RUF001
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 COMMON = "这里介绍办理手续的一般说明，请按照要求准备材料。"
 

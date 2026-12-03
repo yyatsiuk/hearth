@@ -1,6 +1,6 @@
 """Behavior of question-directed ranking, independent of the page renderer."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 
 def test_stronger_body_wins_at_either_end_of_the_page() -> None:

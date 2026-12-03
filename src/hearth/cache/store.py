@@ -113,7 +113,7 @@ _READER_FILES = (
     "match_text.py",
     "ordinals.py",
     "paging.py",
-    "passage_table_headers.py",
+    "answers/passages/table_headers.py",
     "period_text.py",
     "reading/focus.py",
     "reference_names.py",

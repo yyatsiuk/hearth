@@ -7,12 +7,12 @@ import pytest
 from mcp.types import CallToolResult
 
 from hearth import mcp_server
+from hearth.answers.passages.history import History
 from hearth.batch_output import BATCH_CHARS
 from hearth.caller import Surface, replying
 from hearth.document_output import aggregate_document
 from hearth.models import BlockInfo, Document
 from hearth.output import render_batch
-from hearth.passage_history import History
 from tests.support.reply_service import installed_replies
 
 _TOKEN = re.compile(r"token=[0-9a-f]{32}")

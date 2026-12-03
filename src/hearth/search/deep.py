@@ -200,7 +200,7 @@ def annotate(
 ) -> tuple[SearchResult, ...]:
     """Keep the engine's quote and show what the already-completed page read contributed."""
     # Passage selection imports search.features while the CLI is loading.
-    from hearth.passages import select  # noqa: PLC0415
+    from hearth.answers.passages.select import select  # noqa: PLC0415
 
     annotated = []
     for result in results:

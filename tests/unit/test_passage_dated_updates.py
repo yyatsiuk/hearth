@@ -2,11 +2,11 @@
 
 import pytest
 
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.latest_rows import dated_pick
+from hearth.answers.passages.select import select, selection
 from hearth.document_output import render_document
-from hearth.passage_blocks import blocks
-from hearth.passage_history import History, remember
-from hearth.passage_latest_rows import dated_pick
-from hearth.passages import select, selection
 from tests.support.fake_engine import page as document
 
 

@@ -8,6 +8,12 @@ from collections import Counter
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
+from hearth.answers.passages.blocks import context_copies
+from hearth.answers.passages.counts import visible_words
+from hearth.answers.passages.excerpt import Excerpt, Selection
+from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.more import selector_names
+from hearth.answers.passages.select import selection
 from hearth.caller import arg, command, scrape_step, sizing, words
 from hearth.data_tree import exact_path
 from hearth.engine.adapters.official_view import RecordView, record_view
@@ -16,12 +22,6 @@ from hearth.engine.recovery.wayback import snapshot_of
 from hearth.models import Document
 from hearth.page_downloads import downloads_line
 from hearth.paging import _slice
-from hearth.passage_blocks import context_copies
-from hearth.passage_counts import visible_words
-from hearth.passage_excerpt import Excerpt, Selection
-from hearth.passage_history import History, remember
-from hearth.passage_more import selector_names
-from hearth.passages import selection
 from hearth.policy.host_pause import RATE_LIMIT_STEP, reported_pause
 from hearth.reading.continuation import full_requested, next_read
 from hearth.reading.focus import PDF_SEARCH

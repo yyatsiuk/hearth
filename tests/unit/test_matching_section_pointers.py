@@ -2,8 +2,8 @@
 
 import re
 
+from hearth.answers.passages.select import select
 from hearth.document_output import render_document
-from hearth.passages import select
 from hearth.sections import find, sections
 from tests.support.fake_engine import page
 

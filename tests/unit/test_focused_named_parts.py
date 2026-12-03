@@ -1,6 +1,6 @@
 """Every part a question names gets a passage before a second one for any of them."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 
 def test_each_day_the_question_names_keeps_its_section() -> None:
