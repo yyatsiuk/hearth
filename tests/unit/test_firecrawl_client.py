@@ -390,7 +390,18 @@ async def test_api_host_concurrency_is_enforced_at_real_socket(tmp_path: Path) -
         assert gate._last_start["127.0.0.1"] >= 15
 
 
-async def test_connected_api_peer_is_checked(tmp_path: Path) -> None:
+def _no_provider_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The 7.5 s provider floor is asserted with a fake clock elsewhere. A peer check
+    does not depend on it."""
+    monkeypatch.setattr(PolicyGate, "set_service_floor", lambda self, url, delay: None)
+    monkeypatch.setattr("hearth.fallback.credits._START_INTERVAL_S", 0.0)
+    monkeypatch.setattr("hearth.fallback.dispatch_gate._INTERVAL_S", 0.0)
+
+
+async def test_connected_api_peer_is_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_provider_wait(monkeypatch)
     seen: list[str] = []
 
     class RejectPeer(PolicyGate):

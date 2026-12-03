@@ -1,5 +1,6 @@
 """Evidence-based failures. Mentioning a WAF in an article is not a block."""
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -603,7 +604,7 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
             and len(shown) <= 300
             and (rendered or headers.get("content-type", "").startswith("text/plain"))
         ):
-            evidence += f': "{shown}"'
+            evidence += ": " + json.dumps(shown, ensure_ascii=False)
         return Verdict(
             "error",
             BlockInfo(

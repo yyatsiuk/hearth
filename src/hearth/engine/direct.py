@@ -3,25 +3,21 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing, nullcontext
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from http.cookiejar import CookieJar, DefaultCookiePolicy
-from pathlib import Path
-from types import MappingProxyType
 from typing import Literal
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict
 
 from hearth import __version__
 from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.engine.detect import detect
 from hearth.engine.inflate import REFUSED, Inflate, body_encoding
+from hearth.engine.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.request_feedback import RequestFeedback
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.request_budget import current_budget, dispatch_trace, network_slot
@@ -66,63 +62,6 @@ def varies_on_accept(status: int, headers: Mapping[str, str]) -> bool:
         and "accept" in {token.strip().lower() for token in headers.get("vary", "").split(",")}
         and headers.get("cf-mitigated", "").lower() != "challenge"
     )
-
-
-class _RawMeta(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    url: str
-    final_url: str
-    status: int
-    headers: dict[str, str]
-    fetched_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class RawResource:
-    url: str
-    final_url: str
-    status: int
-    headers: Mapping[str, str]
-    body: bytes
-    fetched_at: datetime
-    # Permission is minted only from an in-flight public HTTP response, before redaction.
-    # Stored captures and reconstructed resources never authorize a browser handoff.
-    render_reusable: bool = False
-    # For a cached workbook, the original and final addresses must cover every hop.
-    redirect_count: int | None = None
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "headers",
-            MappingProxyType(
-                {
-                    k.lower(): v
-                    for k, v in self.headers.items()
-                    if k.lower() not in {"set-cookie", "set-cookie2", "cookie", "authorization"}
-                }
-            ),
-        )
-
-    def save(self, prefix: Path) -> None:
-        prefix.parent.mkdir(parents=True, exist_ok=True)
-        prefix.with_suffix(".bin").write_bytes(self.body)
-        prefix.with_suffix(".json").write_text(
-            json.dumps(
-                {
-                    "url": self.url,
-                    "final_url": self.final_url,
-                    "status": self.status,
-                    "headers": dict(self.headers),
-                    "fetched_at": self.fetched_at.isoformat(),
-                }
-            )
-        )
-
-    @classmethod
-    def load(cls, prefix: Path) -> RawResource:
-        meta = _RawMeta.model_validate_json(prefix.with_suffix(".json").read_text())
-        return cls(**meta.model_dump(), body=prefix.with_suffix(".bin").read_bytes())
 
 
 def looks_direct(url: str) -> bool:

@@ -30,6 +30,7 @@ from hearth.throttle import AdaptiveThrottle
 logger = logging.getLogger(__name__)
 _random = random_module.SystemRandom().random
 _dispatch_token: ContextVar[object | None] = ContextVar("hearth_dispatch", default=None)
+type _Answer = tuple[float | None, asyncio.Future[tuple[str, ...]]]
 type Resolver = Callable[[str], Awaitable[tuple[str, ...]]]
 PRIVATE_ADDRESS_GUIDANCE = (
     "For a trusted local target, enable policy_defaults.allow_private_hosts in config.toml."
@@ -112,7 +113,7 @@ class PolicyGate:
     ) -> None:
         self.settings = settings or Settings()
         self._resolver, self._clock, self._sleep, self._random = resolver, clock, sleep, random
-        self._answers: dict[str, tuple[float | None, asyncio.Future[tuple[str, ...]]]] = {}
+        self._answers: dict[str, _Answer] = {}
         self._conditions: dict[str, asyncio.Condition] = {}
         self._waiting: dict[str, set[asyncio.Timeout]] = {}
         self._active: dict[str, int] = {}
@@ -183,16 +184,18 @@ class PolicyGate:
             else next((r.note for r in denied if r.note), None),
         )
 
-    async def refresh_policy(self) -> bool:
+    def _policy_current(self) -> bool:
         # Unchanged policy needs neither the lock nor a thread hop. Every browser subresource
         # is admitted through here twice, and serializing those checks behind one lock held
         # script-heavy pages' requests ~40 ms each. Comparing two file stamps takes
         # microseconds; any change, error or unreadable stamp still reloads under the lock.
         try:
-            unchanged = self.policy_error is None and not self.settings.policy_files_changed()
+            return self.policy_error is None and not self.settings.policy_files_changed()
         except (OSError, ValueError):
-            unchanged = False
-        if unchanged:
+            return False
+
+    async def refresh_policy(self) -> bool:
+        if self._policy_current():
             return True
         async with self._reload_lock:
             return await self._refresh_policy()
@@ -229,7 +232,8 @@ class PolicyGate:
             return False
         return public or self.settings.policy_defaults.allow_private_hosts
 
-    async def _admission(self, host: str) -> Admission:
+    async def admit_host(self, host: str) -> Admission:
+        """Apply current policy to a normalized host without resolving a new connection."""
         if host.removeprefix("www.") in copy_excluded_hosts.get():
             return Admission(allowed=False, reason="Public copy points back to the refused host")
         if not await self.refresh_policy():
@@ -250,10 +254,8 @@ class PolicyGate:
         except (ValueError, UnicodeError) as exc:
             return Admission(allowed=False, reason=str(exc))
         assert host is not None
-        admission = await self._admission(host)
-        if not admission.allowed:
-            return admission
-        if self.settings.policy_defaults.allow_private_hosts:
+        admission = await self.admit_host(host)
+        if not admission.allowed or self.settings.policy_defaults.allow_private_hosts:
             return admission
         try:
             try:
@@ -261,22 +263,6 @@ class PolicyGate:
                 addresses: tuple[str, ...] = (host,)
             except ValueError:
                 addresses = await self._recent_addresses(host)
-            admission = await self._admission(host)
-            if (
-                not admission.allowed
-                or not addresses
-                or not all(self.address_allowed(address) for address in addresses)
-            ):
-                return (
-                    admission
-                    if not admission.allowed
-                    else admission.model_copy(
-                        update={
-                            "allowed": False,
-                            "reason": "Private or non-public network address refused",
-                        }
-                    )
-                )
         except (OSError, ValueError) as exc:
             # Routine for ad and tracker hosts a resolver blocks: one page can ask for dozens.
             # A page's own DNS failure reaches the caller in the refusal below.
@@ -288,8 +274,21 @@ class PolicyGate:
                     "reason": type(exc).__name__,
                 }
             )
+            addresses = ()
+        admission = await self.admit_host(host)
+        if not admission.allowed:
+            return admission
+        if not addresses:
             return admission.model_copy(
-                update={"allowed": False, "reason": f"DNS resolution failed for {host}"}
+                update={
+                    "allowed": False,
+                    "reason": f"DNS resolution failed for {host}",
+                    "dns_unavailable": True,
+                }
+            )
+        if not all(self.address_allowed(address) for address in addresses):
+            return admission.model_copy(
+                update={"allowed": False, "reason": "Private or non-public network address refused"}
             )
         return admission
 
@@ -304,7 +303,7 @@ class PolicyGate:
         except ValueError:
             return Admission(allowed=False, reason="Invalid connected-browser URL")
         assert host is not None
-        admission = await self._admission(host)
+        admission = await self.admit_host(host)
         rule = self._rule(host)
         if admission.allowed and (rule and not rule.connected_browser):
             return admission.model_copy(
@@ -319,6 +318,14 @@ class PolicyGate:
                 }
             )
         return admission
+
+    def _same_answer(self, host: str, checked: _Answer | None) -> bool:
+        if checked is None:
+            return True  # Connected reads and admitted IP literals did not use the DNS cache.
+        stamp, _ = checked
+        return checked is self._answers.get(host) and (
+            stamp is None or time.monotonic() - stamp < _ANSWER_REUSE_S
+        )
 
     async def _recent_addresses(self, host: str) -> tuple[str, ...]:
         """One lookup serves concurrent and closely following checks of the same host."""
@@ -361,7 +368,7 @@ class PolicyGate:
                 addresses = await self._resolver(host)
             # A local-scrape opt-in never authorizes disclosure to an external provider.
             if addresses and all(_public(address) for address in addresses):
-                return _fallback_verdict(await self._admission(host))
+                return _fallback_verdict(await self.admit_host(host))
         except (OSError, ValueError):
             logger.warning({"operation": "diagnostic", "event": "fallback_dns_refused"})
         return admission.model_copy(
@@ -432,18 +439,29 @@ class PolicyGate:
         # An evidence call's plain requests start before others queued for the host, and its
         # pages of one host start in rank order (host_order.py).
         me = Waiter(urgent=urgent.get(), place=host_place.get())
-        async with condition:
-            queued = self._queued.setdefault(host, [])
-            queued.append(me)
-            # A page's place can change while it waits (its plain request was refused).
-            unwatch = me.place.watch(partial(self._wake_waiters, host)) if me.place else None
-            try:
-                while True:
-                    admission = await (
-                        self.allows_connected(url) if connected else self.allows(url)
-                    )
-                    if not admission.allowed:
-                        return admission
+        queued = self._queued.setdefault(host, [])
+        queued.append(me)
+        # A page's place can change while it waits (its plain request was refused).
+        unwatch = me.place.watch(partial(self._wake_waiters, host)) if me.place else None
+        try:
+            while True:
+                admission = await (self.allows_connected(url) if connected else self.allows(url))
+                if not admission.allowed:
+                    return admission
+                settings = self.settings
+                checked = (
+                    None
+                    if connected or settings.policy_defaults.allow_private_hosts
+                    else self._answers.get(host)
+                )
+                async with condition:
+                    # Admission may go stale while another task holds the host lock.
+                    if (
+                        settings is not self.settings
+                        or not self._policy_current()
+                        or not self._same_answer(host, checked)
+                    ):
+                        continue
                     if pause := self._cooldown_past(host, address, deadline):
                         raise pause
                     limit, spacing = self._limits(host, jitter=jitter)
@@ -463,30 +481,23 @@ class PolicyGate:
                         )
                         - now
                     )
-                    if wait > 0:
-                        # Release capacity while sleeping so active requests can finish and
-                        # feedback or tightened policy is observed before the next start.
-                        condition.release()
-                        try:
-                            async with self._waiting_for_start(host):
-                                await self._sleep(wait)
-                        finally:
-                            await condition.acquire()
-                        continue
-                    self._last_start[host] = self._clock()
-                    self._active[host] = self._active.get(host, 0) + 1
-                    if (token := _dispatch_token.get()) is not None:
-                        self._pending_dispatch[host] = token
-                    return admission
-            finally:
-                queued.remove(me)
-                if not queued:
-                    del self._queued[host]
-                if unwatch is not None:
-                    unwatch()
-                if me.urgent or me.place is not None:
-                    # Requests that let this one go first look again.
-                    condition.notify_all()
+                    if wait <= 0:
+                        self._last_start[host] = self._clock()
+                        self._active[host] = self._active.get(host, 0) + 1
+                        if (token := _dispatch_token.get()) is not None:
+                            self._pending_dispatch[host] = token
+                        return admission
+                async with self._waiting_for_start(host):
+                    await self._sleep(wait)
+        finally:
+            queued.remove(me)
+            if not queued:
+                del self._queued[host]
+            if unwatch is not None:
+                unwatch()
+            if me.urgent or me.place is not None:
+                # Requests that let this one go first look again, also on cancellation.
+                self._wake_waiters(host)
 
     def _limits(self, host: str, *, jitter: float = 0.0) -> tuple[int, float]:
         defaults, rule = self.settings.policy_defaults, self._rule(host)
@@ -585,12 +596,27 @@ class PolicyGate:
             yield admission
         finally:
             if admission.allowed:
+                await self._release_slot(host, dispatch, condition)
+
+    async def _release_slot(
+        self, host: str, dispatch: object | None, condition: asyncio.Condition
+    ) -> None:
+        # Cancellation can arrive while acquiring the lock, even during a prior cancellation.
+        # Return the reservation before letting the last cancellation propagate.
+        cancellation = None
+        while True:
+            try:
                 async with condition:
                     if dispatch is not None and self._pending_dispatch.get(host) is dispatch:
                         del self._pending_dispatch[host]
                         self._last_start[host] = self._clock()
                     self._active[host] -= 1
                     condition.notify_all()
+                break
+            except asyncio.CancelledError as exc:
+                cancellation = exc
+        if cancellation is not None:
+            raise cancellation
 
     async def _acknowledge(self, host: str, dispatch: object) -> None:
         async with self._conditions[host]:

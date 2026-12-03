@@ -247,22 +247,24 @@ async def test_personal_browser_returns_one_page_including_login_recovery(
     assert row["tier"] == "connected_browser" and row["host"] == "example-forum.com"
 
 
-async def test_search_cache_attached_page_and_new_attachment_are_each_journalled(
+async def test_search_cache_hit_journals_each_returned_page(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Cached listing holds the first attachment. The second still needs a page read.
+    # A listing hit asks the page reader for each attachment. One page is already cached.
     first, second = ORIGIN + "/one", ORIGIN + "/two"
     options = SearchOptions(scrape_top=2, max_results=2)
     query = "fixture engines"
     listing = SearchResponse(
         query=query,
         results=(
-            SearchResult(url=first, title=query, document=page(first)),
+            SearchResult(url=first, title=query),
             SearchResult(url=second, title=query),
         ),
     )
     await SQLiteCache().put_search(query, options, listing)
-    fake = FakeEngine({second: page(second)})
+    fake = FakeEngine(
+        {first: page(first).model_copy(update={"cached": True}), second: page(second)}
+    )
     monkeypatch.setattr(daemon, "create_engine", lambda *args, **kwargs: fake)
     monkeypatch.setattr(
         daemon, "PolicyGate", lambda settings: PolicyGate(settings, resolver=public_dns)
@@ -280,7 +282,7 @@ async def test_search_cache_attached_page_and_new_attachment_are_each_journalled
         assert response.json()["cached"] and all(
             r["document"]["status"] == "ok" for r in response.json()["results"]
         )
-    assert fake.visited == [second]
+    assert sorted(fake.visited) == sorted((first, second))
     assert sorted(r["cached"] for r in rows() if "host" in r) == [False, True]
     assert [r["results"] for r in rows() if "results" in r] == [2]
 

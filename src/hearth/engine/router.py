@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from playwright.async_api import Error, Page, ProxySettings
 
-from hearth.cache import SQLiteCache
+from hearth.cache import SQLiteCache, deadline_limited_block
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
 from hearth.connected_browser.after_check import MET_CHECK, BulkAfterCheck
@@ -43,6 +43,7 @@ from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.browser import ChromeManager
+from hearth.engine.browser_attachments import PendingAttachments
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_queue import BrowserQueue
@@ -196,6 +197,7 @@ class Engine:
         self._failures = RecentFailures()
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self._browser_queue = BrowserQueue()
+        self._attachments = PendingAttachments()
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
         self.direct = DirectClient(self.gate)
@@ -228,14 +230,17 @@ class Engine:
     async def close(self) -> None:
         # Background comparisons may hold a browser page; stop them before the browser.
         await self.http_first.close()
-        await self.browser.close()
-        await self.proxy_browser.close()
-        await self.direct.close()
-        await self._api_data.close()
-        await self._public_html.close()
-        await self._fallback.close()
-        if self._owns_cache and isinstance(self.cache, SQLiteCache):
-            await self.cache.close()
+        try:
+            await self._attachments.close()
+        finally:
+            await self.browser.close()
+            await self.proxy_browser.close()
+            await self.direct.close()
+            await self._api_data.close()
+            await self._public_html.close()
+            await self._fallback.close()
+            if self._owns_cache and isinstance(self.cache, SQLiteCache):
+                await self.cache.close()
 
     @asynccontextmanager
     async def operation(self) -> AsyncIterator[None]:
@@ -303,7 +308,7 @@ class Engine:
                         normalized, options, budget, start, admission, trace
                     )
                 result = await self._project(result, budget.deadline)
-            self._remember(normalized, result.document, options, budget.timing)
+            self._remember(normalized, result.document, options, budget.timing, trace.partition)
             note_pacing(budget.timing.host.seconds)
             return result
         except HostCooldown as pause:
@@ -331,7 +336,7 @@ class Engine:
                         **exc.diagnostics,
                     }
                 )
-            trace = trace or RouteTrace(route, "")
+            trace = trace or RouteTrace(route, route_partition(self.gate))
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
                 error = self._refused(url, refusal, elapsed_ms)
@@ -345,7 +350,7 @@ class Engine:
                 # The kind the caller is told: a refusal inside hearth is not logged as network.
                 kind = error.block.kind if error.block else network_kind(message)
                 log.warning("Scrape failed: kind=%s", kind)
-            self._remember(normalized, error, options, budget.timing)
+            self._remember(normalized, error, options, budget.timing, trace.partition)
             note_pacing(budget.timing.host.seconds)
             return ScrapeResult(trace.stamp(error))
 
@@ -380,12 +385,17 @@ class Engine:
         return result
 
     def _remember(
-        self, url: str, document: Document, options: ScrapeOptions, timing: ReadTiming
+        self,
+        url: str,
+        document: Document,
+        options: ScrapeOptions,
+        timing: ReadTiming,
+        partition: str,
     ) -> None:
         # A read that ran out of time before it reached the site says nothing about it.
         if document.block and document.block.kind == "timeout" and not timing.site.started:
             return
-        self._failures.remember(url, document, options.budget_s)
+        self._failures.remember(url, document, options, partition)
 
     async def _read_admitted(
         self,
@@ -400,7 +410,7 @@ class Engine:
             with reader_phase("ordinary"):
                 result = await self._original_page(url, options, budget.deadline)
             return replace(result, document=self._stamped(trace, result.document, started))
-        if (remembered := self._failures.answer(url, options)) is not None:
+        if (remembered := self._failures.answer(url, options, trace.partition)) is not None:
             # This address timed out or reset moments ago: do not pay again.
             return ScrapeResult(self._stamped(trace, remembered, started))
         try:
@@ -544,7 +554,12 @@ class Engine:
             budget.timing.retained_document = self._hint(document, url, retry_on_block)
         self._checks.clear_on_success(document)
         # A connected reader may have a setup or grant that the user can fix immediately.
-        if result.note is None and not document.cached and failed_recovery(document):
+        if (
+            result.note is None
+            and not document.cached
+            and failed_recovery(document)
+            and not deadline_limited_block(document)
+        ):
             self._checks.remember(
                 url, self._hint(document, url, retry_on_block), recovery=cache_options
             )
@@ -596,6 +611,11 @@ class Engine:
             # The origin record below owns this failure. A later success on another URL
             # clears it too; an old blocked row in SQLite must not resurrect it.
             cached = None
+        # A redirect may now be denied. Serving stored bytes needs no DNS answer.
+        if cached and cached.final_url != url:
+            destination = await self.gate.allows(cached.final_url)
+            if not destination.allowed and not destination.dns_unavailable:
+                cached = None
         return cache_options, cached
 
     async def _recent_recovery(
@@ -1211,6 +1231,7 @@ class Engine:
                 budget=budget,
                 proxy=proxy,
                 abort=partial(manager.abort, page.context.browser),
+                attachments=self._attachments,
                 prefetched=prefetched,
                 ad_hosts=ad_hosts,
                 release_turn=release_turn,

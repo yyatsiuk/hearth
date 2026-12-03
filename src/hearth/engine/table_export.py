@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import math
+import re
 import time
 from collections.abc import Callable, Iterator, Sequence
 from itertools import islice
@@ -26,6 +27,19 @@ from hearth.engine.table_scan import Opener, Scan, _dialect, _opener, select_bou
 # Rows of a query's answer held for a save; past them the save says it is partial.
 EXPORT_ROWS = 20_000
 OUTPUT_CAP = 1024**3  # bytes a save writes at most
+
+# A spreadsheet runs a cell that starts with one of these as a formula, so a text cell taken
+# from a third-party file (`=HYPERLINK(...)`) is quoted in a saved .csv. A plain signed number
+# is left alone: `-5` is data, and quoting it would turn every negative figure into text.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+_PLAIN_NUMBER = re.compile(r"[-+]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?%?")
+
+
+def _safe_csv_cell(text: str) -> str:
+    if text.startswith(_FORMULA_START) and not _PLAIN_NUMBER.fullmatch(text):
+        return "'" + text
+    return text
+
 
 type Sheet = tuple[str, Sequence[object], Iterator[Sequence[object]]]
 
@@ -43,7 +57,7 @@ class _Writer:
 
     def _csv(self, cells: Sequence[str]) -> None:
         buffer = io.StringIO()
-        csv.writer(buffer).writerow(cells)
+        csv.writer(buffer).writerow([_safe_csv_cell(text) for text in cells])
         self._text(buffer.getvalue())
 
     def sheet(self, name: str, header: Sequence[object]) -> None:

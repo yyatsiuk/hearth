@@ -17,6 +17,7 @@ from pathlib import Path
 from hearth.cache_maintenance import writing
 from hearth.config import paths
 from hearth.fallback.dispatch_gate import DispatchGate, DispatchGateError
+from hearth.private_files import private_directory
 from hearth.throttle import retry_after_seconds
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ class CreditLedger:
     def _hold_owner(self, identifier: str) -> None:
         path = self._owner_path(identifier)
         assert path is not None
-        path.parent.mkdir(parents=True, exist_ok=True)
+        private_directory(path.parent)
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)

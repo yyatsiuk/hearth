@@ -15,6 +15,7 @@ from urllib.parse import quote, unquote, urlsplit
 import httpx
 from pydantic import BaseModel, Field
 
+from hearth.cache_maintenance import private_database
 from hearth.config import hearth_home
 from hearth.engine.adapters.research_data import PackageSearch
 from hearth.engine.adapters.research_urls import NPM_SEARCH
@@ -77,7 +78,8 @@ async def npm_downloads(ctx: FetchContext, endpoint: str) -> None:
 
 def _daily(url: str, body: bytes | None = None) -> tuple[float, bytes] | None:
     # Reserve the daily read across aliases, simultaneous jobs and daemon restarts.
-    with closing(sqlite3.connect(hearth_home() / "package-stats.sqlite3", timeout=0.3)) as db, db:
+    path = private_database(hearth_home() / "package-stats.sqlite3")
+    with closing(sqlite3.connect(path, timeout=0.3)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS daily (url TEXT PRIMARY KEY, stamp REAL, body BLOB)")
         if body is not None:

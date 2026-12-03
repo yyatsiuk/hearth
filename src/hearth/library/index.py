@@ -15,6 +15,8 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from hearth.cache_maintenance import private_database
+from hearth.private_files import private_directory
 from hearth.search.words import STOP
 from hearth.sections import sections
 
@@ -96,8 +98,8 @@ class LibraryIndex:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        self.library.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.database, timeout=10)) as connection:
+        private_directory(self.library)
+        with closing(sqlite3.connect(private_database(self.database), timeout=10)) as connection:
             connection.executescript(_SCHEMA)
             with connection:
                 yield connection
@@ -182,7 +184,3 @@ class LibraryIndex:
             return {}
         with self._connect() as db:
             return {Path(mirror): at for mirror, at in db.execute("SELECT mirror, at FROM used")}
-
-    def mark_used(self, mirror: Path) -> None:
-        with self._connect() as db:
-            db.execute("INSERT OR REPLACE INTO used VALUES (?, ?)", (str(mirror), time.time()))

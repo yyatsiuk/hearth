@@ -19,6 +19,7 @@ from hearth.library.lockfiles import (
     registry_url,
 )
 from hearth.policy import PolicyGate
+from hearth.private_files import private_directory, write_private_text
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,10 +50,11 @@ async def plan(project: Path, settings: Settings) -> list[Plan]:
 def record(library: Path, project: Path, chosen: Sequence[tuple[Dependency, str, bool]]) -> Path:
     """Which mirrors serve which project, so the guide can point an agent at its versions."""
     pins = library / "pins"
-    pins.mkdir(parents=True, exist_ok=True)
+    private_directory(pins)
     key = hashlib.sha256(str(project.resolve()).encode()).hexdigest()[:12]
     path = pins / f"{key}.json"
-    path.write_text(
+    write_private_text(
+        path,
         json.dumps(
             {
                 "project": str(project.resolve()),
@@ -63,7 +65,7 @@ def record(library: Path, project: Path, chosen: Sequence[tuple[Dependency, str,
                 ],
             },
             indent=2,
-        )
+        ),
     )
     return path
 

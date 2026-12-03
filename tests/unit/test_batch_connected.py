@@ -157,7 +157,7 @@ async def test_batch_keeps_the_public_result_when_the_shared_hour_is_full(
             assert quota.reserve(ledger, ORIGIN, 1)
         else:
             for _ in range(60):
-                assert quota.reserve(ledger, ORIGIN.replace("127.0.0.1", "localhost"), 60)
+                assert quota.reserve(ledger, ORIGIN.replace("shop.example", "other.example"), 60)
         response = await http.post("/v1/batch", json={"cwd": "/", "urls": [url]})
     response.raise_for_status()
     (doc,) = (Document.model_validate(row) for row in response.json())
@@ -171,7 +171,11 @@ async def test_batch_keeps_the_public_result_when_the_shared_hour_is_full(
 async def test_batch_deadline_keeps_completed_public_results_during_a_stalled_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 4.1)
+    # The retry must be allowed to start (_MIN_READ_S under the time left) and then be
+    # cut off by the batch deadline. The production floor is 3 s; the deadline behaviour
+    # does not depend on that length.
+    monkeypatch.setattr(batch, "_MIN_READ_S", 0.1)
+    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.85)
     cancelled = asyncio.Event()
     calls: list[str] = []
     urls = URLS[:2]
@@ -189,7 +193,7 @@ async def test_batch_deadline_keeps_completed_public_results_during_a_stalled_re
         connected,
     ):
         monkeypatch.setattr(connected, "scrape", stuck)
-        async with asyncio.timeout(4.8):
+        async with asyncio.timeout(2):
             response = await http.post("/v1/batch", json={"cwd": "/", "urls": urls})
     response.raise_for_status()
     assert len(calls) == 1 and cancelled.is_set()
@@ -206,7 +210,7 @@ async def test_account_wall_at_the_deadline_gets_a_hint_only_if_eligible(
 ) -> None:
     monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.2)
     if is_protected:
-        monkeypatch.setattr(protected, "rules", lambda: (frozenset({"127.0.0.1"}), set()))
+        monkeypatch.setattr(protected, "rules", lambda: (frozenset({"shop.example"}), set()))
     url = URLS[0]
     public = block(url, "login_required", 401).model_copy(
         update={

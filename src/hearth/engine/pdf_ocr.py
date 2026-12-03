@@ -19,6 +19,7 @@ from hearth.config import paths
 from hearth.engine.pdf_frame import Bbox
 from hearth.engine.pdf_ocr_layout import OcrLine
 from hearth.engine.pdf_source import Raster, sample_raster
+from hearth.private_files import private_directory
 
 # 200 dpi read as well as 300 on the synthetic pages measured (7-14 pt, 72-300 dpi scans).
 OCR_DPI = 200
@@ -148,7 +149,7 @@ def start_warm_up() -> None:
     """
     marker = paths().home / "run" / "ocr-warm-up"
     try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
+        private_directory(marker.parent)
         if marker.exists() and time.time() - marker.stat().st_mtime < _WARM_GAP_S:
             return
         marker.touch()

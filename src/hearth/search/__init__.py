@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from hearth.cache import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.daemon.http import BoundedTransport
+from hearth.egress.context import cache_partition, route_partition
 from hearth.models import (
     Document,
     EngineHealth,
@@ -208,17 +209,13 @@ class SearxngClient:
     ) -> SearchResponse:
         cacheable = not fresh and not comparison_candidates and not single_form
         cache_day = datetime.now(UTC).date() if options.time_range else None
+        partition = cache_partition() or (route_partition(self._gate) if self._gate else "")
         if self._cache and cacheable:
-            cached = await self._cache.get_search(query, options, disabled=disabled)
-            # Older deep listings used a whole-file refusal to rank and annotate tables.
-            if cached is not None and not (
-                options.deep
-                and options.scrape_top
-                and any(r.page and table_url(r.url) for r in cached.results)
-            ):
-                return await self._refresh_cached_pages(
-                    cached, options.scrape_top, fallback=options.fallback
-                )
+            cached = await self._cache.get_search(
+                query, options, disabled=disabled, partition=partition
+            )
+            if cached is not None:
+                return cached
         if not single_form and (row_queries := comparison.comparison_queries(query)):
             listings = options.model_copy(update={"deep": False, "scrape_top": 0})
             # Started together: the shared slots and start pacing still space them for the
@@ -242,7 +239,12 @@ class SearxngClient:
                 response = await self._comparison(query, options, reports)
                 if self._cache and cacheable:
                     await self._cache.put_search(
-                        query, options, response, day=cache_day, disabled=disabled
+                        query,
+                        options,
+                        response,
+                        day=cache_day,
+                        disabled=disabled,
+                        partition=partition,
                     )
                 return response
             # All row searches were empty; the original wording still gets a chance.
@@ -250,7 +252,9 @@ class SearxngClient:
             query, options, disabled, on_answer, comparison_candidates
         )
         if self._cache and cacheable:
-            await self._cache.put_search(query, options, response, day=cache_day, disabled=disabled)
+            await self._cache.put_search(
+                query, options, response, day=cache_day, disabled=disabled, partition=partition
+            )
         return response
 
     async def _engine_search(
@@ -496,29 +500,6 @@ class SearxngClient:
             reads.documents,
         )
 
-    async def _refresh_cached_pages(
-        self, response: SearchResponse, count: int, *, fallback: bool | None
-    ) -> SearchResponse:
-        if not count or self._engine is None:
-            return response
-        from hearth.engine.adapters.official_register import (  # noqa: PLC0415
-            refresh_search_attachment,
-        )
-
-        stale = {
-            i
-            for i, result in enumerate(response.results[:count])
-            if result.document is not None and refresh_search_attachment(result.document)
-        }
-        if not stale:
-            return response
-        pending = tuple(
-            result.model_copy(update={"document": None}) if i in stale else result
-            for i, result in enumerate(response.results)
-        )
-        results, _ = await self._scrape_top(pending, count, fallback=fallback)
-        return response.model_copy(update={"results": results})
-
     async def _scrape_top(
         self,
         results: tuple[SearchResult, ...],
@@ -602,10 +583,12 @@ class SearxngClient:
                     "reason": type(exc).__name__,
                 }
             )
+            detail = f"Search query failed ({type(exc).__name__}); check daemon logs."
             return SearchResponse(
                 query=query,
+                error=detail,
                 disabled_engines=self._disabled(),
-                warnings=(f"Search query failed ({type(exc).__name__}); check daemon logs.",),
+                warnings=(detail,),
             ).for_limit((options or SearchOptions()).max_results)
 
     async def _ask_engines(

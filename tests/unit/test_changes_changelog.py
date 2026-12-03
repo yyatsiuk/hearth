@@ -1,5 +1,7 @@
 """Changelog pointers and release boundaries, independent of the network."""
 
+import time
+
 import pytest
 
 from hearth.changes.changelog import Changelog, pointer, sections
@@ -67,3 +69,27 @@ def test_underlined_version_headings_keep_their_priority_sections() -> None:
         "CHANGES\n=======\nVersion 1.2\n-----------\nBreaking changes\n~~~~~~~~~~"
         "\n* use the new API\nVersion 1.20\n------------\n* later"
     ) == {"1.2": "### Breaking changes\n* use the new API", "1.20": "* later"}
+
+
+def test_a_long_dotted_heading_is_read_in_linear_time() -> None:
+    """`1.1.1. ... !` took 12.7 s at 50 KB: the version pattern backtracked quadratically."""
+    text = "## " + "1." * 25000 + "!\n\nbody\n\n## 1.2.3\n\nnotes\n"
+    started = time.perf_counter()
+    found = sections(text)
+    assert time.perf_counter() - started < 1.0
+    assert found == {"1.2.3": "notes"}
+
+
+@pytest.mark.parametrize(
+    ("heading", "version"),
+    [
+        ("## 1.2.3", "1.2.3"),
+        ("## [v2.0.0-rc.1] - 2020", "2.0.0-rc.1"),
+        ("## Release 3.4.5+build.7", "3.4.5+build.7"),
+        ("## 1.2.3!", None),
+        ("## 1.2.3]", "1.2.3"),
+    ],
+)
+def test_version_headings_keep_their_matches(heading: str, version: str | None) -> None:
+    found = sections(f"{heading}\n\nnotes\n")
+    assert list(found) == ([version] if version else [])

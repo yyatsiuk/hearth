@@ -7,7 +7,14 @@ import pytest
 from hearth.document_output import render_document
 from hearth.models import DocStats, Document
 from hearth.passage_blocks import blocks
-from hearth.passage_literal import absent_values, asked_terms, literal_blocks, terms_pattern
+from hearth.passage_literal import (
+    absent_terms,
+    absent_values,
+    asked_terms,
+    literal_blocks,
+    other_forms,
+    terms_pattern,
+)
 from hearth.passage_ranking import rank
 from hearth.passages import select
 
@@ -287,3 +294,11 @@ def test_missing_word_notice_checks_substrings_of_the_normalised_reading() -> No
     # A substring of a different identifier still is not an exact passage match.
     near = select("Only foo_bar_extra is available.", "foo_bar", 1500)
     assert not near.matched and not near.absent
+
+
+def test_reusing_a_question_does_not_reuse_another_pages_words() -> None:
+    asked = asked_terms("Sunday")
+    assert absent_terms("Open Sun", asked) == ()
+    assert other_forms("Open Sun", asked) == (("sun",), ())
+    assert absent_terms("Closed [today](https://example.org/sunday)", asked) == ("Sunday",)
+    assert other_forms("Open Sunday", asked) == ((), ())

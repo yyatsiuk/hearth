@@ -1,0 +1,45 @@
+# Changelog
+
+All notable changes to hearth are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
+project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## Unreleased
+
+## 0.1.0 - Unreleased
+
+First version. hearth is alpha: the CLI, the MCP tools and `config.toml` may change in a
+minor release.
+
+### Added
+
+- A local daemon that owns the browser, the cache and request pacing, behind a CLI and an
+  MCP server over stdio. The MCP server lists five core tools by default; `--tools research`
+  and `--tools all` list more.
+- `scrape`: reads a URL as Markdown. Pages are rendered in the installed Chrome when a plain
+  request is not enough. Long pages are paged, and `query`, `section` and `offset` return only
+  the passages, table rows or JSON fields you ask for.
+- Readers for PDFs (scanned ones through macOS OCR), Word, PowerPoint and Excel files, arXiv
+  papers with their math, and video captions and metadata.
+- Adapters for the APIs of GitHub, PyPI, npm, Hacker News, Stack Exchange and Hugging Face.
+- `search` and `evidence`: web search through a local SearXNG container, and one call that
+  searches, reads the first results and returns the passages that bear on a question with
+  their sources and dates. `batch_search` runs up to ten searches at once.
+- `changes`: releases of a PyPI, npm or GitHub project since a date, with release notes.
+- `batch_scrape`, `outline`, `map`, `crawl` and `crawl_status`: several pages at once, a long
+  page's outline, URL discovery from sitemaps, and robots-aware site crawls into Markdown
+  files.
+- A docs library (`library_add`, `library_search`, `library_sync`, `library_list`): documentation
+  mirrored as local Markdown files that agents can grep and search.
+- `offers`: priced flights, hotels, holiday rentals, rental cars, US cars for sale, homes,
+  job postings and store prices behind search pages.
+- Honest failures: a detected bot check, login wall, rate limit or empty search is reported as
+  that, with what to try next. Host admission, pacing and a private-network guard apply to every
+  request.
+- `hearth unlock` for passing a site's check in an ordinary Chrome window, and an optional
+  connected browser that reads through your own signed-in Chrome, off by default.
+- `hearth setup`, `hearth doctor`, `hearth reads` and `hearth daemon stop`: install checks and
+  agent registration for Claude Code, Codex, Cursor and Claude Desktop, health checks, a
+  record of which sites agents read, and daemon control.
+- `hearth eval`: an extraction eval runner with stored captures and a recorded accepted run.

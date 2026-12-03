@@ -1,0 +1,59 @@
+name: Bug report
+description: Something hearth did that it should not have, or failed to do.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not post secrets, cookies or pages that need a login.
+        Security problems go through the [security policy](https://github.com/yyatsiuk/hearth/security/policy), not here.
+  - type: input
+    id: version
+    attributes:
+      label: hearth version
+      description: |
+        The output of `hearth --version`. That flag arrives in a later change; until then give the
+        version from `pip show hearth-reader` or `uv tool list`.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "for example 15.1"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: The output of `python --version` for the Python hearth runs on.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`hearth doctor --quick` output"
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command or MCP call
+      description: The exact `hearth` command, or the tool name and arguments of the MCP call.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

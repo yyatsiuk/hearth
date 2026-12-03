@@ -11,6 +11,14 @@ from hearth.cars.registry import require_providers
 from hearth.cars.service import research
 from hearth.models import Document
 
+
+@pytest.fixture(autouse=True)
+def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A second read of one host waits 3 s (cars/service.py). These tests check which
+    rows are kept."""
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0.0)
+
+
 _EVALS = Path(__file__).resolve().parents[4] / "evals" / "cars"
 _NOW = datetime(2026, 11, 25, 21, tzinfo=UTC)
 _VIN = "000TEST02KX000371"

@@ -173,6 +173,7 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
         (root / "hearth").mkdir(mode=0o700)
         (root / "hearth" / "config.toml").write_text(
             "[connected_any_site]\nenabled = true\nper_origin_per_hour = 3\n"
+            'allow_protected = ["127.0.0.1"]\n'
         )
         extension = install(paths(), profile)
         await ensure_running()
@@ -212,7 +213,9 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
 async def test_named_evidence_reads_a_visitor_check_in_the_fixture_profile(
     profile: Path, shop: str
 ) -> None:
-    (paths().home / "config.toml").write_text("[connected_any_site]\nenabled = true\n")
+    (paths().home / "config.toml").write_text(
+        '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n'
+    )
     extension = install(paths(), profile)
     try:
         await ensure_running()

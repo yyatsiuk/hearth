@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -101,6 +102,11 @@ def library(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _untokened(reply: str) -> str:
+    """The reply with the per-reply delimiter token replaced, so two replies can be compared."""
+    return re.sub(r"token=[0-9a-f]{32}", "token=T", reply)
+
+
 def search(library: Path, query: str, site: str | None = None) -> str:
     result = LibraryIndex(library).search(query, library.glob("docs/*/guide"), site)
     return render_hits(query, result, library)
@@ -134,9 +140,10 @@ def test_any_word_fallback_keeps_ranked_sections_and_names_only_absent_words(lib
     assert "[executor]" in reply and "[timeout]" in reply
     present = search(library, "executor timeout default")
     query = "executor timeout default missingterm"
-    main_list = present.replace("'executor timeout default'", repr(query))
+    main_list = _untokened(present.replace("'executor timeout default'", repr(query)))
     for surface in ("cli", "mcp"):
         with replying(surface, "library_search"):
             assert (
-                search(library, query) == "No mirrored section holds 'missingterm'.\n" + main_list
+                _untokened(search(library, query))
+                == "No mirrored section holds 'missingterm'.\n" + main_list
             )

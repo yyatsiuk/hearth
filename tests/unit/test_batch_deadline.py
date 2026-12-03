@@ -4,12 +4,14 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from hearth import mcp_server
 from hearth.config import PolicySettings, Settings
+from hearth.daemon import app as app_module
 from hearth.daemon import batch
 from hearth.daemon import client as wire
 from hearth.daemon.batch import batch_scrape
@@ -24,6 +26,43 @@ from tests.unit.test_batch_output_files import service_client
 
 URLS = ("https://fast.test/one", "https://slow.test/two", "https://blocked.test/three")
 QUEUED = "https://paced.test/four"
+
+
+async def test_shutdown_cancels_pending_batch_before_closing_resources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_module, "create_engine", lambda *a, **kw: FakeEngine())
+    service = app_module.Service(Settings())
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def unfinished() -> Document:
+        started.set()
+        await release.wait()
+        return document(URLS[0])
+
+    read = asyncio.create_task(unfinished())
+    service.batch_tasks.add(read)
+    await started.wait()
+    # Let an uncancelled batch finish on the next loop turn so the broken close can return.
+    asyncio.get_running_loop().call_soon(release.set)
+    await service.close()
+    assert read.cancelled()
+
+
+async def test_shutdown_closes_engine_and_cache_when_an_earlier_closer_is_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_module, "create_engine", lambda *a, **kw: FakeEngine())
+    service = app_module.Service(Settings())
+    engine = AsyncMock(wraps=service.engine.close)
+    cache = AsyncMock(wraps=service.cache.close)
+    monkeypatch.setattr(service.engine, "close", engine)
+    monkeypatch.setattr(service.cache, "close", cache)
+    monkeypatch.setattr(service.jobs, "close", AsyncMock(side_effect=asyncio.CancelledError()))
+    with pytest.raises(asyncio.CancelledError):
+        await service.close()
+    engine.assert_awaited_once()
+    cache.assert_awaited_once()
 
 
 def document(url: str, *, blocked: bool = False) -> Document:

@@ -9,14 +9,6 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from hearth.config import Settings
-from hearth.connected_browser import lease
-from hearth.connected_browser.install import install, uninstall
-from hearth.connected_browser.status import MODES, render
-from hearth.daemon.client import ServiceClient, ServiceError, request_sync
-from hearth.daemon.lifecycle import DaemonBusy, DaemonUnavailable, ensure_running, probe_health
-from hearth.daemon.paths import paths
-
 if TYPE_CHECKING:
     from hearth.setup_config import ConfigFile
 
@@ -26,6 +18,8 @@ app = typer.Typer(
 
 
 async def _start_if_absent() -> None:
+    from hearth.daemon.lifecycle import DaemonBusy, ensure_running, probe_health  # noqa: PLC0415
+
     # Replacing an older daemon closes its native port, including a read in flight.
     # Staging needs only a listener. Normal clients negotiate daemon versions on use.
     try:
@@ -49,6 +43,9 @@ ChromeDirectory = Annotated[
 
 
 async def _disconnect_if_running() -> None:
+    from hearth.daemon.client import ServiceClient  # noqa: PLC0415
+    from hearth.daemon.lifecycle import probe_health  # noqa: PLC0415
+
     if await probe_health() is not None:
         async with ServiceClient() as client:
             await client.request("POST", "/v1/browser/disconnect")
@@ -71,6 +68,11 @@ def _access_config(config: "ConfigFile", *, enabled: bool) -> bytes:
 @app.command()
 def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
     """Turn on signed-in access to unprotected sites in Chrome, or turn it off."""
+    from hearth.config import Settings  # noqa: PLC0415
+    from hearth.connected_browser import lease  # noqa: PLC0415
+    from hearth.connected_browser.install import install, uninstall  # noqa: PLC0415
+    from hearth.daemon.one_shot import DaemonUnavailable, ServiceError  # noqa: PLC0415
+    from hearth.daemon.paths import paths  # noqa: PLC0415
     from hearth.setup_config import ConfigFile  # noqa: PLC0415
     from hearth.setup_files import setup_lock  # noqa: PLC0415
 
@@ -121,6 +123,11 @@ def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
 @app.command("install")
 def install_browser(chrome_user_data_dir: ChromeDirectory = None) -> None:
     """Stage the extension and register its native host; then load it in Chrome."""
+    from hearth.config import Settings  # noqa: PLC0415
+    from hearth.connected_browser.install import install  # noqa: PLC0415
+    from hearth.connected_browser.status import MODES  # noqa: PLC0415
+    from hearth.daemon.paths import paths  # noqa: PLC0415
+
     try:
         extension = install(paths(), chrome_user_data_dir)
         asyncio.run(_start_if_absent())
@@ -150,18 +157,27 @@ def install_browser(chrome_user_data_dir: ChromeDirectory = None) -> None:
 @app.command()
 def status() -> None:
     """Show connection state, the active access mode and automatic read limits."""
+    from hearth.connected_browser.status import render  # noqa: PLC0415
+    from hearth.daemon.one_shot import request_sync  # noqa: PLC0415
+
     typer.echo(render(request_sync("GET", "/v1/browser/status")))
 
 
 @app.command()
 def disconnect() -> None:
     """Disconnect the profile and cancel its current read."""
+    from hearth.daemon.one_shot import request_sync  # noqa: PLC0415
+
     typer.echo(request_sync("POST", "/v1/browser/disconnect"))
 
 
 @app.command("uninstall")
 def uninstall_browser() -> None:
     """Remove the owned native host/assets; also remove the extension in Chrome."""
+    from hearth.connected_browser.install import uninstall  # noqa: PLC0415
+    from hearth.daemon.one_shot import request_sync  # noqa: PLC0415
+    from hearth.daemon.paths import paths  # noqa: PLC0415
+
     request_sync("POST", "/v1/browser/disconnect")
     uninstall(paths())
     typer.echo("Native host removed. Remove the Hearth extension in chrome://extensions.")

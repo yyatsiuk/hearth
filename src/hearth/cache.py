@@ -1,16 +1,18 @@
 """SQLite WAL cache. Each operation runs entirely on a worker thread."""
 
 import asyncio
+import fcntl
 import functools
 import hashlib
 import json
 import logging
 import math
+import shutil
 import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, nullcontext
 from contextvars import Context
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -52,6 +54,7 @@ def document_key(url: str, options: ScrapeOptions) -> str:
             *([options.first_page] if options.first_page != 1 else []),
             *(["browser_recovery"] if options.browser_recovery else []),
             *(["browser_http"] if options.browser_http else []),
+            *([("wait_for", options.wait_for)] if options.wait_for is not None else []),
         ]
     )
 
@@ -61,6 +64,14 @@ def _free_success(document: Document) -> bool:
     return (
         document.ok and document.tier != "fallback" and document.meta.get("provider") != "firecrawl"
     )
+
+
+def deadline_limited_block(document: Document) -> bool:
+    """The request ran out of time before the reader finished handling the block."""
+    return document.status == "blocked" and not {
+        "browser_recovery_skipped_deadline",
+        "fallback_skipped_deadline",
+    }.isdisjoint(document.diagnostics.warnings)
 
 
 def _searched_key(url: str, options: ScrapeOptions) -> str:
@@ -79,14 +90,47 @@ def _page_window(document: Document) -> bool:
     )
 
 
-# Reader inputs not covered by the Python source scan under engine/.
+# Data used during extraction and shared helpers that produce a stored reading.
+# Keep this explicit: a CLI or daemon-only change should not expire every page.
 _READER_FILES = (
-    "engine/verification_phrases.txt",
+    "engine/abstract_access_phrases.txt",
+    "engine/ad_hosts.txt",
     "engine/footer_phrases.txt",
+    "engine/verification_phrases.txt",
     "connected_browser/catalog.py",
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",
     "connected_browser/shops.toml",
+    "cache_inputs.py",
+    "caller.py",
+    "data_dates.py",
+    "data_output.py",
+    "data_shape.py",
+    "data_tree.py",
+    "json_terms.py",
+    "keyed_rows.py",
+    "match_text.py",
+    "ordinals.py",
+    "paging.py",
+    "passage_table_headers.py",
+    "period_text.py",
+    "read_focus.py",
+    "reference_names.py",
+    "registry.py",
+    "search/words.py",
+    "sections.py",
+    "shopping.py",
+    "statute.py",
+    "text_cut.py",
+    "warning_text.py",
+)
+# When installed, the travel hooks enrich ordinary page reads with extracted fares and rooms.
+_OPTIONAL_READER_INPUTS = (
+    "offers.py",
+    "availability_types.py",
+    "availability/*.py",
+    "availability/airport_names.tsv",
+    "availability/countries.tab",
 )
 
 
@@ -111,11 +155,15 @@ def reader_epoch() -> str:
     After an update the cache answered for hours with pages read by the old rules: a library
     page without its facts block and a store locator without its "search app" line, both
     "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use: every Python file
-    under `engine/` and the additional reader inputs in `_READER_FILES`.
+    under `engine/`, shared extraction inputs and installed travel reader hooks.
     """
     base = Path(__file__).parent
     try:
-        return source_epoch(base / "engine", tuple(base / name for name in _READER_FILES))
+        extra = tuple(base / name for name in _READER_FILES)
+        optional = sorted(
+            path for pattern in _OPTIONAL_READER_INPUTS for path in base.glob(pattern)
+        )
+        return source_epoch(base / "engine", (*extra, *optional))
     except OSError as exc:
         logger.warning(
             "Reader source could not be hashed for the cache key (%s)", type(exc).__name__
@@ -184,7 +232,11 @@ class SQLiteCache:
             for stored_key, payload, created, expires in rows:
                 if now >= expires or (max_age is not None and now - created >= max_age):
                     continue
-                result = model.model_validate_json(payload)
+                try:
+                    result = model.model_validate_json(payload)
+                except ValidationError as exc:
+                    self._warn_once(exc)
+                    continue
                 if stored_key == key or (isinstance(result, Document) and _free_success(result)):
                     return result
         return None
@@ -351,7 +403,7 @@ class SQLiteCache:
     ) -> T | None:
         try:
             return await asyncio.to_thread(self._read, table, key, model, max_age, alternate)
-        except (sqlite3.DatabaseError, ValidationError) as exc:
+        except (OSError, sqlite3.DatabaseError) as exc:
             self._warn_once(exc)
             return None
 
@@ -428,7 +480,7 @@ class SQLiteCache:
             return await asyncio.to_thread(
                 self._input, key(url, opts), document.fetched_at.timestamp(), options.max_age_s
             )
-        except sqlite3.DatabaseError as exc:
+        except (OSError, sqlite3.DatabaseError) as exc:
             self._warn_once(exc)
             return None
 
@@ -464,6 +516,8 @@ class SQLiteCache:
         source: bytes | None = None,
         expires: float | None = None,
     ) -> None:
+        if deadline_limited_block(document):
+            return
         incomplete = document.ok and marked_incomplete(document)
         # A copy read instead of the page stands in for it only as long as a block is
         # remembered; after that the live page is asked again.
@@ -525,16 +579,21 @@ class SQLiteCache:
         )
 
     async def get_search(
-        self, query: str, options: SearchOptions, *, disabled: tuple[str, ...] = ()
+        self,
+        query: str,
+        options: SearchOptions,
+        *,
+        disabled: tuple[str, ...] = (),
+        partition: str | None = None,
     ) -> SearchResponse | None:
         response = await self._load(
-            "searches", _search_key(query, options, disabled=disabled), SearchResponse
+            "searches",
+            _search_key(query, options, disabled=disabled, partition=partition),
+            SearchResponse,
         )
-        return (
-            response.model_copy(update={"cached": True, "requested_results": options.max_results})
-            if response is not None
-            else None
-        )
+        if response is None or (listing := _engine_listing(options, response)) is None:
+            return None
+        return listing.model_copy(update={"cached": True, "requested_results": options.max_results})
 
     async def put_search(
         self,
@@ -544,24 +603,49 @@ class SQLiteCache:
         *,
         day: date | None = None,
         disabled: tuple[str, ...] = (),
+        partition: str | None = None,
     ) -> None:
         if response.warnings or response.for_limit(options.max_results).status != "ok":
             return
+        listing = _engine_listing(options, response)
+        if listing is None:
+            return
         await self._store(
             "searches",
-            _search_key(query, options, day, disabled=disabled),
-            json.dumps(response.with_engine_ranks(), ensure_ascii=False, separators=(",", ":")),
+            _search_key(query, options, day, disabled=disabled, partition=partition),
+            json.dumps(listing.with_engine_ranks(), ensure_ascii=False, separators=(",", ":")),
             self._clock(),
             self.settings.ttl_search_s,
         )
 
+    def _clear_tables(self) -> None:
+        # TableStore belongs to the home cache. A standalone SQLite file owns no sibling tree.
+        if self.path.resolve() != (paths().home / "cache.db").resolve():
+            return
+        tables = self.path.parent / "cache" / "tables"
+        if tables.parent.is_symlink() or tables.is_symlink():
+            raise OSError("Cannot clear tables through a symbolic link")
+        try:
+            index = (tables / "index.lock").open("a")
+        except FileNotFoundError:
+            return  # No table source has been published in this home.
+        with index:
+            # TableStore pins, publishes and evicts under this lock. Keep its lock inodes
+            # in place so another process cannot open a second lock for the same operation.
+            fcntl.flock(index, fcntl.LOCK_EX)
+            for entry in tables.iterdir():
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+
     def _stats(self, clear: bool) -> dict[str, int]:
-        with self._lock, closing(self._connect()) as conn:
+        writing = cache_maintenance.writing(self.path) if clear else nullcontext()
+        with self._lock, writing, closing(self._connect()) as conn:
             if clear:
                 conn.execute("DELETE FROM documents")
                 conn.execute("DELETE FROM searches")
                 conn.commit()
                 conn.execute("VACUUM")
+                self._clear_tables()
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             return {
                 "documents": conn.execute("SELECT count(*) FROM documents").fetchone()[0],
@@ -576,8 +660,31 @@ class SQLiteCache:
         return await asyncio.to_thread(self._stats, True)
 
 
+def _engine_listing(options: SearchOptions, response: SearchResponse) -> SearchResponse | None:
+    # A verified time window uses page dates. Deep annotations can incorporate page text
+    # in the snippet itself. Neither may outlive the page or its admission.
+    if options.time_range or any(row.page is not None for row in response.results):
+        return None
+    # Keep only the engines' listings, including on reads of legacy rows: attachments
+    # use the page reader's current host policy, paid opt-in and per-document lifetime.
+    if any(row.document is not None for row in response.results):
+        return response.model_copy(
+            update={
+                "results": tuple(
+                    row.model_copy(update={"document": None}) for row in response.results
+                )
+            }
+        )
+    return response
+
+
 def _search_key(
-    query: str, options: SearchOptions, day: date | None = None, *, disabled: tuple[str, ...] = ()
+    query: str,
+    options: SearchOptions,
+    day: date | None = None,
+    *,
+    disabled: tuple[str, ...] = (),
+    partition: str | None = None,
 ) -> str:
     dumped = options.model_dump(exclude={"fallback"} if options.fallback is None else set())
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
@@ -587,4 +694,7 @@ def _search_key(
     parts: list[object] = ["listings-v6", query, dumped, stamp]
     if disabled:
         parts.append(disabled)
+    route = cache_partition() if partition is None else partition
+    if route:
+        parts.append(route)
     return _key(parts)

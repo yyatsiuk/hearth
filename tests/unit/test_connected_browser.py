@@ -1,7 +1,8 @@
 import asyncio
 import json
 import time
-from contextlib import suppress
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event as ThreadEvent
@@ -30,6 +31,7 @@ from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
 from hearth.output import render_document
 from hearth.policy import PolicyGate
+from hearth.ports import Admission
 from tests.support.shop_page import FORM, PROMPT, URL
 
 
@@ -246,6 +248,73 @@ async def test_cancelled_read_releases_a_pending_policy_slot() -> None:
     await asyncio.wait_for(authorize, 1)
     assert not gate._active.get("example-forum.com", 0)
     await browser.close()
+
+
+@pytest.mark.parametrize(
+    "next_origin", ["https://example-forum.com", "https://docs.example-forum.com"]
+)
+async def test_overlapping_authorizations_release_previous_lease_before_next_admission(
+    next_origin: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = "https://example-forum.com"
+    first_url, next_url = f"{origin}/a", f"{next_origin}/b"
+    gate = PolicyGate(
+        Settings(
+            policy_defaults={
+                "default_max_concurrency": 1,
+                "default_min_interval_s": 0,
+                "default_jitter_s": 0,
+            }
+        )
+    )
+    browser = ConnectedBrowser(gate)
+    session = browser.connect(Hello(version=1, connected=True, origins=(origin, next_origin)))
+    first_held, release_first = asyncio.Event(), asyncio.Event()
+    next_started, next_admission = asyncio.Event(), asyncio.Event()
+    active_at_next: list[int] = []
+    original_slot = gate.slot
+
+    @asynccontextmanager
+    async def slot(url: str, *, connected: bool, deadline: float) -> AsyncIterator[Admission]:
+        if url == next_url:
+            active_at_next.append(gate._active["example-forum.com"])
+            next_admission.set()
+        async with original_slot(url, connected=connected, deadline=deadline) as admission:
+            if url == first_url:
+                first_held.set()
+                await release_first.wait()
+            yield admission
+
+    monkeypatch.setattr(gate, "slot", slot)
+    read = asyncio.create_task(browser.scrape(first_url, ScrapeOptions()))
+    command = await browser.next_command(session)
+
+    async def authorize(url: str, request: str) -> None:
+        if url == next_url:
+            next_started.set()
+        await browser.event(
+            session, Authorize(id=command["id"], url=url, request=request, method="GET")
+        )
+
+    first = asyncio.create_task(authorize(first_url, "first"))
+    await first_held.wait()
+    second = asyncio.create_task(authorize(next_url, "second"))
+    try:
+        await next_started.wait()
+        release_first.set()
+        await next_admission.wait()
+        assert active_at_next == [0], "previous host lease still active at next admission"
+        await asyncio.gather(first, second)
+        decisions = [await browser.next_command(session) for _ in range(2)]
+        assert [(d["request"], d["allowed"]) for d in decisions] == [
+            ("first", True),
+            ("second", True),
+        ]
+    finally:
+        read.cancel()
+        await asyncio.gather(read, first, second, return_exceptions=True)
+        await browser.close()
+    assert not any(gate._active.values())
 
 
 @pytest.mark.parametrize("pin", ["direct", "required-proxy"])

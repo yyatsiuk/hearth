@@ -21,6 +21,12 @@ from hearth.daemon.lifecycle import _startup_lock
 from hearth.daemon.logging import configure_logging
 from hearth.daemon.paths import paths
 from hearth.daemon.sockets import bind_listener, inherited_listener, unlink_owned
+from hearth.private_files import private_directory
+
+
+def prepare_home(home: Path) -> None:
+    """A home that hearth creates is 0700; an existing one, and the umask, are left alone."""
+    private_directory(home)
 
 
 async def serve() -> None:
@@ -69,8 +75,8 @@ def main(argv: Sequence[str] = ()) -> None:
         raise SystemExit(1) from None
     configure_logging(paths().log_file, settings.daemon)
     try:
-        root = paths().chrome_profiles.resolve()
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        prepare_home(paths().home)
+        root = private_directory(paths().chrome_profiles.resolve())
         # Playwright chooses its own --user-data-dir beneath the driver's TMPDIR.
         with tempfile.TemporaryDirectory(prefix="hearthd-", dir=root) as directory:
             (Path(directory) / "hearth-owner.json").write_text(json.dumps({"pid": os.getpid()}))

@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hearth.engine.urls import with_https
+from hearth.private_files import private_directory, write_private_text
 
 GUIDE = "AGENTS.md"
 META = "mirror.json"
@@ -80,7 +81,7 @@ def include_for(url: str) -> tuple[str, ...]:
 
 
 def write_meta(directory: Path, url: str, limit: int, max_depth: int) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
+    private_directory(directory)
     meta = directory / META
     previous = json.loads(meta.read_text()) if meta.exists() else {}
     now = time.time()
@@ -92,7 +93,7 @@ def write_meta(directory: Path, url: str, limit: int, max_depth: int) -> None:
         "refreshed_at": now,
     }
     temporary = meta.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record, indent=2))
+    write_private_text(temporary, json.dumps(record, indent=2))
     temporary.replace(meta)
 
 
@@ -184,13 +185,6 @@ def enforce_budget(
     return evicted
 
 
-def keep_root(directory: Path) -> str:
-    try:
-        return str(json.loads((directory / META).read_text()).get("root", ""))
-    except (OSError, ValueError):
-        return ""
-
-
 def select_mirrors(available: list[Mirror], name: str | None) -> list[Mirror]:
     if name is None:
         return available
@@ -268,6 +262,5 @@ def write_guide(
             for p in project.get("packages", [])
         ]
     guide = library / GUIDE
-    library.mkdir(parents=True, exist_ok=True)
-    guide.write_text("\n".join(lines) + "\n")
+    write_private_text(guide, "\n".join(lines) + "\n")
     return guide
