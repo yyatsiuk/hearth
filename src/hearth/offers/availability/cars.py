@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from hearth.offers.availability.car_route import matching_route, requested_route
 from hearth.offers.availability.dom import text_content, walk
 from hearth.offers.availability.offers import Offer, at, stated_taxes
-from hearth.offers.availability_types import CarClass
+from hearth.offers.availability.types import CarClass
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import Node

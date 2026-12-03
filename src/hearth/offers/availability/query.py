@@ -15,7 +15,7 @@ from hearth.offers.availability.airports import airports, search_place
 from hearth.offers.availability.compare import google_url
 from hearth.offers.availability.places import StayPlace, endpoint, station, stay_place
 from hearth.offers.availability.rail import STATIONS
-from hearth.offers.availability_types import CarClassInput, Kind, Order
+from hearth.offers.availability.types import CarClassInput, Kind, Order
 from hearth.tools.caller import arg, words
 
 

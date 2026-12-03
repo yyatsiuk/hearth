@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-import hearth.offers.availability as availability
+import hearth.offers.availability.reader as availability
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document

@@ -393,7 +393,7 @@ OFFER_PACKAGES = (
 )
 OFFER_MODULES = (
     "hearth.offers",
-    "hearth.offers.availability_types",
+    "hearth.offers.availability.types",
     "hearth.offers.cli_cars",
     "hearth.offers.cli_offers",
 )

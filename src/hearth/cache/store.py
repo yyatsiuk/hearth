@@ -133,7 +133,6 @@ _READER_FILES = (
 # When installed, the travel hooks enrich ordinary page reads with extracted fares and rooms.
 _OPTIONAL_READER_INPUTS = (
     "offers/__init__.py",
-    "offers/availability_types.py",
     "offers/availability/*.py",
     "offers/availability/airport_names.tsv",
     "offers/availability/countries.tab",

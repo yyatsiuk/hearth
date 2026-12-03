@@ -943,7 +943,7 @@ index longer than 30 pages comes back as counts, failures and the path of the fu
 ### The offer kinds are optional
 
 The priced-offer kinds (`offers/cars/`, `offers/homes/`, `offers/jobs/`, `offers/products/`, `offers/availability/`, `offers/__init__.py`,
-`offers/cli_cars.py`, `offers/cli_offers.py`, `daemon/offer_*.py`, `offers/availability_types.py`) sit
+`offers/cli_cars.py`, `offers/cli_offers.py`, `daemon/offer_*.py`, `offers/availability/types.py`) sit
 behind one seam. The rest of `src/hearth`, the core, imports none of them, and
 `tests/unit/test_repo_rules.py` fails on such an import. `registry.py` imports `hearth.offers`
 by name and keeps what its `register()` returns: the `offers` tool and its dispatch, the

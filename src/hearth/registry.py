@@ -43,7 +43,7 @@ OFFER_PACKAGES = (
 # The registration and CLI modules also count as optional when absent.
 OFFER_MODULES = (
     "hearth.offers",
-    "hearth.offers.availability_types",
+    "hearth.offers.availability.types",
     "hearth.offers.cli_cars",
     "hearth.offers.cli_offers",
 )

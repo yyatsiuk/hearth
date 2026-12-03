@@ -46,7 +46,7 @@ _READERS = {
     "hearth.daemon.scrape_call",
     "hearth.offers.cars.reader",
     "hearth.offers.cars.registry",
-    "hearth.offers.availability",
+    "hearth.offers.availability.reader",
     "hearth.daemon.tool_handlers",
     "hearth.daemon.library_tools",
     "hearth.library.sync",
