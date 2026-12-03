@@ -8,7 +8,7 @@ from pathlib import Path
 
 import psutil
 
-from hearth.processes import OwnedProcess, find_processes, owner_alive, profile_owner
+from hearth.daemon.processes import OwnedProcess, find_processes, owner_alive, profile_owner
 
 
 def _profile_kind(profile: Path) -> bool:

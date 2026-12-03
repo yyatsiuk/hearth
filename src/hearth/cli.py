@@ -780,7 +780,7 @@ def doctor(
 @app.command()
 def stats(days: Annotated[int, typer.Option(min=1)] = 7) -> None:
     """Summarise recent requests from the rotated daemon logs."""
-    from hearth.stats import collect_stats, render_stats  # noqa: PLC0415
+    from hearth.daemon.stats import collect_stats, render_stats  # noqa: PLC0415
 
     typer.echo(_guard(lambda: render_stats(asyncio.run(collect_stats(days=days)))))
 

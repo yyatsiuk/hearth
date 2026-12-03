@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from hearth.processes import terminate, under_roots
+from hearth.daemon.processes import terminate, under_roots
 
 
 def main() -> None:

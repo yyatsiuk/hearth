@@ -52,7 +52,7 @@ _READERS = {
     "hearth.library.sync",
     "hearth.changes.render",
     "hearth.answers.evidence.client",
-    "hearth.stats",
+    "hearth.daemon.stats",
 }
 
 

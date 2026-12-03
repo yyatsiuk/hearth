@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import psutil
 
 from hearth import doctor
-from hearth.processes import OwnedProcess, identify
+from hearth.daemon.processes import OwnedProcess, identify
 from hearth.stray_chrome import stray
 
 

@@ -40,6 +40,7 @@ from hearth.daemon.schemas import (
     validation_settings,
 )
 from hearth.daemon.search_sources import SearchSources
+from hearth.daemon.stats import UsageStats, collect_stats
 from hearth.daemon.stopping import (
     REFUSAL,
     REFUSED_HEADER,
@@ -55,7 +56,6 @@ from hearth.reading.journal import ReadJournal, record_search
 from hearth.search import SearxngClient as SearchClient
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import EngineChoiceMismatch
-from hearth.stats import UsageStats, collect_stats
 
 _READ_SHUTDOWN_S = 5
 
