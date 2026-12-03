@@ -1,7 +1,7 @@
 """A reply never leaves out every page it read for want of an amount (evidence.render)."""
 
-from hearth.evidence import render
-from hearth.evidence_values import amount_request
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.values import amount_request
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

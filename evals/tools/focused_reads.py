@@ -25,11 +25,11 @@ from pathlib import Path
 
 import yaml
 
+from hearth.answers.evidence.compose import render as render_evidence
 from hearth.batch_output import render_batch
 from hearth.document_output import render_document
 from hearth.engine.documents import from_snapshot
 from hearth.engine.snapshot import PageSnapshot
-from hearth.evidence import render as render_evidence
 from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
 
 ROOT = Path(__file__).resolve().parents[1]

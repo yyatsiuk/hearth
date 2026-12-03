@@ -9,11 +9,11 @@ from typing import Any
 import httpx
 import pytest
 
+from hearth.answers.evidence.sources import _method
 from hearth.config import Settings
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
-from hearth.evidence_sources import _method
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.request_budget import current_budget
 from hearth.request_context import current_job, glancing, standing_in, urgent

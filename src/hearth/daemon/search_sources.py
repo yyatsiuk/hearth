@@ -9,13 +9,13 @@ from datetime import UTC, date, datetime
 
 import httpx
 
+from hearth.answers.evidence.official import with_companion, with_primary
 from hearth.engine.adapters import official, official_sec
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.adapters.official_sec_query import FilingQuery, filing_query
 from hearth.engine.adapters.official_urls import target
 from hearth.engine.direct import DirectClient, RawResource
-from hearth.evidence_official import with_companion, with_primary
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.search.listing_filters import window_start

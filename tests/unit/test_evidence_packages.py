@@ -1,7 +1,7 @@
 """A question about a package's version leads with the package it names, not a lookalike."""
 
-from hearth.evidence import render
-from hearth.evidence_names import LOOKALIKE, standings
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.names import LOOKALIKE, standings
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

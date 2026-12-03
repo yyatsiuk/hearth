@@ -16,9 +16,9 @@ from __future__ import annotations
 import math
 import re
 
+from hearth.answers.evidence.official import PRIMARY_MARK
 from hearth.answers.records.forms import form_sections
 from hearth.answers.records.publisher_records import Style, style
-from hearth.evidence_official import PRIMARY_MARK
 from hearth.models import SearchResult
 
 # About what the quote record (0.8 KB) needs whole, and an insider report's first rows.

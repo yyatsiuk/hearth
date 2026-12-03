@@ -2,10 +2,10 @@
 
 import pytest
 
+from hearth.answers.evidence.checks import matches
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.official import PRIMARY_MARK
 from hearth.answers.records.fda import LABEL_TITLE
-from hearth.evidence import render
-from hearth.evidence_checks import matches
-from hearth.evidence_official import PRIMARY_MARK
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

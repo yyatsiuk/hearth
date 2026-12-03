@@ -24,7 +24,7 @@ from hearth.answers.passages.blocks import Block
 from hearth.answers.passages.headed import headed_sections
 
 if TYPE_CHECKING:
-    from hearth.evidence_ranking import Offer
+    from hearth.answers.evidence.ranking import Offer
 
 # A clause or sentence mark, in either script; a colon still ends a label ("续签种类" and one).
 _SENTENCE = re.compile(r"[。！？!?，,；;]|\.(?=\s|$)")  # noqa: RUF001

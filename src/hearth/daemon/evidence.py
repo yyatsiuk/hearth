@@ -14,6 +14,7 @@ from functools import partial
 
 from fastapi import FastAPI, Request
 
+from hearth.answers.evidence.read_set import PageRead, ReadSet, _Page
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
 from hearth.connected_browser.after_check import AfterCheck, BulkAfterCheck
 from hearth.connected_browser.service import After, ConnectedBrowser
@@ -30,7 +31,6 @@ from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
-from hearth.read_set import PageRead, ReadSet, _Page
 from hearth.reading.focus import named_pdf_query
 from hearth.reading.journal import page_read
 

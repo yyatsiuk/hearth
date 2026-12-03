@@ -11,6 +11,9 @@ from typing import Protocol
 
 from pydantic import ValidationError
 
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.named import named_reply
+from hearth.answers.evidence.official import with_companion
 from hearth.daemon.client import ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable
 from hearth.daemon.reply_protocol import Reply
@@ -23,9 +26,6 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.engine.urls import with_https
-from hearth.evidence import render
-from hearth.evidence_named import named_reply
-from hearth.evidence_official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.reading.window import NAMED_PACING_S
 from hearth.result_copies import collapse

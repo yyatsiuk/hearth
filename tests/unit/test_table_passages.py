@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 import pytest
 import xlsxwriter
 
+from hearth.answers.evidence.compose import render
 from hearth.answers.passages.select import select
 from hearth.engine.adapters.common import html_markdown
 from hearth.engine.office import xlsx_markdown
-from hearth.evidence import render
 from hearth.models import Document, SearchResponse, SearchResult
 
 URL = "https://example.com/schedule"

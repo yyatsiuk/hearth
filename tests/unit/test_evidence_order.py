@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from hearth.evidence import render
+from hearth.answers.evidence.compose import render
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

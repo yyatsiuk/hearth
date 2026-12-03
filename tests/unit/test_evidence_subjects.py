@@ -4,9 +4,9 @@ Finance task F2 (2026-11-26): four companies' earnings dates printed "Sources di
 three companies' correct dates.
 """
 
-from hearth.evidence import render
-from hearth.evidence_subjects import Witness, names
-from hearth.evidence_values import Citation, difference
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.subjects import Witness, names
+from hearth.answers.evidence.values import Citation, difference
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from hearth.evidence_subjects import names
+from hearth.answers.evidence.subjects import names
 from hearth.search.words import tokens
 
 _VERSION = re.compile(r"\bv?(\d+(?:\.\d+)+(?:[-.]?(?:a|b|rc|p)\d+)?)\b", re.I)

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import pytest
 from tests.support.engine_defaults import NullCache
 
+from hearth.answers.evidence.read_set import ReadSet
 from hearth.cars.contracts import CarQuery, ReadTarget
 from hearth.cars.enthusiast._venues import BAT
 from hearth.cars.service import research, wall_status
@@ -19,7 +20,6 @@ from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
 from hearth.models import Document, ScrapeOptions
-from hearth.read_set import ReadSet
 from hearth.request_context import original_public
 from hearth.search.deep import read_pages
 

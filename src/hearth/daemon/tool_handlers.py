@@ -351,7 +351,7 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
     lang: Language = None,
     urls: Annotated[list[str], Field(min_length=1, max_length=5)] | None = None,
 ) -> Reply:
-    from hearth.evidence_client import answer, answer_pages  # noqa: PLC0415 - execution only
+    from hearth.answers.evidence.client import answer, answer_pages  # noqa: PLC0415 - execution only
 
     # Left unset, the window may stretch for the first results or named pages; set, it holds.
     default = wait_s is None

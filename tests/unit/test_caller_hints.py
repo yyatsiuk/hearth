@@ -11,13 +11,13 @@ from typer.main import get_command
 from typer.testing import CliRunner
 
 from hearth.answers.data.reply import render_data
+from hearth.answers.evidence.compose import _advice
 from hearth.batch_output import _note, render_batch
 from hearth.caller import Surface, arg, notice_budget, replying
 from hearth.changes.render import render_changes
 from hearth.cli import app
 from hearth.daemon.offer_home_check import CheckError, check_ask
 from hearth.daemon.tool_registry import catalog
-from hearth.evidence import _advice
 from hearth.models import (
     BlockInfo,
     CrawlReport,
@@ -225,7 +225,7 @@ def test_literal_hint_options_in_renderers_are_registered_on_their_commands() ->
             "scrape outline batch-scrape search evidence"
         ),
         "batch_output": "batch-scrape scrape",
-        "evidence": "evidence scrape",
+        "answers/evidence/compose": "evidence scrape",
         "search_output search/budget": "search batch-search scrape",
         "output": "map batch-scrape crawl",
         "changes/target changes/render changes/latest": "changes scrape",

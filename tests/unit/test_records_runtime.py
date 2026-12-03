@@ -9,9 +9,9 @@ from datetime import UTC, date, datetime
 
 import pytest
 
+from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.answers.records.publisher_records import records, style
 from hearth.answers.records.runtime import asked, runtime, runtime_name
-from hearth.early_reads import EarlyReadSet
 from hearth.models import Document, ScrapeOptions
 from hearth.runtime_reading import as_document, read, report
 from hearth.runtime_releases import (

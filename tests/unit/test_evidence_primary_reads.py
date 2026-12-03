@@ -4,11 +4,11 @@ import asyncio
 
 import pytest
 
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.early_reads import EarlyReadSet
+from hearth.answers.evidence.official import with_primary
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.daemon.evidence_answer import _official_listings
-from hearth.early_reads import EarlyReadSet
-from hearth.evidence import render
-from hearth.evidence_official import with_primary
 from hearth.models import (
     BlockInfo,
     Document,

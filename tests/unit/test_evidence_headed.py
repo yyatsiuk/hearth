@@ -5,9 +5,9 @@
 
 import pytest
 
-from hearth import evidence_ranking
-from hearth.evidence import render
-from hearth.evidence_sources import sources
+from hearth.answers.evidence import ranking as evidence_ranking
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.sources import sources
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

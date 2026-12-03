@@ -4,10 +4,10 @@ from datetime import date
 
 import pytest
 
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.official import PRIMARY_MARK
 from hearth.answers.records.civic import uscis_fees
 from hearth.answers.records.forms import form_sections
-from hearth.evidence import render
-from hearth.evidence_official import PRIMARY_MARK
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

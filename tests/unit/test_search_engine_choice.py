@@ -7,9 +7,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from hearth.answers.evidence.sources import health as evidence_health
 from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings, Settings, hearth_home
-from hearth.evidence_sources import health as evidence_health
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient

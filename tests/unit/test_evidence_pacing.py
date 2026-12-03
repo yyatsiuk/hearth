@@ -7,11 +7,11 @@ import httpx
 import pytest
 from starlette.requests import Request
 
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.config import SearchSettings
 from hearth.daemon.evidence_answer import run
 from hearth.daemon.schemas import EvidenceRequest
-from hearth.early_reads import EarlyReadSet
-from hearth.evidence import render
 from hearth.models import (
     BlockInfo,
     Document,

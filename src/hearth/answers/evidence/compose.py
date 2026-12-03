@@ -6,6 +6,39 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 
+from hearth.answers.evidence.bodies import fresher
+from hearth.answers.evidence.checks import drop_unmatched
+from hearth.answers.evidence.query import follow_up
+from hearth.answers.evidence.ranking import (
+    FigureConflicts,
+    Offer,
+    figure_conflicts,
+    lookup_pages,
+    lookup_snippets,
+    offers,
+)
+from hearth.answers.evidence.records import RECORD_CHARS, named_record, record_text
+from hearth.answers.evidence.sources import (
+    Source,
+    disagreement_witnesses,
+    health,
+    linked_sources,
+    missing_primary,
+    receipt,
+    sources,
+    sparse_listings,
+    usable,
+)
+from hearth.answers.evidence.values import (
+    Citation,
+    Target,
+    amount_request,
+    difference,
+    has_amount,
+    quoted_citations,
+    target,
+)
+from hearth.answers.evidence.wording import script_notice_subject
 from hearth.answers.passages.announced import first_item, list_quote, tail_marker
 from hearth.answers.passages.blocks import Block, assemble, blocks, without_captions
 from hearth.answers.passages.budget import opening
@@ -18,39 +51,6 @@ from hearth.caller import replying, words
 from hearth.document_output import _delimiters, _line
 from hearth.engine.content import word_count
 from hearth.engine.table_excerpt import excerpt as table_excerpt
-from hearth.evidence_bodies import fresher
-from hearth.evidence_checks import drop_unmatched
-from hearth.evidence_query import follow_up
-from hearth.evidence_ranking import (
-    FigureConflicts,
-    Offer,
-    figure_conflicts,
-    lookup_pages,
-    lookup_snippets,
-    offers,
-)
-from hearth.evidence_records import RECORD_CHARS, named_record, record_text
-from hearth.evidence_sources import (
-    Source,
-    disagreement_witnesses,
-    health,
-    linked_sources,
-    missing_primary,
-    receipt,
-    sources,
-    sparse_listings,
-    usable,
-)
-from hearth.evidence_values import (
-    Citation,
-    Target,
-    amount_request,
-    difference,
-    has_amount,
-    quoted_citations,
-    target,
-)
-from hearth.evidence_wording import script_notice_subject
 from hearth.models import Document, SearchResponse
 from hearth.result_copies import page_key
 from hearth.table_hints import row_hints

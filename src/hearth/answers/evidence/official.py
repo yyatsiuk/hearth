@@ -3,8 +3,8 @@
 import re
 from contextvars import ContextVar
 
+from hearth.answers.evidence.query import words
 from hearth.engine.adapters.official_urls import target
-from hearth.evidence_query import words
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.result_copies import page_key
 from hearth.search.parsing import site_content_words, site_filter, site_word_match

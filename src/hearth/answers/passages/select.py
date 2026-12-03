@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from itertools import chain
 
+from hearth.answers.evidence.section import accepted_reply
 from hearth.answers.passages.addresses import nearby_addresses
 from hearth.answers.passages.announced import add_prefix, announced, first_item
 from hearth.answers.passages.blocks import Block, assemble, blocks, is_list_item
@@ -80,7 +81,6 @@ from hearth.answers.passages.unmatched import (
 )
 from hearth.answers.passages.value_items import value_items
 from hearth.engine.content import word_count
-from hearth.evidence_section import accepted_reply
 from hearth.match_text import compatible
 from hearth.reading.continuation import full_requested
 

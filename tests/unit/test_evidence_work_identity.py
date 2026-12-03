@@ -2,8 +2,8 @@
 
 import pytest
 
-from hearth.evidence import render
-from hearth.evidence_works import work_groups, work_keys
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.works import work_groups, work_keys
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

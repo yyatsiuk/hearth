@@ -1,7 +1,7 @@
 """Facts and follow-up sources retained in the first evidence reply."""
 
-from hearth.evidence import render
-from hearth.evidence_query import follow_up
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.query import follow_up
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

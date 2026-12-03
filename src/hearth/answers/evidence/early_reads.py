@@ -18,15 +18,15 @@ import math
 from collections import Counter
 from collections.abc import Sequence
 
+from hearth.answers.evidence.bodies import ReadPriority, read_priority
+from hearth.answers.evidence.official import watch_primary_listings
+from hearth.answers.evidence.read_set import NEED_MARGIN_S, ReadSet, _Page
+from hearth.answers.evidence.values import Citation, Target, citations, independent, target
+from hearth.answers.evidence.works import work_groups, work_keys
 from hearth.answers.records.runtime import asked
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
-from hearth.evidence_bodies import ReadPriority, read_priority
-from hearth.evidence_official import watch_primary_listings
-from hearth.evidence_values import Citation, Target, citations, independent, target
-from hearth.evidence_works import work_groups, work_keys
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
 from hearth.result_copies import page_key
 from hearth.runtime_reading import LIFETIME_S, as_document, companion, report, runtime_key
 from hearth.runtime_releases import SPECS

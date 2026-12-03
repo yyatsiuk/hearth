@@ -1240,18 +1240,18 @@ original reply.
 the same address but for a referral parameter, fragment, scheme, trailing slash, a `.md` twin
 or an index file; `?ref=main` and `?amp=` stay distinct), and reads up to `pages` (5) of them,
 recognized publisher and government listings first, then search order, within the same deadline
-(`/v1/evidence`, `read_set.py`). With `urls` there is no search and the given order is the
+(`/v1/evidence`, `answers/evidence/read_set.py`). With `urls` there is no search and the given order is the
 rank. The reply spends one character limit across all sources, the receipt included:
 
 - Readings prioritize a named section or an accepted or top answer to the page's question (section 8).
   Across sources a term weighs more the fewer blocks contain it, and a new term is worth more than a
   repeated one. Search rank and a site API's reading raise a passage's standing. A bare label or
-  breadcrumb ranks below a section headed by an unspaced question word (`evidence_headed.py`).
+  breadcrumb ranks below a section headed by an unspaced question word (`answers/evidence/headed.py`).
 - A source marked `[Primary source]`, or whose publisher the question names, goes first when
   it has a matching passage. A question asking for an amount needs the amount in the passage
-  itself, but a reply never leaves out every page it read for want of one (`evidence.py`). A
+  itself, but a reply never leaves out every page it read for want of one (`answers/evidence/compose.py`). A
   paragraph that refers back keeps its antecedent. Requested value blocks keep their field labels and list conditions when they fit.
-- **The publishing body's own page first** (`evidence_bodies.py`, `evidence_subjects.py`):
+- **The publishing body's own page first** (`answers/evidence/bodies.py`, `answers/evidence/subjects.py`):
   decided from the result alone, never from a list of sites, by the question naming the
   domain, an acronym equal to the site's name, or the page's own site name. It says
   `publisher's own page`; a government page the question does not name says `government
@@ -1262,8 +1262,8 @@ rank. The reply spends one character limit across all sources, the receipt inclu
   source numbers, the body's own value first, each with its page's date. Values are compared
   only for the same subject and release. A shared DOI, linked edition or identical reading counts as one work.
 - A version question is about one package: a lookalike PyPI or npm name (`stable_pydantic`
-  for pydantic) weighs a tenth (`evidence_names.py`).
-- Pages the caller names that fit the reply together are shown whole (`evidence._whole`). A
+  for pydantic) weighs a tenth (`answers/evidence/names.py`).
+- Pages the caller names that fit the reply together are shown whole (`answers.evidence.compose._whole`). A
   reply with no successful reads opens with `Search snippets only`. The receipt names every
   unread page with its reason: not asked while waiting for the host or a reader (with the
   suggestion `scrape(url, query)`), `timeout` with phase timings, `not waited for`, or a host
@@ -1298,12 +1298,12 @@ its primary reads and first `keep_first` results have ended. A secondary kept re
 the first is waited for at most `later_kept_s` (2.5 s); the first is waited for until the
 deadline. The fourth and fifth readings had cost most of the read phase without adding
 answers. A site-restricted search and named pages still wait for `pages` readings
-(`evidence_client.enough`), because one host reads its pages two at a time and the answer is
+(`answers.evidence.client.enough`), because one host reads its pages two at a time and the answer is
 often a later result. Only a client that sends `X-Hearth-Evidence-Enough: 1` gets this.
 
 #### Reading while the search runs
 
-`/v1/evidence` (`[evidence_early]`, `early_reads.py`, `search/agreement.py`) takes the search
+`/v1/evidence` (`[evidence_early]`, `answers/evidence/early_reads.py`, `search/agreement.py`) takes the search
 and the reads in one request. Each time an engine answers, the lists so far are fused, and a
 page within the first `top` (3) results of `engines` (2) lists begins to be read, at most
 `most` (5) a call (one per host for a site-restricted search). When the search ends the final
@@ -1314,7 +1314,7 @@ after the search ends. For a general search a second stop applies `[evidence_rep
 supply three; a question for a measurement, a release date or a named subdivision also needs
 two independent works from different publishers. A contrary value vetoes it. A cached search, or one whose engines
 never agree, begins nothing early. A client meeting a daemon without `/v1/evidence` falls back
-to `/v1/evidence-read` (`evidence_client.search_and_read`).
+to `/v1/evidence-read` (`answers.evidence.client.search_and_read`).
 
 #### Rank order at a host
 
@@ -1377,12 +1377,12 @@ forecast beside "earnings" is not weather; a drug is named only where the wordin
 share symbols; a runtime needs a version word in the right place ("latest Go release" fires,
 "go to the latest news" does not; `tests/unit/test_records_runtime.py` holds both lists). A
 record fetched by a name is checked against its own reading before the reply is built
-(`evidence_checks.py`: the label's drug, the author's name, the paper's title, the trial
+(`answers/evidence/checks.py`: the label's drug, the author's name, the paper's title, the trial
 number, the DOI); a record that does not match, or an empty OpenAlex list, is dropped and the
 reply is the ordinary one. An empty shortage, recall, earthquake or Register list answers its
 question and stays.
 
-**How a record is shown** (`evidence_records.py`). A list or a short record is shown whole; a
+**How a record is shown** (`answers/evidence/records.py`). A list or a short record is shown whole; a
 long one keeps its opening paragraphs, which carry its date, then the parts that hold the
 question's rarest words, words naming the record itself not counting; a heading travels with
 what follows it, a table row with its header, and the record's own date line stays once. A
@@ -1447,7 +1447,7 @@ src/hearth/
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
   crawl.py, site_map.py, sitemaps.py   crawl and map
   output.py, sections.py, answers/passages/, answers/data/reply.py   what a calling agent reads
-  evidence*.py, read_set.py, early_reads.py, answers/records/   evidence and publisher records
+  answers/evidence/, answers/records/evidence and publisher records
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension
   passes.py, unlock.py   passes; engine/plain_window.py opens the unlock window

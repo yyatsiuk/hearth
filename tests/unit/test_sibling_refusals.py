@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from hearth.answers.evidence.read_set import ReadSet
 from hearth.config import Settings
 from hearth.daemon.batch import _BatchConnected, _PageAttempt, batch_scrape
 from hearth.daemon.schemas import BatchRequest
@@ -15,7 +16,6 @@ from hearth.engine.sibling_refusals import SIBLING, HostRefusals, host_refusals
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.policy.gate import PolicyGate
-from hearth.read_set import ReadSet
 from hearth.reading.request_budget import current_budget
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import page

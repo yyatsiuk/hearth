@@ -4,7 +4,9 @@ import asyncio
 import re
 import time
 
-from hearth import evidence_client
+from hearth.answers.evidence import client as evidence_client
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.read_set import REPLACE_MIN_S, ReadSet
 from hearth.config import EvidenceSparesSettings
 from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.client import ServiceError
@@ -15,9 +17,7 @@ from hearth.daemon.schemas import (
     EvidenceRequest,
     SearchRequest,
 )
-from hearth.evidence import render
 from hearth.models import SearchResponse, SearchResult
-from hearth.read_set import REPLACE_MIN_S, ReadSet
 from tests.unit.test_read_set import Engine, Script, urls
 
 # Spares this early keep the tests fast; the shipped default is in config.py.

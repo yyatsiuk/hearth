@@ -14,6 +14,11 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI, Request
 
+from hearth.answers.evidence.bodies import government_page, government_question, read_priority
+from hearth.answers.evidence.early_reads import EarlyReadSet
+from hearth.answers.evidence.official import with_primary
+from hearth.answers.evidence.read_set import PageRead
+from hearth.answers.evidence.wording import wording
 from hearth.answers.records.publisher_records import Record, records
 from hearth.answers.records.runtime import asked
 from hearth.config import Settings
@@ -26,14 +31,9 @@ from hearth.daemon.evidence import (
     _page,
 )
 from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
-from hearth.early_reads import EarlyReadSet
-from hearth.evidence_bodies import government_page, government_question, read_priority
-from hearth.evidence_official import with_primary
-from hearth.evidence_wording import wording
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
-from hearth.read_set import PageRead
 from hearth.reading.focus import table_url
 from hearth.result_copies import collapse
 from hearth.runtime_reading import runtime_key

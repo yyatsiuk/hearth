@@ -7,11 +7,11 @@ from pathlib import Path
 import httpx
 from starlette.requests import Request
 
+from hearth.answers.evidence.compose import render as render_evidence
 from hearth.caller import replying
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import evidence_answer
 from hearth.daemon.schemas import EvidenceRequest
-from hearth.evidence import render as render_evidence
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient

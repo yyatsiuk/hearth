@@ -2,8 +2,8 @@
 
 from collections.abc import Sequence
 
+from hearth.answers.evidence.query import words
 from hearth.changes.target import parse_target
-from hearth.evidence_query import words
 
 # Standing of a lookalike package's page in a version question: its every offer is weighed
 # at this share. Answers eval 2026-11-19: "latest stable version of pydantic" quoted

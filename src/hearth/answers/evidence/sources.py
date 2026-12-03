@@ -8,6 +8,21 @@ from datetime import UTC, datetime
 from datetime import date as Day
 from urllib.parse import urlsplit
 
+from hearth.answers.evidence.bodies import Standing, standing
+from hearth.answers.evidence.kinds import page_kind
+from hearth.answers.evidence.official import PRIMARY_MARK, publisher
+from hearth.answers.evidence.section import section_quote
+from hearth.answers.evidence.subjects import Witness
+from hearth.answers.evidence.value_blocks import amount_lists, related_hours_link, supplied_field
+from hearth.answers.evidence.values import (
+    Amount,
+    Figure,
+    amount_request,
+    figure_date_caption,
+    figure_target,
+    has_amount,
+)
+from hearth.answers.evidence.works import work_groups, work_keys
 from hearth.answers.passages.blocks import (
     Block,
     assemble,
@@ -26,21 +41,6 @@ from hearth.engine.adapters.official_view import record_view
 from hearth.engine.content import word_count
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.recovery.wayback import snapshot_of
-from hearth.evidence_bodies import Standing, standing
-from hearth.evidence_kinds import page_kind
-from hearth.evidence_official import PRIMARY_MARK, publisher
-from hearth.evidence_section import section_quote
-from hearth.evidence_subjects import Witness
-from hearth.evidence_value_blocks import amount_lists, related_hours_link, supplied_field
-from hearth.evidence_values import (
-    Amount,
-    Figure,
-    amount_request,
-    figure_date_caption,
-    figure_target,
-    has_amount,
-)
-from hearth.evidence_works import work_groups, work_keys
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.policy.gate import normalize_url
 from hearth.policy.host_pause import pause_receipt
