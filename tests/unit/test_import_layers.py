@@ -18,10 +18,10 @@ from tests.support.import_graph import (
 ROOT = Path(__file__).resolve().parents[2]
 
 # A: Root values, configuration, ports, and tool contracts.
-# B: Output, storage, policy, egress, and read bookkeeping.
+# B: Output leaves and file storage, storage, policy, egress, and read bookkeeping.
 # C: Pure snapshot, extraction, detection, and structured content.
 # D: Reader implementations, adapters, and fetch orchestration.
-# E: Search, answers, and other application services.
+# E: Composed document and batch replies, search, answers, and other application services.
 # F: Daemon, optional offer handlers, installation, and evaluations.
 # G: User-facing CLI and MCP entry points.
 LAYERS = {
@@ -37,7 +37,7 @@ LAYERS = {
         "temporal",
         "worker_process",
     ),
-    "B": ("cache", "output", "document_output", "policy", "egress", "reading", "request_context"),
+    "B": ("cache", "output", "policy", "egress", "reading", "request_context"),
     "C": (
         "engine.snapshot",
         "engine.extract",
@@ -49,7 +49,19 @@ LAYERS = {
         "structured",
     ),
     "D": ("engine", "fallback", "shopping"),
-    "E": ("answers", "search", "crawl", "library", "changes", "connected_browser", "unlock"),
+    "E": (
+        "output.document",
+        "output.batch",
+        "output.render",
+        "document_output",
+        "answers",
+        "search",
+        "crawl",
+        "library",
+        "changes",
+        "connected_browser",
+        "unlock",
+    ),
     "F": ("daemon", "registry", "offers", "setup", "evalkit"),
     "G": ("cli", "mcp", "mcp_server", "offers.cli_cars", "offers.cli_offers"),
 }
@@ -117,22 +129,6 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
         ("hearth.engine.snapshot.page", "hearth.engine.browser.numeric_settle"),
         ("hearth.library.requests", "hearth.daemon.schemas"),
         ("hearth.offers", "hearth.offers.cli_offers"),
-        ("hearth.output.batch", "hearth.answers.passages.history"),
-        ("hearth.output.document", "hearth.answers.data.reply"),
-        ("hearth.output.document", "hearth.answers.passages.blocks"),
-        ("hearth.output.document", "hearth.answers.passages.counts"),
-        ("hearth.output.document", "hearth.answers.passages.excerpt"),
-        ("hearth.output.document", "hearth.answers.passages.history"),
-        ("hearth.output.document", "hearth.answers.passages.more"),
-        ("hearth.output.document", "hearth.answers.passages.select"),
-        ("hearth.output.document", "hearth.engine.adapters.official_view"),
-        ("hearth.output.document", "hearth.engine.adapters.release_fields"),
-        ("hearth.output.document", "hearth.engine.archive.wayback"),
-        ("hearth.output.document", "hearth.engine.table.excerpt"),
-        ("hearth.output.document", "hearth.shopping"),
-        ("hearth.output.document", "hearth.structured.tree"),
-        ("hearth.output.render", "hearth.search.output"),
-        ("hearth.output.withheld_content", "hearth.answers.passages.table_headers"),
         ("hearth.ports", "hearth.egress.settings"),
         ("hearth.reading.journal", "hearth.daemon.legacy_notice"),
         ("hearth.reading.journal", "hearth.daemon.logging"),

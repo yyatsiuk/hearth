@@ -10,7 +10,6 @@ from typing import Literal
 from hearth.answers.passages.sentences import prose_parts
 from hearth.answers.passages.table_headers import (
     NUMBERED_CAPTION,
-    cells,
     explicit_caption,
     is_table_qualifier,
     table_caption,
@@ -19,6 +18,7 @@ from hearth.answers.passages.table_headers import (
 from hearth.engine.content import word_count
 from hearth.engine.pdf.table_text import ALIGNMENT_NOTE
 from hearth.output.sections import encloses, fence_after_line, heading
+from hearth.text.markdown_cells import cells
 
 type Kind = Literal["prose", "code", "table", "row"]
 _EDIT_LINK = re.compile(r"\[(?:编辑|編輯)\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)\s*$")

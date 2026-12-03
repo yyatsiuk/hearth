@@ -22,9 +22,9 @@ from hearth.answers.evidence.release_dates import (
     unambiguous,
 )
 from hearth.answers.evidence.subjects import Witness, by_subject
-from hearth.answers.passages.table_headers import cells
 from hearth.answers.passages.tables import Question as TableQuestion
 from hearth.search.result_copies import page_key
+from hearth.text.markdown_cells import cells
 
 _UNITS = {
     "kg": r"kg|kilograms?",

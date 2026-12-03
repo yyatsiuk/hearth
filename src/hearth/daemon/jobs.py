@@ -15,7 +15,8 @@ from hearth.crawl.run import CrawlContext, CrawlScope, SiteReader, crawl_site
 from hearth.daemon.schemas import CrawlRequest
 from hearth.egress.errors import EgressUnavailable
 from hearth.models import BlockInfo, CrawlReport, CrawlResult, Diagnostics, Document
-from hearth.output.render import allowed_roots, resolve_output, write_index
+from hearth.output.files import allowed_roots, resolve_output
+from hearth.output.render import write_index
 from hearth.ports import ScrapeEngine
 
 logger = logging.getLogger(__name__)

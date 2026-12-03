@@ -273,7 +273,8 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         return
     from hearth.config import Settings  # noqa: PLC0415
     from hearth.output.document import validate_offset  # noqa: PLC0415
-    from hearth.output.render import allowed_roots, render_document, save_section  # noqa: PLC0415
+    from hearth.output.files import allowed_roots, save_section
+    from hearth.output.render import render_document
     from hearth.reading.continuation import paginating  # noqa: PLC0415
     from hearth.tools.caller import replying  # noqa: PLC0415
 

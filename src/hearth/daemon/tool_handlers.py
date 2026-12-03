@@ -40,11 +40,10 @@ from hearth.models import (
 )
 from hearth.output.batch import MAX_CHARS_EACH
 from hearth.output.document import validate_offset
+from hearth.output.files import allowed_roots, preflight_mcp_output, write_confined
 from hearth.output.render import (
     CRAWL_INLINE,
     MAP_INLINE,
-    allowed_roots,
-    preflight_mcp_output,
     render_batch,
     render_batch_search,
     render_crawl_report,
@@ -53,7 +52,6 @@ from hearth.output.render import (
     render_outline_document,
     render_search,
     save_map,
-    write_confined,
 )
 from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing

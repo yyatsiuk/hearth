@@ -79,6 +79,8 @@ Production modules may import their own layer and lower layers.
 | `answers/data/json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
 | `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
+| `output/files.py` | Confined output paths and saving a page or section |
+| `text/markdown_cells.py` | Splits Markdown table rows for readers and replies |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |

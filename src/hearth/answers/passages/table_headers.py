@@ -9,7 +9,6 @@ from hearth.text.period_text import QUALIFIER
 if TYPE_CHECKING:
     from hearth.answers.passages.blocks import Block
 
-_PIPE = re.compile(r"(?<!\\)\|")
 NUMBER_CELL = re.compile(r"^(?:[$+\u2212-]|\\-)?\s*[\d.,]+(?:\s*[%$])?$")
 _BOLD = re.compile(r"\*\*(?:\\.|[^*\\])+\*\*")
 _EMPHASIZED = re.compile(r"\*{1,3}[^*]+\*{1,3}")
@@ -25,11 +24,6 @@ NUMBERED_CAPTION = re.compile(
     r"^\**(?:Table|(?:Table|Exhibit|Schedule)\s+[A-Z]?\d+[A-Za-z]?)\**\s*[.:]", re.I
 )
 _MAX_HEADER_LINES = 8
-
-
-def cells(row: str) -> tuple[str, ...]:
-    text = row.strip().removeprefix("|").removesuffix("|")
-    return tuple(c.strip() for c in _PIPE.split(text))
 
 
 def uniform_cells(cells: tuple[str, ...]) -> bool:

@@ -19,7 +19,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from hearth.answers.passages.table_headers import cells
+from hearth.text.markdown_cells import cells
 
 # Headings whose entire section is kept first when an entry is cut (D4).
 HEADING_KEY_WORDS = re.compile(

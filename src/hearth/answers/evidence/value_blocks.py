@@ -13,10 +13,10 @@ from dataclasses import replace
 from hearth.answers.evidence.values import has_amount
 from hearth.answers.passages.blocks import Block, Heading, assemble, is_list_item
 from hearth.answers.passages.entries import headed_ranges
-from hearth.answers.passages.table_headers import cells
 from hearth.engine.extract.product.text_price import shows_price
 from hearth.output.sections import strip_links
 from hearth.search.words import STOP, fold, has_unspaced, script_words, tokens
+from hearth.text.markdown_cells import cells
 
 # A pair of clocks is more specific than a decimal or a date on a news or event page.
 _NUMERAL = r"[\d\u3007零一二三四五六七八九十]{1,3}"
