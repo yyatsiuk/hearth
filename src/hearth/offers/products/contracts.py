@@ -60,7 +60,7 @@ class Listing(ProductIdentity):
     sale_end: str | None = None
     stock: str | None = None
     # The marker for the store the page chose for its stock line, when it names one; never
-    # the store itself (engine/own_place.py).
+    # the store itself (engine/extract/place/own.py).
     stock_where: str | None = None
     shipping: str | None = None
     membership: str | None = None

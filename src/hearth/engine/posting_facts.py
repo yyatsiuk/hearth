@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, date
 from urllib.parse import urlsplit
 
-from hearth.engine.place_text import page_lines
+from hearth.engine.extract.place.text import page_lines
 from hearth.engine.posting_data import PostingData, Salary, posting_data, stated_date
 from hearth.engine.posting_panel import Field, Panel, overview_panel
 from hearth.engine.posting_text import (

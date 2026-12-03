@@ -1,6 +1,6 @@
 """A business or place page's own facts, kept ahead of a focused reply's passages.
 
-The reader writes a place page's facts first (engine/place_facts.py). A question's
+The reader writes a place page's facts first (engine/extract/place/facts.py). A question's
 passages are chosen from the page after them, as for a product page's facts.
 """
 

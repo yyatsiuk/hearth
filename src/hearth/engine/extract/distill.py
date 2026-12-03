@@ -34,13 +34,14 @@ from hearth.engine.extract.code.fields import (
 from hearth.engine.extract.code.lines import code_lines
 from hearth.engine.extract.inline_text import spaced
 from hearth.engine.extract.markdown_headings import clean_block_controls, document_page
+from hearth.engine.extract.place.open_times import as_lists, open_time_groups, time_items
+from hearth.engine.extract.place.schedule_rows import weekday_rows
 from hearth.engine.extract.side_lists import prune_side_lists
 from hearth.engine.extract.story_lists import prune_story_lists
 from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
 from hearth.engine.odometer import reel_value
-from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import explicit_option_group, with_option_groups
 from hearth.engine.page_chrome import prune_page_chrome
 from hearth.engine.product_grids import product_identity, reorder_and_cap_product_grids
@@ -48,7 +49,6 @@ from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.product_sections import prune_empty_product_sections
 from hearth.engine.product_summaries import place_product_summaries
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
-from hearth.engine.schedule_rows import weekday_rows
 from hearth.engine.selected_state import with_selected_state
 from hearth.engine.snapshot.page import (
     Node,

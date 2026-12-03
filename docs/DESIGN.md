@@ -538,14 +538,14 @@ own block is printed as written (`engine/text_price.py`). Shopping reads cache 6
 #### The reader's own place
 
 On catalog shop pages (`shops.toml`) the store or ZIP the shop chose for the reader is
-replaced before reading ("[the reader's own store is withheld]"; `engine/own_place.py`),
+replaced before reading ("[the reader's own store is withheld]"; `engine/extract/place/own.py`),
 because a reply travels into an agent's context. A redirect to the site's home or own error
 page is `not_found` (`home_redirect`, `error_redirect`).
 
 ### Place pages
 
 A page whose schema.org data describes a business or civic place starts with its facts:
-name, address, phone, hours, closures quoted first (`engine/place_facts.py`). No real name
+name, address, phone, hours, closures quoted first (`engine/extract/place/facts.py`). No real name
 and address or phone, no block. An unsearched store locator says so (`empty_search_app`).
 
 ### Job posting pages

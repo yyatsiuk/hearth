@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from hearth.engine.place_types import PLACE_TYPES
+from hearth.engine.extract.place.types import PLACE_TYPES
 from hearth.engine.product_data import Item, objects, scalar
 
 # Words that name a kind of thing, not a place: a microdata scope with no name of its own

@@ -12,7 +12,7 @@ that mentions a holiday is not one. The reader does not decide what today is: a 
 import re
 from collections.abc import Iterator
 
-from hearth.engine.place_text import Line
+from hearth.engine.extract.place.text import Line
 
 _CLOSURE_SECTION = re.compile(r"\b(?:closures?|holidays?|special hours|holiday hours)\b", re.I)
 _TODAY_SECTION = re.compile(r"^today'?s?\b|\btoday'?s hours\b", re.I)

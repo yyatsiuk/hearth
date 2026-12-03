@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import cast
 
-from hearth.engine.own_place import withhold_own_place
+from hearth.engine.extract.place.own import withhold_own_place
 from hearth.engine.router import ScrapeResult
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.engine.urls import clean_url
@@ -28,7 +28,7 @@ def project(doc: Document, snapshot: PageSnapshot, shop: Shop, role: str) -> Pro
     """A search page keeps its result cards and named state; a product page its JSON-LD.
 
     Cards come from the page after the reader's own store and ZIP are withheld, as the
-    document was (engine/own_place.py): a stock line never names the store the page chose.
+    document was (engine/extract/place/own.py): a stock line never names the store the page chose.
     """
     search = role == "inventory"
     root, withheld = withhold_own_place(snapshot.root, snapshot.final_url)

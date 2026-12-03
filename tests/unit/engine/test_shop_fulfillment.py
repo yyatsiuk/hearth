@@ -10,7 +10,7 @@ from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
 from tests.support.shop_page import reading
 
-# The store and ZIP the shop chose for the reader are withheld (engine/own_place.py).
+# The store and ZIP the shop chose for the reader are withheld (engine/extract/place/own.py).
 STORE = "\\[the reader's own store is withheld\\]"
 PLACE = "\\[the reader's own place is withheld\\]"
 

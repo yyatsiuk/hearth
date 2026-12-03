@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.engine.direct import RawResource
+from hearth.engine.extract.place.own import withhold_own_place
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.engine.own_place import withhold_own_place
 from hearth.engine.static_html import read_html
 from hearth.models import ScrapeOptions
 from hearth.offers.products.join import assemble

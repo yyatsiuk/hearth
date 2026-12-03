@@ -2,7 +2,7 @@
 
 `generic` marks account widgets, `places` the store and location widgets, and `options` the
 words that turn a delivery marker into an offer ("Ship to Home"). The connected-browser identity
-pass uses `generic` and `places`; the reader's own-place pass (engine/own_place.py) uses
+pass uses `generic` and `places`; the reader's own-place pass (engine/extract/place/own.py) uses
 `places` on every route.
 """
 

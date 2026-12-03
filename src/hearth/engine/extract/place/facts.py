@@ -13,12 +13,12 @@ as the page's text.
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from hearth.engine import place_fields as field
-from hearth.engine.place_closures import special_statements
-from hearth.engine.place_fields import Data
-from hearth.engine.place_hours import regular_hours, special_hours
-from hearth.engine.place_micro import place_item
-from hearth.engine.place_text import (
+from hearth.engine.extract.place import fields as field
+from hearth.engine.extract.place.closures import special_statements
+from hearth.engine.extract.place.fields import Data
+from hearth.engine.extract.place.hours import regular_hours, special_hours
+from hearth.engine.extract.place.micro import place_item
+from hearth.engine.extract.place.text import (
     Line,
     link_phone,
     page_lines,
@@ -26,7 +26,7 @@ from hearth.engine.place_text import (
     stated_status,
     written_hours,
 )
-from hearth.engine.place_types import PLACE_TYPES
+from hearth.engine.extract.place.types import PLACE_TYPES
 from hearth.engine.product_data import Item, elements, objects, scalar
 from hearth.engine.products import literal
 from hearth.engine.snapshot.page import PageSnapshot, text_content

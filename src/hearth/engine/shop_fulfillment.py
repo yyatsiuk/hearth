@@ -3,8 +3,8 @@
 import re
 from collections.abc import Iterable, Iterator
 
-from hearth.engine.own_place import withhold_text
-from hearth.engine.own_place_words import OWN_PLACE, OWN_STORE, has_marker, place_runs
+from hearth.engine.extract.place.own import withhold_text
+from hearth.engine.extract.place.own_words import OWN_PLACE, OWN_STORE, has_marker, place_runs
 from hearth.engine.snapshot.page import Node, text_content
 
 # Exclude entire auxiliary cards before looking up even a familiar ID inside them.
@@ -253,7 +253,7 @@ def _withheld(field: str, value: str) -> str:
     """A field without the reader's own place, should the page pass have missed one.
 
     Location and Store are the place a shop chose for the reader by what they are: a place
-    left in one is replaced whole (engine/own_place.py).
+    left in one is replaced whole (engine/extract/place/own.py).
     """
     value = withhold_text(value)
     if field not in {"Location", "Store"} or has_marker(value) or not place_runs(value):

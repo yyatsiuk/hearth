@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import pairwise
 
-from hearth.engine.place_text import Line
+from hearth.engine.extract.place.text import Line
 
 _OTHER_JOBS = re.compile(
     r"\b(?:similar|related|recommended|more|other)\b.{0,30}\b(?:jobs?|roles|positions|"

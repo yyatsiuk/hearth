@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from urllib.parse import urljoin, urlsplit
 
-from hearth.engine.own_place_words import OWN_STORE
+from hearth.engine.extract.place.own_words import OWN_STORE
 from hearth.offers.cars.contracts import ReadTarget, Ref
 from hearth.offers.products.contracts import Card, Listing, ProductPage
 from hearth.offers.products.text import money
@@ -89,7 +89,7 @@ def stock_where(texts: tuple[str, ...]) -> str | None:
     """That a stock line names a store ("Only 2 left" / "at Springfield Mall"), never which.
 
     The page chose that store for the reader, from the network address or the account, so
-    the row says only that one was named (engine/own_place.py).
+    the row says only that one was named (engine/extract/place/own.py).
     """
     found = _stock_line(texts)
     if found is None:

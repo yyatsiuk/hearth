@@ -14,15 +14,15 @@ from hearth.engine.empty_app import empty_app
 from hearth.engine.empty_article import unrendered_article
 from hearth.engine.extract.distill import distill
 from hearth.engine.extract.markdown import page_markdown
+from hearth.engine.extract.place.facts import place_reading
+from hearth.engine.extract.place.own import WARNING as OWN_PLACE
+from hearth.engine.extract.place.own import own_place_page, withhold_own_place
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.job_board_line import WARNING as BOARD_LIST
 from hearth.engine.job_board_line import board_line
-from hearth.engine.own_place import WARNING as OWN_PLACE
-from hearth.engine.own_place import own_place_page, withhold_own_place
 from hearth.engine.page_completeness import INCOMPLETE, missing_content
 from hearth.engine.page_dates import page_dates
-from hearth.engine.place_facts import place_reading
 from hearth.engine.posting_facts import WARNING as POSTING_EXPIRED
 from hearth.engine.posting_facts import posting_reading
 from hearth.engine.products import literal, product_reading
