@@ -5,8 +5,8 @@ from collections.abc import Iterator
 from dataclasses import replace
 
 from hearth.engine.content import ContentNode, Inline, plain
-from hearth.engine.markdown_math import is_equation_table, is_math_node, tex
-from hearth.engine.markdown_typography import typography_marks
+from hearth.engine.extract.markdown_math import is_equation_table, is_math_node, tex
+from hearth.engine.extract.markdown_typography import typography_marks
 
 SCRIPT_TAGS = frozenset({"sup", "sub", "msup", "msub", "msubsup"})
 _DIGITS = "0123456789+-\u2212"

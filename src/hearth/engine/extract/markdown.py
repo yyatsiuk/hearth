@@ -12,16 +12,16 @@ from hearth.engine.code_diff import (
 )
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
 from hearth.engine.definition_headings import definition_headings
-from hearth.engine.image_alts import image_links, repeated_descriptions
-from hearth.engine.markdown_math import (
+from hearth.engine.extract.markdown_math import (
     equation_blocks,
     inline_math,
     is_equation_table,
     is_math_node,
     tex,
 )
-from hearth.engine.markdown_scripts import ScriptDelimiter, mark_scripts
-from hearth.engine.markdown_tables import table
+from hearth.engine.extract.markdown_scripts import ScriptDelimiter, mark_scripts
+from hearth.engine.extract.markdown_tables import table
+from hearth.engine.image_alts import image_links, repeated_descriptions
 from hearth.engine.urls import clean_url
 from hearth.engine.value_slots import unfilled_value
 from hearth.models import ScrapeOptions

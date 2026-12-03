@@ -7,17 +7,17 @@ from hearth.engine.consent_dialog import has_page_body, without_consent
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.content_images import content_images
 from hearth.engine.detect.verdict import detect, unreadable_body
-from hearth.engine.distill import distill
 from hearth.engine.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.empty_app import empty_app
 from hearth.engine.empty_article import unrendered_article
+from hearth.engine.extract.distill import distill
+from hearth.engine.extract.markdown import page_markdown
 from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.job_board_line import WARNING as BOARD_LIST
 from hearth.engine.job_board_line import board_line
-from hearth.engine.markdown import page_markdown
 from hearth.engine.own_place import WARNING as OWN_PLACE
 from hearth.engine.own_place import own_place_page, withhold_own_place
 from hearth.engine.page_completeness import INCOMPLETE, missing_content

@@ -3,7 +3,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from hearth.cars.contracts import Claim
-from hearth.engine.markdown import _escape
+from hearth.engine.extract.markdown import _escape
 
 _DISPLAY = {
     "autotrader": "Autotrader",

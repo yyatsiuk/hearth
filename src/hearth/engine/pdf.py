@@ -95,7 +95,7 @@ def _page_markdown(
         elif isinstance(item, PdfTable):
             text = item.markdown()
         elif item.code:
-            from hearth.engine.markdown import fence  # noqa: PLC0415 - only code needs the HTML emitter
+            from hearth.engine.extract.markdown import fence  # noqa: PLC0415 - only code needs the HTML emitter
 
             text = fence(item.text)
         else:

@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 
 from hearth.engine.adapters.common import document, html_markdown
-from hearth.engine.distill import distill
-from hearth.engine.markdown import to_markdown
+from hearth.engine.extract.distill import distill
+from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.snapshot.model import Node, PageSnapshot, Rect, decode_snapshot, walk
 from hearth.models import ScrapeOptions
 

@@ -507,8 +507,8 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name the tabs still missing.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
-4. On articles, remove other-story lists and menus (`engine/story_lists.py`); everywhere,
-   side lists of same-site titles (`engine/side_lists.py`).
+4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`); everywhere,
+   side lists of same-site titles (`engine/extract/side_lists.py`).
 5. Remove appended pages (`engine/appended_pages.py`); choose a main container only if it
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
 6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text.
@@ -520,7 +520,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 ATX headings, absolute links without tracking parameters, code with its whitespace and no
 gutters, GFM tables with their captions and cell boundaries, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
 SVGs and alternative text for images, with distinct hover titles for figures. Spaces go between touching inline items
-(`engine/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
+(`engine/extract/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
 
 ### Repository homepages
 

@@ -9,8 +9,8 @@ from html.parser import HTMLParser
 from hearth.engine.adapters.source import clean_markdown, close_fences
 from hearth.engine.content import ContentNode, ContentTree
 from hearth.engine.documents import stats
-from hearth.engine.markdown import to_markdown
-from hearth.engine.markdown_headings import document_page, heading_fragment
+from hearth.engine.extract.markdown import to_markdown
+from hearth.engine.extract.markdown_headings import document_page, heading_fragment
 from hearth.models import Diagnostics, Document, ScrapeOptions
 
 # HTML void elements: `<picture><source ...><img ...>` must not nest the image in the source.

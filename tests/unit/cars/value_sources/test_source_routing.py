@@ -7,7 +7,7 @@ import pytest
 from hearth.cars.contracts import Batch, CarQuery, ReadTarget
 from hearth.cars.registry import providers
 from hearth.engine.content import Block, ContentTree, Inline
-from hearth.engine.markdown import to_markdown
+from hearth.engine.extract.markdown import to_markdown
 from hearth.models import Document
 
 BY_KEY = {p.key: p for p in providers()}
