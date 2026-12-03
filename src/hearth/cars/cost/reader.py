@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 # the client's 130 s deadline (daemon/batch_protocol.BATCH_REPLY_TIMEOUT_S).
 READS_S = 100
 REPLY_S = 115
+# A second read of one publisher waits, as a car call does (cars/service._SPACING_S).
+_SPACING_S = 3.0
 
 
 def finished[T](task: asyncio.Task[T], fallback: T, notes: list[str], name: str) -> T:
@@ -60,7 +62,7 @@ class ReadSet:
             loop = asyncio.get_running_loop()
             if host in self._started:
                 await asyncio.sleep(
-                    max(0, min(self._deadline, self._started[host] + 3) - loop.time())
+                    max(0, min(self._deadline, self._started[host] + _SPACING_S) - loop.time())
                 )
             async with self._overall, asyncio.timeout_at(min(self._deadline, loop.time() + 55)):
                 if loop.time() >= self._deadline:

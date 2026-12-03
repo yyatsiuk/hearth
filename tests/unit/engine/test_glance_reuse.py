@@ -105,7 +105,7 @@ class _Record:
         return document, self
 
 
-@pytest.mark.parametrize(("companion_s", "reused"), [(0.0, True), (5.0, False)])
+@pytest.mark.parametrize(("companion_s", "reused"), [(0.0, True), (1.5, False)])
 async def test_a_site_api_read_is_reused_unless_the_glances_deadline_cut_its_extra_request(
     monkeypatch: pytest.MonkeyPatch, companion_s: float, reused: bool
 ) -> None:
@@ -124,7 +124,8 @@ async def test_a_site_api_read_is_reused_unless_the_glances_deadline_cut_its_ext
     monkeypatch.setattr(router_module, "fetch_adapter", adapter)
     url = "https://registry.example-forum.com/relay-kit"
     async with Engine(SETTINGS, gate=SchemeGate(), passes=None) as engine:
-        # A 2 s glance leaves the adapter 1.2 s: less than the extra request's own 4 s.
+        # A 2 s glance leaves the adapter about 1.2 s, so a 1.5 s extra request is cut.
+        # Sleeping the companion's own 4 s budget only waits longer for the same cut.
         await deep_read(engine, url, seconds=2)
         later = await engine.scrape(url, LATER)
     assert later.cached is reused

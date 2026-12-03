@@ -235,8 +235,10 @@ def test_long_scan_stops_at_the_time_limit_with_what_was_read() -> None:
     # This process's first recognition loads the engine; keep that out of the budget.
     assert pdf_ocr.recognise(sample_raster(pdf_ocr.SAMPLE, 200), 60)
     started = time.monotonic()
-    doc = pdf_module._parse_pdf(raw, budget_s=5)
-    assert time.monotonic() - started < 5
+    # The worker stops at this budget with the pages it finished. A 5 s budget
+    # reads the same partial result more slowly.
+    doc = pdf_module._parse_pdf(raw, budget_s=1.5)
+    assert time.monotonic() - started < 2
     assert doc.status == "ok", doc.error
     assert {"pdf_ocr", "pdf_partial", "pdf_time_limit"} <= set(doc.diagnostics.warnings)
     assert 1 <= int(doc.meta["pdf_last_page"]) < 40

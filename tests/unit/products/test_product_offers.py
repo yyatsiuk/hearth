@@ -13,6 +13,15 @@ from hearth.models import Document
 from hearth.products.contracts import Card, ProductPage
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The offers door spaces each store by 3 s. This file checks the reply text."""
+    monkeypatch.setattr("hearth.products.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0.0)
+
+
 ITEM = "https://www.bestbuy.com/product/sony-wh-1000xm6-black/J7XSRH5RCF"
 CARD = Card(
     href=ITEM,
