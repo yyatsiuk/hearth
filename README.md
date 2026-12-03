@@ -99,7 +99,7 @@ run the following with the project name printed by setup in place of `PROJECT`.
 ```
 
 To update, run `uv tool upgrade --compile-bytecode hearth-reader && hearth setup`. Linux (Debian) works with
-limits. Windows is unsupported. If something fails, run `hearth doctor`, then see
+limits and is not tested in CI ([Compatibility](#compatibility)). Windows is unsupported. If something fails, run `hearth doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 Run `hearth reads` to see which sites agents read and the UTC time span on record.
@@ -245,6 +245,21 @@ What a site operator may care about, with the default of each:
 - **Video captions.** Platforms withhold captions from automated browsers, so hearth fetches
   captions and metadata with [yt-dlp](https://github.com/yt-dlp/yt-dlp). It never downloads
   media.
+
+## Compatibility
+
+hearth is at 0.x. Until 1.0, a minor release (0.2.0) may rename or remove a CLI command or
+flag, an MCP tool or argument, or a `config.toml` key. The [changelog](CHANGELOG.md) lists
+each such change under Changed or Removed and says what to use instead. A patch release
+(0.1.1) changes none of them.
+
+Three things are internal and carry no promise: the daemon's socket protocol (hearth
+replaces the daemon when the installed build changes), the cache's file format,
+and the Python modules under `hearth`. Use the CLI or the MCP server, not imports.
+
+CI runs the checks on macOS with Python 3.13. Python 3.12 is supported and checked
+locally. Linux (Debian) was [measured once](docs/evals/linux-2026-11-20.md) and is not
+tested in CI. Windows is unsupported.
 
 ## Documentation
 

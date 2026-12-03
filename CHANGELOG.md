@@ -5,16 +5,10 @@ All notable changes to hearth are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
-
-### Added
-
-- `hearth --version` prints the installed version.
-
 ## 0.1.0 - Unreleased
 
 First version. hearth is alpha: the CLI, the MCP tools and `config.toml` may change in a
-minor release.
+minor release ([what stays compatible](README.md#compatibility)).
 
 ### Added
 
@@ -47,3 +41,4 @@ minor release.
   agent registration for Claude Code, Codex, Cursor and Claude Desktop, health checks, a
   record of which sites agents read, and daemon control.
 - `hearth eval`: an extraction eval runner with stored captures and a recorded accepted run.
+- `hearth --version` prints the installed version.
