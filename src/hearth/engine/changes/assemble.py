@@ -14,7 +14,7 @@ from hearth.changes.versions import (
     split_tag,
     tag_version,
 )
-from hearth.engine.changes.registry import Package, Published
+from hearth.engine.changes.indexes import Package, Published
 from hearth.engine.changes.releases import GitHubRelease
 
 

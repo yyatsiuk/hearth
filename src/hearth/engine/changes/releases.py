@@ -11,7 +11,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from hearth.changes.versions import looks_prerelease
 from hearth.config.github_auth import api_origin
-from hearth.engine.changes.registry import when
+from hearth.engine.changes.indexes import when
 
 PER_PAGE = 100
 

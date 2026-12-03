@@ -291,7 +291,7 @@ def npm_record(url: str, resources: tuple[RawResource, ...], options: ScrapeOpti
 
 
 def pypi_record(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) -> Document:
-    from hearth.engine.changes.registry import parse_pypi_metadata  # noqa: PLC0415
+    from hearth.engine.changes.indexes import parse_pypi_metadata  # noqa: PLC0415
 
     raw = resources[0]
     project = _PyPI.model_validate_json(raw.body)
