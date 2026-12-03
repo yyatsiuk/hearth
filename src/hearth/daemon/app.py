@@ -57,6 +57,8 @@ from hearth.search.fusion import EngineList
 from hearth.search.parsing import EngineChoiceMismatch
 from hearth.stats import UsageStats, collect_stats
 
+_READ_SHUTDOWN_S = 5
+
 # Keep usage rows from these tools under the existing stats categories.
 _READ_LOG_NAMES = {
     "outline": "scrape",
@@ -105,6 +107,7 @@ class Service:
         )
         self.jobs = Jobs(self.engine, self.reader, settings, operation=self.engine.operation)
         self.batch_tasks: BatchTasks = set()
+        self.unwinding_reads: set[asyncio.Task[object]] = set()
         self.last_used = time.monotonic()
         self.active_requests = 0
 
@@ -118,15 +121,16 @@ class Service:
             resources.push_async_callback(self.search.close)
             resources.push_async_callback(self.jobs.close)
             resources.push_async_callback(self.connected.close, transport_lost=True)
-            tasks = tuple(self.batch_tasks)
-            for task in tasks:
+            for task in self.batch_tasks:
                 task.cancel()
+            # Offer reads have already received cancellation. A second cancel could
+            # interrupt their cleanup. Both sets share one wait inside lifespan's 30 s.
+            tasks = (*self.batch_tasks, *self.unwinding_reads)
             if tasks:
-                # Leave time inside lifespan's 30 s shutdown budget for the browser and cache.
-                _, pending = await asyncio.wait(tasks, timeout=5)
+                _, pending = await asyncio.wait(tasks, timeout=_READ_SHUTDOWN_S)
                 if pending:
                     logging.getLogger(__name__).warning(
-                        "%d batch reads still closing at daemon shutdown", len(pending)
+                        "%d reads still closing at daemon shutdown", len(pending)
                     )
 
     async def usage(self, days: int) -> UsageStats:

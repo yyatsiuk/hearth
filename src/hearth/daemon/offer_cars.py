@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
@@ -73,50 +74,58 @@ class _Outcome:
     error: str = ""
 
 
-# Keep deadline-cancelled parts alive while their readers release resources.
-_unwinding: set[asyncio.Task[_Outcome]] = set()
+def _part_finished(unwinding: set[asyncio.Task[object]], task: asyncio.Task[Report]) -> None:
+    closing = task in unwinding
+    unwinding.discard(task)
+    if task.cancelled() or (exc := task.exception()) is None:
+        return
+    # Report teardown failures even after the reply left. Provider text can be sensitive.
+    if closing:
+        log.warning(
+            "Car offer part %s failed during cleanup (%s)", task.get_name(), type(exc).__name__
+        )
+    elif not isinstance(exc, CarArgumentError):
+        log.warning("Car offer part %s failed (%s)", task.get_name(), type(exc).__name__)
 
 
-def _finished_cleanup(task: asyncio.Task[_Outcome]) -> None:
-    _unwinding.discard(task)
-    if not task.cancelled():
-        task.exception()
-
-
-async def _execute(part: Part, execute: Execute) -> _Outcome:
+def _outcome(name: str, job: asyncio.Task[Report]) -> _Outcome:
+    if not job.done() or job.cancelled():
+        return _Outcome(error=f"{name} did not finish before the call deadline.")
     try:
-        return _Outcome(report=await execute(part))
+        return _Outcome(report=job.result())
     except CarArgumentError as exc:
         return _Outcome(error=str(exc))
-    except Exception as exc:
-        # A provider failure is local to this part. Its message may contain page text.
-        log.warning("Car offer part %s failed (%s)", part.name, type(exc).__name__)
-        return _Outcome(error=f"{part.name} could not be completed.")
+    except Exception:
+        return _Outcome(error=f"{name} could not be completed.")
 
 
 async def collect(
-    parts: tuple[Part, ...], execute: Execute, *, budget_s: float
+    parts: tuple[Part, ...],
+    execute: Execute,
+    *,
+    budget_s: float,
+    unwinding: set[asyncio.Task[object]],
 ) -> dict[str, _Outcome]:
-    jobs = {part.name: asyncio.create_task(_execute(part, execute)) for part in parts}
+    async def run(part: Part) -> Report:
+        # Invoke the provider inside its task so even an immediate failure stays local.
+        return await execute(part)
+
+    jobs = {part.name: asyncio.create_task(run(part), name=part.name) for part in parts}
+    finished = partial(_part_finished, unwinding)
+    for job in jobs.values():
+        job.add_done_callback(finished)
     try:
         _, pending = await asyncio.wait(jobs.values(), timeout=budget_s)
-        if pending:
-            for job in pending:
-                job.cancel()
-                _unwinding.add(job)
-                job.add_done_callback(_finished_cleanup)
-            # A reader may hand back an available partial report on cancellation.
-            # Give it one turn to do so without waiting for slow resource cleanup.
-            await asyncio.sleep(0)
     except BaseException:
         await cancel_and_join(jobs.values())
         raise
-    return {
-        name: job.result()
-        if job.done() and not job.cancelled()
-        else _Outcome(error=f"{name} did not finish before the call deadline.")
-        for name, job in jobs.items()
-    }
+    for job in pending:
+        if job.cancel():
+            unwinding.add(job)
+    if pending:
+        # The service now owns cleanup. A disconnect during this turn must not cancel it again.
+        await asyncio.sleep(0)
+    return {name: _outcome(name, job) for name, job in jobs.items()}
 
 
 def _part_text(part: Part, report: Report) -> str:
@@ -209,7 +218,9 @@ async def car_offers(body: ReplyCall) -> Reply:
                     publish(None)
             return await read_part(part, reader, families)
 
-        outcomes = await collect(parts, execute, budget_s=_CALL_DEADLINE_S)
+        outcomes = await collect(
+            parts, execute, budget_s=_CALL_DEADLINE_S, unwinding=call.reads.service.unwinding_reads
+        )
         if len(parts) == 1:
             part = parts[0]
             item = outcomes[part.name]

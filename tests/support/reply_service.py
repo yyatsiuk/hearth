@@ -25,7 +25,7 @@ def installed_replies(
     **operations: Any,
 ) -> None:
     settings = settings or Settings()
-    service = SimpleNamespace(gate=SimpleNamespace(settings=settings))
+    service = SimpleNamespace(gate=SimpleNamespace(settings=settings), unwinding_reads=set())
     if connected is not None:
         service.connected = connected
     reads = SimpleNamespace(service=service)
