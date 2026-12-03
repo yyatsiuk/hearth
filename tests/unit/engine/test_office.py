@@ -1,13 +1,16 @@
 import io
+import random
 import re
 import zipfile
 from datetime import UTC, datetime
 
+import pytest
 from openpyxl import Workbook
 from pptx import Presentation
 from pptx.util import Inches
 
 from hearth.engine.direct import RawResource
+from hearth.engine.office import OfficeTooLarge, check_expansion
 from hearth.engine.resources import from_raw
 
 
@@ -161,7 +164,7 @@ def test_office_file_that_inflates_past_the_cap_is_refused_with_the_reason() -> 
     doc = from_raw(_raw(bomb, DOCX))
     assert doc is not None and doc.status == "unsupported" and not doc.markdown
     assert doc.block is not None and doc.block.kind == "unreadable_office"
-    assert "expands to" in doc.block.evidence and "docx" in doc.block.evidence
+    assert "pad.bin expands 1028 times" in doc.block.evidence
 
 
 def test_xml_part_that_inflates_past_its_cap_is_refused() -> None:
@@ -172,7 +175,7 @@ def test_xml_part_that_inflates_past_its_cap_is_refused() -> None:
     assert len(bomb) < 50_000
     doc = from_raw(_raw(bomb, DOCX))
     assert doc is not None and doc.status == "unsupported"
-    assert doc.block is not None and "word/document.xml expands to" in doc.block.evidence
+    assert doc.block is not None and "word/document.xml expands 340 times" in doc.block.evidence
 
 
 def test_office_file_with_too_many_members_is_refused() -> None:
@@ -187,3 +190,59 @@ def test_ordinary_office_files_are_under_the_caps() -> None:
     assert doc is not None and doc.status == "ok"
     deck = from_raw(_raw(_deck()))
     assert deck is not None and deck.status == "ok"
+
+
+def _varied_xml(megabytes: float) -> bytes:
+    """A Word body of varied sentences: it compresses about 3:1, as a real long document does."""
+    rng = random.Random(7)
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    words = ["".join(rng.choices(letters, k=rng.randint(3, 9))) for _ in range(5000)]
+    word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    out = [f'<w:document xmlns:w="{word}"><w:body>'.encode()]
+    size = 0
+    while size < megabytes * 1024**2:
+        text = " ".join(rng.choices(words, k=40))
+        paragraph = f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>".encode()
+        out.append(paragraph)
+        size += len(paragraph)
+    out.append(b"</w:body></w:document>")
+    return b"".join(out)
+
+
+def test_a_long_real_document_still_loads() -> None:
+    document = _varied_xml(1.3)
+    body = _docx_with({"word/document.xml": document})
+    assert len(document) > 1024**2 and len(body) < len(document) // 2  # compresses like prose
+    doc = from_raw(_raw(body, DOCX))
+    assert doc is not None and doc.status == "ok" and doc.markdown.count("\n") > 100
+
+
+def test_a_very_long_document_passes_the_size_check_without_a_parse() -> None:
+    big = _docx_with({"word/document.xml": _varied_xml(12)})  # 12 MB of XML, ratio about 3
+    check_expansion(big, "docx")
+
+
+def test_shared_strings_bomb_is_refused() -> None:
+    """The measured spreadsheet bomb: 10 MB of shared strings in about 26 KB."""
+    strings = b"<sst>" + b"<si><t>aaaaaaaaaaaaaaaa</t></si>" * 330_000 + b"</sst>"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("xl/workbook.xml", "<workbook/>")
+        archive.writestr("xl/sharedStrings.xml", strings)
+    assert len(strings) > 10_000_000 and len(buffer.getvalue()) < 60_000
+    doc = from_raw(
+        _raw(
+            buffer.getvalue(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    )
+    assert doc is not None and doc.status == "unsupported"
+    assert doc.block is not None and "xl/sharedStrings.xml expands" in doc.block.evidence
+
+
+def test_a_stored_part_past_the_absolute_cap_is_refused() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr("word/document.xml", bytes(65 * 1024**2))
+    with pytest.raises(OfficeTooLarge, match="per member"):
+        check_expansion(buffer.getvalue(), "docx")
