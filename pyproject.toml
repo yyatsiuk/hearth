@@ -61,6 +61,7 @@ dependencies = [
 Repository = "https://github.com/yyatsiuk/hearth"
 Issues = "https://github.com/yyatsiuk/hearth/issues"
 Design = "https://github.com/yyatsiuk/hearth/blob/main/docs/DESIGN.md"
+Changelog = "https://github.com/yyatsiuk/hearth/blob/main/CHANGELOG.md"
 
 [project.scripts]
 hearth = "hearth.cli:app"
