@@ -98,7 +98,7 @@ run the following with the project name printed by setup in place of `PROJECT`.
 (cd "${HEARTH_HOME:-$HOME/.hearth}/search" && docker compose -p PROJECT stop)
 ```
 
-To update, run `uv tool upgrade --compile-bytecode hearth && hearth setup`. Linux (Debian) works with
+To update, run `uv tool upgrade --compile-bytecode hearth-reader && hearth setup`. Linux (Debian) works with
 limits. Windows is unsupported. If something fails, run `hearth doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
@@ -251,7 +251,7 @@ What a site operator may care about, with the default of each:
 [Usage](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) ·
 [Troubleshooting](docs/TROUBLESHOOTING.md) · [Benchmarks](docs/BENCHMARKS.md) ·
 [Design](docs/DESIGN.md) · [Contributing](CONTRIBUTING.md) · [Code map](AGENTS.md) ·
-[Security](SECURITY.md)
+[Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)
 
 ## Licence
 
