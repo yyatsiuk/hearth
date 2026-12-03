@@ -74,7 +74,15 @@ reads only the exact sites you grant, and MCP use needs a separate opt-in
 (`hearth browser access on`), any local agent that can call hearth can read any
 unprotected site as you, including over MCP unless `allow_mcp = false`; a built-in list
 of financial, mail, messaging, account, cloud, password, patient and government hosts,
-which you can extend, stays excluded.
+which you can extend, stays excluded, and so do loopback, link-local, private-network,
+`.local` and `.internal` addresses unless you name one in `allow_protected`.
+
+`allow_mcp` is a switch on the MCP server, not a credential. The daemon applies it when a
+request says `source = "mcp"`, which the packaged MCP server always sends and the command
+line never does. It does not stop another process of your own user that talks to the daemon
+socket or runs `hearth scrape --browser connected` and so presents itself as the command
+line: that process can already do what the command line can. Every client of the socket
+runs as you; hearth does not try to tell them apart.
 
 Out of scope: the security of the sites you choose to read, and what a site does with a
 session you connect.

@@ -2,6 +2,7 @@
 
 import asyncio
 import gzip
+import time
 import tracemalloc
 import zlib
 from collections.abc import AsyncIterator, Callable
@@ -22,6 +23,7 @@ from hearth.site_map import map_report
 from hearth.site_reader import SiteReader
 from hearth.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream
 from hearth.sitemaps import discover, scope_of, under
+from hearth.sphinx_inventory import inventory_pages
 from tests.support.engine_defaults import SchemeGate
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies
@@ -418,3 +420,127 @@ async def test_a_named_sitemap_that_fails_is_reported() -> None:
     result = await found(reader_for(handle))
     assert result.urls == (ROOT + "a",)
     assert result.notes == ("https://docs.example/server-sitemap.xml could not be read: HTTP 503.",)
+
+
+def _entity_sitemap(levels: int = 1) -> str:
+    """A urlset whose `<loc>` is an internal entity, nested `levels` deep (x10 per level)."""
+    entities = ['<!ENTITY e0 "https://docs.example/aaaaaaaaaa">']
+    entities += [f'<!ENTITY e{n} "{f"&e{n - 1};" * 10}">' for n in range(1, levels + 1)]
+    return (
+        f"<?xml version='1.0'?><!DOCTYPE urlset [{''.join(entities)}]>"
+        f"<urlset><url><loc>&e{levels};</loc></url></urlset>"
+    )
+
+
+def _utf16(text: str, codec: str) -> bytes:
+    """BOM-less UTF-16 as a generator can emit it (the codec adds a BOM only for `utf-16`)."""
+    return text.encode(codec)
+
+
+@pytest.mark.parametrize("codec", ["utf-8", "utf-16-le", "utf-16-be", "utf-16"])
+def test_entities_are_refused_in_every_encoding_and_reported(codec: str) -> None:
+    """A guard that scans for ASCII `<!ENTITY` never sees it in UTF-16 (706 bytes became 1 MB)."""
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(_utf16(_entity_sitemap(5), codec))
+    read = stream.finish()
+    assert read.urls == () and read.kind == "none"
+    assert read.cut is not None and "DTD or entities" in read.cut  # not an empty sitemap
+
+
+def test_an_ebcdic_document_is_not_read_as_a_sitemap() -> None:
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(
+        _entity_sitemap(1)
+        .replace("version='1.0'", "version='1.0' encoding='cp037'")
+        .encode("cp037")
+    )
+    read = stream.finish()
+    assert read.urls == () and read.kind == "none"
+
+
+@pytest.mark.parametrize(
+    "encoding", ["windows-1252", "iso-8859-15", "iso-8859-2", "shift_jis", "euc-jp", "utf-8"]
+)
+def test_sitemaps_in_other_encodings_still_return_their_urls(encoding: str) -> None:
+    """ASCII URLs with a foreign declaration and non-ASCII text elsewhere in the file."""
+    text = (
+        f"<?xml version='1.0' encoding='{encoding}'?><urlset><url><loc>{ROOT}a</loc>"
+        f"<changefreq>weekly</changefreq></url><!-- caf\u00e9 -->"
+        f"<url><loc>{ROOT}b</loc></url></urlset>"
+    )
+    codec = "latin-1" if encoding.startswith(("iso", "windows")) else encoding
+    try:
+        data = text.encode(codec)
+    except UnicodeEncodeError:  # the accent has no mapping in this codec: keep the ASCII file
+        data = text.replace("\u00e9", "e").encode(codec)
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(data)
+    assert stream.finish().urls == (ROOT + "a", ROOT + "b")
+
+
+def test_utf16_sitemap_with_a_byte_order_mark_without_a_dtd_reads() -> None:
+    body = urlset("a").decode().replace('<?xml version="1.0"?>', "")
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(body.encode("utf-16"))
+    assert stream.finish().urls == (ROOT + "a",)
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [b"", b"\xef\xbb\xbf", b"  \n"],
+    ids=["plain", "utf8-bom", "leading-space"],
+)
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        b"",
+        b"<?xml version='1.0' encoding='UTF-8'?>",
+        b"<?xml version='1.0' encoding='iso-8859-1'?>",
+    ],
+    ids=["none", "utf-8", "latin-1"],
+)
+def test_ordinary_sitemaps_still_read_in_split_chunks(prefix: bytes, declaration: bytes) -> None:
+    body = prefix + declaration + b"<urlset><url><loc>" + (ROOT + "a").encode() + b"</loc></url>"
+    body += b"<url><loc>" + (ROOT + "b").encode() + b"</loc></url></urlset>"
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    for start in range(0, len(body), 7):  # the declaration arrives split across chunks
+        stream.feed(body[start : start + 7])
+    assert stream.finish().urls == (ROOT + "a", ROOT + "b")
+
+
+def test_gzip_sitemap_with_latin1_declaration_reads() -> None:
+    inner = b"<urlset><url><loc>" + (ROOT + "a").encode() + b"</loc></url></urlset>"
+    body = gzip.compress(b"<?xml version='1.0' encoding='ISO-8859-1'?>" + inner)
+    stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
+    stream.feed(body)
+    assert stream.finish().urls == (ROOT + "a",)
+
+
+def test_sphinx_inventory_whitespace_lines_are_read_in_linear_time() -> None:
+    """200 whitespace lines (1.2 KB compressed) took 13.7 s: the line pattern was quadratic."""
+    head = b"# Sphinx inventory version 2\n# Project: X\n# Version: 3\n# The remainder is zlib\n"
+    lines = ("a" + " " * 4000 + "x\n") * 200 + "intro std:doc -1 intro.html -\n"
+    body = head + zlib.compress(lines.encode())
+    started = time.perf_counter()
+    pages, _ = inventory_pages(body, "https://docs.example/3/", max_bytes=1 << 24, max_urls=100)
+    assert time.perf_counter() - started < 1.0
+    assert pages == ("https://docs.example/3/intro.html",)
+
+
+@pytest.mark.parametrize(
+    ("line", "page"),
+    [
+        ("tutorial/index std:doc -1 tutorial/index.html -", "tutorial/index.html"),
+        ("tutorial/index std:doc -1 tutorial/index.html Tutorial title", "tutorial/index.html"),
+        ("api std:doc 1 api.html#top API", "api.html"),
+        ("guide std:doc -1 $ Guide", "guide"),
+        ("Some label std:label -1 x.html#l Some label", None),
+        ("a std:doc notanumber b.html -", None),
+    ],
+)
+def test_sphinx_inventory_lines_keep_their_matches(line: str, page: str | None) -> None:
+    head = b"# Sphinx inventory version 2\n# Project: X\n# Version: 3\n# The remainder is zlib\n"
+    pages, _ = inventory_pages(
+        head + zlib.compress(line.encode()), "https://d.example/", max_bytes=1 << 20, max_urls=9
+    )
+    assert pages == ((f"https://d.example/{page}",) if page else ())

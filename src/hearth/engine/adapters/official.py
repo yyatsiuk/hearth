@@ -18,6 +18,7 @@ from xml.etree.ElementTree import ParseError
 import httpx
 
 from hearth import __version__
+from hearth.cache_maintenance import private_database
 from hearth.config import hearth_home
 from hearth.engine.adapters import (
     finance_urls,
@@ -161,7 +162,7 @@ def _bls_request(now: float) -> bool:
 
 def _reserve(service: str, now: float, window: int, limit: int) -> bool:
     try:
-        path = hearth_home() / f"{service}-requests.sqlite3"
+        path = private_database(hearth_home() / f"{service}-requests.sqlite3")
         with closing(sqlite3.connect(path, timeout=1)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS requests (sent REAL NOT NULL)")

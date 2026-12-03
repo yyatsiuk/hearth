@@ -9,10 +9,10 @@ document size. Reaching a cap stops the read and keeps what was read.
 
 import logging
 import zlib
-from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 __all__ = ["Gunzip", "SitemapRead", "SitemapStream"]
 
@@ -22,8 +22,9 @@ SitemapKind = Literal["urlset", "index", "text", "none"]
 GZIP_MAGIC = b"\x1f\x8b"
 # The text format allows one URL per line, at most 2,048 characters (sitemaps.org).
 MAX_LINE = 8192
-# Declarations are refused: no DTD, no entity expansion (billion laughs).
-UNSAFE = (b"<!DOCTYPE", b"<!ENTITY")
+# A byte-order mark that announces UTF-16: the XML reader decodes it, so it is read as XML.
+_UNKNOWN_ENCODING = expat.errors.codes[expat.errors.XML_ERROR_UNKNOWN_ENCODING]
+UTF16_MARKS = (b"\xff\xfe", b"\xfe\xff")
 
 
 @dataclass(frozen=True)
@@ -97,50 +98,101 @@ class _Sniffed:
         return head
 
 
+class SitemapRefused(ValueError):
+    """The document declares a DTD or entities; no encoding changes that."""
+
+
+def _as_parse_error(exc: Exception) -> Exception:
+    """Our own refusals pass through; an expat failure becomes the ParseError callers expect."""
+    if isinstance(exc, expat.ExpatError):
+        return ElementTree.ParseError(str(exc))
+    return exc
+
+
 class _Locs:
-    """Streams `<loc>` values out of a urlset or sitemapindex, clearing parsed elements."""
+    """Streams `<loc>` values out of a urlset or sitemapindex with expat, keeping only the URLs.
+
+    A DTD or entity declaration is refused by expat's own handlers, after it has decoded the
+    document, so no encoding (UTF-16 internal entities expanded 706 bytes to 1,000,020
+    characters, x10 per nesting level) gets past a scan of ASCII bytes. Every other encoding
+    expat can decode, or that Python can map byte for byte, still reads: windows-1252 and the
+    ISO-8859 family directly; a multi-byte declaration such as shift_jis is read as Latin-1,
+    which keeps the ASCII a URL is made of.
+    """
 
     def __init__(self) -> None:
-        self._parser: ElementTree.XMLPullParser[ElementTree.Element] = ElementTree.XMLPullParser(
-            events=("start", "end")
-        )
         self._stack: list[str] = []
-        self._root: ElementTree.Element | None = None
-        self._tail = b""
+        self._text: list[str] = []
+        self._found: list[str] = []
+        self._started = False
+        self._parser = self._new_parser(None)
         self.kind: SitemapKind = "none"
 
+    def _new_parser(self, encoding: str | None) -> expat.XMLParserType:
+        parser = expat.ParserCreate(encoding, namespace_separator="}")
+        parser.buffer_text = True
+        parser.StartElementHandler = self._start
+        parser.EndElementHandler = self._end
+        parser.CharacterDataHandler = self._chars
+        parser.StartDoctypeDeclHandler = self._refuse
+        parser.EntityDeclHandler = self._refuse
+        return parser
+
+    @staticmethod
+    def _refuse(*_: object) -> None:
+        raise SitemapRefused("it declares a DTD or entities, which are refused")
+
+    def _start(self, tag: str, attributes: dict[str, str]) -> None:
+        name = tag.rsplit("}", 1)[-1]
+        if not self._stack:
+            if name not in ("urlset", "sitemapindex"):
+                raise ValueError(f"Not a sitemap: <{name}>")
+            self.kind = "index" if name == "sitemapindex" else "urlset"
+        self._stack.append(name)
+        self._text.clear()
+
+    def _chars(self, data: str) -> None:
+        if self._stack[-1:] == ["loc"]:
+            self._text.append(data)
+
+    def _end(self, tag: str) -> None:
+        name = self._stack.pop()
+        # Only a <loc> directly inside <url> or <sitemap>; image and video locs are skipped.
+        if name == "loc" and self._stack[-1:] in (["url"], ["sitemap"]) and self._text:
+            self._found.append("".join(self._text).strip())
+        self._text.clear()
+
     def feed(self, data: bytes) -> list[str]:
-        window = (self._tail + data).upper()
-        if any(marker in window for marker in UNSAFE):
-            raise ValueError("Sitemap declares a DTD or entities")
-        self._tail = window[-(max(map(len, UNSAFE)) - 1) :]
-        self._parser.feed(data)
+        try:
+            self._parse(data)
+        except (expat.ExpatError, ValueError) as exc:
+            # expat cannot map a multi-byte or unknown declared encoding (pyexpat raises
+            # ValueError for the first, ExpatError for the second) before it emits anything.
+            unknown = (
+                isinstance(exc, expat.ExpatError) and exc.code == _UNKNOWN_ENCODING
+            ) or "multi-byte" in str(exc)
+            if self._started or not unknown:
+                raise _as_parse_error(exc) from exc
+            self._parser = self._new_parser("iso-8859-1")
+            try:
+                self._parse(data)
+            except (expat.ExpatError, ValueError) as again:
+                raise _as_parse_error(again) from again
+        self._started = True
         return self._drain()
 
+    def _parse(self, data: bytes) -> None:
+        self._parser.Parse(data, False)
+
     def close(self) -> list[str]:
-        self._parser.close()
+        try:
+            self._parser.Parse(b"", True)
+        except expat.ExpatError as exc:
+            raise _as_parse_error(exc) from exc
         return self._drain()
 
     def _drain(self) -> list[str]:
-        found: list[str] = []
-        events = cast(Iterator[tuple[str, object]], self._parser.read_events())
-        for event, element in events:
-            assert isinstance(element, ElementTree.Element)
-            name = element.tag.rsplit("}", 1)[-1]
-            if event == "start":
-                if self._root is None:
-                    self._root = element
-                    if name not in ("urlset", "sitemapindex"):
-                        raise ValueError(f"Not a sitemap: <{name}>")
-                    self.kind = "index" if name == "sitemapindex" else "urlset"
-                self._stack.append(name)
-                continue
-            self._stack.pop()
-            # Only a <loc> directly inside <url> or <sitemap>; image and video locs are skipped.
-            if name == "loc" and self._stack[-1:] in (["url"], ["sitemap"]) and element.text:
-                found.append(element.text.strip())
-            elif name in ("url", "sitemap") and self._root is not None:
-                self._root.clear()
+        found, self._found = self._found, []
         return found
 
 
@@ -183,6 +235,7 @@ class SitemapStream:
         self._wire = self._bytes = 0
         self.cut: str | None = None
         self._error: str | None = None
+        self._refused = False
 
     @property
     def stopped(self) -> bool:
@@ -235,13 +288,19 @@ class SitemapStream:
         return SitemapRead(
             kind=kind,
             urls=tuple(self._urls),
-            cut=self.cut or (self._error if self._urls else None),
+            # A refused file is reported, not left to look like an empty sitemap.
+            cut=self.cut or (self._error if self._urls or self._refused else None),
             wire_bytes=self._wire,
             bytes=self._bytes,
         )
 
     def _fail(self, exc: Exception) -> None:
-        self._error = f"the document stopped being a valid sitemap ({type(exc).__name__})"
+        self._refused = isinstance(exc, SitemapRefused)
+        self._error = (
+            f"the document was refused: {exc}"
+            if self._refused
+            else f"the document stopped being a valid sitemap ({type(exc).__name__})"
+        )
         logger.warning(
             {"operation": "diagnostic", "event": "sitemap_invalid", "reason": type(exc).__name__}
         )
@@ -263,7 +322,8 @@ class SitemapStream:
             data = data.lstrip(b" \t\r\n").removeprefix(b"\xef\xbb\xbf").lstrip(b" \t\r\n")
             if not data:
                 return
-            self._reader = _Locs() if data.startswith(b"<") else _Lines()
+            xml = data.startswith((b"<", b"\x00<", *UTF16_MARKS))
+            self._reader = _Locs() if xml else _Lines()
         self._add(self._reader.feed(data))
 
     def _add(self, urls: list[str]) -> None:

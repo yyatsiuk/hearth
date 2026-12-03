@@ -157,7 +157,7 @@ async def test_batch_keeps_the_public_result_when_the_shared_hour_is_full(
             assert quota.reserve(ledger, ORIGIN, 1)
         else:
             for _ in range(60):
-                assert quota.reserve(ledger, ORIGIN.replace("127.0.0.1", "localhost"), 60)
+                assert quota.reserve(ledger, ORIGIN.replace("shop.example", "other.example"), 60)
         response = await http.post("/v1/batch", json={"cwd": "/", "urls": [url]})
     response.raise_for_status()
     (doc,) = (Document.model_validate(row) for row in response.json())
@@ -206,7 +206,7 @@ async def test_account_wall_at_the_deadline_gets_a_hint_only_if_eligible(
 ) -> None:
     monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.2)
     if is_protected:
-        monkeypatch.setattr(protected, "rules", lambda: (frozenset({"127.0.0.1"}), set()))
+        monkeypatch.setattr(protected, "rules", lambda: (frozenset({"shop.example"}), set()))
     url = URLS[0]
     public = block(url, "login_required", 401).model_copy(
         update={
