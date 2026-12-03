@@ -253,6 +253,11 @@ class BrowserFetch:
             self.failure = exc
             self.raw = None
             return None
+        if proxy := self._routing.proxy:
+            url = response.get("url", "")
+            return (
+                proxy.forwarded_ip_version(url) if url.startswith(("http://", "https://")) else None
+            )
         return 6 if ":" in address else 4
 
     def _response_received(self, event: dict[str, Any]) -> None:
@@ -474,7 +479,9 @@ class BrowserFetch:
             self._budget.timing.site.stop()
             self._site_active = False
 
-    def connection_refusal(self, error: Error | None = None) -> OriginRefused | None:
+    def connection_refusal(
+        self, error: Error | None = None
+    ) -> OriginRefused | EgressUnavailable | PermissionError | None:
         proxy = self._routing.proxy
         if proxy:
             return proxy.refusal(self._navigation_url)

@@ -54,3 +54,25 @@ def test_a_planted_socket_directory_is_refused(deep_home: Path, tmp_path: Path) 
             lifecycle._prepare_lock()
     finally:
         directory.unlink()
+
+
+def test_relative_home_spellings_select_the_same_deep_socket(
+    deep_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    deep_home.mkdir(parents=True)
+    alias = tmp_path / "linked-parent"
+    alias.symlink_to(deep_home.parent, target_is_directory=True)
+    # Keep the configured symlink in the socket identity, as for an absolute HEARTH_HOME.
+    home = alias / deep_home.name / ("long-name-" * 12)
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    expected = paths()
+    assert expected.home == home
+    assert expected.socket.parent != expected.home / "run"
+    relative = home.relative_to(tmp_path)
+    monkeypatch.setenv("HEARTH_HOME", str(relative))
+    assert paths().socket == expected.socket
+    (tmp_path / "other").mkdir()
+    monkeypatch.setenv("HEARTH_HOME", str(Path("other") / ".." / relative))
+    assert paths().socket == expected.socket
+    assert paths().home == home

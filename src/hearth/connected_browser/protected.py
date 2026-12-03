@@ -91,3 +91,17 @@ class AnySiteSettings(BaseModel):
     def rule_count(self) -> int:
         domains, labels = rules() if self.protect_builtin else (frozenset(), frozenset())
         return len(domains.union(self.also_protect)) + len(labels)
+
+    def resource_policy(self) -> dict[str, list[str] | bool]:
+        """Named destinations the owned tab must check before loading a resource."""
+        domains, labels = rules() if self.protect_builtin else (frozenset(), frozenset())
+        # An exception is exact. An operator-protected domain always takes precedence.
+        exceptions = [
+            host for host in self.allow_protected if not _matches(host, self.also_protect)
+        ]
+        return {
+            "domains": sorted(domains.union(self.also_protect, (s[1:] for s in _PRIVATE_SUFFIXES))),
+            "labels": sorted(labels),
+            "allow": exceptions,
+            "per_site": not self.enabled,
+        }

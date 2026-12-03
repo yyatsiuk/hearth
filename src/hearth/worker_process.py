@@ -9,6 +9,8 @@ from contextlib import suppress
 
 import psutil
 
+from hearth.config.child import child_context
+
 
 async def worker_output(
     *command: str, payload: bytes | None = None, own_group: bool = False
@@ -18,6 +20,7 @@ async def worker_output(
     spawn = asyncio.create_task(
         asyncio.create_subprocess_exec(
             *command,
+            **child_context(),
             stdin=asyncio.subprocess.PIPE if payload is not None else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -66,6 +69,7 @@ def _spawn_group(
         stdout=fd,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
+        **child_context(),
     )
     group_id = process.pid  # setsid made this child the leader before exec succeeded
     return process, group_id

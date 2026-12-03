@@ -16,9 +16,10 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   AF_UNIX stream socket (0600) in a user-owned directory (0700). Processes running as
   your OS user can connect. The API has no TCP address.
 - **Local TCP services.** The egress relay accepts IPv4 connections on an ephemeral
-  `127.0.0.1` port and requires generated proxy credentials. The hidden macOS reader and the recovery browser open a DevTools
-  endpoint on a dynamic loopback port reachable by local processes (Hearth connects over
-  IPv4). The ordinary headless reader uses a pipe. Recovery also opens a temporary IPv4 loopback port
+  `127.0.0.1` port and requires generated proxy credentials. The ordinary headless reader
+  and standalone executable launches of the macOS hidden reader use a private DevTools
+  pipe. Hidden macOS app-bundle launches and all recovery launches use an ephemeral loopback
+  DevTools port that other local processes can control while Chrome runs. Recovery also opens a temporary IPv4 loopback port
   that answers every connection with HTTP 404. Loopback is shared by local users.
   Optional SearXNG listens on `0.0.0.0:8080` inside its container, reachable by peers
   on its Docker network. The supplied Compose file publishes it without authentication

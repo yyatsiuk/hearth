@@ -37,6 +37,9 @@ minor release ([what stays compatible](README.md#compatibility)).
   request.
 - `hearth unlock` for passing a site's check in an ordinary Chrome window, and an optional
   connected browser that reads through your own signed-in Chrome, off by default.
+  Existing connected-browser installations need the updated extension for resource filtering.
+  Run `hearth browser install`. If `hearth browser status` still reports an older extension,
+  click **Reload** on its card in `chrome://extensions`.
 - `hearth setup`, `hearth doctor`, `hearth reads` and `hearth daemon stop`: install checks and
   agent registration for Claude Code, Codex, Cursor and Claude Desktop, health checks, a
   record of which sites agents read, and daemon control.

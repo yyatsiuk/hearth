@@ -1,0 +1,164 @@
+import asyncio
+import os
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+import psutil
+import pytest
+
+from hearth.config import Settings, hearth_home
+from hearth.config.child import child_context
+from hearth.config.daemon_paths import package_directory, paths
+from hearth.connected_browser.install import install
+from hearth.daemon import lifecycle, stale
+from hearth.daemon.processes import identify
+from hearth.engine.pdf import ocr
+from hearth.engine.pdf.reader import read_pdf
+from hearth.engine.table.read import _worker
+from hearth.engine.video.reader import _extract_document
+from hearth.mcp.generate_catalog import _definitions
+from hearth.reading.focus import Focus
+from tests.support.pdf_builder import PdfBuilder
+from tests.unit.engine.test_pdf import resource
+
+
+def test_nested_children_preserve_relative_config_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = hearth_home()
+    caller = tmp_path / "client"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    (home / "config.toml").write_text(
+        '[browser]\nchrome_app = "bin/chrome"\n[output]\nextra_roots = ["exports"]\n'
+    )
+    for _ in range(2):
+        context = child_context()
+        # Model the installed verifier starting the daemon from its own safe directory.
+        monkeypatch.chdir(context["cwd"])
+        for name, value in context["env"].items():
+            if os.environ.get(name) != value:
+                monkeypatch.setenv(name, value)
+        settings = Settings()
+        assert settings.browser.chrome_app == caller / "bin/chrome"
+        assert settings.output.extra_roots == (str(caller / "exports"),)
+
+
+@pytest.fixture(params=["package", "empty_json"])
+def caller(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = hearth_home()
+    (home / "json.py").touch()
+    if request.param == "package":
+        directory = package_directory()
+    else:
+        directory = home / "caller"
+        directory.mkdir()
+        (directory / "json.py").touch()
+    directory = directory.resolve()
+    monkeypatch.chdir(directory)
+    if request.param == "empty_json":
+        monkeypatch.setenv("HEARTH_HOME", "..")
+    return directory
+
+
+def _check_python(args: Sequence[str], cwd: Path, home: Path) -> None:
+    assert list(args[:2]) == [sys.executable, "-P"], "child missing Python safe-path flag"
+    assert Path(cwd).samefile(home)
+    assert (home / "json.py").is_file()
+
+
+async def test_children_run_outside_the_callers_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caller: Path
+) -> None:
+    home = hearth_home()
+    # Relative machine policy and file arguments still belong to the caller.
+    policy = Path(os.environ["HEARTH_POLICY_FILE"])
+    monkeypatch.setenv("HEARTH_POLICY_FILE", str(policy.relative_to(caller, walk_up=True)))
+    popen = subprocess.Popen
+    spawn = asyncio.create_subprocess_exec
+    sync_calls: set[str] = set()
+    async_calls: set[str] = set()
+    daemons: list[subprocess.Popen[bytes]] = []
+
+    def checked_popen(args, **kwargs):
+        if args[0] == sys.executable:
+            _check_python(args, kwargs["cwd"], home)
+            sync_calls.add(args[3])
+        process = popen(args, **kwargs)
+        if list(args[1:4]) == ["-P", "-m", "hearth.daemon"]:
+            daemons.append(process)
+        return process
+
+    async def checked_spawn(*args, **kwargs):
+        _check_python(args, kwargs["cwd"], home)
+        async_calls.add(args[3])
+        return await spawn(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", checked_popen)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", checked_spawn)
+    try:
+        health = await lifecycle.ensure_running()
+        owned = identify(psutil.Process(health.pid))
+        assert owned and owned.directory == home.resolve()
+        assert (await stale.ask_installed_code()).policy_hash == health.policy_hash
+    finally:
+        await lifecycle.stop_daemon()
+        for process in daemons:
+            await asyncio.to_thread(process.wait, timeout=10)
+    table = tmp_path / "input.csv"
+    table.write_text("name,value\nfixture,13\n")
+    deadline = asyncio.get_running_loop().time() + 10
+    body = await _worker(table.relative_to(caller, walk_up=True), Focus("", 500), "utf-8", deadline)
+    assert "fixture" in body
+    pdf = PdfBuilder().page().text(50, 50, "Working directory check").build()
+    assert "Working directory check" in read_pdf(resource(pdf)).markdown
+    assert {"hearth.daemon", "hearth.engine.pdf.reader"} <= sync_calls
+    assert async_calls == {"hearth.daemon.verify", "hearth.engine.table.scan"}
+    for directory in (caller, home):
+        assert not list((directory / "__pycache__").glob("json.*.pyc"))
+
+
+async def test_optional_workers_set_safe_path_before_launch(
+    caller: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Capture the OCR (including warm-up), video and catalog launches before any native
+    # library or network work. The catalog creates its own new, temporary Hearth home.
+    class LaunchChecked(Exception):
+        pass
+
+    def checked_popen(args, **kwargs):
+        child_home = Path(kwargs["env"]["HEARTH_HOME"])
+        if "-c" in args:  # The catalog generator launches inline Python.
+            assert child_home.is_dir() and not child_home.samefile(caller)
+            (child_home / "json.py").touch()
+        else:
+            assert child_home.samefile(hearth_home())
+        _check_python(args, kwargs["cwd"], child_home)
+        raise LaunchChecked
+
+    monkeypatch.setattr(subprocess, "Popen", checked_popen)
+    with pytest.raises(LaunchChecked):
+        ocr.sample_check(0)
+    with pytest.raises(LaunchChecked):
+        ocr.start_warm_up()
+    with pytest.raises(LaunchChecked):
+        await _extract_document("", 1)
+    with pytest.raises(LaunchChecked):
+        _definitions()
+
+
+def test_native_launcher_imports_from_its_installed_environment(
+    caller: Path, tmp_path: Path
+) -> None:
+    # Stage only in a temporary owned Chrome directory. The help path opens no connection.
+    layout = paths().model_copy(update={"home": hearth_home().resolve()})
+    chrome = tmp_path / "chrome"
+    chrome.mkdir(mode=0o700)
+    launcher = install(layout, chrome).parent / "native-host"
+    script = launcher.read_text()
+    assert 'cd "$HEARTH_HOME" || exit 1' in script
+    assert " -P -m hearth.connected_browser.native " in script
+    result = subprocess.run([str(launcher), "--help"], cwd=caller, capture_output=True, check=True)
+    assert b"--socket" in result.stdout

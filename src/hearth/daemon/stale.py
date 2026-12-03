@@ -66,7 +66,7 @@ def forget() -> None:
 async def ask_installed_code() -> Answer:
     try:
         _, output = await asyncio.wait_for(
-            worker_output(sys.executable, "-m", "hearth.daemon.verify"), timeout=ASK_TIMEOUT_S
+            worker_output(sys.executable, "-P", "-m", "hearth.daemon.verify"), timeout=ASK_TIMEOUT_S
         )
         answer = json.loads(output.decode().strip().splitlines()[-1])
         return Answer(build=str(answer["build"]), policy_hash=str(answer["policy_hash"]))

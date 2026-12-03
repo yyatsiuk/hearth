@@ -1,8 +1,12 @@
+import os
+import stat
 from datetime import UTC, datetime
+from pathlib import Path
 
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from hearth.engine.direct.client import RawResource
+from hearth.engine.pdf import reader
 from hearth.engine.pdf.reader import read_pdf
 from tests.support.pdf_builder import PdfBuilder
 
@@ -210,3 +214,33 @@ def test_bold_field_close_to_its_value_still_reads_as_a_row() -> None:
     doc = read_pdf(resource(pdf.build()))
     assert "| term | leader term |" in doc.markdown
     assert "| lastIncludedIndex | the snapshot replaces entries |" in doc.markdown
+
+
+def test_saved_pdf_and_parser_work_files_are_private(monkeypatch, tmp_path) -> None:
+    home = tmp_path / "new-home"
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    original_wait = reader._wait_for_parser
+    work_files = {}
+
+    def finish(process, deadline):
+        original_wait(process, deadline)
+        work = next((home / "run" / "pdf").iterdir())
+        work_files.update({p.name: stat.S_IMODE(p.stat().st_mode) for p in work.iterdir()})
+
+    monkeypatch.setattr(reader, "_wait_for_parser", finish)
+    raw = resource(PdfBuilder().page().build())
+    previous = os.umask(0o022)
+    try:
+        doc = read_pdf(raw)
+    finally:
+        os.umask(previous)
+    assert doc.saved_path
+    saved = Path(doc.saved_path)
+    assert stat.S_IMODE(saved.stat().st_mode) == 0o600
+    saved.chmod(0o644)  # An artifact produced before private creation.
+    assert reader.save_bytes(raw, ".pdf") == saved
+    assert stat.S_IMODE(saved.stat().st_mode) == 0o600
+    for folder in (home, home / "out", home / "run", home / "run" / "pdf"):
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert {"document.json", "input.bin", "input.json", "stderr.txt"} <= work_files.keys()
+    assert set(work_files.values()) == {0o600}

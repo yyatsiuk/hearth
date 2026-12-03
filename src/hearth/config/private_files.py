@@ -2,14 +2,15 @@
 
 Folders are made 0700 and files 0600 by explicit mode, not by a process umask, so a path the
 user names (`save_to`, a crawl output folder) keeps the modes the user's own umask gives it.
-A folder or file that already exists is never changed: a home made group-readable on purpose
-stays that way, and only what hearth creates is private.
+Existing directories keep their modes. The creation helpers leave existing files alone;
+the file opener also secures existing logs and saved artifacts when they are reopened.
 """
 
 import os
+import stat
 from pathlib import Path
 
-__all__ = ["private_directory", "write_private_bytes", "write_private_text"]
+__all__ = ["private_directory", "private_file_opener", "write_private_bytes", "write_private_text"]
 
 
 def private_directory(path: Path) -> Path:
@@ -28,6 +29,19 @@ def private_directory(path: Path) -> Path:
             continue
         folder.chmod(0o700)  # a restrictive umask can only narrow the mode; this pins it
     return path
+
+
+def private_file_opener(path: str, flags: int, *, dir_fd: int | None = None) -> int:
+    """Open a regular artifact privately, tightening older copies before writing to them."""
+    descriptor = os.open(path, flags | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError("Expected a regular file")
+        os.fchmod(descriptor, 0o600)
+    except OSError:
+        os.close(descriptor)
+        raise
+    return descriptor
 
 
 def write_private_bytes(path: Path, data: bytes) -> None:

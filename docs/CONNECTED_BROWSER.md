@@ -75,8 +75,9 @@ patient-portal hostname label. Public government information sites are not prote
 they hold no personal records, and the public reader meets a bot check on several of
 them. A domain entry covers its subdomains. The number in the popup counts rules, including patterns covering many hosts.
 This is a seatbelt. An unfamiliar provider, a custom domain, or a sensitive path on a
-shared host can fall outside the list. The rules apply to pages and redirects. Page
-scripts may fetch resources from other hosts. Add your own domains where needed.
+shared host can fall outside the list. Hearth checks pages and redirects. It also filters
+requests from the owned tab to protected domain names, as described under **Deliberate limits**.
+Add your own domains where needed.
 
 ```toml
 [connected_any_site]
@@ -508,7 +509,10 @@ the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. 
 idle expiry with keepalive off, click **Connect**. A startup opt-in starts a fresh
 connection when Chrome starts. Clicking **Disconnect** keeps the connection paused through a keepalive reload.
 
-**Update the extension.** Run `hearth browser install`. If the extension is disconnected,
+**Update the extension.** If `hearth browser status` or `hearth doctor` reports an older
+extension, run `hearth browser install` to stage the version with the resource filter.
+The connected profile normally reloads automatically. If the message remains, click
+**Reload** on the Hearth card in `chrome://extensions`, then retry the read. If the extension is disconnected,
 click **Connect** or restart Chrome with startup enabled. Check `hearth browser status`
 for **Kept connected** if you use keepalive.
 
@@ -557,10 +561,26 @@ connected to the daemon. Site grants and signed-in reads were outside the Linux 
 
 ## Deliberate limits
 
-Grants and Hearth policy govern **documents opened and captured**, not every resource a
-page loads. Dependencies execute with normal browser access, including requests to other
-origins. Browser DNS, VPN and network settings apply; this path does not use the public
-reader's DNS/private-address guard. Grant only sites you want to run in this profile.
+Before navigating, the extension installs a request-stage filter on its own tab. Chrome
+pauses requests that might match a protected name. The extension checks the destination
+hostname against the domain, subdomain and portal-label rules and the configured exact
+exceptions. In per-site mode an exact granted origin, including its scheme and port,
+can load its own resources. Other API hosts and CDNs can still supply page content.
+After updating Hearth, stage and load the matching extension. An older worker cannot
+authorize a navigation with the new daemon.
+
+Page JavaScript runs with the site's ordinary Chrome privileges. Eligibility for cookies
+depends on the destination, the cookie's attributes, the request and the profile's
+settings. Cross-origin response access depends on the destination's CORS policy.
+Opening a connected page can therefore cause a request or change server state even
+when the script cannot read the response. Hearth gives the page no extension privileges.
+
+The filter covers resource requests that Chrome pauses on the attached page target.
+It does not police other targets, independent workers, WebSockets or every browser
+network operation. It checks names as configured when the read starts. It does not
+resolve them or classify numeric IP destinations. Browser DNS, VPN and network settings
+apply. The public reader's address guard, machine host policy, path grants and pacing
+do not run on each subresource. Grant only sites you want to run in this profile.
 `retry_on_block=false` also vetoes both automatic fallbacks. Explicit connected reads
 remain available under a separate host permission. The paid provider uses `fallback=false`. Set
 `connected_browser=false` or `deny=true` to prohibit this reader for a host.

@@ -193,6 +193,19 @@ class Handler(BaseHTTPRequestHandler):
                 else b'<img src="/hang">'
             )
             body = b"<title>Fixture article</title><main>" + DATA + b"</main>" + extra
+        elif path == "/style-policy":
+            self.send_response(200)
+            body = (
+                f'<link rel="stylesheet" href="http://localhost:{self.server.server_port}/alias.css">'
+                '<link rel="stylesheet" href="/ordinary.css">'
+                "<title>Paint samples</title><main><p>Two stylesheets for the chart.</p></main>"
+            ).encode()
+        elif path in {"/alias.css", "/ordinary.css"}:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css")
+            self.end_headers()
+            self.wfile.write(b"p { color: navy }")
+            return
         elif path == "/specs":
             time.sleep(1.5)
             self.send_response(200)
@@ -767,7 +780,7 @@ async def test_catalog_search_navigation_and_chrome_capture(
                     session,
                     Authorize(id=command["id"], request="nav", method="GET", url=destination),
                 )
-                assert (await bridge.next_command(session))["allowed"] is allowed
+                assert (await bridge.next_command(session))["allow_filtered"] is allowed
             await page.goto(url)
             cdp = await page.context.new_cdp_session(page)
             snapshot = await cdp.send(

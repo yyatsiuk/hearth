@@ -735,8 +735,8 @@ returns `blocked (rate_limited)` at once, naming who asked to wait, the UTC rese
 seconds left, and sends nothing. A cached document can still answer during a pause.
 
 **Private-network guard.** After DNS resolution, loopback, RFC 1918, link-local and metadata
-addresses are refused, on the first request and on main-frame redirects, unless
-`allow_private_hosts` is set; main-document peers are verified from Chrome's response. An
+addresses are refused unless `allow_private_hosts` is set. For every public browser read, the
+local relay connects to an admitted IP, including on redirects and subresources. An
 answer is reused for 5 s (a page load checks the same few hosts hundreds of times; Chrome
 caches its own answers longer); failed lookups are not. The paid fallback's public-address
 check applies even when private hosts are allowed. `file://` is CLI-only

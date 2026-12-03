@@ -101,7 +101,9 @@ async def test_product_boundaries(host: str, link: str, bare: str) -> None:
         await browser.event(
             session, Authorize(id=command["id"], request="nav", method="GET", url=destination)
         )
-        assert (await browser.next_command(session))["allowed"] is (destination == origin + link)
+        assert (await browser.next_command(session))["allow_filtered"] is (
+            destination == origin + link
+        )
     # URL validation must not collapse the raw path or lose an empty fragment first.
     await browser.event(
         session,
@@ -341,7 +343,7 @@ async def test_a_product_call_reads_only_an_opted_in_shops_own_search() -> None:
         await browser.event(
             session, Authorize(id=command["id"], request="nav", url=dest, method="GET")
         )
-        assert (await browser.next_command(session))["allowed"] is (dest == search)
+        assert (await browser.next_command(session))["allow_filtered"] is (dest == search)
     await browser.event(
         session, Capture(id=command["id"], url=search, final_url=search + "&page=2", snapshot={})
     )

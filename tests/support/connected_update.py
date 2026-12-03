@@ -144,7 +144,7 @@ async def exercise(
         output, _ = await asyncio.wait_for(status_cli.communicate(), 10)
         assert status_cli.returncode == 0 and b"not confirmed" in output
         assert state["idle_expires_at"] == deadline
-        snapshot = await driver.command("build")
+        snapshot = await driver.command("build", notice="not confirmed")
         assert "not confirmed" in snapshot["notice"]
         assert snapshot["state"]["runningBuild"] == expected
         assert snapshot["state"]["connectOnStartup"]
