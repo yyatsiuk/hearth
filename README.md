@@ -204,7 +204,7 @@ each method and how to repeat it.
   socket with mode 0600, so neither the network nor a web page can reach it, and it exits
   after 30 idle minutes.
 - **A fetch ladder.** Each URL passes host policy, then goes to the first reader that
-  applies: the cache, a site's API, the video reader, a direct read for files, then Chrome.
+  applies: the cache, the video reader, a site's API, a direct read for files, then Chrome.
   Hosts whose pages read the same over plain HTTP skip the browser.
 - **Output sized for a context window.** Replies are capped, a cut is announced with the
   offset to continue from, and a large read can go straight to a file.

@@ -22,9 +22,10 @@ timeout_s = 40
 profile = "fresh" # fresh | persistent
 ```
 
-The daemon rereads `config.toml` before each read. It inherits environment variables
-from the process that started it. To turn off recovery for all agents using the daemon,
-set `enabled = false` in that file.
+The daemon rereads `config.toml` when the file changes. To turn off recovery for all
+agents using the daemon, set `enabled = false` in that file; it applies to the next read.
+The daemon inherits environment variables from the process that started it and keeps them
+until `hearth daemon stop`.
 
 The retry runs inside the read's own deadline: 30 seconds when the caller gives none, the
 caller's `--timeout` / `timeout_s` otherwise (docs/DESIGN.md section 5, One budget). It gets
@@ -53,9 +54,9 @@ attempt. On a cache miss a scrape can reuse an `ok` reading of the original page
 recovery off, including by a batch, an `evidence` call or a deep search (`same_with_recovery`).
 A block, copy or paid reading from a different reader still requires a new read. For ten minutes after a failed public recovery, the same reader answers a repeat of that address from memory. It reads another address on the origin normally. A success clears the record, and a refusal reports the earlier failure’s age and skips recovery. Use `--fresh` for a full attempt once any server-requested pause ends.
 
-Crawls, deep-search glances and `evidence` page reads never use this tier. The default
-does not enable it for batch or eval jobs; those require an explicit per-request
-selection. The pages a search reads for `scrape_top` are ordinary scrapes and use it. Recovery
+Crawls, deep-search glances and `evidence` page reads never use this tier. Batch and eval
+jobs never use it: an unset option means off there whatever the config says, `batch_scrape`
+has no option to set it, and the eval kit sets it off. The pages a search reads for `scrape_top` are ordinary scrapes and use it. Recovery
 shares ordinary browser capacity and starts at most two additional Chrome processes
 concurrently. Fresh profiles are removed when the attempt finishes.
 

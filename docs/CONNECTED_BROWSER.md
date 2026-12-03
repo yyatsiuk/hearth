@@ -385,7 +385,7 @@ also needs `allow_mcp`) ends `blocked` by a check a person can pass: the kinds
 (`verification_widget`) offers only the human unlock step. A rate limit, a bare HTTP 403, an
 Akamai refusal, a consent dialog, a login page and a missing page do not qualify. The requested URL and the check
 page must be on the listed origin, and the URL must pass the entry's path limit (no
-query string or fragment on a path-limited site). Screenshots, `wait_for` and
+query string or fragment on a path-limited site). Screenshots and
 `first_page` keep the public result. A host rule with `deny`, `connected_browser = false`,
 `retry_on_block = false` or an egress pin keeps the page on the public reader.
 
@@ -568,7 +568,7 @@ remain available under a separate host permission. The paid provider uses `fallb
 The tab's added CSP allows scripts and same-origin behavior but prevents popups, downloads,
 form submissions, frames and embedded objects. Service-worker interception of the document
 is bypassed so a synthesized response cannot skip this CSP. Offline or service-worker-only
-applications, embedded document content, PDFs/downloads, screenshots and `wait_for` are
+applications, embedded document content, PDFs/downloads and screenshots are
 unsupported in this first version. Very deeply nested DOMs and Unicode hostnames with
 ambiguous policy/browser IDNA identity are refused. Inputs, textareas, selections,
 editable regions and token metadata are removed before extraction, with an omission
