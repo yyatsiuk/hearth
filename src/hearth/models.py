@@ -35,6 +35,7 @@ Tier = Literal[
 ]
 BrowserChoice = Literal["auto", "public", "connected"]
 Mode = Literal["main", "full"]
+SearchStatus = Literal["error", "empty", "degraded", "ok"]
 TimeRange = Literal["day", "week", "month", "year"]
 
 

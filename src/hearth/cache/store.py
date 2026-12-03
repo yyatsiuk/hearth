@@ -27,7 +27,7 @@ from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.urls import home_landing
-from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
+from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchStatus
 from hearth.output.warning_text import marked_incomplete
 from hearth.reading.focus import PDF_SEARCH, searching_pdf
 from hearth.shopping import STOCK_TTL_S, stock_bearing
@@ -606,11 +606,12 @@ class SQLiteCache:
         options: SearchOptions,
         response: SearchResponse,
         *,
-        status_of: Callable[[SearchResponse], str],
+        status_of: Callable[[SearchResponse], SearchStatus],
         day: date | None = None,
         disabled: tuple[str, ...] = (),
         partition: str | None = None,
     ) -> None:
+        """The caller supplies search health so the cache can skip unhealthy listings."""
         if response.warnings or status_of(response.for_limit(options.max_results)) != "ok":
             return
         listing = _engine_listing(options, response)

@@ -21,7 +21,7 @@ import psutil
 from starlette.requests import Request
 
 from hearth.daemon.logging import private_log_opener
-from hearth.models import Document, SearchResponse
+from hearth.models import Document, SearchResponse, SearchStatus
 
 log = logging.getLogger(__name__)
 _NAME = re.compile(r"[a-zA-Z0-9_-]{1,80}")
@@ -285,8 +285,9 @@ def page_read(url: str) -> Iterator[Page]:
 
 
 async def record_search(
-    work: Awaitable[SearchResponse], status_of: Callable[[SearchResponse], str]
+    work: Awaitable[SearchResponse], status_of: Callable[[SearchResponse], SearchStatus]
 ) -> SearchResponse:
+    """The caller supplies search health so the journal records the search service's verdict."""
     caller = _caller.get()
     if caller is None:
         return await work
