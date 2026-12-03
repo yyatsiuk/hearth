@@ -5,6 +5,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import psutil
 import pytest
 from playwright.async_api import Browser, BrowserContext, CDPSession, Error, Page
 
@@ -167,7 +168,7 @@ async def test_stalled_browser_close_terminates_only_verified_owned_process(
         sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
     )
     manager = ChromeManager(AT_ONCE)
-    manager._profile, manager._pid = profile, proc.pid
+    manager._profile, manager._process = profile, psutil.Process(proc.pid)
     entered, unblock = asyncio.Event(), asyncio.Event()
 
     async def stall(*args: object) -> None:

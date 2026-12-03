@@ -7,9 +7,8 @@ import errno
 import json
 import logging
 import os
-import shlex
+import re
 import shutil
-import signal
 import sys
 import tempfile
 import time
@@ -17,6 +16,7 @@ from collections.abc import AsyncIterator, Coroutine
 from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from pathlib import Path
 
+import psutil
 from playwright.async_api import (
     Browser,
     BrowserContext,
@@ -48,7 +48,6 @@ def hidden_launch_args(
 ) -> list[str]:
     return [
         f"--user-data-dir={profile}",
-        "--remote-debugging-port=0",
         "--enable-automation",
         "--no-first-run",
         "--no-default-browser-check",
@@ -78,6 +77,22 @@ def hidden_launch_args(
         f"--window-size={settings.viewport_width},{settings.viewport_height}",
         *_routing_args(proxied),
     ]
+
+
+def devtools_socket_url(profile: Path) -> str | None:
+    """Read Chrome's browser WebSocket from its private profile during startup."""
+    try:
+        lines = (profile / "DevToolsActivePort").read_text().splitlines()
+    except FileNotFoundError:
+        return None
+    if (
+        len(lines) != 2
+        or not re.fullmatch(r"[0-9]{1,5}", lines[0])
+        or not 0 < int(lines[0]) <= 65535
+        or not re.fullmatch(r"/devtools/browser/[a-zA-Z0-9-]+", lines[1])
+    ):
+        return None  # Chrome can still be writing the file.
+    return f"ws://127.0.0.1:{lines[0]}{lines[1]}"
 
 
 def _alive(pid: int) -> bool:
@@ -119,6 +134,17 @@ async def _bounded_close(cleanup: Coroutine[object, object, None], name: str) ->
     return False
 
 
+def _process_profile(process: psutil.Process) -> Path | None:
+    # ps flattens argv; kernel argument boundaries preserve profile paths containing spaces.
+    args = process.cmdline()[1:]
+    if any(arg.startswith("--type=") for arg in args):
+        return None
+    for arg in args:
+        if arg.startswith("--user-data-dir="):
+            return Path(arg.removeprefix("--user-data-dir=")).resolve()
+    return None
+
+
 async def reap_orphans() -> None:
     """Only a marked hearth profile with a dead owner may be reaped."""
     proc = await asyncio.create_subprocess_exec(
@@ -128,22 +154,28 @@ async def reap_orphans() -> None:
     prefix = paths().chrome_profiles.resolve()
     for line in output.decode().splitlines():
         parts = line.strip().split(None, 2)
-        if len(parts) != 3 or parts[1] != "1" or "--user-data-dir=" not in parts[2]:
+        if (
+            len(parts) != 3
+            or parts[1] != "1"
+            or "--user-data-dir=" not in parts[2]
+            or "hearth-" not in parts[2]
+        ):
             continue
         try:
-            args = shlex.split(parts[2])
-            unresolved = Path(
-                next(a.split("=", 1)[1] for a in args if a.startswith("--user-data-dir="))
-            )
-            profile = await asyncio.to_thread(unresolved.resolve)
-            if profile.parent != prefix or not profile.name.startswith("hearth-"):
+            process = psutil.Process(int(parts[0]))
+            profile = await asyncio.to_thread(_process_profile, process)
+            if (
+                profile is None
+                or profile.parent != prefix
+                or not profile.name.startswith("hearth-")
+            ):
                 continue
             owner = json.loads((profile / "hearth-owner.json").read_text())
-            if _alive(int(owner["pid"])):
+            if _alive(int(owner["pid"])) or process.ppid() != 1:
                 continue
-            os.kill(int(parts[0]), signal.SIGTERM)
-            log.info("Reaped orphaned hearth Chrome pid=%s", parts[0])
-        except (ValueError, OSError, KeyError, StopIteration) as exc:
+            process.terminate()
+            log.info("Reaped orphaned hearth Chrome pid=%s", process.pid)
+        except (ValueError, OSError, KeyError, psutil.Error) as exc:
             log.debug("Could not inspect orphan candidate: %s", exc)
 
 
@@ -160,13 +192,17 @@ class ChromeManager:
         self._browser: Browser | None = None
         self._profile: Path | None = None
         self._keep_profile = False
-        self._pid: int | None = None
+        self._process: psutil.Process | None = None
         self._proxied = proxied
         self._lock = asyncio.Lock()
         self._slots = slots if slots is not None else asyncio.Semaphore(self.settings.max_tabs)
         self._active = 0
         self._unsafe = False
         self._idle_task: asyncio.Task[None] | None = None
+
+    @property
+    def _pid(self) -> int | None:
+        return self._process.pid if self._process is not None else None
 
     async def _launch(self) -> Browser:
         if self._playwright is None:
@@ -198,7 +234,7 @@ class ChromeManager:
             return await self._launch_hidden()
         except BaseException:
             # Cancellation and failed attachment still leave a launched OS process to reclaim.
-            await self._close_browser()
+            await _finish_cleanup(self._close_browser())
             raise
 
     async def _launch_hidden(self) -> Browser:
@@ -215,91 +251,99 @@ class ChromeManager:
         if app is None:
             raise RuntimeError("Chrome not found; install Google Chrome or Playwright Chromium")
         args = hidden_launch_args(self._profile, self.settings, proxied=self._proxied)
-        if app.suffix == ".app":
-            proc = await asyncio.create_subprocess_exec(
-                "/usr/bin/open",
-                "-g",
-                "-j",
-                "-n",
-                "-a",
-                str(app),
-                "--args",
-                *args,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, error = await proc.communicate()
-            if proc.returncode:
-                raise RuntimeError(f"Chrome launch failed: {error.decode().strip()}")
-        else:
-            await asyncio.create_subprocess_exec(
-                str(app),
-                *args,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-        port_file = self._profile / "DevToolsActivePort"
+        if app.suffix != ".app":
+            try:
+                # Use our existing hidden-reader arguments and profile; Playwright owns
+                # the inherited pipe descriptors when it starts the executable itself.
+                owned = await self._playwright.chromium.launch(
+                    executable_path=str(app),
+                    headless=False,
+                    chromium_sandbox=True,
+                    ignore_default_args=True,
+                    args=[*args, "--remote-debugging-pipe"],
+                    timeout=15000,
+                )
+                await self._record_profile_process()
+                return owned
+            except BaseException:
+                await _finish_cleanup(self._stop_playwright())
+                raise
+        # LaunchServices keeps the app hidden from its first window. open(1) only
+        # forwards standard streams, not Chrome's DevTools pipe descriptors 3 and 4.
+        proc = await asyncio.create_subprocess_exec(
+            "/usr/bin/open",
+            "-g",
+            "-j",
+            "-n",
+            "-a",
+            str(app),
+            "--args",
+            *args,
+            "--remote-debugging-port=0",
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, error = await proc.communicate()
+        if proc.returncode:
+            raise RuntimeError(f"Chrome launch failed: {error.decode().strip()}")
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
-            if port_file.exists():
-                lines = port_file.read_text().splitlines()
-                if len(lines) >= 2 and lines[0].isdigit():
-                    self._pid = await self._profile_pid()
-                    return await self._playwright.chromium.connect_over_cdp(
-                        f"http://127.0.0.1:{lines[0]}", timeout=15000
-                    )
+            if endpoint := devtools_socket_url(self._profile):
+                await self._record_profile_process()
+                return await self._playwright.chromium.connect_over_cdp(endpoint, timeout=15000)
             await asyncio.sleep(0.02)
         raise TimeoutError("Chrome did not publish DevToolsActivePort within 15 seconds")
 
-    async def _profile_pid(self) -> int | None:
+    async def _profile_process(self) -> psutil.Process | None:
         if self._profile is None:
             return None
         proc = await asyncio.create_subprocess_exec(
             "/bin/ps", "-axwwo", "pid=,command=", stdout=asyncio.subprocess.PIPE
         )
         output, _ = await proc.communicate()
+        expected = self._profile.resolve()
         for line in output.decode().splitlines():
-            # Our generated profile basename is unique; avoid resolving unrelated Chrome paths.
-            # The exact parsed and resolved --user-data-dir is still checked before returning a PID.
-            if self._profile.name not in line:
-                continue
-            parts = line.strip().split(None, 1)
-            if len(parts) != 2 or "--user-data-dir=" not in parts[1]:
+            if self._profile.name not in line or "--user-data-dir=" not in line:
                 continue
             try:
-                args = shlex.split(parts[1])
-                profile = next(a.split("=", 1)[1] for a in args if a.startswith("--user-data-dir="))
-                resolved = await asyncio.to_thread(Path(profile).resolve)
-                if (
-                    not any(a.startswith("--type=") for a in args)
-                    and resolved == self._profile.resolve()
-                ):
-                    return int(parts[0])
-            except (ValueError, StopIteration) as exc:
-                log.debug("Cannot inspect owned Chrome process (%s)", type(exc).__name__)
+                process = psutil.Process(int(line.split(maxsplit=1)[0]))
+                if await asyncio.to_thread(_process_profile, process) == expected:
+                    return process
+            except psutil.NoSuchProcess:
+                continue  # The candidate exited after ps listed it.
         return None
 
+    async def _profile_pid(self) -> int | None:
+        process = await self._profile_process()
+        return process.pid if process is not None else None
+
+    async def _record_profile_process(self) -> None:
+        process = await self._profile_process()
+        if process is None or (self._process is not None and process != self._process):
+            raise RuntimeError("Chrome process ownership unavailable")
+        self._process = process
+
     async def _terminate_owned(self) -> bool:
-        # Verify the exact throwaway profile again, so a reused PID is never terminated.
         assert self._profile is not None
-        pid = await self._profile_pid()
-        if pid is None:
+        process = await self._profile_process()
+        if process is None:
             return True
-        if self._pid is not None and pid != self._pid:
-            log.error("Owned Chrome PID changed; cannot verify process termination")
+        if self._process is not None and process != self._process:
+            log.error("Owned Chrome process changed; cannot verify process termination")
             return False
-        self._pid = pid
+        self._process = process
         try:
-            os.kill(pid, signal.SIGTERM)
+            # psutil checks the process creation time again before each signal.
+            process.terminate()
             for _ in range(20):
-                if not _alive(pid):
+                if not process.is_running():
                     return True
                 await asyncio.sleep(0.05)
-            os.kill(pid, signal.SIGKILL)
+            process.kill()
             for _ in range(20):
-                if not _alive(pid):
+                if not process.is_running():
                     return True
                 await asyncio.sleep(0.05)
-        except ProcessLookupError:
+        except psutil.NoSuchProcess:
             return True
         log.error("Owned Chrome did not exit after termination")
         return False
@@ -469,7 +513,7 @@ class ChromeManager:
                         break
                     await asyncio.sleep(0.1)
         if stopped:
-            self._pid = None
+            self._process = None
             self._profile = None
         self._unsafe = not stopped
         return stopped

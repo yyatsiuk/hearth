@@ -11,11 +11,18 @@ from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
 from playwright.async_api import async_playwright
 
 from hearth.config import BrowserSettings, Settings, paths
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
-from hearth.engine.browser.driver import ChromeManager, _alive, _finish_cleanup, hidden_launch_args
+from hearth.engine.browser.driver import (
+    ChromeManager,
+    _alive,
+    _finish_cleanup,
+    devtools_socket_url,
+    hidden_launch_args,
+)
 from hearth.engine.challenge.cdp import CDP
 from hearth.engine.challenge.profiles import (
     ProfileLease,
@@ -63,6 +70,9 @@ class _OwnedLaunch(ChromeManager):
         app = await _chrome_app(self.settings)
         args = [
             *hidden_launch_args(profile, self.settings, proxied=True),
+            # The guard and the later Playwright capture attach independently; the
+            # latter's connect_over_cdp accepts a WebSocket URL, not an inherited pipe.
+            "--remote-debugging-port=0",
             f"--proxy-server={proxy_server}",
             f"--proxy-bypass-list=<-loopback>;{account_url.removeprefix('http://')}",
             f"--gaia-url={account_url}/",
@@ -93,20 +103,13 @@ class _OwnedLaunch(ChromeManager):
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
-            self._pid = proc.pid
+            self._process = psutil.Process(proc.pid)
         async with asyncio.timeout(15):
             while True:
-                try:
-                    port, path = (profile / "DevToolsActivePort").read_text().splitlines()
-                    if port.isdigit() and path.startswith("/devtools/browser/"):
-                        self._pid = await self._profile_pid()
-                        if self._pid is None:
-                            raise RuntimeError("Recovery Chrome process ownership unavailable")
-                        self.endpoint = f"http://127.0.0.1:{int(port)}"
-                        self.socket_url = f"ws://127.0.0.1:{int(port)}{path}"
-                        return
-                except (FileNotFoundError, ValueError):
-                    pass  # Chrome can still be writing its endpoint.
+                if endpoint := devtools_socket_url(profile):
+                    await self._record_profile_process()
+                    self.endpoint = endpoint
+                    return
                 await asyncio.sleep(0.04)
 
 
@@ -134,7 +137,7 @@ async def _prepare_profile(manager: _OwnedLaunch, lease: ProfileLease) -> None:
     if lease.kept:
         if not await manager._terminate_owned():
             raise RuntimeError("Previous recovery Chrome could not be stopped")
-        manager._pid = None  # A later launch must not inherit the orphan's PID.
+        manager._process = None  # A later launch must not inherit the orphan's process identity.
         await asyncio.to_thread(lease.prepare)
 
 
@@ -225,7 +228,7 @@ async def open_recovery_browser(
         await _finish_cleanup(_prepare_profile(manager, lease))
         await _finish_cleanup(manager.start(lease.path, server, conceal_automation, account_url))
         stack.push_async_callback(lambda: _finish_cleanup(cdp.close()))
-        await _finish_cleanup(cdp.open(manager.socket_url))
+        await _finish_cleanup(cdp.open(manager.endpoint))
         async with asyncio.timeout(10):
             # A background target opens its own inactive window, like the production reader.
             target = await cdp.send(

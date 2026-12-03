@@ -59,6 +59,23 @@ selection. The pages a search reads for `scrape_top` are ordinary scrapes and us
 shares ordinary browser capacity and starts at most two additional Chrome processes
 concurrently. Fresh profiles are removed when the attempt finishes.
 
+## Local DevTools access
+
+The ordinary headless reader and the macOS hidden reader launched from a standalone
+executable use an inherited pipe. A macOS app bundle launches via `open -g -j` to keep
+it hidden and avoid taking focus. LaunchServices can forward standard streams, while
+Chrome requires descriptors 3 and 4 for its DevTools pipe. Recovery in either mode
+opens two independent sessions. Its network guard attaches before navigation and
+Playwright attaches later for capture. Playwright's `connect_over_cdp` accepts a
+WebSocket endpoint for an existing browser and cannot attach to its inherited pipe.
+
+These launches ask Chrome for an ephemeral loopback port. Hearth finds a process using
+its profile and reads the browser WebSocket URL from that profile. This check does not
+authenticate the listener. Other local processes can discover the port and control the
+browser while it runs.
+The ordinary reader closes after the idle timeout (120 seconds by default), and recovery
+closes its browser at the end of each attempt even when it keeps the cookie store.
+
 ## Keeping clearance between runs
 
 Set `[browser_recovery] profile = "persistent"` to retain the recovery browser's cookie
