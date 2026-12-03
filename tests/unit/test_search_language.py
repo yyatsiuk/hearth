@@ -11,13 +11,13 @@ from typer.testing import CliRunner
 
 from hearth import cli
 from hearth.config import SearchSettings
-from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.schemas import SearchRequest
 from hearth.daemon.tool_registry import catalog
 from hearth.mcp import server as mcp_server
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search import SearxngClient
 from hearth.search.parsing import engine_language
+from hearth.tools.reply import Reply, ReplyCall
 from tests.support.reply_service import installed_replies
 
 

@@ -7,7 +7,6 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from hearth.daemon.offer_reads import PublicReads
-from hearth.daemon.reply_protocol import Reply
 from hearth.engine.http_first.rescue import cancel_and_join
 from hearth.offers.cars.analysis.depreciation_table import (
     MILES_PER_YEAR,
@@ -30,6 +29,7 @@ from hearth.offers.cars.cost.reader import READS_S, REPLY_S, ReadSet, finished
 from hearth.offers.cars.cost.variant_depreciation import VariantFit
 from hearth.offers.cars.service import CarArgumentError
 from hearth.ports import ScrapeEngine
+from hearth.tools.reply import Reply
 
 _HORIZON = 5
 _RANGE_YEARS = 11

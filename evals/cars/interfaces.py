@@ -9,10 +9,10 @@ from mcp.types import TextContent
 from typer.testing import CliRunner
 
 from hearth.cli import app
-from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.mcp.server import server
 from hearth.offers.cars.contracts import CarQuery, Report, report_json
 from hearth.offers.cars.render import render
+from hearth.tools.reply import Reply, ReplyCall
 
 ReplyAdapter = Callable[[str, ReplyCall], Awaitable[Reply]]
 

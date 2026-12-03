@@ -14,7 +14,6 @@ from mcp.types import Tool
 from pydantic import StrictInt, StrictStr, ValidationError
 from starlette.responses import StreamingResponse
 
-from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
 from hearth.offers import CAR_TOPICS, offer_arguments, offer_family, offer_tool
@@ -28,6 +27,7 @@ from hearth.offers.cars.contracts import (
     report_json,
 )
 from hearth.offers.cars.contracts import Kind as CarKind
+from hearth.tools.reply import Reply, ReplyCall
 
 _family = ToolManager()
 

@@ -15,10 +15,10 @@ from fastapi import Request
 from hearth import registry
 from hearth.daemon.documents import for_caller
 from hearth.daemon.reads import Reads
-from hearth.daemon.reply_protocol import ReplyCall
 from hearth.daemon.tool_support import ToolCall, current
 from hearth.engine.job_board_line import WARNING, board_line
 from hearth.models import Diagnostics, Document
+from hearth.tools.reply import ReplyCall
 from hearth.tools.sets import ToolSet
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,7 +45,7 @@ from hearth.mcp import server as mcp_server
 from hearth import registry
 from hearth.daemon.client import reply_once
 from hearth.daemon.documents import for_caller
-from hearth.daemon.reply_protocol import ReplyCall
+from hearth.tools.reply import ReplyCall
 from hearth.daemon.tool_registry import catalog
 from hearth.engine.job_board_line import WARNING, board_line
 from hearth.models import Diagnostics, Document

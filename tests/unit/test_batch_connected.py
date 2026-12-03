@@ -11,8 +11,8 @@ from hearth.connected_browser.after_check import READ
 from hearth.connected_browser.service import _Reviewed
 from hearth.daemon import batch
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA, BATCH_ROW, BatchReplyStart
-from hearth.daemon.reply_protocol import Reply
 from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.tools.reply import Reply
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_evidence_connected import ORIGIN, TEXT, URLS, block, tool
 

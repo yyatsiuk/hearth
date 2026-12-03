@@ -7,7 +7,6 @@ from typing import Annotated
 from pydantic import Field
 
 from hearth.config import paths
-from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.tool_registry import cli_tool, tool
 from hearth.daemon.tool_support import current
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
@@ -16,6 +15,7 @@ from hearth.library.layout import select_mirrors
 from hearth.library.requests import add_request
 from hearth.models import CrawlResult
 from hearth.output.render import CRAWL_INLINE, render_crawl
+from hearth.tools.reply import Reply
 
 
 def _project_folder(project: str | None, cwd: Path) -> Path:

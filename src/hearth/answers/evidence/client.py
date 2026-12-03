@@ -16,7 +16,6 @@ from hearth.answers.evidence.named import named_reply
 from hearth.answers.evidence.official import with_companion
 from hearth.daemon.client import ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable
-from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import (
     EvidenceAnswer,
     EvidencePage,
@@ -30,6 +29,7 @@ from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.reading.window import NAMED_PACING_S
 from hearth.search.parsing import site_filter
 from hearth.search.result_copies import collapse
+from hearth.tools.reply import Reply
 
 log = logging.getLogger(__name__)
 # Past `wait_s`, for a reply already on its way: the daemon ends its reads by `wait_s` itself.

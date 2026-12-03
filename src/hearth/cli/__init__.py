@@ -24,7 +24,6 @@ from hearth.changes.target import (
 from hearth.config.policy_files import PolicyError
 from hearth.connected_browser.cli import app as browser_app
 from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, reply_once
-from hearth.daemon.reply_protocol import ReplyCall
 from hearth.models import (
     BrowserChoice,
     DocStats,
@@ -32,6 +31,7 @@ from hearth.models import (
     ScrapeOptions,
     TimeRange,
 )
+from hearth.tools.reply import ReplyCall
 from hearth.tools.sets import ToolSet
 from hearth.unlock.cli import register as register_unlock
 

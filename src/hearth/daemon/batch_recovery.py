@@ -11,9 +11,9 @@ from hearth.daemon.batch_protocol import (
     BatchReplyStart,
     batch_lines,
 )
-from hearth.daemon.reply_protocol import Reply
 from hearth.models import Document
 from hearth.output.batch import render_batch
+from hearth.tools.reply import Reply
 
 
 async def read_rendered_batch(response: httpx.Response) -> Reply:

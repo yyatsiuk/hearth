@@ -1,9 +1,10 @@
 """Thin HTTP-over-UDS clients; no engine, browser or server imports."""
 
 import asyncio
+import sys
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import httpx
 from pydantic import TypeAdapter
@@ -21,7 +22,6 @@ from hearth.daemon.batch_protocol import (
 from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.one_shot import ServiceError, catalog_once, reply_once, request_sync
-from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.daemon.schemas import (
     ENOUGH_HEADER,
     SPARES_HEADER,
@@ -40,9 +40,16 @@ from hearth.daemon.schemas import (
 from hearth.daemon.sockets import paths
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.tools.caller import replying
+from hearth.tools.reply import Reply, ToolCatalog
 from hearth.tools.sets import ToolSet
 
 __all__ = ["ServiceClient", "ServiceError", "catalog_once", "reply_once", "request_sync"]
+
+# A stdio session opened before an update still constructs its original ReplyCall class.
+if TYPE_CHECKING or "hearth.daemon.reply_protocol" not in sys.modules:
+    from hearth.tools.reply import ReplyCall
+else:
+    ReplyCall = sys.modules["hearth.daemon.reply_protocol"].ReplyCall
 
 _DOCUMENTS = TypeAdapter(tuple[Document, ...])
 CATALOG_WAIT_S = 0.15

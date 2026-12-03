@@ -8,13 +8,13 @@ from starlette.responses import StreamingResponse
 
 from hearth.daemon.batch import prepare_output
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA, BATCH_ROW, BatchReplyStart
-from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import BatchRequest
 from hearth.daemon.tool_registry import catalog
 from hearth.daemon.tool_support import ToolCall, current
 from hearth.models import Document
 from hearth.output.batch import render_batch
 from hearth.tools.caller import replying
+from hearth.tools.reply import Reply
 
 
 async def stream_batch(

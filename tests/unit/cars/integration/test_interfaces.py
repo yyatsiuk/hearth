@@ -13,7 +13,6 @@ from typer.testing import CliRunner
 
 from hearth.cli import app
 from hearth.daemon import tool_registry
-from hearth.daemon.reply_protocol import ReplyCall
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
 from hearth.mcp.server import server
@@ -21,6 +20,7 @@ from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery, Provider, ReadTarget, Report
 from hearth.offers.cars.reader import PublicReader
 from hearth.ports import ScrapeEngine
+from hearth.tools.reply import ReplyCall
 
 _QUERY = CarQuery(kind="facts", vin="000TEST023X000341")
 

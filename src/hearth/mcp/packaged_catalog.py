@@ -12,8 +12,8 @@ from pydantic import TypeAdapter
 
 from hearth import registry
 from hearth.config import Settings
-from hearth.daemon.reply_protocol import ToolCatalog
 from hearth.models import Frozen
+from hearth.tools.reply import ToolCatalog
 from hearth.tools.sets import ToolSet, listed
 
 _TOOL_LIST = TypeAdapter(tuple[Tool, ...])

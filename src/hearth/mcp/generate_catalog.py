@@ -13,8 +13,8 @@ from tempfile import TemporaryDirectory
 from mcp.types import Tool
 
 from hearth import registry
-from hearth.daemon.reply_protocol import ToolCatalog
 from hearth.mcp.packaged_catalog import CATALOG_FILE, Declarations
+from hearth.tools.reply import ToolCatalog
 
 
 def _definitions(config: str = "") -> dict[str, Tool]:

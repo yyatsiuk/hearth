@@ -15,10 +15,10 @@ if TYPE_CHECKING:
     from playwright.async_api import CDPSession, Page
     from starlette.responses import StreamingResponse
 
-    from hearth.daemon.reply_protocol import Reply, ReplyCall
     from hearth.engine.snapshot.model import PageSnapshot
     from hearth.models import Document
     from hearth.registry import Registry, SessionReading
+    from hearth.tools.reply import Reply, ReplyCall
 
 FAMILY_KINDS: dict[str, tuple[str, ...]] = {
     "availability": get_args(TravelKind),

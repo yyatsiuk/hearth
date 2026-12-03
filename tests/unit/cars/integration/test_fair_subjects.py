@@ -11,7 +11,6 @@ import pytest
 from tests.support.reply_service import installed_replies
 
 from hearth.daemon import replies
-from hearth.daemon.reply_protocol import ReplyCall
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
 from hearth.mcp.server import server
@@ -25,6 +24,7 @@ from hearth.offers.cars.marketplaces.structured import InventoryDocument
 from hearth.offers.cars.registry import require_providers
 from hearth.offers.cars.render import render
 from hearth.offers.cars.service import _MarketReads, _Queue, research
+from hearth.tools.reply import ReplyCall
 
 
 @pytest.fixture(autouse=True)
