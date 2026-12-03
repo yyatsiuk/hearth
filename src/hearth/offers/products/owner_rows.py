@@ -1,7 +1,7 @@
 """Rows from a search page read through the user's browser.
 
 The connected reader returns a catalog search as one line per result card, each built from
-a single tile (engine/shop_listing.py): `- [title](product link) · price · rating ·
+a single tile (engine/extract/product/listing.py): `- [title](product link) · price · rating ·
 promise`. A rating and a delivery or pickup promise answer for the account's saved place,
 so only the price and a free-shipping promise are kept; the page's location line is never
 read.

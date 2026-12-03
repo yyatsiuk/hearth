@@ -533,7 +533,7 @@ the 60-an-hour API: facts, the README, then the top-level names. Folders read th
 A product page starts with the shop's own facts. A schema.org `Product` must describe the
 main item; a conflicting displayed price shows both (`product_price_mismatch`); nothing is
 added up and no cheapest seller is picked. Without declared data, one amount in the item's
-own block is printed as written (`engine/text_price.py`). Shopping reads cache 60 s.
+own block is printed as written (`engine/extract/product/text_price.py`). Shopping reads cache 60 s.
 
 #### The reader's own place
 

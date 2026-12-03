@@ -21,12 +21,12 @@ from hearth.engine.extract.posting.board_line import WARNING as BOARD_LIST
 from hearth.engine.extract.posting.board_line import board_line
 from hearth.engine.extract.posting.facts import WARNING as POSTING_EXPIRED
 from hearth.engine.extract.posting.facts import posting_reading
+from hearth.engine.extract.product.fulfillment import location_line
+from hearth.engine.extract.product.reading import literal, product_reading
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.page_completeness import INCOMPLETE, missing_content
 from hearth.engine.page_dates import page_dates
-from hearth.engine.products import literal, product_reading
-from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.table.coverage import drawing_warnings
 from hearth.engine.urls import clean_url

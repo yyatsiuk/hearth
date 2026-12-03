@@ -27,8 +27,8 @@ from hearth.engine.extract.place.text import (
     written_hours,
 )
 from hearth.engine.extract.place.types import PLACE_TYPES
-from hearth.engine.product_data import Item, elements, objects, scalar
-from hearth.engine.products import literal
+from hearth.engine.extract.product.data import Item, elements, objects, scalar
+from hearth.engine.extract.product.reading import literal
 from hearth.engine.snapshot.page import PageSnapshot, text_content
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 

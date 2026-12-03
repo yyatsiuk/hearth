@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from hearth.engine.extract.place.hours_text import text_opening
-from hearth.engine.product_data import objects, scalar
+from hearth.engine.extract.product.data import objects, scalar
 
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _NAMES = {

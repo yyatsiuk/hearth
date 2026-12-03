@@ -25,7 +25,7 @@ from hearth.engine.extract.posting.text import (
     relative_posted,
     statements,
 )
-from hearth.engine.products import literal
+from hearth.engine.extract.product.reading import literal
 from hearth.engine.snapshot.page import PageSnapshot
 
 WARNING = "posting_expired"

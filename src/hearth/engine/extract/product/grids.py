@@ -7,13 +7,13 @@ from itertools import groupby, pairwise
 from typing import Literal
 from urllib.parse import urlsplit
 
+from hearth.engine.extract.product.data import product_data
+from hearth.engine.extract.product.price import money
+from hearth.engine.extract.product.text_price import amounts
 from hearth.engine.page_completeness import visible
-from hearth.engine.product_data import product_data
-from hearth.engine.product_price import money
 from hearth.engine.result_cards import CARD_ITEM
 from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
 from hearth.engine.structured_data import schema_types
-from hearth.engine.text_price import amounts
 from hearth.engine.urls import clean_url
 
 MAX_CARDS_SHOWN = 3

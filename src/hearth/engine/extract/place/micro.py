@@ -13,7 +13,7 @@ A `<time>` whose `datetime` holds no time ("Su ") gives its visible text instead
 
 from dataclasses import replace
 
-from hearth.engine.product_data import Item, micro_item
+from hearth.engine.extract.product.data import Item, micro_item
 from hearth.engine.snapshot.page import Node, walk
 
 _MOVED = frozenset({"openingHours", "openingHoursSpecification", "telephone"})

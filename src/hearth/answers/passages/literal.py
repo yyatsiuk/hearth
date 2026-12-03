@@ -22,7 +22,7 @@ from hearth.answers.passages.spelling import (
     substring_word,
 )
 from hearth.answers.passages.table_headers import NUMBER_CELL, cells
-from hearth.engine.text_price import shows_price
+from hearth.engine.extract.product.text_price import shows_price
 from hearth.search.words import WORD_OR_MARK
 from hearth.text.match_text import LINK_TARGET, compatible
 

@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from hearth.engine.product_price import money
+from hearth.engine.extract.product.price import money
 from hearth.engine.snapshot.page import Node, _with_children, walk
 
 _BLOCKS = {"section", "div", "aside"}

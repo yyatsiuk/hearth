@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from hearth.engine.product_data import Item, elements, micro_item, objects, scalar
+from hearth.engine.extract.product.data import Item, elements, micro_item, objects, scalar
 from hearth.engine.snapshot.page import PageSnapshot, text_content
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 

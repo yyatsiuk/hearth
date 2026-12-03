@@ -14,7 +14,7 @@ from hearth.answers.evidence.values import has_amount
 from hearth.answers.passages.blocks import Block, Heading, assemble, is_list_item
 from hearth.answers.passages.entries import headed_ranges
 from hearth.answers.passages.table_headers import cells
-from hearth.engine.text_price import shows_price
+from hearth.engine.extract.product.text_price import shows_price
 from hearth.output.sections import strip_links
 from hearth.search.words import STOP, fold, has_unspaced, script_words, tokens
 

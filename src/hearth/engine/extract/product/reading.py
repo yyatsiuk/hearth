@@ -7,8 +7,9 @@ from dataclasses import dataclass, replace
 
 from hearth.connected_browser.catalog import public_product, public_shop
 from hearth.engine.content import plain
-from hearth.engine.product_data import Item, ProductData, objects, product_data, scalar
-from hearth.engine.product_price import (
+from hearth.engine.extract.product.data import Item, ProductData, objects, product_data, scalar
+from hearth.engine.extract.product.fulfillment import fulfillment_fields
+from hearth.engine.extract.product.price import (
     Price,
     buy_box_price,
     declared_money,
@@ -16,11 +17,15 @@ from hearth.engine.product_price import (
     money,
     visible_price,
 )
+from hearth.engine.extract.product.text_price import (
+    declared_unit,
+    item_price,
+    main_heading,
+    shows_price,
+)
 from hearth.engine.recovery import wayback
-from hearth.engine.shop_fulfillment import fulfillment_fields
 from hearth.engine.snapshot.page import PageSnapshot, text_content
 from hearth.engine.structured_data import schema_types
-from hearth.engine.text_price import declared_unit, item_price, main_heading, shows_price
 
 _MAX_OFFERS = 5
 # The page's data has no price for the item, yet its text shows amounts: they may be the
