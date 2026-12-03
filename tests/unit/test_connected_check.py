@@ -18,7 +18,7 @@ from hearth.connected_browser.after_check import (
 )
 from hearth.connected_browser.protocol import Authorize, Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.engine.checks import PASSABLE_KINDS
+from hearth.engine.detect.checks import PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget

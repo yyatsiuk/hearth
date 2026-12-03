@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.checks import passable
+from hearth.engine.detect.checks import passable
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.static_html import read_html

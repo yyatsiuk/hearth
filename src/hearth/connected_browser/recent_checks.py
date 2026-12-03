@@ -8,7 +8,7 @@ from weakref import WeakKeyDictionary
 
 from hearth.connected_browser.origins import normalize_origin
 from hearth.egress.context import current_trace
-from hearth.engine.checks import unlock_command
+from hearth.engine.detect.checks import unlock_command
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import after_check
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions, Tier

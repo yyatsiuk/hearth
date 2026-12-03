@@ -27,7 +27,7 @@ from hearth.engine.browser_recovery.browser import (
 from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S, close_within
-from hearth.engine.checks import CHECK_CLEARS_S
+from hearth.engine.detect.checks import CHECK_CLEARS_S
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.documents import from_snapshot
 from hearth.engine.shots import capture_shots, render_shots

@@ -1,6 +1,6 @@
 import pytest
 
-from hearth.engine.checks import with_unlock_hint
+from hearth.engine.detect.checks import with_unlock_hint
 from tests.support.shop_page import FORM, PROMPT, URL, reading
 
 

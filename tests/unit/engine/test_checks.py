@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.checks import passable, stale_pass, with_unlock_hint
+from hearth.engine.detect.checks import passable, stale_pass, with_unlock_hint
 from hearth.engine.detect.verdict import GENERIC_ADVICE
 from hearth.models import BlockInfo, Document, Status
 

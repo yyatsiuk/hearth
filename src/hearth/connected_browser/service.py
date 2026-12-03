@@ -38,7 +38,7 @@ from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
 from hearth.engine.browser.driver import _finish_cleanup
-from hearth.engine.checks import CHECK_CLEARS_S, PASSABLE_KINDS
+from hearth.engine.detect.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
@@ -413,7 +413,7 @@ class ConnectedBrowser:
             read.check_watch = asyncio.create_task(self._end_check(read))
 
     async def _end_check(self, read: _Read) -> None:
-        """Stop watching a check once checks would have cleared (engine/checks.py).
+        """Stop watching a check once checks would have cleared (engine/detect/checks.py).
 
         Nothing presses a check, so the tab used to watch it until the read's own time ran
         out: 26.7 s for a Broadway Direct page after its public refusal (2026-11-26).

@@ -12,7 +12,7 @@ from playwright.async_api import BrowserContext
 from hearth.cache.store import SQLiteCache
 from hearth.engine import Engine
 from hearth.engine.browser.passes import PassStore, StoredCookie
-from hearth.engine.checks import with_unlock_hint
+from hearth.engine.detect.checks import with_unlock_hint
 from hearth.engine.pass_use import PassUse
 from hearth.engine.router import ScrapeResult
 from hearth.evalkit import runner

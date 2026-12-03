@@ -58,7 +58,7 @@ from hearth.engine.browser_recovery.controller import (
 )
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
-from hearth.engine.checks import archived_check, passable, with_unlock_hint
+from hearth.engine.detect.checks import archived_check, passable, with_unlock_hint
 from hearth.engine.detect.verdict import REFUSAL_STEPS, network_kind, stale_page_verdict
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, looks_direct

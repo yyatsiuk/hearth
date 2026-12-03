@@ -8,8 +8,6 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from hearth.engine.content import content_units
-from hearth.engine.detect.unauthorized import REFUSAL, bare_401
-from hearth.engine.detect.verification_widget import timed_check, verification_notice
 from hearth.engine.urls import clean_url, home_landing
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
@@ -417,6 +415,10 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     requested_url: str = "",
     snapshot: "PageSnapshot | None" = None,
 ) -> Verdict:
+    # These checks inspect the captured DOM. Importing the detector stays browser-free.
+    from hearth.engine.detect.unauthorized import REFUSAL, bare_401  # noqa: PLC0415
+    from hearth.engine.detect.verification_widget import timed_check, verification_notice  # noqa: PLC0415
+
     headers = {k.lower(): v.lower() for k, v in headers.items()}
     rate_headers = {
         key: value

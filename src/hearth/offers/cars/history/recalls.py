@@ -11,7 +11,7 @@ import httpx
 
 from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.fallback import CheckBrowser
-from hearth.engine.checks import PASSABLE_KINDS
+from hearth.engine.detect.checks import PASSABLE_KINDS
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.models import Document, Frozen, ScrapeOptions
 from hearth.offers.cars.contracts import Ref

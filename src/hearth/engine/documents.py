@@ -3,9 +3,10 @@
 from dataclasses import replace
 
 from hearth.connected_browser.catalog import public_listing, public_shop
-from hearth.engine.consent_dialog import has_page_body, without_consent
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.content_images import content_images
+from hearth.engine.detect.consent_dialog import has_page_body, without_consent
+from hearth.engine.detect.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.detect.verdict import detect, unreadable_body
 from hearth.engine.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.empty_app import WARNING as EMPTY_APP
@@ -13,7 +14,6 @@ from hearth.engine.empty_app import empty_app
 from hearth.engine.empty_article import unrendered_article
 from hearth.engine.extract.distill import distill
 from hearth.engine.extract.markdown import page_markdown
-from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.job_board_line import WARNING as BOARD_LIST
