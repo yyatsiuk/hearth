@@ -36,7 +36,7 @@ from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.inline_text import spaced
 from hearth.engine.key_value_rows import normalize_key_value_rows
 from hearth.engine.main_table import table_landmark
-from hearth.engine.markdown_headings import document_page, heading_children
+from hearth.engine.markdown_headings import clean_block_controls, document_page
 from hearth.engine.odometer import reel_value
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.option_values import explicit_option_group, with_option_groups
@@ -623,7 +623,12 @@ def _content(node: Node, base_url: str, page_url: str) -> ContentNode:
         attrs["rendered-height"] = str(node.rect.height)
     for key in ("href", "src"):
         if key in attrs:
-            attrs[key] = clean_url(attrs[key], base_url) or ""
+            raw = attrs[key]
+            cleaned = clean_url(raw, base_url) or ""
+            # Keep an authored empty fragment distinct from a link to the whole page.
+            if key == "href" and cleaned and raw.rstrip().endswith("#") and "#" not in cleaned:
+                cleaned += "#"
+            attrs[key] = cleaned
     node = as_heading(node) if node.tag == "p" else node
     cls = Block if node.tag in _BLOCKS else Inline
     # A code block can show its line breaks through layout alone (pydantic.dev docs).
@@ -631,7 +636,7 @@ def _content(node: Node, base_url: str, page_url: str) -> ContentNode:
     content = cls(
         node.tag, node.text, tuple(_content(c, base_url, page_url) for c in children), attrs
     )
-    return heading_children(content, base_url, page_url)
+    return clean_block_controls(content, base_url, page_url)
 
 
 def _base(root: Node, url: str) -> str:
