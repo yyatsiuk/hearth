@@ -5,10 +5,11 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
-from playwright.async_api import Error
+from playwright.async_api import Browser, Error
 from tests.support.auth_proxy import AuthProxy, tls_fixture
 from tests.support.egress_engine import REFERENCE, synthetic_credentials
 from tests.support.egress_site import CHILD_MARKER, MAIN_MARKER, egress_site
+from tests.support.probe_site import serve
 
 from conftest import FixtureHandler
 from hearth.config import Settings
@@ -18,6 +19,51 @@ from hearth.policy.gate import PolicyGate
 from hearth.request_context import original_public
 
 pytestmark = pytest.mark.browser
+
+
+async def test_public_page_keeps_loopback_subresources_on_the_relay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    article = "http://article.invalid/example"
+
+    # Playwright also supplies a default loopback rule. Verify what Hearth hands to
+    # Chrome before loading the document, so the driver's default cannot mask a regression.
+    new_context = Browser.new_context
+
+    async def checked_context(browser, **options):
+        assert "<-loopback>" in options["proxy"]["bypass"].split(","), "missing loopback proxy rule"
+        return await new_context(browser, **options)
+
+    monkeypatch.setattr(Browser, "new_context", checked_context)
+
+    async def resolve(host: str) -> tuple[str, ...]:
+        # The document is fulfilled in Chrome. No public address is contacted.
+        assert host in {"article.invalid", "image.localhost"}
+        return ("1.1.1.1",) if host == "article.invalid" else ("127.0.0.1",)
+
+    settings = Settings(policy_defaults={"allow_private_hosts": False})
+    gate = PolicyGate(settings, resolver=resolve)
+    assert (await gate.allows(article)).allowed
+    with serve() as target:
+        image = target.url("/image", host="image.localhost")
+        frame = target.url("/frame", host="127.0.0.1")
+        async with Engine(settings, gate=gate) as engine, engine._browser_page() as (page, bridge):
+            await page.route(
+                article,
+                lambda route: route.fulfill(
+                    content_type="text/html",
+                    body=(
+                        f'<main>Fixture article</main><img src="{image}">'
+                        f'<iframe src="{frame}"></iframe>'
+                    ),
+                ),
+            )
+            await page.goto(article, wait_until="load")
+            assert await page.locator("main").inner_text() == "Fixture article"
+            for url in (image, frame):
+                assert isinstance(bridge.refusal(url), PermissionError), url
+                assert not bridge.was_forwarded(url)
+        assert target.accepts == 0 and not target.requests
 
 
 @pytest.fixture(autouse=True)
