@@ -47,12 +47,7 @@ def layer(module: str) -> str:
     return LAYER[module]
 
 
-BACK_EDGES: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("hearth.daemon.tool_registry", "hearth.daemon.library_tools"),
-        ("hearth.daemon.tool_registry", "hearth.daemon.tool_handlers"),
-    }
-)
+BACK_EDGES: frozenset[tuple[str, str]] = frozenset()
 ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
     {
         ("hearth.answers.evidence.client", "hearth.daemon.lifecycle"),

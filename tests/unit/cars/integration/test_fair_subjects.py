@@ -11,7 +11,6 @@ import pytest
 from tests.support.reply_service import installed_replies
 
 from hearth.daemon import replies
-from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
 from hearth.mcp.server import server
 from hearth.models import Document
@@ -26,6 +25,7 @@ from hearth.offers.cars.registry import require_providers
 from hearth.offers.cars.render import render
 from hearth.offers.cars.scheduler import _Queue
 from hearth.offers.cars.service import research
+from hearth.tools.registration import ToolResult
 from hearth.tools.reply import ReplyCall
 
 

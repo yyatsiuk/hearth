@@ -24,6 +24,7 @@ from hearth.offers import tool as offer_tools
 from hearth.offers.availability.query import Lookup
 from hearth.offers.schema import CAR_TOPICS, offer_arguments, offer_family
 from hearth.output.document import validate_offset
+from hearth.tools.registration import tool_manager
 
 tool_registry.load_tools()
 
@@ -54,7 +55,7 @@ def problem(name: str, arguments: dict[str, Any]) -> str:
     try:
         if name == "offers":
             return _offer_problem(arguments)
-        registered = tool_registry._tools.get_tool(name)
+        registered = tool_manager.get_tool(name)
         if registered is None:
             return f"unknown tool {name}"
         registered.fn_metadata.validate_arguments(arguments)
