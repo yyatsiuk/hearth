@@ -3,7 +3,7 @@
 import asyncio
 import time
 from collections.abc import AsyncGenerator
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from logging import Logger
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -31,6 +31,7 @@ from hearth.daemon.schemas import (
 )
 from hearth.daemon.tool_support import current
 from hearth.engine.signed_in import signed_in_scope
+from hearth.engine.table_read import export_files
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, copy_confined, preflight_output, save_section
 from hearth.read_journal import page_read
@@ -45,13 +46,27 @@ if TYPE_CHECKING:
     from hearth.daemon.app import Service
 
 
+async def _copy_export(target: Path, source: Path, roots: tuple[Path, ...], overwrite: bool) -> str:
+    copying = asyncio.create_task(
+        asyncio.to_thread(copy_confined, target, source, roots, overwrite=overwrite)
+    )
+    try:
+        return await asyncio.shield(copying)
+    except asyncio.CancelledError as cancelled:
+        # Cancelling an await cannot stop this thread. Keep its source until the copy finishes.
+        while not copying.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.wait({copying})
+        raise cancelled from copying.exception()
+
+
 class Reads:
     def __init__(self, service: "Service", logger: Logger) -> None:
         self.service = service
         self.logger = logger
 
     async def scrape(self, body: ScrapeRequest, request: Request) -> Document:
-        with read_steps() as steps, page_read(body.url) as page:
+        with read_steps() as steps, page_read(body.url) as page, export_files():
             document = page.returned(await self._scrape(body))
         elapsed_ms = int((asyncio.get_running_loop().time() - request.state.received) * 1000)
         document = finish_read(document, elapsed_ms, steps)
@@ -95,14 +110,8 @@ class Reads:
             with step("save"):
                 if rows := document.meta.get("table_export"):
                     # A data file's rows were written by its scan; copy them as they are.
-                    source = Path(rows)
                     saved: str | None
-                    try:
-                        saved = await asyncio.to_thread(
-                            copy_confined, target, source, roots, overwrite=body.overwrite
-                        )
-                    finally:
-                        await asyncio.to_thread(source.unlink, missing_ok=True)
+                    saved = await _copy_export(target, Path(rows), roots, body.overwrite)
                 else:
                     # Preserve the source document for section breadcrumbs and saved-size reporting.
                     saved = await asyncio.to_thread(

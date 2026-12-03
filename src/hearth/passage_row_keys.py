@@ -16,7 +16,7 @@ from hearth.passage_table_headers import NUMBER_CELL
 type Words = Callable[[str], tuple[str, ...]]
 
 _MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december"
-_DATE = re.compile(rf" ((?:{_MONTHS}) \d{{1,2}} (?:19|20)\d{{2}}) ")
+_DATE = re.compile(rf"(?<= )(?:{_MONTHS}) \d{{1,2}} (?:19|20)\d{{2}}(?= )")
 _MIN_LEAD = 4  # a first word this long can name a row ("Okta" of "Okta, Inc.")
 DATE_KEY = 13.5  # the strength of a full date found in a cell: above any name match
 
@@ -51,7 +51,7 @@ def key_rows(
             whole[j][found] += 1
             if found:
                 lead[j][found[0]] += 1
-    dates = {m[1] for m in _DATE.finditer(phrase)}
+    dates = tuple(dict.fromkeys(_DATE.findall(phrase)))
     named: dict[int, tuple[float, frozenset[str]]] = {}
     for i, line, found_cells in split:
         for j, found in enumerate(found_cells):
@@ -69,7 +69,7 @@ def _match(
     phrase: str,
     names: frozenset[str],
     lead: Counter[str],
-    dates: set[str],
+    dates: tuple[str, ...],
 ) -> tuple[float, frozenset[str]] | None:
     flat = " " + " ".join(found) + " "
     value = _key_value(cell)
@@ -77,7 +77,10 @@ def _match(
         return 8.0 + min(5, len(found)), frozenset(found)
     if value and found[0] in names and len(found[0]) >= _MIN_LEAD and lead[found[0]] == 1:
         return 8.0, frozenset(found[:1])
-    if date := next((d for d in dates if f" {d} " in flat), ""):
-        # A full date the question names is a key even inside a long answer cell.
-        return DATE_KEY, frozenset(date.split())
+    if matched := [d for d in dates if f" {d} " in flat]:
+        # Key a period by its complete set of asked dates. Its endpoints can
+        # independently identify other rows in the comparison.
+        if len(matched) == 1:
+            return DATE_KEY, frozenset(matched[0].split())
+        return DATE_KEY, frozenset({" ".join(matched)})
     return None

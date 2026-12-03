@@ -203,7 +203,8 @@ def _unsupported_requirement(text: str, facts: list[Claim], subject: str) -> boo
     matches = [str(c.qualifier or c.value) for c in facts]
     if subject:
         matches.append(subject)
-    for snippet in sorted(set(matches), key=len, reverse=True):
+    # On equal spans, mask the parsed term before an overlapping vehicle name.
+    for snippet in sorted(dict.fromkeys(matches), key=len, reverse=True):
         text = re.sub(re.escape(snippet), "~", text, flags=re.I)
     text = re.sub(r"\bZIP(?: code)?\s*:?\s*\d{5}\b", "~", text, flags=re.I)
     for clause in re.split(r"[;.!?]", text.casefold()):

@@ -6,7 +6,9 @@ import secrets
 import sys
 import tempfile
 import time
-from contextlib import AsyncExitStack, aclosing, nullcontext, suppress
+from collections.abc import Iterator
+from contextlib import AsyncExitStack, ExitStack, aclosing, contextmanager, nullcontext, suppress
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -47,6 +49,7 @@ from hearth.request_budget import current_budget, request_deadline
 
 __all__ = [
     "TRANSFER_LIMIT",
+    "export_files",
     "export_rows_to_file",
     "fetch_table",
     "needs_source",
@@ -180,15 +183,16 @@ async def _worker(
         [focus.query, limit, encoding, budget, focus.start, export, can_export]
     ).encode()
     communication = asyncio.create_task(process.communicate(payload))
-    child = psutil.Process(process.pid)
     try:
         async with asyncio.timeout_at(deadline):
-            while not communication.done():
-                await asyncio.wait({communication}, timeout=0.1)
-                with suppress(psutil.NoSuchProcess):
+            # A fast exit can precede the first RSS sample; its reply is still in the pipe.
+            with suppress(psutil.NoSuchProcess):
+                child = psutil.Process(process.pid)
+                while not communication.done():
+                    await asyncio.wait({communication}, timeout=0.1)
                     if not communication.done() and child.memory_info().rss > 256 * 1024**2:
                         raise ValueError("Table parser exceeded 256 MiB of memory")
-            body, _ = communication.result()
+            body, _ = await asyncio.shield(communication)
     finally:
         if process.returncode is None:
             with suppress(ProcessLookupError):
@@ -390,6 +394,20 @@ async def needs_source(
     )
 
 
+_export_files: ContextVar[ExitStack | None] = ContextVar("hearth_export_files", default=None)
+
+
+@contextmanager
+def export_files() -> Iterator[None]:
+    """Own this request's exports even if the engine discards the document naming them."""
+    with ExitStack() as files:
+        token = _export_files.set(files)
+        try:
+            yield
+        finally:
+            _export_files.reset(token)
+
+
 async def export_rows_to_file(
     path: Path, encoding: str, export: Export, deadline: float
 ) -> tuple[str, Path]:
@@ -400,7 +418,10 @@ async def export_rows_to_file(
     ask = Focus(export.query, TABLE_SCRAPE_LIMIT)
     try:
         written = await _worker(path, ask, encoding, deadline, export=(str(target), export.format))
+        summary = saved_summary(json.loads(written))
     except BaseException:
         target.unlink(missing_ok=True)
         raise
-    return saved_summary(json.loads(written)), target
+    if files := _export_files.get():
+        files.callback(target.unlink, missing_ok=True)
+    return summary, target

@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 
 from hearth.cars.contracts import Coverage, ReadTarget
 from hearth.cars.source_reads import REDIRECT_LEFT, wall_status
+from hearth.engine.http_first.rescue import cancel_and_join
 from hearth.jobs import analysis
 from hearth.jobs.contracts import Job, Pay, Posting
 from hearth.jobs.pages import plain
@@ -245,6 +246,20 @@ def _coverage(want: Want, doc: Document | None, body: Body | None, missing: str 
     )
 
 
+async def read_together[T](*reads: Awaitable[T]) -> list[T]:
+    """Gather reads in input order, joining every sibling if one raises."""
+    tasks = [asyncio.ensure_future(read) for read in reads]
+    try:
+        # Waiting for a completion leaves cancellation to the owner below. Forwarding it
+        # through gather first would cancel a slow sibling twice during its finalizer.
+        for completed in asyncio.as_completed(tasks):
+            await completed
+    except BaseException:
+        await cancel_and_join(tasks)
+        raise
+    return [task.result() for task in tasks]
+
+
 async def read_bodies(
     wants: Sequence[Want], read: Read, left: Callable[[], float]
 ) -> tuple[dict[str, Body], tuple[Coverage, ...]]:
@@ -263,6 +278,6 @@ async def read_bodies(
             body = await asyncio.to_thread(body_from, want.target, doc)
             return want, body, await asyncio.to_thread(_coverage, want, doc, body)
 
-    done = await asyncio.gather(*(one(w) for w in wants))
+    done = await read_together(*(one(w) for w in wants))
     bodies = {want.group or want.key: body for want, body, _ in done if body is not None}
     return bodies, tuple(c for _, _, c in done)

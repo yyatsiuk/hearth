@@ -1,10 +1,12 @@
 """A column named with a value binds it; every matched row can be reached; a save is whole."""
 
+import asyncio
 import csv
 import io
 import json
 import re
-from collections.abc import AsyncIterator
+import threading
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +20,9 @@ from hearth.daemon import app as daemon
 from hearth.daemon import client
 from hearth.daemon.schemas import Health
 from hearth.engine.direct import DirectClient
-from hearth.engine.router import Engine
+from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.table_scan import scan
+from hearth.output import copy_confined
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.test_read_continuations import invoke, next_step
 
@@ -150,6 +153,81 @@ async def _tool(**arguments: Any) -> str:
     reply = await mcp_server.server.call_tool("scrape", {"fallback": False, **arguments})
     assert reply.content[0].type == "text"
     return reply.content[0].text
+
+
+@pytest.mark.parametrize("outcome", ["cancel", "timeout", "non_ok"])
+async def test_discarded_table_read_removes_its_completed_export(
+    daemon_with: dict[str, tuple[bytes, str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    outcome: str,
+) -> None:
+    url = "http://127.0.0.1:8000/items.csv"
+    daemon_with[url] = (b"Item,Count\nApple,3\n", "text/csv")
+    exported = asyncio.Event()
+    paths: list[Path] = []
+
+    async def interrupt(self: Engine, result: ScrapeResult, deadline: float) -> ScrapeResult:
+        path = Path(result.document.meta["table_export"])
+        assert "Apple,3" in await asyncio.to_thread(path.read_text)
+        paths.append(path)
+        exported.set()
+        if outcome == "cancel":
+            await asyncio.Future[None]()
+        if outcome == "non_ok":
+            return ScrapeResult(result.document.model_copy(update={"status": "error"}))
+        raise TimeoutError("fixture deadline")
+
+    monkeypatch.setattr(Engine, "_project", interrupt)
+    target = tmp_path / "rows.csv"
+    task = asyncio.create_task(_tool(url=url, save_to=str(target)))
+    if outcome == "cancel":
+        await asyncio.wait_for(exported.wait(), timeout=10)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    else:
+        assert "ERROR" in await task
+    assert len(paths) == 1
+    assert not paths[0].exists()
+    assert not target.exists()
+
+
+async def test_cancelled_save_keeps_export_until_copy_thread_finishes(
+    daemon_with: dict[str, tuple[bytes, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "http://127.0.0.1:8000/items.csv"
+    daemon_with[url] = (b"Item,Count\nApple,3\n", "text/csv")
+    loop = asyncio.get_running_loop()
+    started: asyncio.Future[Path] = loop.create_future()
+    finished = asyncio.Event()
+    resume = threading.Event()
+
+    def delayed_copy(target: Path, source: Path, roots: Sequence[Path], *, overwrite: bool) -> str:
+        loop.call_soon_threadsafe(started.set_result, source)
+        try:
+            assert resume.wait(timeout=10)
+            return copy_confined(target, source, roots, overwrite=overwrite)
+        finally:
+            loop.call_soon_threadsafe(finished.set)
+
+    monkeypatch.setattr("hearth.daemon.reads.copy_confined", delayed_copy)
+    target = tmp_path / "rows.csv"
+    task = asyncio.create_task(_tool(url=url, save_to=str(target)))
+    source = await asyncio.wait_for(started, timeout=10)
+    expected = await asyncio.to_thread(source.read_bytes)
+    try:
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+    finally:
+        resume.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.wait_for(finished.wait(), timeout=10)
+    assert await asyncio.to_thread(target.read_bytes) == expected
+    assert not source.exists()
 
 
 async def test_a_save_with_a_query_writes_every_matched_row_as_csv(

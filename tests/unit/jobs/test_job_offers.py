@@ -1,6 +1,9 @@
 """The job kind through the real `offers` front door, and the paging decisions, over fakes."""
 
+import asyncio
 import json
+import threading
+from collections.abc import Iterator
 from urllib.parse import urlsplit
 
 import pytest
@@ -11,6 +14,8 @@ from tests.unit.jobs.fixtures import STAMP, TODAY, mosaic, query, snapshot
 from hearth.cars.contracts import ReadTarget
 from hearth.daemon import offer_jobs
 from hearth.engine.snapshot import PageSnapshot
+from hearth.jobs import service
+from hearth.jobs.pages import Found
 from hearth.jobs.service import research
 from hearth.jobs.sites import boards
 from hearth.mcp_server import server
@@ -135,3 +140,96 @@ async def test_boards_read_every_page_and_job_sites_only_while_matches_are_short
     # The board was read in full: Indeed's posting it does not hold is not open there.
     assert dict(report.left_out)["not on the employer's board"] == 1
     assert report.matched == 3
+
+
+async def test_early_pricing_sees_the_board_while_another_source_finishes() -> None:
+    loop = asyncio.get_running_loop()
+    owner = threading.current_thread()
+    arrived = threading.Event()
+
+    async def read(target: ReadTarget) -> tuple[Document, PageSnapshot | None]:
+        return _missing(target.url), None
+
+    q = query("engineer")
+    run = service._Run(q, read, TODAY)
+
+    def add_site() -> None:
+        run.found["indeed"] = [Found(())]
+        arrived.set()
+
+    class BoardPages(list[Found]):
+        def __iter__(self) -> Iterator[Found]:
+            # Finish the site on the event loop while the board is being enumerated.
+            loop.call_soon_threadsafe(add_site)
+            if threading.current_thread() is not owner:
+                assert arrived.wait(timeout=5)
+            return super().__iter__()
+
+    run.found["greenhouse"] = BoardPages([Found(())])
+    _, early = service._pricing(run, q)
+    await early()
+    assert await asyncio.to_thread(arrived.wait, 5)
+
+
+@pytest.mark.parametrize("cancel_call", [True, False], ids=["cancel", "source-fails"])
+async def test_job_call_joins_early_pricing_and_other_source_reads(cancel_call: bool) -> None:
+    pricing_started = asyncio.Event()
+    active: set[str] = set()
+    release = asyncio.Event()
+
+    async def read(target: ReadTarget) -> tuple[Document, PageSnapshot | None]:
+        if target.source == "greenhouse":
+            board = {"jobs": [_greenhouse_job(17, "Software Engineer")]}
+            return _json(target.url, board), None
+        if target.source == "indeed" and not cancel_call:
+            await pricing_started.wait()
+            raise ValueError("inventory failed")
+        active.add(target.source)
+        try:
+            if target.role == "detail":
+                pricing_started.set()
+            await release.wait()
+        finally:
+            active.remove(target.source)
+        return _missing(target.url), None
+
+    task = asyncio.create_task(research(query("software engineer", employer="Acme"), read))
+    try:
+        await asyncio.wait_for(pricing_started.wait(), timeout=5)
+        if cancel_call:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            with pytest.raises(ValueError, match="inventory failed"):
+                await task
+        assert not active, f"reads still active after research exited: {sorted(active)}"
+    finally:
+        release.set()
+
+
+async def test_failed_next_page_joins_other_next_page_reads() -> None:
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+    release = asyncio.Event()
+
+    async def read(target: ReadTarget) -> tuple[Document, PageSnapshot | None]:
+        if target.source == "indeed":
+            await started.wait()
+            raise ValueError("next page failed")
+        started.set()
+        try:
+            await release.wait()
+        finally:
+            stopped.set()
+        return _missing(target.url), None
+
+    run = service._Run(query(), read, TODAY)
+    for key in ("indeed", "builtin"):
+        run.found[key] = [Found((), next_url=f"https://example.com/{key}/2")]
+    try:
+        with pytest.raises(ValueError, match="next page failed"):
+            await run.more(matched=0)
+        assert stopped.is_set(), "sibling next-page read is still running"
+    finally:
+        release.set()

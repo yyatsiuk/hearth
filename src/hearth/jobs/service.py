@@ -9,10 +9,11 @@ read, every page of it inside the caps.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 
 from hearth.cars.contracts import Coverage, ReadTarget
+from hearth.engine.http_first.rescue import cancel_and_join
 from hearth.engine.snapshot import PageSnapshot
 from hearth.jobs import analysis, levels
 from hearth.jobs.contracts import Job, JobQuery, JobReport, Posting
@@ -22,6 +23,7 @@ from hearth.jobs.near import closest
 from hearth.jobs.notes import notes
 from hearth.jobs.outcome import outcome
 from hearth.jobs.pages import Found
+from hearth.jobs.posting_pay import read_together
 from hearth.jobs.pricing import Pricing
 from hearth.jobs.series import matching_query
 from hearth.jobs.sources import BOARD_ORDER, GREENHOUSE_CONTENT, ORDER, SOURCES
@@ -121,7 +123,7 @@ class _Run:
             if on_board is not None and any(k in self.found for k in BOARD_ORDER):
                 await on_board()
 
-        await asyncio.gather(board(), *(self.one(key, url) for key, url in others))
+        await read_together(board(), *(self.one(key, url) for key, url in others))
 
     def _waiting(self, matched: int) -> list[tuple[str, str]]:
         """Sources whose last page names a next one worth reading, boards first."""
@@ -135,19 +137,16 @@ class _Run:
         """Further pages of sources whose last page said there are more, boards first."""
         waiting = self._waiting(matched)
         room = min(_READ_CAP - self.reads, _MORE_PAGES) if self.left() >= _MORE_ROOM_S else 0
-        await asyncio.gather(*(self.one(key, url) for key, url in waiting[: max(room, 0)]))
+        await read_together(*(self.one(key, url) for key, url in waiting[: max(room, 0)]))
 
     def leftover(self, matched: int) -> None:
         """Name the next pages still worth reading that the call's caps left unread."""
         for key, _ in self._waiting(matched):
             self.waiting[key] = "the call's read and time caps"
 
-    def postings(self) -> list[Posting]:
-        return [p for pages in self.found.values() for f in pages for p in f.rows]
 
-
-def _board_full(run: _Run) -> bool:
-    pages = next((run.found[k] for k in BOARD_ORDER if k in run.found), None)
+def _board_full(found: Mapping[str, Sequence[Found]]) -> bool:
+    pages = next((found[k] for k in BOARD_ORDER if k in found), None)
     if not pages or not any(f.rows for f in pages):
         return False
     read = sum(len(f.rows) for f in pages)
@@ -155,9 +154,11 @@ def _board_full(run: _Run) -> bool:
     return pages[-1].next_url is None and (total is None or read >= total)
 
 
-def _check(run: _Run, q: JobQuery) -> tuple[tuple[tuple[Posting, ...], ...], tuple[Job, ...]]:
-    groups = join(run.postings())
-    return groups, analysis.check(q, groups, run.today, board=_board_full(run))
+def _check(
+    q: JobQuery, today: date, found: Mapping[str, Sequence[Found]]
+) -> tuple[tuple[tuple[Posting, ...], ...], tuple[Job, ...]]:
+    groups = join([p for pages in found.values() for f in pages for p in f.rows])
+    return groups, analysis.check(q, groups, today, board=_board_full(found))
 
 
 def _matched(jobs: tuple[Job, ...]) -> int:
@@ -174,7 +175,9 @@ def _pricing(run: _Run, q: JobQuery) -> tuple[Pricing, Callable[[], Awaitable[No
     pricing = Pricing(read, run.left, q)
 
     async def early() -> None:
-        _, jobs = await asyncio.to_thread(_check, run, q)
+        # Other sites still add pages on this loop while the worker checks the board.
+        found = {key: tuple(pages) for key, pages in run.found.items()}
+        _, jobs = await asyncio.to_thread(_check, q, run.today, found)
         pricing.start(analysis.ordered(q, [j for j in jobs if j.status == "match"]))
 
     return pricing, early
@@ -184,14 +187,18 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
     run = _Run(q, read, today or datetime.now(UTC).date())
     asked = matching_query(q)
     pricing, early = _pricing(run, asked)
-    await run.first(early)
-    groups, jobs = _check(run, asked)
-    if any(pages[-1].next_url for pages in run.found.values()):
-        await run.more(_matched(jobs))
-        groups, jobs = _check(run, asked)
-    run.leftover(_matched(jobs))
-    matching = analysis.ordered(asked, [j for j in jobs if j.status == "match"])
-    priced = await pricing.finish(matching, jobs, run.today)
+    try:
+        await run.first(early)
+        groups, jobs = _check(asked, run.today, run.found)
+        if any(pages[-1].next_url for pages in run.found.values()):
+            await run.more(_matched(jobs))
+            groups, jobs = _check(asked, run.today, run.found)
+        run.leftover(_matched(jobs))
+        matching = analysis.ordered(asked, [j for j in jobs if j.status == "match"])
+        priced = await pricing.finish(matching, jobs, run.today)
+    except BaseException:
+        await cancel_and_join((pricing.early,))
+        raise
     matching, jobs = priced.rows, priced.jobs
     return JobReport(
         query=q,

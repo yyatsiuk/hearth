@@ -1,8 +1,10 @@
 """Run the public car offers front over the existing first-attempt research paths."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
@@ -29,6 +31,9 @@ from hearth.daemon.offer_model import model_reply, model_topic
 from hearth.daemon.offer_reads import PublicReads as _PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
+from hearth.engine.http_first.rescue import cancel_and_join
+
+log = logging.getLogger(__name__)
 
 type Reader = Callable[[CarQuery], Read]
 type Execute = Callable[[Part], Awaitable[Report]]
@@ -69,27 +74,58 @@ class _Outcome:
     error: str = ""
 
 
-async def _execute(part: Part, execute: Execute) -> _Outcome:
+def _part_finished(unwinding: set[asyncio.Task[object]], task: asyncio.Task[Report]) -> None:
+    closing = task in unwinding
+    unwinding.discard(task)
+    if task.cancelled() or (exc := task.exception()) is None:
+        return
+    # Report teardown failures even after the reply left. Provider text can be sensitive.
+    if closing:
+        log.warning(
+            "Car offer part %s failed during cleanup (%s)", task.get_name(), type(exc).__name__
+        )
+    elif not isinstance(exc, CarArgumentError):
+        log.warning("Car offer part %s failed (%s)", task.get_name(), type(exc).__name__)
+
+
+def _outcome(name: str, job: asyncio.Task[Report]) -> _Outcome:
+    if not job.done() or job.cancelled():
+        return _Outcome(error=f"{name} did not finish before the call deadline.")
     try:
-        return _Outcome(report=await execute(part))
+        return _Outcome(report=job.result())
     except CarArgumentError as exc:
         return _Outcome(error=str(exc))
+    except Exception:
+        return _Outcome(error=f"{name} could not be completed.")
 
 
 async def collect(
-    parts: tuple[Part, ...], execute: Execute, *, budget_s: float
+    parts: tuple[Part, ...],
+    execute: Execute,
+    *,
+    budget_s: float,
+    unwinding: set[asyncio.Task[object]],
 ) -> dict[str, _Outcome]:
-    async with asyncio.TaskGroup() as group:
-        jobs = {p.name: group.create_task(_execute(p, execute)) for p in parts}
+    async def run(part: Part) -> Report:
+        # Invoke the provider inside its task so even an immediate failure stays local.
+        return await execute(part)
+
+    jobs = {part.name: asyncio.create_task(run(part), name=part.name) for part in parts}
+    finished = partial(_part_finished, unwinding)
+    for job in jobs.values():
+        job.add_done_callback(finished)
+    try:
         _, pending = await asyncio.wait(jobs.values(), timeout=budget_s)
-        for job in pending:
-            job.cancel()
-    return {
-        name: _Outcome(error=f"{name} did not finish before the call deadline.")
-        if job in pending
-        else job.result()
-        for name, job in jobs.items()
-    }
+    except BaseException:
+        await cancel_and_join(jobs.values())
+        raise
+    for job in pending:
+        if job.cancel():
+            unwinding.add(job)
+    if pending:
+        # The service now owns cleanup. A disconnect during this turn must not cancel it again.
+        await asyncio.sleep(0)
+    return {name: _outcome(name, job) for name, job in jobs.items()}
 
 
 def _part_text(part: Part, report: Report) -> str:
@@ -182,7 +218,9 @@ async def car_offers(body: ReplyCall) -> Reply:
                     publish(None)
             return await read_part(part, reader, families)
 
-        outcomes = await collect(parts, execute, budget_s=_CALL_DEADLINE_S)
+        outcomes = await collect(
+            parts, execute, budget_s=_CALL_DEADLINE_S, unwinding=call.reads.service.unwinding_reads
+        )
         if len(parts) == 1:
             part = parts[0]
             item = outcomes[part.name]
