@@ -5,8 +5,8 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from hearth.engine.pdf_outline import Heading, Item, split_block
-from hearth.engine.pdf_structure import Line, TextBlock, clean_text, heading_level, structured_text
+from hearth.engine.pdf.outline import Heading, Item, split_block
+from hearth.engine.pdf.structure import Line, TextBlock, clean_text, heading_level, structured_text
 from hearth.period_text import YEAR
 
 _NUMBER = re.compile(r"^(\d+(?:\.\d+)*)(\.|\s+[-\u2013\u2014])?\s+(?=[^\W\d_])")

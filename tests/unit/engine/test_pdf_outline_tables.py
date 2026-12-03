@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 from itertools import pairwise
 
 from hearth.engine.direct import RawResource
-from hearth.engine.pdf import read_pdf
-from hearth.engine.pdf_source import Rejected, opened
+from hearth.engine.pdf.reader import read_pdf
+from hearth.engine.pdf.source import Rejected, opened
 from hearth.output.sections import section_document, sections
 from tests.support.pdf_builder import PdfBuilder
 

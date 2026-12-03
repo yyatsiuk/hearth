@@ -1,6 +1,6 @@
 """Locate a page gutter from the touching vertical ranges of neighboring columns."""
 
-from hearth.engine.pdf_structure import TextBlock, heading_level
+from hearth.engine.pdf.structure import TextBlock, heading_level
 
 _ROW = 0.25  # Body sizes within which block tops count as one row.
 

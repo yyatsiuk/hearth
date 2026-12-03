@@ -4,8 +4,8 @@ import re
 from collections.abc import Iterable, Sequence
 from itertools import pairwise
 
-from hearth.engine.pdf_frame import Bbox
-from hearth.engine.pdf_structure import TextBlock
+from hearth.engine.pdf.frame import Bbox
+from hearth.engine.pdf.structure import TextBlock
 
 # Numbered captions delimit a table or figure, including when the caption itself wraps.
 _CAPTION = re.compile(

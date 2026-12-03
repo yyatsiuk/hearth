@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from statistics import median
 
-from hearth.engine.pdf_frame import Bbox
-from hearth.engine.pdf_structure import Line, Span, TextBlock
+from hearth.engine.pdf.frame import Bbox
+from hearth.engine.pdf.structure import Line, Span, TextBlock
 
 _SIZE = 1.1  # A recognised line box is about 1.1 font sizes tall.
 _ROW = 0.5  # Line heights apart at which two pieces still share a row.

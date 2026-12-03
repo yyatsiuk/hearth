@@ -1,7 +1,7 @@
 """hearth doctor says whether scanned PDF pages can be read, and never fails off macOS."""
 
 from hearth import doctor
-from hearth.engine import pdf_ocr
+from hearth.engine.pdf import ocr as pdf_ocr
 
 
 def test_doctor_says_what_the_sample_check_read(monkeypatch) -> None:

@@ -339,7 +339,7 @@ def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) ->
     if html:
         lines += ["", _full_text(text, item.html_url)]
     elif pdf := by_url.get(item.pdf_url):
-        from hearth.engine.pdf import read_pdf  # noqa: PLC0415 - only for PDF reads
+        from hearth.engine.pdf.reader import read_pdf  # noqa: PLC0415 - only for PDF reads
 
         read = read_pdf(pdf, first_page=options.first_page)
         lines += ["", read.markdown]

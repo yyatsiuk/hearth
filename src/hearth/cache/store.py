@@ -81,7 +81,7 @@ def _searched_key(url: str, options: ScrapeOptions) -> str:
 
 
 def _page_window(document: Document) -> bool:
-    """A PDF reading that stopped at the page cap before the PDF's end (engine/pdf.py)."""
+    """A PDF reading that stopped at the page cap before the PDF's end (engine/pdf/reader.py)."""
     meta = document.meta
     return (
         document.content_type == "pdf"

@@ -9,10 +9,10 @@ from typing import Any
 
 import pypdfium2.raw as pdfium_c
 
-from hearth.engine.pdf_frame import Frame
-from hearth.engine.pdf_layout import Glyph, Style
-from hearth.engine.pdf_shapes import Matrix, page_objects
-from hearth.engine.pdf_structure import monospaced
+from hearth.engine.pdf.frame import Frame
+from hearth.engine.pdf.layout import Glyph, Style
+from hearth.engine.pdf.shapes import Matrix, page_objects
+from hearth.engine.pdf.structure import monospaced
 
 _SUBSET = re.compile(r"^[A-Z]{6}\+")
 # Descriptor flags (PDF 32000-1, table 121) and their MuPDF span-flag equivalents.

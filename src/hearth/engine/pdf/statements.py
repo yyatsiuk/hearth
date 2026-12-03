@@ -4,11 +4,11 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from hearth.engine.pdf_frame import Bbox
-from hearth.engine.pdf_open_tables import Grid, positioned_rows
-from hearth.engine.pdf_statement_headers import PeriodHeader, period_header
-from hearth.engine.pdf_statement_rows import CURRENCY_MARKS, Number, bands, figures, place
-from hearth.engine.pdf_structure import Line, TextBlock, clean_text, monospaced
+from hearth.engine.pdf.frame import Bbox
+from hearth.engine.pdf.open_tables import Grid, positioned_rows
+from hearth.engine.pdf.statement_headers import PeriodHeader, period_header
+from hearth.engine.pdf.statement_rows import CURRENCY_MARKS, Number, bands, figures, place
+from hearth.engine.pdf.structure import Line, TextBlock, clean_text, monospaced
 
 _PROSE_END = re.compile(r"^(?:\(?\d+\)|[†‡*])\s|[.!?]$")
 

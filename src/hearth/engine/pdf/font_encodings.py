@@ -18,9 +18,9 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject
 from pypdfium2 import raw
 
-from hearth.engine.pdf_font_codes import ENCODINGS, GLYPHS, NAMES, SUSPECTS
-from hearth.engine.pdf_frame import Frame
-from hearth.engine.pdf_layout import Glyph
+from hearth.engine.pdf.font_codes import ENCODINGS, GLYPHS, NAMES, SUSPECTS
+from hearth.engine.pdf.frame import Frame
+from hearth.engine.pdf.layout import Glyph
 
 _STANDARD_FACES = {
     "Times-Roman",

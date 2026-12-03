@@ -4,10 +4,10 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from itertools import groupby, pairwise
 
-from hearth.engine.pdf_frame import Bbox
-from hearth.engine.pdf_shapes import Shape
-from hearth.engine.pdf_structure import Line, TextBlock, clean_text
-from hearth.engine.pdf_table_text import PdfTable
+from hearth.engine.pdf.frame import Bbox
+from hearth.engine.pdf.shapes import Shape
+from hearth.engine.pdf.structure import Line, TextBlock, clean_text
+from hearth.engine.pdf.table_text import PdfTable
 
 _TOL = 1.0
 

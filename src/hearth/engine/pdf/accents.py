@@ -5,7 +5,7 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterator
 
-from hearth.engine.pdf_layout import Glyph
+from hearth.engine.pdf.layout import Glyph
 
 # Spacing forms that represent an accent of their own, with no letter (TeX's ring above).
 _ABOVE = dict(

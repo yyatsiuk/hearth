@@ -166,7 +166,7 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
         "ocr_pages": _ocr_pages(meta),
         "error_screen": untrusted_line(meta.get("error_screen", "an error message"), 300),
         "posting_expired": untrusted_line(meta.get("posting_expired", "it has closed"), 300),
-        # A read with a query searched every page it reached (engine/pdf.py).
+        # A read with a query searched every page it reached (engine/pdf/reader.py).
         "read": "searched for the query" if meta.get(PDF_SEARCH) == "true" else "read",
         **_copy_fields(meta),
     }

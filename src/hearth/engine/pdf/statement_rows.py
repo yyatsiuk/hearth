@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from statistics import median
 
-from hearth.engine.pdf_open_tables import Cell, line_cell
-from hearth.engine.pdf_structure import Line
+from hearth.engine.pdf.open_tables import Cell, line_cell
+from hearth.engine.pdf.structure import Line
 
 _CURRENCY = "$€£¥"
 CURRENCY_MARKS = frozenset(_CURRENCY)

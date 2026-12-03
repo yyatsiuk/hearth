@@ -10,10 +10,10 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
-from hearth.engine.pdf_frame import Bbox
-from hearth.engine.pdf_open_tables import Cell, Grid, Row, Rule, line_cell, positioned_rows
-from hearth.engine.pdf_statement_rows import figures
-from hearth.engine.pdf_structure import Line, TextBlock, clean_text, monospaced
+from hearth.engine.pdf.frame import Bbox
+from hearth.engine.pdf.open_tables import Cell, Grid, Row, Rule, line_cell, positioned_rows
+from hearth.engine.pdf.statement_rows import figures
+from hearth.engine.pdf.structure import Line, TextBlock, clean_text, monospaced
 
 _YEAR = re.compile(r"(?:19|20)\d{2}(?:\s*[-\u2013\u2014]|\s*\([^)]+\))?")
 _UNIT = re.compile(r"\([^()]{1,12}\)")

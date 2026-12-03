@@ -5,7 +5,7 @@ import pytest
 
 from hearth.engine.adapters.arxiv import Paper, citing_url, paper, parse
 from hearth.engine.direct import RawResource
-from hearth.engine.pdf import PDF_PAGE_CAP
+from hearth.engine.pdf.reader import PDF_PAGE_CAP
 from hearth.models import ScrapeOptions
 from hearth.output.render import render_document
 from tests.support.pdf_builder import PdfBuilder

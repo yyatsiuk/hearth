@@ -3,9 +3,9 @@
 import re
 from dataclasses import dataclass
 
-from hearth.engine.pdf_outline import Item
-from hearth.engine.pdf_structure import TextBlock
-from hearth.engine.pdf_table_text import PdfTable, markdown_row
+from hearth.engine.pdf.outline import Item
+from hearth.engine.pdf.structure import TextBlock
+from hearth.engine.pdf.table_text import PdfTable, markdown_row
 
 _Run = tuple[float, str]
 

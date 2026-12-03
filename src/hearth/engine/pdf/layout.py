@@ -17,7 +17,7 @@ from html import escape
 from itertools import pairwise
 from typing import NamedTuple
 
-from hearth.engine.pdf_structure import Line, Span, TextBlock
+from hearth.engine.pdf.structure import Line, Span, TextBlock
 
 _BASELINE = 0.8  # Sizes off the baseline a character may sit and still continue the line.
 _SPACE = 0.15  # A forward gap this wide (in sizes) reads as a word space.

@@ -10,12 +10,12 @@ from collections.abc import Sequence
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from hearth.engine.pdf_frame import Bbox
-from hearth.engine.pdf_structure import Line, clean_text
-from hearth.engine.pdf_table_text import PdfTable
+from hearth.engine.pdf.frame import Bbox
+from hearth.engine.pdf.structure import Line, clean_text
+from hearth.engine.pdf.table_text import PdfTable
 
 if TYPE_CHECKING:
-    from hearth.engine.pdf_tables import _Rule, _Vertical
+    from hearth.engine.pdf.tables import _Rule, _Vertical
 
 _TOL = 2.0
 

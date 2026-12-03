@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
-from hearth.engine.pdf_open_tables import Cell, line_cell
-from hearth.engine.pdf_structure import Line
+from hearth.engine.pdf.open_tables import Cell, line_cell
+from hearth.engine.pdf.structure import Line
 from hearth.period_text import DAY, PERIOD, QUALIFIER, YEAR
 
 _AUX = re.compile(r"notes?|(?:percent(?:age)? )?change|\$ O/\(U\)|O/\(U\) %", re.I)

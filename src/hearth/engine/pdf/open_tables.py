@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
-from hearth.engine.pdf_structure import Line, monospaced
+from hearth.engine.pdf.structure import Line, monospaced
 
 Grid = tuple[tuple[str, ...], ...]
 Rule = tuple[float, float, float]  # left, right, y

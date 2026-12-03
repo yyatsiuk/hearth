@@ -16,25 +16,25 @@ from pathlib import Path
 from pypdfium2 import PdfiumError
 
 from hearth.config import paths
-from hearth.engine import pdf_ocr
 from hearth.engine.content import content_units
 from hearth.engine.doc_stats import stats
-from hearth.engine.pdf_columns import ordered as _ordered
-from hearth.engine.pdf_heading_series import HeadingSeries, cover_year_line, join_display_lines
-from hearth.engine.pdf_ocr_layout import ocr_blocks
-from hearth.engine.pdf_outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
-from hearth.engine.pdf_source import PageContent, PdfSource, Rejected, opened
-from hearth.engine.pdf_structure import TextBlock as _TextBlock
-from hearth.engine.pdf_structure import body_size as _body_size
-from hearth.engine.pdf_structure import (
+from hearth.engine.pdf import ocr as pdf_ocr
+from hearth.engine.pdf.columns import ordered as _ordered
+from hearth.engine.pdf.heading_series import HeadingSeries, cover_year_line, join_display_lines
+from hearth.engine.pdf.ocr_layout import ocr_blocks
+from hearth.engine.pdf.outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
+from hearth.engine.pdf.source import PageContent, PdfSource, Rejected, opened
+from hearth.engine.pdf.structure import TextBlock as _TextBlock
+from hearth.engine.pdf.structure import body_size as _body_size
+from hearth.engine.pdf.structure import (
     combine_table_blocks,
     heading_level,
     split_headings,
     structured_text,
 )
-from hearth.engine.pdf_table_continuation import PageTables, join_continuations, page_edges
-from hearth.engine.pdf_table_text import PdfTable
-from hearth.engine.pdf_tables import page_tables
+from hearth.engine.pdf.table_continuation import PageTables, join_continuations, page_edges
+from hearth.engine.pdf.table_text import PdfTable
+from hearth.engine.pdf.tables import page_tables
 from hearth.engine.raw_resource import RawResource
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.reading.focus import PDF_SEARCH
@@ -417,7 +417,7 @@ def read_pdf(
                 [
                     sys.executable,
                     "-m",
-                    "hearth.engine.pdf",
+                    "hearth.engine.pdf.reader",
                     str(directory),
                     str(stop),
                     str(first_page),

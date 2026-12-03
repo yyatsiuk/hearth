@@ -6,8 +6,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from hearth.engine.pdf_structure import TextBlock
-from hearth.engine.pdf_table_text import PdfTable
+from hearth.engine.pdf.structure import TextBlock
+from hearth.engine.pdf.table_text import PdfTable
 
 _MAX_LEVEL = 6  # Markdown has six heading levels.
 _SHORT_LINES = 3  # Only short runs may differ from the normalized bookmark title.

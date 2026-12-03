@@ -4,8 +4,8 @@ import re
 from collections.abc import Sequence
 from itertools import pairwise
 
-from hearth.engine.pdf_open_tables import Cell, Grid, Row, line_cell, positioned_rows
-from hearth.engine.pdf_structure import Line, clean_text
+from hearth.engine.pdf.open_tables import Cell, Grid, Row, line_cell, positioned_rows
+from hearth.engine.pdf.structure import Line, clean_text
 
 TABLE_LABEL = re.compile(r"Table\s+(?:[A-Z]?\d+(?:\.\d+)*|[IVXLCDM]+)\.?", re.I)
 

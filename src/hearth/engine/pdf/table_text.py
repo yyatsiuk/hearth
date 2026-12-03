@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from hearth.engine.pdf_frame import Bbox
+from hearth.engine.pdf.frame import Bbox
 
 ALIGNMENT_NOTE = "Columns could not be aligned."
 

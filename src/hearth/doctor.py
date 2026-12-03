@@ -22,8 +22,8 @@ from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
-from hearth.engine import pdf_ocr
 from hearth.engine.http_first.record import HostRecords
+from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model

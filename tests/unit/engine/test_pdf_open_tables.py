@@ -2,7 +2,7 @@
 
 import pytest
 
-from hearth.engine.pdf import read_pdf
+from hearth.engine.pdf.reader import read_pdf
 from tests.support.pdf_builder import PdfBuilder
 from tests.unit.engine.test_pdf_outline_tables import resource
 

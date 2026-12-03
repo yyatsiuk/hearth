@@ -12,17 +12,17 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
-from hearth.engine.pdf_caption_grid import TABLE_LABEL, caption_grid
-from hearth.engine.pdf_category_tables import category_tables
-from hearth.engine.pdf_frame import Bbox
-from hearth.engine.pdf_measured_rows import measured_tables
-from hearth.engine.pdf_open_tables import divided_header, open_grid, positioned_rows
-from hearth.engine.pdf_shapes import Shape
-from hearth.engine.pdf_spanned_tables import spanned_table
-from hearth.engine.pdf_statements import statements
-from hearth.engine.pdf_structure import Line, TextBlock, clean_text
-from hearth.engine.pdf_table_regions import caption_kind, captions, text_regions
-from hearth.engine.pdf_table_text import PdfTable
+from hearth.engine.pdf.caption_grid import TABLE_LABEL, caption_grid
+from hearth.engine.pdf.category_tables import category_tables
+from hearth.engine.pdf.frame import Bbox
+from hearth.engine.pdf.measured_rows import measured_tables
+from hearth.engine.pdf.open_tables import divided_header, open_grid, positioned_rows
+from hearth.engine.pdf.shapes import Shape
+from hearth.engine.pdf.spanned_tables import spanned_table
+from hearth.engine.pdf.statements import statements
+from hearth.engine.pdf.structure import Line, TextBlock, clean_text
+from hearth.engine.pdf.table_regions import caption_kind, captions, text_regions
+from hearth.engine.pdf.table_text import PdfTable
 
 _THIN = 3.0  # A filled rectangle at most this thick is a drawn rule.
 _SNAP = 2.0  # Rule ends and breaks within this distance are the same position.

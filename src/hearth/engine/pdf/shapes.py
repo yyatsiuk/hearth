@@ -7,7 +7,7 @@ from typing import Any
 
 import pypdfium2.raw as pdfium_c
 
-from hearth.engine.pdf_frame import Bbox, Frame
+from hearth.engine.pdf.frame import Bbox, Frame
 
 _AXIS = 0.01  # Coordinates this close are the same edge when testing for a rectangle.
 

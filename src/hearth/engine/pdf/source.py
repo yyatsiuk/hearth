@@ -13,17 +13,17 @@ from typing import TYPE_CHECKING, Any
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from hearth.engine.pdf_accents import compose_accents
-from hearth.engine.pdf_font_codes import SUSPECTS
-from hearth.engine.pdf_frame import Frame
-from hearth.engine.pdf_glyphs import Styles, page_glyphs
-from hearth.engine.pdf_layout import Glyph, text_blocks
-from hearth.engine.pdf_outline import OutlineEntry
-from hearth.engine.pdf_shapes import Shape, page_shapes
-from hearth.engine.pdf_structure import TextBlock
+from hearth.engine.pdf.accents import compose_accents
+from hearth.engine.pdf.font_codes import SUSPECTS
+from hearth.engine.pdf.frame import Frame
+from hearth.engine.pdf.glyphs import Styles, page_glyphs
+from hearth.engine.pdf.layout import Glyph, text_blocks
+from hearth.engine.pdf.outline import OutlineEntry
+from hearth.engine.pdf.shapes import Shape, page_shapes
+from hearth.engine.pdf.structure import TextBlock
 
 if TYPE_CHECKING:
-    from hearth.engine.pdf_font_encodings import FontEncodings
+    from hearth.engine.pdf.font_encodings import FontEncodings
 
 logger = logging.getLogger(__name__)
 
@@ -193,7 +193,7 @@ class PdfSource:
         # fails to load or handle the input, and skip the inspector for the rest of the read.
         try:
             if self._encodings is None:
-                from hearth.engine.pdf_font_encodings import FontEncodings  # noqa: PLC0415
+                from hearth.engine.pdf.font_encodings import FontEncodings  # noqa: PLC0415
 
                 self._encodings = FontEncodings(self._body)
             return self._encodings.recover(number, frame, glyphs)
