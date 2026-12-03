@@ -21,7 +21,6 @@ from hearth.models import (
     SearchOptions,
     SearchResponse,
 )
-from hearth.output import OutputPathError, allowed_roots, preflight_mcp_output
 from hearth.policy_files import PolicyIdentity
 
 _validation_settings: ContextVar[Settings | None] = ContextVar("validation_settings", default=None)
@@ -46,11 +45,15 @@ class ClientRequest(Frozen):
         if self.source != "mcp":
             return self
         if getattr(self, "overwrite", False):
+            from hearth.output import OutputPathError  # noqa: PLC0415
+
             raise OutputPathError("Overwrite is available only through the CLI")
         for field in ("save_to", "out_dir"):
             value = getattr(self, field, None)
             if value is None:
                 continue
+            from hearth.output import allowed_roots, preflight_mcp_output  # noqa: PLC0415
+
             settings = _validation_settings.get()
             allowed = allowed_roots(self.cwd, settings if settings is not None else Settings())
             preflight_mcp_output(

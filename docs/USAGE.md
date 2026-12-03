@@ -8,8 +8,8 @@ shell treats those characters itself.
 ## Install and update
 
 ```bash
-uv tool install --python 3.13 git+https://github.com/yyatsiuk/hearth && hearth setup
-uv tool upgrade hearth && hearth setup   # later, to apply an update
+uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth && hearth setup
+uv tool upgrade --compile-bytecode hearth && hearth setup   # later, to apply an update
 ```
 
 Setup checks the reader, starts search if Docker is available, and offers to register

@@ -26,6 +26,7 @@ from hearth.daemon import shutdown_receipt, stale
 from hearth.daemon.build import LOADED_BUILD, build_id
 from hearth.daemon.http import BoundedTransport
 from hearth.daemon.logging import private_log_opener
+from hearth.daemon.one_shot import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import Health
 from hearth.daemon.sockets import Binding, bind_listener, socket_identity, unlink_owned
@@ -33,10 +34,6 @@ from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, ident
 from hearth.policy_files import PolicyIdentity
 
 logger = logging.getLogger(__name__)
-
-
-class DaemonUnavailable(RuntimeError):
-    """A normal client-visible startup or transport failure."""
 
 
 class DaemonBusy(DaemonUnavailable):
@@ -76,7 +73,9 @@ def lifecycle_action(
 
 
 async def probe_health(socket: Path | None = None) -> Health | None:
-    transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(socket or paths().socket)))
+    transport = BoundedTransport(
+        httpx.AsyncHTTPTransport(uds=str(socket or paths().socket), verify=False)
+    )
     async with httpx.AsyncClient(
         transport=transport, base_url="http://hearth", timeout=1
     ) as client:
@@ -201,7 +200,9 @@ async def _request_shutdown(
             if expected_pid is not None:
                 return None  # Another starter may have replaced the old owner already.
         receipt = shutdown_receipt.follow(files, paths().lock.with_suffix(".shutdown"), identity)
-        transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(paths().socket)))
+        transport = BoundedTransport(
+            httpx.AsyncHTTPTransport(uds=str(paths().socket), verify=False)
+        )
         async with httpx.AsyncClient(
             transport=transport, base_url="http://hearth", timeout=10
         ) as client:
