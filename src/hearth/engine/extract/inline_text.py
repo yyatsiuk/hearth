@@ -10,7 +10,8 @@ hearth reduces to its label (thumbsuprooter.com). Both are pure functions of the
 import re
 from urllib.parse import unquote
 
-from hearth.engine.snapshot.page import Node, _with_children, text_content
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node
 
 _FLEX = frozenset({"flex", "inline-flex", "grid", "inline-grid"})
 # The element names the Markdown emitter lays out as blocks (distill._BLOCKS and headers).
@@ -91,4 +92,4 @@ def spaced(node: Node, in_code: bool = False) -> Node:
     children = tuple(spaced(child, in_code) for child in node.children)
     if not in_code and node.styles.get("display") in _FLEX:
         children = _gapped(children)
-    return _with_children(node, _with_number(node, children))
+    return with_children(node, _with_number(node, children))

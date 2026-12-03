@@ -11,7 +11,8 @@ from hearth.engine.extract.product.disclosures import collapsed_product_table, v
 from hearth.engine.extract.product.options import explicit_option_group
 from hearth.engine.extract.selection.controls import visible
 from hearth.engine.extract.served_tabs import served_tabs
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 _CHROME = {
@@ -117,7 +118,7 @@ def _clean(
             rest = " ".join(text_content(c) for c in children if c is not child)
             if label and label in " ".join(rest.split()):
                 children[index] = Node("span")
-    return _with_children(node, tuple(children))
+    return with_children(node, tuple(children))
 
 
 def _leading_heading(node: Node) -> Node | None:

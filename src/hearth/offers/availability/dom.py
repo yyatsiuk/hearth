@@ -23,7 +23,7 @@ def walk(node: Node) -> Iterator[Node]:
 
 
 def text_content(node: Node) -> str:
-    from hearth.engine.snapshot.page import text_content as _text_content  # noqa: PLC0415
+    from hearth.engine.snapshot.dom import text_content as _text_content  # noqa: PLC0415
 
     return _text_content(node)
 

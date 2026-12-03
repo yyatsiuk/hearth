@@ -9,7 +9,8 @@ copy of the page's text in a browser keeps the breaks, so the reader keeps them 
 from dataclasses import replace
 
 from hearth.engine.extract.code.blocks import CODE_LINE_CLASSES, is_code_chrome, is_code_gutter
-from hearth.engine.snapshot.page import Node, Rect, _with_children, text_content
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, Rect
 
 # Displays that start a new line box; "inline-block" and "contents" stay on the line.
 _LINE_DISPLAYS = {"block", "flex", "grid", "list-item", "table", "table-row", "flow-root"}
@@ -73,7 +74,7 @@ def code_lines(node: Node) -> Node:
         return node
     children = tuple(code_lines(child) for child in node.children)
     if not any(_is_line(child) for child in children):
-        return _with_children(node, children)
+        return with_children(node, children)
     result: list[Node] = []
     unbroken = False  # the current line has begun and no newline has ended it
     previous_line = False

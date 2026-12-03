@@ -11,7 +11,8 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from hearth.engine.snapshot.page import Node, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node, walk
 
 # Maximum textarea text captured from CDP textValue; avoids keeping multi-megabyte drafts.
 MAX_TEXTAREA_CHARS = 200_000

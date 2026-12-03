@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 from hearth.engine.urls import clean_url
 
 _GALLERY = re.compile(r"(?:^|[\s_-])(?:gallery|carousel)(?:\s|$)", re.I)
@@ -98,7 +99,7 @@ def prune_gallery_captions(root: Node) -> tuple[Node, int]:
             if alts and any(_matches_alt(node, v, alts) for v in _VARIANTS.intersection(classes)):
                 removed += 1
                 return None
-        return _with_children(
+        return with_children(
             node, tuple(clean for c in node.children if (clean := visit(c, gallery, alts)))
         )
 

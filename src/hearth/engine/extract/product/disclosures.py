@@ -4,7 +4,8 @@ from collections.abc import Mapping
 
 from hearth.engine.content import HIDDEN_STYLE
 from hearth.engine.extract.selection.controls import hidden
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}
 
@@ -20,7 +21,7 @@ def _independently_hidden(node: Node) -> bool:
 
 
 def _cell_content(node: Node) -> Node:
-    return _with_children(
+    return with_children(
         node,
         tuple(_cell_content(child) for child in node.children if not _independently_hidden(child)),
     )

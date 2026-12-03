@@ -57,15 +57,8 @@ from hearth.engine.extract.side_lists import prune_side_lists
 from hearth.engine.extract.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.extract.story_lists import prune_story_lists
 from hearth.engine.extract.widget_chrome import orphan_control_label
-from hearth.engine.snapshot.page import (
-    Node,
-    PageSnapshot,
-    Rect,
-    _with_children,
-    subtree_stats,
-    text_content,
-    walk,
-)
+from hearth.engine.snapshot.dom import revealable, text_content, with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, subtree_stats, walk
 from hearth.engine.urls import clean_url
 from hearth.models import Mode
 
@@ -130,15 +123,6 @@ class DistillResult:
     links: tuple[str, ...]
     # Other pages the site appended below this one, removed (appended_pages.py).
     appended_pages: int = 0
-
-
-def _revealable(node: Node) -> bool:
-    # Hidden panels are still reading material; never click to reveal them.
-    return (
-        node.tag == "details"
-        or node.attrs.get("role") == "tabpanel"
-        or "accordion" in node.attrs.get("class", "").lower()
-    )
 
 
 def _details_rendered(node: Node, *, deferred_layout: bool) -> bool:
@@ -391,7 +375,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         or (
             _details_rendered(node, deferred_layout=ctx.deferred_layout)
             if node.tag == "details"
-            else _revealable(node)
+            else revealable(node)
         )
     )
     if (opened := weekday_rows(node)) is not None:
@@ -467,7 +451,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     )
     if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
         return None, removed + 1
-    result = _with_children(node, children)
+    result = with_children(node, children)
     if code_editable:
         return promote_contenteditable(result), removed
     if is_table(result):
@@ -540,7 +524,7 @@ def _prune_chrome(
         removed += count
         if kept:
             children.append(kept)
-    return _with_children(node, tuple(children)), removed
+    return with_children(node, tuple(children)), removed
 
 
 def _separate(nodes: list[Node]) -> list[Node]:
@@ -603,7 +587,7 @@ def _deduplicate_details(
         removed += count
         if kept:
             children.append(kept)
-    result = _with_children(node, tuple(children))
+    result = with_children(node, tuple(children))
     # Removing duplicated FAQ answers can leave a responsive tab's heading by itself.
     if removed and node.attrs.get("role") == "tabpanel" and not _non_heading_text(result).strip():
         return None, removed + 1, seen

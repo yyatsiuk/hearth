@@ -6,7 +6,8 @@ from importlib.resources import files
 from urllib.parse import urlsplit
 
 from hearth.engine.extract.widget_chrome import trailing_policy_row
-from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 
 _GROUP = {"div", "section", "header", "ul", "ol"}
@@ -285,7 +286,7 @@ def _numbered_body(node: Node) -> bool:
 def _rewrite(node: Node, removed: set[int], replaced: dict[int, Node]) -> Node:
     if id(node) in replaced:
         return replaced[id(node)]
-    return _with_children(
+    return with_children(
         node, tuple(_rewrite(c, removed, replaced) for c in node.children if id(c) not in removed)
     )
 
@@ -409,4 +410,4 @@ def prune_page_chrome(root: Node, snapshot: PageSnapshot) -> tuple[Node, int]:
         replaced[id(end_bar)] = Node("div", children=navigation)
         navigation = ()
     kept = _rewrite(root, drop, replaced)
-    return _with_children(kept, kept.children + navigation), len(drop) + policy_count
+    return with_children(kept, kept.children + navigation), len(drop) + policy_count

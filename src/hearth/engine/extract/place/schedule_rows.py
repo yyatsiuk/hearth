@@ -10,7 +10,8 @@ are left alone: only a table whose rows name the days of the week is opened.
 
 import re
 
-from hearth.engine.snapshot.page import Node, _with_children, walk
+from hearth.engine.snapshot.dom import with_children
+from hearth.engine.snapshot.page import Node, walk
 
 _DAY = re.compile(r"\b(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b", re.I)
 _MIN_DAYS = 3
@@ -41,7 +42,7 @@ def _without(node: Node, classes: set[str]) -> Node:
         for child in node.children
         if child.tag == "#text" or child.attrs.get("class") not in classes
     )
-    return _with_children(node, children)
+    return with_children(node, children)
 
 
 def weekday_rows(node: Node) -> Node | None:
@@ -58,4 +59,4 @@ def weekday_rows(node: Node) -> Node | None:
     if len(days) < _MIN_DAYS:
         return None
     classes = set().union(*(_hidden_classes(row) for row in shown))
-    return _with_children(node, tuple(_without(row, classes) for row in node.children))
+    return with_children(node, tuple(_without(row, classes) for row in node.children))

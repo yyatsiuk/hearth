@@ -20,7 +20,8 @@ from hearth.engine.extract.selection.controls import (
 )
 from hearth.engine.extract.selection.disclosure import disclosed_choice
 from hearth.engine.extract.selection.items import ItemScopes, disclosure_button
-from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 
 _PREFIX = "Current selections: "
 _MAX_CHOICES = 5
@@ -190,7 +191,7 @@ def _apply(root: Node, before: dict[int, list[str]], omit: dict[str, set[_Key]])
         if facts := before.get(id(child)):
             children.append(Node("p", children=(Node("#text", text=_PREFIX + " · ".join(facts)),)))
         children.append(_apply(child, before, omit))
-    return _with_children(root, tuple(children))
+    return with_children(root, tuple(children))
 
 
 def _resolved_choices(

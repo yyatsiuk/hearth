@@ -25,7 +25,8 @@ from hearth.engine.extract.product.text_price import (
     shows_price,
 )
 from hearth.engine.extract.structured_data import schema_types
-from hearth.engine.snapshot.page import PageSnapshot, text_content
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import PageSnapshot
 
 _MAX_OFFERS = 5
 # The page's data has no price for the item, yet its text shows amounts: they may be the

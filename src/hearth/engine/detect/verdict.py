@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from hearth.engine.content import content_units
+from hearth.engine.detect.constants import TEASER_UNITS
+from hearth.engine.detect.subscription import subscription_preview
 from hearth.engine.urls import clean_url, home_landing
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
@@ -19,9 +21,6 @@ _HUMAN = "This site requires a human-operated browser. Do not retry; open it in 
 _CONSENT = "Choose in your own browser."
 # The detector's own advice. Anything else was written for one site (Reddit's credentials).
 GENERIC_ADVICE = frozenset({_HUMAN, _CONSENT})
-# A paywall leaves a teaser. Complete free transcripts carry meter markup too
-# (1,500-9,000 words in the eval).
-TEASER_UNITS = 1_000
 # An error message served with HTTP 200 (Medium's "PAGE NOT FOUND" is 32 words, its
 # "something went wrong" page 22). A title that is nothing but the error marks a page of up
 # to _ERROR_TITLE_UNITS; the phrase in the text alone needs a page of a few lines. Longer
@@ -115,14 +114,6 @@ _BROWSER_CHECK = re.compile(
     r"(?: before (?:proceeding|(?:accessing|continuing to) [\w.-]+\.[\w-]+))?"
     r"\s*(?:[.!…]+(?:\s|$)|$)"
 )
-
-
-def _subscription_preview(snapshot: "PageSnapshot", read: int) -> bool:
-    # Imported on use: a client imports this module for its advice texts and must not load
-    # the snapshot reader and the browser library with it (tests/unit/test_client_start.py).
-    from hearth.engine.detect.article_preview import subscription_preview  # noqa: PLC0415
-
-    return subscription_preview(snapshot, read)
 
 
 @dataclass(frozen=True, slots=True)
@@ -644,7 +635,7 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
             or "subscription to read" in text
             or re.search(r"\bsubscribe\b[^.!?]{0,80}\bto\s+continue\s+reading\b", text)
         )
-    ) or (snapshot is not None and _subscription_preview(snapshot, read)):
+    ) or (snapshot is not None and subscription_preview(snapshot, read)):
         warnings += ("possible_paywall",)
     if requested_url and _listing_redirect(requested_url, final_url, heading):
         warnings += (_LISTING_WARNING,)

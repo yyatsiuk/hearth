@@ -16,7 +16,9 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.extract.article_body import element_names, is_article_body
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 
 _INLINE = frozenset(
@@ -64,8 +66,6 @@ _FLOW = frozenset({"ul", "ol", "dl", "table", "p"})
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _SUBHEADINGS = _HEADINGS - {"h1"}
 _ARTICLE_TYPES = re.compile(r"schema\.org/(?:News|Blog|Tech|Scholarly|Opinion)?(?:Article|Posting)")
-# The container a site names as the article's text ("post-content", "article-body").
-_BODY_NAME = re.compile(r"\b(?:article|post|entry|story)[ _-]?(?:body|content|text)\b")
 _RELATED_POSTS = re.compile(
     r"\b(?:related|suggested|recommended)[-_]?(?:posts|stories|articles)(?:[-_]*(?:title|heading))?\b"
 )
@@ -294,22 +294,11 @@ def _menu(node: Node, page: _Page) -> bool:
     )
 
 
-def _names(node: Node) -> str:
-    return f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}".lower()
-
-
 def _may_contain_replies(node: Node) -> bool:
-    return bool(_COMMENTS.search(_names(node))) or (
+    return bool(_COMMENTS.search(element_names(node))) or (
         node.attrs.get("role", "").strip().lower() in {"feed", "comment"}
         or "comment" in node.attrs.get("itemprop", "").lower().split()
         or node.attrs.get("itemtype", "").rstrip("/").endswith("/Comment")
-    )
-
-
-def is_article_body(node: Node) -> bool:
-    """Whether the publisher marks the container as the story text."""
-    return node.attrs.get("itemprop", "").lower() == "articlebody" or bool(
-        _BODY_NAME.search(_names(node))
     )
 
 
@@ -317,7 +306,7 @@ def _suggested_posts(node: Node, page: _Page) -> set[int]:
     """Mensagens reprints whole posts after a labeled heading, without headline links."""
     found: set[int] = set()
     for i, heading in enumerate(node.children):
-        if heading.tag not in _SUBHEADINGS or not _RELATED_POSTS.search(_names(heading)):
+        if heading.tag not in _SUBHEADINGS or not _RELATED_POSTS.search(element_names(heading)):
             continue
         posts: dict[str, int] = {}
         for index in range(i + 1, len(node.children)):
@@ -394,7 +383,7 @@ def _remove(node: Node, found: frozenset[int], title: int | None) -> tuple[Node,
         pruned, count = _remove(child, found, title)
         kept.append(pruned)
         removed += count
-    return _with_children(node, tuple(kept)), removed
+    return with_children(node, tuple(kept)), removed
 
 
 def prune_story_lists(root: Node, snapshot: PageSnapshot, base: str) -> tuple[Node, int]:

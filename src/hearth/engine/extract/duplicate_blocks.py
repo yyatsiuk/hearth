@@ -5,7 +5,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from hearth.engine.extract.product.price import money
-from hearth.engine.snapshot.page import Node, _with_children, walk
+from hearth.engine.snapshot.dom import with_children
+from hearth.engine.snapshot.page import Node, walk
 
 _BLOCKS = {"section", "div", "aside"}
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}
@@ -181,6 +182,6 @@ def deduplicate_blocks(root: Node) -> tuple[Node, int]:
         return root, 0
 
     def strip(node: Node) -> Node:
-        return _with_children(node, tuple(strip(c) for c in node.children if id(c) not in removed))
+        return with_children(node, tuple(strip(c) for c in node.children if id(c) not in removed))
 
     return strip(root), len(removed)

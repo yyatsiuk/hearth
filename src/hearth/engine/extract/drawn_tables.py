@@ -5,7 +5,8 @@ from collections.abc import Iterator
 from dataclasses import replace
 from itertools import pairwise
 
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 
 _GRID = frozenset({"table", "grid", "treegrid"})
 _CELL_ROLES = {"columnheader": "th", "rowheader": "th", "gridcell": "td", "cell": "td"}
@@ -68,7 +69,7 @@ def cell_button(node: Node) -> Node:
             )
         ):
             return None
-        return _with_children(child, tuple(v for c in child.children if (v := displayed(c))))
+        return with_children(child, tuple(v for c in child.children if (v := displayed(c))))
 
     return replace(
         node, tag="span", children=tuple(v for c in node.children if (v := displayed(c)))

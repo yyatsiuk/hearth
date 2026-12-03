@@ -1,7 +1,8 @@
 from dataclasses import replace
 
 from hearth.engine.extract.gallery_captions import prune_gallery_captions
-from hearth.engine.snapshot.page import Node, Rect, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node, Rect, walk
 from tests.unit.engine.test_extraction import md, n
 
 _CAPTION = "Two hikers reach the ridge above the village."

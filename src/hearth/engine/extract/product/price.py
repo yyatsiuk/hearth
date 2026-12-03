@@ -4,7 +4,8 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from hearth.engine.snapshot.page import Node, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node, walk
 
 _NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
 _MONEY = re.compile(rf"(?:([$€£¥]|[A-Z]{{3}})\s*({_NUMBER})|({_NUMBER})\s*([€£¥]|[A-Z]{{3}}))")

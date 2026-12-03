@@ -9,7 +9,8 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from hearth.connected_browser.catalog import product_target, public_shop
 from hearth.engine.archive import wayback
-from hearth.engine.snapshot.page import Node, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node, walk
 from hearth.engine.urls import clean_url
 
 log = logging.getLogger(__name__)

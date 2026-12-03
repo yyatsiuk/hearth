@@ -13,7 +13,8 @@ from dataclasses import replace
 
 from hearth.engine.content import ContentNode, plain
 from hearth.engine.extract.code.fields import language_from_attrs
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 
 # Token classes inside SyntaxHighlighter <code> elements that are not language names.
 _SH_TOKENS = frozenset(
@@ -240,7 +241,7 @@ def _normalize_nbsp_spaces(node: Node) -> Node:
     """Replace NBSP indentation inside non-<pre> syntax highlighter blocks with plain spaces."""
     if node.tag == "#text":
         return replace(node, text=node.text.replace("\xa0", " ")) if "\xa0" in node.text else node
-    return _with_children(node, tuple(_normalize_nbsp_spaces(c) for c in node.children))
+    return with_children(node, tuple(_normalize_nbsp_spaces(c) for c in node.children))
 
 
 def _rows_of_table(table: Node) -> list[Node]:
@@ -416,7 +417,7 @@ def _unwrap_code_wrapper(node: Node, children: tuple[Node, ...]) -> Node:
     """Propagate language from a code wrapper and drop sibling badges/gutters/toolbars."""
     pres = [c for c in children if c.tag == "pre"]
     if len(pres) != 1:
-        return _with_children(node, children)
+        return with_children(node, children)
     pre = pres[0]
     wrapper_lang = language_from_attrs(node.attrs)
     if wrapper_lang and not language_from_attrs(pre.attrs):
@@ -432,7 +433,7 @@ def _unwrap_code_wrapper(node: Node, children: tuple[Node, ...]) -> Node:
             or (wrapper_lang and _is_decorative_lang_badge(child, effective_lang))
         ):
             kept.append(child)
-    return _with_children(node, tuple(kept))
+    return with_children(node, tuple(kept))
 
 
 def normalize_code_blocks(
@@ -464,4 +465,4 @@ def normalize_code_blocks(
     )
     if node.tag in {"div", "figure", "section"} and any(c.tag == "pre" for c in children):
         return _unwrap_code_wrapper(node, children)
-    return _with_children(node, children)
+    return with_children(node, children)

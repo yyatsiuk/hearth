@@ -18,7 +18,8 @@ of its own is left alone.
 
 from __future__ import annotations
 
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 
 # AP News marks empty header and trending strips `role=main` before its story's region
 # (news-apnews-webb); a region with less than this share of the page's text is not one.
@@ -58,7 +59,7 @@ def _wrapper(first: tuple[Node, ...], later: tuple[Node, ...]) -> Node | None:
 
 def _without(node: Node, dropped: frozenset[int]) -> Node:
     children = tuple(_without(c, dropped) for c in node.children if id(c) not in dropped)
-    return _with_children(node, children)
+    return with_children(node, children)
 
 
 def prune_appended_pages(root: Node) -> tuple[Node, int]:

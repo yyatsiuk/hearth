@@ -10,7 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 from hearth.engine.extract.structured_data import ld_documents
-from hearth.engine.snapshot.page import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import PageSnapshot, walk
 from hearth.models import Document
 from hearth.offers.cars.contracts import ReadTarget, Ref, Row
 from hearth.offers.homes.contracts import HomeQuery

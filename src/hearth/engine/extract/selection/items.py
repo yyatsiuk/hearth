@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 
 from hearth.engine.extract.drawn_tables import is_row
 from hearth.engine.extract.selection.controls import Position, role, visible
-from hearth.engine.snapshot.page import Node, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node, walk
 
 _LINKS = ("aria-controls", "aria-owns")
 _REFERENCES = (*_LINKS, "aria-labelledby", "aria-describedby", "form")

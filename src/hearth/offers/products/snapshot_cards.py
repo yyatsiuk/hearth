@@ -8,7 +8,8 @@ pieces keep their order and boundaries, which the page's Markdown loses on some 
 import re
 from collections.abc import Iterator
 
-from hearth.engine.snapshot.page import Node, PageSnapshot, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.offers.products.contracts import Card
 
 _SKIP = frozenset(("script", "style", "noscript", "svg", "template", "head"))

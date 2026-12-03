@@ -1,13 +1,18 @@
 """Evidence that the article shown to this reader ends at a subscription boundary."""
 
+from __future__ import annotations
+
 import re
 from collections.abc import Iterator, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hearth.engine.detect.verdict import TEASER_UNITS
-from hearth.engine.extract.story_lists import is_article_body
+from hearth.engine.detect.constants import TEASER_UNITS
+from hearth.engine.extract.article_body import is_article_body
 from hearth.engine.extract.structured_data import ld_documents, ld_items, schema_types
-from hearth.engine.snapshot.page import Node, PageSnapshot, text_content
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot.page import Node, PageSnapshot
+from hearth.engine.snapshot.dom import text_content
 from hearth.engine.urls import clean_url
 
 # Complete the whole label. A subscription link in the masthead is common on free pages.

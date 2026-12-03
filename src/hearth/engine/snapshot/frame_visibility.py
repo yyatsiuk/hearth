@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 
 from playwright.async_api import CDPSession, Error
 
+from hearth.engine.snapshot.dom import revealable
+
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import Node
 
@@ -23,8 +25,6 @@ class FrameOwners:
 def _owner_paths(
     root: Node, inherited_reveal: bool
 ) -> tuple[dict[int, tuple[Node, ...]], frozenset[int], frozenset[int]]:
-    # Snapshot imports frame capture; resolve its distiller dependency only at capture time.
-    from hearth.engine.extract.distiller import _revealable  # noqa: PLC0415
 
     owners: dict[int, tuple[Node, ...]] = {}
     protected: set[int] = set()
@@ -34,7 +34,7 @@ def _owner_paths(
         node, ancestors, reveal = pending.pop()
         # These semantic nodes pass their reveal protection to children in _visible_tree.
         reveal = (
-            reveal or _revealable(node) or node.tag in {"math", "semantics", "annotation", "input"}
+            reveal or revealable(node) or node.tag in {"math", "semantics", "annotation", "input"}
         )
         path = ancestors if reveal else (*ancestors, node)
         if node.tag in {"frame", "iframe"} and node.backend_node_id is not None:

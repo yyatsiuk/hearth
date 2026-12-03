@@ -21,15 +21,16 @@ from __future__ import annotations
 
 import re
 
+from hearth.engine.extract.article_body import is_article_body
 from hearth.engine.extract.story_lists import (
     _BODY_MIN,
     _may_contain_replies,
     _prose,
     _title,
     declares_article,
-    is_article_body,
 )
-from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, walk
+from hearth.engine.snapshot.dom import with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 
 # Containers that can hold an article's text; a span or link named "post-text" is no body.
 _BODY_TAGS = frozenset({"div", "section", "article", "main"})
@@ -106,7 +107,7 @@ def _after(node: Node, title: int | None) -> tuple[Node | None, int]:
         removed += count
         if kept is not None:
             children.append(kept)
-    return _with_children(node, tuple(children)), removed
+    return with_children(node, tuple(children)), removed
 
 
 def _cut(node: Node, path: tuple[Node, ...], title: int | None) -> tuple[Node, int]:
@@ -129,7 +130,7 @@ def _cut(node: Node, path: tuple[Node, ...], title: int | None) -> tuple[Node, i
                 children.append(after)
         else:
             children.append(child)
-    return _with_children(node, tuple(children)), removed
+    return with_children(node, tuple(children)), removed
 
 
 def prune_article_tail(root: Node, snapshot: PageSnapshot) -> tuple[Node, int]:

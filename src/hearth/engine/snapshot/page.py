@@ -19,6 +19,7 @@ from hearth.engine.browser.cdp_reply import send_unwrapped
 from hearth.engine.browser.numeric_settle import NumberReading
 from hearth.engine.snapshot.articles import ArticleHistory, restore_articles
 from hearth.engine.snapshot.deferred import restore_hidden_styles
+from hearth.engine.snapshot.dom import flatten_dom, with_children
 from hearth.engine.snapshot.frames import attach_frames
 from hearth.engine.snapshot.selection_values import input_kind, input_value
 
@@ -90,20 +91,6 @@ def walk(node: Node) -> Iterator[Node]:
         stack.extend(reversed(item.children))
 
 
-def text_content(node: Node) -> str:
-    if not node.children:
-        return node.text
-    parts: list[str] = []
-    stack = [node]
-    while stack:
-        item = stack.pop()
-        if item.text:
-            parts.append(item.text)
-        if item.children:
-            stack.extend(reversed(item.children))
-    return "".join(parts)
-
-
 def subtree_stats(node: Node) -> SubtreeStats:
     """Share descendant counts between containers in a depth-bounded snapshot.
 
@@ -135,54 +122,6 @@ def subtree_stats(node: Node) -> SubtreeStats:
     stats = SubtreeStats(chars, leading, trailing, anchors, anchor_chars, nodes)
     object.__setattr__(node, "_stats", stats)
     return stats
-
-
-def _with_children(node: Node, children: tuple[Node, ...]) -> Node:
-    if len(children) == len(node.children) and all(
-        child is original for child, original in zip(children, node.children, strict=True)
-    ):
-        return node
-    return replace(node, children=children)
-
-
-def _flat_text(root: Node) -> tuple[Node, ...]:
-    """Retain deep prose in document order without bringing hidden/script text into view."""
-    result: list[Node] = []
-    pending = [(root, False)]
-    while pending:
-        node, reveal = pending.pop()
-        reveal = reveal or node.tag == "details" or node.attrs.get("role") == "tabpanel"
-        if node.tag in {"script", "style", "template", "noscript", "head"}:
-            continue
-        hidden = (
-            node.styles.get("display") == "none"
-            or node.styles.get("visibility") in {"hidden", "collapse"}
-            or (node.styles.get("opacity") == "0" and not node.was_visible)
-        )
-        if hidden and not reveal:
-            continue
-        if node.text:
-            result.append(replace(node, tag="#text", children=()))
-        pending.extend((child, reveal) for child in reversed(node.children))
-    return tuple(result)
-
-
-def flatten_dom(root: Node) -> Node:
-    """Bound recursive consumers while keeping text beyond the supported DOM depth."""
-    built: dict[int, Node] = {}
-    pending = [(root, 0, False)]
-    while pending:
-        node, depth, visited = pending.pop()
-        if depth >= 127 and node.children:
-            built[id(node)] = replace(
-                node, children=tuple(text for child in node.children for text in _flat_text(child))
-            )
-        elif visited:
-            built[id(node)] = _with_children(node, tuple(built[id(c)] for c in node.children))
-        else:
-            pending.append((node, depth, True))
-            pending.extend((child, depth + 1, False) for child in reversed(node.children))
-    return built[id(root)]
 
 
 class _NodeData(BaseModel):
@@ -537,7 +476,7 @@ def _mark_visible(
         for child in root.children
     )
     if observed == root.was_visible:
-        return _with_children(root, children)
+        return with_children(root, children)
     return replace(root, was_visible=observed, children=children)
 
 
