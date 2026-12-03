@@ -10,7 +10,7 @@ from hearth.daemon.search_sources import SearchSources
 from hearth.engine.adapters.official_sec_query import filing_query
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
-from hearth.search_output import _listing
+from hearth.search.output import _listing
 from hearth.temporal import requested_period
 from tests.unit.engine.test_pr_direct_security import Peer
 

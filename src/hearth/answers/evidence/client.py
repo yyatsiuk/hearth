@@ -28,8 +28,8 @@ from hearth.daemon.schemas import (
 from hearth.engine.urls import with_https
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.reading.window import NAMED_PACING_S
-from hearth.result_copies import collapse
 from hearth.search.parsing import site_filter
+from hearth.search.result_copies import collapse
 
 log = logging.getLogger(__name__)
 # Past `wait_s`, for a reply already on its way: the daemon ends its reads by `wait_s` itself.

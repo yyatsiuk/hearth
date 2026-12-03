@@ -22,8 +22,8 @@ from hearth.daemon.schemas import SearchRequest
 from hearth.models import SearchOptions
 from hearth.search import EngineOutcome, SearxngClient, _late
 from hearth.search.fusion import EngineList
+from hearth.search.output import render_search
 from hearth.search.parsing import RawResult, SearchPayload
-from hearth.search_output import render_search
 
 ENGINES = ("duckduckgo web", "yandex", "yahoo", "naver")
 STATES = ("ok", "failed", "timeout", "slow", "suspended", "off-topic", "empty")

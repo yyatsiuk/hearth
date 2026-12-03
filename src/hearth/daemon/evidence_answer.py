@@ -35,13 +35,13 @@ from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import table_url
-from hearth.result_copies import collapse
 from hearth.runtime_reading import runtime_key
 from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
 from hearth.search.comparison import comparison_queries
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import site_content_words, site_filter, site_word_match
+from hearth.search.result_copies import collapse
 from hearth.search.topic import off_topic_engines
 
 # The results offered to the reads, as `evidence_client.CANDIDATES`.

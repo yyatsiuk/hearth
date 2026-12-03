@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
 from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
-from hearth.snippet_parts import DATES, split
+from hearth.search.snippet_parts import DATES, split
 from hearth.temporal import search_dates
 
 

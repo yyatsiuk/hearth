@@ -4,8 +4,8 @@ from datetime import date
 
 from hearth.models import SearchResponse, SearchResult
 from hearth.search.fusion import FusedResult
+from hearth.search.output import render_search
 from hearth.search.ranker import rank
-from hearth.search_output import render_search
 from hearth.temporal import listing_dates, requested_period
 
 

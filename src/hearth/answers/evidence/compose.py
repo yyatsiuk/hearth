@@ -53,7 +53,7 @@ from hearth.engine.table_excerpt import excerpt as table_excerpt
 from hearth.models import Document, SearchResponse
 from hearth.output.document import _delimiters, _line
 from hearth.output.table_hints import row_hints
-from hearth.result_copies import page_key
+from hearth.search.result_copies import page_key
 
 
 def _quote_text(text: str) -> str:

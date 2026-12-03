@@ -59,7 +59,7 @@ from hearth.output.render import (
 )
 from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing
-from hearth.search_output import render_search_json
+from hearth.search.output import render_search_json
 
 try:
     _SETTINGS: Settings | None = Settings()

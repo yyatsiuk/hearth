@@ -7,7 +7,7 @@ from hearth.answers.evidence.bodies import own_body
 from hearth.engine.content import has_cjk
 from hearth.match_text import compatible
 from hearth.models import SearchResult
-from hearth.result_copies import page_key
+from hearth.search.result_copies import page_key
 
 # Only match at a clause boundary, skipping quoted examples and meaningful parentheticals.
 _FIELDS = r"(?:source|citation|reference|wording|link)s?"

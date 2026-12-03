@@ -24,7 +24,7 @@ from hearth.answers.evidence.release_dates import (
 from hearth.answers.evidence.subjects import Witness, by_subject
 from hearth.answers.passages.table_headers import cells
 from hearth.answers.passages.tables import Question as TableQuestion
-from hearth.result_copies import page_key
+from hearth.search.result_copies import page_key
 
 _UNITS = {
     "kg": r"kg|kilograms?",

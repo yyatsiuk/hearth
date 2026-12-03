@@ -39,7 +39,7 @@ from hearth.answers.passages.ranking import (
 from hearth.answers.passages.tables import Question as TableQuestion
 from hearth.answers.passages.tables import row_priority
 from hearth.answers.passages.units import Unit
-from hearth.result_copies import page_key
+from hearth.search.result_copies import page_key
 
 
 @dataclass(frozen=True, slots=True)

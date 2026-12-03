@@ -46,10 +46,10 @@ from hearth.output.sections import fence_after_line
 from hearth.policy.gate import normalize_url
 from hearth.policy.host_pause import pause_receipt
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
-from hearth.result_copies import page_key
 from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, engine_choice_note
+from hearth.search.output import _health, format_warning
+from hearth.search.result_copies import page_key
 from hearth.search.words import tokens
-from hearth.search_output import _health, format_warning
 from hearth.temporal import (
     RequestPeriod,
     document_dates,

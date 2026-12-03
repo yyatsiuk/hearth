@@ -27,9 +27,9 @@ from hearth.answers.records.runtime import asked
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.result_copies import page_key
 from hearth.runtime_reading import LIFETIME_S, as_document, companion, report, runtime_key
 from hearth.runtime_releases import SPECS
+from hearth.search.result_copies import page_key
 
 log = logging.getLogger(__name__)
 

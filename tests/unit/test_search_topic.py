@@ -16,9 +16,9 @@ from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
 from hearth.search.fusion import EngineList
+from hearth.search.output import render_batch_search, render_search
 from hearth.search.parsing import RawResult
 from hearth.search.topic import content_terms, off_topic_engines
-from hearth.search_output import render_batch_search, render_search
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_caller_hints import _check
 

@@ -3,7 +3,7 @@
 import unicodedata
 
 from hearth.models import EngineHealth, SearchResponse
-from hearth.result_copies import page_key
+from hearth.search.result_copies import page_key
 from hearth.search.topic import OFF_TOPIC, content_terms, matches_topic
 
 # In evals/search/scripts-r1.csv both engines supplied CJK pages. Yandex carried the

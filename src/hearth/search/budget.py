@@ -5,7 +5,7 @@ import json
 from hearth.caller import words
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
 from hearth.output.render import _slice
-from hearth.snippet_parts import PASSAGE_CHARS, SnippetParts, joined, split
+from hearth.search.snippet_parts import PASSAGE_CHARS, SnippetParts, joined, split
 
 QUERY_BUDGET_BYTES = 1_000_000
 DOCUMENT_EXCERPT_CHARS = 6000

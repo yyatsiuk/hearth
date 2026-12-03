@@ -30,9 +30,9 @@ from hearth.models import SearchOptions
 from hearth.search import EngineOutcome, SearxngClient
 from hearth.search.features import listing_features, page_features
 from hearth.search.fusion import EngineList, fuse
+from hearth.search.output import render_search
 from hearth.search.parsing import engine_query
 from hearth.search.ranker import model_applies, packaged_model, unasked
-from hearth.search_output import render_search
 
 PANEL = Path(__file__).resolve().parents[1] / "search" / "official-first.yaml"
 RANKING_CASES = {

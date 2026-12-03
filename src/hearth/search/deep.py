@@ -17,7 +17,7 @@ from hearth.ports import ScrapeEngine
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
-from hearth.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined
+from hearth.search.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined
 from hearth.temporal import document_period, permalink_day, requested_period, search_dates
 
 logger = logging.getLogger(__name__)

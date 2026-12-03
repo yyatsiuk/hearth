@@ -19,8 +19,8 @@ from hearth.search.health import (
     SLOW_PREFIX,
     engine_choice_note,
 )
+from hearth.search.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
 from hearth.search.topic import OFF_TOPIC
-from hearth.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
 
 

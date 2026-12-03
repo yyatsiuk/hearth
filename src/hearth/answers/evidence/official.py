@@ -6,8 +6,8 @@ from contextvars import ContextVar
 from hearth.answers.evidence.query import words
 from hearth.engine.adapters.official_urls import target
 from hearth.models import SearchOptions, SearchResponse, SearchResult
-from hearth.result_copies import page_key
 from hearth.search.parsing import site_content_words, site_filter, site_word_match
+from hearth.search.result_copies import page_key
 
 _FILING = re.compile(
     r"https://www\.sec\.gov(/Archives/edgar/data/(\d{1,10})/(\d{18}))/[\w.-]+\.html?"

@@ -232,7 +232,7 @@ def test_literal_hint_options_in_renderers_are_registered_on_their_commands() ->
         ): "scrape outline batch-scrape search evidence",
         "output/batch": "batch-scrape scrape",
         "answers/evidence/compose": "evidence scrape",
-        "search_output search/budget": "search batch-search scrape",
+        "search/output search/budget": "search batch-search scrape",
         "output/render": "map batch-scrape crawl",
         "changes/target changes/render changes/latest": "changes scrape",
         "engine/job_board_line daemon/offer_jobs jobs/contracts": "offers/job",

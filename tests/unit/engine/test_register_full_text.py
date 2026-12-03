@@ -29,7 +29,7 @@ from hearth.output.render import save_document
 from hearth.ports import Admission
 from hearth.reading.focus import focused
 from hearth.search import SearxngClient
-from hearth.search_output import render_search
+from hearth.search.output import render_search
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 BASE = "https://www.federalregister.gov"

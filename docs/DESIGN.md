@@ -1221,7 +1221,7 @@ limit, failed site API or unavailable route counts as not read. When at least th
 half of those that came back fail, the cause is the machine, not the pages: those reads are
 not used and the reply warns. Each read result carries `Page: read, 1,840 words`, `Page:
 nearly empty, 12 words` or `Page: unreadable, blocked (...)`, its best passage (`Page
-passage:`, 1,200 characters) and its dates, in the snippet field (`snippet_parts.py`).
+passage:`, 1,200 characters) and its dates, in the snippet field (`search/snippet_parts.py`).
 
 ### Primary records in search
 
@@ -1236,7 +1236,7 @@ original reply.
 
 ### Evidence for a question
 
-`evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; each page is searched for the question’s subject when its own title or front matter supplies the citation. It drops listings that are copies of an earlier one (`result_copies.py`:
+`evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; each page is searched for the question’s subject when its own title or front matter supplies the citation. It drops listings that are copies of an earlier one (`search/result_copies.py`:
 the same address but for a referral parameter, fragment, scheme, trailing slash, a `.md` twin
 or an index file; `?ref=main` and `?amp=` stay distinct), and reads up to `pages` (5) of them,
 recognized publisher and government listings first, then search order, within the same deadline
@@ -1308,7 +1308,7 @@ and the reads in one request. Each time an engine answers, the lists so far are 
 page within the first `top` (3) results of `engines` (2) lists begins to be read, at most
 `most` (5) a call (one per host for a site-restricted search). When the search ends the final
 order decides which listings take the slots; an early read of a chosen page (matched by
-`result_copies.page_key`) keeps its place, the others stop. The reads' deadline is `wait_s`
+`search.result_copies.page_key`) keeps its place, the others stop. The reads' deadline is `wait_s`
 after the search ends. For a general search a second stop applies `[evidence_reply] after_s`
 (0.6 s) after the final order: the first-ranked page has a usable reading and the top ranks
 supply three; a question for a measurement, a release date or a named subdivision also needs

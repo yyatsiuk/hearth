@@ -3,8 +3,8 @@
 import re
 
 from hearth.models import Document, SearchResult
-from hearth.result_copies import page_key
 from hearth.search.features import host_kind
+from hearth.search.result_copies import page_key
 
 
 def page_kind(  # noqa: PLR0911 - one return per recognizable page type

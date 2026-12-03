@@ -45,7 +45,7 @@ from hearth.reading.focus import TABLE_RESULT_LIMIT, Focus, current_focus, table
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE, ReadTiming, timing_scope
 from hearth.reading.window import NAMED_PACING_S, TOP, Standing, named_until, waited_for
 from hearth.request_context import current_job, glancing, host_place, standing_in
-from hearth.result_copies import page_key
+from hearth.search.result_copies import page_key
 
 log = logging.getLogger(__name__)
 # Plain readings standing in are taken this long before the deadline, so that they come back
