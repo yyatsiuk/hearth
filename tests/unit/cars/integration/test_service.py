@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.models import Document
-from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, ReadTarget
+from hearth.offers.cars.contracts import Batch, CarArgumentError, CarQuery, Coverage, ReadTarget
 from hearth.offers.cars.registry import require_providers
 from hearth.offers.cars.render import render
-from hearth.offers.cars.service import CarArgumentError, research
+from hearth.offers.cars.service import research
 
 
 async def test_empty_salvage_search_names_the_observations_and_working_next_steps() -> None:
@@ -105,7 +105,7 @@ async def test_wall_stops_property_and_preserves_unrelated_read() -> None:
 
 
 async def test_one_followup_and_shared_two_page_host_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0.0)
     one = FixtureProvider("one", "one.example.com")
     two = FixtureProvider("two", "one.example.com", "/other")
 

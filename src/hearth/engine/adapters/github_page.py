@@ -18,7 +18,9 @@ from pydantic.alias_generators import to_camel
 
 from hearth.engine.content import ContentNode, ContentTree
 from hearth.engine.extract.markdown import to_markdown
-from hearth.engine.snapshot.page import Node, text_content, walk
+from hearth.engine.html import html_tree
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node, walk
 from hearth.models import ScrapeOptions
 
 log = logging.getLogger(__name__)
@@ -118,8 +120,5 @@ def readme_markdown(tree: ContentTree, rich_text: str | None, options: ScrapeOpt
     if node is not None:
         return to_markdown(ContentTree(node, tree.base_url, tree.diagrams), options)
     if rich_text:
-        # Imported here: the adapters' module imports documents, which imports this one.
-        from hearth.engine.adapters.common import html_tree  # noqa: PLC0415
-
         return to_markdown(html_tree(rich_text, tree.base_url), options)
     return None

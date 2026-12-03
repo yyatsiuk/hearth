@@ -23,15 +23,8 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from hearth.engine.snapshot.page import (
-    Node,
-    PageSnapshot,
-    Rect,
-    _with_children,
-    subtree_stats,
-    text_content,
-    walk,
-)
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, subtree_stats, walk
 from hearth.engine.urls import clean_url
 
 # The share of the page's text a text column holds (distill's main-container share).
@@ -113,7 +106,7 @@ def _prune(node: Node, path: tuple[Node, ...], box: Rect, page: str, base: str) 
             kept, count = _prune(child, (), box, page, base)
             children.append(kept)
             removed += count
-    return (_with_children(node, tuple(children)) if removed else node), removed
+    return (with_children(node, tuple(children)) if removed else node), removed
 
 
 def prune_side_lists(root: Node, snapshot: PageSnapshot, base: str) -> tuple[Node, int]:

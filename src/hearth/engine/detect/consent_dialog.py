@@ -5,7 +5,8 @@ from dataclasses import replace
 
 from hearth.engine.content import ContentNode, readable_text
 from hearth.engine.detect.verdict import LOADING_TEXT
-from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, walk
+from hearth.engine.snapshot.dom import with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 
 _CHOICE = re.compile(
     r"\b(?:accept|reject|decline|allow|agree|akzeptieren|ablehnen|einwilligen)\b", re.I
@@ -58,7 +59,7 @@ def without_consent(snapshot: PageSnapshot, nodes: tuple[Node, ...]) -> PageSnap
         return snapshot
 
     def strip(node: Node) -> Node:
-        return _with_children(node, tuple(strip(c) for c in node.children if id(c) not in dialogs))
+        return with_children(node, tuple(strip(c) for c in node.children if id(c) not in dialogs))
 
     return replace(snapshot, root=strip(snapshot.root))
 

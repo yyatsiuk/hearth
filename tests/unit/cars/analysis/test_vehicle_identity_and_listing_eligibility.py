@@ -7,7 +7,7 @@ from hearth.offers.cars.analysis.selection import miles_match
 from hearth.offers.cars.contracts import Batch, CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.offers.cars.marketplaces.provider import InventoryProvider
 from hearth.offers.cars.marketplaces.structured import InventoryDocument
-from hearth.offers.cars.service import _result
+from hearth.offers.cars.source_reads import _result
 
 _VIN = "000TEST023X000341"
 _FIRST = "https://www.autotrader.com/cars-for-sale/vehicle/410001"

@@ -27,7 +27,7 @@ from hearth.offers.cars.service import research
 async def test_only_an_empty_or_failed_search_page_gets_a_distinct_form(
     outcome: str, reads: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     q = CarQuery(kind="listings", make="Ford", model="F-150", zip="75201", radius_mi=50)
     seen = []
 
@@ -104,7 +104,7 @@ async def test_carmax_refusal_teardown_cannot_close_a_sibling_read() -> None:
 async def test_every_missed_generated_source_can_use_its_second_spelling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     q = CarQuery(kind="listings", make="Ford", model="F-150", years=(2019, 2022), zip="75201")
     seen: dict[str, list[str]] = {}
 
@@ -130,7 +130,7 @@ async def test_lithia_is_read_only_when_the_other_sources_found_under_twenty_car
     found: int, lithia_reads: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Lithia printed "0 Vehicles Matching" within 50 mi of 98101 and 75201 (2026-11-26).
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     q = CarQuery(kind="listings", make="Ford", model="F-150", zip="75201", radius_mi=50)
     lithia = next(p for p in require_providers() if p.key == "lithia")
     seen: list[str] = []

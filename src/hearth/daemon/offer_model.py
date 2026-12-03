@@ -5,10 +5,9 @@ import asyncio
 from hearth.daemon.offer_depreciation import depreciation_reply, exact_point
 from hearth.daemon.offer_reads import PublicReads
 from hearth.offers.cars import problems
-from hearth.offers.cars.contracts import CarQuery, Provider, _exact_json
+from hearth.offers.cars.contracts import CarArgumentError, CarQuery, Provider, _exact_json
 from hearth.offers.cars.cost import Assumptions, bind_cost_reader, ownership_cost, render_cost
 from hearth.offers.cars.reader import PublicReader
-from hearth.offers.cars.service import CarArgumentError
 from hearth.ports import ScrapeEngine
 from hearth.tools.reply import Reply
 

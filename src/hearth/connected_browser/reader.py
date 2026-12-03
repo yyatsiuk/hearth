@@ -4,7 +4,6 @@ import json
 from dataclasses import replace
 
 from hearth.connected_browser.identity import withhold_identity
-from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.protocol import Capture
 from hearth.engine.detect.form_checks import visitor_check_prompt
 from hearth.engine.detect.verdict import detect
@@ -12,6 +11,7 @@ from hearth.engine.document.assemble import from_snapshot, stats
 from hearth.engine.extract.product.listing import listing_text
 from hearth.engine.snapshot.page import Node, PageSnapshot, decode_snapshot, walk
 from hearth.models import Document, ScrapeOptions
+from hearth.origin import normalize_origin
 
 # A JSON string in Document.meta: a new model field would break running older clients.
 # The text reply never renders meta wholesale, so only JSON output carries it.

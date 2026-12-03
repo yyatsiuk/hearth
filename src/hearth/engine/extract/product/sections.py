@@ -1,7 +1,8 @@
 """Name a product region that has a heading and a demonstrably empty body slot."""
 
 from hearth.engine.extract.collapsed_panels import has_following_body
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}
 # An empty mount is positive evidence. A standalone heading may itself be content.
@@ -56,7 +57,7 @@ def prune_empty_product_sections(root: Node) -> tuple[Node, tuple[str, ...]]:
     }
 
     def prune(node: Node) -> Node:
-        return _with_children(node, tuple(prune(c) for c in node.children if id(c) not in missing))
+        return with_children(node, tuple(prune(c) for c in node.children if id(c) not in missing))
 
     if not missing:
         return root, ()

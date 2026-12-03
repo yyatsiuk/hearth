@@ -3,8 +3,8 @@
 import asyncio
 from collections.abc import Mapping
 
-from hearth.offers.cars.service import _Queue
-from hearth.offers.cars.source_reads import Read
+from hearth.offers.cars.contracts import Read
+from hearth.offers.cars.scheduler import _Queue
 from hearth.offers.products.category import CategoryQuery, CategoryReport, group
 from hearth.offers.products.owner import OwnerShops, hint
 from hearth.offers.products.service import _CALL_DEADLINE_S, notes, search_stores

@@ -5,10 +5,11 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from urllib.parse import parse_qs, urlsplit
 
-from hearth.connected_browser.catalog import product_target, public_shop
+from hearth.config.connected_browser.catalog import product_target, public_shop
 from hearth.engine.extract.page_completeness import visible
 from hearth.engine.extract.product.price import labelled_price, money, split_price
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 from hearth.engine.urls import clean_url
 
 _HEADING = re.compile(r"h[2-6]")
@@ -227,7 +228,7 @@ def _tail(node: Node, card: _Card, base: str, images: bool) -> Node | None:
     )
     if _HEADING.fullmatch(node.tag) and not any(_label(c) for c in children) and not node.text:
         return None
-    return _with_children(node, children)
+    return with_children(node, children)
 
 
 def _duplicate_alt(alt: str, title: str) -> bool:
@@ -261,7 +262,7 @@ def _row(card: _Card, base: str, images: bool) -> Node:
 
 def _runs(root: Node, cards: dict[int, _Card], base: str, images: bool) -> Node:
     if root.tag in _LISTS and all(c.tag == "li" or not _label(c) for c in root.children):
-        return _with_children(
+        return with_children(
             root,
             tuple(
                 _row(cards[id(node)], base, images) if id(node) in cards else node
@@ -280,14 +281,14 @@ def _runs(root: Node, cards: dict[int, _Card], base: str, images: bool) -> Node:
             children.append(child)
     if rows:
         children.append(Node("ul", attrs={CARD_LIST: "true"}, children=tuple(rows)))
-    result = _with_children(root, tuple(children))
+    result = with_children(root, tuple(children))
     return replace(result, tag="div") if root.tag in _LISTS else result
 
 
 def bind_result_cards(root: Node, base: str, images: bool = False) -> Node:
     if root.tag in _SCOPE or root.frame_url:
         return root
-    root = _with_children(
+    root = with_children(
         root, tuple(bind_result_cards(child, base, images) for child in root.children)
     )
     # Same-shaped adjacent records are the comparison unit. Each needs its own link and

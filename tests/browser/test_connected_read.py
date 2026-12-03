@@ -21,8 +21,8 @@ from tests.support import connected_settle, connected_update
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth.config import Settings
+from hearth.config.connected_browser import catalog
 from hearth.config.daemon_paths import paths
-from hearth.connected_browser import catalog
 from hearth.connected_browser import install as staging
 from hearth.connected_browser.install import install
 from hearth.connected_browser.protocol import Authorize, Capture, Hello

@@ -32,7 +32,7 @@ def test_every_search_command_takes_lang(
         sent.append(call)
         return Reply(text="fixture")
 
-    monkeypatch.setattr(cli, "reply_once", request)
+    monkeypatch.setattr("hearth.daemon.one_shot.reply_once", request)
     result = CliRunner().invoke(cli.app, [command, "плівка", *flags])
     assert result.exit_code == 0, result.output
     assert sent[0].arguments["lang"] == expected

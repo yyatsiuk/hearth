@@ -2,7 +2,8 @@
 
 from dataclasses import replace
 
-from hearth.engine.snapshot.page import Node, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node, walk
 
 
 def _has(node: Node, name: str) -> bool:

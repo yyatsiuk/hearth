@@ -10,6 +10,7 @@ import httpx
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search import SearxngClient
+from hearth.search.health import degraded
 from hearth.search.output import render_search
 from hearth.tools.caller import replying
 
@@ -116,7 +117,7 @@ async def test_two_contributors_fill_the_request_with_an_off_topic_engine_and_a_
     )
     response, _ = await ask(backend, wait_s=0.05, max_results=2)
     assert {r.engines for r in response.results} == {("one",), ("two",)}
-    assert not response.degraded
+    assert not degraded(response)
     for surface in ("cli", "mcp"):
         with replying(surface, "search"):
             rendered = render_search(response)

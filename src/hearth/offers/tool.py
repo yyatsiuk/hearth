@@ -14,9 +14,7 @@ from mcp.types import Tool
 from pydantic import StrictInt, StrictStr, ValidationError
 from starlette.responses import StreamingResponse
 
-from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
-from hearth.offers import CAR_TOPICS, offer_arguments, offer_family, offer_tool
 from hearth.offers.availability.types import CarClassInput, Kind, Order
 from hearth.offers.cars.contracts import (
     CarQuery,
@@ -27,6 +25,8 @@ from hearth.offers.cars.contracts import (
     report_json,
 )
 from hearth.offers.cars.contracts import Kind as CarKind
+from hearth.offers.schema import CAR_TOPICS, offer_arguments, offer_family, offer_tool
+from hearth.tools.registration import ToolResult
 from hearth.tools.reply import Reply, ReplyCall
 
 _family = ToolManager()
@@ -93,10 +93,11 @@ async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     arguments.pop("vins")
     if limit is None:
         arguments["limit"] = 10 if kind == "listings" else 5
+    from hearth.offers.cars.contracts import CarArgumentError  # noqa: PLC0415
     from hearth.offers.cars.reader import PublicReader, argument_error  # noqa: PLC0415
     from hearth.offers.cars.registry import require_providers  # noqa: PLC0415
     from hearth.offers.cars.render import render  # noqa: PLC0415
-    from hearth.offers.cars.service import CarArgumentError, research  # noqa: PLC0415
+    from hearth.offers.cars.service import research  # noqa: PLC0415
 
     call = current.get()
     try:

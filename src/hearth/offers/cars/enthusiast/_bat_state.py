@@ -6,7 +6,8 @@ from collections.abc import Iterator
 from html import unescape
 from urllib.parse import urlsplit
 
-from hearth.engine.snapshot.page import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import PageSnapshot, walk
 from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery
 from hearth.offers.cars.enthusiast._evidence import event

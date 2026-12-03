@@ -2,7 +2,7 @@
 
 import unicodedata
 
-from hearth.models import EngineHealth, SearchResponse
+from hearth.models import EngineHealth, SearchResponse, SearchStatus
 from hearth.search.result_copies import page_key
 from hearth.search.topic import OFF_TOPIC, content_terms, matches_topic
 
@@ -94,3 +94,13 @@ def coverage_issues(response: SearchResponse) -> tuple[str, ...]:
             f"all requested engines with measured coverage for this script failed ({names})"
         )
     return tuple(issues)
+
+
+def degraded(response: SearchResponse) -> bool:
+    return bool(coverage_issues(response))
+
+
+def status(response: SearchResponse) -> SearchStatus:
+    if response.failed:
+        return "error"
+    return ("degraded" if degraded(response) else "ok") if response.results else "empty"

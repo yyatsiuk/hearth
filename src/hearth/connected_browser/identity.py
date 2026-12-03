@@ -15,7 +15,7 @@ replaced where a line or widget states it, with the words around it kept
 import re
 from dataclasses import dataclass, replace
 
-from hearth.connected_browser.catalog import identity_markers, place_markers, public_shop
+from hearth.config.connected_browser.catalog import identity_markers, place_markers, public_shop
 from hearth.connected_browser.identity_markers import generic_markers
 from hearth.connected_browser.identity_words import Kind, classify, identifying_attribute
 from hearth.engine.extract.place.own import withhold_own_place

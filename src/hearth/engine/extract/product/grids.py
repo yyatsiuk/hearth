@@ -13,7 +13,8 @@ from hearth.engine.extract.product.price import money
 from hearth.engine.extract.product.text_price import amounts
 from hearth.engine.extract.result_cards import CARD_ITEM
 from hearth.engine.extract.structured_data import schema_types
-from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 
 MAX_CARDS_SHOWN = 3
@@ -214,7 +215,7 @@ def _distinct_cards(peers: tuple[Node, ...], base: str) -> bool:
 
 
 def _strip(node: Node, ids: set[int]) -> Node:
-    return _with_children(node, tuple(_strip(c, ids) for c in node.children if id(c) not in ids))
+    return with_children(node, tuple(_strip(c, ids) for c in node.children if id(c) not in ids))
 
 
 def _grid_title(node: Node) -> bool:

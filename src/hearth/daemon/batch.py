@@ -13,7 +13,6 @@ from urllib.parse import urlsplit
 from hearth.config import Settings
 from hearth.connected_browser import quota
 from hearth.connected_browser.after_check import AfterCheck, BulkAfterCheck
-from hearth.connected_browser.origins import normalize_connected_url
 from hearth.connected_browser.service import After, ConnectedBrowser
 from hearth.crawl.run import page_filename
 from hearth.daemon.batch_protocol import BATCH_LIMIT_S
@@ -28,6 +27,7 @@ from hearth.engine.ladder.sibling_refusals import (
 from hearth.engine.ladder.signed_in import SignedIn, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOptions
+from hearth.origin import normalize_connected_url
 from hearth.output.render import allowed_roots, claim_directory, resolve_output, write_index
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import focused, table_url

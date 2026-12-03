@@ -9,8 +9,9 @@ import httpx
 from hearth.config import Settings
 from hearth.egress.guarded import GuardedTransport
 from hearth.models import BlockInfo, DocStats, Document, ScrapeOptions, Status
-from hearth.policy.gate import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate
 from hearth.ports import DocumentCache, Gatekeeper
+from hearth.text.urls import normalize_url
 
 
 class Links(HTMLParser):

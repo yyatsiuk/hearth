@@ -17,7 +17,7 @@ from hearth.models import Document, Frozen, ScrapeOptions
 from hearth.offers.cars.contracts import Ref
 from hearth.offers.cars.history.observations import _DATE, day_from, visible_lines
 from hearth.offers.cars.marketplaces.cards import pieces
-from hearth.offers.cars.service import wall_status
+from hearth.offers.cars.source_reads import wall_status
 from hearth.offers.cars.vin import normalize_vin
 from hearth.ports import ScrapeEngine
 from hearth.request_context import original_public, request_scope

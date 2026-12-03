@@ -15,6 +15,7 @@ from hearth.egress.context import route_scope
 from hearth.models import PageRead, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
+from hearth.search.health import status as search_status
 from tests.support.fake_engine import page
 from tests.unit.test_fallback_policy import public_dns
 from tests.unit.test_fallback_router import Provider, Reader
@@ -39,7 +40,7 @@ async def test_attachment_is_absent_on_disk(tmp_path: Path, tier: str, status: s
     )
     item = listing().results[0].model_copy(update={"document": doc})
     response = SearchResponse(query=QUERY, results=(item,))
-    await cache.put_search(QUERY, options, response)
+    await cache.put_search(QUERY, options, response, status_of=search_status)
     with closing(sqlite3.connect(cache.path)) as conn:
         (payload,) = conn.execute("SELECT payload FROM searches").fetchone()
     assert marker not in payload
@@ -56,7 +57,9 @@ async def test_page_derived_excerpt_or_date_is_absent_on_disk(tmp_path: Path) ->
         (SearchOptions(deep=True), read),
         (SearchOptions(time_range="week"), SearchResult(url=URL, title=QUERY, snippet=marker)),
     ):
-        await cache.put_search(QUERY, opts, SearchResponse(query=QUERY, results=(item,)))
+        await cache.put_search(
+            QUERY, opts, SearchResponse(query=QUERY, results=(item,)), status_of=search_status
+        )
         assert await cache.get_search(QUERY, opts) is None
     with closing(sqlite3.connect(cache.path)) as conn:
         payloads = conn.execute("SELECT payload FROM searches").fetchall()
@@ -68,7 +71,7 @@ async def test_search_cache_separates_route_partitions(tmp_path: Path) -> None:
     cache = SQLiteCache(tmp_path / "cache.db")
     options = SearchOptions(max_results=1)
     with route_scope("direct", "fixture-a"):
-        await cache.put_search(QUERY, options, listing())
+        await cache.put_search(QUERY, options, listing(), status_of=search_status)
         assert await cache.get_search(QUERY, options)
     with route_scope("direct", "fixture-b"):
         assert await cache.get_search(QUERY, options) is None
@@ -132,7 +135,7 @@ async def test_failed_batch_item_has_error_status() -> None:
         (result,) = await client.batch_search((QUERY,))
     finally:
         await client.close()
-    assert result.failed and result.status == "error"
+    assert result.failed and search_status(result) == "error"
     assert result.error and "RuntimeError" in result.error and "private fixture" not in result.error
     assert result.warnings == (result.error,)
 

@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from hearth.connected_browser.catalog import public_product, public_shop
+from hearth.config.connected_browser.catalog import public_product, public_shop
 from hearth.engine.archive import wayback
 from hearth.engine.content import plain
 from hearth.engine.extract.product.data import Item, ProductData, objects, product_data, scalar
@@ -25,7 +25,9 @@ from hearth.engine.extract.product.text_price import (
     shows_price,
 )
 from hearth.engine.extract.structured_data import schema_types
-from hearth.engine.snapshot.page import PageSnapshot, text_content
+from hearth.engine.html import html_tree
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import PageSnapshot
 
 _MAX_OFFERS = 5
 # The page's data has no price for the item, yet its text shows amounts: they may be the
@@ -263,8 +265,6 @@ def _description(value: object) -> str:
     text = scalar(value)
     if re.search(r"<(?:p|ul|div|span|br|li)\b", text, re.I):
         # The HTML fragment parser used by API readers drops active content.
-        from hearth.engine.adapters.common import html_tree  # noqa: PLC0415 - imports documents
-
         try:
             text = plain(html_tree(text[:32000], "").root)
         except (ValueError, AssertionError):

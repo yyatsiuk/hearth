@@ -15,13 +15,14 @@ from urllib.parse import urldefrag, urljoin, urlsplit, urlunsplit
 from playwright.async_api import CDPSession, Error, Page, Route, WebSocketRoute
 from pydantic import BaseModel
 
+from hearth.cleanup import finish_cleanup
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.browser import BrowserRouting
 from hearth.egress.errors import EgressUnavailable, OriginRefused
 from hearth.engine.browser.ad_hosts import AdBlock
 from hearth.engine.browser.attachments import PendingAttachments
 from hearth.engine.browser.cdp_targets import Session, TargetGuard
-from hearth.engine.browser.driver import _bounded_close, _finish_cleanup
+from hearth.engine.browser.driver import _bounded_close
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.table.archive import size_text
@@ -161,7 +162,7 @@ class BrowserFetch:
         try:
             await self._setup()
         except BaseException:
-            await _finish_cleanup(self._cleanup())
+            await finish_cleanup(self._cleanup())
             raise
         return self
 
@@ -180,7 +181,7 @@ class BrowserFetch:
         try:
             self._browser_session = await asyncio.shield(opening)
         except asyncio.CancelledError:
-            await _finish_cleanup(self._attachments.discard(opening))
+            await finish_cleanup(self._attachments.discard(opening))
             raise
         info = await self.session.send("Target.getTargetInfo")
         await self._targets.block_shared_workers(
@@ -209,7 +210,7 @@ class BrowserFetch:
         self._site_done()
         if self._feedback and not self._observed and len(exc) > 1:
             self._feedback.failure(exc[1] if isinstance(exc[1], BaseException) else None)
-        await _finish_cleanup(self._cleanup())
+        await finish_cleanup(self._cleanup())
 
     async def _cleanup(self) -> None:
         # Keep admission active until the throwaway context can no longer issue requests.

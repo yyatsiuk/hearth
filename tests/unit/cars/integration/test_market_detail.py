@@ -7,7 +7,7 @@ import pytest
 from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery, ReadTarget
 from hearth.offers.cars.registry import require_providers
-from hearth.offers.cars.service import _result
+from hearth.offers.cars.source_reads import _result
 
 
 @pytest.mark.parametrize(

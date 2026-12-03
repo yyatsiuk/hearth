@@ -26,7 +26,6 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     SearchRequest,
 )
-from hearth.daemon.tool_registry import tool
 from hearth.daemon.tool_support import current
 from hearth.models import (
     BrowserChoice,
@@ -59,6 +58,7 @@ from hearth.output.render import (
 from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing
 from hearth.search.output import render_search_json
+from hearth.tools import tool
 from hearth.tools.reply import Reply
 
 try:

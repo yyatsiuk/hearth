@@ -4,6 +4,8 @@ import pytest
 from hearth.config import SearchSettings
 from hearth.models import Document, ScrapeOptions, SearchOptions
 from hearth.search import SearxngClient
+from hearth.search.health import degraded
+from hearth.search.health import status as search_status
 from hearth.search.output import render_search
 from hearth.search.parsing import PLAIN_WORDS_ENGINE, routed_options
 from tests.support.fake_engine import FakeEngine, page
@@ -149,8 +151,8 @@ async def test_empty_results_preserve_failed_engine_health() -> None:
     client = SearxngClient(transport=httpx.MockTransport(backend))
     try:
         result = await client.search("q", SearchOptions(engines="a,b"))
-        assert result.degraded and not result.results
-        assert result.status == "empty"
+        assert degraded(result) and not result.results
+        assert search_status(result) == "empty"
         assert [(engine.name, engine.ok) for engine in result.engines] == [
             ("a", True),
             ("b", False),
@@ -170,7 +172,7 @@ async def test_connection_failure_is_a_value(failure: type[httpx.TransportError]
     try:
         result = await client.search("q", SearchOptions(engines="a"))
         assert not result.results
-        assert result.status == "error"
+        assert search_status(result) == "error"
         assert "Status: ERROR" in render_search(result)
         assert "Zero results." not in render_search(result)
         warning = " ".join(result.warnings)
@@ -188,7 +190,7 @@ async def test_a_backend_that_answers_no_request_is_an_error(answer: httpx.Respo
     client = SearxngClient(transport=httpx.MockTransport(lambda request: answer))
     try:
         result = await client.search("q", SearchOptions(engines="a,b"))
-        assert result.status == "error"
+        assert search_status(result) == "error"
         rendered = render_search(result)
         assert rendered.startswith("Status: ERROR\nSearch backend returned an invalid or failed")
         assert "Zero results." not in rendered

@@ -25,7 +25,16 @@ from hearth.offers.cars.analysis.market_model import (
     project_depreciation,
 )
 from hearth.offers.cars.analysis.selection import price
-from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget, Ref, Row
+from hearth.offers.cars.contracts import (
+    Batch,
+    CarQuery,
+    Coverage,
+    Provider,
+    Read,
+    ReadTarget,
+    Ref,
+    Row,
+)
 from hearth.offers.cars.cost.carmax import CARMAX
 from hearth.offers.cars.cost.curve import Curve, Listing, depreciation_curve, typical_mileage_sample
 from hearth.offers.cars.cost.models import CostLine, Vehicle
@@ -41,7 +50,7 @@ from hearth.offers.cars.dealers.addresses import address as retail_address
 from hearth.offers.cars.marketplaces.addresses import address
 from hearth.offers.cars.marketplaces.listings import for_vehicle
 from hearth.offers.cars.model_variants import variant_split
-from hearth.offers.cars.service import Read, research
+from hearth.offers.cars.service import research
 from hearth.offers.cars.vin import normalize_vin
 
 _MARKETPLACES = ("autotempest", "autotrader", "truecar", "autolist", "cargurus")

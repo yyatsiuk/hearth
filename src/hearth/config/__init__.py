@@ -29,6 +29,13 @@ from pydantic_settings import (
 
 from hearth.config.child import configured_path
 from hearth.config.child import hearth_home as hearth_home
+from hearth.config.connected_browser.limits import (
+    ConnectedProductPages,
+    ConnectedReadLimit,
+    ConnectedShop,
+    SiteLimit,
+)
+from hearth.config.connected_browser.protected import AnySiteSettings
 from hearth.config.policy_files import (
     HostPolicy,
     PolicyError,
@@ -42,15 +49,9 @@ from hearth.config.policy_files import (
     policy_token,
 )
 from hearth.config.tuning import TuningSection, log_once
-from hearth.connected_browser.limits import (
-    ConnectedProductPages,
-    ConnectedReadLimit,
-    ConnectedShop,
-    SiteLimit,
-)
-from hearth.connected_browser.protected import AnySiteSettings
 from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
 from hearth.fallback.settings import FallbackSettings
+from hearth.origin import normalize_origin
 from hearth.tools.sets import DEFAULT_TOOL_SET, ToolSet
 
 __all__ = [
@@ -240,9 +241,6 @@ class MCPSettings(_Section):
 
 
 def _exact_origins(values: tuple[str, ...]) -> tuple[str, ...]:
-    # The URL normalizer also uses policy, which imports these settings.
-    from hearth.connected_browser.origins import normalize_origin  # noqa: PLC0415
-
     for value in values:
         if normalize_origin(value) != value:
             raise ValueError("Use a canonical HTTP(S) origin with no trailing slash or path")

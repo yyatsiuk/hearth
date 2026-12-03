@@ -6,13 +6,12 @@ from decimal import Decimal
 
 from hearth.models import Document
 from hearth.offers.cars.analysis.evidence import claims, number, numeric
-from hearth.offers.cars.contracts import CarQuery, Coverage, Provider, ReadTarget
+from hearth.offers.cars.contracts import CarQuery, Coverage, Provider, Read, ReadTarget
 from hearth.offers.cars.cost.maintenance import MAINTENANCE, maintenance_url
 from hearth.offers.cars.cost.models import Assumptions, CostLine
 from hearth.offers.cars.cost.prices import REPAIRPAL, repairpal_url
 from hearth.offers.cars.cost.reader import failure, fetch
 from hearth.offers.cars.model_variants import base_query, guide_note
-from hearth.offers.cars.service import Read
 
 type Outcome = CostLine | Coverage | None
 type Found = tuple[CarQuery, ReadTarget, Document | Coverage]

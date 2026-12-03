@@ -9,12 +9,11 @@ import pytest
 
 from hearth.daemon import offer_model, offer_reads
 from hearth.models import Document
-from hearth.offers.cars import service
-from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars import scheduler
+from hearth.offers.cars.contracts import CarArgumentError, CarQuery
 from hearth.offers.cars.problems import problem_years, render_problems
 from hearth.offers.cars.problems.service import _span
 from hearth.offers.cars.registry import require_providers
-from hearth.offers.cars.service import CarArgumentError
 
 STAMP = datetime(2026, 11, 26, tzinfo=UTC)
 VIN = "000TEST023X000341"
@@ -52,7 +51,7 @@ def overview(n, year):
 
 
 async def test_vin_uses_verified_year_neighbors_and_no_rereads(monkeypatch):
-    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+    monkeypatch.setattr(scheduler, "_SPACING_S", 0.0)
     seen = []
 
     async def read(t):
@@ -116,7 +115,7 @@ async def test_vin_uses_verified_year_neighbors_and_no_rereads(monkeypatch):
 
 
 async def test_refused_host_stops_and_unsold_year_is_unknown(monkeypatch):
-    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+    monkeypatch.setattr(scheduler, "_SPACING_S", 0.0)
     seen = []
 
     async def read(t):
@@ -145,7 +144,7 @@ def test_year_selection(bounds, first, last, focus):
 
 
 async def test_owner_quoting_a_dashboard_message_is_not_a_publisher_refusal(monkeypatch):
-    monkeypatch.setattr(service, "_SPACING_S", 0)
+    monkeypatch.setattr(scheduler, "_SPACING_S", 0)
 
     async def read(t):
         if t.source == "nhtsa_vehicle":
@@ -176,7 +175,7 @@ async def test_owner_quoting_a_dashboard_message_is_not_a_publisher_refusal(monk
 
 
 async def test_shared_trim_route_still_checks_base_product_and_compares_all_years(monkeypatch):
-    monkeypatch.setattr(service, "_SPACING_S", 0)
+    monkeypatch.setattr(scheduler, "_SPACING_S", 0)
 
     async def read(t):
         args = parse_qs(urlsplit(t.url).query)
@@ -249,7 +248,7 @@ def _series(t):
 
 
 async def test_problem_series_reads_every_requested_year_within_its_own_budget(monkeypatch):
-    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+    monkeypatch.setattr(scheduler, "_SPACING_S", 0.0)
     monkeypatch.setattr(offer_reads, "_SPACING_S", 0.0)
     hosts: Counter[str] = Counter()
 
@@ -276,7 +275,7 @@ async def test_problem_series_reads_every_requested_year_within_its_own_budget(m
 
 
 async def test_years_past_the_call_deadline_are_reported_not_reached(monkeypatch):
-    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+    monkeypatch.setattr(scheduler, "_SPACING_S", 0.0)
     never = asyncio.Event()
 
     async def read(t):
@@ -297,7 +296,7 @@ async def test_years_past_the_call_deadline_are_reported_not_reached(monkeypatch
 async def test_problem_replies_explain_conflicting_counts_and_hide_unused_legend(
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+    monkeypatch.setattr(scheduler, "_SPACING_S", 0.0)
 
     async def read(t):
         if t.source == "nhtsa_vehicle":

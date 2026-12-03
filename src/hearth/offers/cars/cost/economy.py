@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from hearth.offers.cars.analysis.evidence import label, numeric
-from hearth.offers.cars.contracts import CarQuery, Coverage, ReadTarget, Ref, Row
+from hearth.offers.cars.contracts import CarQuery, Coverage, Read, ReadTarget, Ref, Row
 from hearth.offers.cars.cost.models import Assumptions, CostLine, EnergyKind, Vehicle
 from hearth.offers.cars.cost.prices import EIA, ELECTRIC_URL, GAS_URL
 from hearth.offers.cars.cost.reader import failure, fetch
@@ -13,7 +13,6 @@ from hearth.offers.cars.official.common import label as official_label
 from hearth.offers.cars.official.economy import BASE, EPA
 from hearth.offers.cars.official.economy_catalog import catalog_records, catalog_target
 from hearth.offers.cars.official.vpic import VPIC
-from hearth.offers.cars.service import Read
 from hearth.structured.tree import Data, parse
 
 _NUMBERED = re.compile(re.escape(BASE) + r"[1-9][0-9]{0,6}")

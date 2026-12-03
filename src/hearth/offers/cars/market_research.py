@@ -4,8 +4,13 @@ from hearth.offers.cars.analysis import analyze, subjects
 from hearth.offers.cars.compare_gaps import CompareReport, compare_place, left_out
 from hearth.offers.cars.compare_hints import compare_targets
 from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget, Report, Row
+from hearth.offers.cars.market_reads import (
+    _market_selectors,
+    _MarketReads,
+    _named_market,
+    _vin_market,
+)
 from hearth.offers.cars.marketplaces.alternate import first_scope, retry_missed
-from hearth.offers.cars.service import _market_selectors, _MarketReads, _named_market, _vin_market
 
 
 async def _market_searches(

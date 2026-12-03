@@ -7,9 +7,10 @@ from urllib.parse import urlsplit
 
 from hearth.egress.credentials import ProxyCredentials, load_proxy_credentials
 from hearth.egress.errors import EgressUnavailable
-from hearth.policy.gate import PolicyGate, normalize_url, resolve_host
+from hearth.policy.gate import PolicyGate, resolve_host
 from hearth.ports import Gatekeeper
 from hearth.request_context import Job, current_job, request_scope
+from hearth.text.urls import normalize_url
 
 __all__ = [
     "ResolvedRoute",

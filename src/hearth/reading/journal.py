@@ -7,7 +7,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
@@ -21,7 +21,7 @@ import psutil
 from starlette.requests import Request
 
 from hearth.daemon.logging import private_log_opener
-from hearth.models import Document, SearchResponse
+from hearth.models import Document, SearchResponse, SearchStatus
 
 log = logging.getLogger(__name__)
 _NAME = re.compile(r"[a-zA-Z0-9_-]{1,80}")
@@ -284,7 +284,10 @@ def page_read(url: str) -> Iterator[Page]:
             _document(caller, url, page, doc, cached=doc.cached)
 
 
-async def record_search(work: Awaitable[SearchResponse]) -> SearchResponse:
+async def record_search(
+    work: Awaitable[SearchResponse], status_of: Callable[[SearchResponse], SearchStatus]
+) -> SearchResponse:
+    """The caller supplies search health so the journal records the search service's verdict."""
     caller = _caller.get()
     if caller is None:
         return await work
@@ -294,7 +297,7 @@ async def record_search(work: Awaitable[SearchResponse]) -> SearchResponse:
     results, status = 0, "error"
     try:
         response = await work
-        results, status = len(response.results), response.status
+        results, status = len(response.results), status_of(response)
         if response.cached:
             for result in response.results:
                 # An unrefreshed attachment comes straight out of the listing cache.

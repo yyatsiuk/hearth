@@ -3,7 +3,7 @@
 from hearth.answers.passages.blocks import blocks
 from hearth.answers.passages.ranking import answering_rows
 from hearth.answers.passages.select import select
-from hearth.engine.adapters.common import html_markdown
+from hearth.engine.html import html_markdown
 
 
 def _holdings(rows: int) -> str:

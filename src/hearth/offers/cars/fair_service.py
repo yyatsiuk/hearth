@@ -15,10 +15,10 @@ from hearth.offers.cars.analysis.evidence import (
 from hearth.offers.cars.analysis.fair_subject import caller_subject, missing, resolve_fair
 from hearth.offers.cars.analysis.offer_identity import model_key, offer_groups
 from hearth.offers.cars.analysis.tiered import fitted_market, fitted_quote
-from hearth.offers.cars.contracts import CarQuery, ReadTarget, Report, Row
+from hearth.offers.cars.contracts import CarArgumentError, CarQuery, ReadTarget, Report, Row
 from hearth.offers.cars.geo import nearest_zip
 from hearth.offers.cars.inventory_hints import InventoryHint, hint_scope, lookup
-from hearth.offers.cars.service import CarArgumentError, _MarketReads, _named_market, _vin_market
+from hearth.offers.cars.market_reads import _MarketReads, _named_market, _vin_market
 
 
 def _target(reads: _MarketReads, url: str, *, subject: bool) -> ReadTarget | None:

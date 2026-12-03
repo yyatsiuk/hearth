@@ -4,9 +4,8 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
-from hearth.engine.adapters.common import _Fragment
 from hearth.engine.content import ContentNode, ContentTree, content_units, plain
-from hearth.engine.detect.article_preview import subscription_preview
+from hearth.engine.detect.subscription import subscription_preview
 from hearth.engine.detect.verdict import Verdict, detect, standalone_verification
 from hearth.engine.direct.client import PUBLIC_HTML_CAP, RawResource
 from hearth.engine.document.assemble import stats, with_empty_app, with_product_facts
@@ -14,6 +13,7 @@ from hearth.engine.extract.markdown import page_markdown
 from hearth.engine.extract.markdown_headings import document_page, heading_fragment
 from hearth.engine.extract.page_dates import page_dates
 from hearth.engine.extract.place.own import own_place_page
+from hearth.engine.html import _Fragment
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, Document, ScrapeOptions

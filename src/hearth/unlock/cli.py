@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Annotated, Protocol
 
 import typer
 
-from hearth.daemon.one_shot import request_sync
 from hearth.models import Document, ScrapeOptions
 
 if TYPE_CHECKING:
@@ -26,6 +25,7 @@ class Guard(Protocol):
 
 
 def _read(url: str) -> Document:
+    from hearth.daemon.one_shot import request_sync  # noqa: PLC0415
     from hearth.daemon.schemas import ScrapeRequest  # noqa: PLC0415
 
     # Unlock verifies the pass in the ordinary reader. A successful paid read of a

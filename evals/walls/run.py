@@ -24,7 +24,8 @@ from evals.walls.data import (
 )
 from evals.walls.reader import command_argv, hearth_command, read, read_async
 
-from hearth.policy.gate import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate
+from hearth.text.urls import normalize_url
 
 __all__ = ["hearth_command", "read", "select_cases"]
 

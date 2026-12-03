@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from hearth.engine.http_first.rescue import cancel_and_join
-from hearth.offers.cars.contracts import CarQuery, Coverage, Provider
+from hearth.offers.cars.contracts import CarArgumentError, CarQuery, Coverage, Provider, Read
 from hearth.offers.cars.cost.economy import (
     Selection,
     energy_cost,
@@ -23,7 +23,6 @@ from hearth.offers.cars.cost.market import (
 from hearth.offers.cars.cost.models import Assumptions, CostLine, CostReport, VehicleCost
 from hearth.offers.cars.cost.reader import READS_S, REPLY_S, ReadSet, finished
 from hearth.offers.cars.registry import require_providers
-from hearth.offers.cars.service import CarArgumentError, Read
 
 _DEFAULTS = Assumptions()
 _PACIFIC = ZoneInfo("America/Los_Angeles")

@@ -22,6 +22,7 @@ from hearth.mcp import server as mcp_server
 from hearth.models import PageRead, SearchOptions, SearchResponse, SearchResult
 from hearth.reading.focus import Focus
 from hearth.search import SearxngClient
+from hearth.search.health import status as search_status
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_focused_table import _readings
 
@@ -212,6 +213,7 @@ async def test_search_replaces_a_legacy_whole_file_failure(doors: None) -> None:
         _QUERY,
         SearchOptions(deep=True, scrape_top=1),
         SearchResponse(query=_QUERY, results=(legacy,)),
+        status_of=search_status,
     )
     reply = await tool("search", query=_QUERY, scrape_top=1, deep=True)
     assert "unreadable" not in reply and "| East Bay | 2012 | 234.56 |" in reply

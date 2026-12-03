@@ -11,17 +11,17 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from hearth.cleanup import finish_cleanup
 from hearth.config import hearth_home
-from hearth.connected_browser import lease, presence, quota
-from hearth.connected_browser.catalog import (
+from hearth.config.connected_browser.catalog import (
     product_target,
     public_listing,
     public_product,
     public_shop,
     search_target,
 )
-from hearth.connected_browser.limits import ConnectedShop, ProductPages
-from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
+from hearth.config.connected_browser.limits import ConnectedShop, ProductPages
+from hearth.connected_browser import lease, presence, quota
 from hearth.connected_browser.protocol import (
     Authorize,
     BuildReport,
@@ -42,9 +42,9 @@ from hearth.connected_browser.updates import (
     ExtensionUpdate,
     staged_build,
 )
-from hearth.engine.browser.driver import _finish_cleanup
 from hearth.engine.detect.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
+from hearth.origin import normalize_connected_url, normalize_origin
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.reading.journal import page_read
@@ -440,7 +440,7 @@ class ConnectedBrowser:
     async def _authorize(self, event: Authorize, read: _Read) -> None:
         allowed = False
         # A main-frame redirect ends the previous document's capacity lease.
-        await _finish_cleanup(read.lease.aclose())
+        await finish_cleanup(read.lease.aclose())
         async with AsyncExitStack() as lease:
             if self._permitted_origin(read, event.url) and not read.result.done():
                 admission_task = asyncio.create_task(
@@ -603,7 +603,7 @@ class ConnectedBrowser:
             if read.check_watch is not None:
                 read.check_watch.cancel()
             try:
-                await _finish_cleanup(read.close_lease())
+                await finish_cleanup(read.close_lease())
             finally:
                 if self._read is read:
                     self._read = None
@@ -739,4 +739,4 @@ class ConnectedBrowser:
             else {"type": "disconnect"}
         )
         if read:
-            await _finish_cleanup(read.close_lease())
+            await finish_cleanup(read.close_lease())

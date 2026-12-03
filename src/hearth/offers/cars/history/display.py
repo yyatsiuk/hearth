@@ -2,7 +2,6 @@
 
 from datetime import datetime
 from hashlib import blake2s
-from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
@@ -12,6 +11,7 @@ from hearth.offers.cars.history.observations import Observation
 from hearth.offers.cars.history.recalls import RecallLookup
 from hearth.offers.cars.history.reports import FreeReport
 from hearth.offers.cars.history.timeline import TimelineNote
+from hearth.offers.cars.history.values import _PACIFIC
 from hearth.offers.cars.history.web import WebCoverage
 from hearth.offers.cars.history.web_display import render_web
 from hearth.offers.cars.render_text import _source, _text
@@ -19,7 +19,6 @@ from hearth.offers.cars.vin import join_vin
 from hearth.output.document import _delimiters
 from hearth.tools.caller import words
 
-_PACIFIC = ZoneInfo("America/Los_Angeles")
 GAPS = (
     "Free sources leave the ownership chain, odometer history, insurance total-loss records "
     "and liens unverified."

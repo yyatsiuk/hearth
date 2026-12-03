@@ -10,13 +10,13 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from hearth.cleanup import finish_cleanup
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import record_route
 from hearth.egress.dispatch import DISPATCH_HEADER
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.guarded import GuardedTransport, LeasedStream
 from hearth.egress.selection import ResolvedRoute, resolve_route, selected_route_name
-from hearth.engine.browser.driver import _finish_cleanup
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.request_context import current_job
@@ -175,9 +175,7 @@ class RoutedTransport(httpx.AsyncBaseTransport):
                         existing[0].check(route)
                     except EgressUnavailable:
                         if detached := self._retire(key):
-                            cleanup.push_async_callback(
-                                _finish_cleanup, self._close_pool(*detached)
-                            )
+                            cleanup.push_async_callback(finish_cleanup, self._close_pool(*detached))
                             continue  # Close outside the lock, then recheck the generation.
                     else:
                         return existing
@@ -197,7 +195,7 @@ class RoutedTransport(httpx.AsyncBaseTransport):
                         http2=True,
                     )
                 except BaseException:
-                    cleanup.push_async_callback(_finish_cleanup, self._close_pool(bridge))
+                    cleanup.push_async_callback(finish_cleanup, self._close_pool(bridge))
                     raise
                 self._pools[key] = bridge, transport
                 return bridge, transport
@@ -230,10 +228,10 @@ class RoutedTransport(httpx.AsyncBaseTransport):
         try:
             response = await self._send_proxy(request, route, bridge, transport, trace)
         except BaseException:
-            await _finish_cleanup(release())
+            await finish_cleanup(release())
             raise
         if response.is_closed:
-            await _finish_cleanup(release())
+            await finish_cleanup(release())
         else:
             assert isinstance(response.stream, httpx.AsyncByteStream)
             response.stream = LeasedStream(response.stream, release)
@@ -291,7 +289,7 @@ class RoutedTransport(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         self._closed = True
-        await _finish_cleanup(self._close())
+        await finish_cleanup(self._close())
 
     async def _close(self) -> None:
         async with AsyncExitStack() as cleanup:
@@ -299,9 +297,7 @@ class RoutedTransport(httpx.AsyncBaseTransport):
                 for done in self._closing:
                     cleanup.push_async_callback(done.wait)
                 for bridge, transport in (*self._pools.values(), *self._draining.items()):
-                    cleanup.push_async_callback(
-                        _finish_cleanup, self._close_pool(bridge, transport)
-                    )
+                    cleanup.push_async_callback(finish_cleanup, self._close_pool(bridge, transport))
                 self._pools.clear()
                 self._draining.clear()
             await self._direct.aclose()

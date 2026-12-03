@@ -25,6 +25,7 @@ from hearth.models import BlockInfo, ScrapeOptions, SearchOptions, SearchRespons
 from hearth.policy.gate import PolicyGate
 from hearth.reading import journal as read_journal
 from hearth.search import SearxngClient
+from hearth.search.health import status as search_status
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.site_server import fixture_site
 from tests.unit.test_batch_deadline import QUEUED, URLS, MixedReads
@@ -261,7 +262,7 @@ async def test_search_cache_hit_journals_each_returned_page(
             SearchResult(url=second, title=query),
         ),
     )
-    await SQLiteCache().put_search(query, options, listing)
+    await SQLiteCache().put_search(query, options, listing, status_of=search_status)
     fake = FakeEngine(
         {first: page(first).model_copy(update={"cached": True}), second: page(second)}
     )

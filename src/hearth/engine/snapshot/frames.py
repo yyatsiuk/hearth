@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from playwright.async_api import CDPSession, Error, Frame, Page
 
+from hearth.engine.snapshot.dom import flatten_dom, with_children
 from hearth.engine.snapshot.frame_visibility import readable_frame_owners
 
 if TYPE_CHECKING:
@@ -25,8 +26,6 @@ def _shift(root: Node, x: float, y: float) -> Node:
 
 
 def _attach_nodes(root: Node, frames: Mapping[int, Node]) -> Node:
-    # Snapshot imports this module for capture, so resolve the helper after module initialization.
-    from hearth.engine.snapshot.page import _with_children  # noqa: PLC0415
 
     def attach(node: Node) -> Node:
         children = tuple(attach(child) for child in node.children)
@@ -39,14 +38,12 @@ def _attach_nodes(root: Node, frames: Mapping[int, Node]) -> Node:
             if node.rect:
                 child = _shift(child, node.rect.x, node.rect.y)
             children += (child,)
-        return _with_children(node, children)
+        return with_children(node, children)
 
     return attach(root)
 
 
 def _attach(root: Node, frames: Mapping[int, Node]) -> Node:
-    # Snapshot imports this module for capture; defer the pure normalizer's import.
-    from hearth.engine.snapshot.page import flatten_dom  # noqa: PLC0415
 
     return flatten_dom(_attach_nodes(root, frames))
 

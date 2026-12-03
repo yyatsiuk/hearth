@@ -16,6 +16,7 @@ from hearth.search.health import (
     FORM_PARTIAL_PREFIX,
     PARTIAL_PREFIX,
     SLOW_PREFIX,
+    coverage_issues,
     engine_choice_note,
 )
 from hearth.search.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
@@ -106,7 +107,7 @@ def format_warning(text: str) -> str:
 
 
 def _coverage_warning(response: SearchResponse) -> str:
-    issues = response.coverage_issues
+    issues = coverage_issues(response)
     return "WARNING: search is degraded; " + "; ".join(issues) + "." if issues else ""
 
 

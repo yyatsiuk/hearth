@@ -29,8 +29,13 @@ from hearth.offers.cars.official.investigations import (
     prepare_investigations,
 )
 from hearth.offers.cars.registry import require_providers
-from hearth.offers.cars.service import host_key, projection_query, wall_status
-from hearth.offers.cars.source_reads import REDIRECT_LEFT, REFUSED_REDIRECT
+from hearth.offers.cars.scheduler import host_key
+from hearth.offers.cars.source_reads import (
+    REDIRECT_LEFT,
+    REFUSED_REDIRECT,
+    projection_query,
+    wall_status,
+)
 from hearth.ports import ScrapeEngine
 from hearth.request_context import original_public, request_scope
 from hearth.tools.caller import arg, command, words

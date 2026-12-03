@@ -15,12 +15,12 @@ from hearth.cli import app
 from hearth.daemon import offer_cars, replies
 from hearth.daemon.offer_car_plan import Part, plan
 from hearth.daemon.offer_cars import Reader
-from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
 from hearth.mcp.server import server
 from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Report, Row
 from hearth.offers.cars.history.display import HistoryReport
+from hearth.tools.registration import ToolResult
 from hearth.tools.reply import ReplyCall
 
 _LISTING = "https://www.autotrader.com/cars-for-sale/vehicle/100001"
@@ -261,7 +261,7 @@ async def test_a_refusal_is_not_asked_again_on_the_next_call(
 
     from hearth.config import Settings  # noqa: PLC0415
     from hearth.offers.cars.registry import require_providers  # noqa: PLC0415
-    from hearth.offers.cars.service import _result  # noqa: PLC0415
+    from hearth.offers.cars.source_reads import _result  # noqa: PLC0415
     from hearth.policy.gate import PolicyGate  # noqa: PLC0415
 
     observed: list[str] = []

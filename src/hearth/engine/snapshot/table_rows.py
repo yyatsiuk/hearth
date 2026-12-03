@@ -6,7 +6,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from hearth.engine.extract.drawn_tables import header_row, is_table, row_cells, table_rows
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 
 ROW_LIMIT = 1200
 COLUMN_LIMIT = 40
@@ -104,7 +105,7 @@ def _insert(table: Node, originals: tuple[Node, ...], rows: tuple[Node, ...]) ->
                 children.extend(rows)
             elif id(child) not in identifiers:
                 children.append(replace_body(child))
-        return _with_children(node, tuple(children))
+        return with_children(node, tuple(children))
 
     return replace_body(table)
 
@@ -145,6 +146,6 @@ def restore_rows(root: Node, readings: tuple[TableReading, ...]) -> Node:
     def apply(node: Node) -> Node:
         if id(node) in replacements:
             return replacements[id(node)]
-        return _with_children(node, tuple(apply(child) for child in node.children))
+        return with_children(node, tuple(apply(child) for child in node.children))
 
     return apply(root)

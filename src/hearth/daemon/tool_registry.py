@@ -1,40 +1,19 @@
 """Build the installed tool catalog and validate calls with the pinned MCP SDK."""
 
 import importlib
-from collections.abc import Awaitable, Callable
 from functools import cache
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.server.mcpserver.tools.tool_manager import ToolManager
 from mcp.types import Tool
 from starlette.responses import StreamingResponse
 
 from hearth import registry
 from hearth.mcp.packaged_catalog import finish_catalog
+from hearth.tools.registration import ToolResult, cli_manager, tool_manager
 from hearth.tools.reply import Reply, ReplyCall, ToolCatalog
 from hearth.tools.schema import lean_schema
 from hearth.tools.sets import ToolSet, listed
-
-type ToolResult = Reply | StreamingResponse
-
-_tools = ToolManager()
-_cli_tools = ToolManager()
-
-
-def tool[**P](
-    *, description: str, name: str | None = None
-) -> Callable[[Callable[P, Awaitable[ToolResult]]], Callable[P, Awaitable[ToolResult]]]:
-    def register(fn: Callable[P, Awaitable[ToolResult]]) -> Callable[P, Awaitable[ToolResult]]:
-        _tools.add_tool(fn, name=name, description=description, structured_output=False)
-        return fn
-
-    return register
-
-
-def cli_tool[**P](fn: Callable[P, Awaitable[Reply]]) -> Callable[P, Awaitable[Reply]]:
-    _cli_tools.add_tool(fn, structured_output=False)
-    return fn
 
 
 @cache
@@ -60,7 +39,7 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
             description=item.description,
             input_schema=lean_schema(item.parameters),
         )
-        for item in _tools.list_tools()
+        for item in tool_manager.list_tools()
         if names is None or item.name in names
     )
     return finish_catalog(tools)
@@ -76,7 +55,7 @@ async def run(name: str, body: ReplyCall) -> ToolResult:
         if (
             names is not None
             and published not in names
-            and (entry is not None or _tools.get_tool(name) is not None)
+            and (entry is not None or tool_manager.get_tool(name) is not None)
         ):
             raise ToolError(
                 f"{name} is outside the {body.tool_set} tool set. "
@@ -84,7 +63,7 @@ async def run(name: str, body: ReplyCall) -> ToolResult:
             )
     if entry is not None:
         return await entry.dispatch(name, body)
-    manager = _cli_tools if body.source == "cli" and _cli_tools.get_tool(name) else _tools
+    manager = cli_manager if body.source == "cli" and cli_manager.get_tool(name) else tool_manager
     context: Context[None, None] = Context()
     result = await manager.call_tool(name, body.arguments, context)
     if not isinstance(result, (Reply, StreamingResponse)):

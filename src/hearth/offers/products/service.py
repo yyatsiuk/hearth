@@ -6,9 +6,9 @@ import re
 from collections.abc import Mapping
 
 from hearth.models import Document
-from hearth.offers.cars.contracts import Coverage, ReadTarget
-from hearth.offers.cars.service import _SPACING_S, _Queue, host_key
-from hearth.offers.cars.source_reads import Read, _coverage, wall_status
+from hearth.offers.cars.contracts import Coverage, Read, ReadTarget
+from hearth.offers.cars.scheduler import _SPACING_S, _Queue, host_key
+from hearth.offers.cars.source_reads import _coverage, wall_status
 from hearth.offers.products.contracts import Listing, ProductPage, ProductReport
 from hearth.offers.products.identity import classify
 from hearth.offers.products.join import assemble
@@ -113,7 +113,7 @@ def _outcome(
 async def _stage(
     queue: _Queue, read: Read, targets: tuple[ReadTarget, ...]
 ) -> list[tuple[ReadTarget, Document | None, Coverage]]:
-    """Two hosts at a time, each host spaced and capped as a car call is (cars/service)."""
+    """Two hosts at a time, each host spaced and capped as a car call is (cars/scheduler.py)."""
     done: list[tuple[ReadTarget, Document | None, Coverage]] = []
     pending = list(targets)
     while pending:

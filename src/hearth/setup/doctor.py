@@ -19,7 +19,7 @@ from hearth.config.github_auth import GitHubAuthStatus
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import keepalive_detail, setup_step
 from hearth.connected_browser.updates import FILTER_UPDATE
-from hearth.daemon.client import ServiceClient, ServiceError
+from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
@@ -27,10 +27,12 @@ from hearth.engine.http_first.record import HostRecords
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
+from hearth.search.health import coverage_issues, degraded
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup.agents import pinned_set, registered_tool_sets
 from hearth.setup.files import docker_problem
 from hearth.setup.stray_chrome import stray_pids
+from hearth.tools.service_errors import ServiceError
 
 # A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
 _OCR_CHECK_S = 90.0
@@ -456,10 +458,10 @@ async def _search_check(
                     Check(
                         name="Web search",
                         passed=bool(result.results),
-                        warning=bool(result.results) and result.degraded,
+                        warning=bool(result.results) and degraded(result),
                         detail=(
-                            "Limited search coverage: " + "; ".join(result.coverage_issues) + "."
-                            if result.results and result.degraded
+                            "Limited search coverage: " + "; ".join(coverage_issues(result)) + "."
+                            if result.results and degraded(result)
                             else "Sample query returned results"
                             if result.results
                             else "No results. Run hearth doctor --verbose for engine failures."

@@ -42,6 +42,7 @@ from hearth.engine.adapters import (
 )
 from hearth.engine.adapters import official_data as data
 from hearth.engine.adapters.cooldown import endpoint_host
+from hearth.engine.adapters.errors import AdapterEndpointError
 from hearth.engine.adapters.official_output import parse_failure, render, with_price_changes
 from hearth.engine.adapters.official_text import Summary
 from hearth.engine.adapters.official_urls import NWS, Record, target
@@ -204,8 +205,6 @@ async def read(ctx: FetchContext, record: Record) -> str | None:
 
 
 async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR0911
-    from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415 - fetch dispatch
-
     native_bls = record.kind == "bls" and urlsplit(ctx.url).hostname == "api.bls.gov"
     contact = _contact() if record.kind in _IDENTIFIED else None
     headers = {"User-Agent": f"hearth/{__version__}" + (f" ({contact})" if contact else "")}
@@ -317,8 +316,6 @@ async def _forecast(ctx: FetchContext, raw: RawResource, headers: dict[str, str]
 
 
 async def _native_bls(ctx: FetchContext, record: Record, headers: dict[str, str]) -> str:
-    from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415
-
     # Falling through to the original URL would issue a second, unreserved BLS request.
     try:
         async with asyncio.timeout(max(0, ctx.deadline - time.monotonic() - 0.1)):
@@ -334,8 +331,6 @@ async def _native_bls(ctx: FetchContext, record: Record, headers: dict[str, str]
 
 
 async def _companion(ctx: FetchContext, endpoint: str, headers: dict[str, str], name: str) -> None:
-    from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415
-
     if ctx.cooldown.remembered(endpoint_host(endpoint)):
         return
     if isinstance(ctx.gate, PolicyGate):

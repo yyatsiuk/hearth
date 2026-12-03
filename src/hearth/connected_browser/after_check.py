@@ -16,19 +16,19 @@ import logging
 from urllib.parse import urlsplit
 
 from hearth.config import Settings
+from hearth.config.connected_browser.catalog import product_target
+from hearth.config.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import quota
-from hearth.connected_browser.catalog import product_target
 from hearth.connected_browser.fallback import CheckBrowser, account_page
 from hearth.connected_browser.install import installation_state
-from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
-from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.status import setup_step
 from hearth.engine.detect.checks import PASSABLE_KINDS
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.ladder.signed_in import AfterCheck as CheckHook
 from hearth.engine.ladder.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
+from hearth.origin import normalize_origin
 from hearth.output.warning_text import ABSTRACT_PREVIEW
 from hearth.reading.request_budget import request_deadline
 

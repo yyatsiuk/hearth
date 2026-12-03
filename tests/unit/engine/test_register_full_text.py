@@ -29,6 +29,7 @@ from hearth.output.render import save_document
 from hearth.ports import Admission
 from hearth.reading.focus import focused
 from hearth.search import SearxngClient
+from hearth.search.health import status as search_status
 from hearth.search.output import render_search
 from tests.support.engine_defaults import NullCache, SchemeGate
 
@@ -253,7 +254,7 @@ async def test_search_re_reads_an_old_cached_attachment(tmp_path: Path) -> None:
         ),
         engines=tuple(EngineHealth(name=e, ok=True) for e in sources),
     )
-    await cache.put_search(QUESTION, options, response)
+    await cache.put_search(QUESTION, options, response, status_of=search_status)
 
     def unexpected_search(_: httpx.Request) -> httpx.Response:
         raise AssertionError("Refreshing a cached attachment must not contact a search backend")

@@ -35,6 +35,7 @@ Tier = Literal[
 ]
 BrowserChoice = Literal["auto", "public", "connected"]
 Mode = Literal["main", "full"]
+SearchStatus = Literal["error", "empty", "degraded", "ok"]
 TimeRange = Literal["day", "week", "month", "year"]
 
 
@@ -225,25 +226,9 @@ class SearchResponse(Frozen):
         return data
 
     @property
-    def coverage_issues(self) -> tuple[str, ...]:
-        from hearth.search.health import coverage_issues  # noqa: PLC0415 - uses the search models
-
-        return coverage_issues(self)
-
-    @property
-    def degraded(self) -> bool:
-        return bool(self.coverage_issues)
-
-    @property
     def failed(self) -> bool:
         # An independent publisher record can still answer when the backend is down.
         return not self.results and self.error is not None
-
-    @property
-    def status(self) -> Literal["error", "empty", "degraded", "ok"]:
-        if self.failed:
-            return "error"
-        return ("degraded" if self.degraded else "ok") if self.results else "empty"
 
 
 class CrawlOptions(Frozen):

@@ -41,6 +41,7 @@ from hearth.output.render import allowed_roots, copy_confined, preflight_output,
 from hearth.reading.journal import page_read
 from hearth.reading.steps import decoded, finish_read, read_steps, step, timed
 from hearth.search.budget import bound_batch_response
+from hearth.search.health import status as search_status
 
 if TYPE_CHECKING:
     from hearth.daemon.app import Service
@@ -127,7 +128,7 @@ class Reads:
 
     async def search(self, body: SearchRequest, request: Request) -> SearchResponse:
         response = await self.service.search.search(body.query, body.options, fresh=body.fresh)
-        status = response.status
+        status = search_status(response)
         request.state.log_fields = {
             "status": status,
             "tier": "search",
@@ -146,7 +147,7 @@ class Reads:
         responses = tuple(
             bound_batch_response(report, engine_ranks=engine_ranks) for report in reports
         )
-        statuses = {r.status for r in responses}
+        statuses = {search_status(r) for r in responses}
         request.state.log_fields = {
             "status": next(iter(statuses)) if len(statuses) == 1 else "degraded",
             "tier": "search",

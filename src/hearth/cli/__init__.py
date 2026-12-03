@@ -23,7 +23,6 @@ from hearth.changes.target import (
 )
 from hearth.config.policy_files import PolicyError
 from hearth.connected_browser.cli import app as browser_app
-from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, reply_once
 from hearth.models import (
     BrowserChoice,
     DocStats,
@@ -32,6 +31,7 @@ from hearth.models import (
     TimeRange,
 )
 from hearth.tools.reply import ReplyCall
+from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 from hearth.tools.sets import ToolSet
 from hearth.unlock.cli import register as register_unlock
 
@@ -118,6 +118,8 @@ def _reply(
         no_fallback=no_fallback,
         public_only=public_only,
     )
+    from hearth.daemon.one_shot import reply_once  # noqa: PLC0415 - first wire request
+
     reply = _guard(lambda: asyncio.run(reply_once(name, call)))
     if reply.tool_error:
         typer.echo(f"Hearth: {reply.text}", err=True)

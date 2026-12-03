@@ -3,7 +3,8 @@
 import re
 from dataclasses import replace
 
-from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, walk
 
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}
 _SELLER = re.compile(r"\b(?:seller|supplier|vendor|manufacturer)\b", re.I)
@@ -122,7 +123,7 @@ def place_product_summaries(root: Node) -> Node:
         return root
 
     def arrange(node: Node) -> Node:
-        result = _with_children(
+        result = with_children(
             node, tuple(arrange(c) for c in node.children if id(c) not in removed)
         )
         if extra := append.get(id(node)):

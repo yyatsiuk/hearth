@@ -7,6 +7,7 @@ import pytest
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot import page as snapshot
 from hearth.engine.snapshot.articles import ArticleHistory, remember_articles, restore_articles
+from hearth.engine.snapshot.dom import text_content
 from hearth.engine.snapshot.page import Node, Rect
 from hearth.models import ScrapeOptions
 
@@ -26,8 +27,8 @@ def test_article_history_keeps_only_laid_out_text_from_deferred_subtrees() -> No
     second = Node("article", {"id": "second"}, "Another reply", rect=box)
     root = Node("#document", children=(article, second), backend_node_id=1)
     history = remember_articles(root, ArticleHistory())
-    assert "Observed reply" in snapshot.text_content(history.articles[0])
-    assert "Unrendered secret" not in snapshot.text_content(history.articles[0])
+    assert "Observed reply" in text_content(history.articles[0])
+    assert "Unrendered secret" not in text_content(history.articles[0])
 
 
 def test_article_history_preserves_line_breaks_and_empty_table_cells() -> None:
@@ -90,7 +91,7 @@ def test_partial_deferred_article_does_not_erase_previously_observed_body() -> N
     partial = replace(root, children=(replace(article, children=(heading, deferred)),))
     history = remember_articles(partial, history)
     final = replace(root, children=(Node("div", {"id": "post"}),))
-    assert "Previously observed body" in snapshot.text_content(restore_articles(final, history))
+    assert "Previously observed body" in text_content(restore_articles(final, history))
 
 
 @pytest.mark.parametrize("hidden_styles", [{"display": "none"}, {}])
@@ -114,7 +115,7 @@ def test_partial_article_accepts_newly_rendered_body_despite_unrendered_hidden_t
     rendered = replace(article, children=(heading, replace(body, rect=box), hidden))
     history = remember_articles(replace(root, children=(rendered, second)), history)
     final = replace(root, children=(Node("div", {"id": "post"}),))
-    text = snapshot.text_content(restore_articles(final, history))
+    text = text_content(restore_articles(final, history))
     assert "Newly observed body" in text
     assert "Hidden secret" not in text
 

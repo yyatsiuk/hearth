@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Protocol, Self
@@ -24,7 +25,7 @@ from pydantic import (
 from hearth.models import Document, Frozen
 from hearth.offers.cars.privacy import contact_path
 from hearth.offers.cars.vin import join_vin, normalize_vin
-from hearth.policy.gate import _tracking
+from hearth.text.urls import _tracking
 
 Kind = Literal["listings", "value", "facts", "history", "compare"]
 ListingSort = Literal["price", "mileage", "year", "distance", "value"]
@@ -435,3 +436,10 @@ def report_json(report: Report) -> str:
     """Serialize JSON number tokens without Pydantic's Decimal-to-string or a float hop."""
     exclude = {"message"} if report.message is None else None
     return _exact_json(report.model_dump(mode="python", exclude=exclude))
+
+
+Read = Callable[[ReadTarget], Awaitable[Document]]
+
+
+class CarArgumentError(ValueError):
+    """Fixed text that may be returned without echoing argument contents."""

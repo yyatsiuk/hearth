@@ -3,13 +3,20 @@
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from datetime import datetime
 from typing import Literal
 
 from hearth.models import Document
-from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget
+from hearth.offers.cars.contracts import (
+    Batch,
+    CarArgumentError,
+    CarQuery,
+    Coverage,
+    Provider,
+    Read,
+    ReadTarget,
+)
 from hearth.offers.cars.marketplaces import autotrader_detail
 from hearth.offers.cars.marketplaces.addresses import address as marketplace_address
 from hearth.offers.cars.marketplaces.addresses import dropped_model
@@ -19,7 +26,6 @@ from hearth.offers.cars.retailers import carvana_detail
 from hearth.request_context import PUBLIC_REFUSALS
 
 log = logging.getLogger(__name__)
-Read = Callable[[ReadTarget], Awaitable[Document]]
 # The public reader can project snapshots using the derived listing query rather than
 # the outer fair/compare selectors.
 projection_query: ContextVar[CarQuery | None] = ContextVar("car_projection_query", default=None)
@@ -210,10 +216,6 @@ async def _attempt(
         # Provider/runtime errors can include raw page contents or private URL parameters.
         log.warning("Car source %s failed (%s)", provider.key, type(exc).__name__)
         return _coverage(target, "error", "Public read or parsing failed.")
-
-
-class CarArgumentError(ValueError):
-    """Fixed text that may be returned without echoing argument contents."""
 
 
 def _explicit(q: CarQuery, providers: dict[str, Provider]) -> tuple[ReadTarget, ...]:

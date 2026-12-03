@@ -43,7 +43,7 @@ from hearth import cli
 from hearth.setup import doctor
 from hearth.mcp import server as mcp_server
 from hearth import registry
-from hearth.daemon.client import reply_once
+from hearth.daemon.one_shot import reply_once
 from hearth.daemon.documents import for_caller
 from hearth.tools.reply import ReplyCall
 from hearth.daemon.tool_registry import catalog
@@ -146,7 +146,7 @@ def fresh_registry() -> Iterator[None]:
         "hearth.offers",
         "hearth.offers.cars",
         "hearth.offers.cli_offers",
-        "hearth.daemon.offer_tools",
+        "hearth.offers.tool",
     ],
 )
 def test_a_missing_offer_module_means_the_offer_kinds_are_absent(

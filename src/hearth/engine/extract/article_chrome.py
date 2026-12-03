@@ -4,8 +4,9 @@ import re
 from collections.abc import Iterator
 from urllib.parse import parse_qsl, urlsplit
 
-from hearth.engine.extract.story_lists import is_article_body
-from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.extract.article_body import is_article_body
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 
 _CONTAINERS = {"div", "section", "ul", "ol", "header", "aside", "li", "form"}
@@ -216,7 +217,7 @@ def _prune(node: Node, story: Node, spine: set[int], base: str) -> tuple[Node, i
         kept, count = _prune(child, story, spine, base)
         children.append(kept)
         removed += count
-    return _with_children(node, tuple(children)), removed
+    return with_children(node, tuple(children)), removed
 
 
 def prune_article_chrome(root: Node, snapshot: PageSnapshot, base: str) -> tuple[Node, int]:

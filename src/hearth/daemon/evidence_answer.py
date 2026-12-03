@@ -40,6 +40,7 @@ from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
 from hearth.search.comparison import comparison_queries
 from hearth.search.fusion import EngineList
+from hearth.search.health import status as search_status
 from hearth.search.parsing import site_content_words, site_filter, site_word_match
 from hearth.search.result_copies import collapse
 from hearth.search.topic import off_topic_engines
@@ -119,7 +120,7 @@ async def run(
         **_log_fields(answer.pages, reads.unwinding()),
         **reads.counts(),
         "search_ms": search_ms,
-        "search_status": answer.search.status,
+        "search_status": search_status(answer.search),
         "results": len(answer.search.results),
     }
     loop.call_later(CHECK_AFTER_S, _check, reads)

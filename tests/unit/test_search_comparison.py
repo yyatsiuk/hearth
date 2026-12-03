@@ -7,6 +7,7 @@ from hearth.config import SearchSettings
 from hearth.models import SearchOptions
 from hearth.search import SearxngClient
 from hearth.search.comparison import comparison_queries
+from hearth.search.health import degraded
 from tests.support.fake_engine import FakeEngine, page
 
 
@@ -129,7 +130,7 @@ async def test_comparison_credits_topical_engines_per_row_and_reports_final_shor
             assert len(response.results) == limit
             if failed_engine == "a":
                 assert [r.engines for r in response.results] == [("a",), ("a",)]
-            return response.degraded, response.warnings
+            return degraded(response), response.warnings
         finally:
             await client.close()
 

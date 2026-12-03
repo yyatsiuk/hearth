@@ -7,7 +7,7 @@ from threading import Event
 
 from hearth.config import paths
 from hearth.models import Document
-from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, ReadTarget
+from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, Read, ReadTarget
 from hearth.offers.cars.official.common import RecordSource
 from hearth.offers.cars.official.investigations import (
     ARCHIVE_URL,
@@ -19,7 +19,7 @@ from hearth.offers.cars.official.investigations import (
 )
 from hearth.offers.cars.problems.models import Year
 from hearth.offers.cars.reader import _current_archive
-from hearth.offers.cars.service import Read, wall_status
+from hearth.offers.cars.source_reads import wall_status
 
 _LOG = logging.getLogger(__name__)
 _KEY = "nhtsa_investigation_release"

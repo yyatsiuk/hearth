@@ -31,6 +31,7 @@ from hearth.engine.adapters import (
 )
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown, endpoint_host
+from hearth.engine.adapters.errors import AdapterEndpointError
 from hearth.engine.adapters.reddit_auth import application_token
 from hearth.engine.direct.client import DirectClient, RawResource, content_kind
 from hearth.models import ScrapeOptions
@@ -59,15 +60,6 @@ class _More(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     # Use an alias because BaseModel already has a json method.
     result: _MoreResult = Field(alias="json")
-
-
-class AdapterEndpointError(ValueError):
-    """Keep the endpoint response available to classify without a misleading fallback."""
-
-    def __init__(self, resource: RawResource, *, quota: str | None = None) -> None:
-        super().__init__(quota or f"Adapter endpoint returned HTTP {resource.status}")
-        self.quota = quota
-        self.resource = resource
 
 
 def _without_key(url: str) -> str:

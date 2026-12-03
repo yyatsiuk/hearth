@@ -24,9 +24,11 @@ from hearth.offers.cars.history.observations import (
 )
 from hearth.offers.cars.history.recalls import RecallReader, exact_recalls
 from hearth.offers.cars.history.reports import FreeReport, free_report
-from hearth.offers.cars.service import _Queue, _result, host_key, wall_status
+from hearth.offers.cars.scheduler import _Queue, host_key
+from hearth.offers.cars.source_reads import _result, wall_status
 from hearth.ports import ScrapeEngine
 from hearth.request_context import original_public, request_scope
+from hearth.search.health import degraded
 
 type Search = Callable[[str, SearchOptions], Awaitable[SearchResponse]]
 type ReadURL = Callable[[str], Awaitable[Document]]
@@ -106,7 +108,7 @@ async def _search(
             _LOG.info("Public VIN search failed (%s)", type(error).__name__)
             incomplete = True
             continue
-        incomplete |= response.degraded or bool(response.warnings)
+        incomplete |= degraded(response) or bool(response.warnings)
         for hit in response.results:
             if not (url := public_page(hit.url)):
                 continue

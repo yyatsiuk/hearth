@@ -65,7 +65,7 @@ def test_bulletins_select_the_linked_record_for_the_requested_model_year() -> No
 
 
 async def test_other_record_views_do_not_request_bulletins(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0.0)
     query = CarQuery(kind="facts", topic="problems", make="Acme", model="Comet", years=(2020, 2021))
     extra_reads = set()
 

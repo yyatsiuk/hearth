@@ -46,6 +46,7 @@ OFFER_MODULES = (
     "hearth.offers.availability.types",
     "hearth.offers.cli_cars",
     "hearth.offers.cli_offers",
+    "hearth.offers.tool",
 )
 OFFER_MODULE_PREFIX = "hearth.daemon.offer_"
 # A call that names the offer tool while the offer kinds are absent gets this, not a traceback.

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from hearth.engine.adapters import ownership
+from hearth.engine.adapters.errors import AdapterEndpointError
 from hearth.engine.adapters.official_queries import Record
 from hearth.engine.direct.client import RawResource
 from hearth.policy.gate import PolicyGate
@@ -27,8 +28,6 @@ def on_demand_only(record: Record) -> bool:
 async def ownership_details(
     ctx: FetchContext, record: Record, raw: RawResource, headers: dict[str, str]
 ) -> None:
-    from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415
-
     form, limit = ownership.selection(ctx.url)
     _, filings = ownership.recent(record, raw.body, form)
     for filing in filings[:limit]:

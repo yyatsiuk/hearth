@@ -5,7 +5,7 @@ import json
 from hearth.models import Document
 from hearth.offers.cars.official.complaints import _Response
 from hearth.offers.cars.problems.complaints import _symptom
-from hearth.offers.cars.service import wall_status
+from hearth.offers.cars.source_reads import wall_status
 
 
 def project_complaints(doc: Document) -> Document:

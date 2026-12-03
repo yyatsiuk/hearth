@@ -2,7 +2,7 @@
 
 import pytest
 
-from hearth.connected_browser.protected import AnySiteSettings
+from hearth.config.connected_browser.protected import AnySiteSettings
 
 ANY = AnySiteSettings(enabled=True)
 

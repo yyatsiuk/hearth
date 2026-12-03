@@ -9,7 +9,7 @@ from hearth.offers.cars.problems.analysis import findings, matching_campaigns, y
 from hearth.offers.cars.problems.models import Component
 from hearth.offers.cars.problems.projection import project_complaints
 from hearth.offers.cars.problems.sources import CAMPAIGNS, COMPLAINTS, OVERVIEW
-from hearth.offers.cars.service import wall_status
+from hearth.offers.cars.source_reads import wall_status
 
 Q = CarQuery(kind="facts", make="Acme", model="Comet", years=(2020, 2020), topic="complaints")
 

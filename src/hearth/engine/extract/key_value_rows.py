@@ -3,7 +3,8 @@
 from dataclasses import replace
 
 from hearth.engine.extract.result_cards import CARD_ITEM, CARD_LIST
-from hearth.engine.snapshot.page import Node, _with_children, text_content
+from hearth.engine.snapshot.dom import text_content, with_children
+from hearth.engine.snapshot.page import Node
 
 _SKIP = {"a", "table", "pre", "code", "blockquote", "nav", "form"}
 _INLINE = {"#text", "span", "a", "b", "strong", "i", "em", "sub", "sup", "s", "del", "small"}
@@ -178,4 +179,4 @@ def normalize_key_value_rows(node: Node, *, product: bool = False) -> Node:
             else:
                 result.append(Node("ul", rect=child.rect, children=tuple(items)))
             start = end
-    return _with_children(node, tuple(result))
+    return with_children(node, tuple(result))

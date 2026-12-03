@@ -5,7 +5,8 @@ from collections.abc import Iterable, Iterator
 
 from hearth.engine.extract.place.own import withhold_text
 from hearth.engine.extract.place.own_words import OWN_PLACE, OWN_STORE, has_marker, place_runs
-from hearth.engine.snapshot.page import Node, text_content
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node
 
 # Exclude entire auxiliary cards before looking up even a familiar ID inside them.
 _SECONDARY = re.compile(

@@ -24,8 +24,7 @@ from pathlib import Path
 from hearth.daemon.offer_reads import PublicReads
 from hearth.engine import Engine
 from hearth.models import Document
-from hearth.offers.cars.contracts import ReadTarget
-from hearth.offers.cars.source_reads import Read
+from hearth.offers.cars.contracts import Read, ReadTarget
 from hearth.offers.products.category import CategoryQuery
 from hearth.offers.products.category_render import category_json, render_category
 from hearth.offers.products.category_service import research_category

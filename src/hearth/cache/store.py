@@ -27,11 +27,11 @@ from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.urls import home_landing
-from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
+from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchStatus
 from hearth.output.warning_text import marked_incomplete
-from hearth.policy.gate import normalize_url
 from hearth.reading.focus import PDF_SEARCH, searching_pdf
 from hearth.shopping import STOCK_TTL_S, stock_bearing
+from hearth.text.urls import normalize_url
 
 type Table = Literal["documents", "searches"]
 # 4: PDFs cached before open tables and scripts were kept would stay flattened for a week.
@@ -103,10 +103,10 @@ _READER_FILES = (
     "engine/browser/ad_hosts.txt",
     "engine/extract/footer_phrases.txt",
     "engine/detect/verification_phrases.txt",
-    "connected_browser/catalog.py",
+    "config/connected_browser/catalog.py",
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",
-    "connected_browser/shops.toml",
+    "config/connected_browser/shops.toml",
     "cache/inputs.py",
     "tools/caller.py",
     "answers/data/dates.py",
@@ -606,11 +606,13 @@ class SQLiteCache:
         options: SearchOptions,
         response: SearchResponse,
         *,
+        status_of: Callable[[SearchResponse], SearchStatus],
         day: date | None = None,
         disabled: tuple[str, ...] = (),
         partition: str | None = None,
     ) -> None:
-        if response.warnings or response.for_limit(options.max_results).status != "ok":
+        """The caller supplies search health so the cache can skip unhealthy listings."""
+        if response.warnings or status_of(response.for_limit(options.max_results)) != "ok":
             return
         listing = _engine_listing(options, response)
         if listing is None:

@@ -15,7 +15,6 @@ import uvicorn
 import hearth.daemon.app as app_module
 from hearth.answers.evidence import client as evidence_client
 from hearth.config import EvidenceEarlySettings, PolicySettings, SearchSettings, Settings
-from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import (
     EvidenceAnswer,
     EvidencePage,
@@ -27,6 +26,7 @@ from hearth.daemon.schemas import (
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.search import SearxngClient
 from hearth.search.fusion import EngineList
+from hearth.tools.service_errors import ServiceError
 from tests.support.fake_engine import page
 from tests.unit.test_evidence_read_daemon import client, eventually
 

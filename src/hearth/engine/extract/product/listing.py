@@ -2,12 +2,13 @@
 
 from urllib.parse import urljoin, urlsplit
 
-from hearth.connected_browser.catalog import product_target
+from hearth.config.connected_browser.catalog import product_target
 from hearth.engine.extract.product.fulfillment import label, location_line, shown
 from hearth.engine.extract.product.price import money, split_price
 from hearth.engine.extract.product.reading import literal
 from hearth.engine.extract.result_cards import rating_label
-from hearth.engine.snapshot.page import Node, text_content
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import Node
 
 _CARD = {
     "amazon": ("data-component-type", {"s-search-result"}),

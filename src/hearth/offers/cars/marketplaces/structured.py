@@ -7,7 +7,8 @@ from typing import Any
 from urllib.parse import urljoin
 
 from hearth.engine.extract.structured_data import ld_documents, schema_types
-from hearth.engine.snapshot.page import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import PageSnapshot, walk
 from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.offers.cars.dealers.addresses import Source

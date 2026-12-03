@@ -6,7 +6,7 @@ from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 
 from hearth.output.sections import fence_after_line, sections
 from hearth.output.untrusted_line import untrusted_line, untrusted_url
-from hearth.policy.gate import normalize_url
+from hearth.text.urls import normalize_url
 from hearth.tools.caller import words
 
 # Consume inline code first: a Markdown link written inside it is an example.

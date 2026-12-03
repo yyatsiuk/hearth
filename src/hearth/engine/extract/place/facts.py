@@ -30,7 +30,8 @@ from hearth.engine.extract.place.types import PLACE_TYPES
 from hearth.engine.extract.product.data import Item, elements, objects, scalar
 from hearth.engine.extract.product.reading import literal
 from hearth.engine.extract.structured_data import ld_documents, ld_items, schema_types
-from hearth.engine.snapshot.page import PageSnapshot, text_content
+from hearth.engine.snapshot.dom import text_content
+from hearth.engine.snapshot.page import PageSnapshot
 
 # A page that calls itself an article is about its story, not about the business that
 # published it (a plumber's blog post carries the plumber's LocalBusiness).

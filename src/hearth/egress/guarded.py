@@ -11,7 +11,7 @@ from functools import partial
 
 import httpx
 
-from hearth.engine.browser.driver import _finish_cleanup
+from hearth.cleanup import finish_cleanup
 from hearth.policy.gate import Resolver, resolve_host
 from hearth.ports import Gatekeeper
 
@@ -41,7 +41,7 @@ class LeasedStream(httpx.AsyncByteStream):
         if self._closed:
             return
         self._closed = True
-        await _finish_cleanup(self._close())
+        await finish_cleanup(self._close())
 
     async def _close(self) -> None:
         try:
@@ -79,7 +79,7 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         self._idle[origin] = None
         if len(self._idle) > _MAX_IDLE_ORIGINS:
             oldest, _ = self._idle.popitem(last=False)
-            await _finish_cleanup(self._pools.pop(oldest).transport.aclose())
+            await finish_cleanup(self._pools.pop(oldest).transport.aclose())
 
     async def _addresses(self, request: httpx.Request) -> tuple[str, ...]:
         host = request.url.host
@@ -167,4 +167,4 @@ class GuardedTransport(httpx.AsyncBaseTransport):
             cleanup.push_async_callback(pool.transport.aclose)
         self._pools.clear()
         self._idle.clear()
-        await _finish_cleanup(cleanup.aclose())
+        await finish_cleanup(cleanup.aclose())

@@ -6,7 +6,15 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from hearth.models import Document
-from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget
+from hearth.offers.cars.contracts import (
+    Batch,
+    CarArgumentError,
+    CarQuery,
+    Coverage,
+    Provider,
+    Read,
+    ReadTarget,
+)
 from hearth.offers.cars.official.vpic import VPIC
 from hearth.offers.cars.problems.analysis import findings, source_notes, year_row
 from hearth.offers.cars.problems.bulletins import BULLETINS, BulletinQuery
@@ -16,7 +24,8 @@ from hearth.offers.cars.problems.investigations import RELEASE, fill_investigati
 from hearth.offers.cars.problems.models import ProblemReport, Year
 from hearth.offers.cars.problems.projection import project_complaints
 from hearth.offers.cars.problems.sources import CAMPAIGNS, COMPLAINTS, OVERVIEW
-from hearth.offers.cars.service import CarArgumentError, Read, _coverage, _Queue, host_key
+from hearth.offers.cars.scheduler import _Queue, host_key
+from hearth.offers.cars.source_reads import _coverage
 
 PROVIDERS: tuple[Provider, ...] = (
     OVERVIEW,

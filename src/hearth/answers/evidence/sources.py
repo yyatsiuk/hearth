@@ -43,10 +43,9 @@ from hearth.engine.document.empty_app import WARNING as EMPTY_APP
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.output.document import _line, _source, archive_label, cache_age
 from hearth.output.sections import fence_after_line
-from hearth.policy.gate import normalize_url
 from hearth.policy.host_pause import pause_receipt
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
-from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, engine_choice_note
+from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, coverage_issues, engine_choice_note
 from hearth.search.output import _health, format_warning
 from hearth.search.result_copies import page_key
 from hearth.search.words import tokens
@@ -57,6 +56,7 @@ from hearth.temporal import (
     listing_dates,
     requested_period,
 )
+from hearth.text.urls import normalize_url
 
 
 def _short(text: str, size: int) -> str:
@@ -598,7 +598,7 @@ def receipt(response: SearchResponse, docs: Sequence[Document]) -> str:
 
 
 def health(response: SearchResponse) -> str:
-    issues = response.coverage_issues
+    issues = coverage_issues(response)
     noteworthy = [
         e
         for e in response.engines

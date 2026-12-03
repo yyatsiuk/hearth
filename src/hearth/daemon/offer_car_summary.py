@@ -5,10 +5,11 @@ from hashlib import blake2s
 from itertools import chain
 
 from hearth.offers.cars.contracts import Claim, Report, Row
-from hearth.offers.cars.history.display import _PACIFIC, GAPS, MENUS, HistoryReport, _name
+from hearth.offers.cars.history.display import GAPS, MENUS, HistoryReport, _name
 from hearth.offers.cars.history.menus import _NMVTIS
 from hearth.offers.cars.history.summary import identity
 from hearth.offers.cars.history.timeline import spotlight
+from hearth.offers.cars.history.values import _PACIFIC
 from hearth.offers.cars.history.web_display import _event, _listing_badges, _reports
 from hearth.offers.cars.render_text import _text, _value
 from hearth.output.document import _delimiters
