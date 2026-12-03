@@ -98,7 +98,7 @@ run the following with the project name printed by setup in place of `PROJECT`.
 (cd "${HEARTH_HOME:-$HOME/.hearth}/search" && docker compose -p PROJECT stop)
 ```
 
-To update, run `uv tool upgrade --compile-bytecode hearth && hearth setup`. Linux (Debian) works with
+To update, run `uv tool upgrade --compile-bytecode hearth-reader && hearth setup`. Linux (Debian) works with
 limits. Windows is unsupported. If something fails, run `hearth doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 

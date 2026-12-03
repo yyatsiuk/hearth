@@ -64,7 +64,7 @@ Windows is not supported.
 
 - **Chromium is missing or fails to start on minimal Debian.** Install `procps` and
   `libatomic1`, then run
-  `"$(uv tool dir)/hearth/bin/python" -m playwright install --with-deps chromium` as the
+  `"$(uv tool dir)/hearth-reader/bin/python" -m playwright install --with-deps chromium` as the
   user that runs hearth. Installing system packages needs administrator access.
   [Linux setup](USAGE.md#linux-setup)
 - **`No usable sandbox` in a container.** Chromium needs a working sandbox: run as a

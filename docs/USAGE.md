@@ -9,7 +9,7 @@ shell treats those characters itself.
 
 ```bash
 uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth && hearth setup
-uv tool upgrade --compile-bytecode hearth && hearth setup   # later, to apply an update
+uv tool upgrade --compile-bytecode hearth-reader && hearth setup   # later, to apply an update
 ```
 
 Setup checks the reader, starts search if Docker is available, and offers to register
@@ -74,7 +74,7 @@ hearth's installed tool environment so the Chromium revision matches the Python 
 
 ```sh
 sudo apt-get install procps libatomic1
-"$(uv tool dir)/hearth/bin/python" -m playwright install --with-deps chromium
+"$(uv tool dir)/hearth-reader/bin/python" -m playwright install --with-deps chromium
 hearth setup
 ```
 

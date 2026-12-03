@@ -1,5 +1,5 @@
 [project]
-name = "hearth"
+name = "hearth-reader"
 dynamic = ["version"]
 description = "A local web reader and search tool for coding and research agents: scrape, search, map and crawl."
 readme = "README.md"
