@@ -6,7 +6,8 @@ from pathlib import Path
 import psutil
 import pytest
 
-from hearth.config import hearth_home
+from hearth.config import Settings, hearth_home
+from hearth.config.child import child_context
 from hearth.config.daemon_paths import package_directory
 from hearth.daemon import lifecycle, stale
 from hearth.daemon.processes import identify
@@ -15,6 +16,28 @@ from hearth.engine.table.read import _worker
 from hearth.reading.focus import Focus
 from tests.support.pdf_builder import PdfBuilder
 from tests.unit.engine.test_pdf import resource
+
+
+def test_nested_children_preserve_relative_config_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = hearth_home()
+    caller = tmp_path / "client"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    (home / "config.toml").write_text(
+        '[browser]\nchrome_app = "bin/chrome"\n[output]\nextra_roots = ["exports"]\n'
+    )
+    for _ in range(2):
+        context = child_context()
+        # Model the installed verifier starting the daemon from its own safe directory.
+        monkeypatch.chdir(context["cwd"])
+        for name, value in context["env"].items():
+            if os.environ.get(name) != value:
+                monkeypatch.setenv(name, value)
+        settings = Settings()
+        assert settings.browser.chrome_app == caller / "bin/chrome"
+        assert settings.output.extra_roots == (str(caller / "exports"),)
 
 
 @pytest.mark.parametrize("folder", ["package", "empty_json"])
