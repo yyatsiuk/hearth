@@ -76,7 +76,7 @@ async def test_redirect_and_final_spa_path_checked_independently() -> None:
         await browser.event(
             session, Authorize(id=command["id"], request="nav", url=path, method="GET")
         )
-        assert (await browser.next_command(session))["allowed"] is expected
+        assert (await browser.next_command(session))["allow_filtered"] is expected
     await browser.event(
         session, Capture(id=command["id"], url=URL, final_url=ORIGIN + "/orders", snapshot={})
     )

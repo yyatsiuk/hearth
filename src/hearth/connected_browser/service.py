@@ -463,7 +463,13 @@ class ConnectedBrowser:
                 read.used.add(event.url)
                 read.current_url = event.url
         self._send(
-            {"type": "decision", "id": event.id, "request": event.request, "allowed": allowed}
+            # Older workers require allowed=true. They must stop before their first navigation.
+            {
+                "type": "decision",
+                "id": event.id,
+                "request": event.request,
+                "allow_filtered": allowed,
+            }
         )
 
     def _access_error(self, url: str) -> str | None:
@@ -599,6 +605,7 @@ class ConnectedBrowser:
         self._send(
             {
                 "type": "read",
+                "resource_policy": self.gate.settings.connected_any_site.resource_policy(),
                 "frame_errors": True,
                 # Older extensions ignore this; newer ones send the request record only if asked.
                 "trace": True,
@@ -623,6 +630,13 @@ class ConnectedBrowser:
         url = read.url
         if isinstance(result, HostCooldown):
             return result.document(url).model_copy(update={"tier": "connected_browser"})
+        if result.reason == "policy_denied":
+            return _failure(
+                url,
+                "Connected browser: policy_denied. If Hearth was updated, run hearth browser "
+                "install and reload the extension in chrome://extensions.",
+                "blocked",
+            )
         if result.reason == "rate_limited":
             self.gate.record_cooldown(
                 read.current_url, result.retry_after, http_status=result.http_status
@@ -639,9 +653,7 @@ class ConnectedBrowser:
                     "meta": {"retry_after": result.retry_after or ""},
                 }
             )
-        status: Status = (
-            "blocked" if result.reason in {"origin_not_granted", "policy_denied"} else "error"
-        )
+        status: Status = "blocked" if result.reason == "origin_not_granted" else "error"
         return _failure(url, f"Connected browser: {result.reason}", status)
 
     async def _document(self, read: _Read, capture: Capture, options: ScrapeOptions) -> Document:

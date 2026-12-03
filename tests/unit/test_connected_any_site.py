@@ -45,6 +45,14 @@ def test_protected_host_boundaries_and_precedence(registry: None) -> None:
     )
     off = overrides.model_copy(update={"protect_builtin": False})
     assert not off.protected("service.example") and off.protected("sub.team.a.service.example")
+    wire = overrides.resource_policy()
+    assert "service.example" in wire["domains"] and "portal" in wire["labels"]
+    assert wire["allow"] == ["a.service.example"]
+    assert off.resource_policy()["labels"] == []
+    conflict = protected.AnySiteSettings(
+        also_protect=("private.example",), allow_protected=("files.private.example",)
+    )
+    assert conflict.resource_policy()["allow"] == []
     with pytest.raises(ValidationError):
         protected.AnySiteSettings(allow_protected=("*.example",))
 
@@ -137,7 +145,9 @@ async def test_protection_overrides_allow_one_read_but_never_override_machine_po
             await browser.event(
                 session, Authorize(id=command["id"], request="nav", url=target, method="GET")
             )
-            assert (await browser.next_command(session))["allowed"] is allowed
+            decision = await browser.next_command(session)
+            assert decision["allow_filtered"] is allowed
+            assert decision.get("allowed") is not True  # A legacy worker must stop at this step.
         await browser.event(
             session,
             Capture(

@@ -271,6 +271,12 @@ async function receive(source, message) {
   }
   if (message.type === 'cancel' && read?.id === message.id) read.cancel('cancelled');
   if (message.type !== 'read') return;
+  if (!message.resource_policy) {
+    connectionError = 'Update the Hearth daemon, run hearth browser install and reload the extension.';
+    refreshPopup();
+    source.postMessage({type: 'error', id: message.id, reason: 'policy_denied'});
+    return;
+  }
   if (read || cleanupFailed) {
     port.postMessage({type: 'error', id: message.id, reason: read ? 'busy' : 'browser_unavailable'});
     return;

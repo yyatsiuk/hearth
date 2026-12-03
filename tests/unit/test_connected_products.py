@@ -94,7 +94,9 @@ async def test_reduction_before_dispatch_and_capability_checks_on_navigation() -
         await browser.event(
             session, Authorize(id=command["id"], request="nav", url=dest, method="GET")
         )
-        assert (await browser.next_command(session))["allowed"] is (dest in {url, url + "?th=1"})
+        assert (await browser.next_command(session))["allow_filtered"] is (
+            dest in {url, url + "?th=1"}
+        )
     await browser.event(
         session, Capture(id=command["id"], url=url, final_url=url + "#/orders", snapshot={})
     )

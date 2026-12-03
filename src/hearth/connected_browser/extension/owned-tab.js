@@ -66,6 +66,7 @@ export class OwnedTab {
     this.timeout = message.timeout_ms;
     this.port = port;
     this.granted = granted;
+    this.resourcePolicy = message.resource_policy;
     this.used = new Set();
     this.pending = new Map();
     this.navigation = 0;
@@ -124,14 +125,36 @@ export class OwnedTab {
     await this.command('Emulation.setFocusEmulationEnabled', {enabled: true});
     const {frameTree} = await this.command('Page.getFrameTree');
     this.mainFrame = frameTree.frame.id;
+    // Pause candidate names only. Recheck the parsed hostname below because a glob
+    // can also match an unrelated URL's path, query or a longer hostname label.
+    const {domains, labels} = this.resourcePolicy;
     await this.command('Fetch.enable', {patterns: [
+      ...[...domains, ...labels].map(name => ({urlPattern: '*' + name + '*', requestStage: 'Request'})),
       {resourceType: 'Document', requestStage: 'Request'},
       {resourceType: 'Document', requestStage: 'Response'},
     ]});
   }
 
+  async resourceAllowed(address) {
+    const url = new URL(address);
+    const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+    const {domains, labels, allow, per_site} = this.resourcePolicy;
+    if (allow.includes(host)) return true;
+    const protectedHost = domains.some(domain => host === domain || host.endsWith('.' + domain))
+      || host.split('.').some(label => labels.includes(label));
+    return !protectedHost || (per_site && await this.granted(url.origin));
+  }
+
   async paused(event) {
     const {requestId, request, frameId} = event;
+    if (event.resourceType !== 'Document') {
+      if (await this.resourceAllowed(request.url)) {
+        await this.command('Fetch.continueRequest', {requestId});
+      } else {
+        await this.command('Fetch.failRequest', {requestId, errorReason: 'BlockedByClient'});
+      }
+      return;
+    }
     if (frameId !== this.mainFrame) {
       await this.command('Fetch.failRequest', {requestId, errorReason: 'BlockedByClient'});
       return;
@@ -177,7 +200,7 @@ export class OwnedTab {
     const paused = this.pending.get(message.request);
     if (!paused || this.reason || this.closing) return;
     this.pending.delete(message.request);
-    if (message.allowed !== true) return this.cancel('policy_denied');
+    if (message.allow_filtered !== true) return this.cancel('policy_denied');
     if (!await this.granted(paused.origin)) return this.cancel('origin_not_granted');
     await this.command('Fetch.continueRequest', {requestId: paused.requestId});
   }

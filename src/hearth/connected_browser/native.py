@@ -36,9 +36,9 @@ async def read_frame(reader: asyncio.StreamReader) -> bytes:
 
 
 def _write_frame(body: bytes) -> None:
-    # Four configured lists of up to 100 canonical origins fit in 128 KiB, below
-    # Chrome's 1 MiB limit. Older hosts never request the configured-sites command.
-    if len(body) > 128 * 1024:
+    # A read can carry two lists of 500 hostnames of up to 253 bytes, plus the
+    # shipped domains. Keep the frame bounded below Chrome's 1 MiB native limit.
+    if len(body) > 384 * 1024:
         raise ValueError("Invalid daemon command size")
     sys.stdout.buffer.write(struct.pack("=I", len(body)) + body)
     sys.stdout.buffer.flush()
