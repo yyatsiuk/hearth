@@ -3,15 +3,16 @@
 import asyncio
 import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-from playwright.async_api import Error
+from playwright.async_api import Browser, BrowserContext, CDPSession, Error, Page
 
 from hearth.config import BrowserSettings
 from hearth.engine import browser as browser_module
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.router import Engine
 
 # These tests are about the close itself, so Chrome quits when the last operation ends.
 # The default keeps it for a while; the last three tests cover that.
@@ -300,6 +301,184 @@ async def test_stalled_fetch_context_retains_host_lease_until_browser_stops(
     reader._lease = Lease()
     await reader.__aexit__()
     assert active is not aborted
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_partial_fetch_setup_detaches_sessions(cancel: bool) -> None:
+    reached = asyncio.Event()
+
+    async def send(method: str, params: object = None) -> dict:
+        if method == "Page.getFrameTree":
+            return {"frameTree": {"frame": {"id": "frame"}}}
+        if method == "Target.getTargetInfo":
+            return {"targetInfo": {"browserContextId": "context"}}
+        if method == "Fetch.enable":
+            reached.set()
+            if cancel:
+                await asyncio.Future()
+            raise Error("Fetch.enable failed")
+        return {}
+
+    page_session, browser_session = Mock(spec=CDPSession), Mock(spec=CDPSession)
+    page_session.send.side_effect = send
+    page = Mock(spec=Page)
+    page.context = Mock(spec=BrowserContext)
+    page.context.new_cdp_session.return_value = page_session
+    page.context.browser = Mock(spec=Browser)
+    page.context.browser.new_browser_cdp_session.return_value = browser_session
+    fetch = BrowserFetch(page, SimpleNamespace(), "https://example-forum.com")
+
+    async def read() -> None:
+        async with fetch:
+            pytest.fail("Setup failed before entering the read")
+
+    task = asyncio.create_task(read())
+    await asyncio.wait_for(reached.wait(), 1)
+    if cancel:
+        task.cancel()
+    with pytest.raises(asyncio.CancelledError if cancel else Error):
+        await task
+    browser_session.detach.assert_awaited_once()
+    page_session.detach.assert_awaited_once()
+    page.context.close.assert_awaited_once()
+
+
+async def test_fetch_detaches_sessions_even_when_target_cleanup_fails() -> None:
+    fetch = BrowserFetch(
+        SimpleNamespace(context=SimpleNamespace(close=AsyncMock())),
+        SimpleNamespace(),
+        "https://example-forum.com",
+    )
+    fetch._targets.close = AsyncMock(side_effect=RuntimeError("target cleanup failed"))
+    fetch.session, fetch._browser_session = Mock(spec=CDPSession), Mock(spec=CDPSession)
+
+    with pytest.raises(RuntimeError, match="target cleanup failed"):
+        await fetch.__aexit__()
+    fetch._browser_session.detach.assert_awaited_once()
+    fetch.session.detach.assert_awaited_once()
+
+
+@pytest.mark.parametrize("delay", ["none", "opening", "detach"])
+async def test_cancelled_browser_attachment_detaches_even_after_read_returns(
+    monkeypatch: pytest.MonkeyPatch, delay: str
+) -> None:
+    monkeypatch.setattr(browser_module, "_CLOSE_TIMEOUT_S", 0.05)
+    attached, deliver, detached = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    browser_session = Mock(spec=CDPSession)
+    finish_detach = asyncio.Event()
+
+    async def detach() -> None:
+        if delay == "detach":
+            await finish_detach.wait()
+        detached.set()
+
+    browser_session.detach.side_effect = detach
+
+    async def open_session() -> CDPSession:
+        attached.set()  # Chrome has created the session, but its handle is still in transit.
+        await deliver.wait()
+        return browser_session
+
+    page = Mock(spec=Page)
+    page.context = Mock(spec=BrowserContext)
+    page.context.new_cdp_session.return_value.send.return_value = {
+        "frameTree": {"frame": {"id": "f"}}
+    }
+    page.context.browser = Mock(spec=Browser)
+    page.context.browser.new_browser_cdp_session.side_effect = open_session
+    abort = AsyncMock(return_value=True)
+    fetch = BrowserFetch(page, SimpleNamespace(), "https://example-forum.com", abort=abort)
+
+    task = asyncio.create_task(fetch.__aenter__())
+    try:
+        await asyncio.wait_for(attached.wait(), 1)
+        task.cancel()
+        if delay != "opening":
+            deliver.set()
+        done, _ = await asyncio.wait({task}, timeout=1)
+        assert task in done and task.cancelled()
+        abort.assert_not_awaited()
+        if delay == "opening":
+            browser_session.detach.assert_not_awaited()
+            deliver.set()
+        if delay == "detach":
+            assert not detached.is_set()
+            finish_detach.set()
+        await asyncio.wait_for(detached.wait(), 1)
+        browser_session.detach.assert_awaited_once()
+    finally:
+        finish_detach.set()
+        deliver.set()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("outcome", ["unresolved", "shutdown-error", "late-exception"])
+async def test_engine_accounts_for_late_attachment_at_shutdown(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, outcome: str
+) -> None:
+    monkeypatch.setattr(browser_module, "_CLOSE_TIMEOUT_S", 0.02)
+    deliver = asyncio.Event()
+
+    async def open_session() -> CDPSession:
+        try:
+            await deliver.wait()
+        except asyncio.CancelledError:
+            if outcome == "shutdown-error":
+                raise Error("fixture driver closed") from None
+            raise
+        raise Error("fixture attachment failed")
+
+    opening = asyncio.create_task(open_session())
+    async with Engine() as engine:
+        await engine._attachments.discard(opening)
+        assert not opening.done()
+        if outcome == "late-exception":
+            deliver.set()
+            await asyncio.wait({opening})  # Leave consuming its exception to the continuation.
+
+    await engine._attachments.close()
+    if outcome == "late-exception":
+        assert "fixture attachment failed" in caplog.text
+        assert "still unresolved" not in caplog.text
+    else:
+        assert opening.done()
+        assert caplog.messages == ["CDP attachment still unresolved at engine shutdown"]
+
+
+async def test_cancelling_attachment_drain_still_closes_browsers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(browser_module, "_CLOSE_TIMEOUT_S", 0.02)
+    stopping = asyncio.Event()
+
+    async def open_session() -> CDPSession:
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            stopping.set()
+            await asyncio.Future()
+            raise
+
+    engine = Engine()
+    public_close = AsyncMock(wraps=engine.browser.close)
+    proxy_close = AsyncMock(wraps=engine.proxy_browser.close)
+    monkeypatch.setattr(engine.browser, "close", public_close)
+    monkeypatch.setattr(engine.proxy_browser, "close", proxy_close)
+    opening = asyncio.create_task(open_session())
+    await engine._attachments.discard(opening)
+    close = asyncio.create_task(engine.close())
+    try:
+        await asyncio.wait_for(stopping.wait(), 1)
+        close.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await close
+        public_close.assert_awaited_once()
+        proxy_close.assert_awaited_once()
+        done, _ = await asyncio.wait({opening}, timeout=1)
+        assert opening in done
+    finally:
+        opening.cancel()
+        await asyncio.gather(opening, return_exceptions=True)
 
 
 async def test_abort_quarantines_manager_when_headless_driver_stop_stalls(monkeypatch) -> None:

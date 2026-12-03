@@ -7,7 +7,7 @@ import base64
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urldefrag, urljoin, urlsplit, urlunsplit
@@ -20,6 +20,7 @@ from hearth.egress.browser import BrowserRouting
 from hearth.egress.errors import EgressUnavailable, OriginRefused
 from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser import _bounded_close, _finish_cleanup
+from hearth.engine.browser_attachments import PendingAttachments
 from hearth.engine.cdp_targets import Session, TargetGuard
 from hearth.engine.detect import detect
 from hearth.engine.direct import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
@@ -49,6 +50,13 @@ class BrowserRefused(PermissionError):
 def _too_large(cap: int, size: int | None) -> BodyTooLarge:
     found = f": the file is {size_text(size)} ({size:,} bytes)" if size is not None else ""
     return BodyTooLarge(f"Browser response exceeds size cap of {cap} bytes{found}")
+
+
+async def _detach_session(session: CDPSession) -> None:
+    try:
+        await _bounded_close(session.detach(), "browser session")
+    except Error as error:
+        log.debug("Fetch session already detached: %s", error)
 
 
 class _Request(BaseModel):
@@ -82,6 +90,7 @@ class BrowserFetch:
         budget: RequestBudget | None = None,
         proxy: ProxyBridge | None = None,
         abort: Callable[[], Awaitable[bool]] | None = None,
+        attachments: PendingAttachments | None = None,
         prefetched: RawResource | None = None,
         ad_hosts: frozenset[str] = frozenset(),
         release_turn: Callable[[], None] | None = None,
@@ -96,6 +105,7 @@ class BrowserFetch:
         self._document_requests = 0
         self._budget = budget
         self._abort = abort
+        self._attachments = attachments if attachments is not None else PendingAttachments()
         self._prefetched = prefetched
         self._release_turn = release_turn
         self._original_redirect = original_redirect.get()
@@ -148,6 +158,14 @@ class BrowserFetch:
         return self._targets.closed_child_targets
 
     async def __aenter__(self) -> BrowserFetch:
+        try:
+            await self._setup()
+        except BaseException:
+            await _finish_cleanup(self._cleanup())
+            raise
+        return self
+
+    async def _setup(self) -> None:
         # Context routing also covers requests initiated by out-of-process iframe targets.
         await self.page.context.route("**/*", self._admit)
         await self.page.context.route_web_socket("**/*", self._websocket)
@@ -156,7 +174,14 @@ class BrowserFetch:
         self._main_frame = frame_tree["frameTree"]["frame"]["id"]
         browser = self.page.context.browser
         assert browser is not None
-        self._browser_session = await browser.new_browser_cdp_session()
+        # Chrome can attach before Playwright delivers the handle. Keep that reply alive
+        # across caller cancellation so the browser-wide session can still be detached.
+        opening = asyncio.create_task(browser.new_browser_cdp_session())
+        try:
+            self._browser_session = await asyncio.shield(opening)
+        except asyncio.CancelledError:
+            await _finish_cleanup(self._attachments.discard(opening))
+            raise
         info = await self.session.send("Target.getTargetInfo")
         await self._targets.block_shared_workers(
             self._browser_session, info["targetInfo"]["browserContextId"]
@@ -179,7 +204,6 @@ class BrowserFetch:
                 ]
             },
         )
-        return self
 
     async def __aexit__(self, *exc: object) -> None:
         self._site_done()
@@ -199,22 +223,20 @@ class BrowserFetch:
         if not closed:
             log.error("Browser cleanup unverified; host admission remains held")
             return
-        try:
+        async with AsyncExitStack() as cleanup:
+            for session in (self._browser_session, self.session):
+                if session is not None:
+                    cleanup.push_async_callback(_detach_session, session)
+            cleanup.push_async_callback(self._release_main)
+            cleanup.push_async_callback(self._stop_tasks)
             await _bounded_close(self._targets.close(), "browser targets")
-            if self._tasks:
-                tasks = tuple(self._tasks)
-                for task in tasks:
-                    task.cancel()
-                await _bounded_close(self._join_tasks(tasks), "browser request tasks")
-        finally:
-            await self._release_main()
-        for session in [self.session, self._browser_session]:
-            if session is None:
-                continue
-            try:
-                await _bounded_close(session.detach(), "browser session")
-            except Error as error:
-                log.debug("Fetch session already detached: %s", error)
+
+    async def _stop_tasks(self) -> None:
+        if self._tasks:
+            tasks = tuple(self._tasks)
+            for task in tasks:
+                task.cancel()
+            await _bounded_close(self._join_tasks(tasks), "browser request tasks")
 
     async def _join_tasks(self, tasks: tuple[asyncio.Task[None], ...]) -> None:
         await asyncio.gather(*tasks, return_exceptions=True)

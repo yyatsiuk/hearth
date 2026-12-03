@@ -6,10 +6,12 @@ on each call. Two guards: the daemon decides whether a stop request is entitled,
 client whose code is older than the installed code lets the installed code decide.
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -33,6 +35,90 @@ from hearth.daemon.stopping import (
 from tests.support.fake_engine import FakeEngine
 
 DAEMON = Presented(build="new", policy_hash="p", identity="i")
+
+
+@pytest.mark.parametrize("cancelled", [False, True], ids=["timeout", "cancel"])
+async def test_unfinished_verifier_is_killed_and_reaped(
+    monkeypatch: pytest.MonkeyPatch, *, cancelled: bool
+) -> None:
+    started, killed = asyncio.Event(), asyncio.Event()
+
+    async def communicate(_input: bytes | None = None) -> tuple[bytes, None]:
+        started.set()
+        await killed.wait()
+        return b"", None
+
+    child = Mock(
+        returncode=None,
+        communicate=communicate,
+        kill=Mock(side_effect=killed.set),
+        wait=AsyncMock(),
+    )
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    task = asyncio.create_task(stale.ask_installed_code())
+    await started.wait()
+    if cancelled:
+        task.cancel()
+    else:
+        # Let the real wait_for expire once its verifier is collecting output.
+        loop = asyncio.get_running_loop()
+        now = loop.time
+        monkeypatch.setattr(loop, "time", lambda: now() + stale.ASK_TIMEOUT_S + 1)
+    with pytest.raises(
+        asyncio.CancelledError if cancelled else stale.Unanswered,
+        match=None if cancelled else "TimeoutError",
+    ):
+        await task
+    child.kill.assert_called_once()
+    child.wait.assert_awaited_once()
+
+
+@pytest.mark.parametrize("during_spawn", [False, True], ids=["collect", "spawn"])
+async def test_repeated_cancellation_finishes_verifier_cleanup(
+    monkeypatch: pytest.MonkeyPatch, *, during_spawn: bool
+) -> None:
+    starting, spawned, collecting = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    killed, reaping, release, reaped = (
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+    )
+
+    async def communicate(_input: bytes | None = None) -> tuple[bytes, None]:
+        collecting.set()
+        await killed.wait()
+        return b"", None
+
+    async def wait() -> None:
+        reaping.set()
+        await release.wait()
+        reaped.set()
+
+    child = Mock(returncode=None, communicate=communicate, kill=killed.set, wait=wait)
+
+    async def spawn(*args: object, **kw: object) -> Mock:
+        starting.set()
+        await spawned.wait()
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    task = asyncio.create_task(stale.ask_installed_code())
+    await starting.wait()
+    if during_spawn:
+        task.cancel()
+    spawned.set()
+    if not during_spawn:
+        await collecting.wait()
+        task.cancel()
+    # If cancellation discarded the spawn, the caller can already have exited.
+    task.add_done_callback(lambda _: reaping.set())
+    await reaping.wait()
+    task.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert killed.is_set() and reaped.is_set()
 
 
 def reason(
