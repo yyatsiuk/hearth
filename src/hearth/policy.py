@@ -232,7 +232,8 @@ class PolicyGate:
             return False
         return public or self.settings.policy_defaults.allow_private_hosts
 
-    async def _admission(self, host: str) -> Admission:
+    async def admit_host(self, host: str) -> Admission:
+        """Apply current policy to a normalized host without resolving a new connection."""
         if host.removeprefix("www.") in copy_excluded_hosts.get():
             return Admission(allowed=False, reason="Public copy points back to the refused host")
         if not await self.refresh_policy():
@@ -253,7 +254,7 @@ class PolicyGate:
         except (ValueError, UnicodeError) as exc:
             return Admission(allowed=False, reason=str(exc))
         assert host is not None
-        admission = await self._admission(host)
+        admission = await self.admit_host(host)
         if not admission.allowed:
             return admission
         if self.settings.policy_defaults.allow_private_hosts:
@@ -264,7 +265,7 @@ class PolicyGate:
                 addresses: tuple[str, ...] = (host,)
             except ValueError:
                 addresses = await self._recent_addresses(host)
-            admission = await self._admission(host)
+            admission = await self.admit_host(host)
             if (
                 not admission.allowed
                 or not addresses
@@ -307,7 +308,7 @@ class PolicyGate:
         except ValueError:
             return Admission(allowed=False, reason="Invalid connected-browser URL")
         assert host is not None
-        admission = await self._admission(host)
+        admission = await self.admit_host(host)
         rule = self._rule(host)
         if admission.allowed and (rule and not rule.connected_browser):
             return admission.model_copy(
@@ -372,7 +373,7 @@ class PolicyGate:
                 addresses = await self._resolver(host)
             # A local-scrape opt-in never authorizes disclosure to an external provider.
             if addresses and all(_public(address) for address in addresses):
-                return _fallback_verdict(await self._admission(host))
+                return _fallback_verdict(await self.admit_host(host))
         except (OSError, ValueError):
             logger.warning({"operation": "diagnostic", "event": "fallback_dns_refused"})
         return admission.model_copy(

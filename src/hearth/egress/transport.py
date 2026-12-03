@@ -1,7 +1,8 @@
 """HTTPX routing for every hop, with explicit direct and fixed proxy paths."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections import Counter
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import AsyncExitStack, nullcontext
 from dataclasses import dataclass
 from functools import partial
@@ -9,7 +10,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from hearth.daemon.transport import GuardedTransport
+from hearth.daemon.transport import GuardedTransport, LeasedStream
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import record_route
 from hearth.egress.dispatch import DISPATCH_HEADER
@@ -25,20 +26,24 @@ from hearth.request_context import current_job
 class ProxyReceipt:
     route: str
     bridge: ProxyBridge
+    address: str | None = None
+
+    async def check(self, url: str) -> None:
+        await self.bridge.check_stream(url, self.route, self.address)
 
 
 class ProxyStream(httpx.AsyncByteStream):
-    def __init__(self, stream: httpx.AsyncByteStream, receipt: ProxyReceipt) -> None:
-        self._stream, self._receipt = stream, receipt
+    def __init__(self, stream: httpx.AsyncByteStream, receipt: ProxyReceipt, url: str) -> None:
+        self._stream, self._receipt, self._url = stream, receipt, url
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         try:
             async for chunk in self._stream:
-                self._receipt.bridge.check()
+                await self._receipt.check(self._url)
                 yield chunk
-            self._receipt.bridge.check()
+            await self._receipt.check(self._url)
         except httpx.HTTPError as exc:
-            self._receipt.bridge.check()
+            await self._receipt.check(self._url)
             raise EgressUnavailable(self._receipt.route) from exc
 
     async def aclose(self) -> None:
@@ -50,7 +55,7 @@ def check_response_peer(gate: Gatekeeper, response: httpx.Response) -> None:
     address = stream.get_extra_info("server_addr") if stream is not None else None
     receipt = response.extensions.get("hearth_proxy")
     if isinstance(receipt, ProxyReceipt):
-        receipt.bridge.check()
+        receipt.bridge.check_open()
         proxy = urlsplit(receipt.bridge.proxy["server"])
         if not address or str(address[0]) != proxy.hostname or address[1] != proxy.port:
             raise EgressUnavailable(receipt.route)
@@ -92,7 +97,7 @@ def _proxy_request(request: httpx.Request, token: str | None = None) -> httpx.Re
     )
 
 
-_PoolKey = tuple[str, str, str]
+_PoolKey = tuple[str, str]
 
 
 class RoutedTransport(httpx.AsyncBaseTransport):
@@ -100,49 +105,87 @@ class RoutedTransport(httpx.AsyncBaseTransport):
         self.gate = gate
         self._direct = GuardedTransport(gate)
         self._pools: dict[_PoolKey, tuple[ProxyBridge, httpx.AsyncHTTPTransport]] = {}
+        self._users: Counter[ProxyBridge] = Counter()
+        self._draining: dict[ProxyBridge, httpx.AsyncHTTPTransport] = {}
         self._lock = asyncio.Lock()
         self._closed = False
+        self._closing: set[asyncio.Event] = set()
 
-    async def _discard(self, key: _PoolKey) -> None:
+    def _close_pool(
+        self, bridge: ProxyBridge, transport: httpx.AsyncHTTPTransport | None = None
+    ) -> Coroutine[object, object, None]:
+        # Register before dropping the lock so shutdown can join an already detached pool.
+        done = asyncio.Event()
+        self._closing.add(done)
+
+        async def close() -> None:
+            try:
+                try:
+                    if transport is not None:
+                        await transport.aclose()
+                finally:
+                    await bridge.close()
+            finally:
+                done.set()
+                self._closing.discard(done)
+
+        return close()
+
+    def _retire(self, key: _PoolKey) -> tuple[ProxyBridge, httpx.AsyncHTTPTransport] | None:
         bridge, transport = self._pools.pop(key)
-        try:
-            await transport.aclose()
-        finally:
-            await bridge.close()
+        if self._users[bridge]:
+            self._draining[bridge] = transport
+            return None
+        return bridge, transport
 
     async def _expired(self, key: _PoolKey, bridge: ProxyBridge) -> None:
         async with self._lock:
             pool = self._pools.get(key)
-            if pool and pool[0] is bridge:
-                await self._discard(key)
+            closing = self._retire(key) if pool and pool[0] is bridge else None
+        if closing:
+            # Called by the watcher itself; bridge.close() must not join its caller.
+            await self._close_pool(*closing)
+
+    async def _release(self, key: _PoolKey, bridge: ProxyBridge) -> None:
+        async with self._lock:
+            self._users[bridge] -= 1
+            if self._users[bridge]:
+                return
+            del self._users[bridge]
+            transport = self._draining.pop(bridge, None)
+            pool = self._pools.get(key)
+            if pool and pool[0] is bridge and bridge.policy_changed():
+                _, transport = self._pools.pop(key)
+        if transport is not None:
+            await self._close_pool(bridge, transport)
 
     async def _pool(self, route: ResolvedRoute) -> tuple[ProxyBridge, httpx.AsyncHTTPTransport]:
-        key = route.name, route.identity, current_job.get()
-        async with self._lock:
-            if self._closed:
-                raise RuntimeError("Transport is closed")
-            if (
-                isinstance(self.gate, PolicyGate)
-                and self.gate.settings.policy_hash != route.identity
-            ):
-                raise EgressUnavailable(route.name)
-            for previous in tuple(self._pools):
-                if previous[1] != route.identity:
-                    # A policy change revokes even the old generation's active tunnels.
-                    await _finish_cleanup(self._discard(previous))
-            if key in self._pools:
-                bridge, _ = self._pools[key]
-                try:
-                    bridge.check()
-                except EgressUnavailable:
-                    # A failed relay is terminal; the next operation needs a fresh same-route pool.
-                    await _finish_cleanup(self._discard(key))
-            if key not in self._pools:
-                bridge = await ProxyBridge(
+        key = route.name, current_job.get()
+        while True:
+            async with AsyncExitStack() as cleanup, self._lock:
+                if self._closed:
+                    raise RuntimeError("Transport is closed")
+                if (
+                    isinstance(self.gate, PolicyGate)
+                    and self.gate.settings.policy_hash != route.identity
+                ):
+                    raise EgressUnavailable(route.name)
+                if existing := self._pools.get(key):
+                    try:
+                        existing[0].check(route)
+                    except EgressUnavailable:
+                        if detached := self._retire(key):
+                            cleanup.push_async_callback(
+                                _finish_cleanup, self._close_pool(*detached)
+                            )
+                            continue  # Close outside the lock, then recheck the generation.
+                    else:
+                        return existing
+                bridge = ProxyBridge(
                     self.gate, current_job.get(), on_failure=partial(self._expired, key)
-                ).start()
+                )
                 try:
-                    # Startup refreshes policy and yields while binding the listener.
+                    await bridge.start()
                     bridge.check(route)
                     proxy = bridge.proxy
                     transport = httpx.AsyncHTTPTransport(
@@ -154,10 +197,10 @@ class RoutedTransport(httpx.AsyncBaseTransport):
                         http2=True,
                     )
                 except BaseException:
-                    await _finish_cleanup(bridge.close())
+                    cleanup.push_async_callback(_finish_cleanup, self._close_pool(bridge))
                     raise
                 self._pools[key] = bridge, transport
-            return self._pools[key]
+                return bridge, transport
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         trace: Callable[[str, dict[str, object]], Awaitable[None]] | None = request.extensions.get(
@@ -181,6 +224,29 @@ class RoutedTransport(httpx.AsyncBaseTransport):
 
             return await self._direct.handle_async_request(request, before_send=still_direct)
         bridge, transport = await self._pool(route)
+        key = route.name, current_job.get()
+        self._users[bridge] += 1
+        release = partial(self._release, key, bridge)
+        try:
+            response = await self._send_proxy(request, route, bridge, transport, trace)
+        except BaseException:
+            await _finish_cleanup(release())
+            raise
+        if response.is_closed:
+            await _finish_cleanup(release())
+        else:
+            assert isinstance(response.stream, httpx.AsyncByteStream)
+            response.stream = LeasedStream(response.stream, release)
+        return response
+
+    async def _send_proxy(
+        self,
+        request: httpx.Request,
+        route: ResolvedRoute,
+        bridge: ProxyBridge,
+        transport: httpx.AsyncHTTPTransport,
+        trace: Callable[[str, dict[str, object]], Awaitable[None]] | None,
+    ) -> httpx.Response:
         await bridge.validate(str(request.url))
 
         async def origin_start() -> None:
@@ -209,12 +275,15 @@ class RoutedTransport(httpx.AsyncBaseTransport):
                     await response.aclose()
                     raise
         try:
-            bridge.check()
-            receipt = ProxyReceipt(route.name, bridge)
+            stream = response.extensions.get("network_stream")
+            local = stream.get_extra_info("client_addr") if stream is not None else None
+            address = bridge.pinned_address(local[1]) if local else None
+            receipt = ProxyReceipt(route.name, bridge, address)
+            await receipt.check(str(request.url))
             response.extensions["hearth_proxy"] = receipt
             check_response_peer(self.gate, response)
             assert isinstance(response.stream, httpx.AsyncByteStream)
-            response.stream = ProxyStream(response.stream, receipt)
+            response.stream = ProxyStream(response.stream, receipt, str(request.url))
         except BaseException:
             await response.aclose()
             raise
@@ -225,7 +294,14 @@ class RoutedTransport(httpx.AsyncBaseTransport):
         await _finish_cleanup(self._close())
 
     async def _close(self) -> None:
-        async with self._lock, AsyncExitStack() as cleanup:
-            for key in self._pools:
-                cleanup.push_async_callback(self._discard, key)
+        async with AsyncExitStack() as cleanup:
+            async with self._lock:
+                for done in self._closing:
+                    cleanup.push_async_callback(done.wait)
+                for bridge, transport in (*self._pools.values(), *self._draining.items()):
+                    cleanup.push_async_callback(
+                        _finish_cleanup, self._close_pool(bridge, transport)
+                    )
+                self._pools.clear()
+                self._draining.clear()
             await self._direct.aclose()

@@ -26,7 +26,7 @@ class _OriginPool:
     users: int = 0
 
 
-class _LeasedStream(httpx.AsyncByteStream):
+class LeasedStream(httpx.AsyncByteStream):
     def __init__(
         self, stream: httpx.AsyncByteStream, release: Callable[[], Awaitable[None]]
     ) -> None:
@@ -132,7 +132,7 @@ class GuardedTransport(httpx.AsyncBaseTransport):
             await self._release(origin, pool)
         else:
             assert isinstance(response.stream, httpx.AsyncByteStream)
-            response.stream = _LeasedStream(response.stream, partial(self._release, origin, pool))
+            response.stream = LeasedStream(response.stream, partial(self._release, origin, pool))
         return response
 
     @staticmethod
