@@ -655,7 +655,7 @@ named by the question) decides when they are read; these are the views
 `public_now.py`, `study_rows.py` for readings). Each keeps the publisher's own labels and
 values, names a field the record lacks, and computes nothing it does not mark as computed:
 
-- **Finance** (`hearth/finance_records.py`): Nasdaq's quote API behind its quote page, its
+- **Finance** (`hearth/answers/records/finance_records.py`): Nasdaq's quote API behind its quote page, its
   earnings calendar sorted by market cap with the record's own date and row count, and the SEC
   issuer insider report with each owner's relationship. Quotes cache a minute, calendars and
   insider reports an hour. Symbols come only from the question's words or the SEC ticker record.
@@ -1349,26 +1349,26 @@ named pages get a scrape command. Direct PDF reads search past the page cap. A c
 ### Publisher records named by the question
 
 Some questions have a publisher record that answers in one read, and `evidence` should go to
-it rather than to aggregators. `publisher_records.records(question, today)` asks a fixed list
+it rather than to aggregators. `answers.records.publisher_records.records(question, today)` asks a fixed list
 of phrase helpers, finance first, and the first that names a record answers: at most three
 records (a finance week's five calendars). Each helper is a pure function of the question and
 the day. The daemon (`daemon/evidence_answer.py`) begins reading the records when the call
 begins, lists them first as `[Primary source] <publisher>'s own ...` and counts them in
 `pages`; the search still runs; a `site` restriction gets none. Places come from the Census
-Gazetteer points in the repository (`record_places.py`): "City, ST" or "City, State", written
+Gazetteer points in the repository (`answers/records/places.py`): "City, ST" or "City, State", written
 coordinates, or a state, never a city alone.
 
 | Helper | Answers | Record |
 |---|---|---|
-| finance (`finance_records.py`) | a quote, an earnings date or calendar, insider transactions | Nasdaq's quote and calendar APIs, the SEC insider report |
-| papers (`records_papers.py`) | an author's h-index or citations; most cited works on a topic; works citing a titled paper; a DOI | OpenAlex, Crossref when named |
-| trials, pubmed (`records_health.py`) | an `NCT` number; recruiting trials near a US place; literature asked of PubMed | ClinicalTrials.gov; E-utilities search with summaries |
-| labels, shortages, recalls (`records_fda.py`, `records_drugs.py`) | a named drug's label, shortage or recalls in a window | openFDA |
-| weather, quakes, rates (`records_fresh.py`) | a forecast for a US place; earthquakes with a magnitude, span or list word; ECB exchange rates | NWS points; USGS event query; ECB reference rates |
-| bls, fed, mortgage, scores, gas (`records_now.py`) | US CPI or jobs; the federal funds range and next FOMC meeting; Freddie Mac rates; a league's scores; AAA gas prices | the publishers' own releases, tables and files |
-| register, scotus, minimum wage, fees (`records_civic.py`, `record_forms.py`) | Federal Register documents in a window; the Supreme Court's term opinions; state minimum wages; USCIS form fees | the Register's search; the Court's slip-opinion table; the Labor Department's table; the USCIS fee schedule, each asked form's own section only |
-| runtime (`records_runtime.py`) | the current version or latest release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby | the project's own release data file (`runtime_releases.py`, `runtime_reading.py`), cached an hour |
-| releases (`records_releases.py`) | the latest release of a PyPI or npm package or a GitHub `owner/repo` | the registry or GitHub's latest release |
+| finance (`answers/records/finance_records.py`) | a quote, an earnings date or calendar, insider transactions | Nasdaq's quote and calendar APIs, the SEC insider report |
+| papers (`answers/records/papers.py`) | an author's h-index or citations; most cited works on a topic; works citing a titled paper; a DOI | OpenAlex, Crossref when named |
+| trials, pubmed (`answers/records/health.py`) | an `NCT` number; recruiting trials near a US place; literature asked of PubMed | ClinicalTrials.gov; E-utilities search with summaries |
+| labels, shortages, recalls (`answers/records/fda.py`, `answers/records/drugs.py`) | a named drug's label, shortage or recalls in a window | openFDA |
+| weather, quakes, rates (`answers/records/fresh.py`) | a forecast for a US place; earthquakes with a magnitude, span or list word; ECB exchange rates | NWS points; USGS event query; ECB reference rates |
+| bls, fed, mortgage, scores, gas (`answers/records/now.py`) | US CPI or jobs; the federal funds range and next FOMC meeting; Freddie Mac rates; a league's scores; AAA gas prices | the publishers' own releases, tables and files |
+| register, scotus, minimum wage, fees (`answers/records/civic.py`, `answers/records/forms.py`) | Federal Register documents in a window; the Supreme Court's term opinions; state minimum wages; USCIS form fees | the Register's search; the Court's slip-opinion table; the Labor Department's table; the USCIS fee schedule, each asked form's own section only |
+| runtime (`answers/records/runtime.py`) | the current version or latest release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby | the project's own release data file (`runtime_releases.py`, `runtime_reading.py`), cached an hour |
+| releases (`answers/records/releases.py`) | the latest release of a PyPI or npm package or a GitHub `owner/repo` | the registry or GitHub's latest release |
 
 **Strictness.** A helper names a record only for a question that plainly asks for it: a
 question naming another index gets no OpenAlex record; an unquoted title needs three words; a
@@ -1447,7 +1447,7 @@ src/hearth/
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
   crawl.py, site_map.py, sitemaps.py   crawl and map
   output.py, sections.py, answers/passages/, data_reply.py   what a calling agent reads
-  evidence*.py, read_set.py, early_reads.py, records_*.py   evidence and publisher records
+  evidence*.py, read_set.py, early_reads.py, answers/records/   evidence and publisher records
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension
   passes.py, unlock.py   passes; engine/plain_window.py opens the unlock window

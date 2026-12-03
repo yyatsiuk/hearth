@@ -17,7 +17,7 @@ from collections.abc import Callable
 from datetime import date
 from urllib.parse import quote, urlencode
 
-from hearth.publisher_record import Record
+from hearth.answers.records.publisher_record import Record
 
 _LATEST = re.compile(
     r"\b(?:current|latest|newest|most recent)\s+(?:stable\s+)?(?:version|release)s?\b"

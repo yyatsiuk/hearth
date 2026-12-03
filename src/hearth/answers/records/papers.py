@@ -16,7 +16,7 @@ from collections.abc import Callable
 from datetime import date
 from urllib.parse import urlencode
 
-from hearth.publisher_record import Record
+from hearth.answers.records.publisher_record import Record
 
 OA = "https://api.openalex.org/"
 _OTHER_INDEX = re.compile(

@@ -13,8 +13,8 @@ import re
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
-from hearth.publisher_record import Record
-from hearth.records_drugs import Drug, drugs
+from hearth.answers.records.drugs import Drug, drugs
+from hearth.answers.records.publisher_record import Record
 
 FDA = "https://api.fda.gov/drug/"
 LABEL_TITLE = "openFDA's own current label, the maker's newest by effective date · "

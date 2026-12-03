@@ -1,9 +1,9 @@
 """A publisher's record named by the question is shown whole when small (evidence.render)."""
 
+from hearth.answers.records.finance_records import record_title
 from hearth.evidence import render
 from hearth.evidence_official import PRIMARY_MARK
 from hearth.evidence_records import RECORD_CHARS, record_excerpt, record_focus, record_text
-from hearth.finance_records import record_title
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

@@ -15,8 +15,8 @@ import re
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
-from hearth.publisher_record import Record
-from hearth.record_places import places, states
+from hearth.answers.records.places import places, states
+from hearth.answers.records.publisher_record import Record
 
 BLS = "https://www.bls.gov/news.release/"
 FED = "https://www.federalreserve.gov/monetarypolicy/"

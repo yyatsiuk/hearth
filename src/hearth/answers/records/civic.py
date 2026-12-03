@@ -14,8 +14,8 @@ import re
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
-from hearth.publisher_record import Record
-from hearth.record_places import states
+from hearth.answers.records.places import states
+from hearth.answers.records.publisher_record import Record
 
 _REGISTER = "https://www.federalregister.gov/api/v1/documents.json?"
 # The Register's agency names as its search takes them (`conditions[agencies][]`).

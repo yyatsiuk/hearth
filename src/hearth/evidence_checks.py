@@ -17,12 +17,12 @@ import re
 import unicodedata
 from collections.abc import Callable, Sequence
 
+from hearth.answers.records.fda import LABEL_TITLE
+from hearth.answers.records.places import STATES
+from hearth.answers.records.publisher_records import style
+from hearth.answers.records.releases import repository_follow
 from hearth.evidence_official import PRIMARY_MARK
 from hearth.models import Document, SearchResponse
-from hearth.publisher_records import style
-from hearth.record_places import STATES
-from hearth.records_fda import LABEL_TITLE
-from hearth.records_releases import repository_follow
 
 _LINK = re.compile(r"\[([^\]]+)\]\(https://openalex\.org/([WA])\d+\)")
 

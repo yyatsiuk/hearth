@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.publisher_records import HELPERS, records, style
+from hearth.answers.records.publisher_records import HELPERS, records, style
 
 TODAY = date(2026, 11, 26)
 EXAMPLE = Path(__file__).resolve().parents[2] / "evals" / "example-panel" / "questions.jsonl"

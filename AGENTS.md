@@ -48,7 +48,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
 | `evidence*.py` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
 | `answers/passages/` | Pure lexical selection of question-relevant Markdown in source order |
-| `publisher_records.py`, `finance_records.py`, `records_*.py` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
+| `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
 | `data_*.py` | Typed documents as bounded trees: shape, dates, field paths and the reply for one question |
 | `json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
 | `crawl*.py` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |

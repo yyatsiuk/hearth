@@ -5,12 +5,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.records_drugs import Drug, drugs
-from hearth.records_fda import labels, recalls, shortages
-from hearth.records_fresh import rates
-from hearth.records_health import pubmed, trials
-from hearth.records_papers import papers
-from hearth.records_releases import releases
+from hearth.answers.records.drugs import Drug, drugs
+from hearth.answers.records.fda import labels, recalls, shortages
+from hearth.answers.records.fresh import rates
+from hearth.answers.records.health import pubmed, trials
+from hearth.answers.records.papers import papers
+from hearth.answers.records.releases import releases
 
 TODAY = date(2026, 11, 26)
 H6 = (

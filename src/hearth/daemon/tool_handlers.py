@@ -8,6 +8,7 @@ from typing import Annotated
 from pydantic import Field, TypeAdapter
 from starlette.responses import StreamingResponse
 
+from hearth.answers.records.runtime import runtime_name
 from hearth.batch_output import MAX_CHARS_EACH
 from hearth.changes.latest import render_latest, render_runtime
 from hearth.changes.render import render_changes
@@ -58,7 +59,6 @@ from hearth.output import (
 )
 from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing
-from hearth.records_runtime import runtime_name
 from hearth.search_output import render_search_json
 
 try:

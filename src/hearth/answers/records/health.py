@@ -13,8 +13,8 @@ import re
 from datetime import date
 from urllib.parse import urlencode
 
-from hearth.publisher_record import Record
-from hearth.record_places import place
+from hearth.answers.records.places import place
+from hearth.answers.records.publisher_record import Record
 
 _STUDIES = "https://clinicaltrials.gov/api/v2/studies?"
 _ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?"
