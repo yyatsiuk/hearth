@@ -86,3 +86,18 @@ def test_download_labels_are_neutralised() -> None:
     line = downloads_line(text, "https://example.org/series")
     assert line and "---" not in line and "token=" not in line
     assert "https://example.org/data.csv" in line
+
+
+def test_library_text_inside_the_block_is_not_rewritten(tmp_path: Path) -> None:
+    """Inside the markers nothing needs rewriting, and a rewritten URL opens the wrong page."""
+    guide = tmp_path / "docs" / "docs.example" / "guide"
+    guide.mkdir(parents=True)
+    (guide / "a.md").write_text(
+        '---\nurl: "https://cdn.example/files/a---b.pdf?access_token=abc"\n---\n'
+        "# Auth\n\nSend access_token=abc --- as the rule.\n"
+    )
+    result = LibraryIndex(tmp_path).search("access_token", [guide], None)
+    reply = render_hits("access_token", result, tmp_path)
+    assert "https://cdn.example/files/a---b.pdf?access_token=abc" in reply
+    assert "=abc --- as the rule" in reply
+    assert len(OPEN.findall(reply)) == 1
