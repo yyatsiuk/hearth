@@ -66,11 +66,21 @@ def test_narrow_entries_and_lookalikes_are_not_widened(host: str) -> None:
         "app.localhost",
         "printer.local",
         "wiki.internal",
+        "localhost.localdomain",
+        "fe80::1%25eth0",
+        "fe80::1%eth0",
+        "fe80::abcd%en0",
     ],
 )
 def test_private_network_hosts_are_never_read_in_any_site_mode(host: str) -> None:
     assert ANY.protected(host)
-    assert ANY.protected(host.upper() + ".") or ":" in host or host[0].isdigit()
+
+
+@pytest.mark.parametrize(
+    "host", ["LOCALHOST.", "Printer.Local.", "127.0.0.1.", "WIKI.INTERNAL.", "App.LocalHost."]
+)
+def test_case_and_a_trailing_dot_do_not_open_a_private_host(host: str) -> None:
+    assert host.endswith(".") and ANY.protected(host)
 
 
 @pytest.mark.parametrize(

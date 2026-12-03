@@ -23,7 +23,7 @@ def rules() -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(hosts), labels
 
 
-_PRIVATE_SUFFIXES = (".local", ".localhost", ".internal", ".home.arpa")
+_PRIVATE_SUFFIXES = (".local", ".localhost", ".localdomain", ".internal", ".home.arpa")
 
 
 def private_network_host(host: str) -> bool:
@@ -34,7 +34,8 @@ def private_network_host(host: str) -> bool:
     signed-in profile. Legacy IPv4 spellings (`2130706433`, `0x7f000001`, `0177.0.0.1`) are read
     the way a browser reads them.
     """
-    host = host.lower().rstrip(".").strip("[]")
+    # An IPv6 zone id (`fe80::1%25eth0`) names an interface, not another address.
+    host = host.lower().rstrip(".").strip("[]").partition("%")[0]
     if host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
         return True
     try:
