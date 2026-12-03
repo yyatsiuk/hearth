@@ -30,7 +30,7 @@ _SKIP_SEARCH = "Skipping web search (--no-search)."
 def _registration(emit: Callable[[str], None]) -> None:
     # Preserve uv's stable launcher (including symlinks) and quote paths with spaces.
     command = ["--", str(Path(sys.argv[0]).absolute()), "mcp"]
-    env = ["--env", f"HEARTH_HOME={hearth_home().resolve()}"] if "HEARTH_HOME" in os.environ else []
+    env = ["--env", f"HEARTH_HOME={hearth_home()}"] if "HEARTH_HOME" in os.environ else []
     emit(
         "Run the line for your agent. It lists the mcp.tools set (core, 5 tools, unless "
         "config.toml pins another); append --tools all for all "
