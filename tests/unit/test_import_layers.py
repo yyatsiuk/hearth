@@ -5,7 +5,15 @@ from pathlib import Path
 import pytest
 
 from hearth import registry
-from tests.support.import_graph import Edge, adjacency, imports, modules, offer_module, reachable
+from tests.support.import_graph import (
+    Edge,
+    LoaderIssue,
+    adjacency,
+    imports,
+    modules,
+    offer_module,
+    reachable,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -129,9 +137,39 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
 )
 
 
+COMPUTED_IMPORTS = {
+    # The car registry selects same-package provider families from its fixed list.
+    ("offers/cars/registry.py", "_load"),
+    # The engine override is for local tests and is never accepted over the wire.
+    ("daemon/engine_factory.py", "create_engine"),
+}
+
+
 @pytest.fixture(scope="module")
-def edges() -> list[Edge]:
+def scan() -> list[Edge | LoaderIssue]:
     return list(imports(modules(ROOT / "src")))
+
+
+@pytest.fixture(scope="module")
+def edges(scan: list[Edge | LoaderIssue]) -> list[Edge]:
+    return [item for item in scan if isinstance(item, Edge)]
+
+
+def test_only_known_functions_use_computed_imports(scan: list[Edge | LoaderIssue]) -> None:
+    observed = set()
+    failures = []
+    for item in scan:
+        if isinstance(item, LoaderIssue):
+            key = (item.path.relative_to(ROOT / "src/hearth").as_posix(), item.function)
+            if item.alias or key not in COMPUTED_IMPORTS:
+                failures.append(str(item))
+            else:
+                observed.add(key)
+    failures.extend(
+        f"Remove obsolete computed-import exemption: {key}"
+        for key in sorted(COMPUTED_IMPORTS - observed)
+    )
+    assert not failures, "\n".join(failures)
 
 
 def test_the_core_imports_no_offer_module(edges: list[Edge]) -> None:
@@ -201,7 +239,9 @@ def test_literal_imports_of_optional_modules_are_visible_even_if_absent(tmp_path
         "    load('.offers.missing', package=__package__)\n"
         "    import hearth.offers.absent\n"
     )
-    assert [(e.scope, e.target, e.line) for e in imports(modules(tmp_path))] == [
+    found = list(imports(modules(tmp_path)))
+    assert not [item for item in found if isinstance(item, LoaderIssue)]
+    assert [(e.scope, e.target, e.line) for e in found if isinstance(e, Edge)] == [
         ("typing", "hearth.daemon.offer_missing", 4),
         ("main", "hearth.offers", 6),
         ("nested", "hearth.offers.missing", 8),
