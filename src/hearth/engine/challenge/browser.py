@@ -14,12 +14,12 @@ from pathlib import Path
 import psutil
 from playwright.async_api import async_playwright
 
+from hearth.cleanup import finish_cleanup
 from hearth.config import BrowserSettings, Settings, paths
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.engine.browser.driver import (
     ChromeManager,
     _alive,
-    _finish_cleanup,
     devtools_socket_url,
     hidden_launch_args,
 )
@@ -216,18 +216,18 @@ async def open_recovery_browser(
     root = paths().chrome_profiles.resolve()
     root.mkdir(parents=True, exist_ok=True)
     if profile_key is not None:
-        await _finish_cleanup(reset_profiles(expired_only=True))
+        await finish_cleanup(reset_profiles(expired_only=True))
     async with AsyncExitStack() as stack:
         lease = stack.enter_context(acquire_profile(root, profile_key))
         accounts = await stack.enter_async_context(
             await asyncio.start_server(reject_account_request, "127.0.0.1", 0)
         )
         account_url = f"http://127.0.0.1:{accounts.sockets[0].getsockname()[1]}"
-        stack.push_async_callback(lambda: _finish_cleanup(_close_owned(manager, lease)))
-        await _finish_cleanup(_prepare_profile(manager, lease))
-        await _finish_cleanup(manager.start(lease.path, server, conceal_automation, account_url))
-        stack.push_async_callback(lambda: _finish_cleanup(cdp.close()))
-        await _finish_cleanup(cdp.open(manager.endpoint))
+        stack.push_async_callback(lambda: finish_cleanup(_close_owned(manager, lease)))
+        await finish_cleanup(_prepare_profile(manager, lease))
+        await finish_cleanup(manager.start(lease.path, server, conceal_automation, account_url))
+        stack.push_async_callback(lambda: finish_cleanup(cdp.close()))
+        await finish_cleanup(cdp.open(manager.endpoint))
         async with asyncio.timeout(10):
             # A background target opens its own inactive window, like the production reader.
             target = await cdp.send(

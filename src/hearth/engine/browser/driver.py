@@ -27,6 +27,7 @@ from playwright.async_api import (
     async_playwright,
 )
 
+from hearth.cleanup import finish_cleanup
 from hearth.config import BrowserSettings, paths
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.reading.request_budget import current_budget
@@ -105,22 +106,6 @@ def _alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
-
-
-async def _finish_cleanup(cleanup: Coroutine[object, object, object]) -> None:
-    """Finish teardown even if the caller is cancelled repeatedly."""
-    task = asyncio.create_task(cleanup)
-    cancellation: asyncio.CancelledError | None = None
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError as exc:
-            if task.cancelled():
-                raise
-            cancellation = exc
-    task.result()
-    if cancellation:
-        raise cancellation
 
 
 async def _bounded_close(cleanup: Coroutine[object, object, None], name: str) -> bool:
@@ -240,13 +225,13 @@ class ChromeManager:
                 )
             except BaseException:
                 # A cancelled launch may have reached the driver before it returned a browser.
-                await _finish_cleanup(self._stop_playwright())
+                await finish_cleanup(self._stop_playwright())
                 raise
         try:
             return await self._launch_hidden()
         except BaseException:
             # Cancellation and failed attachment still leave a launched OS process to reclaim.
-            await _finish_cleanup(self._close_browser())
+            await finish_cleanup(self._close_browser())
             raise
 
     async def _launch_hidden(self) -> Browser:
@@ -278,7 +263,7 @@ class ChromeManager:
                 await self._record_profile_process()
                 return owned
             except BaseException:
-                await _finish_cleanup(self._stop_playwright())
+                await finish_cleanup(self._stop_playwright())
                 raise
         # LaunchServices keeps the app hidden from its first window. open(1) only
         # forwards standard streams, not Chrome's DevTools pipe descriptors 3 and 4.
@@ -395,7 +380,7 @@ class ChromeManager:
         try:
             yield
         finally:
-            await _finish_cleanup(self._release())
+            await finish_cleanup(self._release())
 
     async def _release(self) -> None:
         self._active -= 1
@@ -426,7 +411,7 @@ class ChromeManager:
 
     async def _finish_context(self, context: BrowserContext) -> None:
         try:
-            await _finish_cleanup(self._close_context(context))
+            await finish_cleanup(self._close_context(context))
         except Error as exc:
             log.debug("Context already closed: %s", exc)
 

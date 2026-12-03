@@ -40,6 +40,7 @@ Production modules may import their own layer and lower layers.
 |---|---|
 | `src/hearth/models.py` | The contracts: `Document`, `ScrapeOptions`, statuses, search and crawl results |
 | `ports.py` | The scrape engine, cache and gate interfaces |
+| `cleanup.py` | Completes asynchronous teardown across caller cancellations |
 | `origin.py` | Connected URL normalization and the exact origins used to authorize browser reads |
 | `registry.py` | Loads the optional offer modules by name and registers their page readers |
 | `config/` | Settings, policy-file loading, and configuration used to identify a daemon |

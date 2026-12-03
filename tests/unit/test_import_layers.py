@@ -25,7 +25,18 @@ ROOT = Path(__file__).resolve().parents[2]
 # F: Daemon, optional offer handlers, installation, and evaluations.
 # G: User-facing CLI and MCP entry points.
 LAYERS = {
-    "A": ("", "config", "models", "ports", "origin", "tools", "text", "temporal", "worker_process"),
+    "A": (
+        "",
+        "cleanup",
+        "config",
+        "models",
+        "ports",
+        "origin",
+        "tools",
+        "text",
+        "temporal",
+        "worker_process",
+    ),
     "B": ("cache", "output", "document_output", "policy", "egress", "reading", "request_context"),
     "C": (
         "engine.snapshot",
@@ -76,8 +87,6 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
         ("hearth.connected_browser.cli", "hearth.setup.config"),
         ("hearth.connected_browser.cli", "hearth.setup.files"),
         ("hearth.daemon.tool_registry", "hearth.mcp.packaged_catalog"),
-        ("hearth.egress.guarded", "hearth.engine.browser.driver"),
-        ("hearth.egress.transport", "hearth.engine.browser.driver"),
         ("hearth.engine.adapters.capture", "hearth.answers.data.output"),
         ("hearth.engine.adapters.release_fields", "hearth.answers.data.output"),
         ("hearth.engine.changes.assemble", "hearth.changes.models"),
@@ -132,7 +141,6 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
         ("hearth.tools.errors", "hearth.daemon.lifecycle"),
         ("hearth.unlock.cli", "hearth.daemon.one_shot"),
         ("hearth.unlock.cli", "hearth.daemon.schemas"),
-        ("hearth.worker_process", "hearth.engine.browser.driver"),
     }
 )
 

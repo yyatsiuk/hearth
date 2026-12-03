@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
+from hearth.cleanup import finish_cleanup
 from hearth.config import Settings
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
-from hearth.engine.browser.driver import _finish_cleanup
 from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first import client as client_module
 from hearth.engine.http_first.agreement import agreement
@@ -107,7 +107,7 @@ class Site:
             except asyncio.CancelledError:
                 self.events.append("render cancelled")
                 # A real read closes its page here, shielded from further cancellation.
-                await _finish_cleanup(self._close_page())
+                await finish_cleanup(self._close_page())
                 raise
             if self.fail is not None:
                 raise self.fail

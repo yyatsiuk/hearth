@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import pytest
 
 from hearth.answers.evidence.read_set import NEED_MARGIN_S, ReadSet, _Page
-from hearth.engine.browser.driver import _finish_cleanup
+from hearth.cleanup import finish_cleanup
 from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.models import Document, ScrapeOptions
 from hearth.request_context import current_job, glancing, standing_in
@@ -47,7 +47,7 @@ class Engine:
         except asyncio.CancelledError:
             self.cancelled.append(url)
             # A real read closes its page here, shielded from further cancellation.
-            await _finish_cleanup(self._close(url))
+            await finish_cleanup(self._close(url))
             raise
         landed = script.final or url
         document = page(url, text="Rendered " + url).model_copy(update={"final_url": landed})

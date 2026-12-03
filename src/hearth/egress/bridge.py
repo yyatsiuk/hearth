@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
 
+from hearth.cleanup import finish_cleanup
 from hearth.egress.addresses import open_admitted
 from hearth.egress.bridge_http import (
     MAX_HEADERS,
@@ -30,7 +31,6 @@ from hearth.egress.selection import (
     resolve_target,
 )
 from hearth.egress.tunnel import DownstreamClosed, open_tunnel, relay
-from hearth.engine.browser.driver import _finish_cleanup
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.request_context import Job, current_job, request_scope
@@ -443,4 +443,4 @@ class ProxyBridge:
         return await self.start()
 
     async def __aexit__(self, *exc: object) -> None:
-        await _finish_cleanup(self.close())
+        await finish_cleanup(self.close())
