@@ -1,15 +1,21 @@
 """Real Chrome must use the selected fixed routes for navigations and subresources."""
 
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Literal
 
 import pytest
+from playwright.async_api import Error
 from tests.support.auth_proxy import AuthProxy, tls_fixture
 from tests.support.egress_engine import REFERENCE, synthetic_credentials
 from tests.support.egress_site import CHILD_MARKER, MAIN_MARKER, egress_site
 
+from conftest import FixtureHandler
 from hearth.config import Settings
 from hearth.engine import Engine
+from hearth.models import ScrapeOptions
+from hearth.policy.gate import PolicyGate
+from hearth.request_context import original_public
 
 pytestmark = pytest.mark.browser
 
@@ -87,3 +93,47 @@ async def test_subresource_machine_pin_failure_fails_the_whole_document(
             assert document.block.kind == "egress_unavailable" and "office" in document.error
             assert primary.targets and child.auth_attempts and not child.targets
             assert not any(hit.path == "/child.js" for hit in site.hits)
+
+
+@pytest.mark.parametrize("original", [False, True], ids=["ordinary", "original-public"])
+async def test_direct_browser_uses_the_gate_resolver(fixture_server: str, original: bool) -> None:
+    # Only the gate knows this fixture name. A successful navigation proves Chrome used
+    # its admitted address. Refusing that address must leave the server untouched.
+    url = fixture_server.replace("127.0.0.1", "reader.invalid") + "/article"
+    options = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False)
+
+    async def resolve(host: str) -> tuple[str, ...]:
+        assert host == "reader.invalid"
+        return ("::1", "127.0.0.1")
+
+    for allow in (False, True):
+        settings = Settings(
+            policy_defaults={"allow_private_hosts": allow},
+            http_first={"enabled": False},
+            recovery={"archive": False, "open_copy": False},
+        )
+        gate = PolicyGate(settings, resolver=resolve)
+        before = FixtureHandler.hits.count("/article")
+        async with Engine(settings, gate=gate) as engine:
+            with original_public(lambda _: True) if original else nullcontext():
+                if not allow:
+                    # Exercise the transport even when the engine could refuse early. The
+                    # installed relay must refuse this navigation before contacting the origin.
+                    async with engine._browser_page() as context:
+                        page, bridge = context[0], context[1]
+                        assert bridge is not None, "public browser has no address-pinning relay"
+                        try:
+                            response = await page.goto(url)
+                        except Error as error:
+                            assert "net::ERR_" in str(error)
+                        else:
+                            assert response is not None and response.status == 502
+                        assert isinstance(bridge.refusal(url), PermissionError)
+                        assert not bridge.was_forwarded(url)
+                doc = await engine.scrape(url, options)
+        if allow:
+            assert doc.ok and "| alpha | 42 |" in doc.markdown, doc.error
+            assert FixtureHandler.hits.count("/article") == before + 1
+        else:
+            assert doc.block and doc.block.kind == "private_address"
+            assert FixtureHandler.hits.count("/article") == before

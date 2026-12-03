@@ -10,8 +10,10 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import urlsplit
 
+from hearth.egress.addresses import open_admitted
 from hearth.egress.bridge_http import (
     MAX_HEADERS,
     ProxyRequest,
@@ -28,6 +30,7 @@ from hearth.egress.selection import (
     resolve_target,
 )
 from hearth.egress.tunnel import DownstreamClosed, open_tunnel, relay
+from hearth.engine.browser.driver import _finish_cleanup
 from hearth.policy.gate import PolicyGate, normalize_url
 from hearth.ports import Gatekeeper
 from hearth.request_context import Job, current_job, request_scope
@@ -53,8 +56,10 @@ class ProxyBridge:
         gate: Gatekeeper,
         job: Job | None = None,
         *,
+        direct_only: bool = False,
         on_failure: Callable[[ProxyBridge], Awaitable[None]] | None = None,
     ) -> None:
+        self._direct_only = direct_only
         self._on_failure = on_failure
         self.gate, self.job = gate, job or current_job.get()
         self.failure: EgressUnavailable | None = None
@@ -69,10 +74,10 @@ class ProxyBridge:
         self._writers: set[asyncio.StreamWriter] = set()
         self._closed = False
         self._dispatches: dict[str, OriginDispatch] = {}
-        self._forwarded: OrderedDict[tuple[str, str], None] = OrderedDict()
-        self._refusals: dict[str, OriginRefused] = {}
+        self._forwarded: OrderedDict[tuple[str, str], Literal[4, 6] | None] = OrderedDict()
+        self._refusals: dict[str, OriginRefused | EgressUnavailable | PermissionError] = {}
 
-    def refusal(self, url: str) -> OriginRefused | None:
+    def refusal(self, url: str) -> OriginRefused | EgressUnavailable | PermissionError | None:
         self.check()
         return self._refusals.get(self._origin(url))
 
@@ -87,18 +92,27 @@ class ProxyBridge:
             hook.close()
             self._dispatches.pop(token, None)
 
-    def _record_forward(self, key: tuple[str, str]) -> None:
-        self._forwarded[key] = None
+    def _record_forward(self, request: ProxyRequest, address: str) -> None:
+        key = self._receipt_key(request.url)
+        version: Literal[4, 6] = 6 if ":" in address else 4
+        # Several tunnels to an origin may coexist. Report the family only if unambiguous.
+        self._forwarded[key] = version if self._forwarded.get(key, version) == version else None
         self._forwarded.move_to_end(key)
         if len(self._forwarded) > _MAX_FORWARDED:
             self._forwarded.popitem(last=False)
 
-    def was_forwarded(self, url: str) -> bool:
+    def _receipt_key(self, url: str) -> tuple[str, str]:
         normalized = normalize_url(url)
-        return ("http", normalized) in self._forwarded or (
-            "connect",
-            self._origin(normalized),
-        ) in self._forwarded
+        if normalized.startswith("https://"):
+            return ("connect", self._origin(normalized))
+        return ("http", normalized)
+
+    def was_forwarded(self, url: str) -> bool:
+        return self._receipt_key(url) in self._forwarded
+
+    def forwarded_ip_version(self, url: str) -> Literal[4, 6] | None:
+        """Chrome sees a loopback proxy; the relay saw the origin's admitted IP."""
+        return self._forwarded.get(self._receipt_key(url))
 
     @staticmethod
     def _origin(url: str) -> str:
@@ -203,11 +217,11 @@ class ProxyBridge:
         ):
             raise EgressUnavailable(route)
 
-    async def validate(self, url: str) -> None:
+    async def validate(self, url: str) -> tuple[str, ...]:
         if isinstance(self.gate, PolicyGate):
             await self.gate.refresh_policy()
         self.check()
-        await resolve_target(self.gate, url)
+        return await resolve_target(self.gate, url)
 
     def _fail(
         self, failure: EgressUnavailable, *, response_writer: asyncio.StreamWriter | None = None
@@ -269,21 +283,20 @@ class ProxyBridge:
                 origin = self._origin(request.url)
                 phase = "target_admission"
                 host = urlsplit(request.url).hostname or ""
-                await self.validate(request.url)
-                addresses = await resolve_target(self.gate, request.url)
+                addresses = await self.validate(request.url)
                 phase = "route_selection"
                 route = await resolve_route(self.gate, request.url, self.job)
                 route_name = route.name
                 self.check()
+                if self._direct_only and route.name != "direct":
+                    raise PermissionError("Original-public reads require a direct route")
                 if route.identity != self._identity:
                     raise EgressUnavailable(route.name)
                 target = urlsplit(request.url)
                 phase = "open_tunnel"
-                remote, upstream = await open_tunnel(
-                    route,
-                    addresses[0],
-                    target.port or (443 if target.scheme == "https" else 80),
-                    self.gate,
+                port = target.port or (443 if target.scheme == "https" else 80)
+                address, remote, upstream = await open_admitted(
+                    route, addresses, port, self.gate, open_tunnel
                 )
                 self._writers.add(upstream)
                 self.check()
@@ -294,7 +307,8 @@ class ProxyBridge:
                 await respond(writer, 502)
                 return
             self.check()
-            with self._track_peer(writer, request.url, route.name, addresses[0]):
+            with self._track_peer(writer, request.url, route.name, address):
+                self._record_forward(request, address)
                 await self._forward(request, body, reader, writer, remote, upstream)
         except asyncio.CancelledError:
             raise
@@ -329,7 +343,7 @@ class ProxyBridge:
                     cause=type(error.__cause__ or error).__name__,
                     hop_host=host,
                 )
-                self._fail(failure, response_writer=writer)
+                self._record_failure(origin, phase, error, failure, writer)
             if phase != "forward":
                 with suppress(OSError):
                     await respond(writer, 502 if authenticated else 407)
@@ -340,6 +354,25 @@ class ProxyBridge:
                     stream.close()
                     with suppress(OSError):
                         await stream.wait_closed()
+
+    def _record_failure(
+        self,
+        origin: str,
+        phase: str,
+        error: BaseException,
+        failure: EgressUnavailable,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        # On the direct browser route, a failed asset must not cancel a healthy article.
+        # A required proxy or policy generation failure still invalidates its relay.
+        if self._direct_only and origin:
+            if isinstance(error, PermissionError):
+                self._refusals[origin] = error
+                return
+            if phase in {"open_tunnel", "forward"}:
+                self._refusals[origin] = failure
+                return
+        self._fail(failure, response_writer=writer)
 
     @contextmanager
     def _track_peer(
@@ -367,12 +400,10 @@ class ProxyBridge:
         upstream: asyncio.StreamWriter,
     ) -> None:
         if request.method != "CONNECT":
-            self._record_forward(("http", normalize_url(request.url)))
             upstream.write(request.origin_head() + body)
             await upstream.drain()
             await relay(remote, writer, downstream="writer")
             return
-        self._record_forward(("connect", self._origin(request.url)))
         await respond(writer, 200)
         tasks = (
             asyncio.create_task(relay(reader, upstream, downstream="reader")),
@@ -408,4 +439,4 @@ class ProxyBridge:
         return await self.start()
 
     async def __aexit__(self, *exc: object) -> None:
-        await self.close()
+        await _finish_cleanup(self.close())

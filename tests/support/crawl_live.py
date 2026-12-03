@@ -23,7 +23,7 @@ from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.async_api import Error, Page, Request
+from playwright.async_api import Error, Page, ProxySettings, Request
 
 from hearth.config import BrowserSettings, Settings
 from hearth.crawl.run import CrawlContext, SiteReader, crawl_site
@@ -94,13 +94,13 @@ class NavigationSample:
 
 class ObservedChrome(ChromeManager):
     def __init__(self, settings: BrowserSettings) -> None:
-        super().__init__(settings)
+        super().__init__(settings, proxied=True)
         self.samples: list[NavigationSample] = []
         self.unclassified_navigations: list[str] = []
 
     @asynccontextmanager
-    async def page(self) -> AsyncIterator[Page]:
-        async with super().page() as page:
+    async def page(self, *, proxy: ProxySettings | None = None) -> AsyncIterator[Page]:
+        async with super().page(proxy=proxy) as page:
             observed: dict[Request, int] = {}
 
             def started(request: Request) -> None:

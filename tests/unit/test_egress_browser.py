@@ -22,12 +22,18 @@ from tests.unit.test_host_order import Place
     "address,port", [("127.0.0.1", 4567), ("127.0.0.2", 4567), ("127.0.0.1", 1)]
 )
 def test_proxy_peer_must_match_exact_relay_endpoint(address: str, port: int) -> None:
-    bridge = SimpleNamespace(proxy={"server": "http://127.0.0.1:4567"}, check=lambda: None)
+    bridge = SimpleNamespace(
+        proxy={"server": "http://127.0.0.1:4567"},
+        check=lambda: None,
+        forwarded_ip_version=lambda url: 6,
+    )
     gate = PolicyGate(Settings())
     reader = BrowserFetch(SimpleNamespace(), gate, "https://example-forum.com/", proxy=bridge)
-    version = reader._check_address({"remoteIPAddress": address, "remotePort": port})
+    version = reader._check_address(
+        {"remoteIPAddress": address, "remotePort": port, "url": "https://example-forum.com/"}
+    )
     if address == "127.0.0.1" and port == 4567:
-        assert version == 4 and reader.failure is None
+        assert version == 6 and reader.failure is None
     else:
         assert version is None and isinstance(reader.failure, EgressUnavailable)
     direct = BrowserFetch(SimpleNamespace(), gate, "https://example-forum.com/")

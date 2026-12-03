@@ -462,9 +462,7 @@ async def test_cancelling_attachment_drain_still_closes_browsers(
 
     engine = Engine()
     public_close = AsyncMock(wraps=engine.browser.close)
-    proxy_close = AsyncMock(wraps=engine.proxy_browser.close)
     monkeypatch.setattr(engine.browser, "close", public_close)
-    monkeypatch.setattr(engine.proxy_browser, "close", proxy_close)
     opening = asyncio.create_task(open_session())
     await engine._attachments.discard(opening)
     close = asyncio.create_task(engine.close())
@@ -474,7 +472,6 @@ async def test_cancelling_attachment_drain_still_closes_browsers(
         with pytest.raises(asyncio.CancelledError):
             await close
         public_close.assert_awaited_once()
-        proxy_close.assert_awaited_once()
         done, _ = await asyncio.wait({opening}, timeout=1)
         assert opening in done
     finally:
