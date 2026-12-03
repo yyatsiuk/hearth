@@ -7,7 +7,7 @@ from hearth.config import BrowserSettings, SettleSettings
 from hearth.engine.browser import hidden_launch_args
 from hearth.engine.documents import from_snapshot
 from hearth.engine.settle import GLANCE_MAX_S, Sample, SettleState, advance, glance_settings
-from hearth.engine.snapshot import PageSnapshot, decode_snapshot
+from hearth.engine.snapshot.model import PageSnapshot, decode_snapshot
 from hearth.models import ScrapeOptions
 
 

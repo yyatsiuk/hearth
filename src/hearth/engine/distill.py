@@ -49,7 +49,7 @@ from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_val
 from hearth.engine.schedule_rows import weekday_rows
 from hearth.engine.selected_state import with_selected_state
 from hearth.engine.side_lists import prune_side_lists
-from hearth.engine.snapshot import (
+from hearth.engine.snapshot.model import (
     Node,
     PageSnapshot,
     Rect,

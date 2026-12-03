@@ -5,7 +5,7 @@ from dataclasses import replace
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
 from hearth.engine.markdown import to_markdown
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 
 

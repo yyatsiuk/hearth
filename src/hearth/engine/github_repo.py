@@ -45,7 +45,7 @@ from hearth.engine.github_page import (
     names_line,
     readme_markdown,
 )
-from hearth.engine.snapshot import Node, PageSnapshot, walk
+from hearth.engine.snapshot.model import Node, PageSnapshot, walk
 from hearth.models import ScrapeOptions
 
 log = logging.getLogger(__name__)

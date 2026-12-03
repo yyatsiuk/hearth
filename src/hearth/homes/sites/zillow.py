@@ -4,7 +4,7 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from hearth.cars.contracts import ReadTarget, Row
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.homes.contracts import HomeQuery
 from hearth.homes.normalize import money
 from hearth.homes.pages import (

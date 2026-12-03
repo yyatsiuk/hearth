@@ -10,7 +10,7 @@ about are kept: a contact's name, phone or e-mail never is.
 import re
 from dataclasses import dataclass
 
-from hearth.engine.snapshot import Node, PageSnapshot, text_content, walk
+from hearth.engine.snapshot.model import Node, PageSnapshot, text_content, walk
 
 _FIELDS = {
     "pay": re.compile(r"^(?:salary|pay|compensation|wage|salary range|pay range|base pay)$", re.I),

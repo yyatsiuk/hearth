@@ -17,7 +17,7 @@ from hearth.availability.query import same_search
 
 if TYPE_CHECKING:
     from hearth.availability.query import Lookup
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
     from hearth.models import Document
 
 _MONEY = r"(?:[1-9]\d{0,5}|[1-9]\d{0,2},\d{3})(?:\.\d{2})?"

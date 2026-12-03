@@ -12,7 +12,7 @@ from hearth.cars.contracts import LIMIT_CAP, ReadTarget
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.jobs import posting_pay
 from hearth.jobs.contracts import DEFAULT_LIMIT, JobQuery
 from hearth.jobs.places import destination

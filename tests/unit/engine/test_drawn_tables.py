@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from hearth.engine.documents import from_snapshot
 from hearth.engine.drawn_tables import normalize_div_table
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 from hearth.output.document import render_header
 

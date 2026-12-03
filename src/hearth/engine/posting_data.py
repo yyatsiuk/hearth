@@ -12,7 +12,7 @@ from datetime import date, datetime
 from typing import Any
 
 from hearth.engine.product_data import Item, elements, micro_item, objects, scalar
-from hearth.engine.snapshot import PageSnapshot, text_content
+from hearth.engine.snapshot.model import PageSnapshot, text_content
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 
 _EDITORIAL = frozenset({"Article", "NewsArticle", "BlogPosting", "Report", "TechArticle"})

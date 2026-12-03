@@ -11,7 +11,7 @@ from hearth.engine.selection_values import (
     scoped_input,
     short_text,
 )
-from hearth.engine.snapshot import Node, walk
+from hearth.engine.snapshot.model import Node, walk
 
 _PICK = re.compile(r"^(?:select|choose)\s+", re.I)
 _LABEL_BOUNDARY = re.compile(r"(?<=[a-z])(?=[A-Z])")

@@ -14,7 +14,7 @@ from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import Offer, at, stated_taxes
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
 
 STATIONS = {"london": "7015400", "paris": "8727100"}
 

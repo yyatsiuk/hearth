@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from itertools import pairwise
 
-from hearth.engine.snapshot import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.model import Node, _with_children, text_content, walk
 
 _GRID = frozenset({"table", "grid", "treegrid"})
 _CELL_ROLES = {"columnheader": "th", "rowheader": "th", "gridcell": "td", "cell": "td"}

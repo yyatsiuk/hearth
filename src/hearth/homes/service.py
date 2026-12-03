@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from hearth.cars.contracts import Coverage, ReadTarget, Row
 from hearth.cars.source_reads import wall_status
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.homes.addresses import NAMES, NEEDS_CITY, Town, search_address, sources
 from hearth.homes.analysis import homes as checked_homes
 from hearth.homes.analysis import offer, text

@@ -3,7 +3,7 @@
 from collections import Counter
 
 from hearth.engine.drawn_tables import header_row, row_cells, table_rows
-from hearth.engine.snapshot import Node, text_content, walk
+from hearth.engine.snapshot.model import Node, text_content, walk
 
 
 def _record_width(row: Node, columns: int) -> int:

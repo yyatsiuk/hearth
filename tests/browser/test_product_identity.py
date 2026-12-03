@@ -7,7 +7,7 @@ from tests.support.shop_identity import ORIGIN, PATH, item, page
 from hearth.connected_browser.protocol import Capture
 from hearth.connected_browser.reader import document_from_capture
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot import STYLES, decode_snapshot
+from hearth.engine.snapshot.model import STYLES, decode_snapshot
 from hearth.models import ScrapeOptions
 
 

@@ -9,7 +9,7 @@ from hearth.availability.cars import car_state
 from hearth.availability.flight_state import flight_state
 from hearth.availability.public_page import with_public_travel
 from hearth.availability.query import same_search
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import Document
 
 

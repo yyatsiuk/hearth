@@ -6,7 +6,7 @@ from conftest import PAGES
 from hearth.config import Settings
 from hearth.engine.documents import from_snapshot
 from hearth.engine.router import Engine
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.models import ScrapeOptions
 
 pytestmark = pytest.mark.browser

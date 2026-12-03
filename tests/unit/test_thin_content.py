@@ -14,7 +14,7 @@ from hearth.engine.adapters.common import document as adapter_document
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.resources import from_raw
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.models import CrawlOptions, ScrapeOptions
 from hearth.output.render import render_batch, render_document, save_document
 from tests.support.fake_engine import FakeEngine

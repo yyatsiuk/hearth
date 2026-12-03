@@ -10,7 +10,7 @@ hearth reduces to its label (thumbsuprooter.com). Both are pure functions of the
 import re
 from urllib.parse import unquote
 
-from hearth.engine.snapshot import Node, _with_children, text_content
+from hearth.engine.snapshot.model import Node, _with_children, text_content
 
 _FLEX = frozenset({"flex", "inline-flex", "grid", "inline-grid"})
 # The element names the Markdown emitter lays out as blocks (distill._BLOCKS and headers).

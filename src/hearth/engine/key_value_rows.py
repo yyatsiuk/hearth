@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from hearth.engine.result_cards import CARD_ITEM, CARD_LIST
-from hearth.engine.snapshot import Node, _with_children, text_content
+from hearth.engine.snapshot.model import Node, _with_children, text_content
 
 _SKIP = {"a", "table", "pre", "code", "blockquote", "nav", "form"}
 _INLINE = {"#text", "span", "a", "b", "strong", "i", "em", "sub", "sup", "s", "del", "small"}

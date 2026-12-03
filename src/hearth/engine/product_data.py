@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from hearth.engine.recovery import wayback
 from hearth.engine.shop_fulfillment import stated_sku
 from hearth.engine.shop_product import matches_page, shop_item
-from hearth.engine.snapshot import Node, PageSnapshot, text_content
+from hearth.engine.snapshot.model import Node, PageSnapshot, text_content
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 from hearth.engine.urls import clean_url
 

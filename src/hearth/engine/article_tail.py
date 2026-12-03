@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 
-from hearth.engine.snapshot import Node, PageSnapshot, _with_children, walk
+from hearth.engine.snapshot.model import Node, PageSnapshot, _with_children, walk
 from hearth.engine.story_lists import (
     _BODY_MIN,
     _may_contain_replies,

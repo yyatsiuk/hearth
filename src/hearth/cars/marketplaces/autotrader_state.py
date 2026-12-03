@@ -13,7 +13,7 @@ from hearth.cars.marketplaces.card_vins import CardFacts
 from hearth.cars.marketplaces.trims import title_trim
 from hearth.cars.vin import join_vin
 from hearth.engine.react_stream import records
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 
 _MAX_DEPTH = 40
 

@@ -18,7 +18,7 @@ from hearth.engine.product_price import (
 )
 from hearth.engine.recovery import wayback
 from hearth.engine.shop_fulfillment import fulfillment_fields
-from hearth.engine.snapshot import PageSnapshot, text_content
+from hearth.engine.snapshot.model import PageSnapshot, text_content
 from hearth.engine.structured_data import schema_types
 from hearth.engine.text_price import declared_unit, item_price, main_heading, shows_price
 

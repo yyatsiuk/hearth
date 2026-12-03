@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from hearth.availability import Lookup, render_lookup
 from hearth.availability.diagnosis import select
 from hearth.availability.public_page import with_public_travel
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import Document
 
 

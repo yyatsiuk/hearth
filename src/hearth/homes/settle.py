@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from hearth.cars.contracts import ReadTarget, Row
 from hearth.cars.source_reads import wall_status
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.homes.analysis import text
 from hearth.homes.contracts import Home, HomeQuery
 from hearth.homes.detail import facts, page_row, settle

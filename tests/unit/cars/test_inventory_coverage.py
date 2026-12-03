@@ -12,7 +12,7 @@ from hearth.cars.marketplaces.structured import InventoryDocument, project
 from hearth.cars.registry import providers
 from hearth.cars.render import render
 from hearth.cars.service import research
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import Document
 
 

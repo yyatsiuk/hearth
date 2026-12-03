@@ -12,7 +12,7 @@ from hearth.daemon.offer_home_check import home_check
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.homes.contracts import HomeQuery
 from hearth.homes.export import report_json
 from hearth.homes.places import parse_destination

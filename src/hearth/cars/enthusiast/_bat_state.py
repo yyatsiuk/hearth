@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from hearth.cars.contracts import CarQuery
 from hearth.cars.enthusiast._evidence import event
 from hearth.cars.privacy import has_contact
-from hearth.engine.snapshot import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.model import PageSnapshot, text_content, walk
 from hearth.models import Document
 
 _SCRIPT = "bat-theme-auctions-completed-initial-data"

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
 
 
 @dataclass(frozen=True, slots=True)

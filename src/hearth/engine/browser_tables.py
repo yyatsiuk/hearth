@@ -10,8 +10,8 @@ from pydantic import TypeAdapter
 
 from hearth.config import SettleSettings
 from hearth.engine.drawn_tables import indexed_window_row, is_table, table_rows
-from hearth.engine.snapshot import PageSnapshot, walk
-from hearth.engine.snapshot_table_rows import COLUMN_LIMIT, ROW_LIMIT, TableReading, restore_rows
+from hearth.engine.snapshot.model import PageSnapshot, walk
+from hearth.engine.snapshot.table_rows import COLUMN_LIMIT, ROW_LIMIT, TableReading, restore_rows
 
 log = logging.getLogger(__name__)
 

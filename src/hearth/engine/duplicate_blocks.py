@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from hearth.engine.product_price import money
-from hearth.engine.snapshot import Node, _with_children, walk
+from hearth.engine.snapshot.model import Node, _with_children, walk
 
 _BLOCKS = {"section", "div", "aside"}
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}

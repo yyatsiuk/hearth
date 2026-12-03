@@ -15,7 +15,7 @@ from hearth.engine.page_completeness import EMPTY_RESULT, PENDING_MAIN
 from hearth.engine.reader_world import ReaderWorld, reader_world
 from hearth.engine.scroll_activity import ScrollActivity
 from hearth.engine.scroll_items import OBSERVE_ITEMS, ScrollGrowth
-from hearth.engine.snapshot_articles import ArticleHistory
+from hearth.engine.snapshot.articles import ArticleHistory
 from hearth.engine.visibility import RevealTracker
 from hearth.models import Mode
 

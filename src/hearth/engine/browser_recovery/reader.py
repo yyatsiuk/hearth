@@ -31,7 +31,7 @@ from hearth.engine.diagrams import svg_labels
 from hearth.engine.documents import from_snapshot
 from hearth.engine.settle import SettleResult, settle
 from hearth.engine.shots import capture_shots, render_shots
-from hearth.engine.snapshot import PageSnapshot, capture
+from hearth.engine.snapshot.model import PageSnapshot, capture
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.policy.gate import normalize_url
 from hearth.ports import Gatekeeper

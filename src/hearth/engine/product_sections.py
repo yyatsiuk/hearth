@@ -1,7 +1,7 @@
 """Name a product region that has a heading and a demonstrably empty body slot."""
 
 from hearth.engine.collapsed_panels import has_following_body
-from hearth.engine.snapshot import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.model import Node, _with_children, text_content, walk
 
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}
 # An empty mount is positive evidence. A standalone heading may itself be content.

@@ -24,7 +24,7 @@ import lxml.html
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.http_first.cell_variants import CellStyles
-from hearth.engine.snapshot import Node, PageSnapshot, Rect, flatten_dom
+from hearth.engine.snapshot.model import Node, PageSnapshot, Rect, flatten_dom
 from hearth.models import Document, ScrapeOptions
 
 VIEWPORT = (1280, 900)

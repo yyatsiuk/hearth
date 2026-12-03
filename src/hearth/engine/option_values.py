@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from hearth.engine.page_completeness import visible
 from hearth.engine.selection_controls import hidden
-from hearth.engine.snapshot import Node, Rect, walk
+from hearth.engine.snapshot.model import Node, Rect, walk
 
 _SKIP_CONTAINERS = frozenset(
     {

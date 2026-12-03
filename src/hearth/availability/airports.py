@@ -9,7 +9,7 @@ from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import at
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
 
 
 # Keep the actual airport on each offer. A return can use a different airport in the city.

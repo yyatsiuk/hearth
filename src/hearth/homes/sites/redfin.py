@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from hearth.cars.contracts import ReadTarget, Row
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.engine.structured_data import schema_types
 from hearth.homes.contracts import HomeQuery
 from hearth.homes.normalize import money

@@ -5,7 +5,7 @@ from typing import Literal
 
 from hearth.cars.contracts import Coverage, ReadTarget
 from hearth.cars.source_reads import REDIRECT_LEFT, wall_status
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.jobs.contracts import JobQuery
 from hearth.jobs.pages import Found, Page
 from hearth.jobs.sources import Source

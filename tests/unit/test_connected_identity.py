@@ -9,7 +9,7 @@ import pytest
 from hearth.config import Settings
 from hearth.connected_browser.protocol import Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.engine.snapshot import Node
+from hearth.engine.snapshot.model import Node
 from hearth.models import ScrapeOptions
 from hearth.output.render import save_section
 from hearth.policy.gate import PolicyGate

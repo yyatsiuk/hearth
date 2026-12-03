@@ -18,7 +18,7 @@ from pydantic.alias_generators import to_camel
 
 from hearth.engine.content import ContentNode, ContentTree
 from hearth.engine.markdown import to_markdown
-from hearth.engine.snapshot import Node, text_content, walk
+from hearth.engine.snapshot.model import Node, text_content, walk
 from hearth.models import ScrapeOptions
 
 log = logging.getLogger(__name__)

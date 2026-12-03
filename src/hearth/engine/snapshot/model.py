@@ -18,9 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from hearth.engine.cdp_reply import send_unwrapped
 from hearth.engine.numeric_settle import NumberReading
 from hearth.engine.selection_values import input_kind, input_value
-from hearth.engine.snapshot_articles import ArticleHistory, restore_articles
-from hearth.engine.snapshot_deferred import restore_hidden_styles
-from hearth.engine.snapshot_frames import attach_frames
+from hearth.engine.snapshot.articles import ArticleHistory, restore_articles
+from hearth.engine.snapshot.deferred import restore_hidden_styles
+from hearth.engine.snapshot.frames import attach_frames
 
 STYLES = (
     "display",

@@ -20,7 +20,7 @@ from hearth.engine.selection_controls import (
 )
 from hearth.engine.selection_disclosure import disclosed_choice
 from hearth.engine.selection_items import ItemScopes, disclosure_button
-from hearth.engine.snapshot import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.snapshot.model import Node, PageSnapshot, _with_children, text_content, walk
 
 _PREFIX = "Current selections: "
 _MAX_CHOICES = 5

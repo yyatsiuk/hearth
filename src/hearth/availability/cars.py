@@ -16,7 +16,7 @@ from hearth.availability.offers import Offer, at, stated_taxes
 from hearth.availability_types import CarClass
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
 
 _MONEY = re.compile(r"\$((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{2})?)")
 _CLOSED = re.compile(

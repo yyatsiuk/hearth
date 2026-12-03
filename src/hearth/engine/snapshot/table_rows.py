@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from hearth.engine.drawn_tables import header_row, is_table, row_cells, table_rows
-from hearth.engine.snapshot import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.model import Node, _with_children, text_content, walk
 
 ROW_LIMIT = 1200
 COLUMN_LIMIT = 40

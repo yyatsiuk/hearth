@@ -7,7 +7,7 @@ from decimal import Decimal
 from hearth.cars.contracts import Claim, Row
 from hearth.cars.dealers.fields import CASH
 from hearth.cars.marketplaces.addresses import listing_link
-from hearth.engine.snapshot import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.model import PageSnapshot, text_content, walk
 
 
 def shipping_quotes(snapshot: PageSnapshot) -> dict[str, Decimal]:

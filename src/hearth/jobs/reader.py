@@ -24,7 +24,7 @@ from hearth.cars.contracts import ReadTarget
 from hearth.cars.source_reads import wall_status
 from hearth.daemon.offer_reads import PublicReads
 from hearth.engine.router import ScrapeResult
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.engine.urls import clean_url
 from hearth.homes import reader as homes_reader
 from hearth.models import Document, ScrapeOptions

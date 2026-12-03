@@ -15,7 +15,7 @@ from hearth.availability.places import matches_address
 
 if TYPE_CHECKING:
     from hearth.availability.query import Lookup
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
 
 # Only the page explicitly requested by a hotel comparison receives the hotel projection.
 requested_hotel: ContextVar[tuple[str, Lookup] | None] = ContextVar("requested_hotel", default=None)

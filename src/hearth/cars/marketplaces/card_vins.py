@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from hearth.cars.marketplaces.addresses import listing_link
 from hearth.cars.vin import join_vin
-from hearth.engine.snapshot import Node, PageSnapshot, walk
+from hearth.engine.snapshot.model import Node, PageSnapshot, walk
 from hearth.models import Document
 
 _SHARE = re.compile(r"shareListing\(\s*`[a-z]{1,12}`\s*,\s*`([^`]{1,40})`")

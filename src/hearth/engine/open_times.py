@@ -8,7 +8,7 @@ dropped, so the reading kept the two headings and none of the 14 times on the pa
 import re
 
 from hearth.engine.page_completeness import visible
-from hearth.engine.snapshot import Node, Rect, walk
+from hearth.engine.snapshot.model import Node, Rect, walk
 
 # A clock at the start of the label: "11:30 AM", "6pm", "6:30p", or 24-hour "19:30" but not
 # a video position such as "1:02:03".

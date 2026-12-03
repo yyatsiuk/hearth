@@ -11,7 +11,7 @@ from hearth.cars.marketplaces.cards import identity
 from hearth.cars.marketplaces.structured import InventoryDocument, project
 from hearth.cars.marketplaces.trims import title_trim
 from hearth.cars.registry import providers
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import Document
 
 F150 = CarQuery(kind="listings", make="Ford", model="F-150", zip="75201", radius_mi=50)

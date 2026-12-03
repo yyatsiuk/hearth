@@ -17,7 +17,7 @@ from hearth.cars.marketplaces.cards import Identity, identity
 from hearth.cars.marketplaces.truecar_state import read_state
 from hearth.cars.retailers.carvana_shipping import shipping_quotes, with_shipping
 from hearth.cars.vin import normalize_vin
-from hearth.engine.snapshot import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.model import PageSnapshot, text_content, walk
 from hearth.engine.structured_data import ld_documents, schema_types
 from hearth.models import Document
 

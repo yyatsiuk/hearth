@@ -13,7 +13,7 @@ from hearth.availability.hotel_prices import site_minder_state
 from hearth.availability.hotel_site import official_booking, requested_hotel
 from hearth.availability.rentals import rental_state
 from hearth.availability.room_state import CardPlace, card_places, room_state
-from hearth.engine.snapshot import Node, PageSnapshot, text_content, walk
+from hearth.engine.snapshot.model import Node, PageSnapshot, text_content, walk
 from hearth.models import Document
 
 

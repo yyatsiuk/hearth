@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 from playwright.async_api import Error
 
-from hearth.engine.snapshot import Node, Rect, text_content, walk
-from hearth.engine.snapshot_frames import attach_frames
+from hearth.engine.snapshot.frames import attach_frames
+from hearth.engine.snapshot.model import Node, Rect, text_content, walk
 
 
 @dataclass(frozen=True)

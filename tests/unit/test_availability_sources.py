@@ -9,7 +9,7 @@ from hearth.availability.airports import metro_state
 from hearth.availability.calendar import calendar_months
 from hearth.availability.public_page import with_public_travel
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
 from hearth.models import Document
 from tests.unit.test_client_start import loaded
 

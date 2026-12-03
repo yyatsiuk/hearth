@@ -38,7 +38,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `src/hearth/models.py` | The contracts: `Document`, `ScrapeOptions`, statuses, search and crawl results |
 | `config/` | Settings, policy-file loading, and configuration used to identify a daemon |
 | `src/hearth/engine/router.py` | The fetch ladder: cache, adapter, video, direct, browser, fallback |
-| `engine/browser*.py`, `snapshot*.py`, `settle.py` | Driving Chrome and capturing a rendered page |
+| `engine/browser*.py`, `engine/snapshot/`, `settle.py` | Driving Chrome and capturing a rendered page |
 | `engine/distill.py`, `story_lists.py`, `markdown*.py` | Page to main content to Markdown; pure functions |
 | `engine/detect.py` | Blocks, walls, error pages, paywall warnings |
 | `engine/pdf*.py`, `office.py`, `video.py`, `transcript.py` | Readers for files and video |

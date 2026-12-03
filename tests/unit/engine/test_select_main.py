@@ -1,6 +1,6 @@
 """Choosing the main content when the page marks more than one main region."""
 
-from hearth.engine.snapshot import Node
+from hearth.engine.snapshot.model import Node
 from tests.unit.engine.test_story_lists import SENTENCE, n, read
 
 

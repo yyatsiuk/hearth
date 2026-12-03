@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from hearth.cars.contracts import Claim, ReadTarget, Ref, Row
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.homes.contracts import HomeQuery
 from hearth.homes.places import parse_destination
 from hearth.models import Document

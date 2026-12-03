@@ -10,7 +10,7 @@ from hearth.config import BrowserSettings, Settings, SettleSettings
 from hearth.engine import Engine
 from hearth.engine.documents import from_snapshot
 from hearth.engine.settle import settle
-from hearth.engine.snapshot import capture
+from hearth.engine.snapshot.model import capture
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission

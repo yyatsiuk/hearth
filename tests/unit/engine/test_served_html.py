@@ -10,7 +10,7 @@ from pathlib import Path
 from hearth.engine.direct import RawResource
 from hearth.engine.router import ScrapeResult
 from hearth.engine.served_html import served_reading
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
 from hearth.evalkit.cases import Case
 from hearth.evalkit.runner import _save_capture, replay
 from hearth.models import BlockInfo, Document, ScrapeOptions

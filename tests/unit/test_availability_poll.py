@@ -13,7 +13,7 @@ from playwright.async_api import CDPSession
 from hearth.availability import Lookup, render_lookup
 from hearth.availability.responses import OfferResponses
 from hearth.availability.result import rate_limited
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
 from hearth.models import Document
 from tests.unit.test_availability_kayak import flight_card, flight_poll
 

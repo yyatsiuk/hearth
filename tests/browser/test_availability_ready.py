@@ -8,7 +8,7 @@ import pytest
 from hearth.availability.google import google_state
 from hearth.availability.ready import wait_for_results
 from hearth.engine import Engine
-from hearth.engine.snapshot import capture
+from hearth.engine.snapshot.model import capture
 
 pytestmark = pytest.mark.browser
 

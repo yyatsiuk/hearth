@@ -17,7 +17,7 @@ from hearth.availability.dom import text_content, walk
 from hearth.availability.flex_calendar import poll_grid
 from hearth.availability.flight_state import completed_search, flight_state
 from hearth.availability.rail import rail_state
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.models import Document
 
 log = logging.getLogger(__name__)

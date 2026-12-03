@@ -9,7 +9,7 @@ from hearth.cars.contracts import ReadTarget
 from hearth.cars.source_reads import wall_status
 from hearth.engine.own_place import withhold_own_place
 from hearth.engine.router import ScrapeResult
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine

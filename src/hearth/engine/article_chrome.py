@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator
 from urllib.parse import parse_qsl, urlsplit
 
-from hearth.engine.snapshot import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.snapshot.model import Node, PageSnapshot, _with_children, text_content, walk
 from hearth.engine.story_lists import is_article_body
 from hearth.engine.urls import clean_url
 

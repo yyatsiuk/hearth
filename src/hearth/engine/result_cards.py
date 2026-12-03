@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from hearth.connected_browser.catalog import product_target, public_shop
 from hearth.engine.page_completeness import visible
 from hearth.engine.product_price import labelled_price, money, split_price
-from hearth.engine.snapshot import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.model import Node, _with_children, text_content, walk
 from hearth.engine.urls import clean_url
 
 _HEADING = re.compile(r"h[2-6]")

@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from importlib.resources import files
 
 from hearth.engine.content import content_units
-from hearth.engine.snapshot import Node, PageSnapshot, walk
+from hearth.engine.snapshot.model import Node, PageSnapshot, walk
 
 _ROWS = tuple(
     line.split("|")

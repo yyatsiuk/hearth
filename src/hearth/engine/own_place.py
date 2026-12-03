@@ -36,7 +36,7 @@ from hearth.engine.own_place_words import (
     statements,
     widget_places,
 )
-from hearth.engine.snapshot import Node
+from hearth.engine.snapshot.model import Node
 from hearth.engine.widgets import (
     HEADINGS,
     LABELS,

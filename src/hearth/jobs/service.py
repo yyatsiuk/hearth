@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime
 
 from hearth.cars.contracts import Coverage, ReadTarget
 from hearth.engine.http_first.rescue import cancel_and_join
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.jobs import analysis, levels
 from hearth.jobs.contracts import Job, JobQuery, JobReport, Posting
 from hearth.jobs.join import join

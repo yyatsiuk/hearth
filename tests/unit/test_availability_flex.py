@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 from hearth.availability import Lookup
 from hearth.availability.flex_calendar import flex_state, poll_grid
-from hearth.engine.snapshot import Node, Rect
+from hearth.engine.snapshot.model import Node, Rect
 
 _BOX = Rect(0, 0, 60, 16)
 

@@ -16,7 +16,7 @@ from hearth.availability.offers import Offer, OfferLink
 
 if TYPE_CHECKING:
     from hearth.availability.query import Lookup
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
     from hearth.models import Document
 
 _TIME = r"(?:1[0-2]|[1-9]):[0-5]\d [AP]M"

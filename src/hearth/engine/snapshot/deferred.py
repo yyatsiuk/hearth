@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from playwright.async_api import CDPSession
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
 
 # Bounded so a page with thousands of hidden nodes cannot queue an unbounded protocol burst.
 _IN_FLIGHT = 32

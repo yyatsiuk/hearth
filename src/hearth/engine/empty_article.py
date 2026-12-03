@@ -5,7 +5,7 @@ import re
 from hearth.engine.content import ContentNode, content_units
 from hearth.engine.detect import Verdict
 from hearth.engine.page_completeness import visible
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import BlockInfo
 
 _INDICATOR = re.compile(r"(?:^|[-_ ])(?:spinner|throbber|loader)(?:$|[-_ ])", re.I)

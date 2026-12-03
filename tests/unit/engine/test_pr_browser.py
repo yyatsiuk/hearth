@@ -13,11 +13,12 @@ import pytest
 from playwright.async_api import Error
 
 from hearth.config import BrowserSettings, SettleSettings
-from hearth.engine import browser, snapshot_frames
+from hearth.engine import browser
 from hearth.engine.browser import ChromeManager
 from hearth.engine.cdp_targets import TargetGuard
 from hearth.engine.settle import _quiesce
-from hearth.engine.snapshot import Node, Rect
+from hearth.engine.snapshot import frames as snapshot_frames
+from hearth.engine.snapshot.model import Node, Rect
 
 
 async def test_iframe_tree_attachment_runs_off_event_loop(monkeypatch) -> None:

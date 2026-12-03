@@ -20,7 +20,7 @@ from hearth.connected_browser.identity_markers import generic_markers
 from hearth.connected_browser.identity_words import Kind, classify, identifying_attribute
 from hearth.engine.own_place import withhold_own_place
 from hearth.engine.own_place_words import SAVED_PLACE
-from hearth.engine.snapshot import Node, walk
+from hearth.engine.snapshot.model import Node, walk
 from hearth.engine.widgets import (
     HEADINGS,
     LABELS,

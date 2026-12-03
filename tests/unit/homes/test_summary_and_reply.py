@@ -7,7 +7,7 @@ from tests.unit.homes.fixtures import STAMP, listing, next_data, page, query, sn
 
 from hearth.cars.contracts import ReadTarget
 from hearth.daemon import offer_homes
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.homes import service
 from hearth.homes.analysis import homes
 from hearth.homes.contracts import HomeReport, SourceCount

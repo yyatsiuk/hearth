@@ -12,7 +12,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from functools import lru_cache
 from types import MappingProxyType
 
-from hearth.engine.snapshot import Node, walk
+from hearth.engine.snapshot.model import Node, walk
 
 DATA_KEYS = frozenset(
     [

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from hearth.cars.contracts import CarQuery, ReadTarget
 from hearth.cars.marketplaces.structured import InventoryDocument, project
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import Document
 
 URL = "https://www.autotrader.com/cars-for-sale/toyota/camry/seattle-wa?zip=98101"

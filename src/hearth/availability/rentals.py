@@ -17,7 +17,7 @@ from hearth.availability.query import Lookup, same_search
 from hearth.models import Document
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot import Node
+    from hearth.engine.snapshot.model import Node
 
 
 class Rental(BaseModel):

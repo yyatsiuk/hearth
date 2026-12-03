@@ -77,7 +77,7 @@ from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.signed_in import SignedIn, after_check, noted
-from hearth.engine.snapshot import PageSnapshot, capture
+from hearth.engine.snapshot.model import PageSnapshot, capture
 from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.table_read import (
     fetch_table,

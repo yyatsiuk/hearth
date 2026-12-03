@@ -9,7 +9,7 @@ from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.protocol import Authorize, Failure, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import FakeEngine, page

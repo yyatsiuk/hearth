@@ -10,7 +10,7 @@ from hearth.availability.hotel_prices import site_minder_state
 from hearth.availability.hotel_site import dated_engine, official_booking
 from hearth.availability.public_page import with_public_travel
 from hearth.daemon.schemas import ScrapeRequest, SearchRequest
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
 from hearth.models import Document, SearchResponse, SearchResult
 
 _BOX = Rect(0, 0, 80, 24)

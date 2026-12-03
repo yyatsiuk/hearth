@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from hearth.cars.contracts import ReadTarget, Ref
-from hearth.engine.snapshot import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.model import PageSnapshot, text_content, walk
 from hearth.jobs.contracts import Posting
 from hearth.models import Document
 

@@ -27,7 +27,7 @@ from hearth.engine.direct import RawResource
 from hearth.engine.http_first.checks import document_verdict, plain_verdict
 from hearth.engine.http_first.client import HTML_CAP
 from hearth.engine.http_first.extract import read_plain
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.model import PageSnapshot
 from hearth.models import Document, ScrapeOptions
 
 log = logging.getLogger(__name__)

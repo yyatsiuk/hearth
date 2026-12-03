@@ -4,7 +4,7 @@ import json
 from datetime import UTC, date, datetime
 
 from hearth.cars.contracts import ReadTarget, Ref
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.jobs.contracts import JobQuery, Pay, Posting
 from hearth.jobs.pages import Page
 from hearth.jobs.places import destination
