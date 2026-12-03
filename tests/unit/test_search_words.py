@@ -7,7 +7,7 @@ import pytest
 from hearth.models import SearchResult
 from hearth.search.features import listing_features, tokenizer
 from hearth.search.fusion import FusedResult
-from hearth.search.words import ascii_tokens, script_words, tokens
+from hearth.text.words import ascii_tokens, script_words, tokens
 
 ENGINES = ("yahoo", "duckduckgo web", "swisscows", "yandex", "naver")
 

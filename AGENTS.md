@@ -80,8 +80,13 @@ Production modules may import their own layer and lower layers.
 | `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
 | `structured/tree.py` | Shared JSON and XML parser and field paths |
 | `text/` | Shared spelling, dates, address inference and text cutting |
+| `text/dates.py`, `text/words.py` | Date parsing and word tokenization shared by readers and answers |
+| `structured/fields.py`, `shape.py`, `dates.py`, `json_terms.py` | Select named values, fields, dates and records from typed data |
+| `egress/errors.py` | Route errors and classification of failures reported by the network and browser |
+| `engine/ladder/recent_checks.py`, `signed_in.py` | Remembered checks and the contract for a connected read after a public check |
+| `config/connected_browser/identity_markers.py`, `identity.toml` | Shared account and place markers for readers |
 | `text/urls.py` | Scheme inference and HTTP URL canonicalization, including host, port and tracking-query handling |
-| `answers/data/` | Shapes, dates and field selection for a question about typed data |
+| `answers/data/` | Agent-facing answers for questions about typed data |
 | `answers/data/json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
 | `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |

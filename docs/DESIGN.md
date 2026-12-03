@@ -1198,7 +1198,7 @@ alternates the lists (`search/comparison.py`).
   (SearXNG's engine code): Yahoo filters by the code for the 31 languages it knows (any other,
   `all` included, is no filter) and a region picks a regional host; Yandex sends `lang` for ten
   codes; Swisscows maps it to a locale; DuckDuckGo and Naver send none.
-- **Words in every script** (`search/words.py`). A word is letters, digits and marks in any
+- **Words in every script** (`text/words.py`). A word is letters, digits and marks in any
   script; scripts written without spaces give overlapping character pairs; Latin, Greek and
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.

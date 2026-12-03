@@ -3,8 +3,8 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from hearth.answers.data.dates import key_words
 from hearth.answers.data.json_cells import NAMING_KEYS, cut, dotted, scalar_text
+from hearth.structured.dates import key_words
 from hearth.structured.tree import Data, Number, Path
 
 # An object with more fields than this is a record, not an envelope around one: Crossref's

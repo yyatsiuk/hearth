@@ -49,3 +49,35 @@ def reader_phase(name: str, original_block: str | None = None) -> Iterator[None]
         if original_block:
             error.diagnostics["original_block"] = original_block
         raise
+
+
+def network_kind(message: str) -> str:
+    # Browser discovery and headless launch can fail before Chrome makes a request.
+    if message.startswith("Chrome not found;"):
+        return "browser_missing"
+    if message.startswith("Chrome override ") and message.endswith(
+        " is not a usable app or executable"
+    ):
+        return "browser_config"
+    if message.startswith("BrowserType.launch: Executable doesn't exist at "):
+        return "chromium_missing"
+    # Playwright prefixes an exception from evaluated JavaScript with the operation.
+    if message.startswith("Reader evaluation: ") or re.match(
+        r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "
+        r"(?:[A-Za-z]*Error|DOMException):",
+        message,
+    ):
+        return "script_error"
+    message = message.lower()
+    for kind, signals in [
+        ("browser_refused", ("browser_refused", "err_blocked_by_client")),
+        ("egress_unavailable", ("egress_unavailable",)),
+        ("private_address", ("private_address", "private or non-public")),
+        ("timeout", ("timeout", "timed out")),
+        ("dns", ("name_not_resolved", "name or service", "nodename")),
+        ("tls", ("ssl", "certificate", "cert_", "tls")),
+        ("refused", ("refused", "connection reset")),
+    ]:
+        if any(s in message for s in signals):
+            return kind
+    return "network"

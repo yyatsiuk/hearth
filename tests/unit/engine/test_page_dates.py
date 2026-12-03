@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.dates import parse_when, plausible
 from hearth.engine.direct.client import RawResource
 from hearth.engine.extract.page_dates import PageDates, page_dates
 from hearth.engine.http_first.extract import layout_free_snapshot, read_plain
 from hearth.engine.snapshot.page import Node
 from hearth.models import ScrapeOptions
+from hearth.text.dates import parse_when, plausible
 
 URL = "https://example-forum.com/2024/05/failover"
 READ_AT = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)

@@ -32,7 +32,7 @@ from hearth.models import SearchResult
 from hearth.search.fusion import EngineList, FusedResult
 from hearth.search.parsing import RawResult, site_content_words, site_word_match
 from hearth.search.same_page import merge_same_pages
-from hearth.search.words import fold, script_words, tokens, unspaced
+from hearth.text.words import fold, script_words, tokens, unspaced
 
 OFF_TOPIC = "off-topic for this query"
 _OPERATOR = re.compile(r"(?i)(?<!\S)(?:site|inurl|intitle|filetype|ext):\S*")

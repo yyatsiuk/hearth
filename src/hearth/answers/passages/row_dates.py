@@ -10,7 +10,7 @@ keeps the precision the row gives: (year, month, day), with 0 for a part it leav
 import re
 from calendar import month_abbr, month_name, monthrange
 
-from hearth.engine.dates import month_number
+from hearth.text.dates import month_number
 from hearth.text.period_text import MONTH, YEAR
 
 type Key = tuple[int, int, int]

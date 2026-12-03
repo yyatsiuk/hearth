@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 
-from hearth.answers.data.dates import key_words
+from hearth.structured.dates import key_words
 from hearth.structured.tree import Data, Number
 
 # USGS `properties.time` and `updated` are epoch milliseconds; OpenReview's `cdate` and

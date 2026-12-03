@@ -109,7 +109,7 @@ def _base_rank(
     model: TreeModel | None,
 ) -> tuple[FusedResult, ...]:
     # A query with no word at all gives the model nothing to match on. A query in another
-    # script is also tokenized (search/words.py). The model was trained on English
+    # script is also tokenized (text/words.py). The model was trained on English
     # queries only; on recorded engine answers to 12 questions in 11 languages it put 71 of
     # 72 first-six results on topic, the formula's order 53 (evals/search/multilingual.yaml).
     if model is None or not model_applies(model, requested, failed) or not query_terms(query):

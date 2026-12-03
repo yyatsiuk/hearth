@@ -18,8 +18,8 @@ from dataclasses import dataclass, replace
 from urllib.parse import unquote, urlsplit
 
 from hearth.search.fusion import FusedResult
-from hearth.search.words import ascii_tokens, ascii_words, tokens
 from hearth.temporal import StatedPeriod
+from hearth.text.words import ascii_tokens, ascii_words, tokens
 
 MISSING = float("nan")
 PAGE_CHARS = 60_000  # page text beyond this is not looked at

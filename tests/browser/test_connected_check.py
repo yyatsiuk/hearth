@@ -30,10 +30,11 @@ from tests.support.connected_update import stop_fixture_daemon
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth.config.daemon_paths import paths
-from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE
+from hearth.connected_browser.after_check import READ, UNAVAILABLE
 from hearth.connected_browser.install import install
 from hearth.connected_browser.quota import CEILING
 from hearth.daemon.lifecycle import ensure_running
+from hearth.engine.ladder.signed_in import MET_CHECK
 from hearth.mcp import server as mcp_server
 
 pytestmark = pytest.mark.browser

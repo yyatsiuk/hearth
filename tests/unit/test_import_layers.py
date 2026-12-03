@@ -18,11 +18,11 @@ from tests.support.import_graph import (
 ROOT = Path(__file__).resolve().parents[2]
 
 # A: Root values, release contracts, configuration, ports, and tool contracts.
-# B: Output leaves and file storage, storage, policy, egress, and read bookkeeping.
-# C: Pure release-note parsing, snapshot, extraction, detection, and structured content.
+# B: Output leaves, storage, policy, egress, and read bookkeeping.
+# C: Pure release, archive, table, snapshot, extraction and detection logic.
 # D: Reader implementations, adapters, and fetch orchestration.
 # E: Composed document and batch replies, search, answers, and other application services.
-# F: Daemon, optional offer handlers, installation, and evaluations.
+# F: Daemon, optional offer registration and handlers, installation, and evaluations.
 # G: CLI and MCP entry points, including the command lines owned by feature packages.
 LAYERS = {
     "A": (
@@ -49,7 +49,9 @@ LAYERS = {
         "engine.extract",
         "engine.detect",
         "engine.content",
-        "engine.dates",
+        "engine.archive.wayback",
+        "engine.table.columns",
+        "engine.table.keyed_rows",
         "engine.html",
         "structured",
     ),
@@ -98,20 +100,12 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
     {
         # A second PDF page range is parsed from stored bytes by the real PDF reader.
         ("hearth.cache.inputs", "hearth.engine.pdf.reader"),
-        ("hearth.engine.adapters.capture", "hearth.answers.data.output"),
-        ("hearth.engine.adapters.release_fields", "hearth.answers.data.output"),
+        # Snapshot assembly runs the optional rewrite registered by the offer package.
         ("hearth.engine.document.assemble", "hearth.registry"),
-        ("hearth.engine.extract.markdown_tables", "hearth.engine.table.columns"),
-        ("hearth.engine.extract.place.own", "hearth.connected_browser.identity_markers"),
-        ("hearth.engine.extract.product.data", "hearth.engine.archive.wayback"),
-        ("hearth.engine.extract.product.reading", "hearth.engine.archive.wayback"),
-        ("hearth.engine.extract.product.shop_item", "hearth.engine.archive.wayback"),
-        ("hearth.engine.router", "hearth.connected_browser.after_check"),
-        ("hearth.engine.router", "hearth.connected_browser.recent_checks"),
+        # The router obtains optional browser hooks from the one lazy offer registration.
         ("hearth.engine.router", "hearth.registry"),
+        # Registration materializes Typer commands here, also when entry points list offers.
         ("hearth.offers", "hearth.offers.cli_offers"),
-        ("hearth.reading.request_feedback", "hearth.engine.detect.verdict"),
-        ("hearth.temporal", "hearth.engine.dates"),
     }
 )
 

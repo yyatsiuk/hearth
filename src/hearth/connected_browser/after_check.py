@@ -25,8 +25,7 @@ from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import setup_step
 from hearth.engine.detect.checks import PASSABLE_KINDS
 from hearth.engine.extract.page_completeness import INCOMPLETE
-from hearth.engine.ladder.signed_in import AfterCheck as CheckHook
-from hearth.engine.ladder.signed_in import SignedIn
+from hearth.engine.ladder.signed_in import MET_CHECK, SignedIn
 from hearth.models import Document, ScrapeOptions
 from hearth.origin import normalize_origin
 from hearth.output.warning_text import ABSTRACT_PREVIEW
@@ -36,7 +35,6 @@ logger = logging.getLogger(__name__)
 
 READ = "connected_check_fallback"
 UNAVAILABLE = "connected_check_fallback_unavailable"
-MET_CHECK = "connected_check_fallback_met_check"
 MET_LOGIN = "connected_check_fallback_met_login"
 # Leave enough time to open a tab and start rendering, as after a login wall (fallback.py).
 _MIN_READ_S = 3.0
@@ -135,19 +133,6 @@ def listed_origin(
         return ""
     # A path limit narrows the grant: a page outside it is not read with the session at all.
     return origin if entry is None or entry.permits(url) else ""
-
-
-class BulkAfterCheck:
-    """An opt-in for one caller-supplied page under batch pacing."""
-
-    def __init__(self, read: CheckHook) -> None:
-        self.read = read
-        self.in_ladder = False
-
-    async def __call__(
-        self, url: str, options: ScrapeOptions, public: Document, deadline: float
-    ) -> SignedIn | None:
-        return await self.read(url, options, public, deadline)
 
 
 class AfterCheck:

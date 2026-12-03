@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from hearth.config import Settings
 from hearth.connected_browser import quota
-from hearth.connected_browser.after_check import AfterCheck, BulkAfterCheck
+from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.service import After, ConnectedBrowser
 from hearth.crawl.run import page_filename
 from hearth.daemon.batch_protocol import BATCH_LIMIT_S
@@ -23,7 +23,7 @@ from hearth.engine.ladder.sibling_refusals import (
     record_refusal,
     sibling_answer,
 )
-from hearth.engine.ladder.signed_in import SignedIn, noted, signed_in_scope
+from hearth.engine.ladder.signed_in import BulkAfterCheck, SignedIn, noted, signed_in_scope
 from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOptions
 from hearth.origin import normalize_connected_url
 from hearth.output.paths import allowed_roots, resolve_output

@@ -16,10 +16,16 @@ from fastapi import FastAPI, Request
 
 from hearth.answers.evidence.read_set import PageRead, ReadSet, _Page
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
-from hearth.connected_browser.after_check import AfterCheck, BulkAfterCheck
+from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.service import After, ConnectedBrowser
 from hearth.engine.http_first.stand_in import SOURCE
-from hearth.engine.ladder.signed_in import SignedIn, after_check, noted, signed_in_scope
+from hearth.engine.ladder.signed_in import (
+    BulkAfterCheck,
+    SignedIn,
+    after_check,
+    noted,
+    signed_in_scope,
+)
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine

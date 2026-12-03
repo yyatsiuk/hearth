@@ -19,8 +19,6 @@ from playwright.async_api import Error, Page, ProxySettings
 from hearth.cache.store import SQLiteCache, deadline_limited_block
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
-from hearth.connected_browser.after_check import MET_CHECK, BulkAfterCheck
-from hearth.connected_browser.recent_checks import RecentChecks, recent_checks
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import (
     RouteTrace,
@@ -29,7 +27,13 @@ from hearth.egress.context import (
     route_scope,
     routing_active,
 )
-from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
+from hearth.egress.errors import (
+    EgressUnavailable,
+    OriginRefused,
+    network_kind,
+    origin_refusal,
+    reader_phase,
+)
 from hearth.egress.selection import selected_route_name
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import AdapterCapture, native_view
@@ -63,7 +67,7 @@ from hearth.engine.challenge.controller import (
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.detect.checks import archived_check, passable, with_unlock_hint
-from hearth.engine.detect.verdict import REFUSAL_STEPS, network_kind, stale_page_verdict
+from hearth.engine.detect.verdict import REFUSAL_STEPS, stale_page_verdict
 from hearth.engine.direct import api_data
 from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
@@ -75,10 +79,11 @@ from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.ladder.recent_checks import RecentChecks, recent_checks
 from hearth.engine.ladder.recent_failures import RecentFailures
 from hearth.engine.ladder.refusal_exit import read_at_once
 from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
-from hearth.engine.ladder.signed_in import SignedIn, after_check, noted
+from hearth.engine.ladder.signed_in import MET_CHECK, BulkAfterCheck, SignedIn, after_check, noted
 from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.ladder.unresolved import unresolved_step
 from hearth.engine.snapshot.page import PageSnapshot, capture

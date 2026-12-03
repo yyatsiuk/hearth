@@ -3,8 +3,8 @@
 import re
 from dataclasses import dataclass
 
-from hearth.answers.data.dates import key_words
 from hearth.answers.data.json_times import readable
+from hearth.structured.dates import key_words
 from hearth.structured.tree import Data, Number, Path, address, compact
 from hearth.text.text_cut import sentence_cut
 

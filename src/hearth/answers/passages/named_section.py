@@ -11,9 +11,9 @@ from hearth.answers.passages.definitions import definitions
 from hearth.answers.passages.entries import headed_ranges
 from hearth.answers.passages.literal import text_read
 from hearth.answers.passages.ranking import competing_passages
-from hearth.search.words import STOP
 from hearth.text.match_text import compatible
 from hearth.text.reference_names import signature_names
+from hearth.text.words import STOP
 
 _WORD = re.compile(r"\d+(?:\.\d+)+|[^\W\d][\w]*(?:[.+-][\w]+)*|\d+", re.UNICODE)
 _NUMBERING = re.compile(r"^\s*\d+(?:\.\d+)*[.)]\s*")
