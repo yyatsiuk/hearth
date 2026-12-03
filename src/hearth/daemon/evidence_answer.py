@@ -21,6 +21,7 @@ from hearth.answers.evidence.read_set import PageRead
 from hearth.answers.evidence.wording import wording
 from hearth.answers.records.publisher_records import Record, records
 from hearth.answers.records.runtime import asked
+from hearth.changes.runtime_reading import runtime_key
 from hearth.config import Settings
 from hearth.daemon.evidence import (
     CHECK_AFTER_S,
@@ -35,7 +36,6 @@ from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import table_url
-from hearth.runtime_reading import runtime_key
 from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
 from hearth.search.comparison import comparison_queries

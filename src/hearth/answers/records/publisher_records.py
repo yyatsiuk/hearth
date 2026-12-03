@@ -26,7 +26,7 @@ from hearth.answers.records.papers import papers
 from hearth.answers.records.publisher_record import Record
 from hearth.answers.records.releases import releases
 from hearth.answers.records.runtime import runtime
-from hearth.runtime_releases import SPECS
+from hearth.changes.runtime_releases import SPECS
 
 __all__ = ["HELPERS", "Record", "records", "style"]
 

@@ -1367,7 +1367,7 @@ coordinates, or a state, never a city alone.
 | weather, quakes, rates (`answers/records/fresh.py`) | a forecast for a US place; earthquakes with a magnitude, span or list word; ECB exchange rates | NWS points; USGS event query; ECB reference rates |
 | bls, fed, mortgage, scores, gas (`answers/records/now.py`) | US CPI or jobs; the federal funds range and next FOMC meeting; Freddie Mac rates; a league's scores; AAA gas prices | the publishers' own releases, tables and files |
 | register, scotus, minimum wage, fees (`answers/records/civic.py`, `answers/records/forms.py`) | Federal Register documents in a window; the Supreme Court's term opinions; state minimum wages; USCIS form fees | the Register's search; the Court's slip-opinion table; the Labor Department's table; the USCIS fee schedule, each asked form's own section only |
-| runtime (`answers/records/runtime.py`) | the current version or latest release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby | the project's own release data file (`runtime_releases.py`, `runtime_reading.py`), cached an hour |
+| runtime (`answers/records/runtime.py`) | the current version or latest release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby | the project's own release data file (`changes/runtime_releases.py`, `changes/runtime_reading.py`), cached an hour |
 | releases (`answers/records/releases.py`) | the latest release of a PyPI or npm package or a GitHub `owner/repo` | the registry or GitHub's latest release |
 
 **Strictness.** A helper names a record only for a question that plainly asks for it: a

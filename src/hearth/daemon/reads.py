@@ -12,6 +12,9 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException, Request
 
 from hearth.changes.models import ChangesReport
+from hearth.changes.runtime_reading import RuntimeReport
+from hearth.changes.runtime_reading import read as read_runtime
+from hearth.changes.runtime_releases import SPECS
 from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.recent_checks import recent_checks
@@ -37,9 +40,6 @@ from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchR
 from hearth.output.render import allowed_roots, copy_confined, preflight_output, save_section
 from hearth.reading.journal import page_read
 from hearth.reading.steps import decoded, finish_read, read_steps, step, timed
-from hearth.runtime_reading import RuntimeReport
-from hearth.runtime_reading import read as read_runtime
-from hearth.runtime_releases import SPECS
 from hearth.search.budget import bound_batch_response
 
 if TYPE_CHECKING:

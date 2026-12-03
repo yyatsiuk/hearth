@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from hearth.answers.records.publisher_record import Record
-from hearth.runtime_releases import SPECS
+from hearth.changes.runtime_releases import SPECS
 
 _TOKEN = re.compile(r"node\.js|v?\d+(?:\.\d+){0,2}|[A-Za-z][A-Za-z0-9+#]*|[?.!,;:()/]", re.I)
 _NAMES = {

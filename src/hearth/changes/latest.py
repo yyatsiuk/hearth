@@ -15,10 +15,10 @@ from datetime import UTC, datetime
 
 from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Release
 from hearth.changes.render import Surface, render_changes
+from hearth.changes.runtime_reading import RuntimeReport
 from hearth.changes.target import DEFAULT_MAX_CHARS
 from hearth.changes.versions import ordered_version
 from hearth.output.document import _line
-from hearth.runtime_reading import RuntimeReport
 
 # Where each project writes its release notes: the `changes` call for one that publishes
 # GitHub releases, its own notes page otherwise.

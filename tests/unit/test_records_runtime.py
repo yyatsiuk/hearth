@@ -12,9 +12,8 @@ import pytest
 from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.answers.records.publisher_records import records, style
 from hearth.answers.records.runtime import asked, runtime, runtime_name
-from hearth.models import Document, ScrapeOptions
-from hearth.runtime_reading import as_document, read, report
-from hearth.runtime_releases import (
+from hearth.changes.runtime_reading import as_document, read, report
+from hearth.changes.runtime_releases import (
     GO,
     K8S_SCHEDULE,
     KUBERNETES,
@@ -25,6 +24,7 @@ from hearth.runtime_releases import (
     parse,
     render,
 )
+from hearth.models import Document, ScrapeOptions
 
 TODAY = date(2026, 11, 26)
 READ = datetime(2026, 11, 27, 4, 0, tzinfo=UTC)

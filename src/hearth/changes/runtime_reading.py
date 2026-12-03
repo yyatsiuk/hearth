@@ -16,9 +16,9 @@ from pathlib import Path
 
 import yaml
 
+from hearth.changes.runtime_releases import SPECS, RuntimeRecord, parse, render
 from hearth.models import BlockInfo, DocStats, Document, Frozen, ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.runtime_releases import SPECS, RuntimeRecord, parse, render
 
 log = logging.getLogger(__name__)
 
