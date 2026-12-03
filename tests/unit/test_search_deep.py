@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 import hearth.search as search_module
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon.documents import AdmittedEngine
 from hearth.models import (

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth import cache
+from hearth.cache import store as cache
 
 
 def test_installed_reader_inputs_produce_an_epoch() -> None:
@@ -19,7 +19,7 @@ def test_installed_reader_inputs_produce_an_epoch() -> None:
         "sections.py",
         "passage_table_headers.py",
         "data_tree.py",
-        "cache_inputs.py",
+        "cache/inputs.py",
         "availability/public_page.py",
     ],
 )
@@ -30,7 +30,7 @@ def test_epoch_tracks_reader_inputs(
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("original")
-    monkeypatch.setattr(cache, "__file__", str(tmp_path / "cache.py"))
+    monkeypatch.setattr(cache, "__file__", str(tmp_path / "cache/store.py"))
     # Recompute as a new daemon would, without replacing the process-wide cached value.
     epoch = cache.reader_epoch.__wrapped__
     baseline = epoch()

@@ -12,7 +12,7 @@ import psutil
 from pydantic import ValidationError
 
 from hearth import registry
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.chrome import chrome_executable, discover_chrome
 from hearth.config import Settings, hearth_home
 from hearth.config.github_auth import GitHubAuthStatus

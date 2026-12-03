@@ -25,7 +25,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import BrowserSettings, PolicySettings, Settings
 from hearth.crawl import CrawlContext, SiteReader, crawl_site
 from hearth.engine import Engine

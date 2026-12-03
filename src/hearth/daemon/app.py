@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
 from hearth import __version__, registry
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings, paths
 from hearth.config.github_auth import GitHubAuthStatus, github_credentials
 from hearth.connected_browser.routes import register as register_browser

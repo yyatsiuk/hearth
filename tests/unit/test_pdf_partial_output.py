@@ -7,7 +7,7 @@ import pytest
 from mcp.types import CallToolResult
 
 from hearth import mcp_server
-from hearth.cache import SQLiteCache, document_key
+from hearth.cache.store import SQLiteCache, document_key
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.output import render_document, render_outline_document

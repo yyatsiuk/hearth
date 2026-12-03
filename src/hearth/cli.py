@@ -823,14 +823,14 @@ def reads(
 
 @cache_app.command("stats")
 def cache_stats() -> None:
-    from hearth.cache import SQLiteCache  # noqa: PLC0415
+    from hearth.cache.store import SQLiteCache  # noqa: PLC0415
 
     typer.echo(_guard(lambda: asyncio.run(SQLiteCache().stats())))
 
 
 @cache_app.command("clear")
 def cache_clear() -> None:
-    from hearth.cache import SQLiteCache  # noqa: PLC0415
+    from hearth.cache.store import SQLiteCache  # noqa: PLC0415
 
     _guard(lambda: asyncio.run(SQLiteCache().clear()))
     typer.echo("Cache cleared.")

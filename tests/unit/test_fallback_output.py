@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import CacheSettings
 from hearth.evidence import render
 from hearth.models import Diagnostics, Document, ScrapeOptions, SearchResponse, SearchResult

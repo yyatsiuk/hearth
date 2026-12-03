@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Iterable
 from contextlib import closing
 
-from hearth.cache_maintenance import private_database
+from hearth.cache.maintenance import private_database
 from hearth.cars.contracts import Provider, ReadTarget, Row
 from hearth.cars.vin import join_vin
 from hearth.config import hearth_home

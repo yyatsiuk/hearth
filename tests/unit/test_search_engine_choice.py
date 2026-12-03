@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings, Settings, hearth_home
 from hearth.evidence_sources import health as evidence_health
 from hearth.models import SearchOptions

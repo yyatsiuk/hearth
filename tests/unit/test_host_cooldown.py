@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from hearth import document_output
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings
 from hearth.connected_browser.protocol import Hello
 from hearth.connected_browser.service import ConnectedBrowser

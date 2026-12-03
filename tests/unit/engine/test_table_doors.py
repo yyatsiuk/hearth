@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from hearth import mcp_server
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import app as daemon
 from hearth.daemon import client

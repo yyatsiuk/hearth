@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot, stats
 from hearth.engine.resources import from_raw

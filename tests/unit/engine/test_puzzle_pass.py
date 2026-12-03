@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock, create_autospec
 import pytest
 from playwright.async_api import BrowserContext, Page
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.caller import replying
 from hearth.config import Settings
 from hearth.engine import Engine

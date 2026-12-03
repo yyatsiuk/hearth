@@ -21,7 +21,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from hearth import cache_inputs, cache_maintenance
+from hearth.cache import inputs as cache_inputs
+from hearth.cache import maintenance as cache_maintenance
 from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
@@ -101,7 +102,7 @@ _READER_FILES = (
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",
     "connected_browser/shops.toml",
-    "cache_inputs.py",
+    "cache/inputs.py",
     "caller.py",
     "data_dates.py",
     "data_output.py",
@@ -157,7 +158,7 @@ def reader_epoch() -> str:
     "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use: every Python file
     under `engine/`, shared extraction inputs and installed travel reader hooks.
     """
-    base = Path(__file__).parent
+    base = Path(__file__).parents[1]
     try:
         extra = tuple(base / name for name in _READER_FILES)
         optional = sorted(

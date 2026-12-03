@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 import hearth.daemon.app as app_module
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, RecoverySettings, Settings
 from hearth.engine import Engine
 from hearth.engine.direct import DirectClient

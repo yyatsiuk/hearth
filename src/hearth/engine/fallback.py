@@ -4,7 +4,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient

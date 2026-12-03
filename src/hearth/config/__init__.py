@@ -27,7 +27,7 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
-from hearth.cache_maintenance import private_database
+from hearth.cache.maintenance import private_database
 from hearth.config.policy_files import (
     HostPolicy,
     PolicyError,

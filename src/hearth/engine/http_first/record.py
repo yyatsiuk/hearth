@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from hearth.cache_maintenance import writing
+from hearth.cache.maintenance import writing
 from hearth.config import paths
 
 log = logging.getLogger(__name__)

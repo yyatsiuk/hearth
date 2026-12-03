@@ -1443,7 +1443,7 @@ src/hearth/
   engine/              router, browser, settle, snapshot, distill, markdown, detect,
                        direct, pdf, http_first/, browser_recovery/, recovery/, adapters/
   policy/, egress/       host policy, pacing, the private-network guard, routes
-  cache.py             SQLite cache
+  cache/                 SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
   crawl.py, site_map.py, sitemaps.py   crawl and map
   output.py, sections.py, passage_*.py, data_reply.py   what a calling agent reads

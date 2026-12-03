@@ -24,7 +24,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import TypeAdapter
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings
 from hearth.config.policy_files import machine_policy_path
 from hearth.engine import Engine

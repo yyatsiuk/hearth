@@ -14,7 +14,7 @@ pytest.importorskip("curl_cffi")
 from mcp.types import CallToolResult
 
 from hearth import mcp_server
-from hearth.cache import document_key
+from hearth.cache.store import document_key
 from hearth.config import Settings, paths
 from hearth.daemon.lifecycle import stop_daemon
 from hearth.engine.browser_http.client import BrowserHTTPClient

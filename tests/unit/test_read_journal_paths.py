@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings, hearth_home
 from hearth.connected_browser.protocol import Capture, Hello, SiteAccess
 from hearth.daemon import app as daemon

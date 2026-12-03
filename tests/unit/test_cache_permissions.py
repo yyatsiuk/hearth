@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from hearth import cache_maintenance, doctor
-from hearth.cache import SQLiteCache
+from hearth import doctor
+from hearth.cache import maintenance as cache_maintenance
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.credits import CreditLedger

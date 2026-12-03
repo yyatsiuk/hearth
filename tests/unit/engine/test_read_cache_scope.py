@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache, document_key
+from hearth.cache.store import SQLiteCache, document_key
 from hearth.changes.models import Target
 from hearth.config import Settings, hearth_home
 from hearth.egress.context import route_scope

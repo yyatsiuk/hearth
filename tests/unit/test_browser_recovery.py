@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cache import document_key
+from hearth.cache.store import document_key
 from hearth.config import Settings
 from hearth.engine.browser_recovery import controller
 from hearth.engine.router import Engine, ScrapeResult

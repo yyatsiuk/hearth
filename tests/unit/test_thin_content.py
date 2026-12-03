@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.crawl import CrawlContext, crawl_site
 from hearth.daemon.batch import batch_scrape

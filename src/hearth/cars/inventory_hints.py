@@ -6,7 +6,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from time import time
 
-from hearth.cache_maintenance import private_database
+from hearth.cache.maintenance import private_database
 from hearth.cars.analysis.evidence import claims, label, model_year
 from hearth.cars.analysis.fair_subject import address_keys
 from hearth.cars.analysis.listing_view import listing_anchor

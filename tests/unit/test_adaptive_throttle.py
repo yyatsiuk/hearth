@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest

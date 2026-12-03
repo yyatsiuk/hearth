@@ -18,7 +18,7 @@ from xml.etree.ElementTree import ParseError
 import httpx
 
 from hearth import __version__
-from hearth.cache_maintenance import private_database
+from hearth.cache.maintenance import private_database
 from hearth.config import hearth_home
 from hearth.config.policy_files import policy_document
 from hearth.engine.adapters import (

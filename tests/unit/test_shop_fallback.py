@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.document_output import render_header
 from hearth.engine import Engine

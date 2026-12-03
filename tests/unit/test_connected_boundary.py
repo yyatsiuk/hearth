@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import hearth.daemon.app as app_module
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import ConnectedBrowserSettings, PolicySettings, Settings
 from hearth.connected_browser.protocol import EXTENSION_ID, Hello
 from hearth.connected_browser.service import ConnectedBrowser

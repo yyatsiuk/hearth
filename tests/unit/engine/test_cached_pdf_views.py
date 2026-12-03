@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import CacheSettings
 from hearth.engine import Engine
 from hearth.engine.direct import DirectClient

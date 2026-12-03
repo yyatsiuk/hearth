@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRowRequest

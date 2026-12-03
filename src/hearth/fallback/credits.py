@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from hearth.cache_maintenance import writing
+from hearth.cache.maintenance import writing
 from hearth.config import paths
 from hearth.fallback.dispatch_gate import DispatchGate, DispatchGateError
 from hearth.policy.throttle import retry_after_seconds

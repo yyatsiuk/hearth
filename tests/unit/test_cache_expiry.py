@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from hearth import cache as cache_module
-from hearth import cache_maintenance
-from hearth.cache import SQLiteCache
+from hearth.cache import maintenance as cache_maintenance
+from hearth.cache import store as cache_module
+from hearth.cache.store import SQLiteCache
 from hearth.config import CacheSettings
 from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.credits import CreditLedger

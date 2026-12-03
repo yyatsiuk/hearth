@@ -10,7 +10,7 @@ import tempfile
 from contextlib import AsyncExitStack, nullcontext
 from pathlib import Path
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import hearth_home
 from hearth.engine import table_read
 from hearth.engine.direct import RawResource

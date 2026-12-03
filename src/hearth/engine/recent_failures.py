@@ -13,7 +13,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
-from hearth.cache import deadline_limited_block
+from hearth.cache.store import deadline_limited_block
 from hearth.models import Document, ScrapeOptions
 
 TTL_S = 120.0

@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 from playwright.async_api import BrowserContext
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.engine import Engine
 from hearth.engine.checks import with_unlock_hint
 from hearth.engine.pass_use import PassUse

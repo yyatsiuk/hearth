@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache_maintenance import private_database
+from hearth.cache.maintenance import private_database
 from hearth.cars import inventory_hints
 from hearth.daemon import __main__ as daemon_main
 from hearth.engine.adapters import package_stats

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from playwright.async_api import Error, Page, ProxySettings
 
-from hearth.cache import SQLiteCache, deadline_limited_block
+from hearth.cache.store import SQLiteCache, deadline_limited_block
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
 from hearth.connected_browser.after_check import MET_CHECK, BulkAfterCheck

@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings, hearth_home
 from hearth.daemon.documents import AdmittedEngine
 from hearth.egress.context import route_scope
