@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -136,3 +137,30 @@ async def test_policy_change_while_acquiring_host_lock_refuses_slot(tmp_path: Pa
         await lock.contended.wait()
         (tmp_path / "machine-policy.toml").write_text(f'[[policy]]\nhost="{HOST}"\ndeny=true\n')
     assert not (await task).allowed
+
+
+async def test_contended_start_refreshes_an_expired_dns_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    lookups: list[float] = []
+
+    async def resolve(host: str) -> tuple[str, ...]:
+        lookups.append(now)
+        return ("93.184.216.34",)
+
+    gate = PolicyGate(resolver=resolve)
+    lock = ObservedLock()
+    gate._conditions[HOST] = asyncio.Condition(lock)
+    monkeypatch.setattr("hearth.policy.time", SimpleNamespace(monotonic=lambda: now))
+
+    async def read() -> None:
+        async with gate.slot(URL) as admission:
+            assert admission.allowed
+
+    async with lock:
+        task = asyncio.create_task(read())
+        await lock.contended.wait()
+        now += 6
+    await task
+    assert lookups == [100.0, 106.0]

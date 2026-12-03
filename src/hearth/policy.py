@@ -30,6 +30,7 @@ from hearth.throttle import AdaptiveThrottle
 logger = logging.getLogger(__name__)
 _random = random_module.SystemRandom().random
 _dispatch_token: ContextVar[object | None] = ContextVar("hearth_dispatch", default=None)
+type _Answer = tuple[float | None, asyncio.Future[tuple[str, ...]]]
 type Resolver = Callable[[str], Awaitable[tuple[str, ...]]]
 PRIVATE_ADDRESS_GUIDANCE = (
     "For a trusted local target, enable policy_defaults.allow_private_hosts in config.toml."
@@ -112,7 +113,7 @@ class PolicyGate:
     ) -> None:
         self.settings = settings or Settings()
         self._resolver, self._clock, self._sleep, self._random = resolver, clock, sleep, random
-        self._answers: dict[str, tuple[float | None, asyncio.Future[tuple[str, ...]]]] = {}
+        self._answers: dict[str, _Answer] = {}
         self._conditions: dict[str, asyncio.Condition] = {}
         self._waiting: dict[str, set[asyncio.Timeout]] = {}
         self._active: dict[str, int] = {}
@@ -322,6 +323,14 @@ class PolicyGate:
             )
         return admission
 
+    def _same_answer(self, host: str, checked: _Answer | None) -> bool:
+        if checked is None:
+            return True  # Connected reads and admitted IP literals did not use the DNS cache.
+        stamp, _ = checked
+        return checked is self._answers.get(host) and (
+            stamp is None or time.monotonic() - stamp < _ANSWER_REUSE_S
+        )
+
     async def _recent_addresses(self, host: str) -> tuple[str, ...]:
         """One lookup serves concurrent and closely following checks of the same host."""
         now = time.monotonic()
@@ -444,10 +453,18 @@ class PolicyGate:
                 if not admission.allowed:
                     return admission
                 settings = self.settings
+                checked = (
+                    None
+                    if connected or settings.policy_defaults.allow_private_hosts
+                    else self._answers.get(host)
+                )
                 async with condition:
-                    # Another waiter can reload the policy, or its files can change on disk,
-                    # between the admission and acquiring this lock.
-                    if settings is not self.settings or not self._policy_current():
+                    # Admission may go stale while another task holds the host lock.
+                    if (
+                        settings is not self.settings
+                        or not self._policy_current()
+                        or not self._same_answer(host, checked)
+                    ):
                         continue
                     if pause := self._cooldown_past(host, address, deadline):
                         raise pause
