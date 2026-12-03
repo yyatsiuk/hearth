@@ -365,6 +365,9 @@ class ProxyBridge:
     ) -> None:
         # On the direct browser route, a failed asset must not cancel a healthy article.
         # A required proxy or policy generation failure still invalidates its relay.
+        if self._direct_only and phase == "request_headers" and isinstance(error, ValueError):
+            # Chrome can request an unsupported protocol upgrade before we have an origin.
+            return
         if self._direct_only and origin:
             if isinstance(error, PermissionError):
                 self._refusals[origin] = error

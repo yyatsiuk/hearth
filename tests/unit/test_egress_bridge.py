@@ -119,9 +119,10 @@ async def test_private_target_is_refused_before_proxy_or_credentials(
             assert upstream.auth_attempts == 0
 
 
-async def test_policy_change_closes_existing_connect_tunnel() -> None:
+@pytest.mark.parametrize("direct_only", [False, True])
+async def test_policy_change_closes_existing_connect_tunnel(direct_only: bool) -> None:
     gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
-    async with origin() as (url, requests), ProxyBridge(gate) as bridge:
+    async with origin() as (url, requests), ProxyBridge(gate, direct_only=direct_only) as bridge:
         server = urlsplit(bridge.proxy["server"])
         reader, writer = await asyncio.open_connection(server.hostname, server.port)
         token = base64.b64encode(
@@ -261,3 +262,30 @@ async def test_direct_browser_keeps_reading_when_one_origin_is_unreachable(monke
         assert (await client.get(good)).content == b"owned response"
         assert requests and not bridge.failure
         assert isinstance(bridge.refusal(url), EgressUnavailable)
+
+
+@pytest.mark.parametrize("direct", [True, False], ids=["direct-browser", "required-proxy"])
+async def test_unsupported_upgrade_on_a_browser_relay(direct: bool) -> None:
+    async with origin() as (article, requests):
+        port = urlsplit(article).port
+        assert port is not None
+        async with AuthProxy("http", (port,)) as upstream:
+            gate = (
+                PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+                if direct
+                else routed_gate(upstream.url)
+            )
+            async with (
+                ProxyBridge(gate, direct_only=direct) as bridge,
+                httpx.AsyncClient(proxy=proxy(bridge), trust_env=False) as client,
+            ):
+                assert (
+                    await client.get(article, headers={"Upgrade": "websocket"})
+                ).status_code == 502
+                assert not requests and not upstream.targets
+                if direct:
+                    bridge.check()
+                    assert (await client.get(article)).text == "owned response"
+                else:
+                    with pytest.raises(EgressUnavailable, match="fixed"):
+                        bridge.check()
