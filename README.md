@@ -72,7 +72,7 @@ installs it if needed. Put uv's tool
 directory on your `PATH` so your shell can find `hearth`.
 
 ```bash
-uv tool install --python 3.13 git+https://github.com/yyatsiuk/hearth
+uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
 ```
 
 You can now run `hearth scrape https://example.org`. hearth uses your installed Chrome
