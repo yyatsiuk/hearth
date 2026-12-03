@@ -3,6 +3,7 @@ from datetime import UTC, date, datetime
 import httpx
 import pytest
 
+from hearth.config import SearchSettings
 from hearth.models import EngineHealth, SearchOptions, SearchResponse, SearchResult, TimeRange
 from hearth.search import SearxngClient
 from hearth.search.listing_filters import (
@@ -164,7 +165,10 @@ async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None
     today = datetime.now(UTC).date().isoformat()
     addresses = [f"https://example.org/{name}" for name in ("Red", "Green", "Blue")]
     engine = FakeEngine({url: page(url, text="Published: " + today) for url in addresses})
-    client = SearxngClient(transport=httpx.MockTransport(backend), engine=engine)
+    # The default 2 s between search starts is not what this test checks.
+    client = SearxngClient(
+        SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend), engine=engine
+    )
     try:
         response = await client.search(
             "Compare the costs of Red, Green and Blue.",

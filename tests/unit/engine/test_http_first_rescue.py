@@ -146,9 +146,13 @@ async def test_without_a_passing_plain_reading_the_error_is_todays(
         else:
             site.delay, site.fail = 0.3, _timeout()
         async with Engine(settings, gate=SchemeGate(), passes=None) as engine:
-            options = ScrapeOptions(fresh=True, timeout_s=LIMIT)
+            # No passing plain reading: the browser is given up at the caller's limit.
+            # A short limit still produces today's timeout; 1.8 s is for the rescue that
+            # has to finish a plain read (the tests above).
+            limit = 0.4
+            options = ScrapeOptions(fresh=True, timeout_s=limit)
             document, elapsed = await timed(engine, "/slow", options)
-            assert elapsed < LIMIT + 0.2
+            assert elapsed < limit + 0.2
             documents.append(document)
             record = await engine.http_first.store.get(HOST)
             assert record.streak == 0 and not record.trusted

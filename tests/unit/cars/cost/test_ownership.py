@@ -42,6 +42,12 @@ PETROL = BASE + "301"
 BEV = BASE + "302"
 
 
+@pytest.fixture(autouse=True)
+def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ReadSet waits 3 s before a publisher's second read. These tests check the cost."""
+    monkeypatch.setattr("hearth.cars.cost.reader._SPACING_S", 0.0)
+
+
 def _doc(t: ReadTarget, body: str) -> Document:
     return Document(
         url=t.url, final_url=t.url, status="ok", markdown=body, fetched_at=STAMP, http_status=200

@@ -27,6 +27,12 @@ from tests.support.shop_page import FORM, PROMPT, URL, reading
 async def test_button_check_reaches_only_the_enabled_paid_reader(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The 7.5 s provider floor is covered by the fallback credit tests. This one checks
+    # that the paid reader is the only one asked, and that the charge is recorded.
+    monkeypatch.setattr("hearth.policy.PolicyGate.set_service_floor", lambda self, url, delay: None)
+    monkeypatch.setattr("hearth.fallback.credits._START_INTERVAL_S", 0.0)
+    monkeypatch.setattr("hearth.fallback.dispatch_gate._INTERVAL_S", 0.0)
+
     class Shop(Engine):
         async def _ladder(
             self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool

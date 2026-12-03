@@ -116,12 +116,14 @@ def test_evidence_names_unrequested_addresses_omitted_by_the_reply_budget() -> N
 
 async def test_saturated_site_without_a_read_returns_at_the_original_deadline() -> None:
     engine = PacedReader(0.03)
+    # `wait_s` is the caller's deadline. 1 s is the shortest the request accepts; the
+    # default of 6 s only stretches the same wait.
     async with engine.gate.slot(site("competing-1")), engine.gate.slot(site("competing-2")):
-        read, reply, elapsed = await ask(engine, 8)
+        read, reply, elapsed = await ask(engine, 8, wait_s=1)
     print(f"site 8, saturated: {read} read in {elapsed:.3f} s · {reply.splitlines()[-2]}")
     assert read == 0 and not engine.starts
     assert "hearth did not ask yet" in reply and "host admission" in reply
-    assert elapsed < 6.35
+    assert 0.7 < elapsed < 2.6
 
 
 @pytest.mark.parametrize(("results", "expected"), [(2, 1), (4, 3)])

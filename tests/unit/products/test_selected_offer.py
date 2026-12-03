@@ -16,6 +16,15 @@ from hearth.products.target_price import store_holds
 from hearth.products.variants import condition_exclusion
 
 AT = datetime(2026, 12, 2, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A detail read of the same store waits 3 s (products/service.py). The assertions
+    are about which price is the selected offer."""
+    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+
+
 ITEM = "https://www.target.com/p/lumen-cans/-/A-40001?preselect=40002"
 NAME = "Lumen LX-4100 headphones"
 Q = ProductQuery(model="Lumen LX-4100 Black")

@@ -26,6 +26,15 @@ from hearth.daemon.tool_support import current
 from hearth.mcp_server import server
 from hearth.models import Document
 
+
+@pytest.fixture(autouse=True)
+def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A second read of one host waits 3 s (cars/service.py). These tests check the fair
+    price, not that gap."""
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0.0)
+
+
 _INDEX = (
     "https://www.autotempest.com/results?"
     "make=honda&model=civic&zip=90001&radius=50&minyear=2019&maxyear=2022"

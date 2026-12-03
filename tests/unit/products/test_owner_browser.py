@@ -64,6 +64,15 @@ PAGES = {
 HINT = "can be read through the owner's browser once set up for product-call searches"
 
 
+@pytest.fixture(autouse=True)
+def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests check opt-in, quota and account text. The 3 s publisher gap is real
+    time in products/service.py and daemon/offer_reads.py, and a fresh event loop treats
+    "never started" as time 0, so the first read of each store waits out that gap."""
+    monkeypatch.setattr("hearth.products.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0.0)
+
+
 def _public(refused: tuple[str, ...]) -> type:
     class Reader:
         def __init__(self, engine: object) -> None:
