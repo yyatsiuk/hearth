@@ -1,4 +1,4 @@
-from hearth.sections import find, sections
+from hearth.output.sections import find, sections
 
 PAGE = """# Guide
 

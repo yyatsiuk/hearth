@@ -10,11 +10,11 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from hearth.config import Settings
-from hearth.document_output import render_header
 from hearth.engine import Engine
 from hearth.engine.http_first.rescue import MARGIN_S, start_after
 from hearth.engine.still_loading import WARNING as STILL_LOADING
 from hearth.models import Document, ScrapeOptions
+from hearth.output.document import render_header
 from hearth.reading.steps import decoded
 from hearth.request_context import glance, request_scope
 from tests.support.engine_defaults import SchemeGate

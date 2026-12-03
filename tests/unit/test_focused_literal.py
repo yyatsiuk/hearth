@@ -15,8 +15,8 @@ from hearth.answers.passages.literal import (
 )
 from hearth.answers.passages.ranking import rank
 from hearth.answers.passages.select import select
-from hearth.document_output import render_document
 from hearth.models import DocStats, Document
+from hearth.output.document import render_document
 
 
 def _listing(extra: str = "") -> str:

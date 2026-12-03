@@ -12,7 +12,7 @@ from hearth.answers.passages.literal import QUOTED
 from hearth.answers.passages.table_headers import cells
 from hearth.engine.content import word_count
 from hearth.match_text import compatible
-from hearth.sections import strip_links
+from hearth.output.sections import strip_links
 
 _SENTENCE = re.compile(r"[。\uff01\uff1f]|[.!?](?:\s|$)")
 # An article without an H1 can introduce the subject before its parenthesized name or gloss.

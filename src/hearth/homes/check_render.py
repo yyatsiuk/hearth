@@ -3,13 +3,13 @@
 from typing import Any
 
 from hearth.cars.contracts import _exact_json
-from hearth.document_output import _delimiters
 from hearth.homes.check import ROUGH_BELOW, Standing, nearest
 from hearth.homes.check_service import CheckReport
 from hearth.homes.contracts import Home, HomeQuery
 from hearth.homes.export import Sources, home_data
 from hearth.homes.render import home_line, source_line
 from hearth.homes.summary import usd
+from hearth.output.document import _delimiters
 
 
 def _query(report: CheckReport) -> HomeQuery:

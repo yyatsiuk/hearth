@@ -21,8 +21,8 @@ from hearth.daemon.offer_home_check import check_ask
 from hearth.daemon.offer_homes import home_query
 from hearth.daemon.offer_jobs import job_query
 from hearth.daemon.offer_products import product_query
-from hearth.document_output import validate_offset
 from hearth.offers import CAR_TOPICS, offer_arguments, offer_family
+from hearth.output.document import validate_offset
 
 tool_registry.load_tools()
 

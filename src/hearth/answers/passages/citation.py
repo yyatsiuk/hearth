@@ -3,7 +3,7 @@
 import re
 from itertools import groupby
 
-from hearth.sections import strip_links
+from hearth.output.sections import strip_links
 
 _FIELD = re.compile(r"^\*\*([^*\n]{1,60}?)\s*:\*\*[^\S\n]*\n\s*([^\n]+)$", re.M)
 _CUE = re.compile(r"\b(?:according to|under|in|per)\s|[:(]", re.I)

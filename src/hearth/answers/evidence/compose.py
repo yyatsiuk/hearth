@@ -48,12 +48,12 @@ from hearth.answers.passages.ranking import Terms, choose, lexical_matcher
 from hearth.answers.passages.scripts import missing_script_terms
 from hearth.answers.passages.select import focus_or_rank, select
 from hearth.caller import replying, words
-from hearth.document_output import _delimiters, _line
 from hearth.engine.content import word_count
 from hearth.engine.table_excerpt import excerpt as table_excerpt
 from hearth.models import Document, SearchResponse
+from hearth.output.document import _delimiters, _line
+from hearth.output.table_hints import row_hints
 from hearth.result_copies import page_key
-from hearth.table_hints import row_hints
 
 
 def _quote_text(text: str) -> str:

@@ -24,7 +24,7 @@ from hearth.cars.render_offers import (
 )
 from hearth.cars.render_recalls import campaigns, render_recalls
 from hearth.cars.render_text import _text
-from hearth.document_output import _delimiters
+from hearth.output.document import _delimiters
 
 
 def _compact_retail(report: Report, q: CarQuery) -> bool:

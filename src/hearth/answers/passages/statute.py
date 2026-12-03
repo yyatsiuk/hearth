@@ -7,8 +7,8 @@ from hearth.answers.passages.blocks import blocks
 from hearth.answers.passages.excerpt import Excerpt, Selection
 from hearth.answers.passages.unmatched import page_start
 from hearth.engine.content import word_count
+from hearth.output.sections import Section, sections
 from hearth.reading.continuation import full_requested
-from hearth.sections import Section, sections
 from hearth.statute import grouped_sections, heading_id, requested
 
 _SUBSECTION = re.compile(r"^\s*\((?:[0-9]+|[a-z])\)", re.M)

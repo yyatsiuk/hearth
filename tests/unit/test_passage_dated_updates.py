@@ -6,7 +6,7 @@ from hearth.answers.passages.blocks import blocks
 from hearth.answers.passages.history import History, remember
 from hearth.answers.passages.latest_rows import dated_pick
 from hearth.answers.passages.select import select, selection
-from hearth.document_output import render_document
+from hearth.output.document import render_document
 from tests.support.fake_engine import page as document
 
 

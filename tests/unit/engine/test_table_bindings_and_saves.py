@@ -22,7 +22,7 @@ from hearth.daemon.schemas import Health
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.table_scan import scan
-from hearth.output import copy_confined
+from hearth.output.render import copy_confined
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.test_read_continuations import invoke, next_step
 

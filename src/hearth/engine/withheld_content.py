@@ -4,7 +4,7 @@ import re
 
 from hearth.answers.passages.table_headers import cells
 from hearth.engine.abstract_preview import abstract_warnings
-from hearth.sections import fence_after_line, sections, strip_links
+from hearth.output.sections import fence_after_line, sections, strip_links
 from hearth.warning_text import INCOMPLETE
 
 _PLACEHOLDER = re.compile(r"obfuscat(?:ion|ed)", re.I)

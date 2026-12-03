@@ -15,7 +15,7 @@ from hearth.engine.adapters.official_queries import Record
 from hearth.engine.adapters.official_urls import target
 from hearth.engine.direct import RawResource
 from hearth.models import ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.reading.focus import focused
 from hearth.request_context import current_job
 

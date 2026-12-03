@@ -11,7 +11,7 @@ from hearth.cars.history.summary import identity
 from hearth.cars.history.timeline import spotlight
 from hearth.cars.history.web_display import _event, _listing_badges, _reports
 from hearth.cars.render_text import _text, _value
-from hearth.document_output import _delimiters
+from hearth.output.document import _delimiters
 
 _MAX_CHARS = 2500
 _HISTORY = {

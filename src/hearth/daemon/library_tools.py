@@ -15,7 +15,7 @@ from hearth.library.layout import remove as remove_mirror
 from hearth.library.layout import select_mirrors
 from hearth.library.requests import add_request
 from hearth.models import CrawlResult
-from hearth.output import CRAWL_INLINE, render_crawl
+from hearth.output.render import CRAWL_INLINE, render_crawl
 
 
 def _project_folder(project: str | None, cwd: Path) -> Path:

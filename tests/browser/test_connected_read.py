@@ -35,7 +35,7 @@ from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.browser import ChromeManager
 from hearth.engine.snapshot import STYLES
 from hearth.models import Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 
 pytestmark = pytest.mark.browser

@@ -4,8 +4,8 @@ import re
 
 from hearth.answers.passages.blocks import Block
 from hearth.answers.passages.budget import Budget
+from hearth.output.sections import strip_links
 from hearth.search.words import tokens
-from hearth.sections import strip_links
 
 _MAXIMUM = re.compile(r"\b(?:max(?:imum)?|limit)\b", re.I)
 _LENGTH = re.compile(r"\blength\b", re.I)

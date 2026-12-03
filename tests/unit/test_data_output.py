@@ -8,10 +8,10 @@ from mcp.types import CallToolResult
 
 from hearth import mcp_server
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.document_output import render_document, render_header
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.direct import RawResource
 from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
+from hearth.output.document import render_document, render_header
 from hearth.reading.focus import focused
 from hearth.search_output import render_search
 from tests.support.fake_engine import page

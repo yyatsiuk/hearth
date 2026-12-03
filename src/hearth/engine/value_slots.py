@@ -3,7 +3,7 @@
 import re
 from collections import deque
 
-from hearth.sections import fence_after_line
+from hearth.output.sections import fence_after_line
 
 # A script can leave a value slot unfilled even when the surrounding prose is substantial.
 _MARKER = re.compile(r"Invalid date|NaN|undefined|\{\{|\$\{")

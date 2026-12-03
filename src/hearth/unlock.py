@@ -21,7 +21,7 @@ from typing import Any, Literal, Protocol
 
 from hearth.config import Settings, paths
 from hearth.models import Document
-from hearth.output import render_header
+from hearth.output.render import render_header
 from hearth.passes import Pass, PassStore, site_cookies, site_of
 from hearth.ports import Gatekeeper
 

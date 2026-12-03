@@ -6,13 +6,13 @@ from hearth.caller import words
 from hearth.cars.contracts import Row
 from hearth.cars.render_text import _text
 from hearth.daemon.offer_refusals import _TTL_S as REFUSAL_MEMORY_S
-from hearth.document_output import _delimiters
 from hearth.homes.addresses import NAMES
 from hearth.homes.analysis import features, number, offer, per_sqft, price, span, text
 from hearth.homes.buildings import shown
 from hearth.homes.contracts import Home, HomeQuery, HomeReport
 from hearth.homes.normalize import feature_match
 from hearth.homes.summary import summary_line, usd
+from hearth.output.document import _delimiters
 
 _MAX_CHARS = 6000
 _SHOWN_FEATURES = 3

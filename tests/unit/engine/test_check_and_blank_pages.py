@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.document_output import render_document
 from hearth.engine.detect import detect
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import Document, ScrapeOptions
+from hearth.output.document import render_document
 
 URL = "https://shop.example-forum.com/tea/black/"
 ARTICLE = (

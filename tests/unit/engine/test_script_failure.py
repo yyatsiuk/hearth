@@ -3,7 +3,7 @@
 import pytest
 
 from hearth.engine.router import Engine
-from hearth.output import render_document
+from hearth.output.render import render_document
 
 
 @pytest.mark.parametrize(

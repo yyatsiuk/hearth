@@ -16,7 +16,7 @@ from hearth.egress.selection import selected_route_name
 from hearth.engine.job_board_line import WARNING as BOARD_LIST
 from hearth.engine.job_board_line import with_pointer
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.output import save_document
+from hearth.output.render import save_document
 from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE
 from hearth.ports import Gatekeeper, ScrapeEngine
 from hearth.reading.journal import page_read

@@ -29,7 +29,7 @@ from hearth.engine.sibling_refusals import (
 from hearth.engine.signed_in import SignedIn, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOptions
-from hearth.output import allowed_roots, claim_directory, resolve_output, write_index
+from hearth.output.render import allowed_roots, claim_directory, resolve_output, write_index
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import focused, table_url
 from hearth.reading.journal import page_read

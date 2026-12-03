@@ -17,7 +17,7 @@ from hearth.engine.browser_recovery import controller
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget
 from tests.unit.test_fallback_policy import public_dns

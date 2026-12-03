@@ -11,7 +11,7 @@ import pytest
 from hearth.answers.passages.citation import passage_question
 from hearth.cars.contracts import Ref
 from hearth.cars.manufacturers.terms import terms
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.products.head import holds_name
 from tests.support.fake_engine import page
 

@@ -4,9 +4,9 @@ from pathlib import Path
 
 from defusedxml.ElementTree import parse as parse_xml
 
-from hearth.document_output import render_document
 from hearth.models import Document
-from hearth.output import save_document
+from hearth.output.document import render_document
+from hearth.output.render import save_document
 from tests.support.fake_engine import page
 
 _AUTHORS = ("Ada Park", "Ben Ortiz", "Cleo Hart", "Dev Rao")

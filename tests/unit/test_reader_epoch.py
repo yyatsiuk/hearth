@@ -16,7 +16,7 @@ def test_installed_reader_inputs_produce_an_epoch() -> None:
     [
         "engine/ad_hosts.txt",
         "engine/abstract_access_phrases.txt",
-        "sections.py",
+        "output/sections.py",
         "answers/passages/table_headers.py",
         "answers/data/tree.py",
         "cache/inputs.py",

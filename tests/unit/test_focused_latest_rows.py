@@ -8,8 +8,8 @@ import pytest
 from hearth.answers.passages import select as passages
 from hearth.answers.passages.row_dates import row_date
 from hearth.answers.passages.select import select
-from hearth.document_output import render_document
 from hearth.models import Document
+from hearth.output.document import render_document
 
 
 def _weekly_page() -> str:

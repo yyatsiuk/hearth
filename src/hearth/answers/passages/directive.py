@@ -7,7 +7,7 @@ from itertools import groupby
 
 from hearth.answers.passages.blocks import Block, blocks
 from hearth.answers.passages.budget import Budget
-from hearth.sections import strip_links
+from hearth.output.sections import strip_links
 
 _FIELD = re.compile(r"^(syntax|default|context)(?:\s*:\s*\|?|\s*\|)\s*(.*)", re.I)
 _NAME = re.compile(r"[A-Za-z]\w*(?:[.-]\w+)*", re.ASCII)

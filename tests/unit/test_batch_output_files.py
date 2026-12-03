@@ -10,7 +10,7 @@ import pytest
 import hearth.daemon.app as app_module
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.models import Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from tests.support.fake_engine import FakeEngine, page
 
 

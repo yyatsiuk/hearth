@@ -1,9 +1,9 @@
 import pytest
 
-from hearth.document_output import render_header
 from hearth.engine.documents import from_snapshot
 from hearth.engine.snapshot import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
+from hearth.output.document import render_header
 
 URL = "https://shop.example/s"
 BOX = Rect(30, 30, 480, 40)

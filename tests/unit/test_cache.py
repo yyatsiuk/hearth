@@ -18,7 +18,7 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
-from hearth.output import render_header
+from hearth.output.render import render_header
 
 
 def document(**updates: object) -> Document:

@@ -7,8 +7,8 @@ from hearth.availability.hotel_history import RecentListings
 from hearth.availability.offers import Offer, OfferLink
 from hearth.availability.query import Lookup, same_search
 from hearth.availability.stays import named_unavailable
-from hearth.document_output import _delimiters, render_header
 from hearth.models import Document
+from hearth.output.document import _delimiters, render_header
 
 _recent_listings = RecentListings()
 

@@ -10,7 +10,7 @@ from hearth.cars.contracts import Ref
 from hearth.cars.history.observations import Observation, no_accident
 from hearth.cars.history.timeline import price_text, spotlight, states_seen
 from hearth.cars.render_text import _text
-from hearth.document_output import _delimiters
+from hearth.output.document import _delimiters
 
 if TYPE_CHECKING:
     from hearth.cars.history.display import HistoryReport

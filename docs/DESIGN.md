@@ -1446,7 +1446,7 @@ src/hearth/
   cache/                 SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
   crawl.py, site_map.py, sitemaps.py   crawl and map
-  output.py, sections.py, answers/passages/, answers/data/reply.py   what a calling agent reads
+  output/, answers/passages/, answers/data/what a calling agent reads
   answers/evidence/, answers/records/evidence and publisher records
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension

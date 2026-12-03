@@ -9,7 +9,7 @@ from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.history import History, previously_shown
 from hearth.answers.passages.ranking import lexical_matcher
 from hearth.answers.passages.repeats import repeated
-from hearth.sections import Section, section_names, sections
+from hearth.output.sections import Section, section_names, sections
 
 
 def selector_names(outline: tuple[Section, ...]) -> dict[int, str]:

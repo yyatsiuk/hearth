@@ -16,7 +16,7 @@ from hearth.daemon import reads
 from hearth.daemon.reads import _document_fields, batch_fields
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.reading import steps as read_steps
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import FakeEngine, page

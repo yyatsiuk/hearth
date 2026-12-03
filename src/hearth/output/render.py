@@ -14,21 +14,21 @@ from pathlib import Path
 from typing import Literal, TextIO
 from urllib.parse import urlsplit
 
-from hearth.batch_output import render_batch
 from hearth.caller import arg, command, words
 from hearth.config import Settings, paths
-from hearth.document_output import (
+from hearth.models import CrawlReport, CrawlResult, Document, MapReport
+from hearth.output.batch import render_batch
+from hearth.output.document import (
     _delimiters,
     _line,
     render_document,
     render_header,
     render_outline_document,
 )
-from hearth.models import CrawlReport, CrawlResult, Document, MapReport
-from hearth.paging import _slice
-from hearth.saved_body import html_at_pdf_address, writes_body
+from hearth.output.paging import _slice
+from hearth.output.saved_body import html_at_pdf_address, writes_body
+from hearth.output.sections import section_document
 from hearth.search_output import render_batch_search, render_search
-from hearth.sections import section_document
 from hearth.warning_text import compact_warning
 
 __all__ = [

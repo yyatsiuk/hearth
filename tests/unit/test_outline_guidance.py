@@ -8,9 +8,9 @@ from mcp.types import CallToolResult
 from hearth import mcp_server
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import BlockInfo, Document
-from hearth.output import render_document, render_outline_document, save_document
+from hearth.output.render import render_document, render_outline_document, save_document
+from hearth.output.sections import section_document
 from hearth.reading.timing import ReadTiming, timeout_step
-from hearth.sections import section_document
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 

@@ -20,7 +20,7 @@ from hearth.engine import Engine
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.ports import Admission
 from hearth.request_context import Job, glance, live_only, request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate

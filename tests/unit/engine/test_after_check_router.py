@@ -24,7 +24,7 @@ from hearth.engine.direct import DirectClient
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.reading import steps as read_steps
 from hearth.request_context import glance, live_only, request_scope

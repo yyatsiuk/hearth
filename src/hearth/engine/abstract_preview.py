@@ -2,7 +2,7 @@
 
 from importlib.resources import files
 
-from hearth.sections import fence_after_line, sections, strip_links
+from hearth.output.sections import fence_after_line, sections, strip_links
 from hearth.warning_text import ABSTRACT_PREVIEW
 
 

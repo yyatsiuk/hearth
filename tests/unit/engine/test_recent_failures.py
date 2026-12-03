@@ -10,7 +10,7 @@ from hearth.config import Settings
 from hearth.engine.recent_failures import RecentFailures
 from hearth.engine.router import Engine
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.reading.request_budget import current_budget
 from hearth.request_context import request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate

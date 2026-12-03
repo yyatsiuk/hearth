@@ -12,7 +12,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from hearth import document_output
 from hearth.answers.evidence.compose import render as render_evidence
 from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings
@@ -26,7 +25,8 @@ from hearth.engine.adapters import github, official, official_urls
 from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.engine.direct import DirectClient
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
-from hearth.output import render_batch, render_document, render_search
+from hearth.output import document as document_output
+from hearth.output.render import render_batch, render_document, render_search
 from hearth.policy.gate import PolicyGate
 from hearth.site_map import map_report
 from hearth.site_reader import SiteReader

@@ -3,8 +3,8 @@
 import re
 
 from hearth.answers.passages.select import select
-from hearth.document_output import render_document
-from hearth.sections import find, sections
+from hearth.output.document import render_document
+from hearth.output.sections import find, sections
 from tests.support.fake_engine import page
 
 

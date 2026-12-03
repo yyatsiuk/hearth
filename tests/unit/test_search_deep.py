@@ -22,7 +22,7 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
-from hearth.output import render_batch_search, render_search
+from hearth.output.render import render_batch_search, render_search
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import copies_allowed, current_job, glancing
 from hearth.search import SearxngClient

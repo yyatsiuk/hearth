@@ -17,7 +17,7 @@ from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Release
 from hearth.changes.render import Surface, render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS
 from hearth.changes.versions import ordered_version
-from hearth.document_output import _line
+from hearth.output.document import _line
 from hearth.runtime_reading import RuntimeReport
 
 # Where each project writes its release notes: the `changes` call for one that publishes

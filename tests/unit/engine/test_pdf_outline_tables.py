@@ -6,7 +6,7 @@ from itertools import pairwise
 from hearth.engine.direct import RawResource
 from hearth.engine.pdf import read_pdf
 from hearth.engine.pdf_source import Rejected, opened
-from hearth.sections import section_document, sections
+from hearth.output.sections import section_document, sections
 from tests.support.pdf_builder import PdfBuilder
 
 

@@ -11,8 +11,8 @@ from hearth.connected_browser.after_check import MET_CHECK, AfterCheck, _outcome
 from hearth.connected_browser.protocol import Authorize, Capture, Hello, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
-from hearth.document_output import render_header
 from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.output.document import render_header
 from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import page
 

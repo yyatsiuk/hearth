@@ -6,7 +6,6 @@ import httpx
 import pytest
 
 from hearth.config import Settings
-from hearth.document_output import render_header
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.browser import _finish_cleanup
@@ -17,6 +16,7 @@ from hearth.engine.http_first.controller import EARN, KEEP, HTTPFirst, comparabl
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
+from hearth.output.document import render_header
 from hearth.request_context import glance, request_scope
 from tests.support.engine_defaults import SchemeGate
 

@@ -9,8 +9,8 @@ from hearth.answers.passages.history import History, previously_shown
 from hearth.answers.passages.literal import Asked, literal_blocks
 from hearth.answers.passages.page_map import MAP_CHARS, page_map
 from hearth.engine.content import word_count
-from hearth.paging import page_end
-from hearth.sections import fence_after_line
+from hearth.output.paging import page_end
+from hearth.output.sections import fence_after_line
 
 
 def page_start(markdown: str, page: tuple[Block, ...], limit: int) -> tuple[str, int]:

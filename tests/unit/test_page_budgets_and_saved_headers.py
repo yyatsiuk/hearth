@@ -4,7 +4,7 @@ import pytest
 from typer.testing import CliRunner
 
 from hearth.cli import app
-from hearth.output import _slice
+from hearth.output.render import _slice
 
 
 @pytest.mark.parametrize(

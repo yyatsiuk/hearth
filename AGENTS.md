@@ -53,7 +53,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `answers/data/json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
 | `crawl*.py` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
-| `output.py`, `sections.py` | Everything a calling agent reads: rendering, size budgets, outlines |
+| `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp_server.py`, `cli.py` | The two front doors; thin, they call the daemon |
 | `unlock.py`, `passes.py`, `cli_unlock.py`, `engine/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
@@ -111,7 +111,7 @@ prohibited packages and imports, and personal paths in tracked files.
 - **An MCP tool or CLI option:** change `mcp_server.py` and `cli.py` together, update the
   tool's `description` (it is the only documentation the calling agent sees), the table in
   `docs/DESIGN.md` section 8, and a test that goes through `server.call_tool`.
-- **Anything a calling agent reads** (`output.py`): keep inline replies small. Cap lists,
+- **Anything a calling agent reads** (`output/render.py`): keep inline replies small. Cap lists,
   say what was left out and name the file that has all of it.
 - **The search engine list:** measure before changing `searxng/settings.yml`. Start a
   throwaway SearXNG on another port and run `evals/tools/search_eval.py --engines ...`;

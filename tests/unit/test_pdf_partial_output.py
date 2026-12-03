@@ -10,7 +10,7 @@ from hearth import mcp_server
 from hearth.cache.store import SQLiteCache, document_key
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Diagnostics, Document, ScrapeOptions
-from hearth.output import render_document, render_outline_document
+from hearth.output.render import render_document, render_outline_document
 from hearth.reading.focus import focused
 from tests.support.reply_service import installed_replies
 

@@ -1,8 +1,8 @@
 """A query that matches nothing names the page's own data downloads, only those it links."""
 
 from hearth.caller import replying
-from hearth.output import render_document
-from hearth.page_downloads import data_downloads
+from hearth.output.page_downloads import data_downloads
+from hearth.output.render import render_document
 from tests.support.fake_engine import page
 
 URL = "https://example.com/series"

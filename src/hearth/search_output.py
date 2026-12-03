@@ -5,13 +5,13 @@ from collections.abc import Sequence
 
 from hearth.answers.passages.history import History
 from hearth.caller import arg, notice_budget, words
-from hearth.document_output import _bounded, _delimiters, _line, aggregate_document
 from hearth.models import (
     EngineHealth,
     PageRead,
     SearchResponse,
     SearchResult,
 )
+from hearth.output.document import _bounded, _delimiters, _line, aggregate_document
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE
 from hearth.search.health import (
     FORM_PARTIAL_PREFIX,

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.models import CrawlResult, Document, SearchResponse, SearchResult
-from hearth.output import _slice, render_crawl, render_document, render_map, render_search
+from hearth.output.render import _slice, render_crawl, render_document, render_map, render_search
 
 
 @pytest.mark.parametrize("text", ['{"value":"' + "x" * 100 + '"}', "a long line with spaces " * 10])

@@ -18,7 +18,7 @@ from hearth.answers.passages.table_headers import (
 )
 from hearth.engine.content import word_count
 from hearth.engine.pdf_table_text import ALIGNMENT_NOTE
-from hearth.sections import encloses, fence_after_line, heading
+from hearth.output.sections import encloses, fence_after_line, heading
 
 type Kind = Literal["prose", "code", "table", "row"]
 _EDIT_LINK = re.compile(r"\[(?:编辑|編輯)\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)\s*$")

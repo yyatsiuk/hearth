@@ -2,8 +2,8 @@
 
 import pytest
 
-from hearth.document_output import render_document
 from hearth.models import Document
+from hearth.output.document import render_document
 from tests.support.shop_page import reading
 
 

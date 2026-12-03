@@ -5,7 +5,7 @@ from hearth.answers.passages.definitions import with_terms
 from hearth.answers.passages.history import History, remember
 from hearth.answers.passages.quantity_item import quantity_item
 from hearth.answers.passages.select import select, selection
-from hearth.document_output import render_document
+from hearth.output.document import render_document
 from tests.support.fake_engine import page as document
 
 

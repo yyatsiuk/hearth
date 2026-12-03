@@ -13,7 +13,7 @@ from hearth.config import PolicySettings, RecoverySettings, Settings
 from hearth.engine import Engine
 from hearth.engine.direct import DirectClient
 from hearth.models import Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from tests.unit.engine.test_after_check_router import blocked
 from tests.unit.engine.test_pr_direct_security import Peer

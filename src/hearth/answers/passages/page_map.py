@@ -7,7 +7,7 @@ from hearth.answers.passages.blocks import Block, Heading, without_captions
 from hearth.answers.passages.spelling import grouped_digits
 from hearth.engine.content import word_count
 from hearth.match_text import LINK_TARGET, compatible
-from hearth.sections import fence_after_line
+from hearth.output.sections import fence_after_line
 
 MAP_CHARS = 1500
 _FIRST_LINE = 120

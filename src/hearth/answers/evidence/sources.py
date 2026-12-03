@@ -36,12 +36,13 @@ from hearth.answers.passages.facts import plan_cards
 from hearth.answers.passages.preformatted import preformatted_parts
 from hearth.answers.passages.ranking import answering_rows
 from hearth.answers.passages.select import focus_or_rank, selection
-from hearth.document_output import _line, _source, archive_label, cache_age
 from hearth.engine.adapters.official_view import record_view
 from hearth.engine.content import word_count
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.recovery.wayback import snapshot_of
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
+from hearth.output.document import _line, _source, archive_label, cache_age
+from hearth.output.sections import fence_after_line
 from hearth.policy.gate import normalize_url
 from hearth.policy.host_pause import pause_receipt
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
@@ -49,7 +50,6 @@ from hearth.result_copies import page_key
 from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, engine_choice_note
 from hearth.search.words import tokens
 from hearth.search_output import _health, format_warning
-from hearth.sections import fence_after_line
 from hearth.temporal import (
     RequestPeriod,
     document_dates,

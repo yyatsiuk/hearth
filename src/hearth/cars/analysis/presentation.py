@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from hearth.caller import words
 from hearth.cars.contracts import CALLER_SOURCE, CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.cars.render_text import _source, _text, _value
-from hearth.document_output import _delimiters
+from hearth.output.document import _delimiters
 
 from .asking_fit import MARKET_CAVEAT
 from .evidence import amount_field, claims

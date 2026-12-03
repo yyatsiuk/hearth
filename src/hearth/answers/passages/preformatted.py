@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from hearth.answers.passages.blocks import Block, Heading, is_list_item, prefix
 from hearth.answers.passages.sentences import prose_parts
 from hearth.match_text import compatible
-from hearth.sections import fence_after_line
+from hearth.output.sections import fence_after_line
 
 _RULE = re.compile(r"[-=+_|: \t]{3,}\Z")
 _COLUMNS = re.compile(r"(?<=\S) {2,}(?=\S)")

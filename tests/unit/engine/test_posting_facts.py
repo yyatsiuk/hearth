@@ -1,11 +1,11 @@
 import json
 from datetime import UTC, datetime
 
-from hearth.document_output import render_document
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import Document, ScrapeOptions
+from hearth.output.document import render_document
 
 URL = "https://jobs.example-board.com/job/staff-backend-engineer/12401179"
 READ = datetime(2026, 11, 27, 3, 40, tzinfo=UTC)

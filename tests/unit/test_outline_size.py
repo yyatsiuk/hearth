@@ -1,6 +1,6 @@
 """A long outline shows its upper levels; one section's subsections are listed on request."""
 
-from hearth.output import render_outline_document
+from hearth.output.render import render_outline_document
 from tests.support.fake_engine import page
 
 

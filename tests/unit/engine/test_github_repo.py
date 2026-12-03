@@ -7,7 +7,7 @@ from hearth.engine.documents import from_snapshot
 from hearth.engine.github_repo import homepage
 from hearth.engine.snapshot import Node, PageSnapshot, Rect
 from hearth.models import Document, ScrapeOptions
-from hearth.sections import sections
+from hearth.output.sections import sections
 
 URL = "https://github.com/acme/widget"
 README = "Widget turns plain text into small useful widgets for every page you build."

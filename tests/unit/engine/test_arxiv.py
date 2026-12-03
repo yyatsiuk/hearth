@@ -7,7 +7,7 @@ from hearth.engine.adapters.arxiv import Paper, citing_url, paper, parse
 from hearth.engine.direct import RawResource
 from hearth.engine.pdf import PDF_PAGE_CAP
 from hearth.models import ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from tests.support.pdf_builder import PdfBuilder
 
 ATOM = b"""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">

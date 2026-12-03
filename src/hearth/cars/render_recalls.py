@@ -5,7 +5,7 @@ from hashlib import blake2s
 from hearth.caller import words
 from hearth.cars.contracts import CarQuery, Report, Row
 from hearth.cars.render_text import _text
-from hearth.document_output import _delimiters
+from hearth.output.document import _delimiters
 from hearth.text_cut import sentence_cut
 
 # A model year has few campaigns. A VIN check listed 5 of 6 under the five-record default and

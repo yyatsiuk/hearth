@@ -17,7 +17,7 @@ from hearth.cars.history.web import WebCoverage
 from hearth.cars.history.web_display import render_web
 from hearth.cars.render_text import _source, _text
 from hearth.cars.vin import join_vin
-from hearth.document_output import _delimiters
+from hearth.output.document import _delimiters
 
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 GAPS = (

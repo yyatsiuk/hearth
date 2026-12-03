@@ -10,7 +10,7 @@ from hearth import cli
 from hearth.crawl import crawl_site
 from hearth.egress.errors import EgressUnavailable
 from hearth.models import CrawlOptions, CrawlReport, CrawlResult, Document, ScrapeOptions
-from hearth.output import render_crawl
+from hearth.output.render import render_crawl
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies
 

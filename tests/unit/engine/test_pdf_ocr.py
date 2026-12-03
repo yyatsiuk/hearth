@@ -15,7 +15,7 @@ from hearth.engine.direct import RawResource
 from hearth.engine.pdf import read_pdf
 from hearth.engine.pdf_ocr_layout import OcrLine
 from hearth.engine.pdf_source import sample_raster
-from hearth.output import render_document
+from hearth.output.render import render_document
 from tests.support.pdf_builder import PdfBuilder
 from tests.support.scanned_pdf import scanned
 

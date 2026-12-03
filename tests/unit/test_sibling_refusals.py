@@ -14,7 +14,7 @@ from hearth.daemon.schemas import BatchRequest
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.sibling_refusals import SIBLING, HostRefusals, host_refusals
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import current_budget
 from tests.support.engine_defaults import NullCache, SchemeGate

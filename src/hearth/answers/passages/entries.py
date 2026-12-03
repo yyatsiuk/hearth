@@ -13,8 +13,8 @@ from hearth.answers.passages.table_notes import with_table_notes
 from hearth.engine.content import word_count
 from hearth.engine.text_price import amounts
 from hearth.match_text import compatible
+from hearth.output.sections import strip_links
 from hearth.search.words import STOP
-from hearth.sections import strip_links
 
 _WORD = re.compile(r"[^\W_]+")
 _STRONG = re.compile(r"\*\*([^*\n]+)\*\*")
