@@ -36,9 +36,19 @@ Measurements are in `docs/BENCHMARKS.md`.
 | Path | What lives there |
 |---|---|
 | `src/hearth/models.py` | The contracts: `Document`, `ScrapeOptions`, statuses, search and crawl results |
+| `ports.py` | The scrape engine, cache and gate interfaces |
+| `registry.py` | Loads the optional offer modules by name and registers their page readers |
 | `config/` | Settings, policy-file loading, and configuration used to identify a daemon |
 | `src/hearth/engine/router.py` | The fetch ladder: cache, adapter, video, direct, browser, fallback |
-| `engine/browser/`, `engine/snapshot/` | Driving Chrome and capturing a rendered page |
+| `engine/direct/` | Plain HTTP client, response bytes and content routing |
+| `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
+| `engine/browser/` | Drives Hearth’s Chrome and captures a rendered page |
+| `engine/impersonate/` | Optional HTTP client for a blocked typed document |
+| `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
+| `engine/archive/` | Looks for an open or archived copy |
+| `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
+| `engine/document/` | Assembles a `Document` from a snapshot |
+| `engine/ladder/` | Fetch decisions, refusal handling and fallback |
 | `engine/extract/` | Page to main content to Markdown; pure functions |
 | `engine/detect/` | Blocks, walls, error pages, paywall warnings |
 | `engine/pdf/`, `engine/office/`, `engine/video/` | Readers for files and video |
@@ -50,15 +60,18 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `answers/evidence/` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
 | `answers/passages/` | Pure lexical selection of question-relevant Markdown in source order |
 | `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
-| `answers/data/` | Typed documents as bounded trees: shape, dates, field paths and the reply for one question |
+| `structured/tree.py` | Shared JSON and XML parser and field paths |
+| `text/` | Shared spelling, dates, address inference and text cutting |
+| `answers/data/` | Shapes, dates and field selection for a question about typed data |
 | `answers/data/json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
 | `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
-| `unlock/`, `unlock/plain_window.py`, `engine/browser/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
-| `tools/` | Tool sets, schemas and error messages shared by clients and the daemon |
+| `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
+| `engine/browser/passes.py`, `engine/browser/pass_use.py` | Store passes and apply them to a driven browser context |
+| `tools/` | Tool sets, schemas, reply types and error messages shared by clients and the daemon |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
 | `daemon/offer_*.py` | The `offers` tool: its definition, dispatch by family and argument errors, under one public read budget |

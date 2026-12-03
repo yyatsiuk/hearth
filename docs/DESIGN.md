@@ -906,7 +906,7 @@ value and unit, and what is the same in every row said once. `offset` counts rec
 body received. A site adapter's own view is not JSON content and reads as it is.
 
 **Data files.** CSV, TSV, XLSX, zipped and gzipped data addresses are tables
-(`delimited.py`, `engine/table/text.py`, `engine/table/header.py`, `engine/table/archive.py`, `engine/table/rows.py`,
+(`engine/table/delimited.py`, `engine/table/text.py`, `engine/table/header.py`, `engine/table/archive.py`, `engine/table/rows.py`,
 `engine/table/bind.py`, `engine/table/keyed_rows.py`). A text body is a table when most of its first 200 records
 share one width under `,`, tab, `;` or `|` (2 when the server calls it CSV, 3 otherwise, so a
 log is not a table). The header is the first of the top 64 rows filling half the widest row,
@@ -1438,20 +1438,20 @@ the tools under `evals/tools`.
 
 ```
 src/hearth/
-  models.py            contracts: ScrapeOptions, Document, SearchResult, ...
+  models.py, ports.py   document and search values, engine, gate and cache interfaces
   config/              settings and paths
-  engine/              router.py, browser/, snapshot/, extract/, detect/, table/, pdf/, office/,
-                       video/, direct.py, http_first/, challenge/, archive/, adapters/
+  engine/              router.py, ladder/, direct/, http_first/, browser/, impersonate/, challenge/, archive/,
+                       snapshot/, document/, extract/, detect/, table/, pdf/, office/, video/, adapters/, changes/
   policy/, egress/     host policy, pacing, the private-network guard, routes
   cache/               SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
   crawl/               crawl and map
-  output/, answers/    rendering, passages, evidence, records and typed data
+  output/, answers/    rendering and answers over passages, evidence, records and structured/tree.py
   reading/, tools/     read bookkeeping and shared tool definitions
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension
-  unlock/, setup/      passes, installation and diagnostics
-  offers/              the optional offer kinds
+  unlock/, setup/      ordinary Chrome unlock window, installation and diagnostics
+  registry.py, offers/ offer loader and optional offer kinds
   daemon/              app, lifecycle, client, endpoints
   mcp/, cli/           the two front doors
   evalkit/             cases, capture, run, score, report, baselines
