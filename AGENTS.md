@@ -55,6 +55,7 @@ Production modules may import their own layer and lower layers.
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |
 | `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
+| `engine/snapshot/cdp_reply.py`, `engine/snapshot/numbers.py` | CDP reply transport and numeric node readings shared by capture and settle |
 | `engine/snapshot/dom.py` | Pure operations on snapshot nodes, including text extraction, flattening and revealable content |
 | `engine/document/` | Assembles a `Document` from a snapshot |
 | `engine/ladder/` | Fetch decisions, refusal handling and fallback |

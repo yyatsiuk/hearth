@@ -109,8 +109,6 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
         ("hearth.engine.router", "hearth.connected_browser.after_check"),
         ("hearth.engine.router", "hearth.connected_browser.recent_checks"),
         ("hearth.engine.router", "hearth.registry"),
-        ("hearth.engine.snapshot.page", "hearth.engine.browser.cdp_reply"),
-        ("hearth.engine.snapshot.page", "hearth.engine.browser.numeric_settle"),
         ("hearth.offers", "hearth.offers.cli_offers"),
         ("hearth.reading.request_feedback", "hearth.engine.detect.verdict"),
         ("hearth.temporal", "hearth.engine.dates"),

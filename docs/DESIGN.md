@@ -499,7 +499,7 @@ font-size, font-weight, white-space` and DOM rects, decoded into frozen `Node(ta
 text, rect, styles, children, shadow_root, frame_url, input_value)`; `rect` is `None` for a
 node with no layout box. It records URL, status, headers, title and capture time, and is
 stored as zstd JSON. The reply is read from Playwright's implementation object
-(`engine/browser/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
+(`engine/snapshot/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
 
 ### Distill
 

@@ -1,16 +1,7 @@
 """Observe actual numeric rewrites without polling every number on a static page."""
 
-from dataclasses import dataclass
-
 from hearth.engine.browser.reader_world import ReaderWorld
-
-
-@dataclass(frozen=True, slots=True)
-class NumberReading:
-    node_id: int
-    text: str
-    warning: str
-
+from hearth.engine.snapshot.numbers import NumberReading
 
 # Runs in the reader's isolated world. JS timers can replace a text node on every frame
 # even when rounding shows the same digit. Look at the writes after seeing a value change.
