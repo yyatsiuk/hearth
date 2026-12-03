@@ -17,9 +17,9 @@ from tests.support.import_graph import (
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# A: Root values, configuration, ports, and tool contracts.
+# A: Root values, release contracts, configuration, ports, and tool contracts.
 # B: Output leaves and file storage, storage, policy, egress, and read bookkeeping.
-# C: Pure snapshot, extraction, detection, and structured content.
+# C: Pure release-note parsing, snapshot, extraction, detection, and structured content.
 # D: Reader implementations, adapters, and fetch orchestration.
 # E: Composed document and batch replies, search, answers, and other application services.
 # F: Daemon, optional offer handlers, installation, and evaluations.
@@ -28,6 +28,7 @@ LAYERS = {
     "A": (
         "",
         "cleanup",
+        "changes.models",
         "config",
         "models",
         "ports",
@@ -39,6 +40,9 @@ LAYERS = {
     ),
     "B": ("cache", "output", "policy", "egress", "reading", "request_context"),
     "C": (
+        "changes.changelog",
+        "changes.notes",
+        "changes.versions",
         "engine.snapshot",
         "engine.extract",
         "engine.detect",
@@ -101,27 +105,12 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
         ("hearth.daemon.tool_registry", "hearth.mcp.packaged_catalog"),
         ("hearth.engine.adapters.capture", "hearth.answers.data.output"),
         ("hearth.engine.adapters.release_fields", "hearth.answers.data.output"),
-        ("hearth.engine.changes.assemble", "hearth.changes.models"),
-        ("hearth.engine.changes.assemble", "hearth.changes.versions"),
-        ("hearth.engine.changes.changelogs", "hearth.changes.changelog"),
-        ("hearth.engine.changes.changelogs", "hearth.changes.models"),
-        ("hearth.engine.changes.changelogs", "hearth.changes.notes"),
-        ("hearth.engine.changes.changelogs", "hearth.changes.versions"),
-        ("hearth.engine.changes.prereleases", "hearth.changes.models"),
-        ("hearth.engine.changes.prereleases", "hearth.changes.notes"),
-        ("hearth.engine.changes.prereleases", "hearth.changes.versions"),
-        ("hearth.engine.changes.read", "hearth.changes.changelog"),
-        ("hearth.engine.changes.read", "hearth.changes.models"),
-        ("hearth.engine.changes.releases", "hearth.changes.versions"),
-        ("hearth.engine.changes.tags", "hearth.changes.models"),
-        ("hearth.engine.changes.tags", "hearth.changes.versions"),
         ("hearth.engine.document.assemble", "hearth.registry"),
         ("hearth.engine.extract.markdown_tables", "hearth.engine.table.columns"),
         ("hearth.engine.extract.place.own", "hearth.connected_browser.identity_markers"),
         ("hearth.engine.extract.product.data", "hearth.engine.archive.wayback"),
         ("hearth.engine.extract.product.reading", "hearth.engine.archive.wayback"),
         ("hearth.engine.extract.product.shop_item", "hearth.engine.archive.wayback"),
-        ("hearth.engine.router", "hearth.changes.models"),
         ("hearth.engine.router", "hearth.connected_browser.after_check"),
         ("hearth.engine.router", "hearth.connected_browser.recent_checks"),
         ("hearth.engine.router", "hearth.registry"),
