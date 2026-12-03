@@ -17,7 +17,7 @@ from hearth.offers.availability.places import place_parts, same_locality
 from hearth.offers.availability.query import Lookup, same_search
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 
 class Rental(BaseModel):

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
 
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.contracts import Coverage, ReadTarget, Row
 from hearth.offers.cars.source_reads import wall_status

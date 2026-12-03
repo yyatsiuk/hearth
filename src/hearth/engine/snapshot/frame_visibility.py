@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from playwright.async_api import CDPSession, Error
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 log = logging.getLogger(__name__)
 

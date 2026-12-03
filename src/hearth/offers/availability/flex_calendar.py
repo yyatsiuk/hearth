@@ -15,7 +15,7 @@ from hearth.offers.availability.google import visible
 from hearth.offers.availability.offers import at
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 _PATH = re.compile(r"/flights/([A-Z]{3})-([A-Z]{3})/(\d{4}-\d\d-\d\d)-flexible-3days")
 _GRID = "Flex dates price grid. Columns are departure dates, rows are return dates."

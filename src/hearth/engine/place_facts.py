@@ -29,7 +29,7 @@ from hearth.engine.place_text import (
 from hearth.engine.place_types import PLACE_TYPES
 from hearth.engine.product_data import Item, elements, objects, scalar
 from hearth.engine.products import literal
-from hearth.engine.snapshot.model import PageSnapshot, text_content
+from hearth.engine.snapshot.page import PageSnapshot, text_content
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 
 # A page that calls itself an article is about its story, not about the business that

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 from tests.unit.cars.auctions.test_auctions import parse, values
 
-from hearth.engine.snapshot.model import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.analysis import analyze
 from hearth.offers.cars.contracts import CarQuery, ReadTarget

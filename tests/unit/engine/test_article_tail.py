@@ -1,6 +1,6 @@
 """What follows an article's named body: the site's parts go, comments and notes stay."""
 
-from hearth.engine.snapshot.model import Node
+from hearth.engine.snapshot.page import Node
 from tests.unit.engine.test_story_lists import SENTENCE, n, read
 
 TITLE = "Bridge decision postponed again"

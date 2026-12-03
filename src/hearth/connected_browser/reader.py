@@ -10,7 +10,7 @@ from hearth.engine.detect.verdict import detect
 from hearth.engine.documents import from_snapshot, stats
 from hearth.engine.form_checks import visitor_check_prompt
 from hearth.engine.shop_listing import listing_text
-from hearth.engine.snapshot.model import Node, PageSnapshot, decode_snapshot, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, decode_snapshot, walk
 from hearth.models import Document, ScrapeOptions
 
 # A JSON string in Document.meta: a new model field would break running older clients.

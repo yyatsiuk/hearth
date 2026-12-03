@@ -28,7 +28,7 @@ def _modules_after(code: str, *args: str) -> set[str]:
 
 
 def loaded(module: str, *unneeded: str) -> set[str]:
-    watch = {"playwright", "hearth.engine.router", "hearth.engine.snapshot.model", *unneeded}
+    watch = {"playwright", "hearth.engine.router", "hearth.engine.snapshot.page", *unneeded}
     return _modules_after(f"import {module}").intersection(watch)
 
 
@@ -38,7 +38,7 @@ _READERS = {
     "hearth.search",
     "hearth.engine.direct",
     "hearth.engine.router",
-    "hearth.engine.snapshot.model",
+    "hearth.engine.snapshot.page",
     "hearth.output.document",
     "hearth.output.render",
     "hearth.answers.passages.select",

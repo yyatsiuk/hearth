@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, date, datetime
 
-from hearth.engine.snapshot.model import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.contracts import ReadTarget, Ref
 from hearth.offers.jobs.contracts import JobQuery, Pay, Posting

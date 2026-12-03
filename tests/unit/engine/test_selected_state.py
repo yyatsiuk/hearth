@@ -10,7 +10,7 @@ from hearth.engine.direct import RawResource
 from hearth.engine.extract.distill import distill
 from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Mode, ScrapeOptions
 
 _TABLE = """

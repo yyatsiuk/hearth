@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 
 from hearth.engine.http_first.rescue import cancel_and_join
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.contracts import Coverage, ReadTarget
 from hearth.offers.jobs import analysis, levels

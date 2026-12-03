@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document, Mode, ScrapeOptions
 
 

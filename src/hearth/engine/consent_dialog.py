@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from hearth.engine.content import ContentNode, readable_text
 from hearth.engine.detect.verdict import LOADING_TEXT
-from hearth.engine.snapshot.model import Node, PageSnapshot, _with_children, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, walk
 
 _CHOICE = re.compile(
     r"\b(?:accept|reject|decline|allow|agree|akzeptieren|ablehnen|einwilligen)\b", re.I

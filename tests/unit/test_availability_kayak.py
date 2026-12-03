@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hearth.engine.snapshot.model import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
 from hearth.offers.availability import Lookup, render_lookup
 from hearth.offers.availability.cars import car_state

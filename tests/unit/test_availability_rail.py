@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from hearth.engine.snapshot.model import Node
+from hearth.engine.snapshot.page import Node
 from hearth.models import Document
 from hearth.offers.availability import Lookup, render_lookup
 from hearth.offers.availability.rail import rail_state

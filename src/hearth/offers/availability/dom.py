@@ -13,17 +13,17 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 
 def walk(node: Node) -> Iterator[Node]:
-    from hearth.engine.snapshot.model import walk as _walk  # noqa: PLC0415
+    from hearth.engine.snapshot.page import walk as _walk  # noqa: PLC0415
 
     return _walk(node)
 
 
 def text_content(node: Node) -> str:
-    from hearth.engine.snapshot.model import text_content as _text_content  # noqa: PLC0415
+    from hearth.engine.snapshot.page import text_content as _text_content  # noqa: PLC0415
 
     return _text_content(node)
 

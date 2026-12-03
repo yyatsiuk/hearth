@@ -22,7 +22,7 @@ from collections import Counter
 from pathlib import Path
 
 from hearth.config import paths
-from hearth.engine.snapshot.model import PageSnapshot, walk
+from hearth.engine.snapshot.page import PageSnapshot, walk
 from hearth.evalkit.cases import Case, load_cases
 from hearth.evalkit.runner import replay
 

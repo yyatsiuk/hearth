@@ -14,7 +14,7 @@ from hearth.engine.drawn_tables import (
     table_rows,
 )
 from hearth.engine.page_completeness import INCOMPLETE
-from hearth.engine.snapshot.model import Node, text_content
+from hearth.engine.snapshot.page import Node, text_content
 from hearth.engine.urls import clean_url
 
 _NUMBER = r"[0-9][0-9,]{0,10}"

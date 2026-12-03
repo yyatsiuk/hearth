@@ -27,7 +27,7 @@ import yaml
 
 from hearth.answers.evidence.compose import render as render_evidence
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.output.batch import render_batch
 from hearth.output.document import render_document

@@ -6,7 +6,7 @@ right column beside the thread. The forum, its threads and its lists here are ma
 
 from hearth.engine.documents import from_snapshot
 from hearth.engine.extract.side_lists import prune_side_lists
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 
 URL = "https://forum.example/post/caching-advice-k2"

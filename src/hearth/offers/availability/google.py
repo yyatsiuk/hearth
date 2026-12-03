@@ -15,7 +15,7 @@ from hearth.offers.availability.dom import walk
 from hearth.offers.availability.offers import Offer, OfferLink
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
     from hearth.models import Document
     from hearth.offers.availability.query import Lookup
 

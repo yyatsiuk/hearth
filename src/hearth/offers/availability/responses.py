@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import CDPSession, Error
 
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document
 from hearth.offers.availability.cars import car_state
 from hearth.offers.availability.dom import text_content, walk

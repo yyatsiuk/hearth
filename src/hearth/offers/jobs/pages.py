@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
-from hearth.engine.snapshot.model import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.page import PageSnapshot, text_content, walk
 from hearth.models import Document
 from hearth.offers.cars.contracts import ReadTarget, Ref
 from hearth.offers.jobs.contracts import Posting

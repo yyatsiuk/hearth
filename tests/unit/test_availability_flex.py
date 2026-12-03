@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 from datetime import date, timedelta
 
-from hearth.engine.snapshot.model import Node, Rect
+from hearth.engine.snapshot.page import Node, Rect
 from hearth.offers.availability import Lookup
 from hearth.offers.availability.flex_calendar import flex_state, poll_grid
 

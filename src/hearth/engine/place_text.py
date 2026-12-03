@@ -9,7 +9,7 @@ keep their nearest heading, which says what they are about.
 import re
 from dataclasses import dataclass
 
-from hearth.engine.snapshot.model import Node, PageSnapshot, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 
 _SKIP = frozenset(
     {"script", "style", "noscript", "template", "svg", "head", "select", "option", "button"}

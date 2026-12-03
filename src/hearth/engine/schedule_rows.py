@@ -10,7 +10,7 @@ are left alone: only a table whose rows name the days of the week is opened.
 
 import re
 
-from hearth.engine.snapshot.model import Node, _with_children, walk
+from hearth.engine.snapshot.page import Node, _with_children, walk
 
 _DAY = re.compile(r"\b(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b", re.I)
 _MIN_DAYS = 3

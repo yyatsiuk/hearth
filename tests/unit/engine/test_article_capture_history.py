@@ -5,9 +5,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot import model as snapshot
+from hearth.engine.snapshot import page as snapshot
 from hearth.engine.snapshot.articles import ArticleHistory, remember_articles, restore_articles
-from hearth.engine.snapshot.model import Node, Rect
+from hearth.engine.snapshot.page import Node, Rect
 from hearth.models import ScrapeOptions
 
 

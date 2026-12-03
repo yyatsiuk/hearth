@@ -16,7 +16,7 @@ from hearth.offers.availability.dom import painted_card, shown_branches, text_co
 from hearth.offers.availability.offers import Offer, OfferLink, at
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 
 class Leg(BaseModel):

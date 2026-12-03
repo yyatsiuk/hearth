@@ -3,7 +3,7 @@
 import re
 from dataclasses import replace
 
-from hearth.engine.snapshot.model import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
 
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}
 _SELLER = re.compile(r"\b(?:seller|supplier|vendor|manufacturer)\b", re.I)

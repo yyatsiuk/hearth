@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from hearth.engine.snapshot.model import (
+from hearth.engine.snapshot.page import (
     Node,
     PageSnapshot,
     Rect,

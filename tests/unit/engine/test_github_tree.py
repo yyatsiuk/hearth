@@ -8,7 +8,7 @@ from typing import Any
 
 from hearth.engine.documents import from_snapshot
 from hearth.engine.github_page import folder_page
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document, ScrapeOptions
 
 REPO = "https://github.com/acme/widget"

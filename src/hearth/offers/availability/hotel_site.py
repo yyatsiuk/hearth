@@ -14,7 +14,7 @@ from hearth.offers.availability.google import visible
 from hearth.offers.availability.places import matches_address
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
     from hearth.offers.availability.query import Lookup
 
 # Only the page explicitly requested by a hotel comparison receives the hotel projection.

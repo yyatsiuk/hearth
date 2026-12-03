@@ -1,7 +1,7 @@
 import pytest
 
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 from hearth.output.document import render_header
 

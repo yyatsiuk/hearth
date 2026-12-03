@@ -19,7 +19,7 @@ from hearth.engine.resources import from_raw
 from hearth.engine.router import ScrapeResult
 from hearth.engine.served_html import SOURCE as SERVED
 from hearth.engine.served_html import served_reading
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.evalkit.cases import Case
 from hearth.evalkit.provenance import finish_run
 from hearth.evalkit.report import Run

@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from hearth.engine.snapshot.model import Node
+from hearth.engine.snapshot.page import Node
 from hearth.models import Document
 from hearth.offers.availability import Lookup, render_lookup
 from hearth.offers.availability.stays import booking_title

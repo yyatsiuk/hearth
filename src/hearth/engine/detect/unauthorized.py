@@ -11,11 +11,11 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from hearth.engine.snapshot.model import walk
+from hearth.engine.snapshot.page import walk
 from hearth.models import BlockInfo
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import PageSnapshot
+    from hearth.engine.snapshot.page import PageSnapshot
 
 REFUSAL = BlockInfo(
     kind="http_401",

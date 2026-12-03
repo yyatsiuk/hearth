@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from hearth.engine.snapshot.model import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
 from hearth.engine.urls import clean_url
 
 _GALLERY = re.compile(r"(?:^|[\s_-])(?:gallery|carousel)(?:\s|$)", re.I)

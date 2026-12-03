@@ -9,7 +9,7 @@ from hearth.engine.dates import parse_when, plausible
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot, read_plain
 from hearth.engine.page_dates import PageDates, page_dates
-from hearth.engine.snapshot.model import Node
+from hearth.engine.snapshot.page import Node
 from hearth.models import ScrapeOptions
 
 URL = "https://example-forum.com/2024/05/failover"

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from hearth.engine.react_stream import LiteralText, records
-from hearth.engine.snapshot.model import Node, text_content, walk
+from hearth.engine.snapshot.page import Node, text_content, walk
 
 type Rows = dict[str, object]
 type Group = dict[str, Node]

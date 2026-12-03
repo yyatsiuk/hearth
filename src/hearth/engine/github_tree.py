@@ -36,7 +36,7 @@ from hearth.engine.github_page import (
     readme_markdown,
 )
 from hearth.engine.github_repo import RepositoryReading
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import ScrapeOptions
 
 log = logging.getLogger(__name__)

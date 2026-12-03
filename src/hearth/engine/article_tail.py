@@ -29,7 +29,7 @@ from hearth.engine.extract.story_lists import (
     declares_article,
     is_article_body,
 )
-from hearth.engine.snapshot.model import Node, PageSnapshot, _with_children, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, walk
 
 # Containers that can hold an article's text; a span or link named "post-text" is no body.
 _BODY_TAGS = frozenset({"div", "section", "article", "main"})

@@ -16,7 +16,7 @@ from hearth.offers.availability.dom import text_content, walk
 from hearth.offers.availability.offers import at, stated_taxes
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 
 class Charges(BaseModel):

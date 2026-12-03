@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlsplit
 
 from hearth.connected_browser.origins import normalize_origin
 from hearth.engine.content import content_units
-from hearth.engine.snapshot.model import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 
 _SIGN_IN = re.compile(r"(?:sign in|log in|login)(?:\s*[-|\u2013\u2014].*)?", re.IGNORECASE)
 # django-allauth's passwordless form uses "Request Code" under a "Sign In" title.

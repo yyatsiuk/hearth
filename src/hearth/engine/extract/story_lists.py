@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from hearth.engine.snapshot.model import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
 from hearth.engine.urls import clean_url
 
 _INLINE = frozenset(

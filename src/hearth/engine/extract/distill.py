@@ -50,7 +50,7 @@ from hearth.engine.product_summaries import place_product_summaries
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.schedule_rows import weekday_rows
 from hearth.engine.selected_state import with_selected_state
-from hearth.engine.snapshot.model import (
+from hearth.engine.snapshot.page import (
     Node,
     PageSnapshot,
     Rect,

@@ -6,7 +6,7 @@ import time
 import pytest
 
 from hearth.engine import Engine
-from hearth.engine.snapshot.model import capture
+from hearth.engine.snapshot.page import capture
 from hearth.offers.availability.google import google_state
 from hearth.offers.availability.ready import wait_for_results
 

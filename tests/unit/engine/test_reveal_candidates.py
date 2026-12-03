@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect, _mark_visible
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, _mark_visible
 from hearth.engine.visibility import _candidate_ids
 from hearth.models import ScrapeOptions
 

@@ -18,7 +18,7 @@ of its own is left alone.
 
 from __future__ import annotations
 
-from hearth.engine.snapshot.model import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
 
 # AP News marks empty header and trending strips `role=main` before its story's region
 # (news-apnews-webb); a region with less than this share of the page's text is not one.

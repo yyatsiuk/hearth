@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import urljoin
 
-from hearth.engine.snapshot.model import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.page import PageSnapshot, text_content, walk
 from hearth.engine.structured_data import ld_documents, schema_types
 from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row

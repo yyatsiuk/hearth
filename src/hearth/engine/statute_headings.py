@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from hearth.engine.snapshot.model import Node, text_content, walk
+from hearth.engine.snapshot.page import Node, text_content, walk
 from hearth.text.statute import caption_level, heading_id
 
 

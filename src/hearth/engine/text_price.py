@@ -23,7 +23,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 _ISO = (
     r"EUR|USD|GBP|PLN|UAH|JPY|CHF|CZK|SEK|NOK|DKK|HUF|RON|BGN|BRL|CAD|AUD|NZD|CNY|HKD|SGD"

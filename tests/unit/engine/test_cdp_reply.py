@@ -12,7 +12,7 @@ from playwright.async_api import CDPSession
 
 from hearth.engine import visibility
 from hearth.engine.browser.cdp_reply import send_unwrapped
-from hearth.engine.snapshot import model as snapshot
+from hearth.engine.snapshot import page as snapshot
 from hearth.engine.visibility import RevealTracker
 
 REPLY = {"documents": [{"nodes": {"nodeName": list(range(5))}}], "strings": ["#document"]}

@@ -3,7 +3,7 @@
 import logging
 from typing import Literal
 
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.contracts import Coverage, ReadTarget
 from hearth.offers.cars.source_reads import REDIRECT_LEFT, wall_status

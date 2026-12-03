@@ -5,7 +5,7 @@ from dataclasses import replace
 from importlib.resources import files
 from urllib.parse import urlsplit
 
-from hearth.engine.snapshot.model import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
 from hearth.engine.urls import clean_url
 from hearth.engine.widget_chrome import trailing_policy_row
 

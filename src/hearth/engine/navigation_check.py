@@ -9,7 +9,7 @@ from playwright.async_api import Error, Page, Response
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.checks import passable
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot.model import PageSnapshot, capture
+from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.models import Document, ScrapeOptions
 from hearth.request_context import map_landing
 

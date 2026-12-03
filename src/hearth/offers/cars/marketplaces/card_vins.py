@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterator
 from typing import NamedTuple
 
-from hearth.engine.snapshot.model import Node, PageSnapshot, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.models import Document
 from hearth.offers.cars.marketplaces.addresses import listing_link
 from hearth.offers.cars.vin import join_vin

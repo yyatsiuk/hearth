@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import CDPSession
 
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document
 from hearth.offers.availability import Lookup, render_lookup
 from hearth.offers.availability.responses import OfferResponses

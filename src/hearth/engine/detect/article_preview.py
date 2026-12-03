@@ -6,7 +6,7 @@ from typing import Any
 
 from hearth.engine.detect.verdict import TEASER_UNITS
 from hearth.engine.extract.story_lists import is_article_body
-from hearth.engine.snapshot.model import Node, PageSnapshot, text_content
+from hearth.engine.snapshot.page import Node, PageSnapshot, text_content
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 from hearth.engine.urls import clean_url
 

@@ -6,10 +6,10 @@ import pytest
 
 from hearth.engine.extract.distill import distill
 from hearth.engine.extract.markdown import to_markdown
-from hearth.engine.snapshot import model as snapshot
+from hearth.engine.snapshot import page as snapshot
 from hearth.engine.snapshot.deferred import restore_hidden_styles
 from hearth.engine.snapshot.frames import _attach
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 
 
 def raw_snapshot() -> dict[str, Any]:

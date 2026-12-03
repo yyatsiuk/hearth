@@ -4,14 +4,14 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 
-from hearth.engine.selection_values import (
+from hearth.engine.snapshot.page import Node, walk
+from hearth.engine.snapshot.selection_values import (
     input_kind,
     input_value,
     private_field,
     scoped_input,
     short_text,
 )
-from hearth.engine.snapshot.model import Node, walk
 
 _PICK = re.compile(r"^(?:select|choose)\s+", re.I)
 _LABEL_BOUNDARY = re.compile(r"(?<=[a-z])(?=[A-Z])")

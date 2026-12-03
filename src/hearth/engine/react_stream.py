@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Iterator
 
-from hearth.engine.snapshot.model import Node, text_content
+from hearth.engine.snapshot.page import Node, text_content
 
 _PUSH = re.compile(r"\s*self\.__next_f\.push\((\[.*\])\)\s*;?\s*", re.S)
 _ROW = re.compile(rb"([0-9a-f]{0,8}):(T([0-9a-f]{1,8}),)?")  # hint rows (":HL") have no id

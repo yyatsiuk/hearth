@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 from tests.unit.cars.test_listing_view import _listing, _render
 
-from hearth.engine.snapshot.model import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget, report_json
 from hearth.offers.cars.marketplaces.listings import listings

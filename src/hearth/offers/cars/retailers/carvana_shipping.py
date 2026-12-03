@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 from decimal import Decimal
 
-from hearth.engine.snapshot.model import PageSnapshot, text_content, walk
+from hearth.engine.snapshot.page import PageSnapshot, text_content, walk
 from hearth.offers.cars.contracts import Claim, Row
 from hearth.offers.cars.dealers.fields import CASH
 from hearth.offers.cars.marketplaces.addresses import listing_link

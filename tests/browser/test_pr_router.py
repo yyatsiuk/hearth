@@ -3,7 +3,7 @@ import threading
 import pytest
 
 from hearth.engine import Engine, router
-from hearth.engine.snapshot import model as snapshot
+from hearth.engine.snapshot import page as snapshot
 from hearth.models import ScrapeOptions
 
 pytestmark = pytest.mark.browser

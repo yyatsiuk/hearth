@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from hearth.daemon.offer_home_check import home_check
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.tool_support import current
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.contracts import LIMIT_CAP, ReadTarget
 from hearth.offers.homes.contracts import HomeQuery

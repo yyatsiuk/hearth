@@ -17,7 +17,7 @@ from hearth.offers.availability.result import current, primary, refusal, source
 from hearth.offers.availability.ryanair import daily_fares
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 
 _DAY = re.compile(r"(?:Selected, )?(\w+), (\w+ \d{1,2}, \d{4})\. Fare: \$([\d,]+(?:\.\d{2})?)")

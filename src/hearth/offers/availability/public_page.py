@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
 
-from hearth.engine.snapshot.model import Node, PageSnapshot, text_content, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, text_content, walk
 from hearth.models import Document
 from hearth.offers.availability.airports import metro_state
 from hearth.offers.availability.calendar import calendar_state

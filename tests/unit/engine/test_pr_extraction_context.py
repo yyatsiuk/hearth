@@ -6,7 +6,7 @@ import pytest
 
 from hearth.engine.extract.distill import distill
 from hearth.engine.extract.markdown import to_markdown
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 
 
 def node(tag: str, text: str = "", *children: Node, **attrs: str) -> Node:

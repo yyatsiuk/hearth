@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from hearth.daemon.offer_reads import PublicReads
 from hearth.engine.router import ScrapeResult
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.contracts import ReadTarget

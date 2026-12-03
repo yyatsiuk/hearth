@@ -2,7 +2,7 @@ import pytest
 
 from hearth.engine.extract.distill import distill
 from hearth.engine.extract.markdown import to_markdown
-from hearth.engine.snapshot.model import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Mode, ScrapeOptions
 from tests.unit.engine.test_story_lists import SENTENCE, URL, n
 

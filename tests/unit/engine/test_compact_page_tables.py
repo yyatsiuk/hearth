@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from hearth.engine.adapters.common import html_markdown
-from hearth.engine.snapshot.model import Node
+from hearth.engine.snapshot.page import Node
 from tests.unit.engine.test_drawn_tables import BOX, el, read
 
 

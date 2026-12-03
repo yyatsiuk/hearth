@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlsplit
 
-from hearth.engine.snapshot.model import Node, PageSnapshot, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 
 WARNING = "empty_search_app"
 _NO_RESULTS = re.compile(

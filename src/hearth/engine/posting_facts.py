@@ -26,7 +26,7 @@ from hearth.engine.posting_text import (
     statements,
 )
 from hearth.engine.products import literal
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 
 WARNING = "posting_expired"
 # A page with no posting data is one posting only when its address names one: a job path

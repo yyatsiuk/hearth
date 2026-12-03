@@ -9,7 +9,7 @@ from hearth.config import HostPolicy, Settings, SettleSettings
 from hearth.engine import Engine
 from hearth.engine.extract.distill import distill
 from hearth.engine.extract.markdown import to_markdown
-from hearth.engine.snapshot.model import PageSnapshot, walk
+from hearth.engine.snapshot.page import PageSnapshot, walk
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission

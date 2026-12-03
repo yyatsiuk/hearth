@@ -18,7 +18,7 @@ from hearth.engine.browser.cdp_targets import TargetGuard
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.settle import _quiesce
 from hearth.engine.snapshot import frames as snapshot_frames
-from hearth.engine.snapshot.model import Node, Rect
+from hearth.engine.snapshot.page import Node, Rect
 
 
 async def test_iframe_tree_attachment_runs_off_event_loop(monkeypatch) -> None:

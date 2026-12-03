@@ -6,7 +6,7 @@ import pytest
 
 from hearth.answers.passages.select import select
 from hearth.answers.passages.statute import provision
-from hearth.engine.snapshot.model import Node
+from hearth.engine.snapshot.page import Node
 from hearth.engine.table.query import Columns, Query
 from hearth.output.sections import find, sections
 from tests.unit.engine.test_story_lists import n, read

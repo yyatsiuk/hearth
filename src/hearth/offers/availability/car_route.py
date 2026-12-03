@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from hearth.offers.availability.dom import walk
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import Node
+    from hearth.engine.snapshot.page import Node
 
 _DATE = r"\d{4}-\d\d-\d\d"
 _HOUR = r"-(?:[01]?\d|2[0-3])h"

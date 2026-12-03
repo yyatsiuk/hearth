@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from hearth.engine.code_fields import language_from_attrs
 from hearth.engine.content import ContentNode, plain
-from hearth.engine.snapshot.model import Node, _with_children, text_content, walk
+from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
 
 # Token classes inside SyntaxHighlighter <code> elements that are not language names.
 _SH_TOKENS = frozenset(

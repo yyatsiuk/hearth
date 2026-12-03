@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.engine.snapshot.model import Node
+from hearth.engine.snapshot.page import Node
 from hearth.offers.availability import Lookup
 from hearth.offers.availability.cars import CarPage, car_selection, car_state
 from tests.unit.test_availability_kayak import car_poll, text

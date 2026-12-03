@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from playwright.async_api import CDPSession, Page
     from starlette.responses import StreamingResponse
 
-    from hearth.engine.snapshot.model import PageSnapshot
+    from hearth.engine.snapshot.page import PageSnapshot
     from hearth.models import Document
     from hearth.tools.reply import Reply, ReplyCall
 

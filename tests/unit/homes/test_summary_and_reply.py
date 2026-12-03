@@ -6,7 +6,7 @@ from tests.support.reply_service import installed_replies
 from tests.unit.homes.fixtures import STAMP, listing, next_data, page, query, snapshot
 
 from hearth.daemon import offer_homes
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.mcp.server import server
 from hearth.models import Document
 from hearth.offers.cars.contracts import ReadTarget

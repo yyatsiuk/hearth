@@ -6,7 +6,7 @@ Every page here is a small hand-written copy of the structure that failed on the
 from hearth.engine.adapters.common import html_markdown
 from hearth.engine.extract.distill import distill
 from hearth.engine.extract.markdown import to_markdown
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 
 _COLUMN = Rect(200, 100, 800, 400)

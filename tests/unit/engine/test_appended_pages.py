@@ -6,7 +6,7 @@ headline and `<main>`, and a longer one was taken as the page. The stories are m
 
 from hearth.engine.appended_pages import prune_appended_pages
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 
 URL = "https://news.example/2018/06/06/harbour-cranes/"

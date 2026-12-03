@@ -8,8 +8,8 @@ import pytest
 from playwright.async_api import CDPSession, Frame, Page
 
 from hearth.engine import Engine
-from hearth.engine.snapshot import model as snapshot
-from hearth.engine.snapshot.model import Node
+from hearth.engine.snapshot import page as snapshot
+from hearth.engine.snapshot.page import Node
 
 pytestmark = pytest.mark.browser
 

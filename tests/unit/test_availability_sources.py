@@ -5,7 +5,7 @@ import pytest
 
 import hearth.offers.availability as availability
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document
 from hearth.offers.availability import Lookup, read_lookup, render_lookup
 from hearth.offers.availability.airports import metro_state

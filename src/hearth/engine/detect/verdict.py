@@ -15,7 +15,7 @@ from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
 
 if TYPE_CHECKING:
-    from hearth.engine.snapshot.model import PageSnapshot
+    from hearth.engine.snapshot.page import PageSnapshot
 
 _HUMAN = "This site requires a human-operated browser. Do not retry; open it in your own browser."
 _CONSENT = "Choose in your own browser."

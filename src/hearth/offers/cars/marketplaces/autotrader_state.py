@@ -9,7 +9,7 @@ that many UTF-8 bytes with no newline after it.
 from collections.abc import Iterator
 
 from hearth.engine.react_stream import records
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.offers.cars.marketplaces.addresses import listing_link
 from hearth.offers.cars.marketplaces.card_vins import CardFacts
 from hearth.offers.cars.marketplaces.trims import title_trim

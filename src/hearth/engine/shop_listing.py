@@ -7,7 +7,7 @@ from hearth.engine.product_price import money, split_price
 from hearth.engine.products import literal
 from hearth.engine.result_cards import rating_label
 from hearth.engine.shop_fulfillment import label, location_line, shown
-from hearth.engine.snapshot.model import Node, text_content
+from hearth.engine.snapshot.page import Node, text_content
 
 _CARD = {
     "amazon": ("data-component-type", {"s-search-result"}),

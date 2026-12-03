@@ -3,7 +3,7 @@
 import re
 from typing import Any
 
-from hearth.engine.snapshot.model import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.engine.structured_data import schema_types
 from hearth.models import Document
 from hearth.offers.cars.contracts import ReadTarget, Row

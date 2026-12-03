@@ -27,7 +27,7 @@ from hearth.engine.posting_facts import WARNING as POSTING_EXPIRED
 from hearth.engine.posting_facts import posting_reading
 from hearth.engine.products import literal, product_reading
 from hearth.engine.shop_fulfillment import location_line
-from hearth.engine.snapshot.model import Node, PageSnapshot, walk
+from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.table.coverage import drawing_warnings
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, Document, ScrapeOptions
