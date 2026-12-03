@@ -8,7 +8,6 @@ import httpx
 import pytest
 
 from hearth.cache.store import SQLiteCache
-from hearth.caller import Surface
 from hearth.config import PolicySettings, Settings
 from hearth.daemon import app as daemon
 from hearth.engine import Engine
@@ -16,6 +15,7 @@ from hearth.engine.signed_in import SignedIn, signed_in_scope
 from hearth.engine.still_loading import WARNING
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.request_context import glance
+from hearth.tools.caller import Surface
 from hearth.warning_text import UNFILLED_VALUES
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_http_first_router import Site, browser_document

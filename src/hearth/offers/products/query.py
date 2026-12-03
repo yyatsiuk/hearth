@@ -5,9 +5,9 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, ConfigDict, Field, StrictStr, model_validator
 
-from hearth.caller import arg
 from hearth.models import Frozen
 from hearth.offers.cars.contracts import LIMIT_CAP
+from hearth.tools.caller import arg
 
 Market = Literal["new", "used"]
 Sort = Literal["price"]

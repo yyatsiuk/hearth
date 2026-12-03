@@ -13,9 +13,9 @@ from collections.abc import Sequence
 from contextlib import nullcontext
 
 from hearth.answers.passages.history import History
-from hearth.caller import arg, notice_budget, sizing, words
 from hearth.models import Document
 from hearth.output.document import _bounded, _head, aggregate_document
+from hearth.tools.caller import arg, notice_budget, sizing, words
 
 # The bound batch_search keeps for a whole reply.
 BATCH_CHARS = 60_000

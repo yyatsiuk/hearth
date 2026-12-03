@@ -13,7 +13,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from hearth.caller import Surface, replying
 from hearth.config import RecoverySettings, Settings
 from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE, AfterCheck
 from hearth.connected_browser.protocol import Hello, SiteAccess
@@ -28,6 +27,7 @@ from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.reading import steps as read_steps
 from hearth.request_context import glance, live_only, request_scope
+from hearth.tools.caller import Surface, replying
 from tests.support.engine_defaults import SchemeGate
 from tests.support.shop_page import reading
 from tests.unit.engine.test_recovery_router import (

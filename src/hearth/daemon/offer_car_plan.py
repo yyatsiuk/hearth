@@ -7,11 +7,11 @@ from typing import Annotated, Any
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field, StrictStr, TypeAdapter
 
-from hearth.caller import arg, words
 from hearth.offers import CAR_TOPICS, offer_arguments
 from hearth.offers.cars.contracts import LIMIT_CAP, CarQuery, Kind, Topic
 from hearth.offers.cars.geo import nearest_zip
 from hearth.offers.cars.marketplaces.addresses import central_zip
+from hearth.tools.caller import arg, words
 
 _VINS = TypeAdapter(Annotated[tuple[StrictStr, ...], Field(min_length=2, max_length=5)])
 _MODEL_FACTS = {"recalls", "complaints", "investigations", "safety", "economy", "problems"}

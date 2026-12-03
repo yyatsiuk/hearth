@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.caller import Surface, replying
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import Document, Mode, ScrapeOptions
 from hearth.output.document import render_document
+from hearth.tools.caller import Surface, replying
 
 
 def read(

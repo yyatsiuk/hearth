@@ -2,11 +2,11 @@
 
 from hashlib import blake2s
 
-from hearth.caller import words
 from hearth.offers.cars.contracts import CarQuery, Report, Row
 from hearth.offers.cars.render_text import _text
 from hearth.output.document import _delimiters
 from hearth.text.text_cut import sentence_cut
+from hearth.tools.caller import words
 
 # A model year has few campaigns. A VIN check listed 5 of 6 under the five-record default and
 # counted its VIN decode as a seventh record (2026-11-26), so every campaign is listed up to this.

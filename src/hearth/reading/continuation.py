@@ -6,8 +6,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from hearth.caller import command, words
 from hearth.models import ScrapeOptions
+from hearth.tools.caller import command, words
 
 type Value = str | int | float | bool
 _request: ContextVar[dict[str, Value] | None] = ContextVar("paged_read", default=None)

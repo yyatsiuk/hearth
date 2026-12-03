@@ -103,7 +103,7 @@ _READER_FILES = (
     "connected_browser/identity.toml",
     "connected_browser/shops.toml",
     "cache/inputs.py",
-    "caller.py",
+    "tools/caller.py",
     "answers/data/dates.py",
     "answers/data/output.py",
     "answers/data/shape.py",

@@ -10,7 +10,6 @@ from pydantic import ValidationError
 from starlette.responses import StreamingResponse
 
 from hearth import registry
-from hearth.caller import replying
 from hearth.daemon import tool_registry
 from hearth.daemon.evidence import _disconnected
 from hearth.daemon.jobs import JobFailed
@@ -19,6 +18,7 @@ from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import ToolCall, current
 from hearth.output.render import OutputPathError
+from hearth.tools.caller import replying
 from hearth.tools.errors import could_not_complete, output_refusal
 from hearth.tools.sets import ToolSet
 

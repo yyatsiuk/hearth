@@ -3,7 +3,6 @@
 from collections import Counter
 from hashlib import blake2s
 
-from hearth.caller import words
 from hearth.offers.cars.analysis.ask_summary import ask_summary
 from hearth.offers.cars.analysis.evidence import claims, number
 from hearth.offers.cars.analysis.presentation import render_market
@@ -25,6 +24,7 @@ from hearth.offers.cars.render_offers import (
 from hearth.offers.cars.render_recalls import campaigns, render_recalls
 from hearth.offers.cars.render_text import _text
 from hearth.output.document import _delimiters
+from hearth.tools.caller import words
 
 
 def _compact_retail(report: Report, q: CarQuery) -> bool:

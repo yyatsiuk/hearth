@@ -246,11 +246,11 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
             json_output=json_output,
         )
         return
-    from hearth.caller import replying  # noqa: PLC0415
     from hearth.config import Settings  # noqa: PLC0415
     from hearth.output.document import validate_offset  # noqa: PLC0415
     from hearth.output.render import allowed_roots, render_document, save_section  # noqa: PLC0415
     from hearth.reading.continuation import paginating  # noqa: PLC0415
+    from hearth.tools.caller import replying  # noqa: PLC0415
 
     with replying("cli", "scrape"):
         _guard(lambda: validate_offset(query, offset))

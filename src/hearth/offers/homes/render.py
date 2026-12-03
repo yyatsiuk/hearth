@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 
-from hearth.caller import words
 from hearth.daemon.offer_refusals import _TTL_S as REFUSAL_MEMORY_S
 from hearth.offers.cars.contracts import Row
 from hearth.offers.cars.render_text import _text
@@ -13,6 +12,7 @@ from hearth.offers.homes.contracts import Home, HomeQuery, HomeReport
 from hearth.offers.homes.normalize import feature_match
 from hearth.offers.homes.summary import summary_line, usd
 from hearth.output.document import _delimiters
+from hearth.tools.caller import words
 
 _MAX_CHARS = 6000
 _SHOWN_FEATURES = 3

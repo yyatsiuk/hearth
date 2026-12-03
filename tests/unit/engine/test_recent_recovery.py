@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from hearth.caller import replying
 from hearth.config import RecoverySettings, Settings
 from hearth.engine.browser_recovery import controller
 from hearth.engine.router import Engine, ScrapeResult
@@ -17,6 +16,7 @@ from hearth.engine.signed_in import SignedIn, signed_in_scope
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
+from hearth.tools.caller import replying
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/blocked"

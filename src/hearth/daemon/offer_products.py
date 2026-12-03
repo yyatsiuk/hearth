@@ -7,7 +7,6 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
-from hearth.caller import arg, words
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
@@ -22,6 +21,7 @@ from hearth.offers.products.render import render
 from hearth.offers.products.reply_json import report_json
 from hearth.offers.products.service import research
 from hearth.ports import ScrapeEngine
+from hearth.tools.caller import arg, words
 
 _ACCEPTED = {
     "kind",

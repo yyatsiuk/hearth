@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.caller import arg, command, sizing, words
+from hearth.tools.caller import arg, command, sizing, words
 
 # Match only the scanner's count and its own instructions. Column labels, missing values,
 # archive member names and data rows can contain the same words and stay verbatim.

@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
-from hearth.caller import words
 from hearth.offers.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.offers.cars.history.menus import _AUTOCHECK, _CARFAX, _NMVTIS
 from hearth.offers.cars.history.observations import Observation
@@ -18,6 +17,7 @@ from hearth.offers.cars.history.web_display import render_web
 from hearth.offers.cars.render_text import _source, _text
 from hearth.offers.cars.vin import join_vin
 from hearth.output.document import _delimiters
+from hearth.tools.caller import words
 
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 GAPS = (

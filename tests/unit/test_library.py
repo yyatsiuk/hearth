@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from hearth.caller import Surface, replying
 from hearth.library import render_hits
 from hearth.library.index import LibraryIndex
 from hearth.library.layout import current, enforce_budget, include_for, mirrors, prune
+from hearth.tools.caller import Surface, replying
 
 PAGE = """---
 url: "https://docs.example/guide/tasks"
