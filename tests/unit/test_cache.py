@@ -60,6 +60,14 @@ async def test_clear_discards_published_table_and_preserves_pinned_read(tmp_path
     assert await store.pin(tmp_path / "next", ScrapeOptions(), 0) == source
 
 
+async def test_clearing_custom_database_leaves_adjacent_directories(tmp_path: Path) -> None:
+    cache = SQLiteCache(tmp_path / "custom.db")
+    other = tmp_path / "cache" / "tables" / "unrelated"
+    other.mkdir(parents=True)
+    await cache.clear()
+    assert other.is_dir()
+
+
 async def test_clear_marks_foreground_writer_for_maintenance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

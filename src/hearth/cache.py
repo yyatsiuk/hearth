@@ -608,6 +608,9 @@ class SQLiteCache:
         )
 
     def _clear_tables(self) -> None:
+        # TableStore belongs to the home cache. A standalone SQLite file owns no sibling tree.
+        if self.path.resolve() != (paths().home / "cache.db").resolve():
+            return
         tables = self.path.parent / "cache" / "tables"
         if tables.parent.is_symlink() or tables.is_symlink():
             raise OSError("Cannot clear tables through a symbolic link")
