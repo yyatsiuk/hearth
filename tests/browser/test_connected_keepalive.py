@@ -67,7 +67,9 @@ async def profile(
         configure(enabled, startup=startup)
         if any_site:
             with (paths().home / "config.toml").open("a") as config:
-                config.write("[connected_any_site]\nenabled = true\nallow_protected = [\"127.0.0.1\"]\n")
+                config.write(
+                    '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n'
+                )
         extension = staging.install(paths(), chrome)
         if count_starts:
             # Record each real native launch and exec it with the same PID in this fixture.
