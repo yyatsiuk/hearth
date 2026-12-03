@@ -31,6 +31,58 @@ MAX_ROWS = 200
 MAX_COLUMNS = 30
 
 
+# A small file can inflate enormously (an 18 KB .docx cost 17 s and 479 MB in a worker thread
+# that the read deadline cannot stop), so every archive is measured before a parser sees it.
+# Word and PowerPoint parsers hold the whole document in memory. Spreadsheet sheets stream and
+# stop after MAX_ROWS, so only the parts a reader loads whole (shared strings, styles) are tight.
+MAX_MEMBERS = 4096
+MAX_MEMBER_BYTES = 16 * 1024**2
+# Parsing costs about 2 s and 75 MB of memory per MB of XML, so XML parts are held tighter.
+MAX_XML_PART_BYTES = 4 * 1024**2
+MAX_TOTAL_BYTES = 32 * 1024**2
+MAX_SHEET_BYTES = 768 * 1024**2
+MAX_NON_SHEET_BYTES = 16 * 1024**2
+
+
+class OfficeTooLarge(ValueError):
+    """The archive would inflate past a cap; the message says which and by how much."""
+
+
+def check_expansion(body: bytes, kind: OfficeKind) -> None:
+    """Refuse a package by its declared sizes before any parser inflates it.
+
+    A zip reader never returns more bytes than a member's declared size, so these headers bound
+    what the parsers can be handed. Raises `zipfile.BadZipFile` for a damaged archive.
+    """
+    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        members = archive.infolist()
+    mb = 1024**2
+    if len(members) > MAX_MEMBERS:
+        raise OfficeTooLarge(f"{kind} has {len(members):,} members (the cap is {MAX_MEMBERS:,})")
+
+    def in_sheet(name: str) -> bool:
+        return kind == "xlsx" and name.startswith("xl/worksheets/")
+
+    other = sum(m.file_size for m in members if not in_sheet(m.filename))
+    total = other + sum(m.file_size for m in members if in_sheet(m.filename))
+    if kind == "xlsx" and other > MAX_NON_SHEET_BYTES:
+        raise OfficeTooLarge(
+            f"{kind} expands to {other // mb} MB outside its sheets "
+            f"(the cap is {MAX_NON_SHEET_BYTES // mb} MB)"
+        )
+    cap = MAX_SHEET_BYTES if kind == "xlsx" else MAX_TOTAL_BYTES
+    if total > cap:
+        raise OfficeTooLarge(f"{kind} expands to {total // mb} MB (the cap is {cap // mb} MB)")
+    for member in members:
+        xml = member.filename.endswith((".xml", ".rels"))
+        limit = MAX_XML_PART_BYTES if xml and kind != "xlsx" else MAX_MEMBER_BYTES
+        if not in_sheet(member.filename) and member.file_size > limit:
+            raise OfficeTooLarge(
+                f"{kind} member {member.filename} expands to {member.file_size // mb} MB "
+                f"(the cap is {limit // mb} MB per member)"
+            )
+
+
 def office_kind(raw: RawResource) -> OfficeKind | None:
     content_type = raw.headers.get("content-type", "").lower().split(";")[0].strip()
     if content_type in _TYPES:
@@ -162,6 +214,7 @@ def xlsx_markdown(body: bytes) -> str:
 
 
 def office_markdown(raw: RawResource, kind: OfficeKind) -> str:
+    check_expansion(raw.body, kind)
     if kind == "docx":
         return docx_markdown(raw.body, raw.final_url)
     if kind == "pptx":
