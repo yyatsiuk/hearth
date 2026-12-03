@@ -15,8 +15,8 @@ from dataclasses import replace
 from playwright.async_api import Error, Page, Response
 
 from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.browser.navigation_check import PendingCheck
 from hearth.engine.documents import from_snapshot
-from hearth.engine.navigation_check import PendingCheck
 from hearth.engine.snapshot.page import capture
 from hearth.models import Document, ScrapeOptions
 

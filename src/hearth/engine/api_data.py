@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.direct import (
     BodyTooLarge,
     DirectClient,
@@ -17,7 +18,6 @@ from hearth.engine.direct import (
     looks_direct,
     public_rate_limit,
 )
-from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicRead, read_response, render_required
 from hearth.engine.resources import from_raw
 from hearth.models import Document, ScrapeOptions

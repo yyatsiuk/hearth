@@ -32,8 +32,6 @@ from hearth.egress.context import (
 from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
 from hearth.egress.selection import selected_route_name
 from hearth.engine import api_data
-from hearth.engine.ad_hosts import listed_hosts
-from hearth.engine.ad_notice import ad_block_notice
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import AdapterCapture, native_view
 from hearth.engine.adapters.cooldown import EndpointCooldown
@@ -42,12 +40,18 @@ from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
+from hearth.engine.browser.ad_hosts import listed_hosts
+from hearth.engine.browser.ad_notice import ad_block_notice
 from hearth.engine.browser.attachments import PendingAttachments
+from hearth.engine.browser.diagrams import svg_labels
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.browser.navigation_check import PendingCheck, navigate
+from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.passes import HOME_PASSES, PassStore
 from hearth.engine.browser.queue import BrowserQueue
 from hearth.engine.browser.settle import settle
+from hearth.engine.browser.shots import capture_shots, render_shots
 from hearth.engine.browser.tables import capture_table_rows
 from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_recovery.controller import (
@@ -60,22 +64,18 @@ from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.detect.checks import archived_check, passable, with_unlock_hint
 from hearth.engine.detect.verdict import REFUSAL_STEPS, network_kind, stale_page_verdict
-from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
-from hearth.engine.navigation_check import PendingCheck, navigate
-from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recent_failures import RecentFailures
 from hearth.engine.recovery import routes as recovery
 from hearth.engine.refusal_exit import read_at_once
 from hearth.engine.resources import from_raw
 from hearth.engine.served_html import read_served
-from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot.page import PageSnapshot, capture

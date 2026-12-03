@@ -221,7 +221,7 @@ class EvidenceEarlySettings(TuningSection):
 class AdBlockingSettings(_Section):
     """Requests to listed ad and tracker hosts are refused in the reader's own Chrome.
 
-    See `src/hearth/engine/ad_hosts.txt` and docs/DESIGN.md section 5, Ad hosts.
+    See `src/hearth/engine/browser/ad_hosts.txt` and docs/DESIGN.md section 5, Ad hosts.
     This setting controls which requests a page loads. `enabled = false` loads them all.
     """
 

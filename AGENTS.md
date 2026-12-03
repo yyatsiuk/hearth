@@ -57,7 +57,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
-| `unlock/`, `unlock/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
+| `unlock/`, `unlock/plain_window.py`, `engine/browser/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
 | `tools/` | Tool sets, schemas and error messages shared by clients and the daemon |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |

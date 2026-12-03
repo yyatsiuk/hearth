@@ -468,11 +468,11 @@ idle; `browser.max_tabs` is 8.
 ### Ad hosts
 
 `[ad_blocking] enabled = true` refuses requests to a hand-written list of 334 ad and tracker
-hosts inside the reader's request interception (`engine/ad_hosts.py`). Ad-heavy pages were
+hosts inside the reader's request interception (`engine/browser/ad_hosts.py`). Ad-heavy pages were
 the largest cause of slow and timed-out reads. A resolver flag would miss proxied routes and
 could neither exempt the page nor count. `ad_hosts.NEVER_LISTED` keeps CDNs, comments,
 embeds, logins, consent managers, bot checks and paywall meters loading, so walls are still
-seen. A thin page asking for its ads back is read once more with them (`engine/ad_notice.py`).
+seen. A thin page asking for its ads back is read once more with them (`engine/browser/ad_notice.py`).
 
 ### Unlock and passes
 

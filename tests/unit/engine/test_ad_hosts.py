@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from hearth.config import PolicySettings, Settings
-from hearth.engine.ad_hosts import NEVER_LISTED, AdBlock, listed, listed_hosts, parse_hosts
+from hearth.engine.browser.ad_hosts import NEVER_LISTED, AdBlock, listed, listed_hosts, parse_hosts
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.policy.gate import PolicyGate
@@ -185,7 +185,7 @@ def _related(a: str, b: str) -> bool:
 
 
 def test_ad_hosts_list_hygiene() -> None:
-    text = files("hearth.engine").joinpath("ad_hosts.txt").read_text("utf-8")
+    text = files("hearth.engine.browser").joinpath("ad_hosts.txt").read_text("utf-8")
     entries = [
         line.split("#", 1)[0].strip() for line in text.splitlines() if line.split("#", 1)[0].strip()
     ]

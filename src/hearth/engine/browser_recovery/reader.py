@@ -17,8 +17,10 @@ from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import resolve_route
-from hearth.engine.ad_hosts import listed_hosts
+from hearth.engine.browser.ad_hosts import listed_hosts
+from hearth.engine.browser.diagrams import svg_labels
 from hearth.engine.browser.settle import SettleResult, settle
+from hearth.engine.browser.shots import capture_shots, render_shots
 from hearth.engine.browser_recovery.browser import (
     RecoveryBrowser,
     open_recovery_browser,
@@ -28,9 +30,7 @@ from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S, close_within
 from hearth.engine.detect.checks import CHECK_CLEARS_S
-from hearth.engine.diagrams import svg_labels
 from hearth.engine.documents import from_snapshot
-from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.policy.gate import normalize_url

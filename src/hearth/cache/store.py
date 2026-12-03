@@ -100,7 +100,7 @@ _READER_FILES = (
     "unlock/plain_window.py",
     "reading/request_feedback.py",
     "output/abstract_access_phrases.txt",
-    "engine/ad_hosts.txt",
+    "engine/browser/ad_hosts.txt",
     "engine/footer_phrases.txt",
     "engine/detect/verification_phrases.txt",
     "connected_browser/catalog.py",

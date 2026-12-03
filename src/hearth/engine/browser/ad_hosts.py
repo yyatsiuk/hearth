@@ -315,7 +315,7 @@ def parse_hosts(text: str) -> frozenset[str]:
 
 def listed_hosts() -> frozenset[str]:
     """Read the small packaged list per page. Unchanged text reuses the parsed set."""
-    return parse_hosts(files("hearth.engine").joinpath("ad_hosts.txt").read_text("utf-8"))
+    return parse_hosts(files("hearth.engine.browser").joinpath("ad_hosts.txt").read_text("utf-8"))
 
 
 def entry(host: str, hosts: frozenset[str]) -> str | None:

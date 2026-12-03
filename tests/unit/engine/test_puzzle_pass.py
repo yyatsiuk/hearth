@@ -11,8 +11,8 @@ from playwright.async_api import BrowserContext, Page
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.engine import Engine
+from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.passes import Pass, PassStore, StoredCookie
-from hearth.engine.pass_use import PassUse
 from hearth.engine.router import ScrapeResult
 from hearth.models import ScrapeOptions
 from hearth.output.render import render_document

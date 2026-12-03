@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from hearth.engine.reader_world import ReaderWorld
+from hearth.engine.browser.reader_world import ReaderWorld
 
 
 @dataclass(frozen=True, slots=True)

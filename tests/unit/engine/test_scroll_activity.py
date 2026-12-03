@@ -2,8 +2,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from hearth.engine.scroll_activity import ScrollActivity
-from hearth.engine.scroll_items import ScrollGrowth
+from hearth.engine.browser.scroll_activity import ScrollActivity
+from hearth.engine.browser.scroll_items import ScrollGrowth
 
 
 @pytest.mark.parametrize("signal", ["text", "height", "section"])
@@ -11,7 +11,7 @@ def test_scroll_growth_requires_six_hundred_ms_of_stability(
     monkeypatch: pytest.MonkeyPatch, signal: str
 ) -> None:
     clock = [0.0]
-    monkeypatch.setattr("hearth.engine.scroll_activity.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("hearth.engine.browser.scroll_activity.time.monotonic", lambda: clock[0])
     activity = ScrollActivity(Mock(), 1000, 6000)
     assert not activity.pending(1000, 6000, False)
     length = 1001 if signal == "text" else 1000
@@ -34,7 +34,7 @@ def test_scroll_requests_finish_or_fail_then_remove_listeners(
     monkeypatch: pytest.MonkeyPatch, event: str
 ) -> None:
     clock = [0.0]
-    monkeypatch.setattr("hearth.engine.scroll_activity.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("hearth.engine.browser.scroll_activity.time.monotonic", lambda: clock[0])
     page = Mock()
     with ScrollActivity(page, 1000, 6000) as activity:
         listeners = dict(call.args for call in page.on.call_args_list)
@@ -58,7 +58,7 @@ def test_scroll_waits_for_content_but_not_future_route_prefetch(
     monkeypatch: pytest.MonkeyPatch, headers: dict[str, str], pending: bool
 ) -> None:
     clock = [0.0]
-    monkeypatch.setattr("hearth.engine.scroll_activity.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("hearth.engine.browser.scroll_activity.time.monotonic", lambda: clock[0])
     page = Mock()
     with ScrollActivity(page, 1000, 6000) as activity:
         listeners = dict(call.args for call in page.on.call_args_list)
@@ -80,7 +80,7 @@ def test_empty_section_observation_grace_expires_without_growth(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [0.0]
-    monkeypatch.setattr("hearth.engine.scroll_activity.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("hearth.engine.browser.scroll_activity.time.monotonic", lambda: clock[0])
     activity = ScrollActivity(Mock(), 1000, 6000)
     for now in (0.0, 0.6, 1.2, 1.29):
         clock[0] = now
@@ -107,7 +107,7 @@ def test_response_grace_only_follows_responses_that_carry_data(
     monkeypatch: pytest.MonkeyPatch, kind: str, status: int, length: str | None, grace: bool
 ) -> None:
     clock = [0.0]
-    monkeypatch.setattr("hearth.engine.scroll_activity.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("hearth.engine.browser.scroll_activity.time.monotonic", lambda: clock[0])
     page = Mock()
     with ScrollActivity(page, 1000, 6000) as activity:
         listeners = dict(call.args for call in page.on.call_args_list)

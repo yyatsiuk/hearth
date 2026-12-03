@@ -14,7 +14,7 @@ def test_installed_reader_inputs_produce_an_epoch() -> None:
 @pytest.mark.parametrize(
     "reader_input",
     [
-        "engine/ad_hosts.txt",
+        "engine/browser/ad_hosts.txt",
         "output/abstract_access_phrases.txt",
         "output/sections.py",
         "answers/passages/table_headers.py",

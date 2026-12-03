@@ -492,7 +492,7 @@ window opens when the first read begins.
 ## Ad and tracker hosts
 
 With `[ad_blocking] enabled = true` (the default), a page's requests to a host in
-`src/hearth/engine/ad_hosts.txt`, or to any subdomain of one, are refused inside hearth's own
+`src/hearth/engine/browser/ad_hosts.txt`, or to any subdomain of one, are refused inside hearth's own
 Chrome before they leave it: ad exchanges and ad servers, header-bidding and ad-quality
 vendors, ad-supported video players and audience and analytics trackers. The page's own main
 document is never refused, and a page on a listed site (an ad company's own web site) still
