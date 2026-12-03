@@ -13,6 +13,7 @@ from dataclasses import replace
 from hearth.engine.text_price import shows_price
 from hearth.evidence_values import has_amount
 from hearth.passage_blocks import Block, Heading, assemble, is_list_item
+from hearth.passage_entries import headed_ranges
 from hearth.passage_table_headers import cells
 from hearth.search.words import STOP, fold, has_unspaced, script_words, tokens
 from hearth.sections import strip_links
@@ -30,7 +31,8 @@ _FIELD_MARKUP = " \\#:*_<>"
 _DIGIT = re.compile(r"\d")
 _NAVIGATION = re.compile(
     r"(?:(?:appendix [a-z]|\d+(?:\.\d+)*)[.:]?\s+)?"
-    r"(?:(?:alphabetical |subject |general )?index|(?:table of )?contents|cross[- ]references)",
+    r"(?:(?:alphabetical |subject |general )?index|(?:table of )?contents|cross[- ]references"
+    r"|(?:browse|look up) (?:a )?topics?)",
     re.I,
 )
 _NUMBER = r"\d+(?:\.\d+)*"
@@ -102,14 +104,16 @@ def _visible(text: str) -> str:
     return strip_links(text) if "](" in text else text
 
 
-def _points_to_heading(text: str, targets: set[str]) -> bool:
+def _points_to_heading(text: str, targets: set[str], *, navigation: bool) -> bool:
     label = _visible(text).strip(" \t*_`").casefold()
-    return (
-        label in targets
-        or bool(_SECTION.fullmatch(label))
-        or bool(_LOCATOR.fullmatch(label) and all(n in targets for n in re.findall(_NUMBER, label)))
-        or ("](" in text and not _FRAGMENT_LINK.sub("", text).strip(" \t*_,;"))
-    )
+    if "](" in text and not _FRAGMENT_LINK.sub("", text).strip(" \t*_,;"):
+        return True
+    if _LOCATOR.fullmatch(label):
+        # A single count can equal a section number. A list of actual section
+        # numbers, or a number in a contents listing, has additional context.
+        numbers = re.findall(_NUMBER, label)
+        return (navigation or len(numbers) > 1) and all(n in targets for n in numbers)
+    return label in targets or bool(_SECTION.fullmatch(label))
 
 
 def _cross_reference(page: tuple[Block, ...], i: int, targets: set[str], *, labelled: bool) -> bool:
@@ -117,31 +121,51 @@ def _cross_reference(page: tuple[Block, ...], i: int, targets: set[str], *, labe
     label = _visible(value.text).strip(" \t*_`").casefold()
     if label.startswith("see ") and _SECTION.fullmatch(label):
         return True
-    # Explicit metadata can itself cite a clause or give a numeric year, even
-    # in a publication-details subsection of a document called Index.
     explicit_value = labelled and "](" not in value.text
     if explicit_value and not (value.path and _NAVIGATION.fullmatch(value.path[-1].title)):
         return False
     navigation = any(_NAVIGATION.fullmatch(h.title) for h in value.path)
-    if navigation and _LOCATOR.fullmatch(label):
+    neighbors = [
+        page[j].text
+        for j in (i - 2, i + 2)
+        if 0 <= j < len(page) and page[j].path == value.path and page[j].kind == "prose"
+    ]
+    # A browse list can link to separate chapter URLs as well as local anchors.
+    if (
+        value.path
+        and _NAVIGATION.fullmatch(value.path[-1].title)
+        and not _DIGIT.search(label)
+        and _LINK.fullmatch(value.text.strip(" \t*_"))
+        and any(_LINK.fullmatch(text.strip(" \t*_")) for text in neighbors)
+    ):
         return True
     # An unlabelled index repeats term/destination pairs. A single value can
     # legitimately share a title with another section of the same document.
-    return _points_to_heading(value.text, targets) and (
-        navigation
-        or any(
-            0 <= j < len(page)
-            and page[j].path == value.path
-            and page[j].kind == "prose"
-            and _points_to_heading(page[j].text, targets)
-            for j in (i - 2, i + 2)
-        )
+    return _points_to_heading(value.text, targets, navigation=navigation) and (
+        navigation or any(_points_to_heading(text, targets, navigation=False) for text in neighbors)
     )
 
 
-def _field_value(page: tuple[Block, ...], i: int, query: str) -> bool:
+def _text_field(
+    page: tuple[Block, ...], i: int, title: str, targets: set[str]
+) -> tuple[int, int] | None:
+    # "Address: See the printed board" is weaker than the author's Address subsection.
+    if title in targets:
+        sections = [
+            span
+            for heading, span in headed_ranges(page).items()
+            if heading.title.casefold() == title and page[span[0]].path == (*page[i].path, heading)
+        ]
+        if sections:
+            return sections[0] if len(sections) == 1 else None
+    return i, i + 2
+
+
+def _field_value(
+    page: tuple[Block, ...], i: int, query: str, targets: set[str]
+) -> tuple[int, int] | None:
     if i + 1 == len(page) or not _label(page[i].text, query):
-        return False
+        return None
     value = page[i + 1]
     if (
         value.path != page[i].path
@@ -149,23 +173,23 @@ def _field_value(page: tuple[Block, ...], i: int, query: str) -> bool:
         or not 0 < len(value.text) <= 140
         or is_list_item(value.text)
     ):
-        return False
+        return None
     # A second requested field after a short textual value also identifies a form,
     # e.g. a landmark or a street with no number immediately before the phone label.
     follows = i + 2 < len(page) and page[i + 2].path == value.path
     named_subject = _short_name(value.text) and any(
         _label(h.title, query) and fold(h.title) != fold(page[i].text) for h in value.path
     )
-    return (
-        bool(_DIGIT.search(_visible(value.text)))
-        or named_subject
-        or (
-            page[i].text.rstrip("* ").endswith(":")
-            and _short_name(value.text)
-            and _terms(page[i].text) == _terms(query)
-        )
-        or (follows and _label(page[i + 2].text, query))
-    )
+    if _DIGIT.search(value.text) or named_subject or (follows and _label(page[i + 2].text, query)):
+        return i, i + 2
+    label = page[i].text
+    if (
+        label.rstrip("* ").endswith(":")
+        and _short_name(value.text)
+        and _terms(label) == _terms(query)
+    ):
+        return _text_field(page, i, fold(label).strip(_FIELD_MARKUP), targets)
+    return None
 
 
 def _fields(page: tuple[Block, ...], query: str, targets: set[str]) -> Iterator[tuple[int, int]]:
@@ -180,12 +204,16 @@ def _fields(page: tuple[Block, ...], query: str, targets: set[str]) -> Iterator[
         if end > start:
             yield start, end
             i = end
-        elif _field_value(page, start, query):
+        elif span := _field_value(page, start, query, targets):
             # Index entries can look like short fields (RFC 9110's HTTP entry).
-            if not _cross_reference(
-                page, i, targets, labelled=block.text.rstrip("* ").endswith(":")
+            paired = span[0] == start
+            values = (i,) if paired else range(*span)
+            labelled = paired and block.text.rstrip("* ").endswith(":")
+            if any(
+                page[j].text and not _cross_reference(page, j, targets, labelled=labelled)
+                for j in values
             ):
-                yield start, i + 1
+                yield span
             i += 1
         elif (
             (start == 0 or page[start - 1].path != block.path)
