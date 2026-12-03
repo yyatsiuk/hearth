@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
-from hearth.data_output import named_fields, named_value
+from hearth.answers.data.output import named_fields, named_value
 from hearth.engine.adapters import (
     arxiv,
     github,

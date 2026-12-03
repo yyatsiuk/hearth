@@ -3,7 +3,7 @@
 import mimetypes
 import re
 
-from hearth.data_tree import compact, parse
+from hearth.answers.data.tree import compact, parse
 from hearth.engine.column_errors import column_step
 from hearth.engine.content import content_units
 from hearth.engine.delimited import declared, delimited

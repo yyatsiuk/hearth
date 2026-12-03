@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from hearth.data_tree import exact_path
+from hearth.answers.data.tree import exact_path
 from hearth.engine.adapters import official_data, official_output
 from hearth.engine.adapters.common import document, html_tree
 from hearth.engine.adapters.official_urls import REGISTER, Record, target

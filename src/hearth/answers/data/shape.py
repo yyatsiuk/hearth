@@ -3,7 +3,16 @@
 from collections.abc import Iterator
 from itertools import islice
 
-from hearth.data_tree import Data, Field, Path, address, compact, fields, project, resolve_path
+from hearth.answers.data.tree import (
+    Data,
+    Field,
+    Path,
+    address,
+    compact,
+    fields,
+    project,
+    resolve_path,
+)
 
 MAX_ROWS = 20
 MAX_FIELD_CHARS = 900

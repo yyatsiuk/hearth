@@ -884,8 +884,8 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 
 ### Structured reads
 
-**JSON and XML** (`data_reply.py`, `json_records.py`, `json_rows.py`, `json_object.py`,
-`xml_lists.py`). A reply shows the records, not a shape with one sample. The records are the
+**JSON and XML** (`answers/data/reply.py`, `answers/data/json_records.py`, `answers/data/json_rows.py`, `answers/data/json_object.py`,
+`answers/data/xml_lists.py`). A reply shows the records, not a shape with one sample. The records are the
 top-level array or the one array of objects holding most of the document, under envelopes at
 any depth (`results`, `message.items`, `features`, a `[metadata, records]` pair); an object
 with many fields or a title-like field is a record itself. One line per record in source
@@ -900,7 +900,7 @@ silently. A question naming fields leads each line with them; a question that pi
 shown as labelled leaves by path within 3,000 characters. An empty list is said in words
 ("The source answered with an empty list ($.results): no record matched this request.").
 XML lists (Atom entries, RSS items) use the same rows. **SDMX-JSON** data messages
-(`sdmx_json.py`) are one row per observation with the varying dimensions' labels, period,
+(`answers/data/sdmx_json.py`) are one row per observation with the varying dimensions' labels, period,
 value and unit, and what is the same in every row said once. `offset` counts records
 (`Next records: offset=25`); `save_to` with `.json`, `.xml`, `.atom` or `.rss` writes the exact
 body received. A site adapter's own view is not JSON content and reads as it is.
@@ -1446,7 +1446,7 @@ src/hearth/
   cache/                 SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
   crawl.py, site_map.py, sitemaps.py   crawl and map
-  output.py, sections.py, answers/passages/, data_reply.py   what a calling agent reads
+  output.py, sections.py, answers/passages/, answers/data/reply.py   what a calling agent reads
   evidence*.py, read_set.py, early_reads.py, answers/records/   evidence and publisher records
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension

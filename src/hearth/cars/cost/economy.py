@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
+from hearth.answers.data.tree import Data, parse
 from hearth.cars.analysis.evidence import label, numeric
 from hearth.cars.contracts import CarQuery, Coverage, ReadTarget, Ref, Row
 from hearth.cars.cost.models import Assumptions, CostLine, EnergyKind, Vehicle
@@ -14,7 +15,6 @@ from hearth.cars.official.economy import BASE, EPA
 from hearth.cars.official.economy_catalog import catalog_records, catalog_target
 from hearth.cars.official.vpic import VPIC
 from hearth.cars.service import Read
-from hearth.data_tree import Data, parse
 
 _NUMBERED = re.compile(re.escape(BASE) + r"[1-9][0-9]{0,6}")
 _DRIVE = {

@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
+from hearth.answers.data.tree import exact_path
 from hearth.answers.passages.blocks import context_copies
 from hearth.answers.passages.counts import visible_words
 from hearth.answers.passages.excerpt import Excerpt, Selection
@@ -15,7 +16,6 @@ from hearth.answers.passages.history import History, remember
 from hearth.answers.passages.more import selector_names
 from hearth.answers.passages.select import selection
 from hearth.caller import arg, command, scrape_step, sizing, words
-from hearth.data_tree import exact_path
 from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.adapters.release_fields import release_field_answer
 from hearth.engine.recovery.wayback import snapshot_of
@@ -437,7 +437,7 @@ def render_document(
     typed = doc.content_type in {"json", "xml"} or embedded_xml
     # A JSON or XML record list pages by record; other typed documents page raw characters.
     if section is None and typed and (offset is None or doc.content_type in {"json", "xml"}):
-        from hearth.data_reply import render_data  # noqa: PLC0415 - typed reads only
+        from hearth.answers.data.reply import render_data  # noqa: PLC0415 - typed reads only
 
         data = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at, offset)
         if data:

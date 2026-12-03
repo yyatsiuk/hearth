@@ -6,9 +6,17 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 
-from hearth.data_dates import QUOTED, DateRequest, date_field, key_words, name_field, request
-from hearth.data_shape import MAX_FIELD_CHARS, MAX_ROWS, PREVIEW_CHARS, at_path, preview
-from hearth.data_tree import (
+from hearth.answers.data.dates import (
+    QUOTED,
+    DateRequest,
+    date_field,
+    key_words,
+    name_field,
+    request,
+)
+from hearth.answers.data.json_terms import singular
+from hearth.answers.data.shape import MAX_FIELD_CHARS, MAX_ROWS, PREVIEW_CHARS, at_path, preview
+from hearth.answers.data.tree import (
     Array,
     Data,
     Field,
@@ -23,7 +31,6 @@ from hearth.data_tree import (
     requested_path,
     resolve_path,
 )
-from hearth.json_terms import singular
 from hearth.keyed_rows import KeyGroups, alternate, missing, names
 from hearth.keyed_rows import parts as question_parts
 from hearth.match_text import compatible
