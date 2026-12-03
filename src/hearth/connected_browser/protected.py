@@ -1,6 +1,8 @@
 """User-selected exceptions to the curated protected-host rules."""
 
+import ipaddress
 import re
+import socket
 import tomllib
 from functools import cache
 from pathlib import Path
@@ -12,7 +14,39 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 def rules() -> tuple[frozenset[str], frozenset[str]]:
     data = tomllib.loads(Path(__file__).with_name("protected.toml").read_text(encoding="utf-8"))
     labels = frozenset(data.pop("portal_labels"))
-    return frozenset(host for group in data.values() for host in group), labels
+    hosts = {host for group in data.values() for host in group}
+    # An entry that names a product host (`www.dropbox.com`, `app.mercury.com`) is a service
+    # whose cookies are scoped to the registrable domain: its other hosts (`paper.dropbox.com`,
+    # `mercury.com`) hold the same session. Narrow account hosts such as `dashboard.stripe.com`
+    # are left as listed: the rest of that domain is public.
+    hosts |= {host.split(".", 1)[1] for host in hosts if host.startswith(("www.", "app."))}
+    return frozenset(hosts), labels
+
+
+_PRIVATE_SUFFIXES = (".local", ".localhost", ".internal", ".home.arpa")
+
+
+def private_network_host(host: str) -> bool:
+    """Loopback, link-local, private, unique-local, shared and other non-public hosts.
+
+    The user's browser resolves names and reaches the local network, so any-site mode (which
+    reads whatever is not listed) would otherwise read `127.0.0.1` or an intranet page as the
+    signed-in profile. Legacy IPv4 spellings (`2130706433`, `0x7f000001`, `0177.0.0.1`) are read
+    the way a browser reads them.
+    """
+    host = host.lower().rstrip(".").strip("[]")
+    if host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
+        return True
+    try:
+        address: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            address = ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return not address.is_global
 
 
 def _matches(host: str, domains: frozenset[str] | tuple[str, ...]) -> bool:
@@ -43,7 +77,12 @@ class AnySiteSettings(BaseModel):
         host = host.lower().rstrip(".")
         if _matches(host, self.also_protect):
             return True
-        if not self.protect_builtin or host in self.allow_protected:
+        # Opened only by an exact allow_protected entry, and not by turning the curated list off.
+        if host in self.allow_protected:
+            return False
+        if private_network_host(host):
+            return True
+        if not self.protect_builtin:
             return False
         domains, labels = rules()
         return _matches(host, domains) or bool(labels.intersection(host.split(".")))
