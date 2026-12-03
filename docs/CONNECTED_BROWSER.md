@@ -631,8 +631,8 @@ exercised with synthetic connected captures and a disposable fixture profile.
 
 MCP's opt-in is a client feature switch, not a boundary against a local agent that can
 run the CLI. The daemon enforces it only for a request that says `source = "mcp"` (the
-packaged MCP server always does; the CLI and a bare socket client do not, and default to
-the CLI), because every client of the socket runs as the same user and hearth has no
+packaged MCP server always does; the CLI does not, and a scrape or batch body that leaves
+`source` out counts as the CLI), because every client of the socket runs as the same user and hearth has no
 credential that tells them apart. `allow_mcp = false` therefore keeps the MCP tools out of
 the connected browser; it does not keep out a process that can call the daemon directly. The CLI can read already-granted origins. Even a top-level GET may change
 account state (for example logout or mark-as-read). Choose grants accordingly. Every
