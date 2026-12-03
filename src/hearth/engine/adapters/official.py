@@ -45,7 +45,7 @@ from hearth.engine.adapters.cooldown import endpoint_host
 from hearth.engine.adapters.official_output import parse_failure, render, with_price_changes
 from hearth.engine.adapters.official_text import Summary
 from hearth.engine.adapters.official_urls import NWS, Record, target
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown

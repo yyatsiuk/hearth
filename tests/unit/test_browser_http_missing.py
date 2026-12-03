@@ -5,8 +5,8 @@ import time
 from datetime import UTC, datetime
 
 from hearth.config import Settings
-from hearth.engine.direct import RawResource
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import NullCache, SchemeGate

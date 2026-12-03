@@ -9,7 +9,7 @@ import httpx
 
 from hearth.engine.adapters import ownership
 from hearth.engine.adapters.official_queries import Record
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import current_job
 

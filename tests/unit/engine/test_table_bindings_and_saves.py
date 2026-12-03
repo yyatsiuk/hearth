@@ -18,7 +18,7 @@ from hearth.config import PolicySettings, Settings
 from hearth.daemon import app as daemon
 from hearth.daemon import client
 from hearth.daemon.schemas import Health
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.table.scan import scan
 from hearth.mcp import server as mcp_server
@@ -131,7 +131,7 @@ async def daemon_with(
 
     await engine.direct.close()
     engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(download))
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 2048)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 2048)
     monkeypatch.setattr(daemon, "create_engine", lambda *a, **kw: engine)
     app = daemon.create_app(settings, lambda: None)
 
@@ -310,7 +310,7 @@ async def test_workbook_discovered_in_a_download_can_page_query_and_save_all_row
     url = "http://127.0.0.1:8000/download.txt"
     rows: list[list[object]] = [["place", "count"], *[[f"Town {n}", n] for n in range(230)]]
     book = _workbook(tmp_path / "input.xlsx", {"Counts": rows})
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 1024**2)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 1024**2)
     daemon_with[url] = (book.read_bytes(), "application/octet-stream")
     first = await _tool(url=url)
     assert "Showing the first 200 rows" in first and "Town 229" not in first

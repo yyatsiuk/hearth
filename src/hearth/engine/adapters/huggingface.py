@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from hearth.engine.adapters.common import document
 from hearth.engine.adapters.readme_html import readme_markdown
 from hearth.engine.adapters.source import split_front_matter
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.models import Document, ScrapeOptions
 
 _HOSTS = frozenset({"huggingface.co", "www.huggingface.co"})

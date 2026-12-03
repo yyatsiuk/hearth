@@ -7,8 +7,8 @@ from pathlib import Path
 from hearth.answers.data.json_cells import cells
 from hearth.answers.data.json_records import NoRecords, Records, find_records
 from hearth.answers.data.reply import EMPTY
-from hearth.engine.direct import RawResource
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.models import Document
 from hearth.output.document import render_document
 from hearth.output.render import save_document

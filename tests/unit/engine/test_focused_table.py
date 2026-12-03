@@ -12,7 +12,7 @@ from openpyxl import Workbook
 
 from hearth.config import Settings, hearth_home
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource
+from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource
 from hearth.engine.router import Engine
 from hearth.engine.table.read import fetch_table
 from hearth.engine.table.scan import scan
@@ -50,7 +50,7 @@ async def test_lookup_at_either_size(
     extension: str, small: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if not small:
-        monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 512)
+        monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 512)
     body = _readings(extension)
     engine = Engine(Settings(), gate=SchemeGate())
     url = "https://data.example/export." + extension
@@ -164,7 +164,7 @@ async def test_scan_reserve_respects_the_callers_hard_deadline(
             await asyncio.sleep(0.2)
         return "complete"
 
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 12)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 12)
     monkeypatch.setattr("hearth.engine.table.read._worker", scan_worker)
     async with DirectClient(SchemeGate(), transport=httpx.MockTransport(response)) as client:
         budget = RequestBudget(0.32, exclude_queue=False, ceiling_s=0.32 if explicit else 1)
@@ -204,7 +204,7 @@ def test_an_oversized_table_read_without_a_query_says_how_to_look_rows_up() -> N
 async def test_overlapping_questions_share_download_and_fresh_refetches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 30)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 30)
     calls = 0
 
     async def respond(request: httpx.Request) -> httpx.Response:

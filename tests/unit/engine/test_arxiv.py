@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.engine.adapters.arxiv import Paper, citing_url, paper, parse
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.pdf.reader import PDF_PAGE_CAP
 from hearth.models import ScrapeOptions
 from hearth.output.render import render_document

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first import extract
 from hearth.engine.http_first.agreement import agreement, words
 from hearth.engine.http_first.checks import document_verdict, plain_verdict

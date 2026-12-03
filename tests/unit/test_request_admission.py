@@ -15,7 +15,7 @@ from hearth.config import BrowserSettings, HostPolicy, PolicySettings, Settings
 from hearth.engine import Engine
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.fetch import BrowserFetch
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget

@@ -9,9 +9,9 @@ from openpyxl import Workbook
 from pptx import Presentation
 from pptx.util import Inches
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.office.reader import OfficeTooLarge, check_expansion
-from hearth.engine.resources import from_raw
 
 
 def _raw(body: bytes, content_type: str = "application/octet-stream") -> RawResource:

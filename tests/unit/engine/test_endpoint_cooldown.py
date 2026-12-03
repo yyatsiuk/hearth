@@ -12,7 +12,7 @@ from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import FetchContext
-from hearth.engine.direct import DirectClient, RawResource
+from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from tests.support.engine_defaults import NullCache, SchemeGate

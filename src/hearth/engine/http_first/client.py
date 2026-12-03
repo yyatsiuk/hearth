@@ -1,6 +1,6 @@
 """The plain request: hearth's own identified client, as the direct tier sends it."""
 
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.ports import Gatekeeper
 
 # Larger than the static reader's 512 KiB: documentation and reference pages run to

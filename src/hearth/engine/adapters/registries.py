@@ -11,7 +11,7 @@ from hearth.engine.adapters.package_stats import PyCount, npm_week, project_name
 from hearth.engine.adapters.readme_html import readme_markdown
 from hearth.engine.adapters.research_data import PackageSearch
 from hearth.engine.adapters.source import close_fences
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.extract.markdown import fence
 from hearth.models import Document, ScrapeOptions
 

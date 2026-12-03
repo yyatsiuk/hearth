@@ -10,7 +10,7 @@ from hearth.changes.models import Target
 from hearth.config import Settings, hearth_home
 from hearth.egress.context import route_scope
 from hearth.engine import Engine
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate

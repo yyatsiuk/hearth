@@ -5,9 +5,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.pdf.reader import PDF_PAGE_CAP
-from hearth.engine.resources import from_raw
 from hearth.models import Document, ScrapeOptions
 from tests.support.fake_engine import FakeEngine
 from tests.support.pdf_builder import PdfBuilder

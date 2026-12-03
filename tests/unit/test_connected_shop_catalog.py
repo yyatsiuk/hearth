@@ -12,7 +12,7 @@ from hearth.connected_browser.after_check import listed_origin
 from hearth.connected_browser.protocol import Authorize, Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import configured_origins
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate

@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from itertools import islice
 from pathlib import Path
 
-from hearth.engine import direct
+from hearth.engine.direct import client as direct
 from hearth.engine.office.reader import table
 from hearth.engine.table.archive import file_note, layout, size_text
 from hearth.engine.table.header import filled, split_header

@@ -7,8 +7,8 @@ import httpx
 import pytest
 
 from hearth.config import Settings
-from hearth.engine.direct import DirectClient, RawResource
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import DirectClient, RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.router import Engine
 from hearth.engine.table.delimited import declared, delimited
 from hearth.engine.table.text import has_rows

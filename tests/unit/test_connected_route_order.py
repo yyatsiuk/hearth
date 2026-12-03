@@ -11,7 +11,7 @@ import hearth.daemon.app as app_module
 from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, RecoverySettings, Settings
 from hearth.engine import Engine
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.models import Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate

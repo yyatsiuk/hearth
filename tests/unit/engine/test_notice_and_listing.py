@@ -6,7 +6,7 @@ import pytest
 
 from hearth.engine import Engine
 from hearth.engine.detect.verdict import detect
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import read_plain
 from hearth.models import Document, ScrapeOptions
 from hearth.output.document import render_header

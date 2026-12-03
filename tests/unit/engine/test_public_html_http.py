@@ -7,7 +7,7 @@ import pytest
 from hearth.config import ConnectedBrowserSettings, PolicySettings, RecoverySettings, Settings
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.router import ScrapeResult, _Adapted
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
@@ -296,7 +296,7 @@ async def test_connected_application_origin_keeps_rendered_login_detection(
         ("declared-big", 0),
         ("streamed-big", 9),
         # An encoding hearth has no bounded decoder for is refused before the body is read;
-        # a body labelled gzip that is not stops at its first chunk (engine/inflate.py).
+        # a body labelled gzip that is not stops at its first chunk (engine/direct/inflate.py).
         ("encoded", 0),
         ("corrupt-gzip", 1),
         ("mislabeled-html", 1),

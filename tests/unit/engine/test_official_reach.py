@@ -14,7 +14,7 @@ from hearth.engine.adapters import official, official_sec
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.fetch import FetchContext, fetch
 from hearth.engine.adapters.official_urls import target
-from hearth.engine.direct import DirectClient, RawResource
+from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_official_sources import no_browser

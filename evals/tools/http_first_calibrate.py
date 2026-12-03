@@ -25,7 +25,7 @@ from pathlib import Path
 
 from hearth.config import HTTPFirstSettings, Settings
 from hearth.engine import Engine
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.agreement import agreement
 from hearth.engine.http_first.checks import document_verdict, plain_verdict
 from hearth.engine.http_first.client import plain_client

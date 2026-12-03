@@ -16,13 +16,13 @@ import httpx
 import psutil
 
 from hearth.config import CacheSettings, hearth_home
-from hearth.engine import direct
 from hearth.engine.adapters.registries import record_address
 from hearth.engine.detect.verdict import detect
-from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, content_kind
+from hearth.engine.direct import client as direct
+from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, content_kind
+from hearth.engine.direct.inflate import body_encoding
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.documents import stats
-from hearth.engine.inflate import body_encoding
-from hearth.engine.resources import from_raw
 from hearth.engine.table.archive import GZIP_MAGIC, data_zip, size_text, zip_kind
 from hearth.engine.table.errors import (
     TRANSFER_LIMIT,
@@ -121,7 +121,7 @@ class _TableDownload(DirectClient):
         mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
         if not self.streams or response.status_code != 200 or not _table_type(mime):
             return await super()._body(response, max_bytes)
-        # A gzip or deflate body is written decoded, under the same caps (engine/inflate.py);
+        # A gzip or deflate body is written decoded, under the same caps (engine/direct/inflate.py);
         # its Content-Length counts the bytes on the wire, not the file's size.
         wire = response.headers.get("content-length", "")
         size = wire if body_encoding(response.headers) == "identity" else ""

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import lxml.etree
 import lxml.html
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.http_first.cell_variants import CellStyles
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, flatten_dom

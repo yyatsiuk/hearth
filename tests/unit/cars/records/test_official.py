@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.engine.adapters import official_data, official_output, official_urls
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.analysis import analyze
 from hearth.offers.cars.contracts import CarQuery, ReadTarget

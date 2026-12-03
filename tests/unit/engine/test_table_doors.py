@@ -14,7 +14,7 @@ from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import app as daemon
 from hearth.daemon import client
 from hearth.daemon.schemas import Health
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table import read as table_read
 from hearth.engine.table.scan import scan
@@ -55,7 +55,7 @@ async def doors(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
 
     await engine.direct.close()
     engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(download))
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 512)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 512)
     monkeypatch.setattr(daemon, "create_engine", lambda *a, **kw: engine)
     monkeypatch.setattr(
         daemon,

@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from hearth.config import Settings
 from hearth.egress.errors import EgressUnavailable
 from hearth.engine.browser_recovery.controller import BOT_CHALLENGES
-from hearth.engine.direct import RawResource, looks_direct
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource, looks_direct
+from hearth.engine.direct.resources import from_raw
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper

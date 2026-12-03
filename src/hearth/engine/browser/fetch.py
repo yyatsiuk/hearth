@@ -23,7 +23,7 @@ from hearth.engine.browser.attachments import PendingAttachments
 from hearth.engine.browser.cdp_targets import Session, TargetGuard
 from hearth.engine.browser.driver import _bounded_close, _finish_cleanup
 from hearth.engine.detect.verdict import detect
-from hearth.engine.direct import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
+from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.table.archive import size_text
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Document

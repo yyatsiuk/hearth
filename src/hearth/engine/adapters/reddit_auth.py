@@ -11,7 +11,7 @@ from weakref import WeakKeyDictionary
 
 from pydantic import BaseModel, Field, SecretStr
 
-from hearth.engine.direct import DirectClient, _read_body
+from hearth.engine.direct.client import DirectClient, _read_body
 from hearth.ports import DispatchLease
 from hearth.reading.request_budget import dispatch_trace, network_slot
 

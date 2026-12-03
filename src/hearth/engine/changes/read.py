@@ -44,7 +44,7 @@ from hearth.engine.changes.releases import (
     releases_url,
 )
 from hearth.engine.changes.tags import TagFailure, recover_tags
-from hearth.engine.direct import BodyTooLarge
+from hearth.engine.direct.client import BodyTooLarge
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget
 

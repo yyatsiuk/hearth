@@ -1,8 +1,8 @@
 """How a data file's read failed, in words a caller can act on."""
 
-from hearth.engine import direct
-from hearth.engine.direct import BodyTooLarge
-from hearth.engine.inflate import REFUSED
+from hearth.engine.direct import client as direct
+from hearth.engine.direct.client import BodyTooLarge
+from hearth.engine.direct.inflate import REFUSED
 from hearth.engine.table.archive import size_text
 from hearth.models import BlockInfo
 from hearth.reading.focus import current_focus, table_url

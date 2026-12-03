@@ -378,7 +378,7 @@ URL. Both are off by default: tests show they work, not that they help on live s
 ### Compressed bodies
 
 Plain requests ask for `identity`. A gzip or deflate body sent anyway is decoded 64 KiB of
-output at a time (`engine/inflate.py`), so the reader's cap refuses a bomb with `size_limit`.
+output at a time (`engine/direct/inflate.py`), so the reader's cap refuses a bomb with `size_limit`.
 Other encodings are refused: zstandard's streaming decoder is unbounded, brotli has none.
 
 ### HTTP first
@@ -574,7 +574,7 @@ jobs than were read says so (`board_list_not_read`).
 
 A wall's body is empty. A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
 An error screen drawn by scripts over a 2xx page is answered from the served HTML
-(`engine/served_html.py`). Blocks and a site's own 404 cache 10 minutes. A passable check
+(`engine/direct/served_html.py`). Blocks and a site's own 404 cache 10 minutes. A passable check
 names `hearth unlock '<url>'`. The cache key holds a hash of the reader's source.
 
 ## 6. Adapters

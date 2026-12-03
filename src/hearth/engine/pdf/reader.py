@@ -17,6 +17,7 @@ from pypdfium2 import PdfiumError
 
 from hearth.config import paths
 from hearth.engine.content import content_units
+from hearth.engine.direct.raw_resource import RawResource
 from hearth.engine.extract.doc_stats import stats
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.engine.pdf.columns import ordered as _ordered
@@ -35,7 +36,6 @@ from hearth.engine.pdf.structure import (
 from hearth.engine.pdf.table_continuation import PageTables, join_continuations, page_edges
 from hearth.engine.pdf.table_text import PdfTable
 from hearth.engine.pdf.tables import page_tables
-from hearth.engine.raw_resource import RawResource
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.reading.focus import PDF_SEARCH
 

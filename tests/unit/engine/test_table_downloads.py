@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from hearth.config import Settings
-from hearth.engine.direct import BodyTooLarge, DirectClient
+from hearth.engine.direct.client import BodyTooLarge, DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table.scan import scan
 from hearth.models import ScrapeOptions
@@ -67,7 +67,7 @@ def _engine(responses: dict[str, httpx.Response]) -> Engine:
 async def test_a_zipped_csv_served_as_generic_binary_is_read_past_the_inline_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 2048)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 2048)
     url = "https://data.example/catalog/WB_ndcp.zip"
     body = _zip({"2024-11-20 15_29_00 -0500_chunk_1.csv": _CHILDCARE.encode()})
     response = httpx.Response(200, content=body, headers={"content-type": "binary/octet-stream"})

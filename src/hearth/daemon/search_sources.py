@@ -15,7 +15,7 @@ from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.adapters.official_sec_query import FilingQuery, filing_query
 from hearth.engine.adapters.official_urls import target
-from hearth.engine.direct import DirectClient, RawResource
+from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.search.listing_filters import window_start

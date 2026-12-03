@@ -18,8 +18,8 @@ from hearth.config import Settings, paths
 from hearth.daemon.lifecycle import stop_daemon
 from hearth.engine.browser_http.client import BrowserHTTPClient
 from hearth.engine.browser_http.controller import BrowserHTTP
-from hearth.engine.direct import RawResource
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.mcp import server as mcp_server
 from hearth.models import ScrapeOptions

@@ -4,10 +4,10 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.pdf import reader as pdf_module
 from hearth.engine.pdf.reader import PDF_PAGE_CAP, read_pdf
-from hearth.engine.resources import from_raw
 from hearth.output.render import render_document
 from hearth.reading.focus import focused
 from tests.support.pdf_builder import PdfBuilder, remapped_text_pdf

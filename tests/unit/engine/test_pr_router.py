@@ -8,7 +8,7 @@ import pytest
 
 from hearth.cache.store import SQLiteCache
 from hearth.engine import Engine
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from tests.support.engine_defaults import SchemeGate

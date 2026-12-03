@@ -16,8 +16,8 @@ import httpx
 from hearth import __version__
 from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.engine.detect.verdict import detect
-from hearth.engine.inflate import REFUSED, Inflate, body_encoding
-from hearth.engine.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
+from hearth.engine.direct.inflate import REFUSED, Inflate, body_encoding
+from hearth.engine.direct.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.reading.request_budget import current_budget, dispatch_trace, network_slot
 from hearth.reading.request_feedback import RequestFeedback
@@ -344,7 +344,7 @@ async def _json_error_body(response: httpx.Response, max_bytes: int | None) -> b
 
 
 async def decoded(response: httpx.Response, wire_cap: int) -> AsyncGenerator[bytes]:
-    """The body in pieces: as sent, or a gzip or deflate body decoded (engine/inflate.py).
+    """The body in pieces: as sent, or a gzip or deflate body decoded (engine/direct/inflate.py).
 
     The caller's cap stops a decoded body as it stops one sent whole; the bytes on the wire
     may not pass `wire_cap` either. Any other encoding is refused before HTTPX can inflate

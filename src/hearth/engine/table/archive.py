@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import IO
 from zipfile import BadZipFile, ZipFile, ZipInfo, is_zipfile
 
-from hearth.engine import direct
+from hearth.engine.direct import client as direct
 from hearth.engine.table.store import TableKind
 
 _DATA = (".csv", ".tsv", ".txt")

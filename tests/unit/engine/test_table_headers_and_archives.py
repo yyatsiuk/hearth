@@ -15,7 +15,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from hearth.config import Settings
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.direct import BodyTooLarge, DirectClient
+from hearth.engine.direct.client import BodyTooLarge, DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table.read import fetch_table
 from hearth.engine.table.scan import scan
@@ -177,7 +177,7 @@ _FILES = {
 @pytest.fixture
 def serve(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, httpx.Response]]:
     """Responses by URL for the direct reader, with a small inline cap."""
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 1024)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 1024)
     yield {}
 
 

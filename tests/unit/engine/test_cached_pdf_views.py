@@ -9,7 +9,7 @@ import pytest
 from hearth.cache.store import SQLiteCache
 from hearth.config import CacheSettings
 from hearth.engine import Engine
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.pdf.reader import PDF_PAGE_CAP
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.focus import PDF_SEARCH, focused

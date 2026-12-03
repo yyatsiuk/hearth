@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import read_plain
 from hearth.models import Document, ScrapeOptions
 from hearth.output.document import render_document, render_header

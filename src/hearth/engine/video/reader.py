@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from hearth.egress.errors import EgressUnavailable
-from hearth.engine.direct import TEXT_CAP
+from hearth.engine.direct.client import TEXT_CAP
 from hearth.engine.documents import stats
 from hearth.engine.video.transcript import (
     Chapter,

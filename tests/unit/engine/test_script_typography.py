@@ -6,7 +6,7 @@ import pytest
 
 from hearth.engine.adapters.common import html_markdown
 from hearth.engine.adapters.readme_html import readme_markdown
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions

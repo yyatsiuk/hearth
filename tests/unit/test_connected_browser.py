@@ -26,7 +26,7 @@ from hearth.connected_browser.protocol import (
 )
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
 from hearth.output.render import render_document

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from hearth.config import Settings
 from hearth.config.private_files import private_directory, write_private_text
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.library.lockfiles import (
     Dependency,
     docs_candidates,

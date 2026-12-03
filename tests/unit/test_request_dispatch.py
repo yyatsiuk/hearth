@@ -11,7 +11,7 @@ from playwright.async_api import Error, Page
 
 from hearth.config import HostPolicy
 from hearth.engine.browser.fetch import BrowserFetch
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import network_slot
 from tests.unit.test_request_admission import settings

@@ -4,7 +4,7 @@ import pytest
 
 from conftest import DATED, DATED_LAST_MODIFIED
 from hearth.engine import Engine
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import read_plain
 from hearth.models import ScrapeOptions
 

@@ -8,7 +8,7 @@ from hearth.config import Settings
 from hearth.engine.adapters import arxiv
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.fetch import FetchContext, fetch
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.models import ScrapeOptions
 from hearth.ports import Admission
 from tests.support.engine_defaults import SchemeGate

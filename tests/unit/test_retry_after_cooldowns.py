@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from hearth.config import PolicySettings, Settings
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 from tests.support.fake_firecrawl import LocalPeer

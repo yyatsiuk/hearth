@@ -9,7 +9,7 @@ from hearth.config import Settings
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.browser.driver import _finish_cleanup
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first import client as client_module
 from hearth.engine.http_first.agreement import agreement
 from hearth.engine.http_first.controller import EARN, KEEP, HTTPFirst, comparable

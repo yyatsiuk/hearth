@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from hearth.engine.api_data import _typed_document
-from hearth.engine.direct import DirectClient, RawResource
-from hearth.engine.public_html_http import read_response
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.api_data import _typed_document
+from hearth.engine.direct.client import DirectClient, RawResource
+from hearth.engine.direct.public_html_http import read_response
+from hearth.engine.direct.resources import from_raw
 from hearth.models import ScrapeOptions
 from hearth.output.document import render_document
 from tests.support.engine_defaults import SchemeGate

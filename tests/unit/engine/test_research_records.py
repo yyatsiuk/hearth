@@ -13,7 +13,7 @@ from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.official_queries import Record
 from hearth.engine.adapters.official_urls import target
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.models import ScrapeOptions
 from hearth.output.render import render_document
 from hearth.reading.focus import focused

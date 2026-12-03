@@ -32,7 +32,7 @@ from hearth.engine.adapters import (
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown, endpoint_host
 from hearth.engine.adapters.reddit_auth import application_token
-from hearth.engine.direct import DirectClient, RawResource, content_kind
+from hearth.engine.direct.client import DirectClient, RawResource, content_kind
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper

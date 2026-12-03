@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from hearth.engine.direct import PDF_CAP, TEXT_CAP
+from hearth.engine.direct.client import PDF_CAP, TEXT_CAP
 
 
 class HeadersComplete(Exception):

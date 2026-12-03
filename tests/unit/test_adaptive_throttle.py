@@ -13,9 +13,10 @@ from hearth.cache.store import SQLiteCache
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
-from hearth.engine import Engine, api_data
+from hearth.engine import Engine
 from hearth.engine.adapters.cooldown import EndpointCooldown
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct import api_data
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate

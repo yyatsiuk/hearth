@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.reading.request_budget import current_budget
 
 log = logging.getLogger(__name__)

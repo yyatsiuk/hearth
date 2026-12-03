@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from hearth.config import Settings
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table.scan import scan
 from hearth.models import ScrapeOptions
@@ -147,7 +147,7 @@ def test_rows_matched_in_different_columns_share_one_heading(tmp_path: Path) -> 
 
 
 async def test_a_gzipped_csv_is_read_like_a_zipped_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 1024)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 1024)
     url = "https://population.example/CSV_FILES/TotalPopulationBySex.csv.gz"
     rows = ["LocID,Location,Variant,Time,PopTotal"]
     rows += [f"{n},Place {n},Medium,{y},{n}.{y}" for n in range(60) for y in (2000, 2010)]

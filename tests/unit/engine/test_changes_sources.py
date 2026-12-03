@@ -27,7 +27,7 @@ from hearth.engine.changes.registry import (
     pypi_current,
 )
 from hearth.engine.changes.releases import clean_notes, parse_page
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 SINCE = date(2025, 12, 1)

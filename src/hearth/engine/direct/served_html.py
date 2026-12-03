@@ -23,7 +23,7 @@ import logging
 
 from playwright.async_api import Error, Response
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.checks import document_verdict, plain_verdict
 from hearth.engine.http_first.client import HTML_CAP
 from hearth.engine.http_first.extract import read_plain

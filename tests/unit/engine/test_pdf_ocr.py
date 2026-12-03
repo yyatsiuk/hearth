@@ -9,7 +9,7 @@ from difflib import SequenceMatcher
 
 import pytest
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.engine.pdf import reader as pdf_module
 from hearth.engine.pdf.ocr_layout import OcrLine

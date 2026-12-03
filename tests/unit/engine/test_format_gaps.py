@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from hearth.engine.direct import RawResource, looks_direct
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource, looks_direct
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.snapshot.page import Rect
 from hearth.models import ScrapeOptions
 from hearth.reading.focus import focused, table_url

@@ -19,7 +19,7 @@ from hearth.daemon.schemas import BatchRowRequest
 from hearth.engine import Engine
 from hearth.engine.adapters import registries
 from hearth.engine.adapters.fetch import FetchContext, fetch
-from hearth.engine.direct import DirectClient, RawResource
+from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import SchemeGate
 

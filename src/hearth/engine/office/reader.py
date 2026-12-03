@@ -12,7 +12,7 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime, time
 from typing import Any, Literal
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 
 OfficeKind = Literal["docx", "pptx", "xlsx"]
 
