@@ -393,6 +393,12 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         const fresh = await target(popupUrl);
         try {
           await waitFor(() => fresh.evaluate("document.readyState === 'complete'"), 'fresh popup');
+          // The popup draws its notice after an asynchronous message from the worker.
+          if (request.notice) {
+            await waitFor(() => fresh.evaluate(
+              `document.querySelector('#update-notice').textContent.includes(${JSON.stringify(request.notice)})`
+            ), 'rendered extension update notice');
+          }
           return await fresh.evaluate(`(async () => ({
             state: await chrome.runtime.sendMessage({type:'status'}),
             manifest: chrome.runtime.getManifest().version_name,

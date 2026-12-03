@@ -7,7 +7,7 @@ import logging
 import sys
 import time
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from functools import partial
@@ -205,8 +205,7 @@ class Engine:
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self._browser_queue = BrowserQueue()
         self._attachments = PendingAttachments()
-        self.browser = ChromeManager(self.settings.browser, slots=slots)
-        self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
+        self.browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
         self.direct = DirectClient(self.gate)
         # Each table worker may use 256 MiB. A batch can name a hundred files.
         self._table_slots = asyncio.Semaphore(2)
@@ -241,7 +240,6 @@ class Engine:
             await self._attachments.close()
         finally:
             await self.browser.close()
-            await self.proxy_browser.close()
             await self.direct.close()
             await self._api_data.close()
             await self._public_html.close()
@@ -251,10 +249,8 @@ class Engine:
 
     @asynccontextmanager
     async def operation(self) -> AsyncIterator[None]:
-        """Retain both owned browser pools until the surrounding operation ends."""
-        async with AsyncExitStack() as stack:
-            await stack.enter_async_context(self.browser.operation())
-            await stack.enter_async_context(self.proxy_browser.operation())
+        """Retain the owned browser until the surrounding operation ends."""
+        async with self.browser.operation():
             yield
 
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
@@ -1230,14 +1226,14 @@ class Engine:
         paced = bool(host and current_job.get() == "batch" and prefetched is None)
         async with (
             self._browser_queue.turn(host) if paced else nullcontext() as release_turn,
-            self._browser_page() as (page, proxy, manager),
+            self._browser_page() as (page, proxy),
             BrowserFetch(
                 page,
                 self.gate,
                 url,
                 budget=budget,
                 proxy=proxy,
-                abort=partial(manager.abort, page.context.browser),
+                abort=partial(self.browser.abort, page.context.browser),
                 attachments=self._attachments,
                 prefetched=prefetched,
                 ad_hosts=ad_hosts,
@@ -1245,8 +1241,8 @@ class Engine:
             ) as reader,
         ):
             # A pass was made from this machine's own address in real Chrome; a relayed or
-            # headless read would present it from elsewhere, so it is never sent there.
-            if use_passes and proxy is None and self.unlock_available:
+            # headless read can differ. The local pinning relay on a direct route keeps it here.
+            if use_passes and self.unlock_available and not routing_active(self.gate):
                 used = await self.passes.apply(page.context, url)
             else:
                 used = ()
@@ -1489,23 +1485,20 @@ class Engine:
             return (await self._browser_scrape(url, options, budget.deadline)).document
 
     @asynccontextmanager
-    async def _browser_page(
-        self,
-    ) -> AsyncIterator[tuple[Page, ProxyBridge | None, ChromeManager]]:
-        if original_redirect.get() is None and routing_active(self.gate):
-            async with ProxyBridge(self.gate) as bridge:
-                config = bridge.proxy
-                proxy = ProxySettings(
-                    server=config["server"],
-                    username=config["username"],
-                    password=config["password"],
-                    bypass=config["bypass"],
-                )
-                async with self.proxy_browser.page(proxy=proxy) as page:
-                    yield page, bridge, self.proxy_browser
-        else:
-            async with self.browser.page() as page:
-                yield page, None, self.browser
+    async def _browser_page(self) -> AsyncIterator[tuple[Page, ProxyBridge]]:
+        # The relay connects to the admitted IP. Even a direct read must not let Chrome
+        # resolve the name again between policy admission and opening the socket.
+        direct_only = original_redirect.get() is not None or not routing_active(self.gate)
+        async with ProxyBridge(self.gate, direct_only=direct_only) as bridge:
+            config = bridge.proxy
+            proxy = ProxySettings(
+                server=config["server"],
+                username=config["username"],
+                password=config["password"],
+                bypass=config["bypass"],
+            )
+            async with self.browser.page(proxy=proxy) as page:
+                yield page, bridge
 
     @staticmethod
     def _stamped(trace: RouteTrace, document: Document, started: float) -> Document:

@@ -56,7 +56,7 @@ class BrowserRouting:
                 if self.trace:
                     self.trace.record(admission.egress)
                 if self.proxy:
-                    await self.proxy.validate(url)
+                    self.proxy.check()
                 elif admission.egress != "direct":
                     raise EgressUnavailable(admission.egress)
             return admission

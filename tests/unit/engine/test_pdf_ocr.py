@@ -165,7 +165,7 @@ def test_warm_up_starts_one_process_at_a_time(monkeypatch) -> None:
     monkeypatch.setattr(pdf_ocr.subprocess, "Popen", lambda command, **_: started.append(command))
     pdf_ocr.start_warm_up()
     pdf_ocr.start_warm_up()
-    assert started == [[sys.executable, "-m", "hearth.engine.pdf.ocr", "300"]]
+    assert started == [[sys.executable, "-P", "-m", "hearth.engine.pdf.ocr", "300"]]
 
 
 # With the engine.

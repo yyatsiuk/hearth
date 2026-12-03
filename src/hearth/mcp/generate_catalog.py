@@ -28,11 +28,13 @@ def _definitions(config: str = "") -> dict[str, Tool]:
         result = subprocess.check_output(
             [
                 sys.executable,
+                "-P",
                 "-c",
                 "from hearth.daemon.tool_registry import catalog; "
                 "print(catalog('all').model_dump_json())",
             ],
             env=environment,
+            cwd=home,
         )
     return {
         row["name"]: Tool.model_validate(row)

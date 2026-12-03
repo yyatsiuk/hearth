@@ -50,6 +50,15 @@ async def wait_broad(build: str) -> dict:
             await asyncio.sleep(0.1)
 
 
+async def test_resource_policy_hostname_boundaries() -> None:
+    if not shutil.which("node"):
+        pytest.skip("The extension policy test requires Node")
+    probe = await asyncio.create_subprocess_exec(
+        "node", "tests/support/connected_resource_policy.mjs"
+    )
+    assert await probe.wait() == 0
+
+
 async def test_update_reads_previously_ungranted_host(profile: Path, signed_in_site: str) -> None:
     config = paths().home / "config.toml"
     extension = install(paths(), profile)
@@ -85,6 +94,35 @@ async def test_update_reads_previously_ungranted_host(profile: Path, signed_in_s
                 state = await client.request("GET", "/v1/browser/status")
                 assert not state["any_site_active"]
             assert not (await cli_read(signed_in_site + "/frames", connected=True)).ok
+    finally:
+        await stop_fixture_daemon()
+
+
+@pytest.mark.parametrize("any_site", [True, False])
+async def test_stylesheets_in_an_empty_profile(
+    profile: Path, signed_in_site: str, any_site: bool
+) -> None:
+    config = MODE if any_site else "[connected_any_site]\n"
+    (paths().home / "config.toml").write_text(config + 'also_protect = ["localhost"]\n')
+    extension = install(paths(), profile)
+    try:
+        await ensure_running()
+        async with browser_driver(extension, profile, signed_in_site) as driver:
+            if any_site:
+                await wait_broad((extension.parent / "build").read_text())
+            else:
+                await driver.command("connect")
+                await wait_connected()
+                await driver.command("grant", origin=signed_in_site)
+            doc = await cli_read(signed_in_site + "/style-policy", connected=True)
+            assert doc.ok and "Two stylesheets" in doc.markdown
+            assert "/ordinary.css" in Handler.hits and "/alias.css" not in Handler.hits
+            if not any_site:
+                await driver.command(
+                    "grant", origin=signed_in_site.replace("127.0.0.1", "localhost")
+                )
+                assert (await cli_read(signed_in_site + "/style-policy", connected=True)).ok
+                assert "/alias.css" in Handler.hits
     finally:
         await stop_fixture_daemon()
 

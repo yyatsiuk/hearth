@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -48,20 +48,21 @@ class RawResource:
             ),
         )
 
-    def save(self, prefix: Path) -> None:
+    def save(self, prefix: Path, *, opener: Callable[[str, int], int] | None = None) -> None:
         prefix.parent.mkdir(parents=True, exist_ok=True)
-        prefix.with_suffix(".bin").write_bytes(self.body)
-        prefix.with_suffix(".json").write_text(
-            json.dumps(
+        with open(prefix.with_suffix(".bin"), "wb", opener=opener) as body:
+            body.write(self.body)
+        with open(prefix.with_suffix(".json"), "w", encoding="utf-8", opener=opener) as meta:
+            json.dump(
                 {
                     "url": self.url,
                     "final_url": self.final_url,
                     "status": self.status,
                     "headers": dict(self.headers),
                     "fetched_at": self.fetched_at.isoformat(),
-                }
+                },
+                meta,
             )
-        )
 
     @classmethod
     def load(cls, prefix: Path) -> RawResource:

@@ -35,7 +35,12 @@ from hearth.connected_browser.protocol import (
 )
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
-from hearth.connected_browser.updates import ExtensionUpdate, staged_build
+from hearth.connected_browser.updates import (
+    FILTER_UPDATE,
+    FILTER_UPDATE_BLOCK,
+    ExtensionUpdate,
+    staged_build,
+)
 from hearth.engine.browser.driver import _finish_cleanup
 from hearth.engine.detect.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
@@ -126,6 +131,7 @@ class ConnectedBrowser:
             "connected": connected,
             "worker_build": report.running if report else None,
             "manifest_build": report.manifest if report else None,
+            "needs_resource_filter": connected and self.update.needs_resource_filter,
             "idle_expires_at": (datetime.now(UTC) + timedelta(seconds=remaining)).isoformat(
                 timespec="seconds"
             )
@@ -133,7 +139,9 @@ class ConnectedBrowser:
             else None,
             "kept": connected and self._kept(),
             "profile_startup": self._profile_startup,
-            "any_site_active": connected and self._any_site(),
+            "any_site_active": connected
+            and self._any_site()
+            and not self.update.needs_resource_filter,
             "origins": self._origins,
             "busy": self._read is not None,
         }
@@ -228,6 +236,7 @@ class ConnectedBrowser:
                     "resume": self._resume,
                     "expires": expiry,
                     "updates": True,
+                    "resource_filter": True,
                     "keepalive": kept,
                     "protected_rules": protected,
                     "staged": staged_build(),
@@ -463,17 +472,29 @@ class ConnectedBrowser:
                 read.used.add(event.url)
                 read.current_url = event.url
         self._send(
-            {"type": "decision", "id": event.id, "request": event.request, "allowed": allowed}
+            # Older workers require allowed=true. They must stop before their first navigation.
+            {
+                "type": "decision",
+                "id": event.id,
+                "request": event.request,
+                "allow_filtered": allowed,
+            }
         )
 
-    def _access_error(self, url: str) -> str | None:
+    def _access_error(self, url: str) -> Document | None:
+        if self.update.needs_resource_filter:
+            return _failure(url, FILTER_UPDATE, "blocked").model_copy(
+                update={"block": FILTER_UPDATE_BLOCK}
+            )
         if self._protected(url):
-            return "Protected host excluded from connected reads"
+            return _failure(url, "Protected host excluded from connected reads", "blocked")
         if self._granted(url):
             return None
         if self.gate.settings.connected_any_site.enabled:
-            return "Any-site access unconfirmed. Check hearth browser status."
-        return f"{normalize_origin(url)} is not allowed. {ALLOW}"
+            return _failure(
+                url, "Any-site access unconfirmed. Check hearth browser status.", "blocked"
+            )
+        return _failure(url, f"{normalize_origin(url)} is not allowed. {ALLOW}", "blocked")
 
     async def _preflight(
         self, url: str, options: ScrapeOptions, automatic: bool, after: After
@@ -486,8 +507,8 @@ class ConnectedBrowser:
             )
         if not self._available():
             return _failure(url, CONNECT)
-        if error := self._access_error(url):
-            return _failure(url, error, "blocked")
+        if refused := self._access_error(url):
+            return refused
         admission = await self.gate.allows_connected(url)
         if not admission.allowed or (
             automatic
@@ -599,6 +620,7 @@ class ConnectedBrowser:
         self._send(
             {
                 "type": "read",
+                "resource_policy": self.gate.settings.connected_any_site.resource_policy(),
                 "frame_errors": True,
                 # Older extensions ignore this; newer ones send the request record only if asked.
                 "trace": True,
@@ -623,6 +645,13 @@ class ConnectedBrowser:
         url = read.url
         if isinstance(result, HostCooldown):
             return result.document(url).model_copy(update={"tier": "connected_browser"})
+        if result.reason == "policy_denied":
+            return _failure(
+                url,
+                "Connected browser: policy_denied. If Hearth was updated, run hearth browser "
+                "install and reload the extension in chrome://extensions.",
+                "blocked",
+            )
         if result.reason == "rate_limited":
             self.gate.record_cooldown(
                 read.current_url, result.retry_after, http_status=result.http_status
@@ -639,9 +668,7 @@ class ConnectedBrowser:
                     "meta": {"retry_after": result.retry_after or ""},
                 }
             )
-        status: Status = (
-            "blocked" if result.reason in {"origin_not_granted", "policy_denied"} else "error"
-        )
+        status: Status = "blocked" if result.reason == "origin_not_granted" else "error"
         return _failure(url, f"Connected browser: {result.reason}", status)
 
     async def _document(self, read: _Read, capture: Capture, options: ScrapeOptions) -> Document:

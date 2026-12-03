@@ -44,7 +44,7 @@ Production modules may import their own layer and lower layers.
 | `registry.py` | Loads the optional offer modules by name and registers their page readers |
 | `config/` | Settings, policy-file loading, and configuration used to identify a daemon |
 | `config/connected_browser/` | Per-site read limits, protected-host rules and the reviewed shop catalog, including `protected.toml` and `shops.toml` |
-| `src/hearth/engine/router.py` | The fetch ladder: cache, adapter, video, direct, browser, fallback |
+| `src/hearth/engine/router.py` | The fetch ladder: cache, video, adapter, direct, browser, fallback |
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |
 | `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
 | `engine/browser/` | Drives Hearth’s Chrome and captures a rendered page |

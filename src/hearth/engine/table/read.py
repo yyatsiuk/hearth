@@ -16,6 +16,7 @@ import httpx
 import psutil
 
 from hearth.config import CacheSettings, hearth_home
+from hearth.config.child import child_context
 from hearth.engine.adapters.registries import record_address
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import client as direct
@@ -164,12 +165,17 @@ async def _worker(
     export: tuple[str, str] | None = None,
     can_export: bool = True,
 ) -> str:
+    if export is not None:
+        target = Path(export[0]).absolute()  # noqa: ASYNC240 - keep the caller's relative target
+        export = (str(target), export[1])
     # Pass the question over stdin. The only path the child receives is daemon-generated.
     process = await asyncio.create_subprocess_exec(
         sys.executable,
+        "-P",
         "-m",
         "hearth.engine.table.scan",
-        str(path),
+        str(path.absolute()),  # noqa: ASYNC240 - anchors a path before changing child cwd
+        **child_context(),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,

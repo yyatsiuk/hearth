@@ -8,7 +8,7 @@ from hearth.config.connected_browser.limits import CHECK_LIMIT_STEP, ProductPage
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import lease, presence, quota
 from hearth.connected_browser.install import installation_state, predates_keepalive, stage_path
-from hearth.connected_browser.updates import UNCONFIRMED, unconfirmed
+from hearth.connected_browser.updates import FILTER_UPDATE, UNCONFIRMED, unconfirmed
 
 logger = logging.getLogger(__name__)
 MODES = (
@@ -105,7 +105,9 @@ def _any_site_details(
     layout = paths()
     mode = settings.connected_any_site
     connected = bool(state["connected"])
-    if state.get("any_site_active"):
+    if state.get("needs_resource_filter"):
+        detail = FILTER_UPDATE
+    elif state.get("any_site_active"):
         detail = (
             f"Connected, reading any site except those covered by {mode.rule_count()} "
             "protected-site rules."
@@ -188,7 +190,9 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
         )
     keepalive = keepalive_detail(settings, state, stage)
     next_step = ""
-    if not connected:
+    if state.get("needs_resource_filter"):
+        next_step = FILTER_UPDATE
+    elif not connected:
         next_step = "" if keepalive else setup_step(stage)
     elif not grants or (isinstance(grants, tuple) and set(origins).difference(grants)):
         next_step = ALLOW

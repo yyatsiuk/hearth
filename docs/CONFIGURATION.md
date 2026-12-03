@@ -38,61 +38,91 @@ Everything works without a config file. The settings most people touch:
 Runtime state defaults to `~/.hearth`. Set `HEARTH_HOME` to run an isolated instance.
 Settings are read in this order: constructor arguments, `HEARTH_*` environment variables,
 `$HEARTH_HOME/config.toml`, then the defaults below. Nested environment keys use `__`, for
-example `HEARTH_SEARCH__SEARXNG_URL=http://127.0.0.1:8081`. Run `hearth daemon stop` after
-changing configuration. A successful stop waits for that daemon's Chrome processes to
-exit. The next call starts a daemon with the new settings. `hearth doctor --quick`
-includes a line with the PIDs and termination command for abandoned hearth or pytest
-browser profiles that it can identify.
+example `HEARTH_SEARCH__SEARXNG_URL=http://127.0.0.1:8081`.
+
+The opt-in switches and caps are strict: they accept a TOML boolean or integer and nothing
+else, so you can set them in `config.toml` only. Setting one through the environment stops
+startup with a validation error, because the environment supplies a string. The keys are
+`fallback.firecrawl.enabled`, `fallback.firecrawl.monthly_credit_cap`,
+`connected_startup.enabled`, `connected_keepalive.enabled`, `connected_session.idle_minutes`,
+`connected_any_site.enabled`, `connected_any_site.protect_builtin`,
+`connected_any_site.per_origin_per_hour` and `connected_any_site.total_per_hour`. The booleans
+in `[[policy]]` and the `automatic_reads_per_hour` values are strict as well, and sit in
+tables the environment cannot reach.
+
+A value outside the range in the block below (a trailing `# 1 to 16` comment on its key)
+stops startup with a validation error. A numeric key with no range comment has no bound.
+
+A running daemon checks the machine policy file and `config.toml` before it admits each
+request and rereads both when either changed. Host rules (`[[policy]]`,
+`[policy_defaults]`), the `[crawl]` limits `max_host_concurrency` and
+`min_host_interval_s`, and `[browser_recovery] enabled` apply to the next request. Settings
+the daemon uses when it or its Chrome starts, such as `[browser]`, `[settle]`,
+`[ad_blocking]` and `[daemon]`, keep their old values, and a running daemon keeps the
+environment variables it started with. After changing one of those, or when unsure, run
+`hearth daemon stop`. A successful stop waits for that daemon's Chrome processes to exit.
+The next call starts a daemon with the new settings. `hearth doctor --quick` includes a line with the PIDs and termination
+command for abandoned hearth or pytest browser profiles that it can identify.
+
+Four more environment variables are not settings. `HEARTH_POLICY_FILE` names the machine
+policy file ([Host policy](#host-policy)). `HEARTH_EVALS_DIR` moves the eval folder, which
+defaults to `$HEARTH_HOME/evals`. `SEARXNG_SECRET` is the managed search service's secret,
+64 hexadecimal characters that `hearth setup` generates into `search/.env`; setup ignores a
+value in your shell. `HEARTH_SEARXNG_PORT` is that service's port ([Search](#search)).
 
 ```toml
 [browser]
 mode = "auto"                 # auto | hidden | headless (auto: hidden on macOS, else headless)
 # chrome_app = "/Applications/Google Chrome.app"  # optional explicit location
-max_tabs = 8
-idle_close_s = 120            # seconds to keep the owned Chrome after the last operation; 0 quits it at once
+max_tabs = 8                  # 1 to 16
+idle_close_s = 120            # seconds to keep the owned Chrome after the last operation; 0 quits it at once (0 or more)
 viewport_width = 1280
 viewport_height = 900
 
 [browser_recovery]
 enabled = true               # separate Chrome retry on a detected bot check; false turns it off, --no-browser-recovery for one read
-timeout_s = 40               # attempt budget; cleanup uses the outer request reserve
+timeout_s = 40               # 5 to 90; attempt budget, cleanup uses the outer request reserve
 profile = "fresh"            # persistent keeps only dedicated recovery cookies between runs
 
 [browser_http]
-enabled = false              # requires `uv sync --extra browser-http`
-timeout_s = 8                # one browser-like HTTP attempt after a typed URL meets a bot wall
+enabled = false              # needs the browser-http extra, see BROWSER_HTTP.md
+public_html = false          # read ordinary public HTML over identified HTTP before rendering
+timeout_s = 8                # 1 to 30; one browser-like HTTP attempt after a typed URL meets a bot wall
 
 [http_first]
 enabled = true               # plain HTTP, no Chrome, for hosts whose pages read the same both ways
-agreements = 3               # agreeing browser/HTTP comparisons in a row before a host is trusted
-spot_check_every = 10        # every Nth HTTP read of a trusted host is also read in Chrome
-timeout_s = 5                # the plain request; a slower answer goes to the browser
+agreements = 3               # 1 to 50; agreeing browser/HTTP comparisons in a row before a host is trusted
+spot_check_every = 10        # 1 to 1000; every Nth HTTP read of a trusted host is also read in Chrome
+timeout_s = 5                # 1 to 30; the plain request; a slower answer goes to the browser
 
 [http_rescue]
-after_s = 8                  # Chrome still busy after this: also ask over HTTP (0 = off)
+after_s = 8                  # 0 to 120; Chrome still busy after this: also ask over HTTP (0 = off)
 
 [evidence]
-prefer_render_s = 1          # an evidence page rendered by then is read so; after, plain HTTP stands in
+prefer_render_s = 1          # 0 to 30; an evidence page rendered by then is read so; after, plain HTTP stands in
 
 [evidence_spares]
-after_s = 1.5                # a page with no plain reading to come gets the next result read beside it (0 = never)
-pending_after_s = 3          # the same for a page whose plain request is still on its way (0 = never)
-running = 2                  # reads beyond `pages` running at once in one call
-extra = 3                    # results started beyond `pages` in one call (0 = only the first pages)
-keep_first = 2               # the first results that are never given up while their read runs
+after_s = 1.5                # 0 to 30; a page with no plain reading to come gets the next result read beside it (0 = never)
+pending_after_s = 3          # 0 to 30; the same for a page whose plain request is still on its way (0 = never)
+running = 2                  # 0 to 5; reads beyond `pages` running at once in one call
+extra = 3                    # 0 to 9; results started beyond `pages` in one call (0 = only the first pages)
+keep_first = 2               # 0 to 5; the first results that are never given up while their read runs
 
 [evidence_enough]
-readings = 3                 # an evidence call answers once it holds this many readings (and its first results ended)
-later_kept_s = 2.5           # with that many in hand, wait this long for kept results after the first (0 = to the deadline)
+readings = 3                 # 1 to 5; an evidence call answers once it holds this many readings (and its first results ended)
+later_kept_s = 2.5           # 0 to 30; with that many in hand, wait this long for kept results after the first (0 = to the deadline)
 
 [evidence_reply]
-after_s = 0.6                # grace after a general search for enough of the requested pages, including the first (0 disables)
+after_s = 0.6                # 0 to 30; grace after a general search for enough of the requested pages, including the first (0 disables)
+
+[evidence_extend]
+extra_s = 6                  # 0 to 6; how long a searching call may wait past an unset wait_s for its top three results (0 = off)
 
 [evidence_early]
 enabled = true               # begin reading pages the first engines agree on while the search runs
-top = 3                      # a page within the first `top` results...
-engines = 2                  # ...of this many engines that have answered
-most = 5                     # pages begun early in one call
+top = 3                      # 1 to 10; a page within the first `top` results...
+engines = 2                  # 1 to 5; ...of this many engines that have answered
+most = 5                     # 1 to 5; pages begun early in one call
 
 [ad_blocking]
 enabled = true               # refuse requests to listed ad and tracker hosts in hearth's Chrome
@@ -102,24 +132,27 @@ tools = "core"               # core | small | research | all (offers included); 
 
 [connected_browser]
 # allow_mcp = false          # explicitly disable signed-in MCP reads in either mode
-login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
+login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback (at most 100)
 
 [connected_any_site]
 enabled = false              # stage the corresponding Chrome manifest with hearth browser install
 protect_builtin = true       # protected.toml host, suffix and portal rules
-also_protect = []            # additional domains including their subdomains
-allow_protected = []         # exact host exceptions to built-in rules only
-per_origin_per_hour = 30     # automatic attempts, lower site-specific caps still apply
-total_per_hour = 60          # automatic attempts across all origins in a rolling hour
+also_protect = []            # additional domains including their subdomains (at most 500)
+allow_protected = []         # exact host exceptions to built-in rules only (at most 500)
+per_origin_per_hour = 30     # 0 to 1000; automatic attempts, lower site-specific caps still apply
+total_per_hour = 60          # 0 to 1000; automatic attempts across all origins in a rolling hour
 
 [connected_check_fallback]
-origins = []                 # exact origins read through the profile after a visitor check
+origins = []                 # exact origins read through the profile after a visitor check (at most 100)
+
+[connected_offers_search]
+origins = []                 # exact origins whose search page a product call may run as you, each also in [[connected_shops]] (at most 100)
 
 # Optional limits on an existing connected site grant, one table per exact origin.
 # [[connected_read_limits]]
 # origin = "https://shop.example.com"
 # path_prefixes = ["/products"]
-# automatic_reads_per_hour = 30
+# automatic_reads_per_hour = 30   # 0 to 1000, in all three tables below
 
 # Select one built-in shop by its exact HTTPS origin.
 # [[connected_shops]]
@@ -142,7 +175,7 @@ enabled = false              # keep a startup-opted-in profile connected while C
 idle_minutes = 15            # minutes a connected profile stays connected without an explicit connected read (1 to 1440)
 
 [unlock]
-timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
+timeout_s = 180               # seconds `hearth unlock` waits for you to pass a check; above 0, at most 1800
 
 [settle]
 max_s = 8.0
@@ -151,6 +184,8 @@ sample_ms = 250
 stable_samples = 3
 scroll_max_steps = 12
 scroll_max_s = 4.0
+virtual_scroll_max_steps = 32  # scroll steps on a virtual list or table (scroll_max_steps otherwise)
+virtual_scroll_max_s = 8.0     # scroll seconds on a virtual list or table (scroll_max_s otherwise)
 
 [cache]
 ttl_html_s = 86400
@@ -161,9 +196,9 @@ ttl_search_s = 900
 max_bytes = 314572800
 
 [crawl]
-workers = 8
-max_host_concurrency = 4
-min_host_interval_s = 0.25
+workers = 8                   # 1 to 32
+max_host_concurrency = 4      # 1 to 16
+min_host_interval_s = 0.25    # 0.25 or more
 
 [routing]
 scrape = "direct"
@@ -174,14 +209,18 @@ eval = "direct"
 [fallback.firecrawl]
 enabled = false
 credentials = "firecrawl-cli"
-monthly_credit_cap = 200
+monthly_credit_cap = 200      # 0 or more
+api_url = "https://api.firecrawl.dev/v2/scrape"   # HTTPS; http only for a loopback address
 
 [search]
 searxng_url = "http://127.0.0.1:8081"
 timeout_s = 15.0
-min_interval_s = 2.0         # seconds to replenish one of two search starts
-straggler_wait_s = 2.5        # an engine silent this long is given up once most have answered
+min_interval_s = 2.0         # 0 or more; seconds to replenish one of two search starts
+straggler_wait_s = 2.5        # above 0, at most 15; an engine silent this long is given up once most have answered
 cjk_engines = ""              # empty: CJK queries use the default engines
+disabled_engines = []         # SearXNG engine names to exclude; see Search engines
+deep_results = 10             # 1 to 20; first results a deep search reads
+deep_timeout_s = 10.0         # above 0, at most 15; seconds for those reads
 
 [output]
 default_max_chars = 30000
@@ -194,9 +233,9 @@ default_depth = 3
 
 [policy_defaults]
 # Uncomment to make these values hard caps for bulk jobs too.
-# default_min_interval_s = 1.0
-default_jitter_s = 0.5
-# default_max_concurrency = 2
+# default_min_interval_s = 1.0   # 0 or more
+default_jitter_s = 0.5           # 0 or more
+# default_max_concurrency = 2    # 1 or more
 allow_private_hosts = false
 
 [daemon]
@@ -225,18 +264,19 @@ log_backups = 3
 [recovery]
 open_copy = true              # a blocked paper is read from an open-access copy (by DOI)
 archive = true                # a blocked or gone page is read from the Internet Archive
-archive_max_age_days = 730    # oldest capture accepted for a page that is only blocked
-min_time_s = 5                # least time left in the read's deadline to look for a copy
+archive_max_age_days = 730    # 1 or more; oldest capture accepted for a page that is only blocked
+min_time_s = 5                # 0 to 60; least time left in the read's deadline to look for a copy
 
 # Optional host policy: the longest matching host wins, including subdomains.
 # [[policy]]
 # host = "example-forum.com"
 # deny = false
 # deny_subdomains = ["api", "trpc"]
-# min_interval_s = 10.0
-# max_concurrency = 1
+# min_interval_s = 10.0          # 0 or more
+# max_concurrency = 1            # 1 or more
 # retry_on_block = false
 # fallback = false
+# connected_browser = false      # keep this host off the signed-in Chrome reader
 # egress = "direct"             # optional fixed route; machine pins take precedence
 # note = "Use the dedicated tool for this site."
 ```
@@ -381,7 +421,7 @@ it does when a spot check (every `spot_check_every`-th HTTP read, read again in 
 the background) disagrees. Such a page says `html via plain HTTP` in its header and has
 `meta.html_source = "http_first"`; `browser_http=false` (CLI `--no-browser-http`) always
 renders. Batches and `evidence` calls use it (see Evidence reads); crawls, evals,
-deep-search glances, full mode, screenshots, `wait_for`, images, URL fragments, hosts with a
+deep-search glances, full mode, screenshots, images, URL fragments, hosts with a
 pass and hosts whose policy has `retry_on_block = false` do not, and neither do calls that
 select the public-HTML path
 (`browser_http=true` or `[browser_http] public_html`). The per-host record lives in the
@@ -731,7 +771,7 @@ Firecrawl CLI's credentials file (`~/Library/Application Support/firecrawl-cli/c
 `env:NAME` reads an environment variable, and `keychain:SERVICE` reads a macOS
 generic-password item. Keys never reach documents, cache, logs or diagnostics. The request
 body contains only `url`, `formats=["markdown"]`, `onlyMainContent=true` and
-`storeInCache=false`. `api_url` can point at a self-hosted HTTPS endpoint.
+`storeInCache=false`. `api_url` (default `https://api.firecrawl.dev/v2/scrape`) can point at a self-hosted HTTPS endpoint, or at an HTTP one on a loopback address.
 
 Paid calls are spaced at least 7.5 seconds apart. The cache database records each call's
 reported `metadata.creditsUsed` by UTC month, including charges on unsuccessful responses.
@@ -820,8 +860,8 @@ that entry the visitor check stays public. With it, a qualifying check can trigg
 signed-in read before browser recovery, an archived copy and paid recovery. If the
 connected tab meets a recognized check, it can wait within the read budget for the
 page to navigate or reload by itself.
-`[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]`,
-`[[connected_shops]]`, `[connected_session]`, `[connected_keepalive]` and `[connected_startup]` are outside the policy fingerprint.
+`[connected_check_fallback]`, `[connected_offers_search]`, `[[connected_read_limits]]`,
+`[[connected_product_pages]]`, `[[connected_shops]]`, `[connected_session]`, `[connected_keepalive]` and `[connected_startup]` are outside the policy fingerprint.
 Set them in `config.toml` so the daemon and native
 host see them. The startup setting applies on the next Chrome startup or extension reload.
 Catalog search requires an explicit connected read and the catalog table. Amazon accepts
@@ -845,8 +885,8 @@ Browser DNS/VPN and page dependencies apply, including private addresses. See
 
 ## Unknown configuration keys
 
-`[settle]`, `[evidence_spares]`, `[evidence_enough]`, `[evidence_early]` and `[evidence_reply]` ignore an
-unrecognized tuning option. Hearth logs its table and key once per process and
+`[settle]`, `[evidence_spares]`, `[evidence_enough]`, `[evidence_early]`, `[evidence_reply]` and
+`[evidence_extend]` ignore an unrecognized tuning option. Hearth logs its table and key once per process and
 `hearth doctor` lists it as a warning. For example, `sampel_ms` in `[settle]` produces
 `WARN Configuration: Ignored unknown key 'sampel_ms' in [settle]`. The normal
 `sample_ms` value still applies. Known keys continue to validate their values.

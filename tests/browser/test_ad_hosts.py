@@ -1,6 +1,6 @@
 """Requests to listed ad hosts never leave Chrome; the article and the page itself still read.
 
-Chrome is told to resolve the listed names to the local fixture server, so with the switch
+The relay resolves the listed names to the local fixture server, so with the switch
 off the same requests do arrive there.
 """
 
@@ -15,9 +15,9 @@ from tests.support.engine_defaults import NullCache
 
 from hearth.config import Settings
 from hearth.engine import Engine
-from hearth.engine.browser import driver as browser
 from hearth.engine.browser.ad_hosts import listed, listed_hosts
 from hearth.models import ScrapeOptions
+from hearth.policy.gate import PolicyGate
 
 pytestmark = pytest.mark.browser
 
@@ -84,18 +84,15 @@ def ad_site() -> Iterator[tuple[int, list[tuple[str, str]]]]:
     thread.join()
 
 
-@pytest.fixture(autouse=True)
-def listed_names_reach_the_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Chrome resolves the two listed names to the fixture server (both launch paths)."""
-    assert listed(SCRIPT_HOST, listed_hosts()) and listed(FRAME_HOST, listed_hosts())
-    original = browser._routing_args
-    rule = f"--host-resolver-rules=MAP {SCRIPT_HOST} 127.0.0.1, MAP {FRAME_HOST} 127.0.0.1"
-    monkeypatch.setattr(browser, "_routing_args", lambda proxied: [*original(proxied), rule])
+async def _fixture_address(host: str) -> tuple[str, ...]:
+    assert host in {SCRIPT_HOST, FRAME_HOST} and listed(host, listed_hosts())
+    return ("127.0.0.1",)
 
 
 async def _read(url: str, *, enabled: bool) -> tuple[str, dict[str, str], str]:
     settings = Settings(ad_blocking={"enabled": enabled}, http_first={"enabled": False})
-    async with Engine(settings, cache=NullCache()) as engine:
+    gate = PolicyGate(settings, resolver=_fixture_address)
+    async with Engine(settings, gate=gate, cache=NullCache()) as engine:
         doc = await engine.scrape(url, ScrapeOptions(timeout_s=20))
     assert doc.status == "ok", doc.error
     return doc.markdown, doc.meta, doc.tier

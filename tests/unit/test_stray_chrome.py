@@ -47,3 +47,15 @@ def test_doctor_excludes_live_owner_and_other_roots(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(doctor, "stray_pids", lambda *_: (321, 456))
     check = doctor._stray_check()
     assert check.warning and "kill -TERM 321 456" in check.detail
+
+
+def test_identify_requires_exact_current_or_legacy_daemon_arguments(tmp_path: Path) -> None:
+    process = Mock(spec=psutil.Process)
+    process.exe.return_value = "/usr/bin/python3"
+    daemon = ["-m", "hearth.daemon", "--home", str(tmp_path)]
+    for flags in ([], ["-P"]):
+        process.cmdline.return_value = ["python3", *flags, *daemon]
+        assert identify(process) == OwnedProcess(process, tmp_path.resolve(), "hearth daemon")
+    for args in (["-c", *daemon], ["-P", *daemon, "extra"], ["-P", "-P", *daemon]):
+        process.cmdline.return_value = ["python3", *args]
+        assert identify(process) is None

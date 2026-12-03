@@ -223,6 +223,7 @@ async function receive(source, message) {
     if (message.updates === true && reportedPort !== source && /^[0-9a-f]{64}$/.test(runningBuild)) {
       reportedPort = source;
       source.postMessage({type: 'build', running: runningBuild, attempted: attemptedBuild ?? null,
+        ...(message.resource_filter === true && {resource_filter: true}),
         manifest: /^[0-9a-f]{64}$/.test(manifestBuild) ? manifestBuild : null});
     }
     refreshPopup();
@@ -271,6 +272,12 @@ async function receive(source, message) {
   }
   if (message.type === 'cancel' && read?.id === message.id) read.cancel('cancelled');
   if (message.type !== 'read') return;
+  if (!message.resource_policy) {
+    connectionError = 'Update the Hearth daemon, run hearth browser install and reload the extension.';
+    refreshPopup();
+    source.postMessage({type: 'error', id: message.id, reason: 'policy_denied'});
+    return;
+  }
   if (read || cleanupFailed) {
     port.postMessage({type: 'error', id: message.id, reason: read ? 'busy' : 'browser_unavailable'});
     return;

@@ -5,6 +5,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import psutil
 import pytest
 from playwright.async_api import Browser, BrowserContext, CDPSession, Error, Page
 
@@ -167,7 +168,7 @@ async def test_stalled_browser_close_terminates_only_verified_owned_process(
         sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
     )
     manager = ChromeManager(AT_ONCE)
-    manager._profile, manager._pid = profile, proc.pid
+    manager._profile, manager._process = profile, psutil.Process(proc.pid)
     entered, unblock = asyncio.Event(), asyncio.Event()
 
     async def stall(*args: object) -> None:
@@ -461,9 +462,7 @@ async def test_cancelling_attachment_drain_still_closes_browsers(
 
     engine = Engine()
     public_close = AsyncMock(wraps=engine.browser.close)
-    proxy_close = AsyncMock(wraps=engine.proxy_browser.close)
     monkeypatch.setattr(engine.browser, "close", public_close)
-    monkeypatch.setattr(engine.proxy_browser, "close", proxy_close)
     opening = asyncio.create_task(open_session())
     await engine._attachments.discard(opening)
     close = asyncio.create_task(engine.close())
@@ -473,7 +472,6 @@ async def test_cancelling_attachment_drain_still_closes_browsers(
         with pytest.raises(asyncio.CancelledError):
             await close
         public_close.assert_awaited_once()
-        proxy_close.assert_awaited_once()
         done, _ = await asyncio.wait({opening}, timeout=1)
         assert opening in done
     finally:

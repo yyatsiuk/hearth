@@ -39,7 +39,7 @@ async def test_automatic_read_refuses_even_another_granted_origin() -> None:
             session,
             Authorize(id=command["id"], type="authorize", request="a", url=url, method="GET"),
         )
-        assert (await browser.next_command(session))["allowed"] is expected
+        assert (await browser.next_command(session))["allow_filtered"] is expected
     await browser.event(session, Failure(id=command["id"], reason="policy_denied"))
     assert not (await task).ok
 

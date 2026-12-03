@@ -245,7 +245,7 @@ async def test_removing_the_limit_stops_an_in_flight_check_read() -> None:
     decision = await browser.next_command(session)
     await browser.event(session, Capture(id=command["id"], url=URL, final_url=URL, snapshot={}))
     result = await read
-    assert decision["allowed"] is False and result.status == "blocked"
+    assert decision["allow_filtered"] is False and result.status == "blocked"
 
 
 async def test_no_connected_profile_names_how_to_connect() -> None:

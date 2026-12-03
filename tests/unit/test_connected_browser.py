@@ -306,7 +306,7 @@ async def test_overlapping_authorizations_release_previous_lease_before_next_adm
         assert active_at_next == [0], "previous host lease still active at next admission"
         await asyncio.gather(first, second)
         decisions = [await browser.next_command(session) for _ in range(2)]
-        assert [(d["request"], d["allowed"]) for d in decisions] == [
+        assert [(d["request"], d["allow_filtered"]) for d in decisions] == [
             ("first", True),
             ("second", True),
         ]
@@ -399,7 +399,7 @@ async def test_repeated_cancellation_cannot_wedge_connected_reader() -> None:
             id=browser._read.id, request="lease", url="https://example-forum.com/a", method="GET"
         ),
     )
-    assert (await browser.next_command(session))["allowed"]
+    assert (await browser.next_command(session))["allow_filtered"]
     condition = browser.gate._conditions["example-forum.com"]
     await condition.acquire()
     try:
@@ -433,7 +433,7 @@ async def test_redirect_retry_after_cools_only_the_admitted_destination() -> Non
     await browser.event(
         session, Authorize(id=command["id"], request="redirect", url=destination, method="GET")
     )
-    assert (await browser.next_command(session))["allowed"]
+    assert (await browser.next_command(session))["allow_filtered"]
     await browser.event(
         session, Failure(id=command["id"], reason="rate_limited", http_status=302, retry_after="60")
     )

@@ -1,14 +1,14 @@
 import asyncio
 import json
 import logging
-import signal
 import sys
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
+import psutil
 import pytest
 from playwright.async_api import Error
 
@@ -55,15 +55,44 @@ async def test_iframe_tree_attachment_runs_off_event_loop(monkeypatch) -> None:
 
 async def test_headless_launch_requests_sandbox_and_omits_pointer_emulation() -> None:
     launch = AsyncMock()
-    manager = ChromeManager(BrowserSettings(mode="headless"))
+    manager = ChromeManager(BrowserSettings(mode="headless"), proxied=True)
     manager._playwright = SimpleNamespace(chromium=SimpleNamespace(launch=launch))
     await manager._launch()
     options = launch.call_args.kwargs
     assert options.get("chromium_sandbox") is True
+    assert "--disable-quic" in options["args"]
+    assert "--disable-http2" not in options["args"]
     assert (
         "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
         in options.get("ignore_default_args", [])
     )
+
+
+async def test_bare_hidden_executable_uses_a_private_devtools_pipe(tmp_path, monkeypatch) -> None:
+    launch = AsyncMock()
+    manager = ChromeManager(BrowserSettings(mode="hidden"), proxied=True)
+    manager._playwright = SimpleNamespace(
+        chromium=SimpleNamespace(launch=launch, executable_path="/bundled/chromium")
+    )
+    monkeypatch.setattr(browser, "discover_chrome", lambda *_args: tmp_path / "chromium")
+    monkeypatch.setattr(browser, "paths", lambda: SimpleNamespace(chrome_profiles=tmp_path))
+    monkeypatch.setattr(manager, "_profile_process", AsyncMock(return_value=Mock(pid=12345)))
+
+    async def no_tcp_launch(*args, **kwargs):
+        debugging = [arg for arg in args if "debugging" in str(arg)]
+        pytest.fail(f"Chrome launched outside Playwright with {debugging}")
+
+    monkeypatch.setattr(browser.asyncio, "create_subprocess_exec", no_tcp_launch)
+    assert await manager._launch_hidden() is launch.return_value
+    options = launch.call_args.kwargs
+    assert options["executable_path"] == str(tmp_path / "chromium")
+    assert options["headless"] is False and options["chromium_sandbox"] is True
+    assert "--remote-debugging-pipe" in options["args"]
+    assert "--disable-quic" in options["args"]
+    assert "--disable-http2" not in options["args"]
+    assert not any(arg.startswith("--remote-debugging-port") for arg in options["args"])
+    assert "--enable-automation" in options["args"]
+    assert f"--user-data-dir={manager._profile}" in options["args"]
 
 
 async def test_complete_document_uses_shorter_sample_interval(monkeypatch) -> None:
@@ -130,14 +159,14 @@ async def test_unguardable_child_is_counted_and_only_debug_logged(caplog) -> Non
 
 
 async def test_disconnected_chrome_is_terminated_before_profile_removal(tmp_path) -> None:
-    profile = tmp_path / "hearth-owned"
-    profile.mkdir()
+    profile = tmp_path / "home with spaces" / "hearth-owned"
+    profile.mkdir(parents=True)
     proc = await asyncio.create_subprocess_exec(
         sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
     )
     manager = ChromeManager()
     manager._profile = profile
-    manager._pid = proc.pid
+    manager._process = psutil.Process(proc.pid)
     manager._browser = SimpleNamespace(is_connected=lambda: False)
     try:
         await manager.close()
@@ -150,6 +179,28 @@ async def test_disconnected_chrome_is_terminated_before_profile_removal(tmp_path
         await proc.wait()
 
 
+async def test_cleanup_refuses_a_different_process_with_the_same_pid(tmp_path, monkeypatch) -> None:
+    manager = ChromeManager()
+    manager._profile = tmp_path
+    manager._process = Mock(spec=psutil.Process, pid=123)
+    replacement = Mock(spec=psutil.Process, pid=123)
+    monkeypatch.setattr(manager, "_profile_process", AsyncMock(return_value=replacement))
+    assert not await manager._terminate_owned()
+    replacement.terminate.assert_not_called()
+    replacement.kill.assert_not_called()
+
+
+def test_unreadable_argv_requires_confirmed_exit() -> None:
+    process = Mock(spec=psutil.Process)
+    process.cmdline.side_effect = psutil.AccessDenied(123)
+    process.status.return_value = psutil.STATUS_ZOMBIE
+    assert browser._process_profile(process) is None
+
+    process.status.return_value = psutil.STATUS_RUNNING
+    with pytest.raises(psutil.AccessDenied):
+        browser._process_profile(process)
+
+
 async def test_orphan_reaper_resolves_profile_symlinks(tmp_path, monkeypatch) -> None:
     actual = tmp_path / "actual"
     actual.mkdir()
@@ -160,13 +211,15 @@ async def test_orphan_reaper_resolves_profile_symlinks(tmp_path, monkeypatch) ->
     (profile / "hearth-owner.json").write_text(json.dumps({"pid": 987654321}))
     listing = f"12345 1 chrome --user-data-dir={alias / profile.name}\n".encode()
     process = SimpleNamespace(communicate=AsyncMock(return_value=(listing, b"")))
-    killed = []
+    owned = Mock(pid=12345)
+    owned.ppid.return_value = 1
+    owned.cmdline.return_value = ["chrome", f"--user-data-dir={alias / profile.name}"]
     monkeypatch.setattr(browser, "paths", lambda: SimpleNamespace(chrome_profiles=alias))
     monkeypatch.setattr(browser.asyncio, "create_subprocess_exec", AsyncMock(return_value=process))
     monkeypatch.setattr(browser, "_alive", lambda pid: False)
-    monkeypatch.setattr(browser.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    monkeypatch.setattr(browser.psutil, "Process", lambda pid: owned)
     await browser.reap_orphans()
-    assert killed == [(12345, signal.SIGTERM)]
+    owned.terminate.assert_called_once_with()
 
 
 @pytest.mark.parametrize("installed_app", [True, False], ids=["installed", "bundled"])
@@ -182,6 +235,9 @@ async def test_attach_failure_terminates_launched_chrome(
         if args[0] != "/usr/bin/open":
             return await original_spawn(*args, **kwargs)
         assert args[args.index("-a") + 1] == str(installed_path if installed_app else bundled_path)
+        assert [arg for arg in args if arg.startswith("--remote-debugging")] == [
+            "--remote-debugging-port=0"
+        ]
         profile = Path(
             next(arg.split("=", 1)[1] for arg in args if arg.startswith("--user-data-dir="))
         )
@@ -208,6 +264,9 @@ async def test_attach_failure_terminates_launched_chrome(
         with pytest.raises(Error, match="attach timeout"):
             async with manager.page():
                 pass
+        chromium.connect_over_cdp.assert_awaited_once_with(
+            "ws://127.0.0.1:12345/devtools/browser/fixture", timeout=15000
+        )
         await asyncio.sleep(0.05)
         assert launched[0].returncode is not None
         assert not list(tmp_path.glob("hearth-*"))

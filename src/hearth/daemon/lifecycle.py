@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from hearth import __version__
 from hearth.config import PolicyIdentity, Settings
+from hearth.config.child import child_context
 from hearth.daemon import shutdown_receipt, stale
 from hearth.daemon.build import LOADED_BUILD, build_id
 from hearth.daemon.logging import private_log_opener
@@ -140,22 +141,22 @@ async def _startup_lock() -> AsyncIterator[None]:
 def _spawn(binding: Binding | None = None) -> subprocess.Popen[bytes]:
     layout = paths()
     layout.stderr_file.parent.mkdir(parents=True, exist_ok=True)
-    environment = dict(os.environ)
+    context = child_context()
     descriptors: tuple[int, ...] = ()
     if binding is not None:
         descriptors = (binding.listener.fileno(),)
-        environment["HEARTH_LISTENER_FD"] = str(descriptors[0])
-        environment["HEARTH_LISTENER_ID"] = ":".join(str(n) for n in binding.identity)
+        context["env"]["HEARTH_LISTENER_FD"] = str(descriptors[0])
+        context["env"]["HEARTH_LISTENER_ID"] = ":".join(str(n) for n in binding.identity)
     with open(layout.stderr_file, "wb", opener=private_log_opener) as log:
         process = subprocess.Popen(  # noqa: S603 - local interpreter and owned data directory
-            [sys.executable, "-m", "hearth.daemon", "--home", str(layout.home)],
+            [sys.executable, "-P", "-m", "hearth.daemon", "--home", str(layout.home)],
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
             start_new_session=True,
             close_fds=True,
             pass_fds=descriptors,
-            env=environment,
+            **context,
         )
     # A long-lived MCP client must reap its child after idle exit.
     threading.Thread(target=process.wait, name="hearthd-reaper", daemon=True).start()

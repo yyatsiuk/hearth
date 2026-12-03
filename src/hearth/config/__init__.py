@@ -27,6 +27,8 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from hearth.config.child import configured_path
+from hearth.config.child import hearth_home as hearth_home
 from hearth.config.connected_browser.limits import (
     ConnectedProductPages,
     ConnectedReadLimit,
@@ -62,11 +64,6 @@ __all__ = [
 ]
 
 
-def hearth_home() -> Path:
-    """Directory for all runtime state. Nothing is written outside it."""
-    return Path(os.environ.get("HEARTH_HOME", "~/.hearth")).expanduser()
-
-
 class _Section(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -82,6 +79,11 @@ class BrowserSettings(_Section):
     idle_close_s: int = Field(default=120, ge=0)
     viewport_width: int = 1280
     viewport_height: int = 900
+
+    @field_validator("chrome_app")
+    @classmethod
+    def locate_chrome(cls, path: Path | None) -> Path | None:
+        return configured_path(path) if path is not None else None
 
 
 class BrowserRecoverySettings(_Section):
@@ -374,6 +376,11 @@ class OutputSettings(_Section):
     # Extra directories that save_to and out_dir may write into, besides the client's
     # working directory, the system temp directories and $HEARTH_HOME/out.
     extra_roots: tuple[str, ...] = ()
+
+    @field_validator("extra_roots")
+    @classmethod
+    def locate_roots(cls, roots: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(str(configured_path(Path(root))) for root in roots)
 
 
 class LibrarySettings(_Section):

@@ -72,6 +72,7 @@ class BuildReport(Message):
     running: BuildId
     manifest: BuildId | None = None
     attempted: BuildId | None = None
+    resource_filter: bool = Field(default=False, strict=True)
 
 
 class Authorize(Message):

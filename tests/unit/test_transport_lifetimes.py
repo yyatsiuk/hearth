@@ -1,7 +1,6 @@
 """HTTP bodies and proxy policy generations have separate lifetimes."""
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -74,15 +73,15 @@ async def test_forwarding_receipts_keep_only_recent_observations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("hearth.egress.bridge._MAX_FORWARDED", 2, raising=False)
-    monkeypatch.setattr("hearth.egress.bridge.relay", AsyncMock())
     bridge = ProxyBridge(PolicyGate(Settings()))
-    reader = asyncio.StreamReader()
-    writer = MagicMock(spec=asyncio.StreamWriter)
     urls = [f"http://example.com/page/{i}" for i in range(3)]
     for url in (urls[0], urls[1], urls[0], urls[2]):
-        await bridge._forward(ProxyRequest("GET", url, (), 0), b"", reader, writer, reader, writer)
+        bridge._record_forward(ProxyRequest("GET", url, (), 0), "::1")
     assert bridge.was_forwarded(urls[0]) and bridge.was_forwarded(urls[2])
     assert not bridge.was_forwarded(urls[1])
+    assert bridge.forwarded_ip_version(urls[0]) == 6
+    bridge._record_forward(ProxyRequest("GET", urls[0], (), 0), "127.0.0.1")
+    assert bridge.was_forwarded(urls[0]) and bridge.forwarded_ip_version(urls[0]) is None
 
 
 async def test_proxy_pool_rejects_a_generation_change_during_start(

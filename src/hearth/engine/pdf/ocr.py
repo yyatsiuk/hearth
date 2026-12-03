@@ -16,6 +16,7 @@ from functools import cache
 from typing import Any
 
 from hearth.config import paths
+from hearth.config.child import child_context
 from hearth.config.private_files import private_directory
 from hearth.engine.pdf.frame import Bbox
 from hearth.engine.pdf.ocr_layout import OcrLine
@@ -152,13 +153,14 @@ def start_warm_up() -> None:
         private_directory(marker.parent)
         if marker.exists() and time.time() - marker.stat().st_mtime < _WARM_GAP_S:
             return
-        marker.touch()
+        marker.touch(mode=0o600)
         subprocess.Popen(
-            [sys.executable, "-m", "hearth.engine.pdf.ocr", "300"],
+            [sys.executable, "-P", "-m", "hearth.engine.pdf.ocr", "300"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            **child_context(),
         )
     except OSError as exc:
         logger.warning("Could not start the OCR warm-up: %s", exc)
@@ -178,11 +180,16 @@ def sample_check(timeout_s: float) -> tuple[str | None, float]:
 
     The text is None when recognition did not finish in time or the process failed.
     """
-    command = [sys.executable, "-m", "hearth.engine.pdf.ocr", str(timeout_s)]
+    command = [sys.executable, "-P", "-m", "hearth.engine.pdf.ocr", str(timeout_s)]
     started = time.monotonic()
     try:
         run = subprocess.run(  # noqa: S603 - fixed interpreter and module
-            command, capture_output=True, text=True, timeout=timeout_s + 15, check=False
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s + 15,
+            check=False,
+            **child_context(),
         )
         result = json.loads(run.stdout.strip().splitlines()[-1])
     except (subprocess.TimeoutExpired, OSError, ValueError, IndexError) as exc:

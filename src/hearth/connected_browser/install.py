@@ -210,6 +210,7 @@ def _stage(
     ]
     assets[launcher] = (
         f"#!/bin/sh\nexport HEARTH_HOME={shlex.quote(str(paths.home))}\n"
+        + 'cd "$HEARTH_HOME" || exit 1\n'
         + "exec "
         + shlex.join(command)
         + ' "$@"\n'

@@ -18,6 +18,7 @@ from hearth.config.daemon_paths import paths
 from hearth.config.github_auth import GitHubAuthStatus
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import keepalive_detail, setup_step
+from hearth.connected_browser.updates import FILTER_UPDATE
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
@@ -144,13 +145,15 @@ async def _connected_warning(settings: Settings, daemon_ok: bool) -> Check | Non
     sites.update(settings.connected_browser.login_fallback_origins)
     keepalive = settings.connected_keepalive.enabled
     any_site = settings.connected_any_site.enabled
-    if not sites and not keepalive and not any_site:
-        return None
     stage = await asyncio.to_thread(installation_state, paths())
     if daemon_ok and stage == "staged":
         try:
             async with ServiceClient() as client:
                 state = await client.request("GET", "/v1/browser/status")
+            if isinstance(state, dict) and state.get("needs_resource_filter"):
+                return Check(
+                    name="Connected browser", passed=True, warning=True, detail=FILTER_UPDATE
+                )
             if any_site and isinstance(state, dict):
                 return Check(
                     name="Connected browser",
@@ -175,6 +178,8 @@ async def _connected_warning(settings: Settings, daemon_ok: bool) -> Check | Non
                 return None
         except (DaemonUnavailable, ServiceError, OSError, ValueError):
             pass  # The daemon check above has the failure; show the offline setup step.
+    if not sites and not keepalive and not any_site:
+        return None
     if any_site:
         return Check(
             name="Connected browser",

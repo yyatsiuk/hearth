@@ -49,8 +49,11 @@ search engine; `hearth doctor --quick` skips the live search queries.
 
 ## Daemon
 
-- **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
+- **Config changes do nothing.** A running daemon rereads `config.toml` when the file
+  changes, but settings it uses at startup (for example `[browser]`) and its environment
+  variables keep their old values. Run `hearth daemon stop`; the next call starts a fresh
   daemon with the new settings.
+  [Settings](CONFIGURATION.md#settings)
 - **A hearth Chrome is still running.** `hearth doctor --quick` lists abandoned hearth
   browser processes it can identify, with the command to stop them.
 - **Logs.** `hearth daemon logs --lines 50`, or the files in `~/.hearth/logs/`.
