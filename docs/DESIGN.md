@@ -524,9 +524,9 @@ SVGs and alternative text for images, with distinct hover titles for figures. Sp
 
 ### Repository homepages
 
-A GitHub homepage is read from the page's own embedded data (`engine/github_repo.py`), not
+A GitHub homepage is read from the page's own embedded data (`engine/adapters/github_repo.py`), not
 the 60-an-hour API: facts, the README, then the top-level names. Folders read the same way
-(`engine/github_tree.py`); `/blob/` is the adapter's.
+(`engine/adapters/github_tree.py`); `/blob/` is the adapter's.
 
 ### Product pages
 

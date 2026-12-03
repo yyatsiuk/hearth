@@ -3,6 +3,8 @@
 from dataclasses import replace
 
 from hearth.connected_browser.catalog import public_listing, public_shop
+from hearth.engine.adapters.github_repo import reading as repository_reading
+from hearth.engine.adapters.github_tree import reading as folder_reading
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect.consent_dialog import has_page_body, without_consent
 from hearth.engine.detect.form_checks import has_email_code_form, visitor_check_prompt
@@ -25,8 +27,6 @@ from hearth.engine.extract.posting.facts import WARNING as POSTING_EXPIRED
 from hearth.engine.extract.posting.facts import posting_reading
 from hearth.engine.extract.product.fulfillment import location_line
 from hearth.engine.extract.product.reading import literal, product_reading
-from hearth.engine.github_repo import reading as repository_reading
-from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.table.coverage import drawing_warnings
 from hearth.engine.urls import clean_url

@@ -24,8 +24,7 @@ from urllib.parse import quote
 
 from pydantic import ValidationError, field_validator
 
-from hearth.engine.content import ContentTree
-from hearth.engine.github_page import (
+from hearth.engine.adapters.github_page import (
     LayoutRoute,
     PageData,
     TreeItem,
@@ -35,7 +34,8 @@ from hearth.engine.github_page import (
     names_line,
     readme_markdown,
 )
-from hearth.engine.github_repo import RepositoryReading
+from hearth.engine.adapters.github_repo import RepositoryReading
+from hearth.engine.content import ContentTree
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import ScrapeOptions
 

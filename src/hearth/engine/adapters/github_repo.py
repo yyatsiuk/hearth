@@ -32,8 +32,7 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import AliasChoices, Field, ValidationError, field_validator
 
-from hearth.engine.content import ContentTree
-from hearth.engine.github_page import (
+from hearth.engine.adapters.github_page import (
     HOSTS,
     NAME,
     LayoutRoute,
@@ -45,6 +44,7 @@ from hearth.engine.github_page import (
     names_line,
     readme_markdown,
 )
+from hearth.engine.content import ContentTree
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.models import ScrapeOptions
 

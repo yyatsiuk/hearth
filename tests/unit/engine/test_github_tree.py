@@ -6,8 +6,8 @@ The repository, its folders, files and README are made up.
 import json
 from typing import Any
 
+from hearth.engine.adapters.github_page import folder_page
 from hearth.engine.documents import from_snapshot
-from hearth.engine.github_page import folder_page
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document, ScrapeOptions
 
