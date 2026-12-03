@@ -12,8 +12,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
+from hearth.engine.extract.structured_data import schema_types
 from hearth.engine.snapshot.page import PageSnapshot
-from hearth.engine.structured_data import schema_types
 from hearth.models import Document
 from hearth.offers.cars.contracts import ReadTarget, Row
 from hearth.offers.homes.normalize import feature_match

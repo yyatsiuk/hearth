@@ -5,13 +5,15 @@ from dataclasses import replace
 from importlib.resources import files
 from urllib.parse import urlsplit
 
+from hearth.engine.extract.widget_chrome import trailing_policy_row
 from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
 from hearth.engine.urls import clean_url
-from hearth.engine.widget_chrome import trailing_policy_row
 
 _GROUP = {"div", "section", "header", "ul", "ol"}
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
-_PHRASES = files("hearth.engine").joinpath("footer_phrases.txt").read_text("utf-8").splitlines()
+_PHRASES = (
+    files("hearth.engine.extract").joinpath("footer_phrases.txt").read_text("utf-8").splitlines()
+)
 
 
 def _phrases(kind: str) -> re.Pattern[str]:

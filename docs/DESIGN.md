@@ -509,10 +509,10 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
 4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`); everywhere,
    side lists of same-site titles (`engine/extract/side_lists.py`).
-5. Remove appended pages (`engine/appended_pages.py`); choose a main container only if it
+5. Remove appended pages (`engine/extract/appended_pages.py`); choose a main container only if it
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
 6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text.
-7. On an article naming its body, remove what follows it (`engine/article_tail.py`).
+7. On an article naming its body, remove what follows it (`engine/extract/article_tail.py`).
 8. Warn below a quarter of visible text retained. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
 
 ### Markdown
@@ -557,7 +557,7 @@ jobs than were read says so (`board_list_not_read`).
 ### Dates
 
 `published_time` and `modified_time` come from JSON-LD, then meta tags, then microdata
-(`engine/page_dates.py`). Zoneless times are never assumed UTC. `Last-Modified` stays apart
+(`engine/extract/page_dates.py`). Zoneless times are never assumed UTC. `Last-Modified` stays apart
 (`http_last_modified`): site rebuilds send it for every page.
 
 ### Block detection

@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from urllib.parse import unquote
 
-from hearth.engine.drawn_tables import (
+from hearth.engine.extract.drawn_tables import (
     empty_table,
     header_row,
     indexed_window_row,
@@ -13,7 +13,7 @@ from hearth.engine.drawn_tables import (
     own_hidden,
     table_rows,
 )
-from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.snapshot.page import Node, text_content
 from hearth.engine.urls import clean_url
 

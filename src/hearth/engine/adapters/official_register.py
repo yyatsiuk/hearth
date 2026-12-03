@@ -18,7 +18,7 @@ from hearth.engine.content import ContentNode, plain
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.engine.extract.markdown import to_markdown
-from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.focus import current_focus
 from hearth.structured.tree import exact_path

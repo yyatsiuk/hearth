@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from hearth.engine.result_cards import CARD_ITEM, CARD_LIST
+from hearth.engine.extract.result_cards import CARD_ITEM, CARD_LIST
 from hearth.engine.snapshot.page import Node, _with_children, text_content
 
 _SKIP = {"a", "table", "pre", "code", "blockquote", "nav", "form"}

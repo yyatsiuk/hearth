@@ -3,9 +3,9 @@
 import re
 
 from hearth.engine.direct import RawResource, public_rate_limit
+from hearth.engine.extract.value_slots import unfilled_value
 from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.shell import shell_reading
-from hearth.engine.value_slots import unfilled_value
 from hearth.models import Document
 from hearth.output.warning_text import UNFILLED_VALUES
 

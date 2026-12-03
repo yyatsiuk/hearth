@@ -14,7 +14,7 @@ import pytest
 
 from hearth.answers.passages.select import select
 from hearth.engine.direct import RawResource
-from hearth.engine.extract.distill import distill
+from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, decode_snapshot

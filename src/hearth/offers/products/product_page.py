@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from hearth.engine.structured_data import ld_documents, ld_items, schema_types
+from hearth.engine.extract.structured_data import ld_documents, ld_items, schema_types
 from hearth.models import Document
 from hearth.offers.products.contracts import Condition, Listing, ProductPage, SoldBy
 from hearth.offers.products.stock import unavailable

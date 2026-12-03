@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import replace
 
-from hearth.engine.react_stream import LiteralText, records
+from hearth.engine.extract.react_stream import LiteralText, records
 from hearth.engine.snapshot.page import Node, text_content, walk
 
 type Rows = dict[str, object]

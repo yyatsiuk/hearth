@@ -7,7 +7,7 @@ import pytest
 from hearth.connected_browser.protocol import Capture
 from hearth.connected_browser.reader import document_from_capture
 from hearth.engine.direct import RawResource
-from hearth.engine.extract.distill import distill
+from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.snapshot.page import PageSnapshot

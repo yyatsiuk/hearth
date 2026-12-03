@@ -5,22 +5,10 @@ from dataclasses import dataclass, replace
 from typing import Literal
 from urllib.parse import urlsplit
 
-from hearth.engine.appended_pages import prune_appended_pages
-from hearth.engine.article_chrome import prune_article_chrome
-from hearth.engine.article_tail import prune_article_tail
-from hearth.engine.collapsed_panels import Panels, reading_panels
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
-from hearth.engine.drawn_tables import (
-    cell_button,
-    citation_summary,
-    empty_table,
-    filtered_checkbox_row,
-    is_cell,
-    is_table,
-    normalize_div_table,
-    normalize_grid,
-)
-from hearth.engine.duplicate_blocks import deduplicate_blocks
+from hearth.engine.extract.appended_pages import prune_appended_pages
+from hearth.engine.extract.article_chrome import prune_article_chrome
+from hearth.engine.extract.article_tail import prune_article_tail
 from hearth.engine.extract.code.blocks import normalize_code_blocks
 from hearth.engine.extract.code.fields import (
     is_code_contenteditable,
@@ -32,8 +20,25 @@ from hearth.engine.extract.code.fields import (
     promote_textarea,
 )
 from hearth.engine.extract.code.lines import code_lines
+from hearth.engine.extract.collapsed_panels import Panels, reading_panels
+from hearth.engine.extract.drawn_tables import (
+    cell_button,
+    citation_summary,
+    empty_table,
+    filtered_checkbox_row,
+    is_cell,
+    is_table,
+    normalize_div_table,
+    normalize_grid,
+)
+from hearth.engine.extract.duplicate_blocks import deduplicate_blocks
+from hearth.engine.extract.gallery_captions import prune_gallery_captions
 from hearth.engine.extract.inline_text import spaced
+from hearth.engine.extract.key_value_rows import normalize_key_value_rows
+from hearth.engine.extract.main_table import table_landmark
 from hearth.engine.extract.markdown_headings import clean_block_controls, document_page
+from hearth.engine.extract.odometer import reel_value
+from hearth.engine.extract.page_chrome import prune_page_chrome
 from hearth.engine.extract.place.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.extract.place.schedule_rows import weekday_rows
 from hearth.engine.extract.product.grids import product_identity, reorder_and_cap_product_grids
@@ -41,15 +46,17 @@ from hearth.engine.extract.product.options import explicit_option_group, with_op
 from hearth.engine.extract.product.price import without_duplicate_prices
 from hearth.engine.extract.product.sections import prune_empty_product_sections
 from hearth.engine.extract.product.summaries import place_product_summaries
+from hearth.engine.extract.result_cards import (
+    CARD_LIST,
+    bind_result_cards,
+    display_value,
+    schedule_label,
+)
 from hearth.engine.extract.selection.selected import with_selected_state
 from hearth.engine.extract.side_lists import prune_side_lists
+from hearth.engine.extract.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.extract.story_lists import prune_story_lists
-from hearth.engine.gallery_captions import prune_gallery_captions
-from hearth.engine.key_value_rows import normalize_key_value_rows
-from hearth.engine.main_table import table_landmark
-from hearth.engine.odometer import reel_value
-from hearth.engine.page_chrome import prune_page_chrome
-from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
+from hearth.engine.extract.widget_chrome import orphan_control_label
 from hearth.engine.snapshot.page import (
     Node,
     PageSnapshot,
@@ -59,9 +66,7 @@ from hearth.engine.snapshot.page import (
     text_content,
     walk,
 )
-from hearth.engine.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.urls import clean_url
-from hearth.engine.widget_chrome import orphan_control_label
 from hearth.models import Mode
 
 _DROP = {

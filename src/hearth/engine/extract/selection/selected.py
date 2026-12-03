@@ -5,7 +5,8 @@ from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from hearth.engine.drawn_tables import header_row, is_cell, is_table, table_rows
+from hearth.engine.extract.drawn_tables import header_row, is_cell, is_table, table_rows
+from hearth.engine.extract.result_cards import CARD_ITEM, CARD_LIST
 from hearth.engine.extract.selection.controls import (
     Choice,
     Labels,
@@ -19,7 +20,6 @@ from hearth.engine.extract.selection.controls import (
 )
 from hearth.engine.extract.selection.disclosure import disclosed_choice
 from hearth.engine.extract.selection.items import ItemScopes, disclosure_button
-from hearth.engine.result_cards import CARD_ITEM, CARD_LIST
 from hearth.engine.snapshot.page import Node, PageSnapshot, _with_children, text_content, walk
 
 _PREFIX = "Current selections: "

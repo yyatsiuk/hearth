@@ -3,7 +3,7 @@
 import re
 from urllib.parse import urlsplit
 
-from hearth.engine.drawn_tables import row_cells, table_rows
+from hearth.engine.extract.drawn_tables import row_cells, table_rows
 from hearth.engine.extract.story_lists import is_article_body
 from hearth.engine.snapshot.page import Node, text_content, walk
 from hearth.engine.urls import clean_url

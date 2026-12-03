@@ -36,8 +36,7 @@ from hearth.engine.extract.place.own_words import (
     statements,
     widget_places,
 )
-from hearth.engine.snapshot.page import Node
-from hearth.engine.widgets import (
+from hearth.engine.extract.widgets import (
     HEADINGS,
     LABELS,
     REGIONS,
@@ -48,6 +47,7 @@ from hearth.engine.widgets import (
     marked,
     worded,
 )
+from hearth.engine.snapshot.page import Node
 
 WARNING = "own_place_withheld"
 _SKIPPED = frozenset(("head", "script", "style", "template", "noscript"))

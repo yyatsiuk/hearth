@@ -4,16 +4,18 @@ from dataclasses import replace
 
 from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.content import content_units, readable_text
-from hearth.engine.content_images import content_images
 from hearth.engine.detect.consent_dialog import has_page_body, without_consent
 from hearth.engine.detect.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.detect.verdict import detect, unreadable_body
-from hearth.engine.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.empty_app import empty_app
 from hearth.engine.empty_article import unrendered_article
-from hearth.engine.extract.distill import distill
+from hearth.engine.extract.content_images import content_images
+from hearth.engine.extract.distiller import distill
+from hearth.engine.extract.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.extract.markdown import page_markdown
+from hearth.engine.extract.page_completeness import INCOMPLETE, missing_content
+from hearth.engine.extract.page_dates import page_dates
 from hearth.engine.extract.place.facts import place_reading
 from hearth.engine.extract.place.own import WARNING as OWN_PLACE
 from hearth.engine.extract.place.own import own_place_page, withhold_own_place
@@ -25,8 +27,6 @@ from hearth.engine.extract.product.fulfillment import location_line
 from hearth.engine.extract.product.reading import literal, product_reading
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
-from hearth.engine.page_completeness import INCOMPLETE, missing_content
-from hearth.engine.page_dates import page_dates
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.table.coverage import drawing_warnings
 from hearth.engine.urls import clean_url

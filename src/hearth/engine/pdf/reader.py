@@ -17,7 +17,7 @@ from pypdfium2 import PdfiumError
 
 from hearth.config import paths
 from hearth.engine.content import content_units
-from hearth.engine.doc_stats import stats
+from hearth.engine.extract.doc_stats import stats
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.engine.pdf.columns import ordered as _ordered
 from hearth.engine.pdf.heading_series import HeadingSeries, cover_year_line, join_display_lines

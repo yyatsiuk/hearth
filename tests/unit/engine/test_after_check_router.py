@@ -20,7 +20,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine import Engine
 from hearth.engine.browser_recovery.reader import RecoveryRead
 from hearth.engine.direct import DirectClient
-from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.output.render import render_document

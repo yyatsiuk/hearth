@@ -1,6 +1,6 @@
 """Name a product region that has a heading and a demonstrably empty body slot."""
 
-from hearth.engine.collapsed_panels import has_following_body
+from hearth.engine.extract.collapsed_panels import has_following_body
 from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
 
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}

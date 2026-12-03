@@ -13,7 +13,7 @@ import hearth.daemon.app as app_module
 from hearth.config import PolicySettings, Settings
 from hearth.connected_browser.protocol import Hello, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser, _Reviewed
-from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine

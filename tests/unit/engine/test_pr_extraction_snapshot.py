@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from hearth.engine.extract.distill import distill
+from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.snapshot import page as snapshot
 from hearth.engine.snapshot.deferred import restore_hidden_styles

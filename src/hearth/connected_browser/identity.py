@@ -20,8 +20,7 @@ from hearth.connected_browser.identity_markers import generic_markers
 from hearth.connected_browser.identity_words import Kind, classify, identifying_attribute
 from hearth.engine.extract.place.own import withhold_own_place
 from hearth.engine.extract.place.own_words import SAVED_PLACE
-from hearth.engine.snapshot.page import Node, walk
-from hearth.engine.widgets import (
+from hearth.engine.extract.widgets import (
     HEADINGS,
     LABELS,
     REGIONS,
@@ -34,6 +33,7 @@ from hearth.engine.widgets import (
     worded,
     words,
 )
+from hearth.engine.snapshot.page import Node, walk
 
 MARKER = SAVED_PLACE
 

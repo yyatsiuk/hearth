@@ -12,8 +12,8 @@ from datetime import date, datetime
 from typing import Any
 
 from hearth.engine.extract.product.data import Item, elements, micro_item, objects, scalar
+from hearth.engine.extract.structured_data import ld_documents, ld_items, schema_types
 from hearth.engine.snapshot.page import PageSnapshot, text_content
-from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 
 _EDITORIAL = frozenset({"Article", "NewsArticle", "BlogPosting", "Report", "TechArticle"})
 _UNITS = {"HOUR": "an hour", "DAY": "a day", "WEEK": "a week", "MONTH": "a month", "YEAR": "a year"}

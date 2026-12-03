@@ -25,7 +25,7 @@ from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.status import setup_step
 from hearth.engine.detect.checks import PASSABLE_KINDS
-from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import AfterCheck as CheckHook
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions

@@ -1,6 +1,6 @@
 import pytest
 
-from hearth.engine.extract.distill import distill
+from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Mode, ScrapeOptions

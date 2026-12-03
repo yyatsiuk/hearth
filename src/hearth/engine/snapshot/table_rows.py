@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from hearth.engine.drawn_tables import header_row, is_table, row_cells, table_rows
+from hearth.engine.extract.drawn_tables import header_row, is_table, row_cells, table_rows
 from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
 
 ROW_LIMIT = 1200

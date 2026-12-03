@@ -23,9 +23,9 @@ from hearth.engine.extract.product.text_price import (
     main_heading,
     shows_price,
 )
+from hearth.engine.extract.structured_data import schema_types
 from hearth.engine.recovery import wayback
 from hearth.engine.snapshot.page import PageSnapshot, text_content
-from hearth.engine.structured_data import schema_types
 
 _MAX_OFFERS = 5
 # The page's data has no price for the item, yet its text shows amounts: they may be the

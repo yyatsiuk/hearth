@@ -15,7 +15,7 @@ from playwright.async_api import Error, Page
 
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.documents import from_snapshot
-from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.request_budget import current_budget

@@ -24,7 +24,7 @@ def _owner_paths(
     root: Node, inherited_reveal: bool
 ) -> tuple[dict[int, tuple[Node, ...]], frozenset[int], frozenset[int]]:
     # Snapshot imports frame capture; resolve its distiller dependency only at capture time.
-    from hearth.engine.extract.distill import _revealable  # noqa: PLC0415
+    from hearth.engine.extract.distiller import _revealable  # noqa: PLC0415
 
     owners: dict[int, tuple[Node, ...]] = {}
     protected: set[int] = set()

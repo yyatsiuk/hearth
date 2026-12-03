@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 
-from hearth.engine.drawn_tables import is_row
+from hearth.engine.extract.drawn_tables import is_row
 from hearth.engine.extract.selection.controls import Position, role, visible
 from hearth.engine.snapshot.page import Node, text_content, walk
 

@@ -101,7 +101,7 @@ _READER_FILES = (
     "reading/request_feedback.py",
     "output/abstract_access_phrases.txt",
     "engine/browser/ad_hosts.txt",
-    "engine/footer_phrases.txt",
+    "engine/extract/footer_phrases.txt",
     "engine/detect/verification_phrases.txt",
     "connected_browser/catalog.py",
     "connected_browser/identity_markers.py",

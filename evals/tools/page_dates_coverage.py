@@ -9,7 +9,7 @@ counts the documents whose `meta` has `published_time`, `modified_time`, either,
 
 `--evidence` prints, for each case with a date, the values extracted next to where the page
 states them (JSON-LD, meta tags, microdata, the Last-Modified header and date-like lines of
-the Markdown), for checking by hand. It needs a revision with `hearth.engine.page_dates`.
+the Markdown), for checking by hand. It needs a revision with `hearth.engine.extract.page_dates`.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def print_table(table: dict[str, Counter[str]]) -> None:
 
 
 def _stated(snapshot: PageSnapshot) -> list[str]:
-    from hearth.engine import page_dates as pd  # noqa: PLC0415
+    from hearth.engine.extract import page_dates as pd  # noqa: PLC0415
 
     lines = []
     names = set(pd.PUBLISHED_META + pd.MODIFIED_META)
@@ -103,7 +103,7 @@ def _stated(snapshot: PageSnapshot) -> list[str]:
 
 
 def evidence(cases: list[Case], root: Path) -> None:
-    from hearth.engine.page_dates import page_dates  # noqa: PLC0415
+    from hearth.engine.extract.page_dates import page_dates  # noqa: PLC0415
 
     for case in cases:
         document = replay(case, root)

@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from hearth.engine.drawn_tables import header_row, row_cells, table_rows
+from hearth.engine.extract.drawn_tables import header_row, row_cells, table_rows
 from hearth.engine.snapshot.page import Node, text_content, walk
 
 

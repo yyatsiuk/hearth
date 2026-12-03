@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from hearth.engine.adapters.github import parse_readme, target
-from hearth.engine.extract.distill import distill
+from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions

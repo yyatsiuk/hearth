@@ -11,8 +11,8 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
+from hearth.engine.extract.page_completeness import visible
 from hearth.engine.extract.selection.controls import hidden
-from hearth.engine.page_completeness import visible
 from hearth.engine.snapshot.page import Node, Rect, walk
 
 _SKIP_CONTAINERS = frozenset(
