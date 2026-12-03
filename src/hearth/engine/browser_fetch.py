@@ -7,7 +7,7 @@ import base64
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urldefrag, urljoin, urlsplit, urlunsplit
@@ -49,6 +49,13 @@ class BrowserRefused(PermissionError):
 def _too_large(cap: int, size: int | None) -> BodyTooLarge:
     found = f": the file is {size_text(size)} ({size:,} bytes)" if size is not None else ""
     return BodyTooLarge(f"Browser response exceeds size cap of {cap} bytes{found}")
+
+
+async def _detach_session(session: CDPSession) -> None:
+    try:
+        await _bounded_close(session.detach(), "browser session")
+    except Error as error:
+        log.debug("Fetch session already detached: %s", error)
 
 
 class _Request(BaseModel):
@@ -148,6 +155,14 @@ class BrowserFetch:
         return self._targets.closed_child_targets
 
     async def __aenter__(self) -> BrowserFetch:
+        try:
+            await self._setup()
+        except BaseException:
+            await _finish_cleanup(self._cleanup())
+            raise
+        return self
+
+    async def _setup(self) -> None:
         # Context routing also covers requests initiated by out-of-process iframe targets.
         await self.page.context.route("**/*", self._admit)
         await self.page.context.route_web_socket("**/*", self._websocket)
@@ -156,7 +171,14 @@ class BrowserFetch:
         self._main_frame = frame_tree["frameTree"]["frame"]["id"]
         browser = self.page.context.browser
         assert browser is not None
-        self._browser_session = await browser.new_browser_cdp_session()
+        # Chrome can attach before Playwright delivers the handle. Keep that reply alive
+        # across caller cancellation so the browser-wide session can still be detached.
+        opening = asyncio.create_task(browser.new_browser_cdp_session())
+        try:
+            self._browser_session = await asyncio.shield(opening)
+        except asyncio.CancelledError:
+            await _finish_cleanup(self._discard_attachment(opening))
+            raise
         info = await self.session.send("Target.getTargetInfo")
         await self._targets.block_shared_workers(
             self._browser_session, info["targetInfo"]["browserContextId"]
@@ -179,13 +201,23 @@ class BrowserFetch:
                 ]
             },
         )
-        return self
 
     async def __aexit__(self, *exc: object) -> None:
         self._site_done()
         if self._feedback and not self._observed and len(exc) > 1:
             self._feedback.failure(exc[1] if isinstance(exc[1], BaseException) else None)
         await _finish_cleanup(self._cleanup())
+
+    async def _discard_attachment(self, opening: asyncio.Task[CDPSession]) -> None:
+        async def detach() -> None:
+            try:
+                session = await opening
+                await session.detach()
+            except Error as error:
+                log.debug("Browser attachment already closed: %s", error)
+
+        if not await _bounded_close(detach(), "pending browser attachment") and self._abort:
+            await self._abort()
 
     async def _cleanup(self) -> None:
         # Keep admission active until the throwaway context can no longer issue requests.
@@ -199,22 +231,20 @@ class BrowserFetch:
         if not closed:
             log.error("Browser cleanup unverified; host admission remains held")
             return
-        try:
+        async with AsyncExitStack() as cleanup:
+            for session in (self._browser_session, self.session):
+                if session is not None:
+                    cleanup.push_async_callback(_detach_session, session)
+            cleanup.push_async_callback(self._release_main)
+            cleanup.push_async_callback(self._stop_tasks)
             await _bounded_close(self._targets.close(), "browser targets")
-            if self._tasks:
-                tasks = tuple(self._tasks)
-                for task in tasks:
-                    task.cancel()
-                await _bounded_close(self._join_tasks(tasks), "browser request tasks")
-        finally:
-            await self._release_main()
-        for session in [self.session, self._browser_session]:
-            if session is None:
-                continue
-            try:
-                await _bounded_close(session.detach(), "browser session")
-            except Error as error:
-                log.debug("Fetch session already detached: %s", error)
+
+    async def _stop_tasks(self) -> None:
+        if self._tasks:
+            tasks = tuple(self._tasks)
+            for task in tasks:
+                task.cancel()
+            await _bounded_close(self._join_tasks(tasks), "browser request tasks")
 
     async def _join_tasks(self, tasks: tuple[asyncio.Task[None], ...]) -> None:
         await asyncio.gather(*tasks, return_exceptions=True)

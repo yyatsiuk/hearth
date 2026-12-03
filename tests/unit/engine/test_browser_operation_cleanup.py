@@ -3,10 +3,10 @@
 import asyncio
 import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-from playwright.async_api import Error
+from playwright.async_api import Browser, BrowserContext, CDPSession, Error, Page
 
 from hearth.config import BrowserSettings
 from hearth.engine import browser as browser_module
@@ -300,6 +300,102 @@ async def test_stalled_fetch_context_retains_host_lease_until_browser_stops(
     reader._lease = Lease()
     await reader.__aexit__()
     assert active is not aborted
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_partial_fetch_setup_detaches_sessions(cancel: bool) -> None:
+    reached = asyncio.Event()
+
+    async def send(method: str, params: object = None) -> dict:
+        if method == "Page.getFrameTree":
+            return {"frameTree": {"frame": {"id": "frame"}}}
+        if method == "Target.getTargetInfo":
+            return {"targetInfo": {"browserContextId": "context"}}
+        if method == "Fetch.enable":
+            reached.set()
+            if cancel:
+                await asyncio.Future()
+            raise Error("Fetch.enable failed")
+        return {}
+
+    page_session, browser_session = Mock(spec=CDPSession), Mock(spec=CDPSession)
+    page_session.send.side_effect = send
+    page = Mock(spec=Page)
+    page.context = Mock(spec=BrowserContext)
+    page.context.new_cdp_session.return_value = page_session
+    page.context.browser = Mock(spec=Browser)
+    page.context.browser.new_browser_cdp_session.return_value = browser_session
+    fetch = BrowserFetch(page, SimpleNamespace(), "https://example-forum.com")
+
+    async def read() -> None:
+        async with fetch:
+            pytest.fail("Setup failed before entering the read")
+
+    task = asyncio.create_task(read())
+    await asyncio.wait_for(reached.wait(), 1)
+    if cancel:
+        task.cancel()
+    with pytest.raises(asyncio.CancelledError if cancel else Error):
+        await task
+    browser_session.detach.assert_awaited_once()
+    page_session.detach.assert_awaited_once()
+    page.context.close.assert_awaited_once()
+
+
+async def test_fetch_detaches_sessions_even_when_target_cleanup_fails() -> None:
+    fetch = BrowserFetch(
+        SimpleNamespace(context=SimpleNamespace(close=AsyncMock())),
+        SimpleNamespace(),
+        "https://example-forum.com",
+    )
+    fetch._targets.close = AsyncMock(side_effect=RuntimeError("target cleanup failed"))
+    fetch.session, fetch._browser_session = Mock(spec=CDPSession), Mock(spec=CDPSession)
+
+    with pytest.raises(RuntimeError, match="target cleanup failed"):
+        await fetch.__aexit__()
+    fetch._browser_session.detach.assert_awaited_once()
+    fetch.session.detach.assert_awaited_once()
+
+
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_cancelled_browser_attachment_collects_handle_or_stops_owner(
+    monkeypatch: pytest.MonkeyPatch, stalled: bool
+) -> None:
+    monkeypatch.setattr(browser_module, "_CLOSE_TIMEOUT_S", 0.05)
+    attached, deliver = asyncio.Event(), asyncio.Event()
+    browser_session = Mock(spec=CDPSession)
+
+    async def open_session() -> CDPSession:
+        attached.set()  # Chrome has created the session, but its handle is still in transit.
+        await deliver.wait()
+        return browser_session
+
+    page = Mock(spec=Page)
+    page.context = Mock(spec=BrowserContext)
+    page.context.new_cdp_session.return_value.send.return_value = {
+        "frameTree": {"frame": {"id": "f"}}
+    }
+    page.context.browser = Mock(spec=Browser)
+    page.context.browser.new_browser_cdp_session.side_effect = open_session
+    abort = AsyncMock(return_value=True)
+    fetch = BrowserFetch(page, SimpleNamespace(), "https://example-forum.com", abort=abort)
+
+    task = asyncio.create_task(fetch.__aenter__())
+    try:
+        await asyncio.wait_for(attached.wait(), 1)
+        task.cancel()
+        if not stalled:
+            deliver.set()
+        done, _ = await asyncio.wait({task}, timeout=1)
+        assert task in done and task.cancelled()
+        if stalled:
+            abort.assert_awaited_once()
+        else:
+            browser_session.detach.assert_awaited_once()
+            abort.assert_not_awaited()
+    finally:
+        deliver.set()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_abort_quarantines_manager_when_headless_driver_stop_stalls(monkeypatch) -> None:
