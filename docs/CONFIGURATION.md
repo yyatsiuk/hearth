@@ -38,9 +38,14 @@ Everything works without a config file. The settings most people touch:
 Runtime state defaults to `~/.hearth`. Set `HEARTH_HOME` to run an isolated instance.
 Settings are read in this order: constructor arguments, `HEARTH_*` environment variables,
 `$HEARTH_HOME/config.toml`, then the defaults below. Nested environment keys use `__`, for
-example `HEARTH_SEARCH__SEARXNG_URL=http://127.0.0.1:8081`. Run `hearth daemon stop` after
-changing configuration. A successful stop waits for that daemon's Chrome processes to
-exit. The next call starts a daemon with the new settings. `hearth doctor --quick`
+example `HEARTH_SEARCH__SEARXNG_URL=http://127.0.0.1:8081`.
+
+A running daemon checks the machine policy file and `config.toml` before it admits each
+request. When either changed, it reloads them and applies the host rules (`[[policy]]`,
+`[policy_defaults]`) and the `[crawl]` limits `max_host_concurrency` and `min_host_interval_s` at once. Do not rely on a running
+daemon for any other setting, or for a changed environment variable: run
+`hearth daemon stop` after changing it. A successful stop waits for that daemon's Chrome
+processes to exit. The next call starts a daemon with the new settings. `hearth doctor --quick`
 includes a line with the PIDs and termination command for abandoned hearth or pytest
 browser profiles that it can identify.
 
@@ -59,7 +64,7 @@ timeout_s = 40               # attempt budget; cleanup uses the outer request re
 profile = "fresh"            # persistent keeps only dedicated recovery cookies between runs
 
 [browser_http]
-enabled = false              # requires `uv sync --extra browser-http`
+enabled = false              # needs the browser-http extra, see BROWSER_HTTP.md
 timeout_s = 8                # one browser-like HTTP attempt after a typed URL meets a bot wall
 
 [http_first]
@@ -381,7 +386,7 @@ it does when a spot check (every `spot_check_every`-th HTTP read, read again in 
 the background) disagrees. Such a page says `html via plain HTTP` in its header and has
 `meta.html_source = "http_first"`; `browser_http=false` (CLI `--no-browser-http`) always
 renders. Batches and `evidence` calls use it (see Evidence reads); crawls, evals,
-deep-search glances, full mode, screenshots, `wait_for`, images, URL fragments, hosts with a
+deep-search glances, full mode, screenshots, images, URL fragments, hosts with a
 pass and hosts whose policy has `retry_on_block = false` do not, and neither do calls that
 select the public-HTML path
 (`browser_http=true` or `[browser_http] public_html`). The per-host record lives in the

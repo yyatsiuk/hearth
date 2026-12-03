@@ -49,8 +49,10 @@ search engine; `hearth doctor --quick` skips the live search queries.
 
 ## Daemon
 
-- **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
-  daemon with the new settings.
+- **Config changes do nothing.** A running daemon applies only changed host rules and
+  the two `[crawl]` host limits by itself. Run `hearth daemon stop` for any other setting or an
+  environment variable; the next call starts a fresh daemon with the new settings.
+  [Settings](CONFIGURATION.md#settings)
 - **A hearth Chrome is still running.** `hearth doctor --quick` lists abandoned hearth
   browser processes it can identify, with the command to stop them.
 - **Logs.** `hearth daemon logs --lines 50`, or the files in `~/.hearth/logs/`.
