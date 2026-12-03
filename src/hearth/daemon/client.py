@@ -39,7 +39,8 @@ from hearth.daemon.sockets import paths
 from hearth.egress.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.tools.caller import replying
-from hearth.tools.reply import Reply, ServiceError, ToolCatalog
+from hearth.tools.reply import Reply, ToolCatalog
+from hearth.tools.service_errors import ServiceError
 from hearth.tools.sets import ToolSet
 
 __all__ = ["ServiceClient", "ServiceError", "catalog_once"]

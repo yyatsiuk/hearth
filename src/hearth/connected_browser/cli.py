@@ -74,7 +74,7 @@ def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
     from hearth.connected_browser.install import install, uninstall  # noqa: PLC0415
     from hearth.setup.config import ConfigFile  # noqa: PLC0415
     from hearth.setup.files import setup_lock  # noqa: PLC0415
-    from hearth.tools.reply import DaemonUnavailable, ServiceError  # noqa: PLC0415
+    from hearth.tools.service_errors import DaemonUnavailable, ServiceError  # noqa: PLC0415
 
     enabled = state is Access.ON
     if not enabled and chrome_user_data_dir is not None:

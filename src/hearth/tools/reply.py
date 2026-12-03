@@ -9,16 +9,6 @@ from hearth.models import Frozen
 from hearth.tools.sets import ToolSet
 
 
-class DaemonUnavailable(RuntimeError):
-    """A normal client-visible startup or transport failure."""
-
-
-class ServiceError(RuntimeError):
-    def __init__(self, message: str, status: int | None = None) -> None:
-        super().__init__(message)
-        self.status = status
-
-
 class ReplyCall(Frozen):
     cwd: str
     arguments: dict[str, Any]

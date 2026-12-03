@@ -30,7 +30,8 @@ from hearth.models import (
     ScrapeOptions,
     TimeRange,
 )
-from hearth.tools.reply import DaemonUnavailable, ReplyCall, ServiceError
+from hearth.tools.reply import ReplyCall
+from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 from hearth.tools.sets import ToolSet
 from hearth.unlock.cli import register as register_unlock
 

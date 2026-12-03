@@ -37,7 +37,7 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
-from hearth.tools.reply import ServiceError
+from hearth.tools.service_errors import ServiceError
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 

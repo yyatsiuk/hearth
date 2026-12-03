@@ -31,7 +31,7 @@ from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup.agents import pinned_set, registered_tool_sets
 from hearth.setup.files import docker_problem
 from hearth.setup.stray_chrome import stray_pids
-from hearth.tools.reply import ServiceError
+from hearth.tools.service_errors import ServiceError
 
 # A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
 _OCR_CHECK_S = 90.0

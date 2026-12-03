@@ -26,7 +26,7 @@ from hearth.daemon.schemas import (
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.search import SearxngClient
 from hearth.search.fusion import EngineList
-from hearth.tools.reply import ServiceError
+from hearth.tools.service_errors import ServiceError
 from tests.support.fake_engine import page
 from tests.unit.test_evidence_read_daemon import client, eventually
 

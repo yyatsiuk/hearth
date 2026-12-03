@@ -28,7 +28,8 @@ from hearth.reading.window import NAMED_PACING_S
 from hearth.search.parsing import site_filter
 from hearth.search.result_copies import collapse
 from hearth.text.urls import with_https
-from hearth.tools.reply import Reply, ServiceError
+from hearth.tools.reply import Reply
+from hearth.tools.service_errors import ServiceError
 
 log = logging.getLogger(__name__)
 # Past `wait_s`, for a reply already on its way: the daemon ends its reads by `wait_s` itself.

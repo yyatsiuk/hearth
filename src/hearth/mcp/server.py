@@ -12,7 +12,8 @@ from hearth import __version__
 from hearth.config import Settings
 from hearth.config.daemon_paths import paths
 from hearth.mcp.packaged_catalog import packaged_catalog
-from hearth.tools.reply import DaemonUnavailable, ReplyCall, ServiceError, ToolCatalog
+from hearth.tools.reply import ReplyCall, ToolCatalog
+from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 from hearth.tools.sets import ToolSet, instructions
 
 

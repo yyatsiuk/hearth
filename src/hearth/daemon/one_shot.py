@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from hearth.daemon.client import ServiceClient, _request_once
-from hearth.tools.reply import ServiceError
+from hearth.tools.service_errors import ServiceError
 
 if TYPE_CHECKING:
     from hearth.models import Frozen

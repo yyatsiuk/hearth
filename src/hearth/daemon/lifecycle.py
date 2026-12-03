@@ -29,7 +29,7 @@ from hearth.daemon.schemas import Health
 from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity, unlink_owned
 from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
 from hearth.egress.http import BoundedTransport
-from hearth.tools.reply import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
+from hearth.tools.service_errors import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
 
 logger = logging.getLogger(__name__)
 

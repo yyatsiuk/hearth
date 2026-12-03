@@ -17,7 +17,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.models import SearchResponse, SearchResult
-from hearth.tools.reply import ServiceError
+from hearth.tools.service_errors import ServiceError
 from tests.unit.test_read_set import Engine, Script, urls
 
 # Spares this early keep the tests fast; the shipped default is in config.py.
