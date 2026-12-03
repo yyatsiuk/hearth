@@ -63,7 +63,8 @@ class Pricing:
         rest = rest[: max(posting_pay.READS - len(started), 0)]
         rest += posting_pay.unknown_wants(jobs, posting_pay.READS - len(started) - len(rest))
         self.wants.extend(rest)
-        await asyncio.gather(*(t for t in (self.early,) if t is not None), self._read(rest))
+        rounds = (self.early,) if self.early is not None else ()
+        await posting_pay.read_together(*rounds, self._read(rest))
         settled = posting_apply.settle(jobs, self.bodies, self.q, today)
         known = [
             j for j in settled if j.status == "match" and j.key not in {m.key for m in matching}

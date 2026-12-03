@@ -23,6 +23,7 @@ from hearth.jobs.near import closest
 from hearth.jobs.notes import notes
 from hearth.jobs.outcome import outcome
 from hearth.jobs.pages import Found
+from hearth.jobs.posting_pay import read_together
 from hearth.jobs.pricing import Pricing
 from hearth.jobs.series import matching_query
 from hearth.jobs.sources import BOARD_ORDER, GREENHOUSE_CONTENT, ORDER, SOURCES
@@ -51,15 +52,6 @@ _BEFORE_FEATURES = frozenset(
     )
 )
 type ReadPage = Callable[[ReadTarget], Awaitable[tuple[Document, PageSnapshot | None]]]
-
-
-async def _read_together(*reads: Awaitable[object]) -> None:
-    tasks = [asyncio.ensure_future(read) for read in reads]
-    try:
-        await asyncio.gather(*tasks)
-    except BaseException:
-        await cancel_and_join(tasks)
-        raise
 
 
 class _Run:
@@ -131,7 +123,7 @@ class _Run:
             if on_board is not None and any(k in self.found for k in BOARD_ORDER):
                 await on_board()
 
-        await _read_together(board(), *(self.one(key, url) for key, url in others))
+        await read_together(board(), *(self.one(key, url) for key, url in others))
 
     def _waiting(self, matched: int) -> list[tuple[str, str]]:
         """Sources whose last page names a next one worth reading, boards first."""
@@ -145,7 +137,7 @@ class _Run:
         """Further pages of sources whose last page said there are more, boards first."""
         waiting = self._waiting(matched)
         room = min(_READ_CAP - self.reads, _MORE_PAGES) if self.left() >= _MORE_ROOM_S else 0
-        await _read_together(*(self.one(key, url) for key, url in waiting[: max(room, 0)]))
+        await read_together(*(self.one(key, url) for key, url in waiting[: max(room, 0)]))
 
     def leftover(self, matched: int) -> None:
         """Name the next pages still worth reading that the call's caps left unread."""
