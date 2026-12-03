@@ -28,10 +28,10 @@ from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
+from hearth.output.warning_text import marked_incomplete
 from hearth.policy.gate import normalize_url
 from hearth.reading.focus import PDF_SEARCH, searching_pdf
 from hearth.shopping import STOCK_TTL_S, stock_bearing
-from hearth.warning_text import marked_incomplete
 
 type Table = Literal["documents", "searches"]
 # 4: PDFs cached before open tables and scripts were kept would stay flattened for a week.
@@ -94,10 +94,12 @@ def _page_window(document: Document) -> bool:
 # Data used during extraction and shared helpers that produce a stored reading.
 # Keep this explicit: a CLI or daemon-only change should not expire every page.
 _READER_FILES = (
+    "output/abstract_preview.py",
+    "output/withheld_content.py",
     "text/urls.py",
     "unlock/plain_window.py",
     "reading/request_feedback.py",
-    "engine/abstract_access_phrases.txt",
+    "output/abstract_access_phrases.txt",
     "engine/ad_hosts.txt",
     "engine/footer_phrases.txt",
     "engine/detect/verification_phrases.txt",
@@ -126,7 +128,7 @@ _READER_FILES = (
     "shopping.py",
     "text/statute.py",
     "text/text_cut.py",
-    "warning_text.py",
+    "output/warning_text.py",
 )
 # When installed, the travel hooks enrich ordinary page reads with extracted fares and rooms.
 _OPTIONAL_READER_INPUTS = (

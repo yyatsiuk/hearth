@@ -27,9 +27,9 @@ from hearth.output.document import (
 from hearth.output.paging import _slice
 from hearth.output.saved_body import html_at_pdf_address, writes_body
 from hearth.output.sections import section_document
+from hearth.output.warning_text import compact_warning
 from hearth.search.output import render_batch_search, render_search
 from hearth.tools.caller import arg, command, words
-from hearth.warning_text import compact_warning
 
 __all__ = [
     "CRAWL_INLINE",

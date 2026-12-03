@@ -24,6 +24,12 @@ from hearth.output.saved_body import html_at_pdf_address, writes_body
 from hearth.output.sections import locate, render_outline, section_view, sections
 from hearth.output.table_hints import next_row, row_hints
 from hearth.output.untrusted_line import untrusted_line
+from hearth.output.warning_text import (
+    ABSTRACT_PREVIEW,
+    UNFILLED_VALUES,
+    explanation,
+    marked_incomplete,
+)
 from hearth.policy.host_pause import RATE_LIMIT_STEP, reported_pause
 from hearth.reading.continuation import full_requested, next_read
 from hearth.reading.focus import PDF_SEARCH
@@ -33,7 +39,6 @@ from hearth.shopping import remote_shop_note
 from hearth.structured.tree import exact_path
 from hearth.temporal import document_dates, document_period, requested_period
 from hearth.tools.caller import arg, command, scrape_step, sizing, words
-from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation, marked_incomplete
 
 
 def _line(value: str) -> str:

@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 from hearth.engine.detect.verdict import LOADING_TEXT
 from hearth.engine.snapshot.model import Node
-from hearth.warning_text import INCOMPLETE
+from hearth.output.warning_text import INCOMPLETE
 
 __all__ = ["EMPTY_RESULT", "INCOMPLETE", "PENDING_MAIN", "missing_content", "visible"]
 

@@ -7,7 +7,7 @@ from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.shell import shell_reading
 from hearth.engine.value_slots import unfilled_value
 from hearth.models import Document
-from hearth.warning_text import UNFILLED_VALUES
+from hearth.output.warning_text import UNFILLED_VALUES
 
 # A meta refresh sends the browser elsewhere; the plain read would keep the interstitial.
 _META_REFRESH = re.compile(rb"<meta[^>]+http-equiv\s*=\s*[\"']?refresh", re.I)

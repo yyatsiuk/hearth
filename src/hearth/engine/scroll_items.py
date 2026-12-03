@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from hearth.warning_text import INCOMPLETE
+from hearth.output.warning_text import INCOMPLETE
 
 
 @dataclass(frozen=True, slots=True)

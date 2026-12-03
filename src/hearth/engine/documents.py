@@ -30,10 +30,10 @@ from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot.model import Node, PageSnapshot, walk
 from hearth.engine.table.coverage import drawing_warnings
 from hearth.engine.urls import clean_url
-from hearth.engine.withheld_content import access_warnings
 from hearth.models import Diagnostics, Document, ScrapeOptions
+from hearth.output.warning_text import UNFILLED_VALUES
+from hearth.output.withheld_content import access_warnings
 from hearth.registry import rewrite
-from hearth.warning_text import UNFILLED_VALUES
 
 
 def metadata(snapshot: PageSnapshot) -> dict[str, str]:

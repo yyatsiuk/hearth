@@ -3,7 +3,7 @@
 from importlib.resources import files
 
 from hearth.output.sections import fence_after_line, sections, strip_links
-from hearth.warning_text import ABSTRACT_PREVIEW
+from hearth.output.warning_text import ABSTRACT_PREVIEW
 
 
 def _words(text: str) -> str:
@@ -12,7 +12,7 @@ def _words(text: str) -> str:
 
 _PHRASES = tuple(
     tuple(_words(field) for field in line.split("|"))
-    for line in files("hearth.engine")
+    for line in files("hearth.output")
     .joinpath("abstract_access_phrases.txt")
     .read_text("utf-8")
     .splitlines()

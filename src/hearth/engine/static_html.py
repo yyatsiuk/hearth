@@ -16,8 +16,8 @@ from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.own_place import own_place_page
 from hearth.engine.page_dates import page_dates
 from hearth.engine.urls import clean_url
-from hearth.engine.withheld_content import access_warnings
 from hearth.models import Diagnostics, Document, ScrapeOptions
+from hearth.output.withheld_content import access_warnings
 
 # Bound both the tokenizer's input and the tree handed to recursive Markdown rendering.
 _MAX_NODES = 8_192

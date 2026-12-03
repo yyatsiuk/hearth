@@ -14,9 +14,9 @@ from hearth.engine import Engine
 from hearth.engine.signed_in import SignedIn, signed_in_scope
 from hearth.engine.still_loading import WARNING
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
+from hearth.output.warning_text import UNFILLED_VALUES
 from hearth.request_context import glance
 from hearth.tools.caller import Surface
-from hearth.warning_text import UNFILLED_VALUES
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_http_first_router import Site, browser_document
 
