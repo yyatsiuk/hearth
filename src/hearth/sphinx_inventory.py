@@ -12,8 +12,10 @@ from urllib.parse import urljoin
 __all__ = ["inventory_pages"]
 
 HEADER = b"# Sphinx inventory version 2"
-# Sphinx's own line grammar: name, domain:role, priority, uri, display name.
-LINE = re.compile(r"(.+?)\s+(\S+)\s+(-?\d+)\s+?(\S*)\s+(.*)")
+# Sphinx's own line grammar: name, domain:role, priority, uri, display name. The name must end
+# on a non-blank character and the separators are possessive, so a line of blanks cannot be
+# split in many ways: the plain `(.+?)\s+` form cost 0.06 s per 4 KB line (200 lines: 13.7 s).
+LINE = re.compile(r"(.*?\S)\s++(\S++)\s++(-?\d++)\s++(\S*+)\s++(.*)")
 MAX_LINE = 4096
 
 

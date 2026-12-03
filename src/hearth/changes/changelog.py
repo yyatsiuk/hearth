@@ -29,7 +29,10 @@ _POINTER = re.compile(
 )
 _SEGMENT = re.compile(r"[\w.@+ -]+", re.ASCII)
 _HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(.+)")
-_VERSION = re.compile(r"(?:(?:release|version)\s+)?\[?v?(\d+(?:\.\d+)+[\w.+-]*)(?=\]|\s|$)", re.I)
+# Possessive groups: `(?:\.\d+)+` and `[\w.+-]*` overlap, so backtracking was quadratic on a long
+# "1.1.1.1...!" heading (50 KB took 12.7 s). The lookahead's characters are outside both classes,
+# so giving characters back never produced a match; the possessive form matches the same text.
+_VERSION = re.compile(r"(?:(?:release|version)\s+)?\[?v?(\d+(?:\.\d+)++[\w.+-]*+)(?=\]|\s|$)", re.I)
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 
 

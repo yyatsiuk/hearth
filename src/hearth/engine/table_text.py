@@ -17,6 +17,7 @@ from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import DocumentCache, Gatekeeper
+from hearth.private_files import private_directory
 from hearth.read_focus import Export, Focus, current_focus, table_export, table_url
 from hearth.request_budget import current_budget
 
@@ -78,7 +79,7 @@ async def downloaded_rows(
     if focus is not None and focus.deadline is not None:
         deadline = min(deadline, focus.deadline)
     root = hearth_home() / "run" / "tables"
-    root.mkdir(parents=True, exist_ok=True)
+    private_directory(root)
     budget = current_budget.get()
     meta = {**document.meta, "focused_read": "true", "table_lookup": "true"}
     async with AsyncExitStack() as stack:

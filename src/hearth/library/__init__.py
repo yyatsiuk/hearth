@@ -7,6 +7,7 @@ from pathlib import Path
 
 from hearth.caller import words
 from hearth.config import LibrarySettings
+from hearth.document_output import _delimiters
 from hearth.library.index import Hit, LibraryIndex, SearchHits
 from hearth.library.layout import Mirror, current, enforce_budget, pinned, prune, write_guide
 
@@ -32,6 +33,10 @@ def maintain(library: Path, settings: LibrarySettings, keep: Path | None = None)
     return live
 
 
+def _flat(text: str, limit: int) -> str:
+    return " ".join(text.split())[:limit]
+
+
 def render_hits(query: str, result: SearchHits, library: Path) -> str:
     hits = result.hits
     lines: list[str] = []
@@ -54,13 +59,19 @@ def render_hits(query: str, result: SearchHits, library: Path) -> str:
             "Search the web with hearth search WORDS.",
         )
     lines += [f"{len(hits)} sections for {query!r} in {library} (read only the listed lines):", ""]
+    # Headings, addresses and snippets come from mirrored third-party pages. The block's
+    # token is what keeps them from forging a delimiter, so they are not rewritten inside it
+    # (a changed address opens the wrong page); only their line breaks are collapsed.
+    opening, closing = _delimiters("mirrored page text")
+    lines.append(opening)
     for number, hit in enumerate(hits, 1):
         lines += [
-            f"{number}. {hit.heading or hit.url}",
+            f"{number}. {_flat(hit.heading or hit.url, 200)}",
             f"   {hit.path}:{hit.first}-{hit.last}",
             f"   {hit.url}",
-            f"   {hit.snippet[:300]}",
+            f"   {_flat(hit.snippet, 300)}",
         ]
+    lines.append(closing)
     return "\n".join(lines)
 
 

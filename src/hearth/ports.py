@@ -20,6 +20,8 @@ class Admission(Frozen):
 
     allowed: bool
     reason: str | None = None
+    # DNS alone prevented admission. A stored redirect needs no network connection.
+    dns_unavailable: bool = False
     # False when the host's policy forbids a second attempt after a blocked response.
     retry_on_block: bool = True
     fallback: bool = True

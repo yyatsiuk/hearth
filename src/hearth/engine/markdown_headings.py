@@ -1,4 +1,4 @@
-"""Heading titles without publishing controls. Compare destinations before emitting Markdown."""
+"""Remove publishing controls while their block position and link destination are still known."""
 
 import re
 from collections.abc import Iterator
@@ -11,15 +11,40 @@ from hearth.engine.urls import clean_url
 
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _MARKS = frozenset({"¶", "#", "§", "🔗", "🔗︎", "🔗️"})
+_PROSE_BLOCKS = {"p", "li", "td", "th", "dt", "dd"}
+_INLINE_WRAPPERS = {
+    "abbr",
+    "b",
+    "bdi",
+    "bdo",
+    "del",
+    "em",
+    "font",
+    "i",
+    "ins",
+    "mark",
+    "s",
+    "small",
+    "span",
+    "strong",
+    "u",
+}
 _PERMALINK_CLASSES = {"headerlink", "hash-link", "permalink"}
 _NOTE_ROLES = {"doc-noteref", "doc-backlink", "doc-biblioref"}
 # An unlinked suffix can be a decoration too. Keep the hash in C# and the sign in § 7.
 _SUFFIX = re.compile(r"(?:[¶🔗][\ufe0e\ufe0f]?|(?<=\s)[#§])$")
 
 
+def _page_address(url: str) -> str:
+    parts = urlsplit(url)
+    port = ":443" if parts.scheme == "https" else ":80"
+    return parts._replace(netloc=parts.netloc.removesuffix(port), path=parts.path or "/").geturl()
+
+
 def document_page(url: str) -> str:
     """Compare with the document or frame URL, even when a base element redirects links."""
-    return (clean_url(url) or url).partition("#")[0]
+    clean = clean_url(url)
+    return _page_address(clean.partition("#")[0]) if clean else url.partition("#")[0]
 
 
 def _is_title(node: ContentNode) -> bool:
@@ -39,6 +64,7 @@ def _target(node: ContentNode, base: str, page: str) -> tuple[str | None, bool]:
     path, _, fragment = href.partition("#")
     edit = False
     if "?" in path:
+        path = _page_address(path)
         target = urlsplit(path)
         fields = dict(parse_qsl(target.query))
         # MediaWiki can use its script, the article URL itself, or a section edit route.
@@ -51,7 +77,8 @@ def _target(node: ContentNode, base: str, page: str) -> tuple[str | None, bool]:
                 or "section" in fields
             )
         )
-    return unquote(fragment) if path == page else None, edit
+    same = path == page or _page_address(path) == page
+    return unquote(fragment) if same else None, edit
 
 
 def _anchors(node: ContentNode) -> Iterator[str]:
@@ -60,6 +87,42 @@ def _anchors(node: ContentNode) -> Iterator[str]:
             yield anchor
     for child in node.children:
         yield from _anchors(child)
+
+
+def _mark_text(node: ContentNode) -> str:
+    if node.tag == "#text":
+        return node.text
+    if node.tag in {"br", "wbr"}:
+        return " "
+    if node.tag in _INLINE_WRAPPERS or node.tag in {"code", "kbd", "samp"}:
+        return "".join(_mark_text(c) for c in node.children)
+    # An image, reference or other embedded item gives the link more than a text mark.
+    return "\ufffc"
+
+
+def _trim_block_edge(node: ContentNode, base: str, page: str, step: int) -> ContentNode | None:
+    """None for whitespace only, otherwise the block with a single edge permalink removed."""
+    for i in range(len(node.children))[::step]:
+        child = node.children[i]
+        if child.tag in {"br", "wbr"} or (child.tag == "#text" and not child.text.strip()):
+            continue
+        if child.tag in _INLINE_WRAPPERS or (child.tag == "a" and "href" not in child.attrs):
+            trimmed = _trim_block_edge(child, base, page, step)
+            if trimmed is None:
+                continue
+            if trimmed is child:
+                return node
+            return replace(node, children=(*node.children[:i], trimmed, *node.children[i + 1 :]))
+        if child.tag == "a":
+            label = "".join(_mark_text(c) for c in child.children).replace("\u200b", "").strip()
+            if (
+                label in _MARKS
+                and "#" in child.attrs.get("href", "")
+                and _target(child, base, page)[0] is not None
+            ):
+                return replace(node, children=(*node.children[:i], *node.children[i + 1 :]))
+        return node
+    return None
 
 
 def _title_inline(
@@ -142,10 +205,23 @@ def _adjacent(
     return found
 
 
-def heading_children(node: ContentNode, base: str, page: str) -> ContentNode:
-    """Clean direct titles and their sibling controls without crossing into a paragraph."""
+def clean_block_controls(node: ContentNode, base: str, page: str) -> ContentNode:
+    """Clean prose edges and direct headings before the emitter can flatten their links."""
     if not node.children:
         return node
+    if node.tag in _PROSE_BLOCKS:
+        for step in (1, -1):
+            node = _trim_block_edge(node, base, page, step) or node
+    elif node.tag == "div" and (anchor := node.attrs.get("id")):
+        # RFC listings put the permalink beside the pre, pointing to their shared wrapper.
+        parts = [c for c in node.children if c.tag != "#text" or c.text.strip()]
+        if (
+            len(parts) == 2
+            and parts[0].tag == "pre"
+            and parts[1].tag == "a"
+            and _target(parts[1], base, page)[0] == anchor
+        ):
+            return _trim_block_edge(node, base, page, -1) or node
     children = [
         c for c in node.children if "mw-editsection" not in c.attrs.get("class", "").split()
     ]
@@ -185,4 +261,4 @@ def heading_fragment(node: ContentNode, base: str, page: str) -> ContentNode:
         children = tuple(heading_fragment(c, base, page) for c in node.children)
         if any(c is not old for c, old in zip(children, node.children, strict=True)):
             node = replace(node, children=children)
-    return heading_children(node, base, page)
+    return clean_block_controls(node, base, page)

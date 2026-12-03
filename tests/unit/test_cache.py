@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 from hearth import cache as cache_module
+from hearth import cache_maintenance
 from hearth.cache import SQLiteCache, document_key
 from hearth.config import CacheSettings
+from hearth.engine.table_store import TableSource, TableStore
 from hearth.models import (
     Diagnostics,
     Document,
@@ -30,6 +32,90 @@ def document(**updates: object) -> Document:
         }
         | updates
     )
+
+
+async def test_clear_discards_published_table_and_preserves_pinned_read(tmp_path: Path) -> None:
+    cache = SQLiteCache()
+    doc = document(fetched_at=datetime.now(UTC))
+    store = TableStore(doc.url, cache.settings)
+    source = TableSource(
+        final_url=doc.url, hops=(doc.url,), fetched_at=doc.fetched_at, encoding="utf-8", kind="text"
+    )
+    body = tmp_path / "body"
+    body.write_bytes(b"site,rate\nElm,27")
+    await store.publish(body, source)
+    await cache.put(doc.url, ScrapeOptions(), doc)
+    pinned = tmp_path / "pinned"
+    assert await store.pin(pinned, ScrapeOptions(), 0) == source
+    async with store.downloading():
+        stripe = store.root / (store.key[:2] + ".lock")
+        inode = stripe.stat().st_ino
+        await cache.clear()
+        assert not store.entry.exists()
+        assert stripe.stat().st_ino == inode
+    assert await cache.get(doc.url, ScrapeOptions()) is None
+    assert pinned.read_bytes() == body.read_bytes()
+    assert await store.pin(tmp_path / "next", ScrapeOptions(), 0) is None
+    await store.publish(body, source)
+    assert await store.pin(tmp_path / "next", ScrapeOptions(), 0) == source
+
+
+async def test_clearing_custom_database_leaves_adjacent_directories(tmp_path: Path) -> None:
+    cache = SQLiteCache(tmp_path / "custom.db")
+    other = tmp_path / "cache" / "tables" / "unrelated"
+    other.mkdir(parents=True)
+    await cache.clear()
+    assert other.is_dir()
+
+
+async def test_clear_marks_foreground_writer_for_maintenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = SQLiteCache(tmp_path / "cache.db")
+    connect = cache._connect
+    observed = []
+
+    def traced() -> sqlite3.Connection:
+        conn = connect()
+
+        def observe(sql: str) -> None:
+            if sql == "VACUUM":
+                with cache_maintenance.writer_probe(cache.path, lambda: False) as busy:
+                    observed.append(busy())
+
+        conn.set_trace_callback(observe)
+        return conn
+
+    monkeypatch.setattr(cache, "_connect", traced)
+    await cache.clear()
+    assert observed == [True]
+
+
+@pytest.mark.parametrize("read_input", [False, True], ids=["document", "input"])
+async def test_unusable_cache_directory_returns_miss(
+    tmp_path: Path, read_input: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    directory = tmp_path / "db"
+    cache = SQLiteCache(directory / "cache.db")
+    directory.rename(tmp_path / "old-db")
+    directory.touch()
+    doc = document()
+    if read_input:
+        assert await cache.input_for(doc.url, ScrapeOptions(), doc) is None
+    else:
+        assert await cache.get(doc.url, ScrapeOptions()) is None
+    assert caplog.text.count("cache_unusable") == 1
+
+
+async def test_corrupt_row_falls_through_to_compatible_reading(tmp_path: Path) -> None:
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: 1002)
+    public = document(markdown="free reading")
+    paid = ScrapeOptions(fallback=True)
+    free = ScrapeOptions(fallback=False)
+    await cache.put(public.url, free, public)
+    cache._write("documents", document_key(public.url, paid), "{", 1001, 60)
+    hit = await cache.get(public.url, paid)
+    assert hit and hit.markdown == public.markdown
 
 
 async def test_keys_expiry_and_original_fetch_time(tmp_path: Path) -> None:

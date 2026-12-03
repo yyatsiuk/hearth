@@ -11,6 +11,8 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import IO
 
+from hearth.private_files import private_directory
+
 # A second local handle must not enter SQLite before the creating thread closes its fd.
 _create_lock = threading.Lock()
 
@@ -30,7 +32,7 @@ def _narrow(path: Path) -> None:
 
 def private_database(path: Path) -> Path:
     """Before any SQLite user connects, set the main file mode its WAL and SHM inherit."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    private_directory(path.parent)
     with _create_lock:
         try:
             _narrow(path)

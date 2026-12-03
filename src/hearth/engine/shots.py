@@ -16,6 +16,8 @@ from pathlib import Path
 
 from playwright.async_api import Error, Page
 
+from hearth.private_files import private_directory
+
 log = logging.getLogger(__name__)
 
 KEEP_S = 7 * 86400
@@ -92,7 +94,7 @@ async def capture_shots(page: Page, url: str, home: Path, budget_s: float) -> li
     await _prune(root)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     folder = root / f"{stamp}-{hashlib.sha256(url.encode()).hexdigest()[:10]}"
-    folder.mkdir(parents=True, exist_ok=True)
+    private_directory(folder)
     deadline = time.monotonic() + budget_s
     shots: list[Shot] = []
     try:

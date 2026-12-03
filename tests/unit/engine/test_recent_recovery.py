@@ -112,6 +112,22 @@ def reader(monkeypatch: pytest.MonkeyPatch, site: Site) -> Engine:
     return engine
 
 
+@pytest.mark.parametrize(
+    ("first", "next_selector"), [("#missing", None), (None, "#ready"), ("#missing", "#ready")]
+)
+async def test_recovery_receipt_requires_the_same_selector(
+    monkeypatch: pytest.MonkeyPatch, site: Site, first: str | None, next_selector: str | None
+) -> None:
+    async with reader(monkeypatch, site) as engine:
+        refused = await engine.scrape(URL, ScrapeOptions(wait_for=first))
+        assert refused.status == "blocked" and site.recoveries == [URL]
+        assert (await engine.scrape(URL, ScrapeOptions(wait_for=first))).cached
+        site.readable.add(URL)
+        second = await engine.scrape(URL, ScrapeOptions(wait_for=next_selector))
+        assert second.ok and not second.cached
+        assert site.pages == [URL, URL]
+
+
 @pytest.mark.parametrize("retry", [None, "0"], ids=["challenge", "rate-limit"])
 async def test_repeat_reports_first_failure_and_its_age_until_expiry(
     monkeypatch: pytest.MonkeyPatch, site: Site, advance: Callable[[float], None], retry: str | None

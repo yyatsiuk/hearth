@@ -10,7 +10,7 @@ from hearth.engine.delimited import declared, delimited
 from hearth.engine.detect import detect
 from hearth.engine.direct import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.documents import stats
-from hearth.engine.office import OfficeKind, office_kind, office_markdown
+from hearth.engine.office import OfficeKind, OfficeTooLarge, office_kind, office_markdown
 from hearth.engine.pdf import read_pdf, save_bytes
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.read_focus import searching_pdf
@@ -218,7 +218,11 @@ def _office_document(raw: RawResource, office: OfficeKind, base: Document) -> Do
                 "saved_path": str(save_bytes(raw, f".{office}")),
                 "block": BlockInfo(
                     kind="unreadable_office",
-                    evidence=f"{office} could not be parsed ({type(exc).__name__})",
+                    evidence=(
+                        f"{exc}, so it was not read"
+                        if isinstance(exc, OfficeTooLarge)
+                        else f"{office} could not be parsed ({type(exc).__name__})"
+                    ),
                     suggestion="Read the saved file with a suitable tool.",
                 ),
             }
