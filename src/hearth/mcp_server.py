@@ -10,11 +10,10 @@ from pydantic import ValidationError
 
 from hearth import __version__
 from hearth.config import Settings
-from hearth.daemon.client import ServiceError, catalog_once, reply_once
-from hearth.daemon.lifecycle import DaemonUnavailable
+from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, catalog_once, reply_once
+from hearth.daemon.packaged_catalog import packaged_catalog
+from hearth.daemon.paths import paths
 from hearth.daemon.reply_protocol import ReplyCall, ToolCatalog
-from hearth.daemon.tool_registry import catalog as packaged_catalog
-from hearth.tool_errors import could_not_complete
 from hearth.tool_sets import ToolSet, instructions
 
 
@@ -32,7 +31,12 @@ class _Server(MCPServer[None]):
 
     async def list_tools(self) -> list[Tool]:
         try:
-            catalog = await catalog_once(self._tool_set)
+            # A list must not start a daemon. An absent socket needs no HTTP transport.
+            catalog = (
+                await catalog_once(self._tool_set)
+                if paths().socket.exists()
+                else packaged_catalog(self._tool_set)
+            )
             tools = [Tool.model_validate(item) for item in catalog.tools]
         except (DaemonUnavailable, ServiceError, ValueError, OSError):
             catalog = packaged_catalog(self._tool_set)
@@ -48,6 +52,8 @@ class _Server(MCPServer[None]):
                 name, ReplyCall(cwd=str(Path.cwd()), arguments=arguments, tool_set=self._tool_set)
             )
         except (DaemonUnavailable, ServiceError, ValidationError, ValueError, OSError) as exc:
+            from hearth.tool_errors import could_not_complete  # noqa: PLC0415
+
             return CallToolResult(content=[TextContent(type="text", text=could_not_complete(exc))])
         notice = await self._catalog_notice(reply.catalog)
         if reply.tool_error:
