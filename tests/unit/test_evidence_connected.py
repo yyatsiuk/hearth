@@ -20,7 +20,7 @@ from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
 from tests.support.fake_engine import FakeEngine, page
 
-ORIGIN = "http://127.0.0.1:8080"
+ORIGIN = "http://shop.example:8080"
 URLS = tuple(f"{ORIGIN}/{letter}" for letter in "abcd")
 QUESTION = "What metal is used in the lunar relay?"
 TEXT = "The lunar relay is made of copper."
@@ -111,7 +111,7 @@ async def test_named_pages_get_two_serial_attempts_with_the_connected_reader(
         text = await ask(http, question=QUESTION, urls=urls)
     assert spy.calls == list(urls[:2])
     assert TEXT in text and "connected_browser" in text
-    assert "2 pages read" in text and "[3] 127.0.0.1 blocked (waf_generic)" in text
+    assert "2 pages read" in text and "[3] shop.example blocked (waf_generic)" in text
 
 
 @pytest.mark.parametrize(("any_site", "mcp"), [(False, True), (True, False)])
@@ -241,4 +241,4 @@ async def test_named_attempts_finish_inside_the_deadline_and_keep_the_public_res
             text = await ask(http, question=QUESTION, urls=[stuck, quick], wait_s=4)
         assert cancelled.is_set()
     assert TEXT in text and "1 page read" in text
-    assert "[1] 127.0.0.1 blocked (waf_generic)" in text
+    assert "[1] shop.example blocked (waf_generic)" in text

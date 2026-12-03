@@ -82,6 +82,12 @@ def test_builtin_rules_cover_private_services_without_blocking_public_domains() 
             "app.mercury.com",
             "healthy.kaiserpermanente.org",
             "www.onemedical.com",
+            # A www./app. entry covers its whole domain (hardening round 1).
+            "help.dropbox.com",
+            "mercury.com",
+            "www.box.com",  # app.box.com is listed, so box.com is covered
+            "127.0.0.1",
+            "intranet.local",
         )
     )
     assert not any(
@@ -89,14 +95,11 @@ def test_builtin_rules_cover_private_services_without_blocking_public_domains() 
         for host in (
             "www.google.com",
             "support.google.com",
-            "help.dropbox.com",
-            "www.box.com",
             "www.notion.com",
             "www.workday.com",
             "www.adp.com",
             "www.discover.com",
             "www.ally.com",
-            "mercury.com",
             "percy.notion.site",
             "www.uscis.gov",
         )
