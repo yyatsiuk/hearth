@@ -17,7 +17,7 @@ from hearth.answers.evidence.ranking import (
     lookup_snippets,
     offers,
 )
-from hearth.answers.evidence.records import RECORD_CHARS, named_record, record_text
+from hearth.answers.evidence.record_text import RECORD_CHARS, named_record, record_text
 from hearth.answers.evidence.sources import (
     Source,
     disagreement_witnesses,

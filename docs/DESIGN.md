@@ -1382,7 +1382,7 @@ number, the DOI); a record that does not match, or an empty OpenAlex list, is dr
 reply is the ordinary one. An empty shortage, recall, earthquake or Register list answers its
 question and stays.
 
-**How a record is shown** (`answers/evidence/records.py`). A list or a short record is shown whole; a
+**How a record is shown** (`answers/evidence/record_text.py`). A list or a short record is shown whole; a
 long one keeps its opening paragraphs, which carry its date, then the parts that hold the
 question's rarest words, words naming the record itself not counting; a heading travels with
 what follows it, a table row with its header, and the record's own date line stays once. A
