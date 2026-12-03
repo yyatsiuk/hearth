@@ -11,7 +11,9 @@ _LAUNCH_DIRECTORY = "_HEARTH_LAUNCH_DIRECTORY"
 
 def hearth_home() -> Path:
     """Directory for all runtime state."""
-    return Path(os.environ.get("HEARTH_HOME", "~/.hearth")).expanduser().absolute()
+    path = Path(os.environ.get("HEARTH_HOME", "~/.hearth")).expanduser()
+    # Socket identity hashes this spelling. Collapse ".." without dereferencing symlinks.
+    return Path(os.path.abspath(path))  # noqa: PTH100
 
 
 def configured_path(path: Path) -> Path:
