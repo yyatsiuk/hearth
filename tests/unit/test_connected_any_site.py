@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from hearth.config import Settings, catalog, protected
+from hearth.config import Settings
+from hearth.config.connected_browser import catalog, protected
 from hearth.connected_browser import quota
 from hearth.connected_browser.after_check import MET_CHECK, AfterCheck, _outcome
 from hearth.connected_browser.protocol import Authorize, Capture, Hello, SiteAccess
