@@ -9,7 +9,7 @@ from hearth.offers.cars.contracts import Provider
 
 _FAMILIES = (
     "marketplaces",
-    "classifieds",
+    "marketplaces.classifieds",
     "dealers",
     "retailers",
     "enthusiast",
@@ -26,8 +26,11 @@ def _load(*, require_all: bool) -> tuple[Provider, ...]:
     missing: list[str] = []
     for family in _FAMILIES:
         module = f"hearth.offers.cars.{family}"
-        if find_spec(module) is None:
-            missing.append(family)
+        parent, _, name = family.rpartition(".")
+        if (parent and find_spec(f"hearth.offers.cars.{parent}") is None) or find_spec(
+            module
+        ) is None:
+            missing.append(name)
             continue
         found.extend(cast("tuple[Provider, ...]", import_module(module).PROVIDERS))
     duplicates = [key for key, count in Counter(p.key for p in found).items() if count > 1]
