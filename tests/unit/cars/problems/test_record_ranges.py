@@ -1,8 +1,8 @@
 """A model-record topic over a year range answers with the problem-years table's columns."""
 
-from hearth.cars.problems import render_problems
-from hearth.cars.problems.models import ProblemReport, Year
 from hearth.daemon.offer_car_plan import plan
+from hearth.offers.cars.problems import render_problems
+from hearth.offers.cars.problems.models import ProblemReport, Year
 
 
 def _year(year: int, complaints: int, overview: int | None) -> Year:

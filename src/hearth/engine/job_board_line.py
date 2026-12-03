@@ -3,7 +3,7 @@
 An employer's job-boards.greenhouse.io page says "N jobs" and draws only the first group of
 its list; a question for "Software Engineer" was told the text read does not contain the word
 (2026-11-26). `offers` with kind `job` and an employer reads such a board through its own
-feed (`hearth.jobs.sources`): Greenhouse, Lever and SmartRecruiters in full, paged. Ashby is
+feed (`hearth.offers.jobs.sources`): Greenhouse, Lever and SmartRecruiters in full, paged. Ashby is
 left out: a large Ashby feed passes the reader's cap and cannot be read whole.
 """
 

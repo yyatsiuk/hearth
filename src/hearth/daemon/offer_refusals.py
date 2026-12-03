@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from weakref import WeakKeyDictionary
 
-from hearth.cars.source_reads import REMEMBERED_REFUSAL
 from hearth.config import paths
 from hearth.daemon.offer_refusal_horizon import HORIZON, RefusalHorizon
 from hearth.daemon.tool_support import current
 from hearth.models import Document
+from hearth.offers.cars.source_reads import REMEMBERED_REFUSAL
 from hearth.policy.gate import PolicyGate
 
 # The same window the daemon keeps an origin that refused both readers (recent_checks.py).

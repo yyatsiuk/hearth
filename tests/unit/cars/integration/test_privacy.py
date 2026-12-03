@@ -4,11 +4,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, ReadTarget, report_json
-from hearth.cars.registry import providers
-from hearth.cars.render import render
-from hearth.cars.service import research
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget, report_json
+from hearth.offers.cars.registry import providers
+from hearth.offers.cars.render import render
+from hearth.offers.cars.service import research
 
 _SELLER = "Jane Example"
 _PHONE = "202-555-0119"

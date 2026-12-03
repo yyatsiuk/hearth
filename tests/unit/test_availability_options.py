@@ -5,8 +5,8 @@ import pytest
 from pydantic import ValidationError
 
 from hearth import mcp_server
-from hearth.availability import Lookup, render_lookup
 from hearth.models import Document
+from hearth.offers.availability import Lookup, render_lookup
 from tests.support.reply_service import installed_replies
 
 

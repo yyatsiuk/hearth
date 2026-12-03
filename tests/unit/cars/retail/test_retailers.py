@@ -1,8 +1,8 @@
 from datetime import UTC, datetime
 
-from hearth.cars.contracts import Batch, CarQuery, Provider
-from hearth.cars.retailers import PROVIDERS
 from hearth.models import Document
+from hearth.offers.cars.contracts import Batch, CarQuery, Provider
+from hearth.offers.cars.retailers import PROVIDERS
 
 CARMAX, CARVANA = PROVIDERS
 MAX_INDEX = "https://www.carmax.com/cars/toyota/camry"

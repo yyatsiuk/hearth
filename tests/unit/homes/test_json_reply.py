@@ -4,9 +4,9 @@ import json
 
 from tests.unit.homes.fixtures import listing, query
 
-from hearth.homes.analysis import homes
-from hearth.homes.contracts import HomeReport
-from hearth.homes.export import report_json
+from hearth.offers.homes.analysis import homes
+from hearth.offers.homes.contracts import HomeReport
+from hearth.offers.homes.export import report_json
 
 
 def test_json_lists_each_page_once_and_keeps_every_claim() -> None:

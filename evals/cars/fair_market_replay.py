@@ -8,12 +8,12 @@ from decimal import Decimal
 from methodology import MarketFixture, synthetic_vin
 from transport import no_transport
 
-from hearth.cars.analysis.presentation import render_market
-from hearth.cars.contracts import CarQuery, ReadTarget, Report
-from hearth.cars.marketplaces.structured import InventoryDocument
-from hearth.cars.registry import require_providers
-from hearth.cars.service import research
 from hearth.models import Document
+from hearth.offers.cars.analysis.presentation import render_market
+from hearth.offers.cars.contracts import CarQuery, ReadTarget, Report
+from hearth.offers.cars.marketplaces.structured import InventoryDocument
+from hearth.offers.cars.registry import require_providers
+from hearth.offers.cars.service import research
 
 AT = datetime(2026, 11, 25, 18, tzinfo=UTC)
 SUBJECT = "https://www.autotrader.com/cars-for-sale/vehicle/100002"

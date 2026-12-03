@@ -4,8 +4,8 @@ from decimal import Decimal
 
 from tests.unit.homes.fixtures import listing, query
 
-from hearth.homes.analysis import homes
-from hearth.homes.check import Subject, nearest, standing
+from hearth.offers.homes.analysis import homes
+from hearth.offers.homes.check import Subject, nearest, standing
 
 ASKED = Subject(beds=2, price=Decimal(5200), baths=Decimal(2), sqft=1050)
 

@@ -6,12 +6,12 @@ from decimal import Decimal
 import pytest
 from tests.unit.jobs.fixtures import STAMP
 
-from hearth.cars.contracts import ReadTarget
-from hearth.cars.source_reads import REDIRECT_LEFT
-from hearth.jobs.pay import parse_pay, starts_below
-from hearth.jobs.pay_words import stated_pay
-from hearth.jobs.posting_pay import pay_from, why_not
 from hearth.models import BlockInfo, Document
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.cars.source_reads import REDIRECT_LEFT
+from hearth.offers.jobs.pay import parse_pay, starts_below
+from hearth.offers.jobs.pay_words import stated_pay
+from hearth.offers.jobs.posting_pay import pay_from, why_not
 
 
 @pytest.mark.parametrize(

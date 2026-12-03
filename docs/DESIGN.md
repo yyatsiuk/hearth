@@ -674,7 +674,7 @@ values, names a field the record lacks, and computes nothing it does not mark as
 
 ### US car sources
 
-The `hearth.cars` registry holds fixed provider families: retail inventory, classifieds,
+The `hearth.offers.cars` registry holds fixed provider families: retail inventory, classifieds,
 enthusiast and salvage auctions, official records, history report menus, value guides and
 manufacturer terms. Providers build and validate public addresses and project documents into
 claims that name their publisher, locator and read time. A VIN joins offers only when its check
@@ -942,8 +942,8 @@ index longer than 30 pages comes back as counts, failures and the path of the fu
 
 ### The offer kinds are optional
 
-The priced-offer kinds (`cars/`, `homes/`, `jobs/`, `products/`, `availability/`, `offers.py`,
-`cli_cars.py`, `cli_offers.py`, `daemon/offer_*.py`, `availability_types.py`) sit
+The priced-offer kinds (`offers/cars/`, `offers/homes/`, `offers/jobs/`, `offers/products/`, `offers/availability/`, `offers/__init__.py`,
+`offers/cli_cars.py`, `offers/cli_offers.py`, `daemon/offer_*.py`, `offers/availability_types.py`) sit
 behind one seam. The rest of `src/hearth`, the core, imports none of them, and
 `tests/unit/test_repo_rules.py` fails on such an import. `registry.py` imports `hearth.offers`
 by name and keeps what its `register()` returns: the `offers` tool and its dispatch, the
@@ -976,7 +976,7 @@ The offer kinds read public pages and site data with paid fallback off. They nev
 book, add to a cart or submit forms. Requests are paced per host and back off on rate limits.
 Car, housing, job and public product reads share a bounded pool per call (`daemon/offer_reads.PublicReads`);
 travel builds dated public requests. A row cites its source and read time. Contacts (agents, landlords, recruiters, sellers) are
-never kept. Add a kind in `offers.py`, map it in its daemon module and test it through
+never kept. Add a kind in `offers/__init__.py`, map it in its daemon module and test it through
 `server.call_tool`. [USAGE.md](USAGE.md#travel-availability) shows calls.
 
 ### Travel availability
@@ -996,7 +996,7 @@ Car kinds read the provider families of section 6 (US car sources). A call share
 across providers, two hosts at once and two spaced reads a host; a refusal ends that
 publisher's queue, is remembered ten minutes, and three in a row hold the publisher for 24
 hours (`car-refusals.json`). A model named with a variant word (Hybrid, PHEV, EV) reads the
-base model's pages first and keeps variant rows (`alternate.model_search`). A VIN joins a
+base model's pages first and keeps variant rows (`offers.cars.marketplaces.alternate.model_search`). A VIN joins a
 car's offers across platforms. Fair price fits advertised cash asks by model year, mileage
 and trim, needs 25 exact-mileage cars over a 20,000-mile span, reports its typical error, and
 names where its comparables came from. Depreciation takes one year or up to 11; NHTSA records
@@ -1004,8 +1004,8 @@ up to 12 model years a call. Auction sold comparables use confirmed sales only.
 
 ### Product offers
 
-`products/` answers what one product costs at several stores
-(`products.service.research(query, read) -> ProductReport`, kind `product`). Store search
+`offers/products/` answers what one product costs at several stores
+(`offers.products.service.research(query, read) -> ProductReport`, kind `product`). Store search
 pages (Walmart, Best Buy, Target, Newegg, B&H, Bing Shopping's organic grid) are read once,
 again with a second wording only when none showed the product. Identity decides every row: a
 stated model number must agree, otherwise the title must hold every word of the make and
@@ -1019,7 +1019,7 @@ default, because such a search lands in that account's history.
 
 ### Job postings
 
-`jobs/` answers job searches (`jobs.service.research(query, read) -> JobReport`, kind `job`).
+`offers/jobs/` answers job searches (`offers.jobs.service.research(query, read) -> JobReport`, kind `job`).
 With `employer` it reads the employer's board feed (Greenhouse, Ashby, Lever, SmartRecruiters,
 tried in that order, up to 24 MB as JSON), and it reads job sites (Indeed's first page,
 SimplyHired, Built In, USAJOBS, Remote OK). LinkedIn is never asked. Every query word must be
@@ -1028,7 +1028,7 @@ listed after. Pay is kept only as a posting states it, a ceiling apart from its 
 for shown rows without pay the posting itself is read (at most 8 reads). Listings join by
 number, or by employer, title and place; a site listing missing from a fully read board is
 left out, and closed postings are dropped and counted. Each source line says how many
-postings it states against how many were read (`jobs/lines.py`).
+postings it states against how many were read (`offers/jobs/lines.py`).
 
 ### US housing listings
 
@@ -1451,7 +1451,7 @@ src/hearth/
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension
   unlock/                passes; engine/plain_window.py opens the unlock window
-  offers.py, cars/, homes/, jobs/, products/, availability/   the optional offer kinds
+  offers/                the optional offer kinds
   daemon/              app, lifecycle, client, endpoints
   mcp_server.py, cli.py   the two front doors
   evalkit/             cases, capture, run, score, report, baselines

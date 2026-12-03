@@ -2,11 +2,11 @@ from datetime import UTC, datetime
 
 from tests.unit.cars.records.test_investigations import binary, catalog, record, zipped
 
-from hearth.cars.contracts import CarQuery
-from hearth.cars.official.investigations import ARCHIVE_URL, CATALOG_URL
-from hearth.cars.problems.analysis import year_row
-from hearth.cars.problems.investigations import fill_investigations
 from hearth.config import paths
+from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars.official.investigations import ARCHIVE_URL, CATALOG_URL
+from hearth.offers.cars.problems.analysis import year_row
+from hearth.offers.cars.problems.investigations import fill_investigations
 
 
 async def test_one_verified_release_for_multiple_years_and_no_unverified_zero():

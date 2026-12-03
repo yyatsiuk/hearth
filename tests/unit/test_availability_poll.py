@@ -10,11 +10,11 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import CDPSession
 
-from hearth.availability import Lookup, render_lookup
-from hearth.availability.responses import OfferResponses
-from hearth.availability.result import rate_limited
 from hearth.engine.snapshot.model import Node, PageSnapshot, Rect
 from hearth.models import Document
+from hearth.offers.availability import Lookup, render_lookup
+from hearth.offers.availability.responses import OfferResponses
+from hearth.offers.availability.result import rate_limited
 from tests.unit.test_availability_kayak import flight_card, flight_poll
 
 ENDPOINT = "https://www.kayak.com/i/api/search/dynamic/flights/poll"

@@ -2,9 +2,9 @@ import json
 from dataclasses import replace
 from datetime import date, timedelta
 
-from hearth.availability import Lookup
-from hearth.availability.flex_calendar import flex_state, poll_grid
 from hearth.engine.snapshot.model import Node, Rect
+from hearth.offers.availability import Lookup
+from hearth.offers.availability.flex_calendar import flex_state, poll_grid
 
 _BOX = Rect(0, 0, 60, 16)
 

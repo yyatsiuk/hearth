@@ -3,9 +3,9 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from hearth.cars.contracts import Ref
-from hearth.products.category import CategoryQuery, group
-from hearth.products.contracts import Listing
+from hearth.offers.cars.contracts import Ref
+from hearth.offers.products.category import CategoryQuery, group
+from hearth.offers.products.contracts import Listing
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 

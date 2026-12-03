@@ -6,15 +6,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, ReadTarget, Report
-from hearth.cars.marketplaces.summary import source_lines
-from hearth.cars.registry import require_providers
-from hearth.cars.service import _result
 from hearth.config import Settings
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.offer_refusal_horizon import RefusalHorizon
 from hearth.daemon.tool_support import current
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget, Report
+from hearth.offers.cars.marketplaces.summary import source_lines
+from hearth.offers.cars.registry import require_providers
+from hearth.offers.cars.service import _result
 from hearth.policy.gate import PolicyGate
 
 _URL = "https://www.carmax.com/cars/toyota/camry?location=seattle+wa"

@@ -44,9 +44,9 @@ _READERS = {
     "hearth.answers.passages.select",
     "hearth.daemon.app",
     "hearth.daemon.reads",
-    "hearth.cars.reader",
-    "hearth.cars.registry",
-    "hearth.availability",
+    "hearth.offers.cars.reader",
+    "hearth.offers.cars.registry",
+    "hearth.offers.availability",
     "hearth.daemon.tool_handlers",
     "hearth.daemon.library_tools",
     "hearth.library.sync",
@@ -119,8 +119,8 @@ def test_the_mcp_server_starts_without_the_readers() -> None:
         _modules_after("import hearth.mcp_server"),
         32,
         "httpx",
-        "hearth.cars",
-        "hearth.availability",
+        "hearth.offers.cars",
+        "hearth.offers.availability",
     )
 
 

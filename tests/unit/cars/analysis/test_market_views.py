@@ -4,11 +4,11 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from math import exp
 
-from hearth.cars.analysis import analyze
-from hearth.cars.analysis.evidence import numeric
-from hearth.cars.analysis.selection import retail_listing_view
-from hearth.cars.contracts import Batch, CarQuery, Claim, Ref, Row
-from hearth.cars.render import render
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.analysis.evidence import numeric
+from hearth.offers.cars.analysis.selection import retail_listing_view
+from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Ref, Row
+from hearth.offers.cars.render import render
 
 INDEX = "https://www.truecar.com/inventory/"
 

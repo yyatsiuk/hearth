@@ -8,20 +8,20 @@ from typing import Any, cast
 from pydantic import ValidationError
 
 from hearth.caller import arg, words
-from hearth.cars.contracts import LIMIT_CAP
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
+from hearth.offers.cars.contracts import LIMIT_CAP
+from hearth.offers.products.category import CategoryQuery
+from hearth.offers.products.category_render import category_json, render_category
+from hearth.offers.products.category_service import research_category
+from hearth.offers.products.owner import owner_shops
+from hearth.offers.products.query import DEFAULT_LIMIT, ProductQuery
+from hearth.offers.products.reader import ProductReader
+from hearth.offers.products.render import render
+from hearth.offers.products.reply_json import report_json
+from hearth.offers.products.service import research
 from hearth.ports import ScrapeEngine
-from hearth.products.category import CategoryQuery
-from hearth.products.category_render import category_json, render_category
-from hearth.products.category_service import research_category
-from hearth.products.owner import owner_shops
-from hearth.products.query import DEFAULT_LIMIT, ProductQuery
-from hearth.products.reader import ProductReader
-from hearth.products.render import render
-from hearth.products.reply_json import report_json
-from hearth.products.service import research
 
 _ACCEPTED = {
     "kind",

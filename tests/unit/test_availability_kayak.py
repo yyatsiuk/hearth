@@ -4,13 +4,13 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hearth.availability import Lookup, render_lookup
-from hearth.availability.cars import car_state
-from hearth.availability.flight_state import flight_state
-from hearth.availability.public_page import with_public_travel
-from hearth.availability.query import same_search
 from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import Document
+from hearth.offers.availability import Lookup, render_lookup
+from hearth.offers.availability.cars import car_state
+from hearth.offers.availability.flight_state import flight_state
+from hearth.offers.availability.public_page import with_public_travel
+from hearth.offers.availability.query import same_search
 
 
 def text(s: str) -> Node:

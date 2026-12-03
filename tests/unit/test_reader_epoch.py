@@ -20,7 +20,7 @@ def test_installed_reader_inputs_produce_an_epoch() -> None:
         "answers/passages/table_headers.py",
         "answers/data/tree.py",
         "cache/inputs.py",
-        "availability/public_page.py",
+        "offers/availability/public_page.py",
     ],
 )
 def test_epoch_tracks_reader_inputs(

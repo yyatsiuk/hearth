@@ -6,12 +6,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from hearth.cars.contracts import ReadTarget
-from hearth.cars.history.web import ReadURL
-from hearth.cars.pacing import spacing_s
-from hearth.cars.service import _SPACING_S, Read, _host, host_key, wall_status
 from hearth.daemon.offer_refusals import PublisherRefusals, daemon_refusals
 from hearth.models import Document
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.cars.history.web import ReadURL
+from hearth.offers.cars.pacing import spacing_s
+from hearth.offers.cars.service import _SPACING_S, Read, _host, host_key, wall_status
 
 
 @dataclass

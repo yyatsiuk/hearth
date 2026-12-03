@@ -3,9 +3,9 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.history import PROVIDERS
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.history import PROVIDERS
 
 Q = CarQuery(kind="history", topic="reports")
 READ = datetime(2026, 11, 26, tzinfo=UTC)

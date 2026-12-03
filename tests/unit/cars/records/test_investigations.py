@@ -10,10 +10,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.official import investigation_archive as archive
-from hearth.cars.official import investigation_index as index
-from hearth.cars.official.investigations import (
+from hearth.models import BlockInfo, Diagnostics, Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.official import investigation_archive as archive
+from hearth.offers.cars.official import investigation_index as index
+from hearth.offers.cars.official.investigations import (
     ARCHIVE_URL,
     CATALOG_URL,
     cached_investigations,
@@ -21,7 +22,6 @@ from hearth.cars.official.investigations import (
     parse_projection,
     prepare_investigations,
 )
-from hearth.models import BlockInfo, Diagnostics, Document
 
 TIME = datetime(2026, 11, 26, 1, tzinfo=UTC)
 QUERY = CarQuery(

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from tests.unit.homes.fixtures import fields, ld, next_data, page, query, snapshot, target
 
-from hearth.homes.sites import hotpads, mlslistings, redfin, rentcom, trulia, zillow, zumper
+from hearth.offers.homes.sites import hotpads, mlslistings, redfin, rentcom, trulia, zillow, zumper
 
 _ZILLOW = "https://www.zillow.com/fernbrook-yards-chicago-il/rentals/"
 

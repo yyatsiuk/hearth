@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from hearth.cache.maintenance import private_database
-from hearth.cars import inventory_hints
 from hearth.daemon import __main__ as daemon_main
 from hearth.engine.adapters import package_stats
 from hearth.library.layout import write_meta
+from hearth.offers.cars import inventory_hints
 from hearth.private_files import private_directory, write_private_text
 
 

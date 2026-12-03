@@ -5,11 +5,11 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.cars.contracts import Ref
-from hearth.products.contracts import Listing
-from hearth.products.identity import classify
-from hearth.products.query import ProductQuery
-from hearth.products.variants import condition, missing_feature, variant
+from hearth.offers.cars.contracts import Ref
+from hearth.offers.products.contracts import Listing
+from hearth.offers.products.identity import classify
+from hearth.offers.products.query import ProductQuery
+from hearth.offers.products.variants import condition, missing_feature, variant
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 PAGE = "https://shop.example.com/search?q=x"

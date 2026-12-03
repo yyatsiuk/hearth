@@ -8,17 +8,17 @@ from math import exp
 
 import pytest
 
-from hearth.cars.analysis.market_model import MarketPoint, fit_market_model
-from hearth.cars.contracts import CarQuery, ReadTarget, Ref
-from hearth.cars.cost import Assumptions, ownership_cost, render_cost
-from hearth.cars.cost.curve import AgePoint, Curve, depreciation_curve
-from hearth.cars.cost.economy import resolve_vehicle
-from hearth.cars.cost.market import Market, depreciation_cost, market_curve
-from hearth.cars.cost.models import CostLine, CostReport, Vehicle, VehicleCost
-from hearth.cars.cost.prices import EIA, ELECTRIC_URL, GAS_URL
-from hearth.cars.official.economy import BASE
-from hearth.cars.registry import require_providers
 from hearth.models import Document
+from hearth.offers.cars.analysis.market_model import MarketPoint, fit_market_model
+from hearth.offers.cars.contracts import CarQuery, ReadTarget, Ref
+from hearth.offers.cars.cost import Assumptions, ownership_cost, render_cost
+from hearth.offers.cars.cost.curve import AgePoint, Curve, depreciation_curve
+from hearth.offers.cars.cost.economy import resolve_vehicle
+from hearth.offers.cars.cost.market import Market, depreciation_cost, market_curve
+from hearth.offers.cars.cost.models import CostLine, CostReport, Vehicle, VehicleCost
+from hearth.offers.cars.cost.prices import EIA, ELECTRIC_URL, GAS_URL
+from hearth.offers.cars.official.economy import BASE
+from hearth.offers.cars.registry import require_providers
 
 STAMP = datetime(2026, 7, 17, 16, tzinfo=UTC)
 _GAS_SERIES = "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_NUS_DPG&f=W"
@@ -45,7 +45,7 @@ BEV = BASE + "302"
 @pytest.fixture(autouse=True)
 def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
     """ReadSet waits 3 s before a publisher's second read. These tests check the cost."""
-    monkeypatch.setattr("hearth.cars.cost.reader._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.offers.cars.cost.reader._SPACING_S", 0.0)
 
 
 def _doc(t: ReadTarget, body: str) -> Document:

@@ -5,15 +5,15 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, Ref
-from hearth.cars.history.display import HistoryReport
-from hearth.cars.history.flags import ExpectedPrice
-from hearth.cars.history.recalls import exact_recalls, recall_reader
-from hearth.cars.history.web import HistoryWeb
-from hearth.cars.render import render
-from hearth.cars.service import research
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, SearchResponse, SearchResult
+from hearth.offers.cars.contracts import CarQuery, Ref
+from hearth.offers.cars.history.display import HistoryReport
+from hearth.offers.cars.history.flags import ExpectedPrice
+from hearth.offers.cars.history.recalls import exact_recalls, recall_reader
+from hearth.offers.cars.history.web import HistoryWeb
+from hearth.offers.cars.render import render
+from hearth.offers.cars.service import research
 
 VIN = "1HGCM82653AZZ0001"
 OTHER = "1HGCM82673AZZ0002"
@@ -73,7 +73,7 @@ async def replay(pages, *, limit=5, refused=(), expected_price=None, recall_body
 
 
 async def test_web_timeline_mileage_drop_and_free_report(monkeypatch):
-    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.history.web._SPACING_S", 0)
     pages = {
         LOT: (
             f"# 2003 Honda Accord\nVIN: {VIN}\nAuction date: 2020-01-02\n"
@@ -107,7 +107,7 @@ async def test_web_timeline_mileage_drop_and_free_report(monkeypatch):
 
 
 async def test_auction_flag_retained_when_timeline_is_limited(monkeypatch):
-    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.history.web._SPACING_S", 0)
     _, text, _, _ = await replay(
         {
             LISTING: f"VIN: {VIN}\nListed on: 2025-11-01\nAsking price: $11,000",
@@ -197,7 +197,7 @@ async def test_plain_get_requires_an_explicit_vehicle_result(body, open_count):
 
 
 async def test_lookup_observes_page_cap_and_stops_a_refusing_host(monkeypatch):
-    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.history.web._SPACING_S", 0)
     blocked = ("https://denied.example.com/lot/1", "https://denied.example.com/lot/2")
     sources = [*blocked, *(f"https://read{i}.example.com/lot/1" for i in range(7))]
     pages = dict.fromkeys(sources, f"VIN: {VIN}\nListed on: 2025-11-01")
@@ -210,7 +210,7 @@ async def test_lookup_observes_page_cap_and_stops_a_refusing_host(monkeypatch):
 
 
 async def test_listing_can_sponsor_another_public_report_publisher(monkeypatch):
-    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.history.web._SPACING_S", 0)
     address = "https://dealer.example.com/reports/12345"
     _, reply, calls, _ = await replay(
         {
@@ -259,7 +259,7 @@ A bracket can crack.
 
 
 async def test_listing_card_detail_badges_and_paywall_are_attributed(monkeypatch):
-    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.history.web._SPACING_S", 0)
     detail = "https://dealer.example.com/cars-for-sale/vehicle/12345"
     other = "https://market.example.com/listing/678"
     pages = {
@@ -286,7 +286,7 @@ async def test_listing_card_detail_badges_and_paywall_are_attributed(monkeypatch
 
 
 async def test_report_refusal_is_not_offered_as_a_browser_handoff(monkeypatch):
-    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.history.web._SPACING_S", 0)
     _, reply, calls, _ = await replay(
         {LISTING: f"VIN: {VIN}\n[CARFAX Report]({REPORT})", REPORT: ""},
         refused=(REPORT,),
@@ -296,7 +296,7 @@ async def test_report_refusal_is_not_offered_as_a_browser_handoff(monkeypatch):
 
 
 async def test_new_flags_use_listing_and_market_evidence(monkeypatch):
-    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.history.web._SPACING_S", 0)
     second = "https://other.example.com/inventory/456"
     market = Ref(
         source="estimate",
@@ -382,7 +382,7 @@ async def test_recall_reader_uses_existing_hook_once_when_the_result_is_missing(
                 )
             )
 
-    monkeypatch.setattr("hearth.cars.history.recalls.AfterCheck", ExistingHook)
+    monkeypatch.setattr("hearth.offers.cars.history.recalls.AfterCheck", ExistingHook)
     result = await exact_recalls(recall_reader(Engine(), object()), VIN)
     expected = [("public", RECALL)]
     if public_count is None:
@@ -409,7 +409,7 @@ async def test_recall_records_stop_at_another_vehicle():
 
 
 async def test_paywall_without_teaser_still_hands_off_to_the_listing(monkeypatch):
-    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.history.web._SPACING_S", 0)
     _, reply, _, _ = await replay(
         {
             LISTING: f"VIN: {VIN}\n[View CARFAX Report]({REPORT})",

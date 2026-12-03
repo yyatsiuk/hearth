@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 from typing import Protocol, cast
 from zipfile import ZipFile
 
-from hearth.cars.contracts import CarQuery
 from hearth.models import BlockInfo, Document
+from hearth.offers.cars.contracts import CarQuery
 
 _MAX_BINARY = 8 * 1024 * 1024
 _REPOSITORY = Path(__file__).resolve().parents[2]
@@ -68,7 +68,7 @@ def prepare_archive(q: CarQuery, doc: Document, captures: Path | None) -> Docume
         doc.status != "unsupported" or not doc.block or doc.block.kind != "binary"
     ):
         raise ValueError("Authorized archive capture lacks the original binary response metadata")
-    module = import_module("hearth.cars.official.investigations")
+    module = import_module("hearth.offers.cars.official.investigations")
     prepare = cast(Prepare, module.prepare_investigations)
     save = _synthetic_zip if captures is None else _capture_zip(captures / "inv_data.zip")
     scratch = _REPOSITORY / ".venv"

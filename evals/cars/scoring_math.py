@@ -3,8 +3,8 @@
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median, quantiles
 
-from hearth.cars.contracts import CarQuery, Claim, Report, Row
-from hearth.cars.vin import join_vin
+from hearth.offers.cars.contracts import CarQuery, Claim, Report, Row
+from hearth.offers.cars.vin import join_vin
 
 
 def claims(row: Row, name: str) -> tuple[Claim, ...]:

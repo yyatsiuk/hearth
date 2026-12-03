@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from hearth.cars.cost.curve import Listing, depreciation_curve
+from hearth.offers.cars.cost.curve import Listing, depreciation_curve
 
 
 def _listings(age: int, ask: int, count: int = 5) -> tuple[Listing, ...]:

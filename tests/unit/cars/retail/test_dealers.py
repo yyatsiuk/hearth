@@ -4,10 +4,19 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import Batch, CarQuery, Claim, Provider, ReadTarget, Ref, Report, Row
-from hearth.cars.dealers import PROVIDERS
-from hearth.cars.render import render
 from hearth.models import Document
+from hearth.offers.cars.contracts import (
+    Batch,
+    CarQuery,
+    Claim,
+    Provider,
+    ReadTarget,
+    Ref,
+    Report,
+    Row,
+)
+from hearth.offers.cars.dealers import PROVIDERS
+from hearth.offers.cars.render import render
 
 LITHIA, AUTONATION = PROVIDERS
 INDEX = "https://www.lithia.com/used-inventory/index.htm?make=Toyota&model=Camry"

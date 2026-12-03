@@ -4,10 +4,10 @@ from datetime import date
 
 from tests.unit.jobs.fixtures import TODAY, posting, query
 
-from hearth.jobs.analysis import check, dates_apart, ordered
-from hearth.jobs.breakdown import by_place, by_team
-from hearth.jobs.join import join
-from hearth.jobs.places import cities, miles
+from hearth.offers.jobs.analysis import check, dates_apart, ordered
+from hearth.offers.jobs.breakdown import by_place, by_team
+from hearth.offers.jobs.join import join
+from hearth.offers.jobs.places import cities, miles
 
 
 def test_a_city_takes_postings_within_25_miles_unless_radius_is_zero() -> None:

@@ -11,8 +11,6 @@ from mcp.server.mcpserver.exceptions import ToolError
 from tests.support.reply_service import installed_replies
 from typer.testing import CliRunner
 
-from hearth.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Report, Row
-from hearth.cars.history.display import HistoryReport
 from hearth.cli import app
 from hearth.daemon import offer_cars, replies
 from hearth.daemon.offer_car_plan import Part, plan
@@ -22,6 +20,8 @@ from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
 from hearth.mcp_server import server
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Report, Row
+from hearth.offers.cars.history.display import HistoryReport
 
 _LISTING = "https://www.autotrader.com/cars-for-sale/vehicle/100001"
 _SECOND = "https://www.autotrader.com/cars-for-sale/vehicle/100002"
@@ -259,9 +259,9 @@ async def test_a_refusal_is_not_asked_again_on_the_next_call(
 ) -> None:
     from types import SimpleNamespace  # noqa: PLC0415 - a stub daemon for the call context
 
-    from hearth.cars.registry import require_providers  # noqa: PLC0415
-    from hearth.cars.service import _result  # noqa: PLC0415
     from hearth.config import Settings  # noqa: PLC0415
+    from hearth.offers.cars.registry import require_providers  # noqa: PLC0415
+    from hearth.offers.cars.service import _result  # noqa: PLC0415
     from hearth.policy.gate import PolicyGate  # noqa: PLC0415
 
     observed: list[str] = []

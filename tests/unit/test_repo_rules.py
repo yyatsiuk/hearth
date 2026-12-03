@@ -258,7 +258,7 @@ _TEST_SERIALS = {"000310", "000320", "000330", "000341", "000350", "000360", "00
 
 
 def _private_vin_offsets(data: bytes) -> list[int]:
-    from hearth.cars.vin import check_digit  # noqa: PLC0415
+    from hearth.offers.cars.vin import check_digit  # noqa: PLC0415
 
     offsets = []
     for match in _VIN_TOKEN.finditer(data):
@@ -384,17 +384,18 @@ def test_ci_runs_the_frozen_install_on_a_supported_platform() -> None:
 # The priced-offer kinds (hearth/registry.py). Everything else under src/hearth is the
 # core: it imports none of them, and hearth/registry.py loads them by one module name.
 OFFER_PACKAGES = (
-    "hearth.availability",
-    "hearth.cars",
-    "hearth.homes",
-    "hearth.jobs",
-    "hearth.products",
+    "hearth.offers",
+    "hearth.offers.availability",
+    "hearth.offers.cars",
+    "hearth.offers.homes",
+    "hearth.offers.jobs",
+    "hearth.offers.products",
 )
 OFFER_MODULES = (
     "hearth.offers",
-    "hearth.availability_types",
-    "hearth.cli_cars",
-    "hearth.cli_offers",
+    "hearth.offers.availability_types",
+    "hearth.offers.cli_cars",
+    "hearth.offers.cli_offers",
 )
 OFFER_MODULE_PREFIX = "hearth.daemon.offer_"
 

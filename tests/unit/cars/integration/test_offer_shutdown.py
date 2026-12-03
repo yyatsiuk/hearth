@@ -7,8 +7,6 @@ from unittest.mock import Mock
 import pytest
 from tests.support.fake_engine import FakeEngine
 
-from hearth.cars.contracts import Provider, Report
-from hearth.cars.service import CarArgumentError
 from hearth.config import Settings
 from hearth.daemon import app as daemon
 from hearth.daemon import offer_cars
@@ -16,6 +14,8 @@ from hearth.daemon.offer_car_plan import Part
 from hearth.daemon.reads import Reads
 from hearth.daemon.reply_protocol import ReplyCall
 from hearth.daemon.tool_support import ToolCall, current
+from hearth.offers.cars.contracts import Provider, Report
+from hearth.offers.cars.service import CarArgumentError
 
 
 async def _timed_out_offer(

@@ -2,10 +2,10 @@
 
 from tests.unit.homes.fixtures import STAMP, listing, query
 
-from hearth.homes.analysis import homes
-from hearth.homes.hood import main_zip, strip_area, with_zip
-from hearth.homes.service import landed
 from hearth.models import Document
+from hearth.offers.homes.analysis import homes
+from hearth.offers.homes.hood import main_zip, strip_area, with_zip
+from hearth.offers.homes.service import landed
 
 
 def test_a_city_page_is_accepted_for_a_neighbourhood_and_another_town_is_not() -> None:

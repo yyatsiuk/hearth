@@ -5,10 +5,10 @@ from textwrap import dedent
 
 import pytest
 
-from hearth.cars.analysis import analyze
-from hearth.cars.contracts import Batch, CarQuery, ReadTarget
-from hearth.cars.registry import providers
 from hearth.models import Document, Status
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget
+from hearth.offers.cars.registry import providers
 
 BAT = "https://bringatrailer.com/auctions/"
 CAB = "https://carsandbids.com/past-auctions/"

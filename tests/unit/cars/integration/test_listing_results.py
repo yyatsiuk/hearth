@@ -2,9 +2,9 @@
 
 from datetime import UTC, datetime
 
-from hearth.cars.contracts import Batch, CarQuery, Claim, Ref, Report, Row
-from hearth.cars.marketplaces.listings import listings
-from hearth.cars.render import render
+from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Ref, Report, Row
+from hearth.offers.cars.marketplaces.listings import listings
+from hearth.offers.cars.render import render
 
 Q = CarQuery(
     kind="listings",
@@ -99,7 +99,7 @@ def test_inventory_applies_price_order_before_filling_limit() -> None:
 
 
 def test_repeated_kbb_summary_keeps_one_price_pair_and_its_provenance() -> None:
-    from hearth.cars.service import _guide  # noqa: PLC0415 - isolates the guide projection
+    from hearth.offers.cars.service import _guide  # noqa: PLC0415 - isolates the guide projection
 
     def read_row(locator: str, qualifier: str) -> Row:
         ref = Ref(

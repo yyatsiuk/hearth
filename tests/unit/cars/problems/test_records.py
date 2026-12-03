@@ -3,13 +3,13 @@
 import json
 from datetime import UTC, datetime
 
-from hearth.cars.contracts import CarQuery
-from hearth.cars.problems.analysis import findings, matching_campaigns, year_row
-from hearth.cars.problems.models import Component
-from hearth.cars.problems.projection import project_complaints
-from hearth.cars.problems.sources import CAMPAIGNS, COMPLAINTS, OVERVIEW
-from hearth.cars.service import wall_status
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars.problems.analysis import findings, matching_campaigns, year_row
+from hearth.offers.cars.problems.models import Component
+from hearth.offers.cars.problems.projection import project_complaints
+from hearth.offers.cars.problems.sources import CAMPAIGNS, COMPLAINTS, OVERVIEW
+from hearth.offers.cars.service import wall_status
 
 Q = CarQuery(kind="facts", make="Acme", model="Comet", years=(2020, 2020), topic="complaints")
 

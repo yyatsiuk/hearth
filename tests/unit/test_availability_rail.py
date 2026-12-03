@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 
-from hearth.availability import Lookup, render_lookup
-from hearth.availability.rail import rail_state
 from hearth.engine.snapshot.model import Node
 from hearth.models import Document
+from hearth.offers.availability import Lookup, render_lookup
+from hearth.offers.availability.rail import rail_state
 
 
 def train(number: str, day: str, price: int, passenger: str) -> dict[str, object]:

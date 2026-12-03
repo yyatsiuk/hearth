@@ -1,7 +1,7 @@
 """Run exact legacy panel selectors through their public offers equivalents."""
 
-from hearth.cars.contracts import CarQuery
 from hearth.daemon.offer_car_plan import Part, plan
+from hearth.offers.cars.contracts import CarQuery
 
 # The public median now uses car_sale listings. The dated median and depreciation
 # cases grade a different report and stay on their exact legacy selectors.

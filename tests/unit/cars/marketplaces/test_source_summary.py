@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 
 from tests.unit.cars.test_listing_view import _listing, _report
 
-from hearth.cars.contracts import CarQuery, Claim, Coverage, report_json
-from hearth.cars.render import render
+from hearth.offers.cars.contracts import CarQuery, Claim, Coverage, report_json
+from hearth.offers.cars.render import render
 
 
 def receipt(source: str, status: str, reason: str = "", *, path: str = "search") -> Coverage:

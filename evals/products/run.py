@@ -21,21 +21,21 @@ import time
 from decimal import Decimal
 from pathlib import Path
 
-from hearth.cars.contracts import ReadTarget
-from hearth.cars.source_reads import Read
 from hearth.daemon.offer_reads import PublicReads
 from hearth.engine import Engine
 from hearth.models import Document
-from hearth.products.category import CategoryQuery
-from hearth.products.category_render import category_json, render_category
-from hearth.products.category_service import research_category
-from hearth.products.contracts import ProductPage
-from hearth.products.query import ProductQuery
-from hearth.products.reader import ProductReader
-from hearth.products.render import render
-from hearth.products.reply_json import report_json
-from hearth.products.service import research
-from hearth.products.shops import SHOPS
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.cars.source_reads import Read
+from hearth.offers.products.category import CategoryQuery
+from hearth.offers.products.category_render import category_json, render_category
+from hearth.offers.products.category_service import research_category
+from hearth.offers.products.contracts import ProductPage
+from hearth.offers.products.query import ProductQuery
+from hearth.offers.products.reader import ProductReader
+from hearth.offers.products.render import render
+from hearth.offers.products.reply_json import report_json
+from hearth.offers.products.service import research
+from hearth.offers.products.shops import SHOPS
 
 
 def _arguments() -> argparse.Namespace:

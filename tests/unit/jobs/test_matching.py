@@ -2,10 +2,10 @@
 
 from tests.unit.jobs.fixtures import TODAY, posting, query
 
-from hearth.jobs.analysis import check
-from hearth.jobs.near import closest
-from hearth.jobs.series import matching_query, query_series
-from hearth.jobs.text import missing_word, title_matches, words
+from hearth.offers.jobs.analysis import check
+from hearth.offers.jobs.near import closest
+from hearth.offers.jobs.series import matching_query, query_series
+from hearth.offers.jobs.text import missing_word, title_matches, words
 
 
 def test_nursing_short_forms_fold_both_ways() -> None:

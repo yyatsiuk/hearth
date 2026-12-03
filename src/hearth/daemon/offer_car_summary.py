@@ -4,13 +4,13 @@ from decimal import Decimal
 from hashlib import blake2s
 from itertools import chain
 
-from hearth.cars.contracts import Claim, Report, Row
-from hearth.cars.history.display import _PACIFIC, GAPS, MENUS, HistoryReport, _name
-from hearth.cars.history.menus import _NMVTIS
-from hearth.cars.history.summary import identity
-from hearth.cars.history.timeline import spotlight
-from hearth.cars.history.web_display import _event, _listing_badges, _reports
-from hearth.cars.render_text import _text, _value
+from hearth.offers.cars.contracts import Claim, Report, Row
+from hearth.offers.cars.history.display import _PACIFIC, GAPS, MENUS, HistoryReport, _name
+from hearth.offers.cars.history.menus import _NMVTIS
+from hearth.offers.cars.history.summary import identity
+from hearth.offers.cars.history.timeline import spotlight
+from hearth.offers.cars.history.web_display import _event, _listing_badges, _reports
+from hearth.offers.cars.render_text import _text, _value
 from hearth.output.document import _delimiters
 
 _MAX_CHARS = 2500

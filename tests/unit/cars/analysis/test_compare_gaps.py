@@ -2,9 +2,9 @@
 
 from datetime import UTC, datetime
 
-from hearth.cars.analysis.subjects import Selector
-from hearth.cars.compare_gaps import CompareReport, compare_place, gap_lines, left_out
-from hearth.cars.contracts import CarQuery, Claim, Coverage, ReadTarget, Ref, Row
+from hearth.offers.cars.analysis.subjects import Selector
+from hearth.offers.cars.compare_gaps import CompareReport, compare_place, gap_lines, left_out
+from hearth.offers.cars.contracts import CarQuery, Claim, Coverage, ReadTarget, Ref, Row
 
 AUTO = "https://www.autotrader.com/cars-for-sale/vehicle/800000102"
 GURUS = "https://www.cargurus.com/Cars/listing/800000202"

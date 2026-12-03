@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 from tests.unit.cars.auctions.test_auctions import ARCHIVE, BAT, BMW, COPART, IAA, parse, values
 
-from hearth.cars.contracts import CarQuery
+from hearth.offers.cars.contracts import CarQuery
 
 
 def test_stock_number_without_a_bound_vehicle_link_is_not_an_offer() -> None:

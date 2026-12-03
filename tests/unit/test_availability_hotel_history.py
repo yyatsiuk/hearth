@@ -5,9 +5,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hearth.availability import Lookup, render_lookup, result
-from hearth.availability.hotel_history import RecentListings
 from hearth.models import Document
+from hearth.offers.availability import Lookup, render_lookup, result
+from hearth.offers.availability.hotel_history import RecentListings
 
 _START = datetime(2026, 11, 24, 12, tzinfo=UTC)
 

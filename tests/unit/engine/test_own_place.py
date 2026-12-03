@@ -9,11 +9,11 @@ from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.own_place import withhold_own_place
 from hearth.engine.static_html import read_html
 from hearth.models import ScrapeOptions
-from hearth.products.join import assemble
-from hearth.products.query import ProductQuery
-from hearth.products.reader import project
-from hearth.products.render import render
-from hearth.products.shops import SHOPS
+from hearth.offers.products.join import assemble
+from hearth.offers.products.query import ProductQuery
+from hearth.offers.products.reader import project
+from hearth.offers.products.render import render
+from hearth.offers.products.shops import SHOPS
 from tests.support.own_place_pages import (
     BESTBUY_SEARCH,
     PLACES,

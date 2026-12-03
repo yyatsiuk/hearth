@@ -5,10 +5,10 @@ import time
 
 import pytest
 
-from hearth.availability.google import google_state
-from hearth.availability.ready import wait_for_results
 from hearth.engine import Engine
 from hearth.engine.snapshot.model import capture
+from hearth.offers.availability.google import google_state
+from hearth.offers.availability.ready import wait_for_results
 
 pytestmark = pytest.mark.browser
 

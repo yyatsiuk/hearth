@@ -3,13 +3,13 @@
 import json
 from datetime import UTC, date, datetime
 
-from hearth.cars.contracts import ReadTarget, Ref
 from hearth.engine.snapshot.model import Node, PageSnapshot
-from hearth.jobs.contracts import JobQuery, Pay, Posting
-from hearth.jobs.pages import Page
-from hearth.jobs.places import destination
-from hearth.jobs.text import slug
 from hearth.models import Document
+from hearth.offers.cars.contracts import ReadTarget, Ref
+from hearth.offers.jobs.contracts import JobQuery, Pay, Posting
+from hearth.offers.jobs.pages import Page
+from hearth.offers.jobs.places import destination
+from hearth.offers.jobs.text import slug
 
 STAMP = datetime(2026, 11, 26, 12, tzinfo=UTC)
 TODAY = date(2026, 11, 26)

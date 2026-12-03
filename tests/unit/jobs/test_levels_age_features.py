@@ -4,12 +4,12 @@ from datetime import date, timedelta
 
 from tests.unit.jobs.fixtures import TODAY, posting, query
 
-from hearth.jobs.analysis import check, ordered
-from hearth.jobs.levels import experience_years, head_noun
-from hearth.jobs.near import closest
-from hearth.jobs.places import destination, fit
-from hearth.jobs.posting_apply import settle
-from hearth.jobs.posting_pay import Body
+from hearth.offers.jobs.analysis import check, ordered
+from hearth.offers.jobs.levels import experience_years, head_noun
+from hearth.offers.jobs.near import closest
+from hearth.offers.jobs.places import destination, fit
+from hearth.offers.jobs.posting_apply import settle
+from hearth.offers.jobs.posting_pay import Body
 
 
 def test_a_close_match_never_lacks_the_level_word_and_first_jobs_take_no_experience() -> None:

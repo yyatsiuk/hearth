@@ -8,11 +8,11 @@ from unittest.mock import patch
 from mcp.types import TextContent
 from typer.testing import CliRunner
 
-from hearth.cars.contracts import CarQuery, Report, report_json
-from hearth.cars.render import render
 from hearth.cli import app
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.mcp_server import server
+from hearth.offers.cars.contracts import CarQuery, Report, report_json
+from hearth.offers.cars.render import render
 
 ReplyAdapter = Callable[[str, ReplyCall], Awaitable[Reply]]
 

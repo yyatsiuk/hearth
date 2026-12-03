@@ -3,10 +3,10 @@
 from datetime import UTC, datetime
 from textwrap import dedent
 
-from hearth.cars.contracts import Batch, CarQuery, ReadTarget, Report
-from hearth.cars.registry import providers
-from hearth.cars.render import render
 from hearth.models import Document
+from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget, Report
+from hearth.offers.cars.registry import providers
+from hearth.offers.cars.render import render
 
 CAB = "https://carsandbids.com/past-auctions/"
 AT = datetime(2026, 11, 26, 0, 47, tzinfo=UTC)

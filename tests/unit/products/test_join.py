@@ -4,12 +4,12 @@ import json
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from hearth.cars.contracts import Coverage, Ref
-from hearth.products.contracts import Listing
-from hearth.products.join import assemble
-from hearth.products.query import ProductQuery
-from hearth.products.render import render
-from hearth.products.reply_json import report_json
+from hearth.offers.cars.contracts import Coverage, Ref
+from hearth.offers.products.contracts import Listing
+from hearth.offers.products.join import assemble
+from hearth.offers.products.query import ProductQuery
+from hearth.offers.products.render import render
+from hearth.offers.products.reply_json import report_json
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 

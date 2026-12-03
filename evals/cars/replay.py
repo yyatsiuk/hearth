@@ -11,9 +11,9 @@ from panel import Probe, route_key, url_key
 from transport import Attempt, Read, SkippedRead, refused
 
 from fixtures import filtered_fixture, synthetic_document
-from hearth.cars.analysis import analyze
-from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget, Report
 from hearth.models import Document
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget, Report
 
 FIXTURES = Path(__file__).with_name("fixtures")
 
@@ -25,7 +25,7 @@ class Research(Protocol):
 
 
 def research_path() -> Research:
-    module = "hearth.cars.service"
+    module = "hearth.offers.cars.service"
     if find_spec(module) is None:
         return replay_research
     return cast(Research, import_module(module).research)

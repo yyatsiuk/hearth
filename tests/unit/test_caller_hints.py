@@ -235,15 +235,18 @@ def test_literal_hint_options_in_renderers_are_registered_on_their_commands() ->
         "search/output search/budget": "search batch-search scrape",
         "output/render": "map batch-scrape crawl",
         "changes/target changes/render changes/latest": "changes scrape",
-        "engine/job_board_line daemon/offer_jobs jobs/contracts": "offers/job",
+        "engine/job_board_line daemon/offer_jobs offers/jobs/contracts": "offers/job",
         "daemon/offer_home_check": "offers/home_check",
-        "daemon/offer_homes homes/contracts homes/render": ("offers/home_rent offers/home_sale"),
-        "daemon/offer_products products/query": "offers/product",
+        "daemon/offer_homes offers/homes/contracts offers/homes/render": (
+            "offers/home_rent offers/home_sale"
+        ),
+        "daemon/offer_products offers/products/query": "offers/product",
         (
-            "daemon/offer_car_plan cars/reader cars/render cars/render_recalls "
-            "cars/analysis/presentation cars/history/display cars/history/web_display"
+            "daemon/offer_car_plan offers/cars/reader offers/cars/render "
+            "offers/cars/render_recalls offers/cars/analysis/presentation "
+            "offers/cars/history/display offers/cars/history/web_display"
         ): "offers/car_sale offers/car_check offers/car_compare offers/car_model",
-        "availability/query availability/arguments": (
+        "offers/availability/query offers/availability/arguments": (
             "offers/flight offers/train offers/car_rental"
         ),
     }

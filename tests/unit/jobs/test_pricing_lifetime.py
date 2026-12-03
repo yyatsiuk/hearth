@@ -5,10 +5,10 @@ import asyncio
 import pytest
 from tests.unit.jobs.fixtures import STAMP, TODAY, posting, query
 
-from hearth.cars.contracts import ReadTarget
-from hearth.jobs.contracts import Job
-from hearth.jobs.pricing import Pricing
 from hearth.models import Document
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.jobs.contracts import Job
+from hearth.offers.jobs.pricing import Pricing
 
 
 def _job(key: str) -> Job:

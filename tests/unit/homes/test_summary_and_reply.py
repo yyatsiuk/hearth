@@ -5,17 +5,17 @@ from mcp.server.mcpserver.exceptions import ToolError
 from tests.support.reply_service import installed_replies
 from tests.unit.homes.fixtures import STAMP, listing, next_data, page, query, snapshot
 
-from hearth.cars.contracts import ReadTarget
 from hearth.daemon import offer_homes
 from hearth.engine.snapshot.model import PageSnapshot
-from hearth.homes import service
-from hearth.homes.analysis import homes
-from hearth.homes.contracts import HomeReport, SourceCount
-from hearth.homes.render import render
-from hearth.homes.service import _outcome
-from hearth.homes.summary import summary_line
 from hearth.mcp_server import server
 from hearth.models import Document
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.homes import service
+from hearth.offers.homes.analysis import homes
+from hearth.offers.homes.contracts import HomeReport, SourceCount
+from hearth.offers.homes.render import render
+from hearth.offers.homes.service import _outcome
+from hearth.offers.homes.summary import summary_line
 
 
 def _units(*rents: int, basis: str = "unit", first: int = 0) -> tuple:

@@ -7,7 +7,7 @@ from statistics import median
 
 import pytest
 
-from hearth.cars.analysis.market_model import (
+from hearth.offers.cars.analysis.market_model import (
     MarketPoint,
     Residuals,
     fit_market_model,

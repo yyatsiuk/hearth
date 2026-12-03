@@ -8,11 +8,11 @@ from types import ModuleType
 
 import pytest
 
-from hearth.cars.analysis import analyze
-from hearth.cars.contracts import Batch, Claim, ReadTarget, Ref, Row
-from hearth.cars.enthusiast._venues import CARS_BIDS
-from hearth.cars.render import render
 from hearth.models import Document
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.contracts import Batch, Claim, ReadTarget, Ref, Row
+from hearth.offers.cars.enthusiast._venues import CARS_BIDS
+from hearth.offers.cars.render import render
 
 ROOT = Path(__file__).resolve().parents[4] / "evals" / "cars"
 URL = "https://carsandbids.com/past-auctions/"

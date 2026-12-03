@@ -8,18 +8,18 @@ from typing import Any, cast
 from pydantic import ValidationError
 
 from hearth.caller import arg
-from hearth.cars.contracts import LIMIT_CAP, ReadTarget
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
 from hearth.engine.snapshot.model import PageSnapshot
-from hearth.jobs import posting_pay
-from hearth.jobs.contracts import DEFAULT_LIMIT, JobQuery
-from hearth.jobs.places import destination
-from hearth.jobs.reader import read_page
-from hearth.jobs.render import render, report_json
-from hearth.jobs.service import research
 from hearth.models import Document
+from hearth.offers.cars.contracts import LIMIT_CAP, ReadTarget
+from hearth.offers.jobs import posting_pay
+from hearth.offers.jobs.contracts import DEFAULT_LIMIT, JobQuery
+from hearth.offers.jobs.places import destination
+from hearth.offers.jobs.reader import read_page
+from hearth.offers.jobs.render import render, report_json
+from hearth.offers.jobs.service import research
 from hearth.ports import ScrapeEngine
 
 _ACCEPTED = {

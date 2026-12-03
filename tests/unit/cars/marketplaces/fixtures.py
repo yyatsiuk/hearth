@@ -2,9 +2,9 @@
 
 from datetime import UTC, datetime
 
-from hearth.cars.contracts import Batch, CarQuery, ReadTarget, Row
-from hearth.cars.registry import providers
 from hearth.models import Document
+from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget, Row
+from hearth.offers.cars.registry import providers
 
 AUTO = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
 AUTO_INDEX = (

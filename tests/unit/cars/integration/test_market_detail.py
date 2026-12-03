@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.registry import require_providers
-from hearth.cars.service import _result
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.registry import require_providers
+from hearth.offers.cars.service import _result
 
 
 @pytest.mark.parametrize(

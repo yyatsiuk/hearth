@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.registry import providers
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.registry import providers
 
 _EVALS = Path(__file__).resolve().parents[4] / "evals" / "cars"
 

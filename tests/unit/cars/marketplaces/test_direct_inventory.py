@@ -1,10 +1,10 @@
 from tests.unit.cars.marketplaces.test_structured_inventory import BASE, QUERY, TARGET, VDP, json_ld
 
-from hearth.cars.marketplaces.provider import InventoryProvider
-from hearth.cars.marketplaces.structured import InventoryDocument
-from hearth.cars.reader import PublicReader
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
+from hearth.offers.cars.marketplaces.provider import InventoryProvider
+from hearth.offers.cars.marketplaces.structured import InventoryDocument
+from hearth.offers.cars.reader import PublicReader
 
 
 class DirectInventory:
