@@ -630,7 +630,11 @@ server receives no request carrying the cookie) and the hourly ceiling. The expa
 exercised with synthetic connected captures and a disposable fixture profile.
 
 MCP's opt-in is a client feature switch, not a boundary against a local agent that can
-run the CLI. The CLI can read already-granted origins. Even a top-level GET may change
+run the CLI. The daemon enforces it only for a request that says `source = "mcp"` (the
+packaged MCP server always does; the CLI and a bare socket client do not, and default to
+the CLI), because every client of the socket runs as the same user and hearth has no
+credential that tells them apart. `allow_mcp = false` therefore keeps the MCP tools out of
+the connected browser; it does not keep out a process that can call the daemon directly. The CLI can read already-granted origins. Even a top-level GET may change
 account state (for example logout or mark-as-read). Choose grants accordingly. Every
 output `offset` re-reads the live page; use `save_to`/`-o` for a stable long-document copy.
 HTTP 429 or any Retry-After, including on a redirect, stops before the next document
