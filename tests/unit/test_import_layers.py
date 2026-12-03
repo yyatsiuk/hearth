@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # D: Reader implementations, adapters, and fetch orchestration.
 # E: Composed document and batch replies, search, answers, and other application services.
 # F: Daemon, optional offer handlers, installation, and evaluations.
-# G: User-facing CLI and MCP entry points.
+# G: CLI and MCP entry points, including the command lines owned by feature packages.
 LAYERS = {
     "A": (
         "",
@@ -67,7 +67,17 @@ LAYERS = {
         "unlock",
     ),
     "F": ("daemon", "registry", "offers", "setup", "evalkit"),
-    "G": ("cli", "mcp", "mcp_server", "offers.cli_cars", "offers.cli_offers"),
+    "G": (
+        "cli",
+        "mcp",
+        "mcp_server",
+        "connected_browser.cli",
+        "evalkit.cli",
+        "evalkit.__main__",
+        "unlock.cli",
+        "offers.cli_cars",
+        "offers.cli_offers",
+    ),
 }
 LAYER = {
     ("hearth." + prefix if prefix else "hearth"): layer
@@ -89,11 +99,6 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
         ("hearth.answers.evidence.client", "hearth.daemon.schemas"),
         # A second PDF page range is parsed from stored bytes by the real PDF reader.
         ("hearth.cache.inputs", "hearth.engine.pdf.reader"),
-        ("hearth.connected_browser.cli", "hearth.daemon.client"),
-        ("hearth.connected_browser.cli", "hearth.daemon.lifecycle"),
-        ("hearth.connected_browser.cli", "hearth.daemon.one_shot"),
-        ("hearth.connected_browser.cli", "hearth.setup.config"),
-        ("hearth.connected_browser.cli", "hearth.setup.files"),
         ("hearth.daemon.tool_registry", "hearth.mcp.packaged_catalog"),
         ("hearth.engine.adapters.capture", "hearth.answers.data.output"),
         ("hearth.engine.adapters.release_fields", "hearth.answers.data.output"),
@@ -115,8 +120,6 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
         ("hearth.reading.request_feedback", "hearth.engine.detect.verdict"),
         ("hearth.temporal", "hearth.engine.dates"),
         ("hearth.tools.errors", "hearth.daemon.lifecycle"),
-        ("hearth.unlock.cli", "hearth.daemon.one_shot"),
-        ("hearth.unlock.cli", "hearth.daemon.schemas"),
     }
 )
 
