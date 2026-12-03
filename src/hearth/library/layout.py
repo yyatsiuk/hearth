@@ -184,13 +184,6 @@ def enforce_budget(
     return evicted
 
 
-def keep_root(directory: Path) -> str:
-    try:
-        return str(json.loads((directory / META).read_text()).get("root", ""))
-    except (OSError, ValueError):
-        return ""
-
-
 def select_mirrors(available: list[Mirror], name: str | None) -> list[Mirror]:
     if name is None:
         return available
