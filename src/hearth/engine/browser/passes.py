@@ -25,7 +25,7 @@ from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 from hearth.config import paths
-from hearth.engine.urls import with_https
+from hearth.text.urls import with_https
 
 log = logging.getLogger(__name__)
 

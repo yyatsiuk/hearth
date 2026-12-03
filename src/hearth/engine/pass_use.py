@@ -10,10 +10,10 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import BrowserContext, Error
 
+from hearth.engine.browser.passes import Pass, PassStore
 from hearth.engine.checks import passable, stale_pass
 from hearth.models import Document
 from hearth.request_context import current_job
-from hearth.unlock.passes import Pass, PassStore
 
 log = logging.getLogger(__name__)
 

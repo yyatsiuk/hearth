@@ -11,6 +11,7 @@ from playwright.async_api import BrowserContext
 
 from hearth.cache.store import SQLiteCache
 from hearth.engine import Engine
+from hearth.engine.browser.passes import PassStore, StoredCookie
 from hearth.engine.checks import with_unlock_hint
 from hearth.engine.pass_use import PassUse
 from hearth.engine.router import ScrapeResult
@@ -18,7 +19,6 @@ from hearth.evalkit import runner
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.ports import Admission
 from hearth.request_context import request_scope
-from hearth.unlock.passes import PassStore, StoredCookie
 from tests.support.engine_defaults import SchemeGate
 
 URL = "https://www.example.com/article"

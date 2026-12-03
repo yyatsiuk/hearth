@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hearth.config.private_files import private_directory, write_private_text
-from hearth.engine.urls import with_https
+from hearth.text.urls import with_https
 
 GUIDE = "AGENTS.md"
 META = "mirror.json"

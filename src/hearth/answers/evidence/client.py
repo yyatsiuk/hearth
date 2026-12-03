@@ -24,11 +24,11 @@ from hearth.daemon.schemas import (
     EvidenceRequest,
     SearchRequest,
 )
-from hearth.engine.urls import with_https
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.reading.window import NAMED_PACING_S
 from hearth.search.parsing import site_filter
 from hearth.search.result_copies import collapse
+from hearth.text.urls import with_https
 from hearth.tools.reply import Reply
 
 log = logging.getLogger(__name__)

@@ -11,7 +11,6 @@ from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from hearth.changes.models import Target
 from hearth.config import PolicyIdentity, Settings
-from hearth.engine.urls import with_https
 from hearth.models import (
     BrowserChoice,
     CrawlOptions,
@@ -21,6 +20,7 @@ from hearth.models import (
     SearchOptions,
     SearchResponse,
 )
+from hearth.text.urls import with_https
 
 _validation_settings: ContextVar[Settings | None] = ContextVar("validation_settings", default=None)
 

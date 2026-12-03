@@ -7,7 +7,7 @@ from datetime import date
 from urllib.parse import unquote, urlsplit
 
 from hearth.changes.models import Target
-from hearth.engine.urls import with_https
+from hearth.text.urls import with_https
 from hearth.tools.caller import arg
 
 ACCEPTED_FORMS = (

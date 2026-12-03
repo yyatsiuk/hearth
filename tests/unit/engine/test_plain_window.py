@@ -6,8 +6,8 @@ from typing import cast
 
 import pytest
 
-from hearth.engine import plain_window
-from hearth.engine.plain_window import PlainWindow, check_cookie_on_disk
+from hearth.unlock import plain_window
+from hearth.unlock.plain_window import PlainWindow, check_cookie_on_disk
 
 
 class Process:
@@ -31,7 +31,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     async def sleep(seconds: float) -> None:
         ticking.now += seconds
 
-    monkeypatch.setattr("hearth.engine.plain_window.asyncio.sleep", sleep)
+    monkeypatch.setattr("hearth.unlock.plain_window.asyncio.sleep", sleep)
     return ticking
 
 

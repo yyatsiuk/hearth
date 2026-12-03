@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from hearth.unlock.passes import (
+from hearth.engine.browser.passes import (
     SESSION_LIFETIME_S,
     PassStore,
     StoredCookie,

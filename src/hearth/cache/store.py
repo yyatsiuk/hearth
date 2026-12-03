@@ -94,6 +94,8 @@ def _page_window(document: Document) -> bool:
 # Data used during extraction and shared helpers that produce a stored reading.
 # Keep this explicit: a CLI or daemon-only change should not expire every page.
 _READER_FILES = (
+    "text/urls.py",
+    "unlock/plain_window.py",
     "reading/request_feedback.py",
     "engine/abstract_access_phrases.txt",
     "engine/ad_hosts.txt",
