@@ -13,6 +13,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
+from hearth.cache import deadline_limited_block
 from hearth.models import Document, ScrapeOptions
 
 TTL_S = 120.0
@@ -35,27 +36,36 @@ class _Failure:
 class RecentFailures:
     def __init__(self, ttl_s: float = TTL_S) -> None:
         self._ttl_s = ttl_s
-        self._failures: OrderedDict[str, _Failure] = OrderedDict()
+        self._failures: OrderedDict[tuple[str, str | None, str], _Failure] = OrderedDict()
 
-    def remember(self, url: str, document: Document, allowed_s: float) -> None:
-        """Keep a timeout or a reset of `url`; any other outcome clears the address."""
+    def remember(
+        self, url: str, document: Document, options: ScrapeOptions, partition: str = ""
+    ) -> None:
+        """Keep a timeout or reset for this address, selector and egress partition."""
         if document.cached or document.meta.get(REMEMBERED):
             return
-        if document.block is None or document.block.kind not in KINDS or document.ok:
-            self._failures.pop(url, None)
+        key = (url, options.wait_for, partition)
+        if (
+            document.block is None
+            or document.block.kind not in KINDS
+            or document.ok
+            or deadline_limited_block(document)
+        ):
+            self._failures.pop(key, None)
             return
-        self._failures[url] = _Failure(document, _now(), allowed_s)
-        self._failures.move_to_end(url)
+        self._failures[key] = _Failure(document, _now(), options.budget_s)
+        self._failures.move_to_end(key)
         while len(self._failures) > _MAX_ADDRESSES:
             self._failures.popitem(last=False)
 
-    def answer(self, url: str, options: ScrapeOptions) -> Document | None:
+    def answer(self, url: str, options: ScrapeOptions, partition: str = "") -> Document | None:
         """The remembered outcome of `url`, or None to read it."""
-        failure = self._failures.get(url)
+        key = (url, options.wait_for, partition)
+        failure = self._failures.get(key)
         if failure is None:
             return None
         if _now() - failure.when >= self._ttl_s:
-            del self._failures[url]
+            del self._failures[key]
             return None
         if options.fresh or options.budget_s > failure.allowed_s:
             return None

@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from hearth.changes.changelog import Changelog, sections
 from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Target
+from hearth.egress.context import cache_partition, route_partition
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.changes.assemble import Notes, github_report, registry_report, start_of
 from hearth.engine.changes.changelogs import FILE_CAP, FileResult, expand
@@ -44,6 +45,7 @@ from hearth.engine.changes.releases import (
 )
 from hearth.engine.changes.tags import TagFailure, recover_tags
 from hearth.engine.direct import BodyTooLarge
+from hearth.policy import PolicyGate
 from hearth.request_budget import RequestBudget
 
 log = logging.getLogger(__name__)
@@ -76,18 +78,37 @@ class _Cached:
     report: ChangesReport
 
 
+type _CacheKey = tuple[str, date, bool, str, str]
+
+
+async def _cache_key(
+    ctx: FetchContext, target: Target, since: date, changelogs: bool
+) -> _CacheKey | None:
+    policy = ""
+    if isinstance(gate := ctx.gate, PolicyGate):
+        # A cached report skips admission at its sources. Check for edits before the lookup.
+        if not await gate.refresh_policy():
+            return None
+        policy = route_partition(gate) or gate.settings.policy_hash
+    return target.label, since, changelogs, cache_partition(), policy
+
+
 class ChangesReader:
     """One per engine: recent answers are reused for ten minutes to spare the GitHub quota."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
-        self._cache: dict[tuple[str, date, bool], _Cached] = {}
+        self._cache: dict[_CacheKey, _Cached] = {}
 
     async def read(
         self, ctx: FetchContext, target: Target, since: date, changelogs: bool = True
     ) -> ChangesReport:
-        key = (target.label, since, changelogs)
-        if (hit := self._cache.get(key)) and self._clock() - hit.stored < CACHE_TTL_S:
+        key = await _cache_key(ctx, target, since, changelogs)
+        if (
+            key is not None
+            and (hit := self._cache.get(key))
+            and self._clock() - hit.stored < CACHE_TTL_S
+        ):
             return hit.report.model_copy(update={"cached": True})
         reading = await _read(ctx, target, since, changelogs)
         report = reading.report
@@ -97,7 +118,8 @@ class ChangesReader:
             report = await _with_previews(ctx, report, reading)
         # A failure or a missing GitHub answer is not kept: the next call asks again.
         if (
-            cacheable
+            key is not None
+            and cacheable
             and report.error is None
             and report.notes_status != "unavailable"
             and not report.notes_detail

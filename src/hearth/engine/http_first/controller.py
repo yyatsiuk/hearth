@@ -201,6 +201,8 @@ class HTTPFirst:
 
     async def can_reuse(self, document: Document, options: ScrapeOptions) -> bool:
         source = document.meta.get("html_source")
+        if options.wait_for is not None and source in ("http_first", SOURCE):
+            return False
         # Entries written before the value and template checks can still be inside their
         # cache lifetime.
         if unfilled_plain_read(document) or shell_plain_read(document):
