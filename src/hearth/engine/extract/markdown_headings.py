@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from hearth.engine.content import ContentNode, Inline, plain
 from hearth.engine.extract.inline_text import BLOCK_TAGS
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _MARKS = frozenset({"¶", "#", "§", "🔗", "🔗︎", "🔗️"})

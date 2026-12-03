@@ -59,8 +59,8 @@ from hearth.engine.extract.story_lists import prune_story_lists
 from hearth.engine.extract.widget_chrome import orphan_control_label
 from hearth.engine.snapshot.dom import revealable, text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, subtree_stats, walk
-from hearth.engine.urls import clean_url
 from hearth.models import Mode
+from hearth.text.links import clean_url
 
 _DROP = {
     "script",

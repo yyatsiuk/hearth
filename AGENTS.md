@@ -67,6 +67,9 @@ Production modules may import their own layer and lower layers.
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `engine/adapters/errors.py` | Endpoint failure shared by adapter readers and their dispatcher |
 | `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
+| `cache/freshness.py` | Record lifetime metadata and stock freshness for cached documents |
+| `raw_resource.py` | The stored HTTP response shared by direct readers, replay and the cache |
+| `text/links.py` | Cleans links and recognizes when a detail URL lands on the home page |
 | `cache/` | SQLite cache, stored inputs and cache maintenance |
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
 | `answers/evidence/` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |

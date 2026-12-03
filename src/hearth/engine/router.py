@@ -90,7 +90,6 @@ from hearth.engine.table.read import (
     table_failure,
 )
 from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
-from hearth.engine.urls import clean_url
 from hearth.engine.video import reader as video
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.output.warning_text import marked_incomplete
@@ -116,6 +115,7 @@ from hearth.request_context import (
     standing_in,
 )
 from hearth.shopping import mark_remote_shopping
+from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.

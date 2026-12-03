@@ -31,6 +31,7 @@ LAYERS = {
         "changes.models",
         "config",
         "models",
+        "raw_resource",
         "ports",
         "origin",
         "tools",
@@ -47,7 +48,6 @@ LAYERS = {
         "engine.extract",
         "engine.detect",
         "engine.content",
-        "engine.urls",
         "engine.dates",
         "engine.html",
         "structured",
@@ -87,11 +87,8 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
     {
         ("hearth.answers.evidence.client", "hearth.daemon.lifecycle"),
         ("hearth.answers.evidence.client", "hearth.daemon.schemas"),
-        ("hearth.cache.inputs", "hearth.engine.direct.client"),
+        # A second PDF page range is parsed from stored bytes by the real PDF reader.
         ("hearth.cache.inputs", "hearth.engine.pdf.reader"),
-        ("hearth.cache.store", "hearth.engine.adapters.official_view"),
-        ("hearth.cache.store", "hearth.engine.urls"),
-        ("hearth.cache.store", "hearth.shopping"),
         ("hearth.config", "hearth.cache.maintenance"),
         ("hearth.config", "hearth.egress.settings"),
         ("hearth.config", "hearth.fallback.settings"),

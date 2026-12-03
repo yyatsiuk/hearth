@@ -15,7 +15,7 @@ from hearth.engine.extract.result_cards import CARD_ITEM
 from hearth.engine.extract.structured_data import schema_types
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 MAX_CARDS_SHOWN = 3
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}

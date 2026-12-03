@@ -11,7 +11,7 @@ from hearth.config.connected_browser.catalog import product_target, public_shop
 from hearth.engine.archive import wayback
 from hearth.engine.snapshot.dom import text_content
 from hearth.engine.snapshot.page import Node, walk
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
 

@@ -83,7 +83,7 @@ def register(app: typer.Typer, guard: Guard) -> None:
         """Open a page in an ordinary Chrome window so you can pass its check; hearth keeps it."""
         from hearth.config import Settings  # noqa: PLC0415
         from hearth.engine.browser.passes import PassStore  # noqa: PLC0415
-        from hearth.engine.urls import clean_url  # noqa: PLC0415
+        from hearth.text.links import clean_url  # noqa: PLC0415
         from hearth.text.urls import with_https  # noqa: PLC0415
 
         settings = guard(Settings)

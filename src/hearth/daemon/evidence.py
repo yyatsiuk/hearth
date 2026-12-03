@@ -27,12 +27,12 @@ from hearth.daemon.schemas import (
 )
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.engine.ladder.signed_in import SignedIn, after_check, noted, signed_in_scope
-from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import named_pdf_query
 from hearth.reading.journal import page_read
+from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
 # The reply is assembled, serialised and sent within this much of the caller's wait.

@@ -13,7 +13,7 @@ from hearth.engine.extract.product.shop_item import matches_page, shop_item
 from hearth.engine.extract.structured_data import ld_documents, ld_items, schema_types
 from hearth.engine.snapshot.dom import text_content
 from hearth.engine.snapshot.page import Node, PageSnapshot
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 type Item = Mapping[str, Any]
 _PRODUCTS = {"Product", "ProductGroup"}

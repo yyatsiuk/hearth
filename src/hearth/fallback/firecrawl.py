@@ -124,7 +124,7 @@ def _recovered(
     from hearth.engine.content import content_units  # noqa: PLC0415
     from hearth.engine.detect.verdict import detect  # noqa: PLC0415
     from hearth.engine.document.assemble import stats  # noqa: PLC0415
-    from hearth.engine.urls import clean_url  # noqa: PLC0415
+    from hearth.text.links import clean_url  # noqa: PLC0415
 
     # Provider success describes its request, not whether it reached the requested content.
     # Provider Markdown has no form. If it opens with the same verified button prompt

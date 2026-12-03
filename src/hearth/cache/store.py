@@ -23,14 +23,13 @@ from pydantic import BaseModel, ValidationError
 
 from hearth.cache import inputs as cache_inputs
 from hearth.cache import maintenance as cache_maintenance
+from hearth.cache.freshness import RECORD_TTL, STOCK_TTL_S, stock_bearing
 from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
-from hearth.engine.adapters.official_view import RECORD_TTL
-from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchStatus
 from hearth.output.warning_text import marked_incomplete
 from hearth.reading.focus import PDF_SEARCH, searching_pdf
-from hearth.shopping import STOCK_TTL_S, stock_bearing
+from hearth.text.links import home_landing
 from hearth.text.urls import normalize_url
 
 type Table = Literal["documents", "searches"]
@@ -108,6 +107,9 @@ _READER_FILES = (
     "connected_browser/identity.toml",
     "config/connected_browser/shops.toml",
     "cache/inputs.py",
+    "cache/freshness.py",
+    "text/links.py",
+    "raw_resource.py",
     "tools/caller.py",
     "answers/data/dates.py",
     "answers/data/output.py",

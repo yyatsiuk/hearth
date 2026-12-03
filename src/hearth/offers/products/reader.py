@@ -8,7 +8,6 @@ from typing import cast
 from hearth.engine.extract.place.own import withhold_own_place
 from hearth.engine.router import ScrapeResult
 from hearth.engine.snapshot.page import PageSnapshot
-from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.contracts import ReadTarget
 from hearth.offers.cars.source_reads import wall_status
@@ -18,6 +17,7 @@ from hearth.offers.products.snapshot_cards import cards, state
 from hearth.offers.products.target_price import selected_id, store_holds
 from hearth.ports import ScrapeEngine
 from hearth.request_context import original_public, request_scope
+from hearth.text.links import clean_url
 
 # Fresh, never the paid fallback, and no retry that changes how the browser presents itself.
 OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)

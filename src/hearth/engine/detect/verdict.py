@@ -10,9 +10,9 @@ from urllib.parse import unquote, urlsplit
 from hearth.engine.content import content_units
 from hearth.engine.detect.constants import TEASER_UNITS
 from hearth.engine.detect.subscription import subscription_preview
-from hearth.engine.urls import clean_url, home_landing
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
+from hearth.text.links import clean_url, home_landing
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import PageSnapshot
