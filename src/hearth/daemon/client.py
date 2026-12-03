@@ -40,7 +40,7 @@ from hearth.daemon.schemas import (
 )
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.policy_files import PolicyError
-from hearth.tool_sets import ToolSet
+from hearth.tools.sets import ToolSet
 
 __all__ = ["ServiceClient", "ServiceError", "catalog_once", "reply_once", "request_sync"]
 

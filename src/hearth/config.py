@@ -50,7 +50,7 @@ from hearth.policy_files import (
     policy_document,
     policy_token,
 )
-from hearth.tool_sets import DEFAULT_TOOL_SET, ToolSet
+from hearth.tools.sets import DEFAULT_TOOL_SET, ToolSet
 
 __all__ = ["HostPolicy", "PolicySettings", "PolicySource"]
 

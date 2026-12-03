@@ -14,7 +14,7 @@ from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, catalog_once
 from hearth.daemon.packaged_catalog import packaged_catalog
 from hearth.daemon.paths import paths
 from hearth.daemon.reply_protocol import ReplyCall, ToolCatalog
-from hearth.tool_sets import ToolSet, instructions
+from hearth.tools.sets import ToolSet, instructions
 
 
 class _Server(MCPServer[None]):
@@ -52,7 +52,7 @@ class _Server(MCPServer[None]):
                 name, ReplyCall(cwd=str(Path.cwd()), arguments=arguments, tool_set=self._tool_set)
             )
         except (DaemonUnavailable, ServiceError, ValidationError, ValueError, OSError) as exc:
-            from hearth.tool_errors import could_not_complete  # noqa: PLC0415
+            from hearth.tools.errors import could_not_complete  # noqa: PLC0415
 
             return CallToolResult(content=[TextContent(type="text", text=could_not_complete(exc))])
         notice = await self._catalog_notice(reply.catalog)

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Literal
 
-from hearth.tool_sets import ToolSet, listed
+from hearth.tools.sets import ToolSet, listed
 
 type Surface = Literal["cli", "mcp"]
 _caller: ContextVar[tuple[Surface, str, ToolSet]] = ContextVar(

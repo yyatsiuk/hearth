@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from hearth import mcp_server
 from hearth.config import Settings
-from hearth.tool_sets import (
+from hearth.tools.sets import (
     ALL_INSTRUCTIONS,
     CORE_TOOLS,
     RESEARCH_TOOLS,

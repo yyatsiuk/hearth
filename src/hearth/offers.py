@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, get_args
 from hearth.availability_types import Kind as TravelKind
 from hearth.caller import arg, words
 from hearth.cars.contracts import Kind as CarKind
-from hearth.tool_schema import lean_schema
+from hearth.tools.schema import lean_schema
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver.exceptions import ToolError

@@ -13,7 +13,7 @@ import tomlkit
 
 from hearth.config import MCPSettings, hearth_home
 from hearth.setup_config import ConfigFile
-from hearth.tool_sets import DEFAULT_TOOL_SET, TOOL_SETS
+from hearth.tools.sets import DEFAULT_TOOL_SET, TOOL_SETS
 
 
 @dataclass(frozen=True)

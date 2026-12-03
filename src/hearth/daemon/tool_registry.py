@@ -13,8 +13,8 @@ from starlette.responses import StreamingResponse
 from hearth import registry
 from hearth.daemon.packaged_catalog import finish_catalog
 from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
-from hearth.tool_schema import lean_schema
-from hearth.tool_sets import ToolSet, listed
+from hearth.tools.schema import lean_schema
+from hearth.tools.sets import ToolSet, listed
 
 type ToolResult = Reply | StreamingResponse
 

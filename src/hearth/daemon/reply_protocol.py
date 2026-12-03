@@ -6,7 +6,7 @@ from typing import Any, Literal, Self
 from pydantic import Field, field_validator, model_validator
 
 from hearth.models import Frozen
-from hearth.tool_sets import ToolSet
+from hearth.tools.sets import ToolSet
 
 
 class ReplyCall(Frozen):

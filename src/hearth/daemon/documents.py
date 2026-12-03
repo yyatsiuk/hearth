@@ -20,7 +20,7 @@ from hearth.output import save_document
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE
 from hearth.ports import Gatekeeper, ScrapeEngine
 from hearth.read_journal import page_read
-from hearth.tool_sets import listed
+from hearth.tools.sets import listed
 
 if TYPE_CHECKING:
     from hearth.engine.router import ScrapeResult

@@ -183,7 +183,7 @@ def test_packaged_catalog_matches_generated_definitions_and_revision(
     code = """
 from hearth.daemon.tool_registry import catalog
 from hearth.mcp_server import packaged_catalog
-from hearth.tool_sets import TOOL_SETS
+from hearth.tools.sets import TOOL_SETS
 
 for tool_set in TOOL_SETS:
     fallback = packaged_catalog(tool_set).model_dump_json()

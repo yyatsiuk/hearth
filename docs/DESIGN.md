@@ -818,7 +818,7 @@ A query beyond the ordinary PDF window or into a native JSON record uses the cac
 #### Tool definitions are kept lean
 
 A session pays for every tool definition on every turn, so the listing keeps what a model
-needs to form a valid call and what a validator checks (`tool_schema.py`): no `title`
+needs to form a valid call and what a validator checks (`tools/schema.py`): no `title`
 annotations, no `default: null` or `anyOf [type, null]`, no `default: false`, no `type`
 beside a string `enum`. A description sentence goes when the same listing or the reply that
 needs it already says it. The signed-in browser's instructions appear only when

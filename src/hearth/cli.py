@@ -33,7 +33,7 @@ from hearth.models import (
     TimeRange,
 )
 from hearth.policy_files import PolicyError
-from hearth.tool_sets import ToolSet
+from hearth.tools.sets import ToolSet
 
 app = typer.Typer(
     no_args_is_help=True, help="Read public pages, search, map and crawl through a local daemon."

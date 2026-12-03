@@ -19,8 +19,8 @@ from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import ToolCall, current
 from hearth.output import OutputPathError
-from hearth.tool_errors import could_not_complete, output_refusal
-from hearth.tool_sets import ToolSet
+from hearth.tools.errors import could_not_complete, output_refusal
+from hearth.tools.sets import ToolSet
 
 log = logging.getLogger(__name__)
 _DISCONNECT_SENSITIVE = {

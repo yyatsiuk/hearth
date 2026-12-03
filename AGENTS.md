@@ -55,6 +55,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `read_*.py` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp_server.py`, `cli.py` | The two front doors; thin, they call the daemon |
 | `unlock.py`, `passes.py`, `cli_unlock.py`, `engine/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
+| `tools/` | Tool sets, schemas and error messages shared by clients and the daemon |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
 | `daemon/offer_*.py` | The `offers` tool: its definition, dispatch by family and argument errors, under one public read budget |
 | `cars/`, `availability/`, `homes/`, `jobs/`, `products/`, `offers.py` | Priced offers the core runs without, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |
