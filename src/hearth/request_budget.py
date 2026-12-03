@@ -77,6 +77,11 @@ class RequestBudget:
     def expired(self) -> bool:
         return self._timeout.expired() or bool(self._parent and self._parent.expired)
 
+    @property
+    def _running(self) -> bool:
+        # Child tasks inherit this budget and can still be cleaning up after its owner exits.
+        return self._token is not None and not self._timeout.expired()
+
     async def __aenter__(self) -> RequestBudget:
         await self._timeout.__aenter__()
         self._token = current_budget.set(self)
@@ -90,12 +95,15 @@ class RequestBudget:
     ) -> None:
         assert self._token is not None
         current_budget.reset(self._token)
+        self._token = None
         if self._deadline_bound and self._timeout.expired():
             lost_to_deadline(self._parent)
         await self._timeout.__aexit__(exc_type, exc, traceback)
 
     def extend_to(self, seconds: float) -> None:
         """Leave at least `seconds` from now before the deadline; never shortens it."""
+        if not self._running:
+            return
         now = asyncio.get_running_loop().time()
         if self._ceiling_s is not None:
             queued = self._queue_s + (now - self._queue_start if self._paused else 0)
@@ -108,6 +116,9 @@ class RequestBudget:
 
     @contextmanager
     def queued(self) -> Iterator[None]:
+        if not self._running:
+            yield
+            return
         self._pause()
         try:
             if self._parent is None:
@@ -137,7 +148,7 @@ class RequestBudget:
         if not self._paused:
             now = asyncio.get_running_loop().time()
             self._queue_s += now - self._queue_start
-            if self.exclude_queue:
+            if self.exclude_queue and self._running:
                 self._timeout.reschedule(now + self._remaining)
 
 

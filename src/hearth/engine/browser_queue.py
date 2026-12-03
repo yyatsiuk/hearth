@@ -35,9 +35,7 @@ class BrowserQueue:
         state = self._hosts.setdefault(host, _Host())
         me = Waiter(place=host_place.get())
         budget = current_budget.get()
-        with budget.reader_queue() if budget else nullcontext():
-            holds = await self._take(state, me)
-        held = holds
+        held = False
 
         def release() -> None:
             nonlocal held
@@ -45,10 +43,12 @@ class BrowserQueue:
                 held = False
                 state.holder = None
                 state.wake()
-            if state.holder is None and not state.waiting:
-                self._hosts.pop(host, None)
+            if self._hosts.get(host) is state and state.holder is None and not state.waiting:
+                del self._hosts[host]
 
         try:
+            with budget.reader_queue() if budget else nullcontext():
+                held = await self._take(state, me)
             yield release
         finally:
             release()

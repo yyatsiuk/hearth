@@ -1,10 +1,11 @@
 """The UDS-only HTTP boundary; all engines and pacing state belong to this service."""
 
 import asyncio
+import logging
 import os
 import time
 from collections.abc import AsyncIterator, Callable
-from contextlib import aclosing, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager, suppress
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -108,15 +109,25 @@ class Service:
         self.active_requests = 0
 
     async def close(self) -> None:
-        await self.connected.close(transport_lost=True)
-        await self.jobs.close()
-        if self.batch_tasks:
-            await asyncio.wait(self.batch_tasks)
-        await self.search.close()
-        await self.search_sources.close()
-        await self.reader.close()
-        await self.engine.close()
-        await self.cache.close()
+        async with AsyncExitStack() as resources:
+            # Register in reverse dependency order so every closer runs on error or cancellation.
+            resources.push_async_callback(self.cache.close)
+            resources.push_async_callback(self.engine.close)
+            resources.push_async_callback(self.reader.close)
+            resources.push_async_callback(self.search_sources.close)
+            resources.push_async_callback(self.search.close)
+            resources.push_async_callback(self.jobs.close)
+            resources.push_async_callback(self.connected.close, transport_lost=True)
+            tasks = tuple(self.batch_tasks)
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                # Leave time inside lifespan's 30 s shutdown budget for the browser and cache.
+                _, pending = await asyncio.wait(tasks, timeout=5)
+                if pending:
+                    logging.getLogger(__name__).warning(
+                        "%d batch reads still closing at daemon shutdown", len(pending)
+                    )
 
     async def usage(self, days: int) -> UsageStats:
         await self.gate.refresh_policy()

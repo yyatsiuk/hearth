@@ -3,7 +3,7 @@
 import asyncio
 import re
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 
 import httpx
@@ -71,6 +71,45 @@ async def test_batch_navigation_wait_is_local_to_host() -> None:
         finally:
             next_page.cancel()
             await asyncio.gather(next_page, return_exceptions=True)
+
+
+async def test_finishing_an_early_handoff_preserves_the_next_browser_turn() -> None:
+    queue = BrowserQueue()
+    started, entered = asyncio.Event(), asyncio.Event()
+
+    async def third_page() -> None:
+        started.set()
+        async with queue.turn("paced.test"):
+            entered.set()
+
+    async with AsyncExitStack() as first:
+        handoff = await first.enter_async_context(queue.turn("paced.test"))
+        handoff()
+        async with queue.turn("paced.test"):
+            await first.aclose()
+            third = asyncio.create_task(third_page())
+            await started.wait()
+            assert not entered.is_set()
+        await third
+    assert entered.is_set()
+
+
+async def test_cancelling_the_last_waiter_after_handoff_forgets_the_host() -> None:
+    queue = BrowserQueue()
+    started = asyncio.Event()
+
+    async def next_page() -> None:
+        started.set()
+        async with queue.turn("paced.test"):
+            pytest.fail("The waiter was cancelled before it took the turn")
+
+    async with queue.turn("paced.test"):
+        waiter = asyncio.create_task(next_page())
+        await started.wait()
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    assert "paced.test" not in queue._hosts
 
 
 async def test_a_better_ranked_page_of_the_call_sets_up_beside_the_lower_ranked_holder() -> None:

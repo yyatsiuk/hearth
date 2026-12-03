@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import shutil
+import sys
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,12 +21,14 @@ from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from hearth.egress.errors import EgressUnavailable
+from hearth.engine.direct import TEXT_CAP
 from hearth.engine.documents import stats
 from hearth.engine.request_feedback import RequestFeedback
 from hearth.engine.transcript import Chapter, Cue, Source, VideoMeta, from_json3, from_vtt, render
 from hearth.models import BlockInfo, Document, Status
 from hearth.ports import Gatekeeper
 from hearth.request_budget import current_budget, network_slot, request_deadline
+from hearth.worker_process import worker_output
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +47,7 @@ _PLATFORMS: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = (
     (frozenset({"twitch.tv", "www.twitch.tv"}), re.compile(r"^/videos/\d+")),
 )
 _ENGLISH = ("en", "en-US", "en-GB", "en-CA", "en-AU")
+_WORKER_TIMED_OUT = 124
 
 
 def handles(url: str) -> bool:
@@ -143,16 +147,25 @@ def _params(timeout: float) -> dict[str, Any]:
 
 
 def _read_captions(ydl: Any, track: Track) -> str:
-    with ydl.urlopen(track.url) as response:
-        body = response.read().decode("utf-8", "replace")
+    remaining = TEXT_CAP
+
+    def read_part(url: str) -> str:
+        nonlocal remaining
+        with ydl.urlopen(url) as response:
+            raw: bytes = response.read(remaining + 1)
+        remaining -= len(raw)
+        if remaining < 0:
+            raise ValueError(f"Captions exceed the {TEXT_CAP} byte size limit")
+        return raw.decode("utf-8", "replace")
+
+    body = read_part(track.url)
     if not body.startswith("#EXTM3U"):
-        return str(body)
+        return body
     # Some platforms (TED) serve WebVTT as an HLS playlist of segments.
     parts = []
     for line in body.splitlines():
         if line and not line.startswith("#"):
-            with ydl.urlopen(urljoin(track.url, line)) as segment:
-                parts.append(segment.read().decode("utf-8", "replace"))
+            parts.append(read_part(urljoin(track.url, line)))
     return "\n\n".join(parts)
 
 
@@ -255,6 +268,22 @@ def document(url: str, meta: VideoMeta, cues: tuple[Cue, ...], track: Track | No
     )
 
 
+async def _extract_document(url: str, socket_timeout: float) -> Document:
+    status, output = await worker_output(
+        sys.executable,
+        "-P",
+        "-m",
+        "hearth.engine.video",
+        payload=json.dumps([url, socket_timeout]).encode(),
+        own_group=True,
+    )
+    if status == _WORKER_TIMED_OUT:
+        raise TimeoutError
+    if status:
+        raise ValueError(f"Video reader exited with status {status}")
+    return Document.model_validate_json(output)
+
+
 async def read(url: str, gate: Gatekeeper, deadline: float) -> Document:
     """One admitted, paced platform request per video; captions follow on the same host."""
     budget = current_budget.get()
@@ -270,16 +299,28 @@ async def read(url: str, gate: Gatekeeper, deadline: float) -> Document:
         feedback = RequestFeedback(gate, url, budget)
         timeout = request_deadline(deadline) - time.monotonic()
         try:
-            meta, cues, track = await asyncio.wait_for(
-                asyncio.to_thread(extract, url, timeout), timeout=max(0.1, timeout)
+            result = await asyncio.wait_for(
+                _extract_document(url, timeout), timeout=max(0.1, timeout)
             )
         except TimeoutError:
             feedback.record("timeout")
             return failure(url, "Video read timed out")
-        except Exception as exc:  # yt-dlp's own error types all become documents
+        except Exception as exc:
             result = failure(url, str(exc))
+        if result.ok:
+            feedback.record("ok", 200, latency_s=time.monotonic() - started)
+        else:
             limited = result.block is not None and result.block.kind == "rate_limited"
             feedback.record("rate_limited" if limited else result.status, 429 if limited else None)
-            return result
-        feedback.record("ok", 200, latency_s=time.monotonic() - started)
-    return document(url, meta, cues, track)
+        return result
+
+
+if __name__ == "__main__":
+    url, timeout = json.load(sys.stdin)
+    try:
+        result = document(url, *extract(url, timeout))
+    except TimeoutError:
+        sys.exit(_WORKER_TIMED_OUT)
+    except Exception as exc:  # yt-dlp's own error types all become documents
+        result = failure(url, str(exc))
+    sys.stdout.write(result.model_dump_json())

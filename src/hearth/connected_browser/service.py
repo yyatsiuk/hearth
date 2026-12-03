@@ -68,6 +68,7 @@ class _Read:
     deadline: float
     reviewed: _Reviewed | None = None
     lease: AsyncExitStack = field(default_factory=AsyncExitStack)
+    authorization: asyncio.Lock = field(default_factory=asyncio.Lock)
     used: set[str] = field(default_factory=set)
     invalidated: bool = False
     automatic: bool = False
@@ -76,6 +77,10 @@ class _Read:
     # A check the tab shows is watched only as long as checks clear (_end_check).
     check_watch: asyncio.Task[None] | None = None
     check_ended: bool = False
+
+    async def close_lease(self) -> None:
+        async with self.authorization:
+            await self.lease.aclose()
 
 
 def _check(document: Document) -> bool:
@@ -380,7 +385,9 @@ class ConnectedBrowser:
             self.update.observe(event)
         elif self._read and self._read.id == event.id:
             if isinstance(event, Authorize):
-                await self._authorize(event, self._read)
+                read = self._read
+                async with read.authorization:
+                    await self._authorize(event, read)
             elif isinstance(event, CaptureCandidate):
                 await self._review_capture(self._read, event.capture)
             elif isinstance(event, CaptureReady):
@@ -425,39 +432,36 @@ class ConnectedBrowser:
         allowed = False
         # A main-frame redirect ends the previous document's capacity lease.
         await _finish_cleanup(read.lease.aclose())
-        lease = AsyncExitStack()
-        if self._permitted_origin(read, event.url) and not read.result.done():
-            admission_task = asyncio.create_task(
-                lease.enter_async_context(
-                    self.gate.slot(event.url, connected=True, deadline=read.deadline)
-                )
-            )
-            try:
-                await asyncio.wait(
-                    (admission_task, read.result), return_when=asyncio.FIRST_COMPLETED
-                )
-                if admission_task.done() and not read.result.done():
-                    admission = admission_task.result()
-                    allowed = (
-                        admission.allowed
-                        and (not read.automatic or admission.retry_on_block)
-                        and self._permitted_origin(read, event.url)
+        async with AsyncExitStack() as lease:
+            if self._permitted_origin(read, event.url) and not read.result.done():
+                admission_task = asyncio.create_task(
+                    lease.enter_async_context(
+                        self.gate.slot(event.url, connected=True, deadline=read.deadline)
                     )
-            except HostCooldown as pause:
-                read.result.set_result(pause)
-            except BaseException:
-                await lease.aclose()
-                raise
-            finally:
-                admission_task.cancel()
-                await asyncio.gather(admission_task, return_exceptions=True)
-        if allowed and not read.result.done():
-            read.lease = lease
-            read.used.add(event.url)
-            read.current_url = event.url
-        else:
-            allowed = False
-            await lease.aclose()
+                )
+                try:
+                    await asyncio.wait(
+                        (admission_task, read.result), return_when=asyncio.FIRST_COMPLETED
+                    )
+                finally:
+                    # The pending stack must outlive the task that can add a slot to it.
+                    admission_task.cancel()
+                    await asyncio.gather(admission_task, return_exceptions=True)
+                if not read.result.done():
+                    try:
+                        admission = admission_task.result()
+                    except HostCooldown as pause:
+                        read.result.set_result(pause)
+                    else:
+                        allowed = (
+                            admission.allowed
+                            and (not read.automatic or admission.retry_on_block)
+                            and self._permitted_origin(read, event.url)
+                        )
+            if allowed:
+                read.lease = lease.pop_all()
+                read.used.add(event.url)
+                read.current_url = event.url
         self._send(
             {"type": "decision", "id": event.id, "request": event.request, "allowed": allowed}
         )
@@ -578,7 +582,7 @@ class ConnectedBrowser:
             if read.check_watch is not None:
                 read.check_watch.cancel()
             try:
-                await _finish_cleanup(read.lease.aclose())
+                await _finish_cleanup(read.close_lease())
             finally:
                 if self._read is read:
                     self._read = None
@@ -708,4 +712,4 @@ class ConnectedBrowser:
             else {"type": "disconnect"}
         )
         if read:
-            await _finish_cleanup(read.lease.aclose())
+            await _finish_cleanup(read.close_lease())
