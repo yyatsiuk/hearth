@@ -11,7 +11,7 @@ from hearth.egress.errors import EgressUnavailable
 from hearth.egress.transport import check_response_peer
 from hearth.fallback.credits import CreditLedger, CreditLedgerError
 from hearth.ports import Gatekeeper
-from hearth.request_budget import RequestBudget, dispatch_trace, network_slot
+from hearth.reading.request_budget import RequestBudget, dispatch_trace, network_slot
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ from hearth.engine.direct import RawResource, looks_direct
 from hearth.engine.resources import from_raw
 from hearth.engine.snapshot import Rect
 from hearth.models import ScrapeOptions
-from hearth.read_focus import focused, table_url
+from hearth.reading.focus import focused, table_url
 from tests.unit.engine.test_extraction import md, n
 from tests.unit.engine.test_table_downloads import _engine
 

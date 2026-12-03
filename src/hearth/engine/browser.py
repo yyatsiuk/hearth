@@ -29,7 +29,7 @@ from playwright.async_api import (
 
 from hearth.chrome import chrome_executable, discover_chrome
 from hearth.config import BrowserSettings, paths
-from hearth.request_budget import current_budget
+from hearth.reading.request_budget import current_budget
 
 log = logging.getLogger(__name__)
 _CLOSE_TIMEOUT_S = 2.0

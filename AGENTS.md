@@ -53,7 +53,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `crawl*.py` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
 | `output.py`, `sections.py` | Everything a calling agent reads: rendering, size budgets, outlines |
-| `read_*.py` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
+| `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp_server.py`, `cli.py` | The two front doors; thin, they call the daemon |
 | `unlock.py`, `passes.py`, `cli_unlock.py`, `engine/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
 | `tools/` | Tool sets, schemas and error messages shared by clients and the daemon |

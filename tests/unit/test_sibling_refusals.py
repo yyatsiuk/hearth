@@ -16,7 +16,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.read_set import ReadSet
-from hearth.request_budget import current_budget
+from hearth.reading.request_budget import current_budget
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import page
 

@@ -15,7 +15,7 @@ from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
 from hearth.evidence_sources import _method
 from hearth.models import Document, ScrapeOptions
-from hearth.request_budget import current_budget
+from hearth.reading.request_budget import current_budget
 from hearth.request_context import current_job, glancing, standing_in, urgent
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_http_first_router import (

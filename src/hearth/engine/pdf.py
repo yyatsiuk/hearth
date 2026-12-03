@@ -37,7 +37,7 @@ from hearth.engine.pdf_table_text import PdfTable
 from hearth.engine.pdf_tables import page_tables
 from hearth.engine.raw_resource import RawResource
 from hearth.models import BlockInfo, Diagnostics, Document
-from hearth.read_focus import PDF_SEARCH
+from hearth.reading.focus import PDF_SEARCH
 
 # Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured
 # on 2026-11-17, within the parse budget below; page 500 took up to 13.5 s (DESIGN.md 5).
@@ -397,7 +397,7 @@ def read_pdf(
     `searching` (a read with a query) reads past the page cap to the end or the time limit.
     """
     if deadline is None:
-        from hearth.request_budget import request_deadline  # noqa: PLC0415 - adapter reads
+        from hearth.reading.request_budget import request_deadline  # noqa: PLC0415 - adapter reads
 
         deadline = request_deadline(time.monotonic() + PDF_TIMEOUT_S)
     root = paths().home / "run" / "pdf"

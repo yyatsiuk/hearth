@@ -27,7 +27,7 @@ from hearth.evidence import render
 from hearth.evidence_named import named_reply
 from hearth.evidence_official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
-from hearth.read_window import NAMED_PACING_S
+from hearth.reading.window import NAMED_PACING_S
 from hearth.result_copies import collapse
 from hearth.search.parsing import site_filter
 

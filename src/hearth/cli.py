@@ -250,7 +250,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     from hearth.config import Settings  # noqa: PLC0415
     from hearth.document_output import validate_offset  # noqa: PLC0415
     from hearth.output import allowed_roots, render_document, save_section  # noqa: PLC0415
-    from hearth.read_continuation import paginating  # noqa: PLC0415
+    from hearth.reading.continuation import paginating  # noqa: PLC0415
 
     with replying("cli", "scrape"):
         _guard(lambda: validate_offset(query, offset))
@@ -804,7 +804,7 @@ def reads(
 ) -> None:
     """Show the sites, times and clients recorded by the local read journal."""
     from hearth.config import paths  # noqa: PLC0415
-    from hearth.read_report import report_lines  # noqa: PLC0415
+    from hearth.reading.report import report_lines  # noqa: PLC0415
 
     def show() -> None:
         for line in report_lines(

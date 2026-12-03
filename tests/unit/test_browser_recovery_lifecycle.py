@@ -11,7 +11,7 @@ import pytest
 from hearth.config import Settings
 from hearth.engine.browser_recovery import reader
 from hearth.models import ScrapeOptions
-from hearth.request_budget import RequestBudget, current_budget
+from hearth.reading.request_budget import RequestBudget, current_budget
 
 
 async def test_zero_delay_navigation_stops_when_guard_fails() -> None:

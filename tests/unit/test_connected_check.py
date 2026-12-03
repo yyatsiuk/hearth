@@ -21,7 +21,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine.checks import PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
-from hearth.request_budget import RequestBudget
+from hearth.reading.request_budget import RequestBudget
 from tests.support.fake_engine import page
 
 ORIGIN = "https://example-forum.com"

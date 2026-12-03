@@ -15,7 +15,7 @@ from hearth.engine import Engine
 from hearth.engine.http_first.rescue import MARGIN_S, start_after
 from hearth.engine.still_loading import WARNING as STILL_LOADING
 from hearth.models import Document, ScrapeOptions
-from hearth.read_steps import decoded
+from hearth.reading.steps import decoded
 from hearth.request_context import glance, request_scope
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_http_first_router import (

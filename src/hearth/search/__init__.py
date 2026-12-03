@@ -25,7 +25,7 @@ from hearth.models import (
 )
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
-from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
+from hearth.reading.focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.forms import EngineOutcome as EngineOutcome

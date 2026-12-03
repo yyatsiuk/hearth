@@ -33,7 +33,7 @@ from hearth.engine.adapters.release_fields import release_field_answer, release_
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.read_focus import current_focus
+from hearth.reading.focus import current_focus
 
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext

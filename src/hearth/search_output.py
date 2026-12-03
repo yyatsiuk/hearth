@@ -12,7 +12,7 @@ from hearth.models import (
     SearchResult,
 )
 from hearth.passage_history import History
-from hearth.read_timing import HOST_QUEUE, READER_QUEUE
+from hearth.reading.timing import HOST_QUEUE, READER_QUEUE
 from hearth.search.health import (
     FORM_PARTIAL_PREFIX,
     PARTIAL_PREFIX,

@@ -11,7 +11,7 @@ from hearth.cache import SQLiteCache, document_key
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.output import render_document, render_outline_document
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from tests.support.reply_service import installed_replies
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth import read_journal as journal
+from hearth.reading import journal
 from tests.support.fake_engine import page
 
 

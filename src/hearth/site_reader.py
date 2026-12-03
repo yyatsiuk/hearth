@@ -18,7 +18,7 @@ from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.policy.gate import PolicyGate, normalize_url
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import DispatchLease, Gatekeeper
-from hearth.request_budget import dispatch_trace, network_slot
+from hearth.reading.request_budget import dispatch_trace, network_slot
 from hearth.request_context import discovery_file
 from hearth.sitemap_parse import SitemapRead, SitemapStream
 

@@ -18,8 +18,8 @@ from hearth.engine.documents import stats
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import DocumentCache, Gatekeeper
 from hearth.private_files import private_directory
-from hearth.read_focus import Export, Focus, current_focus, table_export, table_url
-from hearth.request_budget import current_budget
+from hearth.reading.focus import Export, Focus, current_focus, table_export, table_url
+from hearth.reading.request_budget import current_budget
 
 
 def has_rows(document: Document) -> bool:

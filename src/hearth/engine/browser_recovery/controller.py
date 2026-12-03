@@ -12,7 +12,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import RECOVERY_RATE_LIMIT_STEP
 from hearth.ports import Gatekeeper
-from hearth.request_budget import current_budget, request_deadline
+from hearth.reading.request_budget import current_budget, request_deadline
 from hearth.request_context import copies_allowed, current_job, glancing
 
 # These verdicts contain actual bot-challenge evidence. A plain 403 may instead be ACLs.

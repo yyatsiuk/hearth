@@ -10,7 +10,7 @@ from types import TracebackType
 
 from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
-from hearth.read_timing import ReadTiming, host_wait_deadline, timing_scope
+from hearth.reading.timing import ReadTiming, host_wait_deadline, timing_scope
 from hearth.request_context import standing_in
 
 current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)

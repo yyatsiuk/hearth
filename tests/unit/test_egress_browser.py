@@ -13,7 +13,7 @@ from hearth.egress.errors import EgressUnavailable
 from hearth.engine.browser import ChromeManager, hidden_launch_args
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.policy.gate import PolicyGate
-from hearth.request_budget import RequestBudget, network_slot
+from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.request_context import copy_host_scope, host_place, standing_in
 from tests.unit.test_host_order import Place
 

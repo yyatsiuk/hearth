@@ -35,7 +35,7 @@ from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.policy.gate import normalize_url
 from hearth.ports import Gatekeeper
-from hearth.request_budget import RequestBudget, current_budget, request_deadline
+from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
 
 log = logging.getLogger(__name__)
 

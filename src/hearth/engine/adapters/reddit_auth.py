@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from hearth.engine.direct import DirectClient, _read_body
 from hearth.ports import DispatchLease
-from hearth.request_budget import dispatch_trace, network_slot
+from hearth.reading.request_budget import dispatch_trace, network_slot
 
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext

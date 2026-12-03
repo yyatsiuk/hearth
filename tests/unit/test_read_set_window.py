@@ -7,7 +7,7 @@ from hearth.config.policy_files import HostPolicy
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.read_set import ReadSet
-from hearth.request_budget import RequestBudget, network_slot
+from hearth.reading.request_budget import RequestBudget, network_slot
 from tests.support.fake_engine import page
 
 HOST = "https://docs.example.com/"

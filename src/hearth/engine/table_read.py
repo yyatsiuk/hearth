@@ -35,7 +35,7 @@ from hearth.engine.table_saved import saved_summary
 from hearth.engine.table_store import TableSource, TableStore
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Gatekeeper
-from hearth.read_focus import (
+from hearth.reading.focus import (
     TABLE_RESULT_LIMIT,
     TABLE_SCRAPE_LIMIT,
     Export,
@@ -45,7 +45,7 @@ from hearth.read_focus import (
     table_preview,
     table_url,
 )
-from hearth.request_budget import current_budget, request_deadline
+from hearth.reading.request_budget import current_budget, request_deadline
 
 __all__ = [
     "TRANSFER_LIMIT",

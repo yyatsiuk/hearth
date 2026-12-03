@@ -27,7 +27,7 @@ from hearth.models import (
 )
 from hearth.output import save_document
 from hearth.ports import Admission
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from hearth.search import SearxngClient
 from hearth.search_output import render_search
 from tests.support.engine_defaults import NullCache, SchemeGate

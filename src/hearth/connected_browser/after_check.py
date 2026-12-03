@@ -29,7 +29,7 @@ from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import AfterCheck as CheckHook
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
-from hearth.request_budget import request_deadline
+from hearth.reading.request_budget import request_deadline
 from hearth.warning_text import ABSTRACT_PREVIEW
 
 logger = logging.getLogger(__name__)

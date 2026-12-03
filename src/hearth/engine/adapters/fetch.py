@@ -36,7 +36,12 @@ from hearth.engine.direct import DirectClient, RawResource, content_kind
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
-from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
+from hearth.reading.request_budget import (
+    RequestBudget,
+    check_host_pause,
+    current_budget,
+    request_deadline,
+)
 
 STACK_API = "api.stackexchange.com"
 

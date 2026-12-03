@@ -13,7 +13,7 @@ from hearth.engine.browser_recovery import controller
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
-from hearth.request_budget import RequestBudget
+from hearth.reading.request_budget import RequestBudget
 from hearth.request_context import glance, live_only, request_scope
 from tests.unit.test_fallback_policy import public_dns
 

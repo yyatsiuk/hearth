@@ -42,7 +42,7 @@ from hearth.engine.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
-from hearth.read_journal import page_read
+from hearth.reading.journal import page_read
 
 logger = logging.getLogger(__name__)
 # What an automatic read follows: a login wall or a visitor check, each with its own list, or

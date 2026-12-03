@@ -21,7 +21,7 @@ from hearth.engine.documents import stats
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.models import Document, ScrapeOptions
-from hearth.read_focus import current_focus
+from hearth.reading.focus import current_focus
 
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext

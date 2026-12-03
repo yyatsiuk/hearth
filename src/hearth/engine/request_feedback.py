@@ -10,7 +10,7 @@ import httpx
 from hearth.engine.detect import network_kind
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
-from hearth.request_budget import RequestBudget
+from hearth.reading.request_budget import RequestBudget
 from hearth.request_context import Job, current_job, request_scope
 
 # Statuses that ask any client to slow down; they count on every attempt (throttle.py).

@@ -16,7 +16,7 @@ from hearth.engine.adapters.official_urls import target
 from hearth.engine.direct import RawResource
 from hearth.models import ScrapeOptions
 from hearth.output import render_document
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from hearth.request_context import current_job
 
 STAMP = datetime(2024, 6, 3, tzinfo=UTC)

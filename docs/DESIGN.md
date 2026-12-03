@@ -1332,7 +1332,7 @@ order within each priority. For government questions a lower-ranked government l
 #### Waiting for the first results
 
 At the deadline, pending primary pages can use the existing `[evidence_extend] extra_s`
-(6 s, `read_window.py`). When fewer than `pages` readings are ready, the first three results
+(6 s, `reading/window.py`). When fewer than `pages` readings are ready, the first three results
 in reading order can also use that time, including time queued at a host or reader. The call
 returns when those reads end. Every other read ends at the deadline. Only a caller that leaves `wait_s` unset gets
 this (`EvidenceRequest.extend`); a `wait_s` the caller sets is a hard limit. The cost falls on
@@ -1343,7 +1343,7 @@ calls that already reached the deadline.
 Named URLs default to the single-read budget (30 s). Time in hearth's own queues (host admission,
 spacing, an API's pacing, a reader; `ReadTiming.queue`) does not count against its window,
 up to 8 s, the longest interval adaptive pacing puts between two starts at one host, for each
-named page of its host (`read_window.named_until`). An explicit `wait_s` is a hard limit. Unread
+named page of its host (`reading.window.named_until`). An explicit `wait_s` is a hard limit. Unread
 named pages get a scrape command. Direct PDF reads search past the page cap. A call with no passages fails.
 
 ### Publisher records named by the question

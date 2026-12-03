@@ -24,7 +24,7 @@ from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document
 from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
-from hearth.request_budget import RequestBudget, current_budget, network_slot
+from hearth.reading.request_budget import RequestBudget, current_budget, network_slot
 
 logger = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024

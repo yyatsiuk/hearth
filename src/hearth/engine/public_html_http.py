@@ -24,7 +24,7 @@ from hearth.engine.pass_use import PassUse
 from hearth.engine.resources import from_raw
 from hearth.engine.static_html import read_html
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.request_budget import RequestBudget, current_budget, request_deadline
+from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
 
 
 @dataclass(frozen=True, slots=True)

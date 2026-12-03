@@ -20,7 +20,7 @@ from hearth.daemon.batch_recovery import read_rendered_batch
 from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import BatchRequest, Health
 from hearth.models import Document, ScrapeOptions
-from hearth.read_timing import timing_scope
+from hearth.reading.timing import timing_scope
 from tests.support.fake_engine import FakeEngine
 from tests.unit.test_batch_output_files import service_client
 

@@ -13,7 +13,7 @@ from hearth.engine.resources import from_raw
 from hearth.engine.router import Engine
 from hearth.engine.table_text import has_rows
 from hearth.models import ScrapeOptions
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from tests.support.engine_defaults import SchemeGate
 
 # The shape of an SDMX-CSV export with labels: each code column beside its label column.

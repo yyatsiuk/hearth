@@ -17,7 +17,7 @@ from hearth.policy.host_order import Waiter, goes_later
 from hearth.policy.host_pause import HostCooldown
 from hearth.policy.throttle import AdaptiveThrottle
 from hearth.ports import Admission, DispatchLease
-from hearth.read_timing import host_wait_deadline
+from hearth.reading.timing import host_wait_deadline
 from hearth.request_context import (
     copy_excluded_hosts,
     current_job,

@@ -22,7 +22,7 @@ from hearth.engine.public_html_http import PublicRead, read_response, render_req
 from hearth.engine.resources import from_raw
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Gatekeeper
-from hearth.request_budget import RequestBudget, request_deadline
+from hearth.reading.request_budget import RequestBudget, request_deadline
 
 log = logging.getLogger(__name__)
 PROBE_S = 1.5

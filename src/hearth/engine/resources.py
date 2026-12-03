@@ -13,7 +13,7 @@ from hearth.engine.documents import stats
 from hearth.engine.office import OfficeKind, OfficeTooLarge, office_kind, office_markdown
 from hearth.engine.pdf import read_pdf, save_bytes
 from hearth.models import BlockInfo, Diagnostics, Document
-from hearth.read_focus import searching_pdf
+from hearth.reading.focus import searching_pdf
 
 
 def decode_text(raw: RawResource) -> str:

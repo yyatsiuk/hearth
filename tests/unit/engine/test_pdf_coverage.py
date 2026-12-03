@@ -9,7 +9,7 @@ from hearth.engine.direct import RawResource
 from hearth.engine.pdf import PDF_PAGE_CAP, read_pdf
 from hearth.engine.resources import from_raw
 from hearth.output import render_document
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from tests.support.pdf_builder import PdfBuilder, remapped_text_pdf
 
 

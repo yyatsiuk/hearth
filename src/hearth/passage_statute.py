@@ -7,7 +7,7 @@ from hearth.passage_article import article_id, before_next_article, printed_arti
 from hearth.passage_blocks import blocks
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_unmatched import page_start
-from hearth.read_continuation import full_requested
+from hearth.reading.continuation import full_requested
 from hearth.sections import Section, sections
 from hearth.statute import grouped_sections, heading_id, requested
 

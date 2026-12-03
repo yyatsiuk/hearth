@@ -12,7 +12,7 @@ from hearth.engine.direct import BodyTooLarge, DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table_scan import scan
 from hearth.models import ScrapeOptions
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from tests.support.engine_defaults import SchemeGate
 
 # The shape of the Labor Department's childcare file: a county row with a few hundred

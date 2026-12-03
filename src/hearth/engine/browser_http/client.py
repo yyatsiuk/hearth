@@ -20,7 +20,7 @@ from hearth.engine.detect import detect
 from hearth.engine.direct import DirectClient, RawResource, content_kind
 from hearth.engine.request_feedback import RequestFeedback
 from hearth.ports import Gatekeeper
-from hearth.request_budget import current_budget, network_slot
+from hearth.reading.request_budget import current_budget, network_slot
 
 
 class BrowserHTTPClient(DirectClient):

@@ -5,7 +5,7 @@ import re
 from hearth.models import DocStats, ScrapeOptions
 from hearth.output import render_document
 from hearth.passage_counts import visible_words
-from hearth.read_continuation import paginating
+from hearth.reading.continuation import paginating
 from tests.support.fake_engine import page
 
 URL = "https://example.com/guide"

@@ -19,7 +19,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import save_document
 from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE
 from hearth.ports import Gatekeeper, ScrapeEngine
-from hearth.read_journal import page_read
+from hearth.reading.journal import page_read
 from hearth.tools.sets import listed
 
 if TYPE_CHECKING:

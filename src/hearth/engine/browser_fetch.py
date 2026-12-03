@@ -29,7 +29,7 @@ from hearth.engine.table_archive import size_text
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Document
 from hearth.ports import Admission, DispatchLease, Gatekeeper
-from hearth.request_budget import RequestBudget, network_slot
+from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.request_context import PUBLIC_REFUSALS, feed_cap, original_redirect
 
 log = logging.getLogger(__name__)

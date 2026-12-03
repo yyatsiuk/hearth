@@ -19,8 +19,8 @@ from hearth.engine.table_read import fetch_table
 from hearth.engine.table_scan import scan
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission
-from hearth.read_focus import Focus, focused
-from hearth.request_budget import RequestBudget
+from hearth.reading.focus import Focus, focused
+from hearth.reading.request_budget import RequestBudget
 from tests.support.engine_defaults import SchemeGate
 from tests.support.reply_service import installed_replies
 from tests.unit.engine.test_office import _deck

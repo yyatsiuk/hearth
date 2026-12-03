@@ -14,7 +14,7 @@ from hearth.config import CacheSettings
 from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.credits import CreditLedger
 from hearth.models import ScrapeOptions
-from hearth.read_focus import PDF_SEARCH
+from hearth.reading.focus import PDF_SEARCH
 from tests.support.fake_engine import page
 from tests.unit.test_cache_integrity import store_search
 

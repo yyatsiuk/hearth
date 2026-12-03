@@ -18,7 +18,7 @@ from hearth.engine.documents import from_snapshot
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.models import Document, ScrapeOptions
-from hearth.request_budget import current_budget
+from hearth.reading.request_budget import current_budget
 
 # Kept back from the read's deadline to capture and extract the page as it stands. A DOM
 # snapshot takes 0.01-0.3 s on most pages and extraction under 0.4 s; an ad-heavy page's

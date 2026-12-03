@@ -27,7 +27,7 @@ from hearth.engine.request_feedback import RequestFeedback
 from hearth.engine.transcript import Chapter, Cue, Source, VideoMeta, from_json3, from_vtt, render
 from hearth.models import BlockInfo, Document, Status
 from hearth.ports import Gatekeeper
-from hearth.request_budget import current_budget, network_slot, request_deadline
+from hearth.reading.request_budget import current_budget, network_slot, request_deadline
 from hearth.worker_process import worker_output
 
 log = logging.getLogger(__name__)

@@ -49,7 +49,7 @@ from hearth.engine.direct import RawResource
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
-from hearth.request_budget import check_host_pause, lost_to_deadline
+from hearth.reading.request_budget import check_host_pause, lost_to_deadline
 
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext

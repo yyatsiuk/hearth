@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
 from hearth.ports import ScrapeEngine
-from hearth.read_timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
+from hearth.reading.timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
 from hearth.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined

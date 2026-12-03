@@ -73,7 +73,7 @@ from hearth.passage_subjects import subject_tables
 from hearth.passage_tables import Question, focus
 from hearth.passage_unmatched import literal_selection, page_start, unmatched, unseen_selection
 from hearth.passage_value_items import value_items
-from hearth.read_continuation import full_requested
+from hearth.reading.continuation import full_requested
 
 
 def _add_neighbors(

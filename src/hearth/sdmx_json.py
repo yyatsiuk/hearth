@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from hearth.caller import arg, command, data_body, scrape_step
 from hearth.data_tree import Data, Number
-from hearth.read_continuation import next_read
+from hearth.reading.continuation import next_read
 from hearth.table_hints import row_hints
 
 _KEY = re.compile(r"\d+(?::\d+)*")

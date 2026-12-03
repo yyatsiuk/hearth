@@ -27,7 +27,7 @@ from hearth.models import (
     SearchResponse,
 )
 from hearth.output import render_crawl_report, render_document, render_map, render_outline_document
-from hearth.read_timing import timeout_step
+from hearth.reading.timing import timeout_step
 from tests.support.fake_engine import page
 from tests.unit.test_changes_render import _many
 
@@ -220,7 +220,7 @@ def test_mcp_batch_retry_and_pdf_continuation_fit_the_original_notice_widths() -
 def test_literal_hint_options_in_renderers_are_registered_on_their_commands() -> None:
     # Include uncommon validation paths even when the test inputs above do not trigger them.
     renderers = {
-        "document_output read_timing sections": "scrape outline",
+        "document_output reading/timing sections": "scrape outline",
         "data_reply sdmx_json table_hints engine/adapters/official_view": (
             "scrape outline batch-scrape search evidence"
         ),
@@ -231,13 +231,15 @@ def test_literal_hint_options_in_renderers_are_registered_on_their_commands() ->
         "changes/target changes/render changes/latest": "changes scrape",
         "engine/job_board_line daemon/offer_jobs jobs/contracts": "offers/job",
         "daemon/offer_home_check": "offers/home_check",
-        "daemon/offer_homes homes/contracts homes/render": "offers/home_rent offers/home_sale",
+        "daemon/offer_homes homes/contracts homes/render": ("offers/home_rent offers/home_sale"),
         "daemon/offer_products products/query": "offers/product",
         (
             "daemon/offer_car_plan cars/reader cars/render cars/render_recalls "
             "cars/analysis/presentation cars/history/display cars/history/web_display"
-        ): ("offers/car_sale offers/car_check offers/car_compare offers/car_model"),
-        "availability/query availability/arguments": "offers/flight offers/train offers/car_rental",
+        ): "offers/car_sale offers/car_check offers/car_compare offers/car_model",
+        "availability/query availability/arguments": (
+            "offers/flight offers/train offers/car_rental"
+        ),
     }
     schemas = {t["name"]: t["inputSchema"]["properties"] for t in catalog("all").tools}
     package = Path(__file__).resolve().parents[2] / "src" / "hearth"

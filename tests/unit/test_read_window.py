@@ -1,6 +1,6 @@
 """When an evidence call's reads may run past their deadline (read_window.py)."""
 
-from hearth.read_window import NAMED_PACING_S, Standing, named_until, waited_for
+from hearth.reading.window import NAMED_PACING_S, Standing, named_until, waited_for
 
 RUNNING = Standing(running=True, read=False)
 READ = Standing(running=False, read=True)

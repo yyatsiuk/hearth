@@ -12,7 +12,7 @@ from hearth.engine import Engine
 from hearth.engine.direct import DirectClient
 from hearth.engine.pdf import PDF_PAGE_CAP
 from hearth.models import Document, ScrapeOptions
-from hearth.read_focus import PDF_SEARCH, focused
+from hearth.reading.focus import PDF_SEARCH, focused
 from tests.support.engine_defaults import SchemeGate
 from tests.support.pdf_builder import PdfBuilder
 

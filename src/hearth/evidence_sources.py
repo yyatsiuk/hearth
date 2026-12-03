@@ -38,7 +38,7 @@ from hearth.passage_ranking import answering_rows
 from hearth.passages import focus_or_rank, selection
 from hearth.policy.gate import normalize_url
 from hearth.policy.host_pause import pause_receipt
-from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
+from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.result_copies import page_key
 from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, engine_choice_note
 from hearth.search.words import tokens

@@ -23,10 +23,10 @@ from hearth.passage_history import History, remember
 from hearth.passage_more import selector_names
 from hearth.passages import selection
 from hearth.policy.host_pause import RATE_LIMIT_STEP, reported_pause
-from hearth.read_continuation import full_requested, next_read
-from hearth.read_focus import PDF_SEARCH
-from hearth.read_steps import time_line
-from hearth.read_timing import render_step
+from hearth.reading.continuation import full_requested, next_read
+from hearth.reading.focus import PDF_SEARCH
+from hearth.reading.steps import time_line
+from hearth.reading.timing import render_step
 from hearth.saved_body import html_at_pdf_address, writes_body
 from hearth.sections import locate, render_outline, section_view, sections
 from hearth.shopping import remote_shop_note

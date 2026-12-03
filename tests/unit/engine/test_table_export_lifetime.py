@@ -10,7 +10,7 @@ import pytest
 
 from hearth.config import hearth_home
 from hearth.engine import table_read
-from hearth.read_focus import Export, Focus
+from hearth.reading.focus import Export, Focus
 
 
 @pytest.mark.parametrize(

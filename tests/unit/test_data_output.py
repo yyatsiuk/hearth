@@ -12,7 +12,7 @@ from hearth.document_output import render_document, render_header
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.direct import RawResource
 from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from hearth.search_output import render_search
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies

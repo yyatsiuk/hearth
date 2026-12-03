@@ -15,7 +15,7 @@ from hearth.json_object import object_view
 from hearth.json_records import NoRecords, Records, facts, find_records, weight
 from hearth.json_rows import names_a_field, rows_view
 from hearth.json_terms import Ask
-from hearth.read_continuation import next_read
+from hearth.reading.continuation import next_read
 from hearth.xml_lists import harmonized
 
 # Short JSON responses often contain only a handful of complete records.
