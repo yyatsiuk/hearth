@@ -54,12 +54,14 @@ A value outside the range in the block below (a trailing `# 1 to 16` comment on 
 stops startup with a validation error. A numeric key with no range comment has no bound.
 
 A running daemon checks the machine policy file and `config.toml` before it admits each
-request. When either changed, it reloads them and applies the host rules (`[[policy]]`,
-`[policy_defaults]`) and the `[crawl]` limits `max_host_concurrency` and
-`min_host_interval_s` at once. Do not rely on a running daemon for any other setting, or for
-a changed environment variable: run `hearth daemon stop` after changing it. A successful
-stop waits for that daemon's Chrome processes to exit. The next call starts a daemon with
-the new settings. `hearth doctor --quick` includes a line with the PIDs and termination
+request and rereads both when either changed. Host rules (`[[policy]]`,
+`[policy_defaults]`), the `[crawl]` limits `max_host_concurrency` and
+`min_host_interval_s`, and `[browser_recovery] enabled` apply to the next request. Settings
+the daemon uses when it or its Chrome starts, such as `[browser]`, `[settle]`,
+`[ad_blocking]` and `[daemon]`, keep their old values, and a running daemon keeps the
+environment variables it started with. After changing one of those, or when unsure, run
+`hearth daemon stop`. A successful stop waits for that daemon's Chrome processes to exit.
+The next call starts a daemon with the new settings. `hearth doctor --quick` includes a line with the PIDs and termination
 command for abandoned hearth or pytest browser profiles that it can identify.
 
 Four more environment variables are not settings. `HEARTH_POLICY_FILE` names the machine
@@ -270,8 +272,8 @@ min_time_s = 5                # 0 to 60; least time left in the read's deadline 
 # host = "example-forum.com"
 # deny = false
 # deny_subdomains = ["api", "trpc"]
-# min_interval_s = 10.0
-# max_concurrency = 1
+# min_interval_s = 10.0          # 0 or more
+# max_concurrency = 1            # 1 or more
 # retry_on_block = false
 # fallback = false
 # connected_browser = false      # keep this host off the signed-in Chrome reader

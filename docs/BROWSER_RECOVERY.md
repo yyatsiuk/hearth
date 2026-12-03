@@ -22,9 +22,10 @@ timeout_s = 40
 profile = "fresh" # fresh | persistent
 ```
 
-The daemon inherits environment variables from the process that started it. To turn off
-recovery for all agents using the daemon, set `enabled = false` in `config.toml` and run
-`hearth daemon stop`; the next call starts a daemon with the new value.
+The daemon rereads `config.toml` when the file changes. To turn off recovery for all
+agents using the daemon, set `enabled = false` in that file; it applies to the next read.
+The daemon inherits environment variables from the process that started it and keeps them
+until `hearth daemon stop`.
 
 The retry runs inside the read's own deadline: 30 seconds when the caller gives none, the
 caller's `--timeout` / `timeout_s` otherwise (docs/DESIGN.md section 5, One budget). It gets

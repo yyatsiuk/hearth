@@ -568,7 +568,7 @@ remain available under a separate host permission. The paid provider uses `fallb
 The tab's added CSP allows scripts and same-origin behavior but prevents popups, downloads,
 form submissions, frames and embedded objects. Service-worker interception of the document
 is bypassed so a synthesized response cannot skip this CSP. Offline or service-worker-only
-applications, embedded document content, PDFs/downloads, screenshots are
+applications, embedded document content, PDFs/downloads and screenshots are
 unsupported in this first version. Very deeply nested DOMs and Unicode hostnames with
 ambiguous policy/browser IDNA identity are refused. Inputs, textareas, selections,
 editable regions and token metadata are removed before extraction, with an omission
