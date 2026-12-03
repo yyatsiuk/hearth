@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -17,9 +18,7 @@ from pypdfium2 import PdfiumError
 from hearth.config import paths
 from hearth.engine import pdf_ocr
 from hearth.engine.content import content_units
-from hearth.engine.direct import RawResource
-from hearth.engine.documents import stats
-from hearth.engine.markdown import fence
+from hearth.engine.doc_stats import stats
 from hearth.engine.pdf_columns import ordered as _ordered
 from hearth.engine.pdf_heading_series import HeadingSeries, cover_year_line, join_display_lines
 from hearth.engine.pdf_ocr_layout import ocr_blocks
@@ -36,6 +35,7 @@ from hearth.engine.pdf_structure import (
 from hearth.engine.pdf_table_continuation import PageTables, join_continuations, page_edges
 from hearth.engine.pdf_table_text import PdfTable
 from hearth.engine.pdf_tables import page_tables
+from hearth.engine.raw_resource import RawResource
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.read_focus import PDF_SEARCH
 
@@ -95,6 +95,8 @@ def _page_markdown(
         elif isinstance(item, PdfTable):
             text = item.markdown()
         elif item.code:
+            from hearth.engine.markdown import fence  # noqa: PLC0415 - only code needs the HTML emitter
+
             text = fence(item.text)
         else:
             text = structured_text(item, body)
@@ -364,6 +366,25 @@ def _exit_reason(returncode: int, stderr: Path) -> tuple[str, str]:
     return "invalid_pdf", f"PDF parser failed: {last}"
 
 
+def _wait_for_parser(process: subprocess.Popen[bytes], deadline: float) -> None:
+    # On macOS, Popen.wait(timeout) sleeps up to 50 ms between exit checks.
+    # Observe exit without reaping; Popen still owns the PID and its return code.
+    if sys.platform == "darwin":
+        try:
+            with closing(select.kqueue()) as queue:
+                event = select.kevent(
+                    process.pid,
+                    filter=select.KQ_FILTER_PROC,
+                    flags=select.KQ_EV_ADD,
+                    fflags=select.KQ_NOTE_EXIT,
+                )
+                queue.control([event], 1, max(0, deadline - time.monotonic()))
+        except OSError as exc:
+            # A worker can already have exited, or the OS can refuse a new queue.
+            logger.debug("Using timed wait for PDF parser: %s", exc)
+    process.wait(timeout=max(0, deadline - time.monotonic()))
+
+
 def read_pdf(
     raw: RawResource,
     *,
@@ -408,7 +429,7 @@ def read_pdf(
             ) as process,
         ):
             try:
-                process.wait(timeout=max(0, deadline - time.monotonic() - 0.05))
+                _wait_for_parser(process, deadline - 0.05)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
