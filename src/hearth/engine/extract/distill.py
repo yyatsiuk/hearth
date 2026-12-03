@@ -41,6 +41,7 @@ from hearth.engine.extract.product.options import explicit_option_group, with_op
 from hearth.engine.extract.product.price import without_duplicate_prices
 from hearth.engine.extract.product.sections import prune_empty_product_sections
 from hearth.engine.extract.product.summaries import place_product_summaries
+from hearth.engine.extract.selection.selected import with_selected_state
 from hearth.engine.extract.side_lists import prune_side_lists
 from hearth.engine.extract.story_lists import prune_story_lists
 from hearth.engine.gallery_captions import prune_gallery_captions
@@ -49,7 +50,6 @@ from hearth.engine.main_table import table_landmark
 from hearth.engine.odometer import reel_value
 from hearth.engine.page_chrome import prune_page_chrome
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
-from hearth.engine.selected_state import with_selected_state
 from hearth.engine.snapshot.page import (
     Node,
     PageSnapshot,

@@ -8,8 +8,8 @@ from dataclasses import dataclass, replace
 from hearth.engine.content import HIDDEN_STYLE
 from hearth.engine.extract.product.disclosures import collapsed_product_table, visible_tab_section
 from hearth.engine.extract.product.options import explicit_option_group
+from hearth.engine.extract.selection.controls import visible
 from hearth.engine.page_completeness import INCOMPLETE
-from hearth.engine.selection_controls import visible
 from hearth.engine.served_tabs import served_tabs
 from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
 

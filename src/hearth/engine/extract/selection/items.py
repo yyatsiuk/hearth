@@ -5,7 +5,7 @@ from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 
 from hearth.engine.drawn_tables import is_row
-from hearth.engine.selection_controls import Position, role, visible
+from hearth.engine.extract.selection.controls import Position, role, visible
 from hearth.engine.snapshot.page import Node, text_content, walk
 
 _LINKS = ("aria-controls", "aria-owns")

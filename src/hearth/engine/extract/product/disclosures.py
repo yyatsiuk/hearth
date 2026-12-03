@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from hearth.engine.content import HIDDEN_STYLE
-from hearth.engine.selection_controls import hidden
+from hearth.engine.extract.selection.controls import hidden
 from hearth.engine.snapshot.page import Node, _with_children, text_content, walk
 
 _HEADINGS = {"h2", "h3", "h4", "h5", "h6"}

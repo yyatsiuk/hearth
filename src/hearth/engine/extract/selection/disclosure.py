@@ -1,6 +1,6 @@
 """Read a labelled choice exposed by a collapsed result control."""
 
-from hearth.engine.selection_controls import (
+from hearth.engine.extract.selection.controls import (
     Choice,
     Labels,
     Position,
@@ -11,7 +11,7 @@ from hearth.engine.selection_controls import (
     role,
     visible,
 )
-from hearth.engine.selection_items import disclosure_button
+from hearth.engine.extract.selection.items import disclosure_button
 
 
 def disclosed_choice(at: Position, labels: Labels) -> Choice | None:
