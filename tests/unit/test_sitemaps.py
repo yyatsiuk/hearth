@@ -2,6 +2,7 @@
 
 import asyncio
 import gzip
+import time
 import tracemalloc
 import zlib
 from collections.abc import AsyncIterator, Callable
@@ -22,6 +23,7 @@ from hearth.site_map import map_report
 from hearth.site_reader import SiteReader
 from hearth.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream
 from hearth.sitemaps import discover, scope_of, under
+from hearth.sphinx_inventory import inventory_pages
 from tests.support.engine_defaults import SchemeGate
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies
@@ -475,3 +477,33 @@ def test_gzip_sitemap_with_latin1_declaration_reads() -> None:
     stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
     stream.feed(body)
     assert stream.finish().urls == (ROOT + "a",)
+
+
+def test_sphinx_inventory_whitespace_lines_are_read_in_linear_time() -> None:
+    """200 whitespace lines (1.2 KB compressed) took 13.7 s: the line pattern was quadratic."""
+    head = b"# Sphinx inventory version 2\n# Project: X\n# Version: 3\n# The remainder is zlib\n"
+    lines = ("a" + " " * 4000 + "x\n") * 200 + "intro std:doc -1 intro.html -\n"
+    body = head + zlib.compress(lines.encode())
+    started = time.perf_counter()
+    pages, _ = inventory_pages(body, "https://docs.example/3/", max_bytes=1 << 24, max_urls=100)
+    assert time.perf_counter() - started < 1.0
+    assert pages == ("https://docs.example/3/intro.html",)
+
+
+@pytest.mark.parametrize(
+    ("line", "page"),
+    [
+        ("tutorial/index std:doc -1 tutorial/index.html -", "tutorial/index.html"),
+        ("tutorial/index std:doc -1 tutorial/index.html Tutorial title", "tutorial/index.html"),
+        ("api std:doc 1 api.html#top API", "api.html"),
+        ("guide std:doc -1 $ Guide", "guide"),
+        ("Some label std:label -1 x.html#l Some label", None),
+        ("a std:doc notanumber b.html -", None),
+    ],
+)
+def test_sphinx_inventory_lines_keep_their_matches(line: str, page: str | None) -> None:
+    head = b"# Sphinx inventory version 2\n# Project: X\n# Version: 3\n# The remainder is zlib\n"
+    pages, _ = inventory_pages(
+        head + zlib.compress(line.encode()), "https://d.example/", max_bytes=1 << 20, max_urls=9
+    )
+    assert pages == ((f"https://d.example/{page}",) if page else ())
