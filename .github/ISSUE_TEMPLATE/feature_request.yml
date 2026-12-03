@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest a change to what hearth does.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [docs/DESIGN.md](https://github.com/yyatsiuk/hearth/blob/main/docs/DESIGN.md) says what is in
+        scope and what is out. Please read sections 1 to 4 before asking.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you tried to do, and what got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: The command, tool or behaviour you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today
+      description: Workarounds, or other tools you use for this.

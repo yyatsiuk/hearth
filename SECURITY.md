@@ -1,8 +1,12 @@
 # Security
 
-If the repository's Security tab offers **Report a vulnerability**, use it to send the
-maintainer a private report. Include the affected version or commit, what an attacker
-controls, and a reproduction. Keep vulnerability details out of public issues.
+Report privately through the repository's Security tab: **Report a vulnerability**.
+Include the affected version or commit, what an attacker controls, and a reproduction.
+Keep vulnerability details out of public issues.
+
+## Supported versions
+
+hearth is alpha. Only the latest release receives security fixes.
 
 ## What hearth defends against
 
