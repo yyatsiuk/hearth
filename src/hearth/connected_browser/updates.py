@@ -9,6 +9,11 @@ from hearth.connected_browser.install import _write, stage_path
 from hearth.connected_browser.protocol import BUILD_PATTERN, BuildReport
 
 logger = logging.getLogger(__name__)
+FILTER_UPDATE = (
+    "Chrome is running an older extension. Run hearth browser install. The connected profile "
+    "reloads automatically. If this message remains, click Reload on the Hearth card in "
+    "chrome://extensions, then retry."
+)
 UNCONFIRMED = (
     "Chrome has not confirmed the staged extension build. Hearth requests one reload per build. "
     "If this persists, check the loaded folder and errors on the Hearth card in chrome://extensions."
@@ -36,6 +41,10 @@ class ExtensionUpdate:
     def __init__(self) -> None:
         self.report: BuildReport | None = None
         self.reloading = False
+
+    @property
+    def needs_resource_filter(self) -> bool:
+        return self.report is not None and not self.report.resource_filter
 
     def observe(self, report: BuildReport) -> None:
         if self.report is not None:

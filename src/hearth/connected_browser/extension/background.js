@@ -223,6 +223,7 @@ async function receive(source, message) {
     if (message.updates === true && reportedPort !== source && /^[0-9a-f]{64}$/.test(runningBuild)) {
       reportedPort = source;
       source.postMessage({type: 'build', running: runningBuild, attempted: attemptedBuild ?? null,
+        ...(message.resource_filter === true && {resource_filter: true}),
         manifest: /^[0-9a-f]{64}$/.test(manifestBuild) ? manifestBuild : null});
     }
     refreshPopup();

@@ -509,7 +509,10 @@ the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. 
 idle expiry with keepalive off, click **Connect**. A startup opt-in starts a fresh
 connection when Chrome starts. Clicking **Disconnect** keeps the connection paused through a keepalive reload.
 
-**Update the extension.** Run `hearth browser install`. If the extension is disconnected,
+**Update the extension.** If `hearth browser status` or `hearth doctor` reports an older
+extension, run `hearth browser install` to stage the version with the resource filter.
+The connected profile normally reloads automatically. If the message remains, click
+**Reload** on the Hearth card in `chrome://extensions`, then retry the read. If the extension is disconnected,
 click **Connect** or restart Chrome with startup enabled. Check `hearth browser status`
 for **Kept connected** if you use keepalive.
 

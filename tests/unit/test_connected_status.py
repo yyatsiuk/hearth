@@ -6,7 +6,7 @@ from hearth.config import Settings
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import presence, quota
 from hearth.connected_browser.install import install, installation_state, stage_path
-from hearth.connected_browser.protocol import Hello, Profile
+from hearth.connected_browser.protocol import BuildReport, Hello, Profile, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
 from hearth.daemon.client import ServiceClient
@@ -240,3 +240,40 @@ def test_access_toggle_preserves_other_settings_and_fingerprint(
     assert installation_state(paths()) == "missing"
     assert Settings().connected_any_site.per_origin_per_hour == 12
     assert "# keep this" in config.read_text() and "# my cap" in config.read_text()
+
+
+@pytest.mark.parametrize("any_site", [False, True])
+async def test_running_extension_without_resource_filter_explains_the_upgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, any_site: bool
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home"))
+    chrome = tmp_path / "fixture"
+    chrome.mkdir(mode=0o700)
+    settings = Settings(connected_any_site={"enabled": any_site})
+    install(paths(), chrome, any_site=any_site)
+    browser = ConnectedBrowser(PolicyGate(settings))
+    session = browser.connect(Hello(version=1, connected=True, origins=(SITE,)))
+    if any_site:
+        await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    await browser.event(session, BuildReport(type="build", running="a" * 64))
+    state = details(settings, browser.status())
+    assert not state["any_site_active"]
+
+    async def enter(client: ServiceClient) -> ServiceClient:
+        return client
+
+    async def request(client: ServiceClient, method: str, route: str) -> dict[str, object]:
+        assert (method, route) == ("GET", "/v1/browser/status")
+        return state
+
+    monkeypatch.setattr(ServiceClient, "__aenter__", enter)
+    monkeypatch.setattr(ServiceClient, "request", request)
+    line = render(state)
+    assert "older extension" in line and "hearth browser install" in line
+    assert "reload" in line and "chrome://extensions" in line
+    assert "Connected, reading any site" not in line
+    note = await doctor._connected_warning(settings, True)
+    assert note and note.warning and note.detail in line
+    failed = await browser.scrape(SITE, ScrapeOptions(timeout_s=1))
+    assert failed.status == "blocked" and failed.error == note.detail
+    assert browser._commands.empty()

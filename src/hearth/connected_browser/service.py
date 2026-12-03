@@ -36,7 +36,7 @@ from hearth.connected_browser.protocol import (
 )
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
-from hearth.connected_browser.updates import ExtensionUpdate, staged_build
+from hearth.connected_browser.updates import FILTER_UPDATE, ExtensionUpdate, staged_build
 from hearth.engine.browser.driver import _finish_cleanup
 from hearth.engine.detect.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
@@ -126,6 +126,7 @@ class ConnectedBrowser:
             "connected": connected,
             "worker_build": report.running if report else None,
             "manifest_build": report.manifest if report else None,
+            "needs_resource_filter": connected and self.update.needs_resource_filter,
             "idle_expires_at": (datetime.now(UTC) + timedelta(seconds=remaining)).isoformat(
                 timespec="seconds"
             )
@@ -133,7 +134,9 @@ class ConnectedBrowser:
             else None,
             "kept": connected and self._kept(),
             "profile_startup": self._profile_startup,
-            "any_site_active": connected and self._any_site(),
+            "any_site_active": connected
+            and self._any_site()
+            and not self.update.needs_resource_filter,
             "origins": self._origins,
             "busy": self._read is not None,
         }
@@ -228,6 +231,7 @@ class ConnectedBrowser:
                     "resume": self._resume,
                     "expires": expiry,
                     "updates": True,
+                    "resource_filter": True,
                     "keepalive": kept,
                     "protected_rules": protected,
                     "staged": staged_build(),
@@ -473,6 +477,8 @@ class ConnectedBrowser:
         )
 
     def _access_error(self, url: str) -> str | None:
+        if self.update.needs_resource_filter:
+            return FILTER_UPDATE
         if self._protected(url):
             return "Protected host excluded from connected reads"
         if self._granted(url):
