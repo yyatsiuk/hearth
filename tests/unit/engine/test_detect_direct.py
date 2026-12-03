@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from hearth.engine.detect import detect, stale_page_verdict
+from hearth.engine.detect.verdict import detect, stale_page_verdict
 from hearth.engine.direct import DirectClient, RawResource, content_kind, looks_direct
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.public_html_http import read_response

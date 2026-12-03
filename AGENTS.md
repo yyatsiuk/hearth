@@ -40,7 +40,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `src/hearth/engine/router.py` | The fetch ladder: cache, adapter, video, direct, browser, fallback |
 | `engine/browser*.py`, `engine/snapshot/`, `settle.py` | Driving Chrome and capturing a rendered page |
 | `engine/distill.py`, `story_lists.py`, `markdown*.py` | Page to main content to Markdown; pure functions |
-| `engine/detect.py` | Blocks, walls, error pages, paywall warnings |
+| `engine/detect/` | Blocks, walls, error pages, paywall warnings |
 | `engine/pdf*.py`, `office.py`, `video.py`, `transcript.py` | Readers for files and video |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |

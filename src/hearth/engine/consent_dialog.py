@@ -4,7 +4,7 @@ import re
 from dataclasses import replace
 
 from hearth.engine.content import ContentNode, readable_text
-from hearth.engine.detect import LOADING_TEXT
+from hearth.engine.detect.verdict import LOADING_TEXT
 from hearth.engine.snapshot.model import Node, PageSnapshot, _with_children, walk
 
 _CHOICE = re.compile(

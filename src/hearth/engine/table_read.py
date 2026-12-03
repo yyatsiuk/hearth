@@ -18,7 +18,7 @@ import psutil
 from hearth.config import CacheSettings, hearth_home
 from hearth.engine import direct
 from hearth.engine.adapters.registries import record_address
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, content_kind
 from hearth.engine.documents import stats
 from hearth.engine.inflate import body_encoding

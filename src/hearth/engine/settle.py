@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from playwright.async_api import Page
 
 from hearth.config import SettleSettings
-from hearth.engine.detect import LOADING_TEXT, SECURITY_TITLE
+from hearth.engine.detect.verdict import LOADING_TEXT, SECURITY_TITLE
 from hearth.engine.numeric_settle import WATCH_NUMBERS, NumberReading, finish_numbers
 from hearth.engine.page_completeness import EMPTY_RESULT, PENDING_MAIN
 from hearth.engine.reader_world import ReaderWorld, reader_world

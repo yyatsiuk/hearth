@@ -16,7 +16,7 @@ from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import record_route
 from hearth.egress.dispatch import DISPATCH_HEADER, OriginDispatch
 from hearth.engine.browser_http.body import HeaderBody, HeadersComplete
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import DirectClient, RawResource, content_kind
 from hearth.engine.request_feedback import RequestFeedback
 from hearth.ports import Gatekeeper

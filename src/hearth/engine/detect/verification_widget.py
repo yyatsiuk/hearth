@@ -9,7 +9,7 @@ from hearth.engine.snapshot.model import Node, PageSnapshot, walk
 
 _ROWS = tuple(
     line.split("|")
-    for line in files("hearth.engine")
+    for line in files("hearth.engine.detect")
     .joinpath("verification_phrases.txt")
     .read_text("utf-8")
     .splitlines()

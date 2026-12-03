@@ -15,7 +15,7 @@ import httpx
 
 from hearth import __version__
 from hearth.egress.transport import RoutedTransport, check_response_peer
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 from hearth.engine.inflate import REFUSED, Inflate, body_encoding
 from hearth.engine.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.request_feedback import RequestFeedback

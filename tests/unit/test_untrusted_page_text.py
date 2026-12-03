@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 from hearth.library import render_hits
 from hearth.library.index import LibraryIndex
 from hearth.models import BlockInfo

@@ -2,7 +2,7 @@
 
 import pytest
 
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 
 MEDIUM_404 = (
     "PAGE NOT FOUND 404 Out of nothing, something. You can find (just about) anything on "

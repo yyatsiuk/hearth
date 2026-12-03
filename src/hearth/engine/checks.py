@@ -2,7 +2,7 @@
 
 import shlex
 
-from hearth.engine.detect import GENERIC_ADVICE
+from hearth.engine.detect.verdict import GENERIC_ADVICE
 from hearth.models import BlockInfo, Document
 
 # Interactive checks a person passes in a moment (detect.py). waf_generic is detected only

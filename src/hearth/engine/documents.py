@@ -6,7 +6,7 @@ from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.consent_dialog import has_page_body, without_consent
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.content_images import content_images
-from hearth.engine.detect import detect, unreadable_body
+from hearth.engine.detect.verdict import detect, unreadable_body
 from hearth.engine.distill import distill
 from hearth.engine.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.empty_app import WARNING as EMPTY_APP

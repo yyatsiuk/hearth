@@ -5,9 +5,9 @@ from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
 from hearth.engine.adapters.common import _Fragment
-from hearth.engine.article_preview import subscription_preview
 from hearth.engine.content import ContentNode, ContentTree, content_units, plain
-from hearth.engine.detect import Verdict, detect, standalone_verification
+from hearth.engine.detect.article_preview import subscription_preview
+from hearth.engine.detect.verdict import Verdict, detect, standalone_verification
 from hearth.engine.direct import PUBLIC_HTML_CAP, RawResource
 from hearth.engine.documents import stats, with_empty_app, with_product_facts
 from hearth.engine.http_first.extract import layout_free_snapshot

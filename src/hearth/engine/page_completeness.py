@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Iterator
 
-from hearth.engine.detect import LOADING_TEXT
+from hearth.engine.detect.verdict import LOADING_TEXT
 from hearth.engine.snapshot.model import Node
 from hearth.warning_text import INCOMPLETE
 

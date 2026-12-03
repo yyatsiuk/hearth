@@ -97,7 +97,7 @@ _READER_FILES = (
     "engine/abstract_access_phrases.txt",
     "engine/ad_hosts.txt",
     "engine/footer_phrases.txt",
-    "engine/verification_phrases.txt",
+    "engine/detect/verification_phrases.txt",
     "connected_browser/catalog.py",
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",

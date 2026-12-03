@@ -4,7 +4,7 @@ import re
 from typing import Literal
 
 from hearth.cars.contracts import Coverage, ReadTarget
-from hearth.engine.detect import standalone_verification
+from hearth.engine.detect.verdict import standalone_verification
 from hearth.models import Document
 
 _OPEN = "Open this public page in your browser."

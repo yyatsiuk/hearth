@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from hearth.engine.content import content_units
-from hearth.engine.unauthorized import REFUSAL, bare_401
+from hearth.engine.detect.unauthorized import REFUSAL, bare_401
+from hearth.engine.detect.verification_widget import timed_check, verification_notice
 from hearth.engine.urls import clean_url, home_landing
-from hearth.engine.verification_widget import timed_check, verification_notice
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
 
@@ -122,7 +122,7 @@ _BROWSER_CHECK = re.compile(
 def _subscription_preview(snapshot: "PageSnapshot", read: int) -> bool:
     # Imported on use: a client imports this module for its advice texts and must not load
     # the snapshot reader and the browser library with it (tests/unit/test_client_start.py).
-    from hearth.engine.article_preview import subscription_preview  # noqa: PLC0415
+    from hearth.engine.detect.article_preview import subscription_preview  # noqa: PLC0415
 
     return subscription_preview(snapshot, read)
 

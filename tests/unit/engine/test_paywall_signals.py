@@ -1,6 +1,6 @@
 import pytest
 
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 
 
 @pytest.mark.parametrize("separator", [" ", " \n          "])

@@ -7,7 +7,7 @@ from typing import Literal
 
 from hearth.cars.contracts import Batch, CarQuery, Coverage, ReadTarget, Ref
 from hearth.cars.guides._evidence import MAKES, Status, batch, model_claims, slug
-from hearth.engine.detect import standalone_verification
+from hearth.engine.detect.verdict import standalone_verification
 from hearth.models import Document
 
 type Parser = Callable[[CarQuery, Ref, str], Batch]

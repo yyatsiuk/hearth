@@ -122,7 +122,7 @@ def _recovered(
     metadata = data.metadata
     # Engine's package initializer imports this client; defer its shared content helpers.
     from hearth.engine.content import content_units  # noqa: PLC0415
-    from hearth.engine.detect import detect  # noqa: PLC0415
+    from hearth.engine.detect.verdict import detect  # noqa: PLC0415
     from hearth.engine.documents import stats  # noqa: PLC0415
     from hearth.engine.urls import clean_url  # noqa: PLC0415
 

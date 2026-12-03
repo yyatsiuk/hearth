@@ -7,7 +7,7 @@ from hearth.answers.data.tree import compact, parse
 from hearth.engine.column_errors import column_step
 from hearth.engine.content import content_units
 from hearth.engine.delimited import declared, delimited
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.documents import stats
 from hearth.engine.office import OfficeKind, OfficeTooLarge, office_kind, office_markdown

@@ -3,7 +3,7 @@
 import re
 
 from hearth.engine.content import ContentNode, content_units
-from hearth.engine.detect import Verdict
+from hearth.engine.detect.verdict import Verdict
 from hearth.engine.page_completeness import visible
 from hearth.engine.snapshot.model import Node, PageSnapshot
 from hearth.models import BlockInfo

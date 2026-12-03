@@ -22,7 +22,7 @@ from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser import _bounded_close, _finish_cleanup
 from hearth.engine.browser_attachments import PendingAttachments
 from hearth.engine.cdp_targets import Session, TargetGuard
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.request_feedback import RequestFeedback
 from hearth.engine.table_archive import size_text

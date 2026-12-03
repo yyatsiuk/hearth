@@ -10,7 +10,7 @@ import httpx
 
 from hearth.connected_browser.origins import normalize_origin
 from hearth.engine.browser_http.controller import BrowserHTTP
-from hearth.engine.detect import detect
+from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import (
     BodyTooLarge,
     DirectClient,
