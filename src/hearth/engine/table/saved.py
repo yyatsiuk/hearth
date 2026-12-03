@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from hearth.engine.table_archive import size_text
+from hearth.engine.table.archive import size_text
 
 
 def saved_summary(counts: dict[str, Any]) -> str:

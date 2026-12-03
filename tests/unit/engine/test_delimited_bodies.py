@@ -11,7 +11,7 @@ from hearth.engine.delimited import declared, delimited
 from hearth.engine.direct import DirectClient, RawResource
 from hearth.engine.resources import from_raw
 from hearth.engine.router import Engine
-from hearth.engine.table_text import has_rows
+from hearth.engine.table.text import has_rows
 from hearth.models import ScrapeOptions
 from hearth.reading.focus import focused
 from tests.support.engine_defaults import SchemeGate

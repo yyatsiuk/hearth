@@ -8,7 +8,7 @@ commas between them, and a part of the question may hold a name beside its other
 import re
 from collections.abc import Iterable
 
-from hearth.engine.table_query import FUNCTION_WORDS
+from hearth.engine.table.query import FUNCTION_WORDS
 
 _WORD = re.compile(r"\w+(?:[-.'/\u2019]\w+)*")
 _ASKING = frozenset(

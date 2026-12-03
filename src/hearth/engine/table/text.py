@@ -12,9 +12,9 @@ from pathlib import Path
 
 from hearth.cache.store import SQLiteCache
 from hearth.config import hearth_home
-from hearth.engine import table_read
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
+from hearth.engine.table import read as table_read
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import DocumentCache, Gatekeeper
 from hearth.private_files import private_directory

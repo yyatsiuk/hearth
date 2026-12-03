@@ -8,7 +8,7 @@ from hearth.cache import maintenance as cache_maintenance
 from hearth.cache import store as cache_module
 from hearth.cache.store import SQLiteCache, document_key
 from hearth.config import CacheSettings
-from hearth.engine.table_store import TableSource, TableStore
+from hearth.engine.table.store import TableSource, TableStore
 from hearth.models import (
     Diagnostics,
     Document,

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.engine.table_scan import scan
+from hearth.engine.table.scan import scan
 
 
 def test_question_words_do_not_turn_place_fragments_into_row_keys(tmp_path: Path) -> None:

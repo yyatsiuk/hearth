@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import NamedTuple
 
-from hearth.engine.table_bind import Binding, bindings
+from hearth.engine.table.bind import Binding, bindings
 from hearth.keyed_rows import parts
 from hearth.match_text import compatible
 

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from hearth.config import hearth_home
-from hearth.engine import table_read
+from hearth.engine.table import read as table_read
 from hearth.reading.focus import Export, Focus
 
 

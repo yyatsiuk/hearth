@@ -293,8 +293,8 @@ def render(table: SdmxTable, query: str | None, limit: int, offset: int) -> tupl
     lead = _lead(table, limit // 3)
     room = max(0, limit - len(lead) - 1)
     if query:
-        from hearth.engine.table_query import Query  # noqa: PLC0415 - SDMX replies only
-        from hearth.engine.table_selection import Selection  # noqa: PLC0415
+        from hearth.engine.table.query import Query  # noqa: PLC0415 - SDMX replies only
+        from hearth.engine.table.selection import Selection  # noqa: PLC0415
 
         selection = Selection(Query.parse(query), room)
         selection.scan("", iter([table.header, *table.rows]))

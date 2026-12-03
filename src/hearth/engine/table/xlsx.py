@@ -9,8 +9,8 @@ from lxml import etree
 from openpyxl import load_workbook
 from openpyxl.worksheet._reader import WorkSheetParser
 
-from hearth.engine.table_header import LOOKAHEAD
-from hearth.engine.table_query import Query
+from hearth.engine.table.header import LOOKAHEAD
+from hearth.engine.table.query import Query
 
 MAX_WIDTH = 16384
 MAX_EXPANDED = 768 * 1024**2

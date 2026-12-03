@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.engine.table_export import export_rows
+from hearth.engine.table.export import export_rows
 
 ROWS = [
     ["name", "note"],

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook
 
-from hearth.engine.table_scan import scan
+from hearth.engine.table.scan import scan
 from tests.unit.engine.test_table_headers_and_archives import _shared_strings
 
 _HEADER = ["Area Code", "Area", "Item", "Element", "Year", "Unit", "Value"]

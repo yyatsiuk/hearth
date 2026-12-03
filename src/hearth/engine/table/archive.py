@@ -8,7 +8,7 @@ from typing import IO
 from zipfile import BadZipFile, ZipFile, ZipInfo, is_zipfile
 
 from hearth.engine import direct
-from hearth.engine.table_store import TableKind
+from hearth.engine.table.store import TableKind
 
 _DATA = (".csv", ".tsv", ".txt")
 GZIP_MAGIC = b"\x1f\x8b"

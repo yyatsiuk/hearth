@@ -18,8 +18,8 @@ from hearth.config import Settings
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.direct import BodyTooLarge, DirectClient
 from hearth.engine.router import Engine
-from hearth.engine.table_read import fetch_table
-from hearth.engine.table_scan import scan
+from hearth.engine.table.read import fetch_table
+from hearth.engine.table.scan import scan
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.focus import Focus
 from tests.support.engine_defaults import SchemeGate
@@ -230,7 +230,7 @@ async def test_a_file_over_the_cap_names_its_size_without_downloading_it(
 ) -> None:
     url = "https://bulks.example/production/All_Data.zip"
     body = _Recorded()
-    monkeypatch.setattr("hearth.engine.table_read.TRANSFER_LIMIT", 96 * 1024)
+    monkeypatch.setattr("hearth.engine.table.read.TRANSFER_LIMIT", 96 * 1024)
     serve[url] = httpx.Response(
         200,
         stream=body,

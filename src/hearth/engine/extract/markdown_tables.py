@@ -6,7 +6,7 @@ from dataclasses import replace
 from itertools import groupby, takewhile
 
 from hearth.engine.content import ContentNode, content_units, plain
-from hearth.engine.table_columns import Cell, project
+from hearth.engine.table.columns import Cell, project
 
 # Bound both sparse storage and the rectangular output, including duplicated long cells.
 _MAX_GRID_CELLS = 4096

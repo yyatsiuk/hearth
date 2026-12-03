@@ -15,10 +15,10 @@ from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import app as daemon
 from hearth.daemon import client
 from hearth.daemon.schemas import Health
-from hearth.engine import table_read
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import Engine
-from hearth.engine.table_scan import scan
+from hearth.engine.table import read as table_read
+from hearth.engine.table.scan import scan
 from hearth.models import PageRead, SearchOptions, SearchResponse, SearchResult
 from hearth.reading.focus import Focus
 from hearth.search import SearxngClient
@@ -130,7 +130,7 @@ async def test_size_refusals_distinguish_whole_file_from_focused_cap(
 ) -> None:
     whole = await tool("batch_scrape", urls=[_CSV])
     assert "ERROR (size_limit)" in whole and "query" in whole
-    monkeypatch.setattr("hearth.engine.table_read.TRANSFER_LIMIT", 512)
+    monkeypatch.setattr("hearth.engine.table.read.TRANSFER_LIMIT", 512)
     focused = await tool("batch_scrape", urls=[_CSV], query=_QUERY)
     assert "ERROR (size_limit)" in focused and "smaller" in focused
     assert "Pass query" not in focused
@@ -143,7 +143,7 @@ async def test_partial_scan_receipt_survives_each_door(
     def expired(path: Path, focus: Focus, encoding: str, deadline: float) -> Awaitable[str]:
         return asyncio.to_thread(scan, path, focus.query, focus.limit, encoding, 0)
 
-    monkeypatch.setattr("hearth.engine.table_read._worker", expired)
+    monkeypatch.setattr("hearth.engine.table.read._worker", expired)
     for name, arguments in (
         ("batch_scrape", {"urls": [_CSV], "query": _QUERY}),
         ("evidence", {"urls": [_CSV], "question": _QUERY}),
@@ -198,7 +198,7 @@ async def test_a_batch_bounds_concurrent_table_workers(
         finally:
             active -= 1
 
-    monkeypatch.setattr("hearth.engine.table_read._worker", worker)
+    monkeypatch.setattr("hearth.engine.table.read._worker", worker)
     text = await tool("batch_scrape", urls=[_CSV] * 6, query=_QUERY)
     assert text.count("| East Bay | 2012 | 234.56 |") == 6
     assert peak <= 2

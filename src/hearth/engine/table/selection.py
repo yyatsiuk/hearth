@@ -8,10 +8,10 @@ from heapq import merge
 from itertools import chain, islice
 
 from hearth.engine.office import cell, table
-from hearth.engine.table_header import series_header, with_unit
-from hearth.engine.table_names import kept_keys, part_names, unheld
-from hearth.engine.table_query import Columns, Query, RowMatch
-from hearth.engine.table_rows import MAX_COLUMNS, Match, aligned, row_item
+from hearth.engine.table.header import series_header, with_unit
+from hearth.engine.table.names import kept_keys, part_names, unheld
+from hearth.engine.table.query import Columns, Query, RowMatch
+from hearth.engine.table.rows import MAX_COLUMNS, Match, aligned, row_item
 from hearth.keyed_rows import KeyGroups, alternate, words
 from hearth.match_text import compatible
 

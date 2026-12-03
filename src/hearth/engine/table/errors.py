@@ -3,7 +3,7 @@
 from hearth.engine import direct
 from hearth.engine.direct import BodyTooLarge
 from hearth.engine.inflate import REFUSED
-from hearth.engine.table_archive import size_text
+from hearth.engine.table.archive import size_text
 from hearth.models import BlockInfo
 from hearth.reading.focus import current_focus, table_url
 from hearth.request_context import current_job

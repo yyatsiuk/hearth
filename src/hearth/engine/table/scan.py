@@ -14,9 +14,9 @@ from functools import partial
 from pathlib import Path
 from typing import IO, cast
 
-from hearth.engine.table_archive import file_note, gzipped, layout, member_stream
-from hearth.engine.table_query import Query
-from hearth.engine.table_selection import Selection
+from hearth.engine.table.archive import file_note, gzipped, layout, member_stream
+from hearth.engine.table.query import Query
+from hearth.engine.table.selection import Selection
 
 __all__ = ["Opener", "Scan", "Selection", "scan", "select", "select_bound"]
 
@@ -97,7 +97,7 @@ def select(
     if not workbook:
         opened = _opener(path, archive.member.filename if archive else None)
         return _delimited(lambda codec: _scan_csv(opened, fresh(), codec), encoding)
-    from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
+    from hearth.engine.table.xlsx import sheets  # noqa: PLC0415 - XLSX worker only
 
     selection = fresh()
     for name, rows in sheets(path, parsed, selection.cannot_hold, selection.expired):
@@ -148,7 +148,7 @@ def scan(
 if __name__ == "__main__":
     query, limit, encoding, budget, start, export, can_export = json.load(sys.stdin)
     if export:
-        from hearth.engine.table_export import export_rows
+        from hearth.engine.table.export import export_rows
 
         sys.stdout.write(export_rows(Path(sys.argv[1]), query, encoding, budget, *export))
     elif query:
@@ -156,6 +156,6 @@ if __name__ == "__main__":
             scan(Path(sys.argv[1]), query, limit, encoding, budget, start, can_export=can_export)
         )
     else:
-        from hearth.engine.table_preview import preview
+        from hearth.engine.table.preview import preview
 
         sys.stdout.write(preview(Path(sys.argv[1]), limit, encoding))

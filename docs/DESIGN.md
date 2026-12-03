@@ -332,7 +332,7 @@ Recoveries run likeliest first: the user's browser for a listed site, the recove
 waiting at most 8 s for a check, `reader.RECOVERY_CHECK_S`), then a copy (not under
 `[recovery] min_time_s`, 5 s). A skipped recovery is named ("Not tried in the time left: an
 open or archived copy."). A slow close continues in the background. The one exception: a
-focused CSV or XLSX read gives its scan a fresh budget after the download (`table_read.py`).
+focused CSV or XLSX read gives its scan a fresh budget after the download (`engine/table/read.py`).
 
 #### Certain refusals
 
@@ -906,8 +906,8 @@ value and unit, and what is the same in every row said once. `offset` counts rec
 body received. A site adapter's own view is not JSON content and reads as it is.
 
 **Data files.** CSV, TSV, XLSX, zipped and gzipped data addresses are tables
-(`delimited.py`, `table_text.py`, `table_header.py`, `table_archive.py`, `table_rows.py`,
-`table_bind.py`, `keyed_rows.py`). A text body is a table when most of its first 200 records
+(`delimited.py`, `engine/table/text.py`, `engine/table/header.py`, `engine/table/archive.py`, `engine/table/rows.py`,
+`engine/table/bind.py`, `keyed_rows.py`). A text body is a table when most of its first 200 records
 share one width under `,`, tab, `;` or `|` (2 when the server calls it CSV, 3 otherwise, so a
 log is not a table). The header is the first of the top 64 rows filling half the widest row,
 so a title block above it is skipped. A read with a question streams the whole file to a

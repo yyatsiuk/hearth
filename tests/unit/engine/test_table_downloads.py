@@ -10,7 +10,7 @@ import pytest
 from hearth.config import Settings
 from hearth.engine.direct import BodyTooLarge, DirectClient
 from hearth.engine.router import Engine
-from hearth.engine.table_scan import scan
+from hearth.engine.table.scan import scan
 from hearth.models import ScrapeOptions
 from hearth.reading.focus import focused
 from tests.support.engine_defaults import SchemeGate

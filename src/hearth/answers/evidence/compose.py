@@ -49,7 +49,7 @@ from hearth.answers.passages.scripts import missing_script_terms
 from hearth.answers.passages.select import focus_or_rank, select
 from hearth.caller import replying, words
 from hearth.engine.content import word_count
-from hearth.engine.table_excerpt import excerpt as table_excerpt
+from hearth.engine.table.excerpt import excerpt as table_excerpt
 from hearth.models import Document, SearchResponse
 from hearth.output.document import _delimiters, _line
 from hearth.output.table_hints import row_hints

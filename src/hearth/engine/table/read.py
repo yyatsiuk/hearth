@@ -23,16 +23,16 @@ from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, conten
 from hearth.engine.documents import stats
 from hearth.engine.inflate import body_encoding
 from hearth.engine.resources import from_raw
-from hearth.engine.table_archive import GZIP_MAGIC, data_zip, size_text, zip_kind
-from hearth.engine.table_errors import (
+from hearth.engine.table.archive import GZIP_MAGIC, data_zip, size_text, zip_kind
+from hearth.engine.table.errors import (
     TRANSFER_LIMIT,
     refused_download,
     size_failure,
     table_failure,
 )
-from hearth.engine.table_preview import preview_lead
-from hearth.engine.table_saved import saved_summary
-from hearth.engine.table_store import TableSource, TableStore
+from hearth.engine.table.preview import preview_lead
+from hearth.engine.table.saved import saved_summary
+from hearth.engine.table.store import TableSource, TableStore
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Gatekeeper
 from hearth.reading.focus import (
@@ -168,7 +168,7 @@ async def _worker(
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
-        "hearth.engine.table_scan",
+        "hearth.engine.table.scan",
         str(path),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,

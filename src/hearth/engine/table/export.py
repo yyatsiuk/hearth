@@ -19,10 +19,10 @@ from pathlib import Path
 from typing import TextIO
 
 from hearth.engine.office import cell
-from hearth.engine.table_archive import layout
-from hearth.engine.table_header import filled, split_header
-from hearth.engine.table_query import Query
-from hearth.engine.table_scan import Opener, Scan, _dialect, _opener, select_bound
+from hearth.engine.table.archive import layout
+from hearth.engine.table.header import filled, split_header
+from hearth.engine.table.query import Query
+from hearth.engine.table.scan import Opener, Scan, _dialect, _opener, select_bound
 
 # Rows of a query's answer held for a save; past them the save says it is partial.
 EXPORT_ROWS = 20_000
@@ -122,7 +122,7 @@ def _sheets(path: Path, encoding: str, stop_at: float) -> tuple[int, Iterator[Sh
         return 1, _delimited_rows(opened, encoding)
     from openpyxl import load_workbook  # noqa: PLC0415 - workbooks only
 
-    from hearth.engine.table_xlsx import sheets  # noqa: PLC0415
+    from hearth.engine.table.xlsx import sheets  # noqa: PLC0415
 
     with path.open("rb") as stream:
         book = load_workbook(stream, read_only=True)

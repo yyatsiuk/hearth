@@ -452,7 +452,7 @@ def render_document(
     else:
         markdown = doc.markdown
         if not offset and doc.meta.get("table_lookup") == "true" and len(markdown) > max_chars:
-            from hearth.engine.table_excerpt import excerpt  # noqa: PLC0415 - table output only
+            from hearth.engine.table.excerpt import excerpt  # noqa: PLC0415 - table output only
 
             markdown = excerpt(markdown, max_chars)
         body_lines = _sequential(

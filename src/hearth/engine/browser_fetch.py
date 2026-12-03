@@ -25,7 +25,7 @@ from hearth.engine.cdp_targets import Session, TargetGuard
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.request_feedback import RequestFeedback
-from hearth.engine.table_archive import size_text
+from hearth.engine.table.archive import size_text
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Document
 from hearth.ports import Admission, DispatchLease, Gatekeeper
