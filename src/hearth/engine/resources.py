@@ -10,7 +10,7 @@ from hearth.engine.delimited import declared, delimited
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.documents import stats
-from hearth.engine.office import OfficeKind, OfficeTooLarge, office_kind, office_markdown
+from hearth.engine.office.reader import OfficeKind, OfficeTooLarge, office_kind, office_markdown
 from hearth.engine.pdf.reader import read_pdf, save_bytes
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.reading.focus import searching_pdf

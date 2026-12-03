@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from hearth.engine.office import table
+from hearth.engine.office.reader import table
 from hearth.engine.table.header import observation, with_unit
 from hearth.engine.table.query import Columns, RowMatch, year_column
 

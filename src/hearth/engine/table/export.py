@@ -18,7 +18,7 @@ from itertools import islice
 from pathlib import Path
 from typing import TextIO
 
-from hearth.engine.office import cell
+from hearth.engine.office.reader import cell
 from hearth.engine.table.archive import layout
 from hearth.engine.table.header import filled, split_header
 from hearth.engine.table.query import Query

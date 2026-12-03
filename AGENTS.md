@@ -41,7 +41,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `engine/browser*.py`, `engine/snapshot/`, `settle.py` | Driving Chrome and capturing a rendered page |
 | `engine/extract/` | Page to main content to Markdown; pure functions |
 | `engine/detect/` | Blocks, walls, error pages, paywall warnings |
-| `engine/pdf*.py`, `office.py`, `video.py`, `transcript.py` | Readers for files and video |
+| `engine/pdf*.py`, `engine/office/reader.py`, `video.py`, `transcript.py` | Readers for files and video |
 | `engine/table/` | Table detection, storage, query, export and scan workers |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |

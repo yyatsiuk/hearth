@@ -342,7 +342,7 @@ def render(table: SdmxTable, query: str | None, limit: int, offset: int) -> tupl
 
 
 def _markdown(rows: list[tuple[str, ...]]) -> str:
-    from hearth.engine.office import table  # noqa: PLC0415 - SDMX replies only
+    from hearth.engine.office.reader import table  # noqa: PLC0415 - SDMX replies only
 
     return table(rows)
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from heapq import merge
 from itertools import chain, islice
 
-from hearth.engine.office import cell, table
+from hearth.engine.office.reader import cell, table
 from hearth.engine.table.header import series_header, with_unit
 from hearth.engine.table.names import kept_keys, part_names, unheld
 from hearth.engine.table.query import Columns, Query, RowMatch
