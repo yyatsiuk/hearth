@@ -21,7 +21,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from hearth.config import Settings
-from hearth.config.catalog import product_target, search_target, shop_layout
+from hearth.config.connected_browser.catalog import product_target, search_target, shop_layout
 from hearth.connected_browser import quota
 from hearth.connected_browser.service import After
 from hearth.connected_browser.status import ALLOW, CONNECT

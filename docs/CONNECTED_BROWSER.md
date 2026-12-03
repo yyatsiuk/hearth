@@ -65,7 +65,7 @@ age of the check and asks the person to open the page once in Chrome or run
 `--browser connected` read and a newly saved unlock pass can try again immediately.
 A successful live read clears the record.
 
-The [protected rules](../src/hearth/config/protected.toml) cover selected
+The [protected rules](../src/hearth/config/connected_browser/protected.toml) cover selected
 financial institutions and payments, mail and messaging, identity and cloud consoles,
 password managers, patient portals, tax services, private documents and storage,
 assistant chats, and employee and equity accounts. They include the government hosts
@@ -144,7 +144,7 @@ popup, then remove its fallback entries. Keep its path rule in place until you r
 ### Shop catalog
 
 Use `https://` and the exact `www.` host. Each entry selects reviewed data in
-[shops.toml](../src/hearth/config/shops.toml). Configuration accepts an origin
+[shops.toml](../src/hearth/config/connected_browser/shops.toml). Configuration accepts an origin
 and optional `automatic_reads_per_hour`. A new site's private and public URL namespaces
 need review before its grammar can be used with the profile. An unrecognized origin or a
 custom pattern in this table fails configuration validation. The `[[connected_product_pages]]`

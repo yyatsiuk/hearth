@@ -12,14 +12,14 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from hearth.config import hearth_home
-from hearth.config.catalog import (
+from hearth.config.connected_browser.catalog import (
     product_target,
     public_listing,
     public_product,
     public_shop,
     search_target,
 )
-from hearth.config.limits import ConnectedShop, ProductPages
+from hearth.config.connected_browser.limits import ConnectedShop, ProductPages
 from hearth.connected_browser import lease, presence, quota
 from hearth.connected_browser.protocol import (
     Authorize,

@@ -5,7 +5,7 @@ import logging
 
 import pytest
 
-from hearth.config import protected
+from hearth.config.connected_browser import protected
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import quota
 from hearth.connected_browser.after_check import READ

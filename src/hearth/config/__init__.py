@@ -27,12 +27,13 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
-from hearth.config.limits import (
+from hearth.config.connected_browser.limits import (
     ConnectedProductPages,
     ConnectedReadLimit,
     ConnectedShop,
     SiteLimit,
 )
+from hearth.config.connected_browser.protected import AnySiteSettings
 from hearth.config.policy_files import (
     HostPolicy,
     PolicyError,
@@ -45,7 +46,6 @@ from hearth.config.policy_files import (
     policy_document,
     policy_token,
 )
-from hearth.config.protected import AnySiteSettings
 from hearth.config.tuning import TuningSection, log_once
 from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
 from hearth.fallback.settings import FallbackSettings

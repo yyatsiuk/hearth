@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from hearth.config.catalog import product_target, public_shop
+from hearth.config.connected_browser.catalog import product_target, public_shop
 from hearth.engine.archive import wayback
 from hearth.engine.snapshot.dom import text_content
 from hearth.engine.snapshot.page import Node, walk

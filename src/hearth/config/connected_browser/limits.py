@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from hearth.config.catalog import product_target, search_target, shop_layout
+from hearth.config.connected_browser.catalog import product_target, search_target, shop_layout
 from hearth.origin import normalize_origin
 
 CHECK_LIMIT_STEP = (

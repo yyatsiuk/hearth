@@ -16,9 +16,9 @@ import logging
 from urllib.parse import urlsplit
 
 from hearth.config import Settings
-from hearth.config.catalog import product_target
+from hearth.config.connected_browser.catalog import product_target
+from hearth.config.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.config.daemon_paths import paths
-from hearth.config.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser import quota
 from hearth.connected_browser.fallback import CheckBrowser, account_page
 from hearth.connected_browser.install import installation_state

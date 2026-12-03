@@ -3,7 +3,7 @@
 import re
 from urllib.parse import urlsplit
 
-from hearth.config.catalog import public_listing, public_product, public_shop
+from hearth.config.connected_browser.catalog import public_listing, public_product, public_shop
 from hearth.models import Document
 
 # Buy-box countdowns are stated in minutes. Pickup changed within twenty minutes in use.
