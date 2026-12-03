@@ -35,7 +35,8 @@ def test_epoch_tracks_reader_inputs(
     epoch = cache.reader_epoch.__wrapped__
     baseline = epoch()
     assert baseline != "unknown"
-    (tmp_path / "cli.py").write_text("changed")
+    (tmp_path / "cli").mkdir()
+    (tmp_path / "cli/__init__.py").write_text("changed")
     assert epoch() == baseline
     (tmp_path / reader_input).write_text("changed")
     assert epoch() != baseline

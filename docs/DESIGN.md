@@ -1439,21 +1439,21 @@ the tools under `evals/tools`.
 ```
 src/hearth/
   models.py            contracts: ScrapeOptions, Document, SearchResult, ...
-  config/                settings and paths
-  engine/                router.py, browser/, snapshot/, extract/, detect/, table/, pdf/, office/, video/,
-                         direct.py, http_first/, browser_recovery/, recovery/, adapters/
-  policy/, egress/       host policy, pacing, the private-network guard, routes
-  cache/                 SQLite cache
+  config/              settings and paths
+  engine/              router.py, browser/, snapshot/, extract/, detect/, table/, pdf/, office/,
+                       video/, direct.py, http_first/, browser_recovery/, recovery/, adapters/
+  policy/, egress/     host policy, pacing, the private-network guard, routes
+  cache/               SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
-  crawl/                 crawl and map
-  output/, answers/passages/, answers/data/what a calling agent reads
-  answers/evidence/, answers/records/evidence and publisher records
+  crawl/               crawl and map
+  output/, answers/    rendering, passages, evidence, records and typed data
+  reading/, tools/     read bookkeeping and shared tool definitions
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension
-  unlock/                passes; engine/plain_window.py opens the unlock window
-  offers/                the optional offer kinds
+  unlock/, setup/      passes, installation and diagnostics
+  offers/              the optional offer kinds
   daemon/              app, lifecycle, client, endpoints
-  mcp/server.py, cli.py   the two front doors
+  mcp/, cli/           the two front doors
   evalkit/             cases, capture, run, score, report, baselines
 evals/                 cases, accepted record, eval sets and tools
 tests/unit/            core logic

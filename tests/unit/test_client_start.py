@@ -246,5 +246,5 @@ def test_the_engine_is_still_importable_from_its_package() -> None:
 
 
 def test_setup_and_doctor_defer_playwright_until_needed() -> None:
-    for module in ("hearth.setup.plan", "hearth.setup.doctor", "hearth.browser_cli"):
+    for module in ("hearth.setup.plan", "hearth.setup.doctor", "hearth.connected_browser.cli"):
         assert not loaded(module)

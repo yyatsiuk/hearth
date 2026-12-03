@@ -56,7 +56,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
-| `mcp/server.py`, `cli.py` | The two front doors; thin, they call the daemon |
+| `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
 | `unlock/`, `engine/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
 | `tools/` | Tool sets, schemas and error messages shared by clients and the daemon |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
@@ -110,7 +110,7 @@ prohibited packages and imports, and personal paths in tracked files.
   from the page, then `uv run hearth eval capture --only <id>` and
   `uv run hearth eval run --offline --only <id>`. Never edit `evals/accepted.json` by hand;
   the maintainer accepts runs.
-- **An MCP tool or CLI option:** change `mcp/server.py` and `cli.py` together, update the
+- **An MCP tool or CLI option:** change `mcp/server.py` and `cli/__init__.py` together, update the
   tool's `description` (it is the only documentation the calling agent sees), the table in
   `docs/DESIGN.md` section 8, and a test that goes through `server.call_tool`.
 - **Anything a calling agent reads** (`output/render.py`): keep inline replies small. Cap lists,

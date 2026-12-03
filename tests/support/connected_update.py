@@ -38,7 +38,7 @@ import sys
 from pathlib import Path
 
 import hearth.connected_browser.install as staging
-from hearth.browser_cli import app
+from hearth.connected_browser.cli import app
 staging.EXTENSION_ASSETS = Path(sys.argv.pop())
 app()
 """

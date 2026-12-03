@@ -14,7 +14,6 @@ import typer
 from pydantic import ValidationError
 
 from hearth import registry
-from hearth.browser_cli import app as browser_app
 from hearth.changes.target import (
     DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
 )
@@ -23,6 +22,7 @@ from hearth.changes.target import (
     MIN_MAX_CHARS,
 )
 from hearth.config.policy_files import PolicyError
+from hearth.connected_browser.cli import app as browser_app
 from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, reply_once
 from hearth.daemon.reply_protocol import ReplyCall
 from hearth.models import (
@@ -864,7 +864,3 @@ def eval_command(context: typer.Context) -> None:
         raise typer.Exit(1) from None
     eval_app = cast(typer.Typer, module.eval_app)
     eval_app(args=context.args, prog_name="hearth eval")
-
-
-if __name__ == "__main__":
-    app()

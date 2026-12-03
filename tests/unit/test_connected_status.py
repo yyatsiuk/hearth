@@ -207,7 +207,7 @@ def test_access_toggle_preserves_other_settings_and_fingerprint(
 ) -> None:
     from typer.testing import CliRunner  # noqa: PLC0415
 
-    from hearth import browser_cli  # noqa: PLC0415
+    from hearth.connected_browser import cli as browser_cli  # noqa: PLC0415
 
     home = tmp_path / "hearth"
     home.mkdir()
