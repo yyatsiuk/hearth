@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from hearth.config import Settings
-from hearth.crawl import CrawlContext, CrawlScope, SiteReader, crawl_site
+from hearth.crawl.run import CrawlContext, CrawlScope, SiteReader, crawl_site
 from hearth.daemon.schemas import CrawlRequest
 from hearth.egress.errors import EgressUnavailable
 from hearth.models import BlockInfo, CrawlReport, CrawlResult, Diagnostics, Document

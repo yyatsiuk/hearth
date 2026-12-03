@@ -18,9 +18,9 @@ from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
-from hearth.site_reader import SITEMAP_MAX_URLS, SiteReader, normal_links, same_site, site_url
-from hearth.sitemap_parse import SitemapRead
-from hearth.sphinx_inventory import inventory_pages
+from hearth.crawl.site_reader import SITEMAP_MAX_URLS, SiteReader, normal_links, same_site, site_url
+from hearth.crawl.sitemap_parse import SitemapRead
+from hearth.crawl.sphinx_inventory import inventory_pages
 
 __all__ = [
     "Discovery",

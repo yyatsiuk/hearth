@@ -10,7 +10,10 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from hearth.config import Settings
-from hearth.crawl_walk import (
+from hearth.crawl.site_map import map_site
+from hearth.crawl.site_reader import SiteReader, normal_links, same_site
+from hearth.crawl.sitemaps import start_scope, under
+from hearth.crawl.walk import (
     page_filename,
     publish_index,
     route_failure,
@@ -25,9 +28,6 @@ from hearth.output.render import allowed_roots, claim_directory, resolve_output,
 from hearth.policy.gate import PolicyGate, normalize_url
 from hearth.ports import ScrapeEngine
 from hearth.request_context import request_scope
-from hearth.site_map import map_site
-from hearth.site_reader import SiteReader, normal_links, same_site
-from hearth.sitemaps import start_scope, under
 
 __all__ = [
     "CrawlContext",

@@ -4,13 +4,8 @@ import asyncio
 from collections.abc import Iterable
 from contextvars import copy_context
 
-from hearth.daemon.documents import scrape_page
-from hearth.models import Document, MapReport
-from hearth.policy.gate import normalize_url
-from hearth.ports import ScrapeEngine
-from hearth.request_context import map_landing
-from hearth.site_reader import SiteReader, normal_links
-from hearth.sitemaps import (
+from hearth.crawl.site_reader import SiteReader, normal_links
+from hearth.crawl.sitemaps import (
     Discovery,
     begin,
     discover,
@@ -19,6 +14,11 @@ from hearth.sitemaps import (
     start_scope,
     under,
 )
+from hearth.daemon.documents import scrape_page
+from hearth.models import Document, MapReport
+from hearth.policy.gate import normalize_url
+from hearth.ports import ScrapeEngine
+from hearth.request_context import map_landing
 
 __all__ = ["map_report", "map_site"]
 

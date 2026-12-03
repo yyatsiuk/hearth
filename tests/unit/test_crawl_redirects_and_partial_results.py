@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from hearth.config import PolicySettings, Settings
-from hearth.crawl import CrawlContext, SiteReader, _robots, crawl_site, map_site, same_site
+from hearth.crawl.run import CrawlContext, SiteReader, _robots, crawl_site, map_site, same_site
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import FakeEngine, page

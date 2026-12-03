@@ -162,7 +162,7 @@ handoff, so browser dispatch delays cannot compress the spacing.
 ### Crawl scope
 
 With no `include`, a crawl follows only links under the start URL's folder as it lands
-after redirects; the start page always counts. The folder is `sitemaps.start_scope`, the
+after redirects; the start page always counts. The folder is `crawl.sitemaps.start_scope`, the
 same rule `map` uses for "the asked directory":
 
 | Start URL | Lands on | Scope |
@@ -184,7 +184,7 @@ compared.
 
 ### Map and sitemaps
 
-`map` reads the start page's links alongside the site's sitemaps (`sitemaps.py`) and lists
+`map` reads the start page's links alongside the site's sitemaps (`crawl/sitemaps.py`) and lists
 URLs under the asked directory first. Steps 2 and 3 run only when the steps before found no
 page under the asked directory other than the start page:
 
@@ -1445,7 +1445,7 @@ src/hearth/
   policy/, egress/       host policy, pacing, the private-network guard, routes
   cache/                 SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
-  crawl.py, site_map.py, sitemaps.py   crawl and map
+  crawl/                 crawl and map
   output/, answers/passages/, answers/data/what a calling agent reads
   answers/evidence/, answers/records/evidence and publisher records
   library/, changes/   the docs library and package changes

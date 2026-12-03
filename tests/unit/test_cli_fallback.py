@@ -7,10 +7,10 @@ from mcp.types import CallToolResult
 from typer.testing import CliRunner
 
 from hearth import cli, mcp_server
+from hearth.crawl.site_reader import Fetch, SiteReader
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.schemas import SearchRequest
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
-from hearth.site_reader import Fetch, SiteReader
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies
 from tests.unit.test_evidence_connected import QUESTION, URLS, Spy, block, tool

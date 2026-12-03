@@ -15,7 +15,7 @@ from hearth.connected_browser import quota
 from hearth.connected_browser.after_check import AfterCheck, BulkAfterCheck
 from hearth.connected_browser.origins import normalize_connected_url
 from hearth.connected_browser.service import After, ConnectedBrowser
-from hearth.crawl import page_filename
+from hearth.crawl.run import page_filename
 from hearth.daemon.batch_protocol import BATCH_LIMIT_S
 from hearth.daemon.documents import failed_document, save_page, scrape_page
 from hearth.daemon.schemas import BatchRequest, BatchRowRequest

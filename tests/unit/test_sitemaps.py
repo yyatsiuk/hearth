@@ -12,18 +12,19 @@ import httpx
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server, site_reader, sitemaps
+from hearth import mcp_server
 from hearth.config import PolicySettings, Settings
+from hearth.crawl import site_reader, sitemaps
+from hearth.crawl.site_map import map_report
+from hearth.crawl.site_reader import SiteReader
+from hearth.crawl.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream
+from hearth.crawl.sitemaps import discover, scope_of, under
+from hearth.crawl.sphinx_inventory import inventory_pages
 from hearth.daemon.http import BODY_RULES, BodyRules, BoundedTransport
 from hearth.daemon.schemas import MapRequest
 from hearth.models import MapReport
 from hearth.output.render import render_map, save_map
 from hearth.policy.gate import PolicyGate
-from hearth.site_map import map_report
-from hearth.site_reader import SiteReader
-from hearth.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream
-from hearth.sitemaps import discover, scope_of, under
-from hearth.sphinx_inventory import inventory_pages
 from tests.support.engine_defaults import SchemeGate
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies

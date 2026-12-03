@@ -19,7 +19,7 @@ from hearth.config import Settings, paths
 from hearth.config.github_auth import GitHubAuthStatus, github_credentials
 from hearth.connected_browser.routes import register as register_browser
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.crawl import SiteReader
+from hearth.crawl.run import SiteReader
 from hearth.daemon.batch import BatchTasks, prepare_output
 from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_ROW
 from hearth.daemon.build import build_id

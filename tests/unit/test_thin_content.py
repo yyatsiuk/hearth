@@ -7,7 +7,7 @@ import pytest
 
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
-from hearth.crawl import CrawlContext, crawl_site
+from hearth.crawl.run import CrawlContext, crawl_site
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine.adapters.common import document as adapter_document

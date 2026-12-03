@@ -16,7 +16,8 @@ from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.recent_checks import recent_checks
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.crawl import map_site
+from hearth.crawl.run import map_site
+from hearth.crawl.site_map import map_report
 from hearth.daemon.batch import BatchOutput, batch_pages, batch_scrape
 from hearth.daemon.jobs import JobFailed
 from hearth.daemon.logging import log_request
@@ -40,7 +41,6 @@ from hearth.runtime_reading import RuntimeReport
 from hearth.runtime_reading import read as read_runtime
 from hearth.runtime_releases import SPECS
 from hearth.search.budget import bound_batch_response
-from hearth.site_map import map_report
 
 if TYPE_CHECKING:
     from hearth.daemon.app import Service

@@ -8,12 +8,12 @@ from mcp.types import CallToolResult
 
 from hearth import mcp_server
 from hearth.config import Settings
-from hearth.crawl import CrawlContext, CrawlScope, crawl_site
+from hearth.crawl.run import CrawlContext, CrawlScope, crawl_site
+from hearth.crawl.sitemaps import start_scope
 from hearth.daemon.jobs import Jobs
 from hearth.daemon.schemas import CrawlRequest
 from hearth.library.requests import add_request
 from hearth.models import CrawlOptions, CrawlReport, CrawlResult, Document
-from hearth.sitemaps import start_scope
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies
 from tests.unit.test_crawl import reader

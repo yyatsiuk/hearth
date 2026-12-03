@@ -12,7 +12,7 @@ import pytest
 from pydantic import SecretStr
 
 from hearth.config import HostPolicy, PolicySettings, Settings
-from hearth.crawl import SiteReader
+from hearth.crawl.run import SiteReader
 from hearth.egress.credentials import ProxyCredentials
 from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.adapters.reddit_auth import application_token

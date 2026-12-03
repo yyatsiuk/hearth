@@ -52,7 +52,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
 | `answers/data/` | Typed documents as bounded trees: shape, dates, field paths and the reply for one question |
 | `answers/data/json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
-| `crawl*.py` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
+| `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |

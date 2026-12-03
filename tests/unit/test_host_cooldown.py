@@ -17,7 +17,9 @@ from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings
 from hearth.connected_browser.protocol import Hello
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.crawl import CrawlContext, crawl_site
+from hearth.crawl.run import CrawlContext, crawl_site
+from hearth.crawl.site_map import map_report
+from hearth.crawl.site_reader import SiteReader
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
@@ -28,8 +30,6 @@ from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, Se
 from hearth.output import document as document_output
 from hearth.output.render import render_batch, render_document, render_search
 from hearth.policy.gate import PolicyGate
-from hearth.site_map import map_report
-from hearth.site_reader import SiteReader
 
 ROOT = "https://example-forum.com/"
 OTHER = "https://other.example-forum.com/"

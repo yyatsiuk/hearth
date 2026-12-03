@@ -15,7 +15,7 @@ from hearth.output.render import write_index
 from hearth.ports import ScrapeEngine
 
 if TYPE_CHECKING:
-    from hearth.crawl import CrawlContext
+    from hearth.crawl.run import CrawlContext
 
 # Pages below this are warned thin (engine/documents.py); short bodies such as a bare
 # "Redirecting" page may legitimately repeat, and repeating them costs little.

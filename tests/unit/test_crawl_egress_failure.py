@@ -7,7 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from hearth import cli
-from hearth.crawl import crawl_site
+from hearth.crawl.run import crawl_site
 from hearth.egress.errors import EgressUnavailable
 from hearth.models import CrawlOptions, CrawlReport, CrawlResult, Document, ScrapeOptions
 from hearth.output.render import render_crawl
