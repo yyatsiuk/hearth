@@ -10,6 +10,7 @@ from hearth.cache import maintenance as cache_maintenance
 from hearth.cache.store import SQLiteCache
 from hearth.config import CacheSettings
 from hearth.models import EngineHealth, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
+from hearth.search.health import status as search_status
 from tests.support.fake_engine import page
 
 
@@ -21,7 +22,7 @@ async def store_search(cache: SQLiteCache, url: str) -> SearchOptions:
         results=(SearchResult(title="a", url=url, engines=sources),),
         engines=tuple(EngineHealth(name=e, ok=True) for e in sources),
     )
-    await cache.put_search("q", options, response)
+    await cache.put_search("q", options, response, status_of=search_status)
     assert await cache.get_search("q", options) is not None
     return options
 

@@ -55,6 +55,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.reading.journal import ReadJournal, record_search
 from hearth.search import SearxngClient as SearchClient
 from hearth.search.fusion import EngineList
+from hearth.search.health import status as search_status
 from hearth.search.parsing import EngineChoiceMismatch
 
 _READ_SHUTDOWN_S = 5
@@ -83,7 +84,8 @@ class SearxngClient(SearchClient):
         return await record_search(
             super().search(
                 query, options, fresh=fresh, on_answer=on_answer, single_form=single_form
-            )
+            ),
+            search_status,
         )
 
 

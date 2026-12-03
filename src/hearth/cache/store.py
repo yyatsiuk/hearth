@@ -606,11 +606,12 @@ class SQLiteCache:
         options: SearchOptions,
         response: SearchResponse,
         *,
+        status_of: Callable[[SearchResponse], str],
         day: date | None = None,
         disabled: tuple[str, ...] = (),
         partition: str | None = None,
     ) -> None:
-        if response.warnings or response.for_limit(options.max_results).status != "ok":
+        if response.warnings or status_of(response.for_limit(options.max_results)) != "ok":
             return
         listing = _engine_listing(options, response)
         if listing is None:

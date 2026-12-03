@@ -32,6 +32,7 @@ from hearth.search.forms import EngineOutcome as EngineOutcome
 from hearth.search.forms import engine_lists, form_health, has_site_results, topicality
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.health import degraded
+from hearth.search.health import status as search_status
 from hearth.search.listing_filters import final_filter_notes, restrict_time, site_listings
 from hearth.search.parsing import (
     ConfigPayload,
@@ -243,6 +244,7 @@ class SearxngClient:
                         query,
                         options,
                         response,
+                        status_of=search_status,
                         day=cache_day,
                         disabled=disabled,
                         partition=partition,
@@ -254,7 +256,13 @@ class SearxngClient:
         )
         if self._cache and cacheable:
             await self._cache.put_search(
-                query, options, response, day=cache_day, disabled=disabled, partition=partition
+                query,
+                options,
+                response,
+                status_of=search_status,
+                day=cache_day,
+                disabled=disabled,
+                partition=partition,
             )
         return response
 

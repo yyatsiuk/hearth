@@ -19,6 +19,7 @@ from hearth.models import (
     SearchResult,
 )
 from hearth.output.render import render_header
+from hearth.search.health import status as search_status
 
 
 def document(**updates: object) -> Document:
@@ -189,7 +190,7 @@ async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path)
         engines=(EngineHealth(name="a", ok=True), EngineHealth(name="b", ok=True)),
     )
     options = SearchOptions(max_results=1)
-    await cache.put_search("q", options, good)
+    await cache.put_search("q", options, good, status_of=search_status)
     hit = await cache.get_search("q", options)
     assert hit is not None and hit.cached and hit.results[0].engine_ranks == {"a": 5, "b": 1}
     for changed in (
@@ -201,7 +202,7 @@ async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path)
         assert await cache.get_search("q", changed) is None
     now[0] += 11
     assert await cache.get_search("q", options) is None
-    await cache.put_search("empty", options, SearchResponse(query="empty"))
+    await cache.put_search("empty", options, SearchResponse(query="empty"), status_of=search_status)
     assert await cache.get_search("empty", options) is None
     sparse = good.model_copy(
         update={
@@ -213,7 +214,7 @@ async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path)
         }
     )
     short_request = SearchOptions(max_results=3)
-    await cache.put_search("sparse", short_request, sparse.for_limit(3))
+    await cache.put_search("sparse", short_request, sparse.for_limit(3), status_of=search_status)
     assert await cache.get_search("sparse", short_request) is not None
     degraded = sparse.model_copy(
         update={
@@ -223,7 +224,7 @@ async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path)
             )
         }
     )
-    await cache.put_search("bad", options, degraded)
+    await cache.put_search("bad", options, degraded, status_of=search_status)
     assert await cache.get_search("bad", options) is None
 
 
