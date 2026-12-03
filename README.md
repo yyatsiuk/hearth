@@ -251,7 +251,7 @@ What a site operator may care about, with the default of each:
 [Usage](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) ·
 [Troubleshooting](docs/TROUBLESHOOTING.md) · [Benchmarks](docs/BENCHMARKS.md) ·
 [Design](docs/DESIGN.md) · [Contributing](CONTRIBUTING.md) · [Code map](AGENTS.md) ·
-[Security](SECURITY.md)
+[Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)
 
 ## Licence
 
