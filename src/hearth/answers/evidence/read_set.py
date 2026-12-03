@@ -38,7 +38,7 @@ from typing import Any, Literal
 from hearth.answers.evidence.bodies import ReadPriority
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import SOURCE
-from hearth.engine.sibling_refusals import HostRefusals, host_refusals
+from hearth.engine.ladder.sibling_refusals import HostRefusals, host_refusals
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url

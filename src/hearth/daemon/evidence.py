@@ -26,7 +26,7 @@ from hearth.daemon.schemas import (
     EvidenceReadRequest,
 )
 from hearth.engine.http_first.stand_in import SOURCE
-from hearth.engine.signed_in import SignedIn, after_check, noted, signed_in_scope
+from hearth.engine.ladder.signed_in import SignedIn, after_check, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate

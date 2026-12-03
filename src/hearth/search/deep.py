@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from hearth.engine.signed_in import signed_in_scope
+from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
 from hearth.ports import ScrapeEngine
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope

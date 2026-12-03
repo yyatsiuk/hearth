@@ -69,17 +69,18 @@ from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.direct.served_html import read_served
 from hearth.engine.document.assemble import from_snapshot
-from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
-from hearth.engine.recent_failures import RecentFailures
+from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.ladder.recent_failures import RecentFailures
+from hearth.engine.ladder.refusal_exit import read_at_once
+from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
+from hearth.engine.ladder.signed_in import SignedIn, after_check, noted
+from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
+from hearth.engine.ladder.unresolved import unresolved_step
 from hearth.engine.recovery import routes as recovery
-from hearth.engine.refusal_exit import read_at_once
-from hearth.engine.sibling_refusals import SiblingRefused, record_refusal, watching
-from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot.page import PageSnapshot, capture
-from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.table.read import (
     fetch_table,
     needs_source,
@@ -88,7 +89,6 @@ from hearth.engine.table.read import (
     table_failure,
 )
 from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
-from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
 from hearth.engine.video import reader as video
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
@@ -131,7 +131,7 @@ class ScrapeResult:
     snapshot: PageSnapshot | None = None
     raw: RawResource | None = None
     adapter: AdapterCapture | None = None
-    # The connected browser's note on a public result that stands (engine/signed_in.py).
+    # The connected browser's note on a public result that stands (engine/ladder/signed_in.py).
     note: SignedIn | None = None
     # The public result a connected reading answered in place of; cached as on main.
     replaced: Document | None = None

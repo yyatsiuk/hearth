@@ -34,7 +34,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.daemon.tool_support import current
-from hearth.engine.signed_in import signed_in_scope
+from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.engine.table.read import export_files
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output.render import allowed_roots, copy_confined, preflight_output, save_section

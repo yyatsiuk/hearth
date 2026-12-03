@@ -5,7 +5,7 @@ import time
 import pytest
 
 from hearth.engine import Engine
-from hearth.engine.still_loading import WARNING
+from hearth.engine.ladder.still_loading import WARNING
 from hearth.models import ScrapeOptions
 from hearth.output.render import render_document
 

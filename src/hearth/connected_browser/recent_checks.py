@@ -10,7 +10,7 @@ from hearth.connected_browser.origins import normalize_origin
 from hearth.egress.context import current_trace
 from hearth.engine.detect.checks import unlock_command
 from hearth.engine.extract.page_completeness import INCOMPLETE
-from hearth.engine.signed_in import after_check
+from hearth.engine.ladder.signed_in import after_check
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions, Tier
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import RECOVERY_RATE_LIMIT_STEP, HostCooldown, recovery_evidence

@@ -21,7 +21,7 @@ from hearth.engine import Engine
 from hearth.engine.browser_recovery.reader import RecoveryRead
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.extract.page_completeness import INCOMPLETE
-from hearth.engine.signed_in import signed_in_scope
+from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate

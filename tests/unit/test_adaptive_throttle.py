@@ -254,7 +254,7 @@ async def test_timeout_feedback_slows_next_batch_start(
         engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
         for _ in range(2):
             # fresh: a timed-out address is otherwise answered from memory for two minutes
-            # (engine/recent_failures.py); this test is about the host's pacing.
+            # (engine/ladder/recent_failures.py); this test is about the host's pacing.
             documents = await batch_scrape(
                 engine,
                 BatchRequest(urls=(url,), cwd=str(tmp_path), options=ScrapeOptions(fresh=True)),

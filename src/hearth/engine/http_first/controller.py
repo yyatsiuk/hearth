@@ -56,7 +56,7 @@ from hearth.engine.http_first.rescue import (
 )
 from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.stand_in import race, stood_in
-from hearth.engine.still_loading import still_loading
+from hearth.engine.ladder.still_loading import still_loading
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper

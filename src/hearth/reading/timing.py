@@ -82,7 +82,7 @@ class ReadTiming:
         self.site = Span()
         self.admitted = False
         self.queue_host: str | None = None
-        # What the page showed when the read ran out of time (engine/still_loading.py).
+        # What the page showed when the read ran out of time (engine/ladder/still_loading.py).
         self.seen: str | None = None
         self._host_admission: tuple[float, float] | None = None
         self._wait_starts: list[float] = []

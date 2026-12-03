@@ -568,7 +568,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
         # Another address of this host was refused in the same call (sibling_refusals.py).
         status += f" (the same host refused another address {cache_age(doc)} ago)"
     elif doc.cached and doc.meta.get("recent_failure"):
-        # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
+        # A timeout or a reset is remembered for two minutes (engine/ladder/recent_failures.py).
         status += (
             f" (remembered, {cache_age(doc)} old; {fresh}"
             + (

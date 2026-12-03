@@ -339,11 +339,11 @@ focused CSV or XLSX read gives its scan a fresh budget after the download (`engi
 A 401, 403 or 429 whose headers (`cf-mitigated: challenge`, `x-datadome`) or markup name a
 vendor is captured at once, without settling, and is the answer when the detector names the
 refusal. No stored read showed the ordinary reader, which announces automation, clearing such
-a challenge by waiting (`engine/refusal_exit.py`).
+a challenge by waiting (`engine/ladder/refusal_exit.py`).
 
 #### Still loading
 
-A navigation unfinished 2.5 s before the deadline is captured as it stands (`engine/still_loading.py`).
+A navigation unfinished 2.5 s before the deadline is captured as it stands (`engine/ladder/still_loading.py`).
 With 50 or more units of main text it returns `incomplete: still loading when the time ran out`.
 Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 600 s, subject to shorter freshness limits); a thin one is not kept and is asked again.
 `fresh` asks the site again. Without readable text, the timeout reports the observed response or the dominant host wait.
@@ -351,7 +351,7 @@ Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 6
 #### Two-minute memory
 
 The daemon remembers a timeout after reaching the site, or a reset connection, for two minutes
-per address, selector and route partition (`engine/recent_failures.py`, 512 entries). A repeat answers at once
+per address, selector and route partition (`engine/ladder/recent_failures.py`, 512 entries). A repeat answers at once
 with its age unless `fresh` or a longer `timeout_s`. In one batch or `evidence` call, a
 certain refusal by a check wakes the host’s pending reads with that refusal; rate limits and bare 401s do not count.
 A blocked batch page’s retries and queue waits end at its original wall-clock limit. A one-address batch observes an explicit timeout from the start.

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from hearth.config import Settings
-from hearth.engine.recent_failures import RecentFailures
+from hearth.engine.ladder.recent_failures import RecentFailures
 from hearth.engine.router import Engine
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.output.render import render_document

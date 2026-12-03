@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.engine.signed_in import SignedIn
+from hearth.engine.ladder.signed_in import SignedIn
 from hearth.models import Document, SearchResponse, SearchResult
 from hearth.offers.cars.contracts import CarQuery, Ref
 from hearth.offers.cars.history.display import HistoryReport

@@ -11,8 +11,8 @@ import pytest
 
 from hearth.config import RecoverySettings, Settings
 from hearth.engine.browser_recovery import controller
+from hearth.engine.ladder.signed_in import SignedIn, signed_in_scope
 from hearth.engine.router import Engine, ScrapeResult
-from hearth.engine.signed_in import SignedIn, signed_in_scope
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
