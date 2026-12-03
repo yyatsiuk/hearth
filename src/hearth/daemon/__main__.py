@@ -7,8 +7,7 @@ import logging
 import os
 import sys
 import tempfile
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from pathlib import Path
 
 import uvicorn
@@ -22,25 +21,12 @@ from hearth.daemon.lifecycle import _startup_lock
 from hearth.daemon.logging import configure_logging
 from hearth.daemon.paths import paths
 from hearth.daemon.sockets import bind_listener, inherited_listener, unlink_owned
+from hearth.private_files import private_directory
 
 
-@contextmanager
-def private_state(home: Path) -> Iterator[None]:
-    """Everything the daemon creates is owner-only: files 0600, directories 0700.
-
-    An older home was created at the umask default (0755), so it is narrowed here; a umask
-    of 077 for the daemon's lifetime covers the files and folders created beneath it (the
-    PDF copies, the SQLite files, the logs). Restored on exit so an in-process caller, a test,
-    keeps its own umask.
-    """
-    previous = os.umask(0o077)
-    try:
-        info = home.lstat() if home.exists() else None
-        if info is not None and info.st_uid == os.getuid() and not home.is_symlink():
-            home.chmod(0o700)
-        yield
-    finally:
-        os.umask(previous)
+def prepare_home(home: Path) -> None:
+    """A home that hearth creates is 0700; an existing one, and the umask, are left alone."""
+    private_directory(home)
 
 
 async def serve() -> None:
@@ -89,15 +75,13 @@ def main(argv: Sequence[str] = ()) -> None:
         raise SystemExit(1) from None
     configure_logging(paths().log_file, settings.daemon)
     try:
-        root = paths().chrome_profiles.resolve()
-        with private_state(paths().home):
-            root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            # Playwright chooses its own --user-data-dir beneath the driver's TMPDIR.
-            with tempfile.TemporaryDirectory(prefix="hearthd-", dir=root) as directory:
-                owner = Path(directory) / "hearth-owner.json"
-                owner.write_text(json.dumps({"pid": os.getpid()}))
-                os.environ["TMPDIR"] = directory
-                asyncio.run(serve())
+        prepare_home(paths().home)
+        root = private_directory(paths().chrome_profiles.resolve())
+        # Playwright chooses its own --user-data-dir beneath the driver's TMPDIR.
+        with tempfile.TemporaryDirectory(prefix="hearthd-", dir=root) as directory:
+            (Path(directory) / "hearth-owner.json").write_text(json.dumps({"pid": os.getpid()}))
+            os.environ["TMPDIR"] = directory
+            asyncio.run(serve())
     except (RuntimeError, OSError, ValueError) as exc:
         logging.getLogger(__name__).error(
             {"operation": "startup", "status": "error", "reason": str(exc)}

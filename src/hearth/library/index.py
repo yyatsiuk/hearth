@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hearth.cache_maintenance import private_database
+from hearth.private_files import private_directory
 from hearth.search.words import STOP
 from hearth.sections import sections
 
@@ -97,7 +98,7 @@ class LibraryIndex:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        self.library.mkdir(parents=True, exist_ok=True)
+        private_directory(self.library)
         with closing(sqlite3.connect(private_database(self.database), timeout=10)) as connection:
             connection.executescript(_SCHEMA)
             with connection:

@@ -12,6 +12,7 @@ from hearth.cache_maintenance import private_database
 from hearth.cars.contracts import Provider, ReadTarget, Row
 from hearth.cars.vin import join_vin
 from hearth.config import hearth_home
+from hearth.private_files import private_directory
 
 _LOG = logging.getLogger(__name__)
 PUBLIC_SOURCES = frozenset(
@@ -79,7 +80,7 @@ def remember(rows: Iterable[Row], providers: dict[str, Provider]) -> None:
         return
     path = hearth_home() / "cars" / "history-addresses.sqlite"
     try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        private_directory(path.parent)
         with closing(sqlite3.connect(private_database(path))) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS pages(vin TEXT,source TEXT,url TEXT,seen REAL,"

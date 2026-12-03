@@ -12,6 +12,7 @@ from hearth.cars.analysis.fair_subject import address_keys
 from hearth.cars.analysis.listing_view import listing_anchor
 from hearth.cars.contracts import CarQuery, ReadTarget, Report, _public_url
 from hearth.config import paths
+from hearth.private_files import private_directory
 
 log = logging.getLogger(__name__)
 _MAX_HINTS = 4096
@@ -61,7 +62,7 @@ def _entries(q: CarQuery, report: Report, now: float) -> list[_Entry]:
 
 def _database() -> sqlite3.Connection:
     parent = paths().home
-    parent.mkdir(parents=True, exist_ok=True)
+    private_directory(parent)
     return sqlite3.connect(private_database(parent / "car-inventory-hints.sqlite3"), timeout=2)
 
 
