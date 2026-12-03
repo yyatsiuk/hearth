@@ -269,7 +269,7 @@ def test_the_pass_is_verified_by_the_ordinary_reader_alone(monkeypatch) -> None:
             url=body.url, final_url=body.url, status="ok", fetched_at=datetime.now(UTC)
         ).model_dump(mode="json")
 
-    monkeypatch.setattr(cli_unlock, "request_sync", request)
+    monkeypatch.setattr("hearth.daemon.one_shot.request_sync", request)
     cli_unlock._read("https://www.example-forum.com/article")
     (body,) = sent
     assert body.options.browser_recovery is False

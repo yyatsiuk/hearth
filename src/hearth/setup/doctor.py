@@ -18,7 +18,7 @@ from hearth.config.daemon_paths import paths
 from hearth.config.github_auth import GitHubAuthStatus
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import keepalive_detail, setup_step
-from hearth.daemon.client import ServiceClient, ServiceError
+from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
@@ -31,6 +31,7 @@ from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup.agents import pinned_set, registered_tool_sets
 from hearth.setup.files import docker_problem
 from hearth.setup.stray_chrome import stray_pids
+from hearth.tools.reply import ServiceError
 
 # A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
 _OCR_CHECK_S = 90.0

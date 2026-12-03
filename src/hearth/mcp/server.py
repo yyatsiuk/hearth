@@ -11,9 +11,8 @@ from pydantic import ValidationError
 from hearth import __version__
 from hearth.config import Settings
 from hearth.config.daemon_paths import paths
-from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, catalog_once, reply_once
 from hearth.mcp.packaged_catalog import packaged_catalog
-from hearth.tools.reply import ReplyCall, ToolCatalog
+from hearth.tools.reply import DaemonUnavailable, ReplyCall, ServiceError, ToolCatalog
 from hearth.tools.sets import ToolSet, instructions
 
 
@@ -32,11 +31,12 @@ class _Server(MCPServer[None]):
     async def list_tools(self) -> list[Tool]:
         try:
             # A list must not start a daemon. An absent socket needs no HTTP transport.
-            catalog = (
-                await catalog_once(self._tool_set)
-                if paths().socket.exists()
-                else packaged_catalog(self._tool_set)
-            )
+            if paths().socket.exists():
+                from hearth.daemon.client import catalog_once  # noqa: PLC0415
+
+                catalog = await catalog_once(self._tool_set)
+            else:
+                catalog = packaged_catalog(self._tool_set)
             tools = [Tool.model_validate(item) for item in catalog.tools]
         except (DaemonUnavailable, ServiceError, ValueError, OSError):
             catalog = packaged_catalog(self._tool_set)
@@ -48,6 +48,8 @@ class _Server(MCPServer[None]):
         self, name: str, arguments: dict[str, Any], context: Context[None, Any] | None = None
     ) -> CallToolResult:
         try:
+            from hearth.daemon.one_shot import reply_once  # noqa: PLC0415
+
             reply = await reply_once(
                 name, ReplyCall(cwd=str(Path.cwd()), arguments=arguments, tool_set=self._tool_set)
             )
@@ -67,6 +69,8 @@ class _Server(MCPServer[None]):
         if self._seen is None or revision in {self._seen.revision, self._announced}:
             return ""
         self._announced = revision
+        from hearth.daemon.client import catalog_once  # noqa: PLC0415
+
         try:
             catalog = await catalog_once(self._tool_set)
         except (DaemonUnavailable, ServiceError, ValueError, OSError):

@@ -9,7 +9,6 @@ from hearth.answers.evidence.compose import render
 from hearth.answers.evidence.read_set import REPLACE_MIN_S, ReadSet
 from hearth.config import EvidenceSparesSettings
 from hearth.daemon import evidence as daemon_evidence
-from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import (
     EvidenceAnswer,
     EvidenceRead,
@@ -18,6 +17,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.models import SearchResponse, SearchResult
+from hearth.tools.reply import ServiceError
 from tests.unit.test_read_set import Engine, Script, urls
 
 # Spares this early keep the tests fast; the shipped default is in config.py.

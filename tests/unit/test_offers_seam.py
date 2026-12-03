@@ -43,7 +43,7 @@ from hearth import cli
 from hearth.setup import doctor
 from hearth.mcp import server as mcp_server
 from hearth import registry
-from hearth.daemon.client import reply_once
+from hearth.daemon.one_shot import reply_once
 from hearth.daemon.documents import for_caller
 from hearth.tools.reply import ReplyCall
 from hearth.daemon.tool_registry import catalog

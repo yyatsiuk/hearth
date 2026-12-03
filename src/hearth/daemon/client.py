@@ -20,7 +20,6 @@ from hearth.daemon.batch_protocol import (
     batch_lines,
 )
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
-from hearth.daemon.one_shot import ServiceError, catalog_once, reply_once, request_sync
 from hearth.daemon.schemas import (
     ENOUGH_HEADER,
     SPARES_HEADER,
@@ -40,10 +39,10 @@ from hearth.daemon.sockets import paths
 from hearth.egress.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.tools.caller import replying
-from hearth.tools.reply import Reply, ToolCatalog
+from hearth.tools.reply import Reply, ServiceError, ToolCatalog
 from hearth.tools.sets import ToolSet
 
-__all__ = ["ServiceClient", "ServiceError", "catalog_once", "reply_once", "request_sync"]
+__all__ = ["ServiceClient", "ServiceError", "catalog_once"]
 
 # A stdio session opened before an update still constructs its original ReplyCall class.
 if TYPE_CHECKING or "hearth.daemon.reply_protocol" not in sys.modules:
@@ -336,3 +335,9 @@ async def _request_once(method: str, endpoint: str, body: Frozen | None) -> obje
     # request() verifies the daemon on every attempt. A one-shot CLI needs no earlier probe.
     async with client._http:
         return await client.request(method, endpoint, body)
+
+
+async def catalog_once(tool_set: "ToolSet") -> "ToolCatalog":
+    client = ServiceClient()
+    async with client._http:
+        return await client.tool_catalog(tool_set)

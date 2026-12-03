@@ -25,7 +25,7 @@ def test_cli_forwards_timeout_and_rejects_invalid_deadlines(
         seen.append(call.arguments["timeout_s"])
         return Reply(text="fixture")
 
-    monkeypatch.setattr(cli, "reply_once", send)
+    monkeypatch.setattr("hearth.daemon.one_shot.reply_once", send)
     runner = CliRunner()
     for flags in ([], ["--timeout", "1.25"]):
         result = runner.invoke(cli.app, ["scrape", URL, *flags])

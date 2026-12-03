@@ -18,7 +18,6 @@ from hearth.answers.evidence.named import named_reply
 from hearth.answers.evidence.query import parse
 from hearth.answers.evidence.read_set import ReadSet
 from hearth.daemon import evidence as daemon_evidence
-from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import (
     EvidenceAnswer,
     EvidencePage,
@@ -38,6 +37,7 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
+from hearth.tools.reply import ServiceError
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 

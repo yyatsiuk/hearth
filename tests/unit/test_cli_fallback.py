@@ -31,7 +31,7 @@ def test_paid_fallback_can_be_switched_per_command(
         sent.append(call)
         return Reply(text="fixture")
 
-    monkeypatch.setattr(cli, "reply_once", request)
+    monkeypatch.setattr("hearth.daemon.one_shot.reply_once", request)
     result = CliRunner().invoke(cli.app, [command, "https://example.com/", *flags])
     assert result.exit_code == 0, result.output
     assert sent[0].arguments["fallback"] is expected
@@ -47,7 +47,7 @@ def test_batch_scrape_takes_the_per_page_budget_under_either_name(
         sent.append(call)
         return Reply(text="fixture")
 
-    monkeypatch.setattr(cli, "reply_once", request)
+    monkeypatch.setattr("hearth.daemon.one_shot.reply_once", request)
     result = CliRunner().invoke(cli.app, ["batch-scrape", "https://example.com/", flag, "1200"])
     assert result.exit_code == 0, result.output
     assert sent[0].arguments["max_chars_each"] == 1200
@@ -83,7 +83,7 @@ def test_public_unpaid_flags_on_read_commands(
         calls.append(call)
         return Reply(text="fixture")
 
-    monkeypatch.setattr(cli, "reply_once", request)
+    monkeypatch.setattr("hearth.daemon.one_shot.reply_once", request)
     extra = ["-o", str(tmp_path / "pages")] if command == "crawl" else []
     result = CliRunner().invoke(
         cli.app, [command, "example.org", "--no-fallback", "--browser", "public", *extra]
