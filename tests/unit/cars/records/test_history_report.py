@@ -3,11 +3,11 @@ from datetime import UTC, datetime
 
 from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars.enthusiast._lots import AUTOAUCTIONHISTORY, BIDCARS
 from hearth.offers.cars.history_report import history_report, render_history
 from hearth.offers.cars.marketplaces import PROVIDERS as marketplace_sources
 from hearth.offers.cars.official import PROVIDERS
 from hearth.offers.cars.registry import require_providers
-from hearth.offers.cars.salvage._lots import AUTOAUCTIONHISTORY, BIDCARS
 
 VIN = "1HGCM82653AZZ0001"
 SEEN = datetime(2026, 11, 24, 18, tzinfo=UTC)

@@ -13,7 +13,7 @@ _FAMILIES = (
     "dealers",
     "retailers",
     "enthusiast",
-    "salvage",
+    "enthusiast.salvage",
     "official",
     "history",
     "guides",

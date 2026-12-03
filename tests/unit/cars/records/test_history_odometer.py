@@ -5,12 +5,12 @@ import pytest
 from hearth.models import Document
 from hearth.offers.cars import history_report as module
 from hearth.offers.cars.contracts import CarQuery, ReadTarget, Ref, Row
+from hearth.offers.cars.enthusiast._lots import BIDCARS
 from hearth.offers.cars.history.summary import vehicle_lines
 from hearth.offers.cars.history_report import history_report, render_history
 from hearth.offers.cars.inventory_hints import InventoryHint
 from hearth.offers.cars.marketplaces import PROVIDERS
 from hearth.offers.cars.official.common import claim
-from hearth.offers.cars.salvage._lots import BIDCARS
 
 VIN = "1HGCM82653AZZ0001"
 OTHER = "1HGCM82673AZZ0002"
