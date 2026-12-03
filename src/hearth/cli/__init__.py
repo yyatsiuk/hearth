@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 import typer
 from pydantic import ValidationError
 
-from hearth import registry
+from hearth import __version__, registry
 from hearth.changes.target import (
     DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
 )
@@ -44,6 +44,29 @@ recovery_app = typer.Typer(no_args_is_help=True)
 library_app = typer.Typer(
     no_args_is_help=True, help="Docs mirrored as local Markdown files that agents search first."
 )
+
+
+def _show_version(value: bool) -> None:
+    if value:
+        typer.echo(f"hearth {__version__}")
+        raise typer.Exit
+
+
+@app.callback()
+def _options(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_show_version,
+            is_eager=True,
+            help="Show the installed version and exit.",
+        ),
+    ] = False,
+) -> None:
+    """Read public pages, search, map and crawl through a local daemon."""
+
+
 app.add_typer(daemon_app, name="daemon")
 app.add_typer(library_app, name="library")
 app.add_typer(cache_app, name="cache")
