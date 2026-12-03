@@ -1,6 +1,5 @@
 """Build the public result from extraction values."""
 
-import re
 from dataclasses import replace
 
 from hearth.connected_browser.catalog import public_listing, public_shop
@@ -9,6 +8,7 @@ from hearth.engine.content import content_units, readable_text
 from hearth.engine.content_images import content_images
 from hearth.engine.detect import detect, unreadable_body
 from hearth.engine.distill import distill
+from hearth.engine.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.empty_app import empty_app
 from hearth.engine.empty_article import unrendered_article
@@ -31,20 +31,9 @@ from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.table_coverage import drawing_warnings
 from hearth.engine.urls import clean_url
 from hearth.engine.withheld_content import access_warnings
-from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
+from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.registry import rewrite
 from hearth.warning_text import UNFILLED_VALUES
-
-
-def stats(markdown: str, links: tuple[str, ...] = ()) -> DocStats:
-    return DocStats(
-        words=content_units(markdown),
-        chars=len(markdown),
-        links=len(links),
-        headings=len(re.findall(r"^#{1,6} ", markdown, re.M)),
-        code_blocks=len(re.findall(r"^`{3,}[^`\n]*$", markdown, re.M)) // 2,
-        tables=len(re.findall(r"^\|(?:\s*:?-+:?\s*\|)+\s*$", markdown, re.M)),
-    )
 
 
 def metadata(snapshot: PageSnapshot) -> dict[str, str]:

@@ -33,6 +33,11 @@ def test_matching_normalizes_unicode_quotes_links_escapes_and_tables() -> None:
     assert result.status_ok
 
 
+def test_strip_links_keeps_unmatched_syntax_around_nested_images() -> None:
+    source = "![broken [outer ![inner](pic)](url_(v2)) ![ok](src) [bad](end"
+    assert normalize(source) == "![broken outer inner ok [bad](end"
+
+
 def test_structure_ignores_fake_headings_inside_code() -> None:
     result = score(
         case(

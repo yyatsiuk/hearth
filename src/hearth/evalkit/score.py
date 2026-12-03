@@ -121,7 +121,7 @@ def score(  # noqa: PLR0913 - metrics from independently recorded output metadat
     timings: BrowserTimings | None = None,
 ) -> CaseScore:
     text = normalise(markdown)
-    compact = squash(markdown)
+    compact = text.replace(" ", "")  # normalise has collapsed every whitespace run to a space.
     missing = tuple(n for n in case.needles if squash(n) not in compact)
     found = tuple(n for n in case.needles if n not in missing)
     spacing = sum(normalise(n) in text for n in found) / len(found) if found else 0
