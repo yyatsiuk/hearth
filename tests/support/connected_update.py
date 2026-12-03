@@ -15,8 +15,8 @@ from hearth.config.daemon_paths import paths
 from hearth.connected_browser import install as staging
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, probe_health, stop_daemon
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import ScrapeOptions
+from hearth.tools.requests import ScrapeRequest
 
 if TYPE_CHECKING:
     from tests.browser.test_connected_read import Driver, Handler

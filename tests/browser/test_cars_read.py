@@ -14,7 +14,6 @@ from tests.support.engine_defaults import NullCache
 from hearth.answers.evidence.read_set import ReadSet
 from hearth.config import HostPolicy, Settings
 from hearth.daemon.batch import batch_scrape
-from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.contracts import CarQuery, ReadTarget
@@ -23,6 +22,7 @@ from hearth.offers.cars.service import research
 from hearth.offers.cars.source_reads import wall_status
 from hearth.request_context import original_public
 from hearth.search.deep import read_pages
+from hearth.tools.requests import BatchRequest
 
 pytestmark = pytest.mark.browser
 

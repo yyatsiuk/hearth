@@ -10,8 +10,8 @@ from research_cases import tasks
 from research_score import matches
 
 from hearth.daemon.client import ServiceClient
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Document, ScrapeOptions
+from hearth.tools.requests import ScrapeRequest
 
 
 def check(document: Document, fact: dict) -> bool:

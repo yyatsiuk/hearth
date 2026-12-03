@@ -17,15 +17,6 @@ from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, par
 from hearth.config import OutputSettings, Settings
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA
 from hearth.daemon.client import _job_path
-from hearth.daemon.schemas import (
-    BatchRowRequest,
-    BatchSearchRequest,
-    ChangesRequest,
-    CrawlRequest,
-    MapRequest,
-    ScrapeRequest,
-    SearchRequest,
-)
 from hearth.daemon.tool_support import current
 from hearth.models import (
     BrowserChoice,
@@ -40,7 +31,8 @@ from hearth.models import (
 )
 from hearth.output.batch import MAX_CHARS_EACH
 from hearth.output.document import validate_offset
-from hearth.output.files import allowed_roots, preflight_mcp_output, write_confined
+from hearth.output.files import write_confined
+from hearth.output.paths import allowed_roots, preflight_mcp_output
 from hearth.output.render import (
     CRAWL_INLINE,
     MAP_INLINE,
@@ -58,6 +50,15 @@ from hearth.reading.focus import Export, exporting, focused, previewing
 from hearth.search.output import render_search_json
 from hearth.tools import tool
 from hearth.tools.reply import Reply
+from hearth.tools.requests import (
+    BatchRowRequest,
+    BatchSearchRequest,
+    ChangesRequest,
+    CrawlRequest,
+    MapRequest,
+    ScrapeRequest,
+    SearchRequest,
+)
 
 try:
     _SETTINGS: Settings | None = Settings()

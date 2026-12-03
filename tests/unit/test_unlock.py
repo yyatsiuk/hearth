@@ -13,10 +13,10 @@ import pytest
 
 from hearth.config import PolicySettings, Settings, paths
 from hearth.config.policy_files import HostPolicy
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.browser.passes import Pass, PassStore, StoredCookie
 from hearth.models import BlockInfo, Diagnostics, Document, Status
 from hearth.policy.gate import PolicyGate
+from hearth.tools.requests import ScrapeRequest
 from hearth.unlock import cli as cli_unlock
 from hearth.unlock.session import Outcome, UnlockDeps, Window, pass_line, unlock
 

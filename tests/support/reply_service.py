@@ -12,9 +12,9 @@ from starlette.middleware.base import RequestResponseEndpoint
 from hearth.config import Settings
 from hearth.daemon import client
 from hearth.daemon.replies import register
-from hearth.daemon.schemas import Health, validation_settings
 from hearth.daemon.scrape_call import Reads
 from hearth.search.budget import bound_batch_response
+from hearth.tools.requests import Health, validation_settings
 
 
 def installed_replies(

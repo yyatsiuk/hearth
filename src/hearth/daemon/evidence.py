@@ -18,13 +18,6 @@ from hearth.answers.evidence.read_set import PageRead, ReadSet, _Page
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
 from hearth.connected_browser.after_check import AfterCheck, BulkAfterCheck
 from hearth.connected_browser.service import After, ConnectedBrowser
-from hearth.daemon.schemas import (
-    ENOUGH_HEADER,
-    SPARES_HEADER,
-    EvidencePage,
-    EvidenceRead,
-    EvidenceReadRequest,
-)
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.engine.ladder.signed_in import SignedIn, after_check, noted, signed_in_scope
 from hearth.models import Document, ScrapeOptions
@@ -33,6 +26,13 @@ from hearth.ports import ScrapeEngine
 from hearth.reading.focus import named_pdf_query
 from hearth.reading.journal import page_read
 from hearth.text.links import clean_url
+from hearth.tools.requests import (
+    ENOUGH_HEADER,
+    SPARES_HEADER,
+    EvidencePage,
+    EvidenceRead,
+    EvidenceReadRequest,
+)
 
 log = logging.getLogger(__name__)
 # The reply is assembled, serialised and sent within this much of the caller's wait.

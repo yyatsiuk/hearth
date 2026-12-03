@@ -7,7 +7,7 @@ import pytest
 from hearth.config import Settings
 from hearth.daemon import client as client_module
 from hearth.daemon import lifecycle
-from hearth.daemon.schemas import Health, ScrapeRequest
+from hearth.tools.requests import Health, ScrapeRequest
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_batch_output_files import service_client
 

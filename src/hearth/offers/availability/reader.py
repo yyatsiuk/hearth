@@ -4,7 +4,6 @@ import asyncio
 import time
 from typing import Literal, Protocol
 
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Document
 from hearth.offers.availability.calendar import (
     alaska_prices,
@@ -25,6 +24,7 @@ from hearth.offers.availability.result import rate_limited, refusal, rows_reply
 from hearth.offers.availability.result import source as source_line
 from hearth.offers.availability.stays import stays
 from hearth.offers.availability.types import CarClass, Kind, Order
+from hearth.tools.requests import ScrapeRequest
 
 __all__ = ["CarClass", "Kind", "Lookup", "Order", "read_lookup", "render_lookup"]
 

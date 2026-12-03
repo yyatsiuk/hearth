@@ -14,10 +14,11 @@ import httpx
 
 from hearth import registry
 from hearth.config import Settings, hearth_home
-from hearth.daemon.lifecycle import DaemonUnavailable, stop_daemon
+from hearth.daemon.lifecycle import stop_daemon
 from hearth.setup.agents import offer_registration
 from hearth.setup.doctor import diagnose, render_doctor
 from hearth.setup.files import SearchPlan, apply_plan, docker_problem, plan_search, setup_lock
+from hearth.tools.service_errors import DaemonUnavailable
 
 _SEARCH_COST = (
     "Local search uses Docker with Compose and downloads about 100 MB if the SearXNG image "

@@ -10,7 +10,7 @@ import pytest
 from hearth.config import PolicySettings, Settings
 from hearth.daemon import client as client_module
 from hearth.daemon.client import ServiceClient
-from hearth.daemon.schemas import EvidenceReadRequest
+from hearth.tools.requests import EvidenceReadRequest
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_batch_output_files import service_client
 

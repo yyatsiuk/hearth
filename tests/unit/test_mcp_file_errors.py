@@ -3,9 +3,9 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth.daemon.schemas import MapRequest
 from hearth.mcp import server as mcp_server
 from hearth.models import MapReport
+from hearth.tools.requests import MapRequest
 from tests.support.reply_service import installed_replies
 
 

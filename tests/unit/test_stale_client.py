@@ -21,7 +21,6 @@ from hearth.config import PolicySettings, Settings
 from hearth.daemon import app as app_module
 from hearth.daemon import lifecycle, stale
 from hearth.daemon.build import build_id
-from hearth.daemon.schemas import Health
 from hearth.daemon.stopping import (
     BUILD_HEADER,
     IDENTITY_HEADER,
@@ -32,6 +31,7 @@ from hearth.daemon.stopping import (
     identity_token,
     stop_reason,
 )
+from hearth.tools.requests import Health
 from tests.support.fake_engine import FakeEngine
 
 DAEMON = Presented(build="new", policy_hash="p", identity="i")

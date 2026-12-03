@@ -26,7 +26,7 @@ class Guard(Protocol):
 
 def _read(url: str) -> Document:
     from hearth.daemon.one_shot import request_sync  # noqa: PLC0415
-    from hearth.daemon.schemas import ScrapeRequest  # noqa: PLC0415
+    from hearth.tools.requests import ScrapeRequest  # noqa: PLC0415
 
     # Unlock verifies the pass in the ordinary reader. A successful paid read of a
     # check would otherwise say "nothing to unlock", or appear to validate a bad pass.

@@ -18,18 +18,15 @@ from hearth.output.document import (
     render_header,
     render_outline_document,
 )
-from hearth.output.files import (
+from hearth.output.files import copy_confined, save_document, save_section, write_confined
+from hearth.output.paging import _slice
+from hearth.output.paths import (
     OutputPathError,
     allowed_roots,
-    copy_confined,
     preflight_mcp_output,
     preflight_output,
     resolve_output,
-    save_document,
-    save_section,
-    write_confined,
 )
-from hearth.output.paging import _slice
 from hearth.output.warning_text import compact_warning
 from hearth.search.output import render_batch_search, render_search
 from hearth.tools.caller import arg, command, words

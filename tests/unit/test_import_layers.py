@@ -33,6 +33,7 @@ LAYERS = {
         "models",
         "raw_resource",
         "ports",
+        "output.paths",
         "origin",
         "tools",
         "text",
@@ -66,7 +67,7 @@ LAYERS = {
         "connected_browser",
         "unlock",
     ),
-    "F": ("daemon", "registry", "offers", "setup", "evalkit"),
+    "F": ("daemon", "tools.errors", "registry", "offers", "setup", "evalkit"),
     "G": (
         "cli",
         "mcp",
@@ -95,11 +96,8 @@ def layer(module: str) -> str:
 BACK_EDGES: frozenset[tuple[str, str]] = frozenset()
 ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
     {
-        ("hearth.answers.evidence.client", "hearth.daemon.lifecycle"),
-        ("hearth.answers.evidence.client", "hearth.daemon.schemas"),
         # A second PDF page range is parsed from stored bytes by the real PDF reader.
         ("hearth.cache.inputs", "hearth.engine.pdf.reader"),
-        ("hearth.daemon.tool_registry", "hearth.mcp.packaged_catalog"),
         ("hearth.engine.adapters.capture", "hearth.answers.data.output"),
         ("hearth.engine.adapters.release_fields", "hearth.answers.data.output"),
         ("hearth.engine.document.assemble", "hearth.registry"),
@@ -113,13 +111,9 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
         ("hearth.engine.router", "hearth.registry"),
         ("hearth.engine.snapshot.page", "hearth.engine.browser.cdp_reply"),
         ("hearth.engine.snapshot.page", "hearth.engine.browser.numeric_settle"),
-        ("hearth.library.requests", "hearth.daemon.schemas"),
         ("hearth.offers", "hearth.offers.cli_offers"),
-        ("hearth.reading.journal", "hearth.daemon.legacy_notice"),
-        ("hearth.reading.journal", "hearth.daemon.logging"),
         ("hearth.reading.request_feedback", "hearth.engine.detect.verdict"),
         ("hearth.temporal", "hearth.engine.dates"),
-        ("hearth.tools.errors", "hearth.daemon.lifecycle"),
     }
 )
 

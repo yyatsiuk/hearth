@@ -23,7 +23,7 @@ from hearth.crawl.walk import (
 )
 from hearth.engine.router import Engine
 from hearth.models import CrawlOptions, CrawlPage, CrawlResult, Document
-from hearth.output.files import allowed_roots, resolve_output
+from hearth.output.paths import allowed_roots, resolve_output
 from hearth.output.render import claim_directory, write_index
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
