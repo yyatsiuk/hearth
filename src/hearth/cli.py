@@ -23,6 +23,7 @@ from hearth.changes.target import (
     MIN_MAX_CHARS,
 )
 from hearth.cli_unlock import register as register_unlock
+from hearth.config.policy_files import PolicyError
 from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, reply_once
 from hearth.daemon.reply_protocol import ReplyCall
 from hearth.models import (
@@ -32,7 +33,6 @@ from hearth.models import (
     ScrapeOptions,
     TimeRange,
 )
-from hearth.policy_files import PolicyError
 from hearth.tools.sets import ToolSet
 
 app = typer.Typer(

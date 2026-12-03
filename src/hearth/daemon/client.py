@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 from hearth import registry
 from hearth.caller import replying
 from hearth.changes.models import ChangesReport
+from hearth.config import PolicyError
 from hearth.daemon.batch_protocol import (
     BATCH_MEDIA,
     BATCH_REPLY_MEDIA,
@@ -39,7 +40,6 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
-from hearth.policy_files import PolicyError
 from hearth.tools.sets import ToolSet
 
 __all__ = ["ServiceClient", "ServiceError", "catalog_once", "reply_once", "request_sync"]

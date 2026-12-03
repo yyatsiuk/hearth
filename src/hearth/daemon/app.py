@@ -16,6 +16,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from hearth import __version__, registry
 from hearth.cache import SQLiteCache
 from hearth.config import Settings, paths
+from hearth.config.github_auth import GitHubAuthStatus, github_credentials
 from hearth.connected_browser.routes import register as register_browser
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl import SiteReader
@@ -48,7 +49,6 @@ from hearth.daemon.stopping import (
     presented_by,
     stop_reason,
 )
-from hearth.github_auth import GitHubAuthStatus, github_credentials
 from hearth.models import Document, SearchOptions, SearchResponse
 from hearth.policy import PolicyGate
 from hearth.read_journal import ReadJournal, record_search

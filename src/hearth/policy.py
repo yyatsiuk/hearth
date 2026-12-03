@@ -12,10 +12,9 @@ from contextvars import ContextVar
 from functools import partial
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
-from hearth.config import HostPolicy, Settings
+from hearth.config import HostPolicy, PolicyError, Settings
 from hearth.host_order import Waiter, goes_later
 from hearth.host_pause import HostCooldown
-from hearth.policy_files import PolicyError
 from hearth.ports import Admission, DispatchLease
 from hearth.read_timing import host_wait_deadline
 from hearth.request_context import (

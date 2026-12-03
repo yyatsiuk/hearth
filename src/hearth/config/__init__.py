@@ -28,17 +28,7 @@ from pydantic_settings import (
 )
 
 from hearth.cache_maintenance import private_database
-from hearth.config_tuning import TuningSection, log_once
-from hearth.connected_browser.limits import (
-    ConnectedProductPages,
-    ConnectedReadLimit,
-    ConnectedShop,
-    SiteLimit,
-)
-from hearth.connected_browser.protected import AnySiteSettings
-from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
-from hearth.fallback.settings import FallbackSettings
-from hearth.policy_files import (
+from hearth.config.policy_files import (
     HostPolicy,
     PolicyError,
     PolicyIdentity,
@@ -50,9 +40,26 @@ from hearth.policy_files import (
     policy_document,
     policy_token,
 )
+from hearth.config.tuning import TuningSection, log_once
+from hearth.connected_browser.limits import (
+    ConnectedProductPages,
+    ConnectedReadLimit,
+    ConnectedShop,
+    SiteLimit,
+)
+from hearth.connected_browser.protected import AnySiteSettings
+from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
+from hearth.fallback.settings import FallbackSettings
 from hearth.tools.sets import DEFAULT_TOOL_SET, ToolSet
 
-__all__ = ["HostPolicy", "PolicySettings", "PolicySource"]
+__all__ = [
+    "HostPolicy",
+    "PolicyError",
+    "PolicyIdentity",
+    "PolicySettings",
+    "PolicySource",
+    "policy_token",
+]
 
 
 def hearth_home() -> Path:

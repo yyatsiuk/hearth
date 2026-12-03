@@ -1439,7 +1439,7 @@ the tools under `evals/tools`.
 ```
 src/hearth/
   models.py            contracts: ScrapeOptions, Document, SearchResult, ...
-  config.py            settings and paths
+  config/                settings and paths
   engine/              router, browser, settle, snapshot, distill, markdown, detect,
                        direct, pdf, http_first/, browser_recovery/, recovery/, adapters/
   policy.py, throttle.py, egress/   host policy, pacing, the private-network guard, routes

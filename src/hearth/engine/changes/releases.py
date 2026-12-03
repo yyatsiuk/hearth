@@ -10,8 +10,8 @@ from datetime import datetime
 from pydantic import BaseModel, TypeAdapter
 
 from hearth.changes.versions import looks_prerelease
+from hearth.config.github_auth import api_origin
 from hearth.engine.changes.registry import when
-from hearth.github_auth import api_origin
 
 PER_PAGE = 100
 

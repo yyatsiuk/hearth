@@ -2,8 +2,8 @@
 
 from pydantic import ValidationError
 
+from hearth.config import PolicyError
 from hearth.daemon.lifecycle import DaemonBusy, DaemonUnavailable, SessionOutdated
-from hearth.policy_files import PolicyError
 
 
 def reason(exc: Exception) -> str:

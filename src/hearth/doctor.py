@@ -15,6 +15,7 @@ from hearth import registry
 from hearth.cache import SQLiteCache
 from hearth.chrome import chrome_executable, discover_chrome
 from hearth.config import Settings, hearth_home
+from hearth.config.github_auth import GitHubAuthStatus
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import keepalive_detail, setup_step
 from hearth.daemon.client import ServiceClient, ServiceError
@@ -24,7 +25,6 @@ from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
 from hearth.engine import pdf_ocr
 from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
-from hearth.github_auth import GitHubAuthStatus
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup_agents import pinned_set, registered_tool_sets

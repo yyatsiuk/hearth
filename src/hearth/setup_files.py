@@ -20,7 +20,7 @@ from pathlib import Path
 import yaml
 
 from hearth.config import SearchSettings
-from hearth.policy_files import policy_document
+from hearth.config.policy_files import policy_document
 
 _DEFAULT_PORT = 8081
 

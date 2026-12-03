@@ -20,6 +20,7 @@ import httpx
 from hearth import __version__
 from hearth.cache_maintenance import private_database
 from hearth.config import hearth_home
+from hearth.config.policy_files import policy_document
 from hearth.engine.adapters import (
     finance_urls,
     insiders,
@@ -48,7 +49,6 @@ from hearth.engine.direct import RawResource
 from hearth.host_pause import HostCooldown
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
-from hearth.policy_files import policy_document
 from hearth.request_budget import check_host_pause, lost_to_deadline
 
 if TYPE_CHECKING:

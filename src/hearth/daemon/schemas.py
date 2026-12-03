@@ -10,7 +10,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from hearth.changes.models import Target
-from hearth.config import Settings
+from hearth.config import PolicyIdentity, Settings
 from hearth.engine.urls import with_https
 from hearth.models import (
     BrowserChoice,
@@ -21,7 +21,6 @@ from hearth.models import (
     SearchOptions,
     SearchResponse,
 )
-from hearth.policy_files import PolicyIdentity
 
 _validation_settings: ContextVar[Settings | None] = ContextVar("validation_settings", default=None)
 
