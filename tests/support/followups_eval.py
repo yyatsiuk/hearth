@@ -37,7 +37,7 @@ from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
 from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document, Frozen, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 
 LIMIT, MARGIN, CALL_LIMIT = 15, 5, 7

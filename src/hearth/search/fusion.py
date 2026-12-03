@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from hearth.models import SearchResult
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
 from hearth.search.parsing import RawResult, SiteFilter, on_site
 from hearth.search.words import fold, script_words
 from hearth.snippet_parts import DATES, PASSAGE

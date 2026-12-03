@@ -89,10 +89,10 @@ from hearth.engine.table_read import (
 from hearth.engine.table_text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
 from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
-from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
-from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
+from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
+from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import PDF_SEARCH, current_focus, table_export, table_url
 from hearth.read_steps import finish_read, note_pacing, read_steps, step, timed

@@ -11,7 +11,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine.documents import from_snapshot
 from hearth.engine.snapshot import Node, PageSnapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_batch_output_files import service_client
 

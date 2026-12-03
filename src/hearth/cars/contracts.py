@@ -24,7 +24,7 @@ from pydantic import (
 from hearth.cars.privacy import contact_path
 from hearth.cars.vin import join_vin, normalize_vin
 from hearth.models import Document, Frozen
-from hearth.policy import _tracking
+from hearth.policy.gate import _tracking
 
 Kind = Literal["listings", "value", "facts", "history", "compare"]
 ListingSort = Literal["price", "mileage", "year", "distance", "value"]

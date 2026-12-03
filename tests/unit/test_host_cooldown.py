@@ -27,7 +27,7 @@ from hearth.engine.direct import DirectClient
 from hearth.evidence import render as render_evidence
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.output import render_batch, render_document, render_search
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.site_map import map_report
 from hearth.site_reader import SiteReader
 

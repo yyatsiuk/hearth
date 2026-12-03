@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from hearth.config import PolicySettings, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 ROOT = "https://example-forum.com/"
 OTHER = "https://other.example-forum.com/"
@@ -62,7 +62,7 @@ def test_another_host_clears_expired_addresses(operation: str) -> None:
 
 
 async def test_full_address_table_preserves_active_waits(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hearth.throttle._ADDRESS_PAUSE_LIMIT", 1, raising=False)
+    monkeypatch.setattr("hearth.policy.throttle._ADDRESS_PAUSE_LIMIT", 1, raising=False)
     now = 0.0
     gate = PolicyGate(clock=lambda: now)
     gate.record_cooldown(ROOT + "first", "3600", http_status=503)

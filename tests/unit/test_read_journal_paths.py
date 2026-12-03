@@ -23,7 +23,7 @@ from hearth.engine.router import ScrapeResult
 from hearth.library import sync
 from hearth.library.lockfiles import Dependency
 from hearth.models import BlockInfo, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.site_server import fixture_site

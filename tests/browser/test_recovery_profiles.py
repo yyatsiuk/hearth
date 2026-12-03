@@ -12,7 +12,7 @@ from hearth.engine.browser_recovery import browser
 from hearth.engine.browser_recovery.profiles import acquire_profile
 from hearth.engine.browser_recovery.reader import read_with_artifact
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 pytestmark = pytest.mark.browser
 ARTICLE = (
@@ -153,7 +153,7 @@ async def test_next_owner_reaps_crashed_owner_chrome():
     code = """
 import asyncio, sys
 from hearth.config import BrowserSettings, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.egress.bridge import ProxyBridge
 from hearth.engine.browser_recovery.browser import open_recovery_browser
 async def main():

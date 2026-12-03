@@ -17,7 +17,7 @@ from hearth.config.policy_files import HostPolicy
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import BlockInfo, Diagnostics, Document, Status
 from hearth.passes import Pass, PassStore, StoredCookie
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.unlock import Outcome, UnlockDeps, Window, pass_line, unlock
 
 URL = "https://www.example-forum.com/thread/1"

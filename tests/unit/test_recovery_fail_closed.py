@@ -13,7 +13,7 @@ from hearth.egress.errors import EgressUnavailable
 from hearth.engine.browser_recovery import reader
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.unit.test_browser_recovery_integration import wall
 from tests.unit.test_fallback_policy import public_dns
 

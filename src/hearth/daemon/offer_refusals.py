@@ -11,7 +11,7 @@ from hearth.config import paths
 from hearth.daemon.offer_refusal_horizon import HORIZON, RefusalHorizon
 from hearth.daemon.tool_support import current
 from hearth.models import Document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 # The same window the daemon keeps an origin that refused both readers (recent_checks.py).
 _TTL_S = 10 * 60

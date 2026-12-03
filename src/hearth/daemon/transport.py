@@ -12,7 +12,7 @@ from functools import partial
 import httpx
 
 from hearth.engine.browser import _finish_cleanup
-from hearth.policy import Resolver, resolve_host
+from hearth.policy.gate import Resolver, resolve_host
 from hearth.ports import Gatekeeper
 
 # Each daemon client keeps a small working set across origins, plus live responses.

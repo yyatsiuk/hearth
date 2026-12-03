@@ -14,7 +14,7 @@ import pytest
 
 from hearth.config import Settings
 from hearth.engine.router import Engine
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 
 def test_wall_reader_makes_one_attempt_and_keeps_missing_answers(tmp_path: Path) -> None:

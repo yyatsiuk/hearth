@@ -6,7 +6,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
 
 _UNSAFE_PORTS = {
     1719,

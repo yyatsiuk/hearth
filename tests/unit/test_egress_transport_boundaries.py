@@ -15,7 +15,7 @@ from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import ResolvedRoute
 from hearth.egress.transport import ProxyReceipt, RoutedTransport, check_response_peer
 from hearth.engine.direct import DirectClient
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.auth_proxy import PASSWORD, USERNAME
 
 

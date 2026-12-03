@@ -10,7 +10,7 @@ from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
 from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate, normalize_url
 from hearth.ports import DocumentCache, Gatekeeper
 from hearth.request_budget import request_deadline
 

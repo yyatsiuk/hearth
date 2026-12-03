@@ -16,7 +16,7 @@ from hearth.connected_browser.service import ConnectedBrowser, _Reviewed
 from hearth.daemon.reply_protocol import Reply
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from tests.support.fake_engine import FakeEngine, page
 

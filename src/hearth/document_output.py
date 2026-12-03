@@ -13,7 +13,6 @@ from hearth.data_tree import exact_path
 from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.engine.adapters.release_fields import release_field_answer
 from hearth.engine.recovery.wayback import snapshot_of
-from hearth.host_pause import RATE_LIMIT_STEP, reported_pause
 from hearth.models import Document
 from hearth.page_downloads import downloads_line
 from hearth.paging import _slice
@@ -23,6 +22,7 @@ from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, remember
 from hearth.passage_more import selector_names
 from hearth.passages import selection
+from hearth.policy.host_pause import RATE_LIMIT_STEP, reported_pause
 from hearth.read_continuation import full_requested, next_read
 from hearth.read_focus import PDF_SEARCH
 from hearth.read_steps import time_line

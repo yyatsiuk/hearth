@@ -13,7 +13,7 @@ from h2.events import RequestReceived
 pytest.importorskip("curl_cffi")
 
 from hearth.engine.browser_http.client import BrowserHTTPClient
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.auth_proxy import tls_fixture
 from tests.unit.engine.test_browser_http_native import local_settings
 

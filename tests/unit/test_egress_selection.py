@@ -9,7 +9,7 @@ from hearth.config import HostPolicy, Settings
 from hearth.egress import selection
 from hearth.egress.credentials import ProxyCredentials
 from hearth.egress.errors import EgressUnavailable
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 from hearth.request_context import current_job
 

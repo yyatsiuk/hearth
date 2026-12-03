@@ -13,7 +13,7 @@ from hearth.engine import Engine
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.unit.engine.test_changes_sources import RELEASES, SINCE, Api, _engine, _json, _pypi_api
 from tests.unit.engine.test_http_first_router import HOST, ON, browser_document, trust

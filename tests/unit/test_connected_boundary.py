@@ -14,7 +14,7 @@ from hearth.config import ConnectedBrowserSettings, PolicySettings, Settings
 from hearth.connected_browser.protocol import EXTENSION_ID, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_batch_output_files import service_client
 

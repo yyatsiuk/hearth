@@ -31,7 +31,7 @@ from hearth.crawl import CrawlContext, SiteReader, crawl_site
 from hearth.engine import Engine
 from hearth.engine.browser import ChromeManager
 from hearth.models import CrawlOptions, CrawlResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 from hearth.request_context import request_scope
 from tests.support.crawl_bench_site import (

@@ -8,7 +8,7 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar, Token
 from types import TracebackType
 
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.read_timing import ReadTiming, host_wait_deadline, timing_scope
 from hearth.request_context import standing_in

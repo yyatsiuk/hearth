@@ -33,7 +33,7 @@ from hearth.engine.settle import SettleResult, settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.models import Diagnostics, Document, ScrapeOptions
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
 from hearth.ports import Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 

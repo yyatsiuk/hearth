@@ -10,7 +10,7 @@ from hearth.config import Settings
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import ResolvedRoute
 from hearth.egress.tunnel import open_tunnel
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.auth_proxy import AuthProxy, tls_fixture
 
 

@@ -9,7 +9,7 @@ from hearth.config import PolicySettings, Settings
 from hearth.egress.credentials import ProxyCredentials
 from hearth.egress.errors import EgressUnavailable
 from hearth.engine.direct import DirectClient
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 from tests.support.auth_proxy import PASSWORD, USERNAME, AuthProxy
 from tests.support.local_product import LocalProductHandler, local_product_server

@@ -5,7 +5,7 @@ import asyncio
 from hearth.config import EvidenceEnoughSettings, PolicySettings, Settings
 from hearth.config.policy_files import HostPolicy
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.read_set import ReadSet
 from hearth.request_budget import RequestBudget, network_slot
 from tests.support.fake_engine import page

@@ -28,7 +28,6 @@ from hearth.evidence_values import (
     has_amount,
 )
 from hearth.evidence_works import work_groups, work_keys
-from hearth.host_pause import pause_receipt
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
 from hearth.passage_citation import passage_question
@@ -37,7 +36,8 @@ from hearth.passage_facts import plan_cards
 from hearth.passage_preformatted import preformatted_parts
 from hearth.passage_ranking import answering_rows
 from hearth.passages import focus_or_rank, selection
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
+from hearth.policy.host_pause import pause_receipt
 from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.result_copies import page_key
 from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, engine_choice_note

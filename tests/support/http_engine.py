@@ -9,7 +9,7 @@ import httpx
 from hearth.config import Settings
 from hearth.daemon.transport import GuardedTransport
 from hearth.models import BlockInfo, DocStats, Document, ScrapeOptions, Status
-from hearth.policy import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate, normalize_url
 from hearth.ports import DocumentCache, Gatekeeper
 
 

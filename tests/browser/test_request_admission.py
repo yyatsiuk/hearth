@@ -14,7 +14,7 @@ from tests.support.engine_defaults import NullCache
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.engine import Engine
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 
 pytestmark = pytest.mark.browser

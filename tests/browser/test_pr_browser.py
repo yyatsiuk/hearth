@@ -12,7 +12,7 @@ from hearth.engine.documents import from_snapshot
 from hearth.engine.settle import settle
 from hearth.engine.snapshot import capture
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 
 sys.path.insert(0, str(Path(__file__).parents[1]))

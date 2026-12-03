@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from hearth.config import PolicySettings, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 
 HOST = "example-forum.com"
@@ -191,7 +191,7 @@ async def test_contended_start_refreshes_an_expired_dns_answer(
         lookups.append(now)
         return ("93.184.216.34",)
 
-    monkeypatch.setattr("hearth.policy.time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr("hearth.policy.gate.time", SimpleNamespace(monotonic=lambda: now))
 
     def expire_answer() -> None:
         nonlocal now

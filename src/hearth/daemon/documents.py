@@ -17,7 +17,7 @@ from hearth.engine.job_board_line import WARNING as BOARD_LIST
 from hearth.engine.job_board_line import with_pointer
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import save_document
-from hearth.policy import PRIVATE_ADDRESS_GUIDANCE
+from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE
 from hearth.ports import Gatekeeper, ScrapeEngine
 from hearth.read_journal import page_read
 from hearth.tools.sets import listed

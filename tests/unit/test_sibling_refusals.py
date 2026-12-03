@@ -14,7 +14,7 @@ from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.sibling_refusals import SIBLING, HostRefusals, host_refusals
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.read_set import ReadSet
 from hearth.request_budget import current_budget
 from tests.support.engine_defaults import NullCache, SchemeGate

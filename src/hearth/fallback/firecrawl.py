@@ -22,7 +22,7 @@ from hearth.fallback.credits import (
 )
 from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, network_slot
 

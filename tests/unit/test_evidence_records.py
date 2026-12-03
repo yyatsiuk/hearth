@@ -12,7 +12,7 @@ from hearth.daemon import evidence_answer
 from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
 from hearth.evidence_official import PRIMARY_MARK
 from hearth.models import Document, ScrapeOptions, SearchOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
 from tests.support.fake_engine import page
 from tests.unit.test_evidence_answer import ENGINES, LISTS, ListBackend, TimedEngine, site

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from hearth.engine.detect import network_kind
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.request_budget import RequestBudget
 from hearth.request_context import Job, current_job, request_scope

@@ -50,7 +50,7 @@ from hearth.daemon.stopping import (
     stop_reason,
 )
 from hearth.models import Document, SearchOptions, SearchResponse
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.read_journal import ReadJournal, record_search
 from hearth.search import SearxngClient as SearchClient
 from hearth.search.fusion import EngineList

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from hearth.config import HostPolicy, PolicySettings, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 
 async def public_dns(host: str) -> tuple[str, ...]:

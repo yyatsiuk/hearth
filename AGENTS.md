@@ -43,7 +43,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `engine/detect.py` | Blocks, walls, error pages, paywall warnings |
 | `engine/pdf*.py`, `office.py`, `video.py`, `transcript.py` | Readers for files and video |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
-| `policy.py`, `throttle.py`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
+| `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
 | `evidence*.py` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
 | `passage*.py` | Pure lexical selection of question-relevant Markdown in source order |

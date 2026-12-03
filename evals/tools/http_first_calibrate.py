@@ -33,7 +33,7 @@ from hearth.engine.http_first.extract import read_plain
 from hearth.evalkit.cases import Case, load_cases
 from hearth.evalkit.score import score
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 
 BROWSER = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)

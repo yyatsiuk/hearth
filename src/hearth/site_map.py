@@ -6,7 +6,7 @@ from contextvars import copy_context
 
 from hearth.daemon.documents import scrape_page
 from hearth.models import Document, MapReport
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
 from hearth.ports import ScrapeEngine
 from hearth.request_context import map_landing
 from hearth.site_reader import SiteReader, normal_links

@@ -28,7 +28,7 @@ from hearth.connected_browser.protocol import (
 )
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 SITE = "https://tickets.service.example/series/1"
 ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text())

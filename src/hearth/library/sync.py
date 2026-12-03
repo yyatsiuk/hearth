@@ -18,7 +18,7 @@ from hearth.library.lockfiles import (
     project_dependencies,
     registry_url,
 )
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.private_files import private_directory, write_private_text
 
 

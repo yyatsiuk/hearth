@@ -18,9 +18,9 @@ from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
+from hearth.policy.throttle import AdaptiveThrottle, retry_after_seconds
 from hearth.request_context import request_scope
-from hearth.throttle import AdaptiveThrottle, retry_after_seconds
 
 
 def test_stable_windows_ramp_and_latency_spike_backs_off() -> None:

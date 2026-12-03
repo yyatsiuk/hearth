@@ -21,7 +21,7 @@ from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.cdp_targets import Session
 from hearth.models import CrawlResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 
 

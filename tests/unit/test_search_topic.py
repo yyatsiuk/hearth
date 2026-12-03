@@ -13,7 +13,7 @@ from hearth.daemon import evidence_answer
 from hearth.daemon.schemas import EvidenceRequest
 from hearth.evidence import render as render_evidence
 from hearth.models import SearchOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import RawResult

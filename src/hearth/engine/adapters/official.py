@@ -46,9 +46,9 @@ from hearth.engine.adapters.official_output import parse_failure, render, with_p
 from hearth.engine.adapters.official_text import Summary
 from hearth.engine.adapters.official_urls import NWS, Record, target
 from hearth.engine.direct import RawResource
-from hearth.host_pause import HostCooldown
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
+from hearth.policy.host_pause import HostCooldown
 from hearth.request_budget import check_host_pause, lost_to_deadline
 
 if TYPE_CHECKING:

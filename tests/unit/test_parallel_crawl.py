@@ -10,7 +10,7 @@ import pytest
 from hearth.config import PolicySettings, Settings
 from hearth.crawl import CrawlContext, SiteReader, crawl_site
 from hearth.models import CrawlOptions, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import current_job
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_crawl import ROOT, reader

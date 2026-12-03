@@ -28,7 +28,7 @@ from hearth.engine.http_first.stand_in import SOURCE
 from hearth.engine.signed_in import SignedIn, after_check, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import named_pdf_query
 from hearth.read_journal import page_read

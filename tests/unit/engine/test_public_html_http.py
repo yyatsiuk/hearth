@@ -10,7 +10,7 @@ from hearth.engine import Engine
 from hearth.engine.direct import RawResource
 from hearth.engine.router import ScrapeResult, _Adapted
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 from tests.support.engine_defaults import SchemeGate
 from tests.support.fake_engine import page

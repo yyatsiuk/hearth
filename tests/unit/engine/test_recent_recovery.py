@@ -16,7 +16,7 @@ from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.signed_in import SignedIn, signed_in_scope
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/blocked"
@@ -91,7 +91,7 @@ async def advance(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
             return datetime.now(tz) + timedelta(seconds=offset)
 
     for module in (
-        "hearth.host_pause",
+        "hearth.policy.host_pause",
         "hearth.connected_browser.recent_checks",
         "hearth.document_output",
     ):

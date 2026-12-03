@@ -18,7 +18,7 @@ from hearth.daemon.http import BODY_RULES, BodyRules, BoundedTransport
 from hearth.daemon.schemas import MapRequest
 from hearth.models import MapReport
 from hearth.output import render_map, save_map
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.site_map import map_report
 from hearth.site_reader import SiteReader
 from hearth.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream

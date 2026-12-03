@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from hearth.config import HostPolicy, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 
 

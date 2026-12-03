@@ -11,7 +11,7 @@ import pytest
 
 from hearth.config import Settings
 from hearth.config.policy_files import PolicyError, load_policy
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 
 @pytest.mark.parametrize("layer", ["machine", "home"])

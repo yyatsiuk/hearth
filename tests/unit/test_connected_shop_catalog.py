@@ -15,7 +15,7 @@ from hearth.connected_browser.status import configured_origins
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 # Indexed product paths, also probed with the public reader. Short slugs keep fixtures small.
 LINKS = (

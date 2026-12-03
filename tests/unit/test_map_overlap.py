@@ -6,7 +6,7 @@ import httpx
 
 from hearth import request_context
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_budget import RequestBudget, current_budget
 from hearth.site_map import map_report
 from hearth.site_reader import SiteReader

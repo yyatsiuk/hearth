@@ -140,7 +140,7 @@ reported in that order, so which of two equal pages is written never depends on 
 Failed pages keep their place, cancelling a job cancels and joins its workers, and never
 more than the requested page limit is fetched.
 
-The host scheduler (`throttle.py`) is shared by every job and session:
+The host scheduler (`policy/throttle.py`) is shared by every job and session:
 
 | Signal | Effect |
 |---|---|
@@ -685,7 +685,7 @@ ends at a refusal. Section 8 (US car research) has the tool.
 
 ## 7. Policy
 
-Every request passes host admission (`policy.py`, `throttle.py`): deny rules, pacing,
+Every request passes host admission (`policy/gate.py`, `policy/throttle.py`): deny rules, pacing,
 concurrency, the private-network guard. Host caps and pacing apply to page navigations and
 direct fetches. A browser page's subresources take no scheduler slot (they load as part of
 the page, as in a person's browser) but every one still passes `gate.allows()`, deny rules
@@ -1319,10 +1319,10 @@ to `/v1/evidence-read` (`evidence_client.search_and_read`).
 #### Rank order at a host
 
 Results of one call can share a host, and a request waits at the gate's admission
-(`policy.py`) and, for a render, at the host's turn to open a Chrome page
+(`policy/gate.py`) and, for a render, at the host's turn to open a Chrome page
 (`engine/browser_queue.py`). Both used to serve requests first come, first served, so a
 lower-ranked page or a spare took the host's start while a better-ranked page timed out. Now
-a call's requests to one host go in key order (`host_order.py`): by rank, primary listings
+a call's requests to one host go in key order (`policy/host_order.py`): by rank, primary listings
 first; a render goes after the call's other requests of that host while a plain reading may
 still stand in for it. Chrome's request events carry the page's place (`egress/browser.py`). A
 request defers only to a request of its own call that is free to start, so two calls never
@@ -1442,7 +1442,7 @@ src/hearth/
   config/                settings and paths
   engine/              router, browser, settle, snapshot, distill, markdown, detect,
                        direct, pdf, http_first/, browser_recovery/, recovery/, adapters/
-  policy.py, throttle.py, egress/   host policy, pacing, the private-network guard, routes
+  policy/, egress/       host policy, pacing, the private-network guard, routes
   cache.py             SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
   crawl.py, site_map.py, sitemaps.py   crawl and map

@@ -11,7 +11,7 @@ from hearth.engine.browser_recovery.controller import BOT_CHALLENGES
 from hearth.engine.direct import RawResource, looks_direct
 from hearth.engine.resources import from_raw
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.request_budget import RequestBudget, request_deadline
 from hearth.request_context import copies_allowed, current_job, glancing

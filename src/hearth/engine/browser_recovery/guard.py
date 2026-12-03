@@ -6,7 +6,7 @@ from typing import Any
 
 from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser_recovery.browser import RecoveryBrowser
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.request_budget import network_slot
 

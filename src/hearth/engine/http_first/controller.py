@@ -58,7 +58,7 @@ from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import render_required
 from hearth.engine.still_loading import still_loading
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.read_steps import stop_task_steps, timed
 from hearth.request_budget import RequestBudget, current_budget, request_deadline

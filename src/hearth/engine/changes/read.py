@@ -45,7 +45,7 @@ from hearth.engine.changes.releases import (
 )
 from hearth.engine.changes.tags import TagFailure, recover_tags
 from hearth.engine.direct import BodyTooLarge
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_budget import RequestBudget
 
 log = logging.getLogger(__name__)

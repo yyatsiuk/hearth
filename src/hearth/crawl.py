@@ -22,7 +22,7 @@ from hearth.daemon.robots import RobotsPolicy, parse_robots
 from hearth.engine.router import Engine
 from hearth.models import CrawlOptions, CrawlPage, CrawlResult, Document
 from hearth.output import allowed_roots, claim_directory, resolve_output, write_index
-from hearth.policy import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate, normalize_url
 from hearth.ports import ScrapeEngine
 from hearth.request_context import request_scope
 from hearth.site_map import map_site

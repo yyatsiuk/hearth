@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 
-from hearth.host_order import Waiter, bypasses, next_turn
+from hearth.policy.host_order import Waiter, bypasses, next_turn
 from hearth.request_budget import current_budget
 from hearth.request_context import host_place
 

@@ -11,7 +11,7 @@ from hearth.config import PolicySettings, Settings
 from hearth.engine.ad_hosts import NEVER_LISTED, AdBlock, listed, listed_hosts, parse_hosts
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_recovery.guard import NetworkGuard
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 
 HOSTS = frozenset({"doubleclick.net", "adnxs.com"})

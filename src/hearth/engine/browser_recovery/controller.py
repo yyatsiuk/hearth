@@ -8,9 +8,9 @@ from hearth.config import Settings
 from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.reader import RecoveryRead, read_with_artifact
 from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S
-from hearth.host_pause import RECOVERY_RATE_LIMIT_STEP
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
+from hearth.policy.host_pause import RECOVERY_RATE_LIMIT_STEP
 from hearth.ports import Gatekeeper
 from hearth.request_budget import current_budget, request_deadline
 from hearth.request_context import copies_allowed, current_job, glancing

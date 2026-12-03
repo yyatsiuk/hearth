@@ -20,7 +20,7 @@ from hearth.config import hearth_home
 from hearth.engine.adapters.research_data import PackageSearch
 from hearth.engine.adapters.research_urls import NPM_SEARCH
 from hearth.engine.direct import RawResource
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import current_job
 
 if TYPE_CHECKING:

@@ -11,8 +11,8 @@ from hearth.engine.content import content_units
 from hearth.engine.unauthorized import REFUSAL, bare_401
 from hearth.engine.urls import clean_url, home_landing
 from hearth.engine.verification_widget import timed_check, verification_notice
-from hearth.host_pause import RATE_LIMIT_STEP
 from hearth.models import BlockInfo, Document, Status
+from hearth.policy.host_pause import RATE_LIMIT_STEP
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot import PageSnapshot

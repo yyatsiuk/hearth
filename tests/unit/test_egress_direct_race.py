@@ -8,7 +8,7 @@ import pytest
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.transport import RoutedTransport
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 
 @pytest.mark.parametrize("phase", ["dns", "retry"])

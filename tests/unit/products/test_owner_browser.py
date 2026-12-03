@@ -25,7 +25,7 @@ from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.mcp_server import server
 from hearth.models import BlockInfo, Document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.products.contracts import ProductPage
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)

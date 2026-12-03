@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from hearth.config import CacheSettings, hearth_home
 from hearth.egress.context import cache_partition
 from hearth.models import ScrapeOptions
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
 from hearth.ports import Gatekeeper
 
 log = logging.getLogger(__name__)

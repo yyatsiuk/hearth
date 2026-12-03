@@ -29,7 +29,7 @@ from hearth.evidence_bodies import government_page, government_question, read_pr
 from hearth.evidence_official import with_primary
 from hearth.evidence_wording import wording
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.publisher_records import Record, records
 from hearth.read_focus import table_url

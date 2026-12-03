@@ -15,7 +15,7 @@ from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.offer_refusal_horizon import RefusalHorizon
 from hearth.daemon.tool_support import current
 from hearth.models import Document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 _URL = "https://www.carmax.com/cars/toyota/camry?location=seattle+wa"
 _KEYS = ("carmax.com", "carmax")

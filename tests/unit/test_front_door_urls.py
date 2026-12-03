@@ -13,7 +13,7 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
 )
 from hearth.models import Document, MapReport
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.reply_service import installed_replies
 
 

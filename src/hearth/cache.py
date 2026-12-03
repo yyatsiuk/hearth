@@ -27,7 +27,7 @@ from hearth.egress.context import cache_partition
 from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
 from hearth.read_focus import PDF_SEARCH, searching_pdf
 from hearth.shopping import STOCK_TTL_S, stock_bearing
 from hearth.warning_text import marked_incomplete

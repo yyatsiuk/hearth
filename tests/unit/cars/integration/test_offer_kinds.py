@@ -262,7 +262,7 @@ async def test_a_refusal_is_not_asked_again_on_the_next_call(
     from hearth.cars.registry import require_providers  # noqa: PLC0415
     from hearth.cars.service import _result  # noqa: PLC0415
     from hearth.config import Settings  # noqa: PLC0415
-    from hearth.policy import PolicyGate  # noqa: PLC0415
+    from hearth.policy.gate import PolicyGate  # noqa: PLC0415
 
     observed: list[str] = []
 

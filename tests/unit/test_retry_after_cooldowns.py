@@ -10,7 +10,7 @@ import pytest
 
 from hearth.config import PolicySettings, Settings
 from hearth.engine.direct import DirectClient
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 from tests.support.fake_firecrawl import LocalPeer
 
@@ -59,7 +59,7 @@ async def test_retry_after_is_shared_by_every_request_scope(
         def now(cls, tz: tzinfo | None = None) -> datetime:
             return wall_now
 
-    monkeypatch.setattr("hearth.throttle.datetime", WallClock)
+    monkeypatch.setattr("hearth.policy.throttle.datetime", WallClock)
 
     async def sleep(delay: float) -> None:
         now[0] += delay

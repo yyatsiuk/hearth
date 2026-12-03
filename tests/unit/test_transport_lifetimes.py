@@ -13,7 +13,7 @@ from hearth.egress.bridge_http import ProxyRequest
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import ResolvedRoute
 from hearth.egress.transport import RoutedTransport
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 
 async def test_idle_origins_are_bounded_without_interrupting_streams(

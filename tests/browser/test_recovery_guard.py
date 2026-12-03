@@ -19,7 +19,7 @@ from hearth.engine.browser_recovery.browser import RecoveryBrowser, open_recover
 from hearth.engine.settle import SettleResult
 from hearth.engine.snapshot import PageSnapshot
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 pytestmark = pytest.mark.browser
 

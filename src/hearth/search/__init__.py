@@ -23,7 +23,7 @@ from hearth.models import (
     SearchResult,
     TimeRange,
 )
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison

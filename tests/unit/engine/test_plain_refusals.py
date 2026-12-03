@@ -5,9 +5,9 @@ import pytest
 from hearth.config import Settings
 from hearth.engine.http_first.refusals import PlainRefusals, refusal
 from hearth.engine.request_feedback import RequestFeedback, pacing_status
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
+from hearth.policy.throttle import QUIET_S
 from hearth.request_context import request_scope
-from hearth.throttle import QUIET_S
 
 HOST = "example-forum.com"
 

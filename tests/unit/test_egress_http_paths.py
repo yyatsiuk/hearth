@@ -17,7 +17,7 @@ from hearth.egress.credentials import ProxyCredentials
 from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.adapters.reddit_auth import application_token
 from hearth.engine.direct import DirectClient, RawResource
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 from tests.support.auth_proxy import PASSWORD, USERNAME, AuthProxy
 from tests.support.fake_firecrawl import (

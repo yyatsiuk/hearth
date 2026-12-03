@@ -27,7 +27,7 @@ from hearth.config import BrowserSettings, PolicySettings, Settings
 from hearth.crawl import CrawlContext, SiteReader, crawl_site
 from hearth.engine import Engine
 from hearth.models import CrawlOptions, CrawlResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.crawl_bench_site import (
     MemorySample,
     RequestLog,

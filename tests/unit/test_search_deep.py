@@ -23,7 +23,7 @@ from hearth.models import (
     SearchResult,
 )
 from hearth.output import render_batch_search, render_search
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import copies_allowed, current_job, glancing
 from hearth.search import SearxngClient
 from hearth.search.deep import page_evidence, page_text, read_pages

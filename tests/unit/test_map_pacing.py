@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from hearth.config import HostPolicy, PolicySettings, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.site_reader import SiteReader
 
 

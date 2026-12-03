@@ -39,9 +39,9 @@ from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
 from hearth.engine.browser import _finish_cleanup
 from hearth.engine.checks import CHECK_CLEARS_S, PASSABLE_KINDS
-from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
+from hearth.policy.host_pause import HostCooldown
 from hearth.read_journal import page_read
 
 logger = logging.getLogger(__name__)

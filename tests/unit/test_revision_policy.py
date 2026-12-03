@@ -8,7 +8,7 @@ import pytest
 
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.daemon import __main__ as daemon_main
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 
 async def public_dns(host: str) -> tuple[str, ...]:

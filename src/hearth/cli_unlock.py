@@ -39,7 +39,7 @@ def _run_unlock(url: str, timeout_s: float, settings: Settings) -> int:
     # Playwright loads only for this command.
     from hearth.engine.plain_window import plain_window  # noqa: PLC0415
     from hearth.passes import PassStore  # noqa: PLC0415
-    from hearth.policy import PolicyGate  # noqa: PLC0415
+    from hearth.policy.gate import PolicyGate  # noqa: PLC0415
     from hearth.unlock import UnlockDeps, unlock  # noqa: PLC0415
 
     gate = PolicyGate(settings)

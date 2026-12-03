@@ -17,7 +17,7 @@ from hearth.engine.router import ScrapeResult
 from hearth.models import ScrapeOptions
 from hearth.output import render_document
 from hearth.passes import Pass, PassStore, StoredCookie
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.shop_page import URL, reading
 from tests.unit.test_machine_policy import public_dns
 

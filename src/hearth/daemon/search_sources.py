@@ -17,7 +17,7 @@ from hearth.engine.adapters.official_urls import target
 from hearth.engine.direct import DirectClient, RawResource
 from hearth.evidence_official import with_companion, with_primary
 from hearth.models import SearchOptions, SearchResponse, SearchResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.search.listing_filters import window_start
 from hearth.search.parsing import on_site
 
