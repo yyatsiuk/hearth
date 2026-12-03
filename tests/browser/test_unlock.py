@@ -17,9 +17,9 @@ from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.engine.plain_window import plain_window
 from hearth.models import Document, ScrapeOptions
-from hearth.passes import PassStore, StoredCookie
 from hearth.policy.gate import PolicyGate
-from hearth.unlock import UnlockDeps, unlock
+from hearth.unlock.passes import PassStore, StoredCookie
+from hearth.unlock.session import UnlockDeps, unlock
 
 pytestmark = [
     pytest.mark.browser,

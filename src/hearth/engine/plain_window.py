@@ -27,7 +27,7 @@ from playwright.async_api import async_playwright
 
 from hearth.config import BrowserSettings, paths
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
-from hearth.passes import CHECK_COOKIES
+from hearth.unlock.passes import CHECK_COOKIES
 
 log = logging.getLogger(__name__)
 Outcome = Literal["passed", "closed", "timeout"]

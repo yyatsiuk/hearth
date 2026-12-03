@@ -16,7 +16,7 @@ from hearth.models import Document, ScrapeOptions
 
 if TYPE_CHECKING:
     from hearth.config import Settings
-    from hearth.passes import Pass
+    from hearth.unlock.passes import Pass
 
 
 class Guard(Protocol):
@@ -38,9 +38,9 @@ def _read(url: str) -> Document:
 def _run_unlock(url: str, timeout_s: float, settings: Settings) -> int:
     # Playwright loads only for this command.
     from hearth.engine.plain_window import plain_window  # noqa: PLC0415
-    from hearth.passes import PassStore  # noqa: PLC0415
     from hearth.policy.gate import PolicyGate  # noqa: PLC0415
-    from hearth.unlock import UnlockDeps, unlock  # noqa: PLC0415
+    from hearth.unlock.passes import PassStore  # noqa: PLC0415
+    from hearth.unlock.session import UnlockDeps, unlock  # noqa: PLC0415
 
     gate = PolicyGate(settings)
     deps = UnlockDeps(
@@ -83,13 +83,13 @@ def register(app: typer.Typer, guard: Guard) -> None:
         """Open a page in an ordinary Chrome window so you can pass its check; hearth keeps it."""
         from hearth.config import Settings  # noqa: PLC0415
         from hearth.engine.urls import clean_url, with_https  # noqa: PLC0415
-        from hearth.passes import PassStore  # noqa: PLC0415
+        from hearth.unlock.passes import PassStore  # noqa: PLC0415
 
         settings = guard(Settings)
         target = clean_url(with_https(url))
         if not target or not target.startswith(("http://", "https://")):
             raise typer.BadParameter("unlock needs an http(s) URL")
-        from hearth.unlock import display_problem  # noqa: PLC0415
+        from hearth.unlock.session import display_problem  # noqa: PLC0415
 
         if problem := display_problem(settings):
             typer.echo(problem)
@@ -113,7 +113,7 @@ def register(app: typer.Typer, guard: Guard) -> None:
         forget_all: Annotated[bool, typer.Option(help="Remove every pass")] = False,
     ) -> None:
         """List the sites with a stored pass, or forget them."""
-        from hearth.passes import PassStore  # noqa: PLC0415
+        from hearth.unlock.passes import PassStore  # noqa: PLC0415
 
         store = PassStore()
         if forget_all:

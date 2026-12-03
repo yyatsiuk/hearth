@@ -16,9 +16,9 @@ from hearth.engine.pass_use import PassUse
 from hearth.engine.router import ScrapeResult
 from hearth.evalkit import runner
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
-from hearth.passes import PassStore, StoredCookie
 from hearth.ports import Admission
 from hearth.request_context import request_scope
+from hearth.unlock.passes import PassStore, StoredCookie
 from tests.support.engine_defaults import SchemeGate
 
 URL = "https://www.example.com/article"

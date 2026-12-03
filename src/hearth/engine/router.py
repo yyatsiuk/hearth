@@ -91,7 +91,6 @@ from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
 from hearth.engine.video import reader as video
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
-from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
@@ -114,6 +113,7 @@ from hearth.request_context import (
     standing_in,
 )
 from hearth.shopping import mark_remote_shopping
+from hearth.unlock.passes import HOME_PASSES, PassStore
 from hearth.warning_text import marked_incomplete
 
 log = logging.getLogger(__name__)

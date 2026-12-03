@@ -22,8 +22,8 @@ from typing import Any, Literal, Protocol
 from hearth.config import Settings, paths
 from hearth.models import Document
 from hearth.output.render import render_header
-from hearth.passes import Pass, PassStore, site_cookies, site_of
 from hearth.ports import Gatekeeper
+from hearth.unlock.passes import Pass, PassStore, site_cookies, site_of
 
 # What a fresh read must show before a window opens: a page a person could pass. A login is
 # an account, not a check; a missing page, an error or a rate limit has nothing to pass.

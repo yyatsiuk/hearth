@@ -1450,7 +1450,7 @@ src/hearth/
   answers/evidence/, answers/records/evidence and publisher records
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension
-  passes.py, unlock.py   passes; engine/plain_window.py opens the unlock window
+  unlock/                passes; engine/plain_window.py opens the unlock window
   offers.py, cars/, homes/, jobs/, products/, availability/   the optional offer kinds
   daemon/              app, lifecycle, client, endpoints
   mcp_server.py, cli.py   the two front doors

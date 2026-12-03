@@ -22,7 +22,6 @@ from hearth.changes.target import (
     MAX_MAX_CHARS,
     MIN_MAX_CHARS,
 )
-from hearth.cli_unlock import register as register_unlock
 from hearth.config.policy_files import PolicyError
 from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, reply_once
 from hearth.daemon.reply_protocol import ReplyCall
@@ -34,6 +33,7 @@ from hearth.models import (
     TimeRange,
 )
 from hearth.tools.sets import ToolSet
+from hearth.unlock.cli import register as register_unlock
 
 app = typer.Typer(
     no_args_is_help=True, help="Read public pages, search, map and crawl through a local daemon."
