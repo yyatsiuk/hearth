@@ -16,8 +16,10 @@ Priority inside an entry:
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+
+from hearth.passage_table_headers import cells
 
 # Headings whose entire section is kept first when an entry is cut (D4).
 HEADING_KEY_WORDS = re.compile(
@@ -42,6 +44,8 @@ _HEADING = re.compile(r"\s{0,3}(#{1,6})\s+\S")
 # A line that is only bold text works as a heading in many changelogs: "**Breaking:**".
 _BOLD_HEADING = re.compile(r"\s{0,3}(?:\*\*|__)[^*_\n]+(?:\*\*|__):?\s*")
 _ITEM = re.compile(r"\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+\S")
+_DOWNLOAD_HEADING = re.compile(r"\s*#{1,6}\s+downloads?(?:\s+for\s+\S+)?\s*", re.I)
+_CHECKSUM = re.compile(r"sha-?(?:256|512)(?: hash)?|checksum", re.I)
 BOLD_LEVEL = 7
 REPEATED = "[repeated above]"
 
@@ -61,6 +65,7 @@ class Block:
     section_key: bool = False
     # Fence repair and the heading-only fallback may change what is displayed.
     original: str | None = None
+    continues_item: bool = False
 
     @property
     def identity(self) -> str:
@@ -86,12 +91,24 @@ def including(previous: Appearance | None, release: int, block: int) -> Appearan
 
 def repeat_markers(
     seen: Mapping[str, Appearance], release: int, item_blocks: Sequence[Block], kept: Sequence[int]
-) -> list[int]:
-    return [
-        i
-        for i in kept
-        if (appearance := seen[item_blocks[i].identity]).shared and appearance.first != (release, i)
-    ]
+) -> dict[int, str]:
+    """One marker for adjacent repeated paragraphs of the same list item (Kubernetes backports)."""
+    markers: dict[int, str] = {}
+    start = lines = 0
+    for i in kept:
+        block = item_blocks[i]
+        appearance = seen[block.identity]
+        if not appearance.shared or appearance.first == (release, i):
+            continue
+        if not block.continues_item or i - 1 not in markers:
+            start, lines = i, 0
+        lines += block.identity.count("\n") + 1
+        if i == start:
+            markers[i] = REPEATED
+        else:
+            markers[start] = f"[repeated above: {lines} lines]"
+            markers[i] = ""
+    return markers
 
 
 def blocks(notes: str) -> tuple[Block, ...]:
@@ -99,8 +116,10 @@ def blocks(notes: str) -> tuple[Block, ...]:
     # Stack of (Heading, matches_priority_heading) from outermost to innermost.
     stack: list[tuple[Heading, bool]] = []
     heading_id = 0
+    list_indent: int | None = None
     for text, level, original in _split(notes):
         if level is not None:
+            list_indent = None
             while stack and stack[-1][0].level >= level:
                 stack.pop()
             stack.append((Heading(heading_id, level, text), bool(HEADING_KEY_WORDS.search(text))))
@@ -108,6 +127,15 @@ def blocks(notes: str) -> tuple[Block, ...]:
             continue
         ancestors = tuple(h for h, _ in stack)
         in_key_section = any(flag for _, flag in stack)
+        indent = len(text) - len(text.lstrip(" \t"))
+        continues_item = list_indent is not None and indent >= list_indent
+        if item := _ITEM.match(text):
+            list_indent, continues_item = item.end() - 1, False
+            # Kubernetes wraps " - text" at column two, one space before its content column.
+            if text.startswith(" - ") and re.search(r"\n  \S", text):
+                list_indent = 2
+        elif not continues_item:
+            list_indent = None
         result.append(
             Block(
                 text=text,
@@ -115,6 +143,7 @@ def blocks(notes: str) -> tuple[Block, ...]:
                 headings=ancestors,
                 section_key=in_key_section,
                 original=original,
+                continues_item=continues_item,
             )
         )
     if not result and stack:
@@ -125,30 +154,82 @@ def blocks(notes: str) -> tuple[Block, ...]:
 
 
 def render_blocks(
-    item_blocks: Sequence[Block], kept: Sequence[int], *, markers: Collection[int] = ()
+    item_blocks: Sequence[Block], kept: Sequence[int], *, markers: Mapping[int, str] | None = None
 ) -> list[str]:
     """Kept blocks in order, emitting every ancestor heading not already open."""
     lines: list[str] = []
     open_path: tuple[Heading, ...] = ()
     for index in kept:
         block = item_blocks[index]
+        text = markers.get(index, block.text) if markers else block.text
+        if not text:
+            continue
         common = 0
         for prev, curr in zip(open_path, block.headings, strict=False):
             if prev.id != curr.id:
                 break
             common += 1
+        if block.headings and common == len(block.headings) < len(open_path):
+            # A deferred table can return from a child section to its parent. Reopen the parent.
+            common -= 1
         for heading in block.headings[common:]:
             lines.append(heading.text)
         open_path = block.headings
-        lines.append(REPEATED if index in markers else block.text)
+        lines.append(text)
     return lines
 
 
-def rendered_chars(item_blocks: Sequence[Block], kept: Sequence[int]) -> int:
+def _inventory_columns(text: str) -> tuple[str, ...]:
+    header, _, rows = text.partition("\n")
+    if "|" not in header:
+        return ()
+    rule, _, data = rows.partition("\n")
+    separators = cells(rule)
+    if len(separators) != 2 or not all(re.fullmatch(r":?-{3,}:?", c) for c in separators):
+        return ()
+    return cells(header.casefold()) if "|" in data.partition("\n")[0] else ()
+
+
+def split_downloads(parsed: tuple[Block, ...]) -> tuple[tuple[Block, ...], tuple[Block, ...]]:
+    """Show confirmed Downloads sections last. Only artifact tables lose allocation priority."""
+    sections: set[int] = set()
+    tables: set[int] = set()
+    for i, block in enumerate(parsed):
+        heading = next((h for h in block.headings if _DOWNLOAD_HEADING.fullmatch(h.text)), None)
+        if heading is None:
+            continue
+        columns = _inventory_columns(block.text)
+        if (
+            len(columns) == 2
+            and columns[0] in {"file", "filename"}
+            and _CHECKSUM.fullmatch(columns[1])
+        ):
+            sections.add(heading.id)
+            tables.add(i)
+        elif columns == ("name", "architectures"):
+            tables.add(i)
+    if not sections:
+        return parsed, ()
+    changes: list[Block] = []
+    download_notes: list[Block] = []
+    tables_last: list[Block] = []
+    for i, block in enumerate(parsed):
+        if not any(h.id in sections for h in block.headings):
+            changes.append(block)
+        elif i in tables:
+            tables_last.append(block)
+        else:
+            download_notes.append(block)
+    return (*changes, *download_notes), tuple(tables_last)
+
+
+def rendered_chars(
+    item_blocks: Sequence[Block], kept: Sequence[int], *, markers: Mapping[int, str] | None = None
+) -> int:
     """Exact character count of `\"\\n\".join(render_blocks(item_blocks, kept))`."""
     if not kept:
         return 0
-    lines = render_blocks(item_blocks, kept)
+    lines = render_blocks(item_blocks, kept, markers=markers)
     return sum(map(len, lines)) + len(lines) - 1
 
 
