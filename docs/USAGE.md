@@ -204,6 +204,10 @@ hearth scrape https://docs.python.org/3/library/asyncio-task.html --section 'Tas
 hearth scrape https://docs.python.org/3/library/asyncio-task.html --query 'cancel the other tasks in a task group'
 hearth outline https://raft.github.io/raft.pdf                      # PDF bookmarks become sections
 hearth scrape https://ourworldindata.org/grapher/life-expectancy --screenshots
+hearth scrape https://example.com --images                          # also list the content images as links
+hearth scrape https://example.com --full                            # keep the page content around the main text
+hearth scrape file:///Users/me/notes/todo.md --allow-local          # a local UTF-8 text file
+hearth outline https://docs.python.org/3/library/asyncio-task.html --section 'Task groups'   # only that section's subsections
 hearth batch-scrape https://example.com https://example.org -o ./notes/batch
 ```
 
@@ -229,7 +233,11 @@ TRUNCATED at 29,975 of 59,304 characters. Call scrape again with offset=29975, o
 match a question, in page order, within the size limit. `--screenshots` saves the page top
 and its charts and figures as PNG files under `~/.hearth/shots/` and lists their paths. A
 long PDF is read a window of pages at a time; `--first-page N` reads the window that starts
-at page N.
+at page N. `--images` lists the content images as Markdown links, and `--full` keeps the
+content around the main text; both are `images=true` and `mode="full"` for the MCP tool.
+`--allow-local` is required for a `file://` URL, which only the CLI reads, and only as a
+UTF-8 text file. `outline` also takes `--full` and `--first-page`, and its `--section` lists
+one section's subsections.
 
 On JSON or XML, ask for named fields and identify the record with a value or
 glob, for example `--query 'newest 17.*-bookworm name and last_updated'`.
@@ -298,9 +306,43 @@ hearth offers car_check --url "$PUBLIC_LISTING_URL"
 hearth offers car_check --vin "$VIN" --topic specs
 hearth offers car_compare --url "$FIRST_URL" --url "$SECOND_URL" --url "$THIRD_URL"
 hearth offers car_model --make Toyota --model Camry --years 2022 --topic recalls
+hearth offers car_sale --make Honda --model Civic --trim Sport --years 2020:2023 --zip 94103 --market used --price-usd :25000 --sort price
 ```
 
+`car_sale` and `car_check` also take `--trim`, `--years` (a year or inclusive `LOW:HIGH`),
+`--price-usd` (cash bounds such as `:25000`), `--miles` (inclusive mileage bounds), `--zip`
+(the same option as `--destination`), `--market` (`new`, `used`, `enthusiast` or `salvage`),
+`--state` (`active` or `sold`) and `--sort` (`price`, `mileage`, `year`, `distance` or
+`value`).
+
 The CLI aliases `hearth availability` and `hearth cars` still accept their original arguments.
+
+## Homes, products and jobs
+
+`home_rent` and `home_sale` list US homes. `--destination` is a ZIP, `City, ST` or
+`Neighbourhood, City, ST`, and it is required. `--beds` is a number or `LOW:HIGH` such as `3:`
+(0 is a studio), `--baths` a minimum, `--features` words every listing must show,
+`--min-price` and `--max-price` USD (monthly for rent), `--sort` `price`, `newest` or
+`price_per_sqft`, and `--limit` at most 20. `home_sale --state sold` lists recent sales.
+`home_check` compares one home's asked rent, or its sale price with `--topic sale`, with
+comparable listings. `product` compares one product's current offers across stores, and
+`job` finds postings across job sites and an employer's own board.
+
+```bash
+hearth offers home_rent --destination 'Austin, TX' --beds 2 --baths 2 --max-price 2500 --sort price
+hearth offers home_sale --destination 98101 --radius-mi 5 --state sold --beds 3: --sort newest
+hearth offers home_check --destination 78704 --beds 2 --sqft 900 --max-price 2300
+hearth offers product 'Sony WH-1000XM6' --market new --max-price 400
+hearth offers product --query '65 inch OLED TV' --min-price 800 --max-price 1500
+hearth offers job 'data engineer' --employer 'Example Corp' --destination remote --min-price 150000 --sort pay
+```
+
+`product` takes the product as its first argument or as `--model`, `--make` when the name
+lacks the brand, `--query` for a kind of product, and `--market` (`new`, or `used` with
+refurbished). Stock for a ZIP is not available. `job` takes title or keywords first or as
+`--query`, `--employer` for one company (its own board first), `--destination` as
+`City, ST`, a state or `remote`, `--min-price` as minimum yearly pay in USD, `--start` as the
+first posting date (`YYYY-MM-DD`) and `--sort` `newest` (default) or `pay`.
 
 ## Search and answers
 
@@ -311,11 +353,15 @@ hearth evidence 'What happens to the other tasks when one task in a TaskGroup ra
 hearth search 'python asyncio taskgroup' -n 5 --site docs.python.org --scrape 2
 hearth search 'postgres advisory lock vs select for update' --deep   # read the first results, then order them
 hearth batch-search 'kafka consumer lag' 'kafka rebalance protocol' -n 5
+hearth search 'rust release notes' --time month --lang en        # results from the last month, in English
+hearth batch-search 'tokio runtime' 'async-std runtime' --categories general --time year
+hearth evidence 'What changed in the latest Playwright release?' --time month --site github.com --pages 3
 ```
 
 `evidence` searches, reads the first pages within one time limit (`--wait-s`, 6 s by
-default) and returns the passages that bear on the question inside `--max-chars` (4,000 by
+default after a search and 30 s with `--url`) and returns the passages that bear on the question inside `--max-chars` (4,000 by
 default). With `--url` (up to five) it asks the question of those pages and does not search.
+`--pages` (1 to 5, default 5) sets how many results it reads.
 Left unset, the limit can stretch a little for a top-three result still being read and for
 hearth's own pacing between named pages; a `--wait-s` you set is a hard limit.
 For a general search it can reply once it holds three of the requested pages, including
@@ -327,6 +373,12 @@ publisher's own record (Nasdaq, SEC) and lists it first.
 `search --scrape` and `batch-search --scrape` take `--no-fallback` as `scrape` does, and
 `batch-scrape` takes `--max-chars` as another name for `--max-chars-each` (per page, at
 most 30,000); its whole reply holds at most 60,000 characters, and `-o` writes every page whole.
+`--time day|week|month|year` limits `search`, `batch-search` and `evidence` to that period
+(`--time-range` is the same option on `evidence`, and `time_range` for the MCP tools).
+`--lang` takes a language code such as `uk` or `de-DE`, or `all`. Unset, an ASCII query gets
+the engines' default language (English) and any other query all languages. On
+`batch-search`, `--categories` takes a comma-separated list of engine categories (`general`
+when unset).
 Every search reply ends with the health of each engine, so an empty result is never
 mistaken for "nothing exists".
 
@@ -336,10 +388,12 @@ mistaken for "nothing exists".
 hearth map https://docs.astral.sh/uv/ --search guide --limit 100
 hearth crawl https://docs.astral.sh/uv/concepts/ -o ./notes/uv-concepts --limit 10
 hearth crawl https://docs.astral.sh/uv/ -o ./notes/uv-guides --limit 10 --depth 2 --include '/uv/guides/*'
+hearth crawl https://docs.astral.sh/uv/ -o ./notes/uv-no-reference --include '/*' --exclude '/uv/reference/*'
 ```
 
 A crawl respects `robots.txt` and paces itself per host. Without `--include` it keeps to the
-start URL's folder and says what it left out:
+start URL's folder and says what it left out. `--exclude` takes a path glob not to follow.
+`hearth crawl-status JOB_ID` shows a crawl that outlived the command.
 
 ```text
 $ hearth crawl https://docs.astral.sh/uv/concepts/ -o ./notes/uv-concepts --limit 10
@@ -366,12 +420,17 @@ their dates, and the `--since` to pass for their notes.
 hearth library add https://docs.python.org/3/library/asyncio.html   # mirrors the 20 asyncio pages
 hearth library search 'TaskGroup cancel exception'
 hearth library sync --dry-run      # in your project's folder: docs for its locked dependencies
+hearth library sync --project ~/work/app --limit 50 --depth 1
 hearth library list
+hearth library refresh docs.python.org   # crawl one mirror again; without a name, every mirror
+hearth library remove docs.python.org    # delete a mirror by host, host/name or root URL
 ```
 
 The library is a folder of Markdown files (`hearth library path` prints it) with an
 `AGENTS.md` that tells an agent what is mirrored and how to search it, so an agent's own
-file tools work on it too.
+file tools work on it too. `library add` and `library sync` take `--limit` (1 to 500) and
+`--depth` (0 to 10); `add` uses the `[library]` defaults (200 and 3) and `sync` uses 100 and 2.
+`sync --project` names the folder that holds the lockfiles (default: the current folder).
 
 ## Health
 
@@ -381,10 +440,23 @@ hearth stats --days 7
 hearth daemon status
 hearth daemon logs --lines 50
 hearth daemon stop
+hearth daemon start
+hearth cache stats
+hearth cache clear
+hearth reads --by day --site docs.python.org --since 2026-11-01
 ```
 
-`--json` on `scrape`, `search`, `batch-search`, `map` and `changes` returns structured
-output.
+`hearth daemon start` starts the daemon, or replaces one that no longer matches the installed
+version or the policy files, and prints its PID, version and build. A call starts it
+anyway, so you rarely need this. `hearth cache stats` prints the number of cached documents
+and searches and the size of the cache file, and `hearth cache clear` deletes the cached
+documents and searches. `hearth reads` summarises the local read journal: `--by` groups by
+`site` (default), `day`, `hour`, `tool` or `client`, `--site` matches one exact host,
+`--since` and `--until` bound the UTC dates (`YYYY-MM-DD`, inclusive), `--json` prints groups
+as JSON lines and `--raw` prints individual records.
+
+`--json` on `scrape`, `search`, `batch-search`, `map`, `changes`, `reads` and every
+`hearth offers KIND` command returns structured output.
 
 ## Pages behind a check
 
@@ -492,3 +564,22 @@ uv run hearth --help
 The script uses the same setup as the wheel. Set `HEARTH_HOME` to give a development
 checkout its own search service. Each checkout's `.venv/bin/hearth` connects to its own
 daemon. [CONTRIBUTING.md](../CONTRIBUTING.md) covers the test suites and the eval loop.
+
+### The eval kit
+
+`hearth eval` is for contributors who change how pages are read. It scores extraction
+against the cases in `evals/cases` and is not part of everyday use.
+
+```bash
+hearth eval capture                       # fetch every case once and store it under ~/.hearth/evals
+hearth eval run --offline                 # re-score extraction from the stored captures
+hearth eval check                         # short verdict against evals/accepted.json; exit 1 on a regression
+hearth eval run --live --only <case-id>   # one case against the live web
+hearth eval compare RUN_A RUN_B           # two runs side by side: run directories or evals/accepted.json
+```
+
+`eval score --outputs DIR` scores another reader's output files. `eval accept RUN` records a
+run as the accepted one, and `eval baseline` runs a competing reader (Firecrawl by default)
+at a cost in API credits; the maintainer runs both. `HEARTH_EVALS_DIR` moves the folder.
+[CONTRIBUTING.md](../CONTRIBUTING.md#evals) and [evals/README.md](../evals/README.md) cover
+writing cases and the full loop.
