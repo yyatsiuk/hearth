@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from itertools import islice
 
-from hearth.answers.data.tree import (
+from hearth.structured.tree import (
     Data,
     Field,
     Path,

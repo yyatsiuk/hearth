@@ -18,7 +18,7 @@ def test_installed_reader_inputs_produce_an_epoch() -> None:
         "engine/abstract_access_phrases.txt",
         "output/sections.py",
         "answers/passages/table_headers.py",
-        "answers/data/tree.py",
+        "structured/tree.py",
         "cache/inputs.py",
         "offers/availability/public_page.py",
     ],

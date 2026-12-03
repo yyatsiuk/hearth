@@ -5,7 +5,6 @@ from collections.abc import Iterable
 from decimal import Decimal
 from urllib.parse import urlencode, urlsplit
 
-from hearth.answers.data.tree import Data, parse
 from hearth.models import Document
 from hearth.offers.cars.contracts import Batch, CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.offers.cars.official.common import (
@@ -21,6 +20,7 @@ from hearth.offers.cars.official.common import (
     single_year,
 )
 from hearth.offers.cars.official.economy_catalog import CATALOG, CatalogTarget, catalog_records
+from hearth.structured.tree import Data, parse
 
 BASE = "https://www.fueleconomy.gov/ws/rest/vehicle/"
 _MENU = BASE + "menu/options"

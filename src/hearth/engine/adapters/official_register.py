@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from hearth.answers.data.tree import exact_path
 from hearth.engine.adapters import official_data, official_output
 from hearth.engine.adapters.common import document, html_tree
 from hearth.engine.adapters.official_urls import REGISTER, Record, target
@@ -22,6 +21,7 @@ from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.focus import current_focus
+from hearth.structured.tree import exact_path
 
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext

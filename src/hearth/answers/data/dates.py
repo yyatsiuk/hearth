@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
-from hearth.answers.data.tree import Data, Field, Number
+from hearth.structured.tree import Data, Field, Number
 from hearth.text.match_text import compatible
 
 QUOTED = re.compile(r'`([^`\n]+)`|"([^"\n]+)"')

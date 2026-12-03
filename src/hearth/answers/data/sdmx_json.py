@@ -14,10 +14,10 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
-from hearth.answers.data.tree import Data, Number
 from hearth.caller import arg, command, data_body, scrape_step
 from hearth.output.table_hints import row_hints
 from hearth.reading.continuation import next_read
+from hearth.structured.tree import Data, Number
 
 _KEY = re.compile(r"\d+(?::\d+)*")
 _UNIT = re.compile(r"(?:^|[_\W])unit(?:$|[_\W])", re.I)

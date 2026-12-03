@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from hearth.answers.data.dates import key_words
 from hearth.answers.data.json_cells import NAMING_KEYS, cut, dotted, scalar_text
-from hearth.answers.data.tree import Data, Number, Path
+from hearth.structured.tree import Data, Number, Path
 
 # An object with more fields than this is a record, not an envelope around one: Crossref's
 # work has 44 fields beside its 73 references (2026-11-26, api.crossref.org/works/<doi>).

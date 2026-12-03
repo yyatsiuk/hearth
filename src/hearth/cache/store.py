@@ -107,7 +107,7 @@ _READER_FILES = (
     "answers/data/dates.py",
     "answers/data/output.py",
     "answers/data/shape.py",
-    "answers/data/tree.py",
+    "structured/tree.py",
     "answers/data/json_terms.py",
     "keyed_rows.py",
     "text/match_text.py",

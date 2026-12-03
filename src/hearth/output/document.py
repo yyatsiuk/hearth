@@ -8,7 +8,6 @@ from collections import Counter
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
-from hearth.answers.data.tree import exact_path
 from hearth.answers.passages.blocks import context_copies
 from hearth.answers.passages.counts import visible_words
 from hearth.answers.passages.excerpt import Excerpt, Selection
@@ -32,6 +31,7 @@ from hearth.reading.focus import PDF_SEARCH
 from hearth.reading.steps import time_line
 from hearth.reading.timing import render_step
 from hearth.shopping import remote_shop_note
+from hearth.structured.tree import exact_path
 from hearth.temporal import document_dates, document_period, requested_period
 from hearth.warning_text import ABSTRACT_PREVIEW, UNFILLED_VALUES, explanation, marked_incomplete
 

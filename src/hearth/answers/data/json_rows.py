@@ -17,7 +17,7 @@ from hearth.answers.data.json_cells import (
 from hearth.answers.data.json_records import Records, beside, facts
 from hearth.answers.data.json_terms import Ask, Hit, chosen, field_hit, terms
 from hearth.answers.data.json_times import time_note
-from hearth.answers.data.tree import Data
+from hearth.structured.tree import Data
 
 # Five OpenAlex works fit in about 3,000 characters with the reply's header (case 1 of the
 # 2026-11-26 brief); a longer list gets MIN_LINE a record, up to the caller's budget: 340

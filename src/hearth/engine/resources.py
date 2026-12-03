@@ -3,7 +3,6 @@
 import mimetypes
 import re
 
-from hearth.answers.data.tree import compact, parse
 from hearth.engine.column_errors import column_step
 from hearth.engine.content import content_units
 from hearth.engine.delimited import declared, delimited
@@ -14,6 +13,7 @@ from hearth.engine.office.reader import OfficeKind, OfficeTooLarge, office_kind,
 from hearth.engine.pdf.reader import read_pdf, save_bytes
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.reading.focus import searching_pdf
+from hearth.structured.tree import compact, parse
 
 
 def decode_text(raw: RawResource) -> str:

@@ -1,6 +1,6 @@
 """Give the records of a parsed XML list one form for each repeated child element."""
 
-from hearth.answers.data.tree import Data
+from hearth.structured.tree import Data
 
 
 def harmonized(value: Data) -> Data:
