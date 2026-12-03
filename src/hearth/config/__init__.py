@@ -27,7 +27,6 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
-from hearth.cache.maintenance import private_database
 from hearth.config.policy_files import (
     HostPolicy,
     PolicyError,
@@ -658,6 +657,8 @@ class Paths(BaseModel):
     @property
     def cache_db(self) -> Path:
         # The ledger or HTTP-first host store can be the first user of a new home.
+        from hearth.cache.maintenance import private_database  # noqa: PLC0415
+
         return private_database(self.home / "cache.db")
 
     @property

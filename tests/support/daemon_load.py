@@ -336,7 +336,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     home = Path(tempfile.mkdtemp(prefix="hearth-load-", dir=args.scratch))
     env = _daemon_env(home)
     socket_path = subprocess.run(
-        [args.daemon_python, "-c", "from hearth.daemon.paths import paths; print(paths().socket)"],
+        [
+            args.daemon_python,
+            "-c",
+            "from hearth.config.daemon_paths import paths; print(paths().socket)",
+        ],
         env=env,
         capture_output=True,
         text=True,

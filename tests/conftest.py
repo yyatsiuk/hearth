@@ -66,5 +66,5 @@ def isolated_configuration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> I
         monkeypatch.setenv("TMPDIR", str(_IMPORT_ROOT))
         # A test that points HEARTH_HOME at a deep path gets the short-socket fallback;
         # keep it inside this test's directory, never the machine's /tmp/hearth-<uid>.
-        monkeypatch.setattr("hearth.daemon.paths.SHORT_ROOT", Path(home))
+        monkeypatch.setattr("hearth.config.daemon_paths.SHORT_ROOT", Path(home))
         yield

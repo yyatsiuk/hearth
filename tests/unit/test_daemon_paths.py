@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from hearth.config import daemon_paths
+from hearth.config.daemon_paths import paths
 from hearth.daemon import lifecycle
-from hearth.daemon import paths as daemon_paths
-from hearth.daemon.paths import paths
 from hearth.daemon.sockets import bind_listener, unlink_owned
 
 

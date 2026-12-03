@@ -16,9 +16,9 @@ from pathlib import Path
 
 from hearth.cache.maintenance import writing
 from hearth.config import paths
+from hearth.config.private_files import private_directory
 from hearth.fallback.dispatch_gate import DispatchGate, DispatchGateError
 from hearth.policy.throttle import retry_after_seconds
-from hearth.private_files import private_directory
 
 logger = logging.getLogger(__name__)
 _START_INTERVAL_S = 7.5  # Provider allowance: at most eight request starts per minute.

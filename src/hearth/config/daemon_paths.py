@@ -6,12 +6,15 @@ import sys
 from pathlib import Path
 
 from hearth.config import Paths, hearth_home
-from hearth.daemon.build import package_directory
 
 # sun_path holds 104 bytes on macOS and 108 on Linux, including the terminating NUL.
 SOCKET_PATH_LIMIT = 103 if sys.platform == "darwin" else 107
 # Where the socket goes when the home is too deep for it (the tmux convention).
 SHORT_ROOT = Path("/tmp")  # noqa: S108 - the startup lock checks owner and mode
+
+
+def package_directory() -> Path:
+    return Path(__file__).resolve().parents[1]
 
 
 def _digest(value: str) -> str:

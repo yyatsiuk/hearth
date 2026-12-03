@@ -10,8 +10,8 @@ from pydantic import ValidationError
 
 from hearth import __version__
 from hearth.config import Settings
+from hearth.config.daemon_paths import paths
 from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, catalog_once, reply_once
-from hearth.daemon.paths import paths
 from hearth.daemon.reply_protocol import ReplyCall, ToolCatalog
 from hearth.mcp.packaged_catalog import packaged_catalog
 from hearth.tools.sets import ToolSet, instructions

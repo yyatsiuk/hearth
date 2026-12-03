@@ -69,10 +69,10 @@ def _access_config(config: "ConfigFile", *, enabled: bool) -> bytes:
 def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
     """Turn on signed-in access to unprotected sites in Chrome, or turn it off."""
     from hearth.config import Settings  # noqa: PLC0415
+    from hearth.config.daemon_paths import paths  # noqa: PLC0415
     from hearth.connected_browser import lease  # noqa: PLC0415
     from hearth.connected_browser.install import install, uninstall  # noqa: PLC0415
     from hearth.daemon.one_shot import DaemonUnavailable, ServiceError  # noqa: PLC0415
-    from hearth.daemon.paths import paths  # noqa: PLC0415
     from hearth.setup.config import ConfigFile  # noqa: PLC0415
     from hearth.setup.files import setup_lock  # noqa: PLC0415
 
@@ -124,9 +124,9 @@ def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
 def install_browser(chrome_user_data_dir: ChromeDirectory = None) -> None:
     """Stage the extension and register its native host; then load it in Chrome."""
     from hearth.config import Settings  # noqa: PLC0415
+    from hearth.config.daemon_paths import paths  # noqa: PLC0415
     from hearth.connected_browser.install import install  # noqa: PLC0415
     from hearth.connected_browser.status import MODES  # noqa: PLC0415
-    from hearth.daemon.paths import paths  # noqa: PLC0415
 
     try:
         extension = install(paths(), chrome_user_data_dir)
@@ -174,9 +174,9 @@ def disconnect() -> None:
 @app.command("uninstall")
 def uninstall_browser() -> None:
     """Remove the owned native host/assets; also remove the extension in Chrome."""
+    from hearth.config.daemon_paths import paths  # noqa: PLC0415
     from hearth.connected_browser.install import uninstall  # noqa: PLC0415
     from hearth.daemon.one_shot import request_sync  # noqa: PLC0415
-    from hearth.daemon.paths import paths  # noqa: PLC0415
 
     request_sync("POST", "/v1/browser/disconnect")
     uninstall(paths())

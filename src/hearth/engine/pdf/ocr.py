@@ -16,10 +16,10 @@ from functools import cache
 from typing import Any
 
 from hearth.config import paths
+from hearth.config.private_files import private_directory
 from hearth.engine.pdf.frame import Bbox
 from hearth.engine.pdf.ocr_layout import OcrLine
 from hearth.engine.pdf.source import Raster, sample_raster
-from hearth.private_files import private_directory
 
 # 200 dpi read as well as 300 on the synthetic pages measured (7-14 pt, 72-300 dpi scans).
 OCR_DPI = 200

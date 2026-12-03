@@ -10,9 +10,9 @@ from contextlib import closing
 
 from hearth.cache.maintenance import private_database
 from hearth.config import hearth_home
+from hearth.config.private_files import private_directory
 from hearth.offers.cars.contracts import Provider, ReadTarget, Row
 from hearth.offers.cars.vin import join_vin
-from hearth.private_files import private_directory
 
 _LOG = logging.getLogger(__name__)
 PUBLIC_SOURCES = frozenset(

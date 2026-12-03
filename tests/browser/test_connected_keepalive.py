@@ -18,10 +18,10 @@ from tests.browser.test_connected_read import Driver, browser_driver, cli_read
 from tests.browser.test_connected_read import signed_in_site as signed_in_site  # noqa: PLC0414 - fixture
 from tests.support.connected_update import stage_variant, stop_fixture_daemon
 
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser import install as staging
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, probe_health, stop_daemon
-from hearth.daemon.paths import paths
 
 pytestmark = pytest.mark.browser
 

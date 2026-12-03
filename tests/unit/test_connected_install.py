@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from hearth.config.daemon_paths import DaemonPaths
 from hearth.connected_browser import install as staging
 from hearth.connected_browser.install import install, uninstall
 from hearth.connected_browser.native import read_frame
-from hearth.daemon.paths import DaemonPaths
 
 
 def test_install_upgrades_owned_launcher_and_removes_partial_stage(

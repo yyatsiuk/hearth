@@ -11,7 +11,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import IO
 
-from hearth.private_files import private_directory
+from hearth.config.private_files import private_directory
 
 # A second local handle must not enter SQLite before the creating thread closes its fd.
 _create_lock = threading.Lock()

@@ -16,8 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hearth.cache.maintenance import private_database
+from hearth.config.private_files import private_directory
 from hearth.output.sections import sections
-from hearth.private_files import private_directory
 from hearth.search.words import STOP
 
 _FRONT = re.compile(r"\A---\n(.*?)\n---\n\n?", re.S)

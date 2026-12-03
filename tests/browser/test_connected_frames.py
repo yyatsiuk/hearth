@@ -8,9 +8,9 @@ from tests.browser.test_connected_read import browser_driver, cli_read, wait_con
 from tests.support.connected_update import stop_fixture_daemon
 
 from conftest import PAGES, FixtureHandler
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import install
 from hearth.daemon.lifecycle import ensure_running
-from hearth.daemon.paths import paths
 
 pytestmark = pytest.mark.browser
 

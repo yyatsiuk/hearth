@@ -8,11 +8,11 @@ from time import time
 
 from hearth.cache.maintenance import private_database
 from hearth.config import paths
+from hearth.config.private_files import private_directory
 from hearth.offers.cars.analysis.evidence import claims, label, model_year
 from hearth.offers.cars.analysis.fair_subject import address_keys
 from hearth.offers.cars.analysis.listing_view import listing_anchor
 from hearth.offers.cars.contracts import CarQuery, ReadTarget, Report, _public_url
-from hearth.private_files import private_directory
 
 log = logging.getLogger(__name__)
 _MAX_HINTS = 4096

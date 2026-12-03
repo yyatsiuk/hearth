@@ -16,7 +16,7 @@ from pathlib import Path
 
 from playwright.async_api import Error, Page
 
-from hearth.private_files import private_directory
+from hearth.config.private_files import private_directory
 
 log = logging.getLogger(__name__)
 

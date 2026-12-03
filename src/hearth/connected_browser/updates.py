@@ -4,9 +4,9 @@ import logging
 import re
 from pathlib import Path
 
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import _write, stage_path
 from hearth.connected_browser.protocol import BUILD_PATTERN, BuildReport
-from hearth.daemon.paths import paths
 
 logger = logging.getLogger(__name__)
 UNCONFIRMED = (

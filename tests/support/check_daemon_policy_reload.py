@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from hearth.daemon.paths import paths as daemon_paths
+from hearth.config.daemon_paths import paths as daemon_paths
 from tests.support.check_product import command
 from tests.support.local_product import LocalProductHandler, local_product_server
 

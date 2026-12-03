@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from hearth.config.daemon_paths import paths
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import probe_health, stop_daemon
-from hearth.daemon.paths import paths
 from hearth.daemon.processes import profile_owner, terminate, under_roots
 from hearth.daemon.schemas import ScrapeRequest
 
@@ -20,7 +20,7 @@ _FAULT = """
 import sys
 if sys.orig_argv[1:3] == ["-m", "hearth.daemon"]:
     from hearth.daemon.app import Service
-    from hearth.daemon.paths import paths
+    from hearth.config.daemon_paths import paths
     async def broken(self):
         (paths().home / "close-failed").touch()
         raise RuntimeError('fixture: service close failed before closing its browser')

@@ -14,12 +14,12 @@ from pydantic import ValidationError
 from hearth import registry
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings, hearth_home
+from hearth.config.daemon_paths import paths
 from hearth.config.github_auth import GitHubAuthStatus
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import keepalive_detail, setup_step
 from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
-from hearth.daemon.paths import paths
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.engine.http_first.record import HostRecords
