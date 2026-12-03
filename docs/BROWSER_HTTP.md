@@ -29,7 +29,14 @@ reader recovered zero additional historically blocked pages. The option defaults
 
 ### Typed files
 
-Install the optional native file transport with `uv sync --extra browser-http`.
+Install the optional native file transport (the `browser-http` extra, which adds curl_cffi) by
+reinstalling the tool with the extra:
+
+```bash
+uv tool install --compile-bytecode --python 3.13 --force 'hearth-reader[browser-http] @ git+https://github.com/yyatsiuk/hearth'
+```
+
+In a checkout, run `uv sync --extra browser-http`.
 The file tier runs only after a typed URL's ordinary HTTP request encounters a detected bot
 challenge. It reuses the existing PDF, Office and text readers and the normal CLI/MCP
 daemon. It does not parse HTML, use a personal account, retain cookies, solve a CAPTCHA,
@@ -39,7 +46,10 @@ An unavailable required proxy route remains an error rather than falling back to
 network access. The attempt fits within the caller's existing deadline.
 
 `--no-browser-http` or `browser_http=false` disables it for a request. Crawl and deep-read
-skip it; batch/eval require an explicit per-request opt-in. Fresh requests bypass cached
+skip it. Batch reads never use it: `batch_scrape` and `hearth batch-scrape` have no option for it, and
+an unset option means off in a batch or eval job whatever the config says. Only the eval kit
+can turn it on, with `hearth eval capture --public-html` and `hearth eval run --live --public-html`,
+for ordinary HTML pages. Fresh requests bypass cached
 results. Cached native results retain their tier and are checked against current policy.
 
 The pinned curl_cffi 0.17.0 Chrome 152 fingerprint uses TLS and HTTP/2 through the existing

@@ -64,7 +64,7 @@ uv run hearth eval capture            # store a snapshot of every case (~/.heart
 uv run hearth eval run --offline      # score extraction from the snapshots, in seconds
 uv run hearth eval check              # short verdict against the accepted run; exit 1 on a regression
 uv run hearth eval run --live         # the whole ladder against the live web
-uv run hearth eval compare            # against the accepted run or a baseline
+uv run hearth eval compare RUN_A RUN_B   # two runs side by side: run directories or evals/accepted.json
 uv run python evals/tools/search_eval.py --backend hearth   # 48 known-item searches
 ```
 
