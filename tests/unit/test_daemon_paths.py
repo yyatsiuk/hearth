@@ -76,3 +76,21 @@ def test_relative_home_spellings_select_the_same_deep_socket(
     monkeypatch.setenv("HEARTH_HOME", str(Path("other") / ".." / relative))
     assert paths().socket == expected.socket
     assert paths().home == home
+
+
+def test_registered_home_selects_the_socket_of_a_symlinked_home(
+    deep_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
+
+    deep_home.mkdir(parents=True)
+    alias = tmp_path / "linked-parent"
+    alias.symlink_to(deep_home.parent, target_is_directory=True)
+    home = alias / deep_home.name / ("long-name-" * 12)
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    users_socket = paths().socket
+    entry = setup_agents._entry(setup_agents.Agent("Codex", tmp_path / "unused"))
+    registered = entry["env"]
+    assert isinstance(registered, dict)
+    monkeypatch.setenv("HEARTH_HOME", registered["HEARTH_HOME"])
+    assert paths().socket == users_socket

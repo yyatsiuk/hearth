@@ -64,7 +64,7 @@ def _entry(agent: Agent) -> dict[str, object]:
     if agent.name == "Codex":
         entry.update(startup_timeout_sec=15, tool_timeout_sec=150)
     if "HEARTH_HOME" in os.environ:
-        entry["env"] = {"HEARTH_HOME": str(hearth_home().resolve())}
+        entry["env"] = {"HEARTH_HOME": str(hearth_home())}
     return entry
 
 

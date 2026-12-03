@@ -231,3 +231,20 @@ def test_setup_reapplies_exclusions_to_updated_package_and_can_restore_engines(
     config.write_text("[search]\ndisabled_engines = []\n")
     apply_plan(plan_search(home, None, None))
     assert installed.read_bytes() == shipped.read_bytes()
+
+
+def test_printed_registration_lines_keep_the_symlinked_home_spelling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "real-parent"
+    real.mkdir()
+    alias = tmp_path / "linked-parent"
+    alias.symlink_to(real, target_is_directory=True)
+    home = alias / "hearth"
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    lines: list[str] = []
+    setup._registration(lines.append)
+    printed = [line for line in lines if " mcp add " in line]
+    assert len(printed) == 2
+    for line in printed:
+        assert f"--env HEARTH_HOME={home} " in line
