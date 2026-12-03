@@ -6,6 +6,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from time import time
 
+from hearth.cache_maintenance import private_database
 from hearth.cars.analysis.evidence import claims, label, model_year
 from hearth.cars.analysis.fair_subject import address_keys
 from hearth.cars.analysis.listing_view import listing_anchor
@@ -61,7 +62,7 @@ def _entries(q: CarQuery, report: Report, now: float) -> list[_Entry]:
 def _database() -> sqlite3.Connection:
     parent = paths().home
     parent.mkdir(parents=True, exist_ok=True)
-    return sqlite3.connect(parent / "car-inventory-hints.sqlite3", timeout=2)
+    return sqlite3.connect(private_database(parent / "car-inventory-hints.sqlite3"), timeout=2)
 
 
 def remember(q: CarQuery, report: Report) -> Report:
