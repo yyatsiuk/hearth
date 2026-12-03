@@ -183,16 +183,18 @@ class PolicyGate:
             else next((r.note for r in denied if r.note), None),
         )
 
-    async def refresh_policy(self) -> bool:
+    def _policy_current(self) -> bool:
         # Unchanged policy needs neither the lock nor a thread hop. Every browser subresource
         # is admitted through here twice, and serializing those checks behind one lock held
         # script-heavy pages' requests ~40 ms each. Comparing two file stamps takes
         # microseconds; any change, error or unreadable stamp still reloads under the lock.
         try:
-            unchanged = self.policy_error is None and not self.settings.policy_files_changed()
+            return self.policy_error is None and not self.settings.policy_files_changed()
         except (OSError, ValueError):
-            unchanged = False
-        if unchanged:
+            return False
+
+    async def refresh_policy(self) -> bool:
+        if self._policy_current():
             return True
         async with self._reload_lock:
             return await self._refresh_policy()
@@ -432,18 +434,21 @@ class PolicyGate:
         # An evidence call's plain requests start before others queued for the host, and its
         # pages of one host start in rank order (host_order.py).
         me = Waiter(urgent=urgent.get(), place=host_place.get())
-        async with condition:
-            queued = self._queued.setdefault(host, [])
-            queued.append(me)
-            # A page's place can change while it waits (its plain request was refused).
-            unwatch = me.place.watch(partial(self._wake_waiters, host)) if me.place else None
-            try:
-                while True:
-                    admission = await (
-                        self.allows_connected(url) if connected else self.allows(url)
-                    )
-                    if not admission.allowed:
-                        return admission
+        queued = self._queued.setdefault(host, [])
+        queued.append(me)
+        # A page's place can change while it waits (its plain request was refused).
+        unwatch = me.place.watch(partial(self._wake_waiters, host)) if me.place else None
+        try:
+            while True:
+                admission = await (self.allows_connected(url) if connected else self.allows(url))
+                if not admission.allowed:
+                    return admission
+                settings = self.settings
+                async with condition:
+                    # Another waiter can reload the policy, or its files can change on disk,
+                    # between the admission and acquiring this lock.
+                    if settings is not self.settings or not self._policy_current():
+                        continue
                     if pause := self._cooldown_past(host, address, deadline):
                         raise pause
                     limit, spacing = self._limits(host, jitter=jitter)
@@ -463,30 +468,23 @@ class PolicyGate:
                         )
                         - now
                     )
-                    if wait > 0:
-                        # Release capacity while sleeping so active requests can finish and
-                        # feedback or tightened policy is observed before the next start.
-                        condition.release()
-                        try:
-                            async with self._waiting_for_start(host):
-                                await self._sleep(wait)
-                        finally:
-                            await condition.acquire()
-                        continue
-                    self._last_start[host] = self._clock()
-                    self._active[host] = self._active.get(host, 0) + 1
-                    if (token := _dispatch_token.get()) is not None:
-                        self._pending_dispatch[host] = token
-                    return admission
-            finally:
-                queued.remove(me)
-                if not queued:
-                    del self._queued[host]
-                if unwatch is not None:
-                    unwatch()
-                if me.urgent or me.place is not None:
-                    # Requests that let this one go first look again.
-                    condition.notify_all()
+                    if wait <= 0:
+                        self._last_start[host] = self._clock()
+                        self._active[host] = self._active.get(host, 0) + 1
+                        if (token := _dispatch_token.get()) is not None:
+                            self._pending_dispatch[host] = token
+                        return admission
+                async with self._waiting_for_start(host):
+                    await self._sleep(wait)
+        finally:
+            queued.remove(me)
+            if not queued:
+                del self._queued[host]
+            if unwatch is not None:
+                unwatch()
+            if me.urgent or me.place is not None:
+                # Requests that let this one go first look again, also on cancellation.
+                self._wake_waiters(host)
 
     def _limits(self, host: str, *, jitter: float = 0.0) -> tuple[int, float]:
         defaults, rule = self.settings.policy_defaults, self._rule(host)
@@ -585,12 +583,27 @@ class PolicyGate:
             yield admission
         finally:
             if admission.allowed:
+                await self._release_slot(host, dispatch, condition)
+
+    async def _release_slot(
+        self, host: str, dispatch: object | None, condition: asyncio.Condition
+    ) -> None:
+        # Cancellation can arrive while acquiring the lock, even during a prior cancellation.
+        # Return the reservation before letting the last cancellation propagate.
+        cancellation = None
+        while True:
+            try:
                 async with condition:
                     if dispatch is not None and self._pending_dispatch.get(host) is dispatch:
                         del self._pending_dispatch[host]
                         self._last_start[host] = self._clock()
                     self._active[host] -= 1
                     condition.notify_all()
+                break
+            except asyncio.CancelledError as exc:
+                cancellation = exc
+        if cancellation is not None:
+            raise cancellation
 
     async def _acknowledge(self, host: str, dispatch: object) -> None:
         async with self._conditions[host]:
