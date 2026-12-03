@@ -164,8 +164,8 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
             else f"For a longer fresh read, use {longer}."
         ),
         "ocr_pages": _ocr_pages(meta),
-        "error_screen": _line(meta.get("error_screen", "an error message")),
-        "posting_expired": _line(meta.get("posting_expired", "it has closed")),
+        "error_screen": untrusted_line(meta.get("error_screen", "an error message"), 300),
+        "posting_expired": untrusted_line(meta.get("posting_expired", "it has closed"), 300),
         # A read with a query searched every page it reached (engine/pdf.py).
         "read": "searched for the query" if meta.get(PDF_SEARCH) == "true" else "read",
         **_copy_fields(meta),
@@ -414,7 +414,9 @@ def render_document(
             message = _bounded(f"Section: {_line(str(exc))}")
             return "\n".join([*lines, *_record_content(message, record)])
         lines.append(
-            f"Section {part.number} of {len(outline)}" if record else _bounded(_line(where))
+            f"Section {part.number} of {len(outline)}"
+            if record
+            else _bounded(untrusted_line(where))
         )
     if saved_path:
         if summary := doc.meta.get("saved_summary"):

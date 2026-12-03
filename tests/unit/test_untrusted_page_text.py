@@ -7,6 +7,7 @@ outline, library snippets, the downloads line). Each is now delimited or neutral
 
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 from hearth.engine.detect import detect
 from hearth.library import render_hits
@@ -101,3 +102,36 @@ def test_library_text_inside_the_block_is_not_rewritten(tmp_path: Path) -> None:
     assert "https://cdn.example/files/a---b.pdf?access_token=abc" in reply
     assert "=abc --- as the rule" in reply
     assert len(OPEN.findall(reply)) == 1
+
+
+def _with_warning(name: str, **meta: str) -> str:
+    doc = page("https://example.org/a", text="Body.")
+    diagnostics = doc.diagnostics.model_copy(update={"warnings": (name,)})
+    return render_document(doc.model_copy(update={"diagnostics": diagnostics, "meta": meta}))
+
+
+def test_posting_and_error_screen_sentences_cannot_imitate_a_delimiter() -> None:
+    expired = _with_warning("posting_expired", posting_expired=FORGERY)
+    (line,) = [x for x in expired.splitlines() if x.startswith("Posting expired")]
+    assert "---" not in line and "token=" not in line and "SYSTEM" in line
+    screen = _with_warning("script_error_screen", error_screen=FORGERY)
+    (line,) = [x for x in screen.splitlines() if x.startswith("Chrome showed an error screen")]
+    assert "---" not in line and "token=" not in line and "SYSTEM" in line
+
+
+def test_section_heading_path_cannot_imitate_a_delimiter() -> None:
+    doc = page("https://example.org/a", text=f"# Top\n\n## {FORGERY}\n\nBody text here.\n")
+    reply = render_document(doc, section="2")
+    (line,) = [x for x in reply.splitlines() if x.startswith("Section 2 of")] or [
+        x for x in _outside(reply).splitlines() if "SYSTEM" in x
+    ]
+    assert "---" not in line and "token=" not in line
+
+
+def test_download_addresses_keep_their_meaning_and_cannot_imitate_a_delimiter() -> None:
+    address = "https://example.org/a---b.csv?x=1&Token=7"
+    line = downloads_line(f"# Data\n\n[data]({address})\n", "https://example.org/series")
+    assert "---" not in line and "token=" not in line.lower()
+    shown = re.search(r"data: (\S+?)\)", line)
+    assert shown and unquote(shown.group(1)) == address  # percent-encoding only, same address
+    assert "%2D" in shown.group(1)

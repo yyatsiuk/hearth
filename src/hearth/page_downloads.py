@@ -7,7 +7,7 @@ from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 from hearth.caller import words
 from hearth.policy import normalize_url
 from hearth.sections import fence_after_line, sections
-from hearth.untrusted_line import untrusted_line
+from hearth.untrusted_line import untrusted_line, untrusted_url
 
 # Consume inline code first: a Markdown link written inside it is an example.
 _LINK = re.compile(
@@ -122,7 +122,9 @@ def downloads_line(markdown: str, page_url: str) -> str:
     links = data_downloads(markdown, page_url)
     if not links:
         return ""
-    named = "; ".join(f"{label or 'download'}: {address}" for label, address in links)
+    named = "; ".join(
+        f"{label or 'download'}: {untrusted_url(address)}" for label, address in links
+    )
     if _document_file(unquote(urlsplit(links[0][1]).path).lower(), links[0][0]):
         step = words("Use scrape(url) to read a file.", "Use hearth scrape URL to read a file.")
         return f"The page links downloadable files ({named}). {step}"
