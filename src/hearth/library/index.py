@@ -15,7 +15,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from hearth.cache.maintenance import private_database
+from hearth.config.private_database import private_database
 from hearth.config.private_files import private_directory
 from hearth.output.sections import sections
 from hearth.search.words import STOP

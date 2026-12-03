@@ -25,6 +25,7 @@ from hearth.cache import inputs as cache_inputs
 from hearth.cache import maintenance as cache_maintenance
 from hearth.cache.freshness import RECORD_TTL, STOCK_TTL_S, stock_bearing
 from hearth.config import CacheSettings, paths
+from hearth.config.private_database import private_database
 from hearth.egress.context import cache_partition
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchStatus
 from hearth.output.warning_text import marked_incomplete
@@ -199,9 +200,7 @@ class SQLiteCache:
         *,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self.path = (
-            cache_maintenance.private_database(path) if path is not None else paths().cache_db
-        )
+        self.path = private_database(path) if path is not None else paths().cache_db
         self.settings = settings or CacheSettings()
         self._clock = clock
         self._lock = threading.Lock()

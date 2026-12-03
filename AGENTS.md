@@ -44,6 +44,8 @@ Production modules may import their own layer and lower layers.
 | `origin.py` | Connected URL normalization and the exact origins used to authorize browser reads |
 | `registry.py` | Loads the optional offer modules by name and registers their page readers |
 | `config/` | Settings, policy-file loading, and configuration used to identify a daemon |
+| `config/egress.py`, `config/fallback.py`, `config/credentials.py` | Route and fallback settings and shared provider credential lookup |
+| `config/private_database.py` | Owner-only creation of SQLite databases and their sidecars |
 | `config/connected_browser/` | Per-site read limits, protected-host rules and the reviewed shop catalog, including `protected.toml` and `shops.toml` |
 | `src/hearth/engine/router.py` | The fetch ladder: cache, video, adapter, direct, browser, fallback |
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |

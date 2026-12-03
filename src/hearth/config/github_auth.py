@@ -13,8 +13,7 @@ from urllib.parse import urlsplit
 
 from pydantic import SecretStr
 
-from hearth.config import GithubSettings
-from hearth.fallback import credentials
+from hearth.config import GithubSettings, credentials
 from hearth.models import Frozen
 
 Source = Literal["environment variable", "GitHub CLI", "macOS Keychain"]

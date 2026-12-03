@@ -26,6 +26,7 @@ from pydantic import TypeAdapter
 
 from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings
+from hearth.config.fallback import FirecrawlSettings
 from hearth.config.policy_files import machine_policy_path
 from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
@@ -35,7 +36,6 @@ from hearth.evalkit.report import Run
 from hearth.evalkit.runner import _save_capture, _write_output, new_run_dir
 from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
-from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document, Frozen, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope

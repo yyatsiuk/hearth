@@ -36,6 +36,8 @@ from hearth.config.connected_browser.limits import (
     SiteLimit,
 )
 from hearth.config.connected_browser.protected import AnySiteSettings
+from hearth.config.egress import EgressRouteSettings, RouteName, RoutingSettings
+from hearth.config.fallback import FallbackSettings
 from hearth.config.policy_files import (
     HostPolicy,
     PolicyError,
@@ -49,8 +51,6 @@ from hearth.config.policy_files import (
     policy_token,
 )
 from hearth.config.tuning import TuningSection, log_once
-from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
-from hearth.fallback.settings import FallbackSettings
 from hearth.origin import normalize_origin
 from hearth.tools.sets import DEFAULT_TOOL_SET, ToolSet
 
@@ -662,7 +662,7 @@ class Paths(BaseModel):
     @property
     def cache_db(self) -> Path:
         # The ledger or HTTP-first host store can be the first user of a new home.
-        from hearth.cache.maintenance import private_database  # noqa: PLC0415
+        from hearth.config.private_database import private_database  # noqa: PLC0415
 
         return private_database(self.home / "cache.db")
 

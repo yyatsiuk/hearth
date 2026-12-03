@@ -17,8 +17,8 @@ from typing import Any
 import httpx
 
 from hearth.config import HostPolicy, PolicySettings, Settings
+from hearth.config.fallback import FirecrawlSettings
 from hearth.fallback.credits import CreditLedger
-from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import BlockInfo, Document
 from hearth.policy.gate import PolicyGate
 
