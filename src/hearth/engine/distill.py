@@ -49,7 +49,15 @@ from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_val
 from hearth.engine.schedule_rows import weekday_rows
 from hearth.engine.selected_state import with_selected_state
 from hearth.engine.side_lists import prune_side_lists
-from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
+from hearth.engine.snapshot import (
+    Node,
+    PageSnapshot,
+    Rect,
+    _with_children,
+    subtree_stats,
+    text_content,
+    walk,
+)
 from hearth.engine.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.story_lists import prune_story_lists
 from hearth.engine.urls import clean_url
@@ -222,17 +230,17 @@ def _boilerplate(
     # Geometry scores containers, never a lone content link or table cell.
     if not aside and node.tag not in {"div", "section", "header", "ul", "ol", "form", "table"}:
         return False
-    text = text_content(node).strip()
-    if not text:
+    counts = subtree_stats(node)
+    shown = counts.stripped
+    if not shown:
         return False
-    anchors = [n for n in walk(node) if n.tag == "a"]
-    links = sum(len(text_content(n)) for n in anchors)
-    density = links / max(1, len(text))
+    density = counts.anchor_chars / shown
     # A standalone download link is content, even near an edge (paper-usenix-raft).
-    navigation_links = density > 0.6 and len(anchors) > 1
-    score = (
-        1.5 if navigation_links and not _document_resources(anchors, snapshot.final_url) else 0.0
-    )
+    score = 0.0
+    if density > 0.6 and counts.anchors > 1:
+        anchors = [n for n in walk(node) if n.tag == "a"]
+        if not _document_resources(anchors, snapshot.final_url):
+            score = 1.5
     hints = _hints(node)
     score += 1.5 if _HINT.search(hints.lower()) or _CONSENT.search(hints.lower()) else 0
     # Newsletter styling plus a fieldset identifies in-flow signup UI (news-verge-alphago).
@@ -241,7 +249,7 @@ def _boilerplate(
     positioned = node.styles.get("position") in {"fixed", "sticky"}
     score += 2 if positioned else 0
     # A short anchored label group is reply UI, not a thread reply (forum-blind-sd-tips).
-    if positioned and len(text) < 80 and any(n.tag == "label" for n in walk(node)):
+    if positioned and shown < 80 and any(n.tag == "label" for n in walk(node)):
         score += 1.5
     box = node.rect
     peripheral = False
@@ -264,8 +272,8 @@ def _principal_container(node: Node) -> Node | None:
     candidates = tuple(n for n in node.children if n.tag in {"article", "div", "section"})
     if not candidates:
         return None
-    total = len(text_content(node))
-    return next((n for n in candidates if total and len(text_content(n)) >= total * 0.55), None)
+    total = subtree_stats(node).chars
+    return next((n for n in candidates if total and subtree_stats(n).chars >= total * 0.55), None)
 
 
 def _content_flow(node: Node, snapshot: PageSnapshot) -> bool:
@@ -277,7 +285,8 @@ def _content_flow(node: Node, snapshot: PageSnapshot) -> bool:
         and node.rect is not None
         and node.rect.width >= snapshot.viewport[0] * 0.45
         and any(
-            child.tag in {"p", "dl"} and len(text_content(child)) >= 200 for child in node.children
+            child.tag in {"p", "dl"} and subtree_stats(child).chars >= 200
+            for child in node.children
         )
     )
 
@@ -536,14 +545,14 @@ def _separate(nodes: list[Node]) -> list[Node]:
 
 
 def _select_main(root: Node) -> tuple[Node, float]:
-    total = len(text_content(root).strip())
+    total = subtree_stats(root).stripped
     if not total:
         return root, 0
     nodes = tuple(walk(root))
     candidates = [n for n in nodes if n.tag == "main" or n.attrs.get("role") == "main"]
     # Several separate main regions: none alone is the page's main content. digg.com marked
     # its story and the feed after it; the feed held 72% of the text and was read alone.
-    if len(_separate([n for n in candidates if text_content(n).strip()])) > 1:
+    if len(_separate([n for n in candidates if subtree_stats(n).stripped])) > 1:
         candidates = []
     articles = [n for n in nodes if n.tag == "article"]
     if not candidates and len(articles) == 1:
@@ -552,12 +561,12 @@ def _select_main(root: Node) -> tuple[Node, float]:
         # Prefer a compact text container, but never at the expense of a comment thread.
         candidates = [n for n in nodes if n.tag in {"div", "section", "article"}]
         # Density alone can select comments and discard the question (forum-blind-sd-tips).
-        candidates = [n for n in candidates if len(text_content(n).strip()) >= total * 0.9]
-    candidates = [n for n in candidates if len(text_content(n).strip()) >= total * 0.55]
+        candidates = [n for n in candidates if subtree_stats(n).stripped >= total * 0.9]
+    candidates = [n for n in candidates if subtree_stats(n).stripped >= total * 0.55]
     if not candidates:
         return root, 0.5
-    best = max(candidates, key=lambda n: len(text_content(n)) / max(1, sum(1 for _ in walk(n))))
-    return with_adjacent_heading(root, best), len(text_content(best).strip()) / total
+    best = max(candidates, key=lambda n: subtree_stats(n).chars / subtree_stats(n).nodes)
+    return with_adjacent_heading(root, best), subtree_stats(best).stripped / total
 
 
 def _non_heading_text(node: Node) -> str:
@@ -713,7 +722,7 @@ def distill(
         if summary is not None and citation_summary(selected) is None:
             selected = replace(selected, children=(*selected.children, summary))
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
-    remaining = len(text_content(selected))
+    remaining = subtree_stats(selected).chars
     warnings: tuple[str, ...] = (
         ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
     )

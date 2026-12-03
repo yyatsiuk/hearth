@@ -6,7 +6,7 @@ from types import TracebackType
 from typing import Self
 
 import httpx
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 
 from hearth import registry
 from hearth.caller import replying
@@ -18,9 +18,9 @@ from hearth.daemon.batch_protocol import (
     BATCH_ROW,
     batch_lines,
 )
-from hearth.daemon.batch_recovery import read_rendered_batch
 from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
+from hearth.daemon.one_shot import ServiceError, catalog_once, reply_once, request_sync
 from hearth.daemon.paths import paths
 from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.daemon.schemas import (
@@ -42,22 +42,17 @@ from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport,
 from hearth.policy_files import PolicyError
 from hearth.tool_sets import ToolSet
 
+__all__ = ["ServiceClient", "ServiceError", "catalog_once", "reply_once", "request_sync"]
+
 _DOCUMENTS = TypeAdapter(tuple[Document, ...])
 CATALOG_WAIT_S = 0.15
-
-
-class ServiceError(RuntimeError):
-    def __init__(self, message: str, status: int | None = None) -> None:
-        super().__init__(message)
-        # The daemon's HTTP status; 404 from a daemon that has no such endpoint.
-        self.status = status
 
 
 class ServiceClient:
     def __init__(self) -> None:
         self._http = httpx.AsyncClient(
             transport=BoundedTransport(
-                httpx.AsyncHTTPTransport(uds=str(paths().socket)), MAX_SERVICE_BYTES
+                httpx.AsyncHTTPTransport(uds=str(paths().socket), verify=False), MAX_SERVICE_BYTES
             ),
             base_url="http://hearth",
             timeout=BATCH_REPLY_TIMEOUT_S,
@@ -190,6 +185,8 @@ class ServiceClient:
                         response.status_code,
                     )
                 if response.headers.get("Content-Type", "").partition(";")[0] == BATCH_REPLY_MEDIA:
+                    from hearth.daemon.batch_recovery import read_rendered_batch  # noqa: PLC0415
+
                     with replying(call.source, "batch_scrape", call.tool_set):
                         return await read_rendered_batch(response)
                 # A daemon from before this stream can still answer in one JSON frame.
@@ -332,24 +329,3 @@ async def _request_once(method: str, endpoint: str, body: Frozen | None) -> obje
     # request() verifies the daemon on every attempt. A one-shot CLI needs no earlier probe.
     async with client._http:
         return await client.request(method, endpoint, body)
-
-
-def request_sync(method: str, endpoint: str, body: Frozen | None = None) -> object:
-    """CLI boundary: one event loop and one connection for a command."""
-    try:
-        return asyncio.run(_request_once(method, endpoint, body))
-    except ValidationError as exc:
-        raise ServiceError("Invalid daemon response") from exc
-
-
-async def reply_once(name: str, call: ReplyCall) -> Reply:
-    client = ServiceClient()
-    # The request checks the installed daemon already.
-    async with client._http:
-        return await client.reply(name, call)
-
-
-async def catalog_once(tool_set: ToolSet) -> ToolCatalog:
-    client = ServiceClient()
-    async with client._http:
-        return await client.tool_catalog(tool_set)

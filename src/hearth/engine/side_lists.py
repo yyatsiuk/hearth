@@ -23,7 +23,15 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
+from hearth.engine.snapshot import (
+    Node,
+    PageSnapshot,
+    Rect,
+    _with_children,
+    subtree_stats,
+    text_content,
+    walk,
+)
 from hearth.engine.urls import clean_url
 
 # The share of the page's text a text column holds (distill's main-container share).
@@ -37,7 +45,7 @@ _CONTAINERS = frozenset({"div", "section", "aside", "ul", "ol", "nav"})
 
 
 def _text(node: Node) -> int:
-    return len(text_content(node).strip())
+    return subtree_stats(node).stripped
 
 
 def _column(root: Node) -> tuple[Node, ...]:
@@ -69,7 +77,7 @@ def _side_list(node: Node, column: Rect, page: str, base: str) -> bool:
         return False
     text = _text(node)
     anchors = [n for n in walk(node) if n.tag == "a" and n.attrs.get("href")]
-    linked = sum(len(text_content(a).strip()) for a in anchors)
+    linked = sum(subtree_stats(a).stripped for a in anchors)
     targets = {
         url
         for a in anchors

@@ -119,15 +119,6 @@ def epoch_day(value: object) -> date | None:
         return None
 
 
-def iso_day(value: object) -> date | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return date.fromisoformat(value[:10])
-    except ValueError:
-        return None
-
-
 def size_range(low: object, high: object) -> tuple[int, int] | None:
     """A square-feet range; sentinel values such as -1 or 2**63 mean not stated."""
     values = [v for v in (as_int(low), as_int(high)) if v is not None and 100 <= v <= 50_000]

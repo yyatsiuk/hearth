@@ -17,20 +17,23 @@ def strip_links(text: str) -> str:
     Targets are matched with balanced parentheses, because real URLs and link titles
     contain them: `[OS](https://en.wikipedia.org/wiki/OS_(disambiguation) "OS (x)")`.
     """
+    if "](" not in text:
+        return text
     out: list[str] = []
-    i = 0
-    while i < len(text):
-        if text[i] == "[" or text.startswith("![", i):
-            open_at = i + (1 if text[i] == "!" else 0)
-            close = _matching(text, open_at, "[", "]")
-            if close != -1 and text.startswith("(", close + 1):
-                end = _matching(text, close + 1, "(", ")")
-                if end != -1:
-                    out.append(strip_links(text[open_at + 1 : close]))
-                    i = end + 1
-                    continue
-        out.append(text[i])
-        i += 1
+    start = cursor = 0
+    while (opener := text.find("[", cursor)) != -1:
+        cursor = opener + 1
+        close = _matching(text, opener, "[", "]")
+        if close == -1 or not text.startswith("(", close + 1):
+            continue
+        end = _matching(text, close + 1, "(", ")")
+        if end == -1:
+            continue
+        label_start = opener - 1 if opener > start and text[opener - 1] == "!" else opener
+        out.append(text[start:label_start])
+        out.append(strip_links(text[opener + 1 : close]))
+        start = cursor = end + 1
+    out.append(text[start:])
     return "".join(out)
 
 
@@ -60,4 +63,4 @@ def squash(text: str) -> str:
     ("Helsinki / Finnland", a space after a link in Japanese). Spacing is scored on its
     own, as the share of found needles that also match under `normalise`.
     """
-    return re.sub(r"\s+", "", normalise(text))
+    return normalise(text).replace(" ", "")
