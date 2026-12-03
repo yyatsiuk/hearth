@@ -55,11 +55,13 @@ async def test_iframe_tree_attachment_runs_off_event_loop(monkeypatch) -> None:
 
 async def test_headless_launch_requests_sandbox_and_omits_pointer_emulation() -> None:
     launch = AsyncMock()
-    manager = ChromeManager(BrowserSettings(mode="headless"))
+    manager = ChromeManager(BrowserSettings(mode="headless"), proxied=True)
     manager._playwright = SimpleNamespace(chromium=SimpleNamespace(launch=launch))
     await manager._launch()
     options = launch.call_args.kwargs
     assert options.get("chromium_sandbox") is True
+    assert "--disable-quic" in options["args"]
+    assert "--disable-http2" not in options["args"]
     assert (
         "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
         in options.get("ignore_default_args", [])
@@ -68,7 +70,7 @@ async def test_headless_launch_requests_sandbox_and_omits_pointer_emulation() ->
 
 async def test_bare_hidden_executable_uses_a_private_devtools_pipe(tmp_path, monkeypatch) -> None:
     launch = AsyncMock()
-    manager = ChromeManager(BrowserSettings(mode="hidden"))
+    manager = ChromeManager(BrowserSettings(mode="hidden"), proxied=True)
     manager._playwright = SimpleNamespace(
         chromium=SimpleNamespace(launch=launch, executable_path="/bundled/chromium")
     )
@@ -86,6 +88,8 @@ async def test_bare_hidden_executable_uses_a_private_devtools_pipe(tmp_path, mon
     assert options["executable_path"] == str(tmp_path / "chromium")
     assert options["headless"] is False and options["chromium_sandbox"] is True
     assert "--remote-debugging-pipe" in options["args"]
+    assert "--disable-quic" in options["args"]
+    assert "--disable-http2" not in options["args"]
     assert not any(arg.startswith("--remote-debugging-port") for arg in options["args"])
     assert "--enable-automation" in options["args"]
     assert f"--user-data-dir={manager._profile}" in options["args"]

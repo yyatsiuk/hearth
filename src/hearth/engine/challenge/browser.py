@@ -76,7 +76,6 @@ class _OwnedLaunch(ChromeManager):
             f"--proxy-server={proxy_server}",
             f"--proxy-bypass-list=<-loopback>;{account_url.removeprefix('http://')}",
             f"--gaia-url={account_url}/",
-            "--disable-quic",
             "--disable-sync",
             "--disable-component-update",
             "--disable-default-apps",

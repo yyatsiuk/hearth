@@ -36,8 +36,10 @@ _CLOSE_TIMEOUT_S = 2.0
 
 
 def _routing_args(proxied: bool) -> list[str]:
-    # Chrome's documented policy prevents STUN/UDP traffic escaping a configured HTTP proxy.
-    return ["--webrtc-ip-handling-policy=disable_non_proxied_udp"] if proxied else []
+    # QUIC and non-proxied WebRTC UDP cannot go through the reader's TCP relay.
+    if proxied:
+        return ["--disable-quic", "--webrtc-ip-handling-policy=disable_non_proxied_udp"]
+    return []
 
 
 def hidden_launch_args(
