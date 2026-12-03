@@ -30,7 +30,6 @@ from hearth.daemon.evidence_answer import register as register_evidence_answer
 from hearth.daemon.jobs import JobFailed, Jobs
 from hearth.daemon.legacy_notice import LegacyNotices
 from hearth.daemon.logging import configure_logging, log_request
-from hearth.daemon.reads import Reads
 from hearth.daemon.replies import register as register_replies
 from hearth.daemon.schemas import (
     BatchRequest,
@@ -39,6 +38,7 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     validation_settings,
 )
+from hearth.daemon.scrape_call import Reads
 from hearth.daemon.search_sources import SearchSources
 from hearth.daemon.stats import UsageStats, collect_stats
 from hearth.daemon.stopping import (

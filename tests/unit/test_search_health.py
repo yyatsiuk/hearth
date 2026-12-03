@@ -10,8 +10,8 @@ import pytest
 from starlette.requests import Request
 
 from hearth.config import SearchSettings
-from hearth.daemon.reads import Reads
 from hearth.daemon.schemas import SearchRequest
+from hearth.daemon.scrape_call import Reads
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search import SearxngClient
 from hearth.search.output import render_search, render_search_json

@@ -43,7 +43,7 @@ _READERS = {
     "hearth.output.render",
     "hearth.answers.passages.select",
     "hearth.daemon.app",
-    "hearth.daemon.reads",
+    "hearth.daemon.scrape_call",
     "hearth.offers.cars.reader",
     "hearth.offers.cars.registry",
     "hearth.offers.availability",

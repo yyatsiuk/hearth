@@ -2,7 +2,7 @@
 
 docs/DESIGN.md section 10, Publisher records named by the question. `evidence` reads the data
 file as one of its pages (early_reads.py turns that reading into the record); `changes go`
-reads the same files (daemon/reads.py). A file that fails to read or holds no stable release
+reads the same files (daemon/scrape_call.py). A file that fails to read or holds no stable release
 gives a failed reading with the reason, never a record built from a part of it.
 """
 

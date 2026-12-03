@@ -13,7 +13,7 @@ from hearth import registry
 from hearth.daemon import tool_registry
 from hearth.daemon.evidence import _disconnected
 from hearth.daemon.jobs import JobFailed
-from hearth.daemon.reads import Reads
+from hearth.daemon.scrape_call import Reads
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import ToolCall, current
 from hearth.output.render import OutputPathError

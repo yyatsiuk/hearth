@@ -211,7 +211,7 @@ async def test_cancelled_save_keeps_export_until_copy_thread_finishes(
         finally:
             loop.call_soon_threadsafe(finished.set)
 
-    monkeypatch.setattr("hearth.daemon.reads.copy_confined", delayed_copy)
+    monkeypatch.setattr("hearth.daemon.scrape_call.copy_confined", delayed_copy)
     target = tmp_path / "rows.csv"
     task = asyncio.create_task(_tool(url=url, save_to=str(target)))
     source = await asyncio.wait_for(started, timeout=10)

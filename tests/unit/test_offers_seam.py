@@ -14,7 +14,7 @@ from fastapi import Request
 
 from hearth import registry
 from hearth.daemon.documents import for_caller
-from hearth.daemon.reads import Reads
+from hearth.daemon.scrape_call import Reads
 from hearth.daemon.tool_support import ToolCall, current
 from hearth.engine.extract.posting.board_line import WARNING, board_line
 from hearth.models import Diagnostics, Document
