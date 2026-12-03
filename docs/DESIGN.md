@@ -350,8 +350,8 @@ Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 6
 
 #### Two-minute memory
 
-A timeout after reaching the site, or a reset connection, is remembered per address for two
-minutes per daemon (`engine/recent_failures.py`, 512 addresses); a repeat answers at once
+The daemon remembers a timeout after reaching the site, or a reset connection, for two minutes
+per address, selector and route partition (`engine/recent_failures.py`, 512 entries). A repeat answers at once
 with its age unless `fresh` or a longer `timeout_s`. In one batch or `evidence` call, a
 certain refusal by a check wakes the host’s pending reads with that refusal; rate limits and bare 401s do not count.
 A blocked batch page’s retries and queue waits end at its original wall-clock limit. A one-address batch observes an explicit timeout from the start.

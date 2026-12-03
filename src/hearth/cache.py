@@ -54,6 +54,7 @@ def document_key(url: str, options: ScrapeOptions) -> str:
             *([options.first_page] if options.first_page != 1 else []),
             *(["browser_recovery"] if options.browser_recovery else []),
             *(["browser_http"] if options.browser_http else []),
+            *([("wait_for", options.wait_for)] if options.wait_for is not None else []),
         ]
     )
 
@@ -63,6 +64,14 @@ def _free_success(document: Document) -> bool:
     return (
         document.ok and document.tier != "fallback" and document.meta.get("provider") != "firecrawl"
     )
+
+
+def deadline_limited_block(document: Document) -> bool:
+    """The request ran out of time before the reader finished handling the block."""
+    return document.status == "blocked" and not {
+        "browser_recovery_skipped_deadline",
+        "fallback_skipped_deadline",
+    }.isdisjoint(document.diagnostics.warnings)
 
 
 def _searched_key(url: str, options: ScrapeOptions) -> str:
@@ -507,6 +516,8 @@ class SQLiteCache:
         source: bytes | None = None,
         expires: float | None = None,
     ) -> None:
+        if deadline_limited_block(document):
+            return
         incomplete = document.ok and marked_incomplete(document)
         # A copy read instead of the page stands in for it only as long as a block is
         # remembered; after that the live page is asked again.

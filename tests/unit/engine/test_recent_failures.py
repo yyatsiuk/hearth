@@ -30,7 +30,7 @@ def failed(kind: str, status: str = "error") -> Document:
 
 async def test_a_timeout_is_answered_until_two_minutes_pass() -> None:
     memory = RecentFailures(ttl_s=0.2)
-    memory.remember(URL, failed("timeout"), allowed_s=30)
+    memory.remember(URL, failed("timeout"), ScrapeOptions(timeout_s=30))
     answer = memory.answer(URL, ScrapeOptions())
     assert answer is not None and answer.cached and answer.meta["recent_failure"] == "true"
     assert answer.block and answer.block.kind == "timeout"
@@ -45,13 +45,13 @@ async def test_a_timeout_is_answered_until_two_minutes_pass() -> None:
 )
 def test_fresh_or_more_time_asks_again(options: ScrapeOptions) -> None:
     memory = RecentFailures()
-    memory.remember(URL, failed("timeout"), allowed_s=30)
+    memory.remember(URL, failed("timeout"), ScrapeOptions(timeout_s=30))
     assert memory.answer(URL, options) is None
 
 
 def test_a_read_given_less_time_is_answered_too() -> None:
     memory = RecentFailures()
-    memory.remember(URL, failed("connection_reset", "blocked"), allowed_s=30)
+    memory.remember(URL, failed("connection_reset", "blocked"), ScrapeOptions(timeout_s=30))
     assert memory.answer(URL, ScrapeOptions(timeout_s=8)) is not None
 
 
@@ -61,10 +61,10 @@ def test_a_read_given_less_time_is_answered_too() -> None:
 )
 def test_other_outcomes_are_not_remembered_and_clear_the_address(outcome: Document) -> None:
     memory = RecentFailures()
-    memory.remember(URL, failed("timeout"), allowed_s=30)
-    memory.remember(URL, outcome, allowed_s=30)
+    memory.remember(URL, failed("timeout"), ScrapeOptions(timeout_s=30))
+    memory.remember(URL, outcome, ScrapeOptions(timeout_s=30))
     assert memory.answer(URL, ScrapeOptions()) is None
-    memory.remember(URL, outcome, allowed_s=30)
+    memory.remember(URL, outcome, ScrapeOptions(timeout_s=30))
     assert memory.answer(URL, ScrapeOptions()) is None
 
 
