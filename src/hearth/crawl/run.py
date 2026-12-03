@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from hearth.config import Settings
+from hearth.crawl.robots import RobotsPolicy, parse_robots
 from hearth.crawl.site_map import map_site
 from hearth.crawl.site_reader import SiteReader, normal_links, same_site
 from hearth.crawl.sitemaps import start_scope, under
@@ -20,13 +21,12 @@ from hearth.crawl.walk import (
     store_unique,
     walk_level,
 )
-from hearth.daemon.documents import scrape_page
-from hearth.daemon.robots import RobotsPolicy, parse_robots
 from hearth.engine.router import Engine
 from hearth.models import CrawlOptions, CrawlPage, CrawlResult, Document
 from hearth.output.render import allowed_roots, claim_directory, resolve_output, write_index
 from hearth.policy.gate import PolicyGate, normalize_url
 from hearth.ports import ScrapeEngine
+from hearth.reading.pages import scrape_page
 from hearth.request_context import request_scope
 
 __all__ = [

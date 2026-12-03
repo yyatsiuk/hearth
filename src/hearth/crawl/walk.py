@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from hearth.daemon.documents import save_page, scrape_page
 from hearth.models import CrawlPage, CrawlResult, Document
 from hearth.output.render import write_index
 from hearth.ports import ScrapeEngine
+from hearth.reading.pages import save_page, scrape_page
 
 if TYPE_CHECKING:
     from hearth.crawl.run import CrawlContext
