@@ -186,6 +186,17 @@ async def test_cleanup_refuses_a_different_process_with_the_same_pid(tmp_path, m
     replacement.kill.assert_not_called()
 
 
+def test_unreadable_argv_requires_confirmed_exit() -> None:
+    process = Mock(spec=psutil.Process)
+    process.cmdline.side_effect = psutil.AccessDenied(123)
+    process.status.return_value = psutil.STATUS_ZOMBIE
+    assert browser._process_profile(process) is None
+
+    process.status.return_value = psutil.STATUS_RUNNING
+    with pytest.raises(psutil.AccessDenied):
+        browser._process_profile(process)
+
+
 async def test_orphan_reaper_resolves_profile_symlinks(tmp_path, monkeypatch) -> None:
     actual = tmp_path / "actual"
     actual.mkdir()

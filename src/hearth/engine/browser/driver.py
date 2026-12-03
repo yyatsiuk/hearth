@@ -136,7 +136,17 @@ async def _bounded_close(cleanup: Coroutine[object, object, None], name: str) ->
 
 def _process_profile(process: psutil.Process) -> Path | None:
     # ps flattens argv; kernel argument boundaries preserve profile paths containing spaces.
-    args = process.cmdline()[1:]
+    try:
+        args = process.cmdline()[1:]
+    except psutil.AccessDenied:
+        # macOS can withdraw argv during exit, before the PID disappears from ps.
+        # Only a confirmed exit is safe to ignore when deciding to remove a profile.
+        for attempt in range(3):
+            if not process.is_running() or process.status() == psutil.STATUS_ZOMBIE:
+                return None
+            if attempt < 2:
+                time.sleep(0.05)
+        raise
     if any(arg.startswith("--type=") for arg in args):
         return None
     for arg in args:
