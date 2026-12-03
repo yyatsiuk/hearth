@@ -116,3 +116,71 @@ def test_a_tight_budget_never_shows_a_fee_row_without_its_condition() -> None:
         result = _reply(text, "permit renewal fee annual pass", budget)
         assert "£55" not in result or condition in result
         assert condition not in result or "£" in result
+
+
+@pytest.mark.parametrize(
+    "navigation",
+    [
+        "## Appendix A. Index\n\n**Delivery**\n\n***[Section 4.2](https://example.org/guide#wire)***",
+        "## Table of Contents\n\n### Delivery\n\n4.2",
+        "## Cross-references\n\n**Delivery**\n\n[Wire v2](#wire), [Legacy v1](#old)",
+        "## Finding a topic\n\n**Delivery**\n\nSee §§ 4.2, 5.1",
+        "## By topic\n\n**Delivery**\n\n4.2 Wire format\n\n**Storage**\n\n5.1 Disk format",
+        "## Topics\n\nDelivery:\n\n[Section 4.2](#wire)\n\nStorage:\n\n[Section 5.1](#disk)",
+    ],
+)
+def test_navigation_entries_do_not_reserve_the_field_quote(navigation: str) -> None:
+    reading = (
+        "# Manual\n\n## 4.2 Wire format\n\nDelivery uses a signed envelope."
+        "\n\n## 5.1 Disk format\n\nRecords are immutable.\n\n" + navigation
+    )
+    assert not requested_fields(blocks(reading, 500), "Manual delivery format", 500)
+
+
+@pytest.mark.parametrize(
+    ("label", "value"), [("Status", "Proposed Standard"), ("Published", "June 2022")]
+)
+def test_a_label_keeps_its_value_even_when_the_manual_also_has_an_index(
+    label: str,
+    value: str,
+) -> None:
+    text = (
+        f"# Bulletin\n\n**{label}:**\n\n{value}\n\n"
+        f"## Index\n\n**{label}**\n\n[Section 4.2](https://example.org/guide#summary)"
+    )
+    selected = requested_fields(blocks(text, 500), f"What is the {label}?", 500)
+    assert [block.text for block in selected] == [f"**{label}:**\n\n{value}"]
+
+
+@pytest.mark.parametrize(("first", "second"), [("4.2", "5.1"), ("4.2, 5.1", "5.1, 4.2")])
+def test_unheaded_locator_list_can_refer_to_just_the_numbers_of_sections(
+    first: str, second: str
+) -> None:
+    doc = (
+        "# Guide\n\n## 4.2 Delivery\n\nSigned messages arrive here."
+        "\n\n## 5.1 Storage\n\nThese records are immutable."
+        f"\n\n## Look up a topic\n\nCarriers\n\n{first}\n\nRecords\n\n{second}"
+    )
+    assert not requested_fields(blocks(doc, 500), "Which carriers deliver messages?", 500)
+
+
+def test_a_navigation_heading_can_also_contain_real_metadata() -> None:
+    text = "# Index\n\n## Publication details\n\n**Year:**\n\n2022"
+    selected = requested_fields(blocks(text, 500), "What is the year?", 500)
+    assert selected and selected[0].text.endswith("2022")
+
+
+def test_an_explicit_section_citation_can_be_a_real_field_value() -> None:
+    text = "# Contract\n\n**Governing clause:**\n\nSection 12\n\n**Notice clause:**\n\nSection 14"
+    selected = requested_fields(blocks(text, 500), "What is the governing clause?", 500)
+    assert selected and selected[0].text.endswith("Section 12")
+
+
+def test_a_number_in_a_link_destination_is_not_a_numeric_field_value() -> None:
+    text = (
+        "# Manual\n\n**Status:**\n\nProposed Standard\n\n## Browse topics"
+        "\n\nStatus\n\n[Read chapter](https://example.org/chapter4)"
+        "\n\nStorage\n\n[Read chapter](https://example.org/chapter7)"
+    )
+    selected = requested_fields(blocks(text, 500), "What is the status?", 500)
+    assert [block.text for block in selected] == ["**Status:**\n\nProposed Standard"]

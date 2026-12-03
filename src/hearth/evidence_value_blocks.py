@@ -15,6 +15,7 @@ from hearth.evidence_values import has_amount
 from hearth.passage_blocks import Block, Heading, assemble, is_list_item
 from hearth.passage_table_headers import cells
 from hearth.search.words import STOP, fold, has_unspaced, script_words, tokens
+from hearth.sections import strip_links
 
 # A pair of clocks is more specific than a decimal or a date on a news or event page.
 _NUMERAL = r"[\d\u3007零一二三四五六七八九十]{1,3}"
@@ -27,6 +28,21 @@ _RANGE = re.compile(rf"{_CLOCK}\s*{_JOIN}\s*(?:午[前後]|오[전후]|[上下]�
 _LINK = re.compile(r"\[([^\[\]\n]+)\]\(https?://[^()\s]+\)")
 _FIELD_MARKUP = " \\#:*_<>"
 _DIGIT = re.compile(r"\d")
+_NAVIGATION = re.compile(
+    r"(?:(?:appendix [a-z]|\d+(?:\.\d+)*)[.:]?\s+)?"
+    r"(?:(?:alphabetical |subject |general )?index|(?:table of )?contents|cross[- ]references)",
+    re.I,
+)
+_NUMBER = r"\d+(?:\.\d+)*"
+_SECTION_LABEL = r"(?:sections?\s+|chapters?\s+|§{1,2}\s*)"
+_SEPARATOR = r"\s*(?:[,;\u2013-]|and)\s*"
+_SECTION = re.compile(
+    rf"(?:see(?: also)?\s+)?{_SECTION_LABEL}{_NUMBER}"
+    rf"(?:{_SEPARATOR}(?:{_SECTION_LABEL})?{_NUMBER})*\.?",
+    re.I,
+)
+_LOCATOR = re.compile(rf"{_NUMBER}(?:{_SEPARATOR}{_NUMBER})*")
+_FRAGMENT_LINK = re.compile(r"\[[^\[\]\n]+\]\((?:https?://[^()\s#]+)?#[^()\s]+\)")
 
 
 def _terms(text: str) -> set[str]:
@@ -82,6 +98,47 @@ def _short_name(text: str) -> bool:
     )
 
 
+def _visible(text: str) -> str:
+    return strip_links(text) if "](" in text else text
+
+
+def _points_to_heading(text: str, targets: set[str]) -> bool:
+    label = _visible(text).strip(" \t*_`").casefold()
+    return (
+        label in targets
+        or bool(_SECTION.fullmatch(label))
+        or bool(_LOCATOR.fullmatch(label) and all(n in targets for n in re.findall(_NUMBER, label)))
+        or ("](" in text and not _FRAGMENT_LINK.sub("", text).strip(" \t*_,;"))
+    )
+
+
+def _cross_reference(page: tuple[Block, ...], i: int, targets: set[str], *, labelled: bool) -> bool:
+    value = page[i]
+    label = _visible(value.text).strip(" \t*_`").casefold()
+    if label.startswith("see ") and _SECTION.fullmatch(label):
+        return True
+    # Explicit metadata can itself cite a clause or give a numeric year, even
+    # in a publication-details subsection of a document called Index.
+    explicit_value = labelled and "](" not in value.text
+    if explicit_value and not (value.path and _NAVIGATION.fullmatch(value.path[-1].title)):
+        return False
+    navigation = any(_NAVIGATION.fullmatch(h.title) for h in value.path)
+    if navigation and _LOCATOR.fullmatch(label):
+        return True
+    # An unlabelled index repeats term/destination pairs. A single value can
+    # legitimately share a title with another section of the same document.
+    return _points_to_heading(value.text, targets) and (
+        navigation
+        or any(
+            0 <= j < len(page)
+            and page[j].path == value.path
+            and page[j].kind == "prose"
+            and _points_to_heading(page[j].text, targets)
+            for j in (i - 2, i + 2)
+        )
+    )
+
+
 def _field_value(page: tuple[Block, ...], i: int, query: str) -> bool:
     if i + 1 == len(page) or not _label(page[i].text, query):
         return False
@@ -100,13 +157,18 @@ def _field_value(page: tuple[Block, ...], i: int, query: str) -> bool:
         _label(h.title, query) and fold(h.title) != fold(page[i].text) for h in value.path
     )
     return (
-        bool(_DIGIT.search(value.text))
+        bool(_DIGIT.search(_visible(value.text)))
         or named_subject
+        or (
+            page[i].text.rstrip("* ").endswith(":")
+            and _short_name(value.text)
+            and _terms(page[i].text) == _terms(query)
+        )
         or (follows and _label(page[i + 2].text, query))
     )
 
 
-def _fields(page: tuple[Block, ...], query: str) -> Iterator[tuple[int, int]]:
+def _fields(page: tuple[Block, ...], query: str, targets: set[str]) -> Iterator[tuple[int, int]]:
     i = 0
     while i < len(page):
         start = i
@@ -119,7 +181,11 @@ def _fields(page: tuple[Block, ...], query: str) -> Iterator[tuple[int, int]]:
             yield start, end
             i = end
         elif _field_value(page, start, query):
-            yield start, i + 1
+            # Index entries can look like short fields (RFC 9110's HTTP entry).
+            if not _cross_reference(
+                page, i, targets, labelled=block.text.rstrip("* ").endswith(":")
+            ):
+                yield start, i + 1
             i += 1
         elif (
             (start == 0 or page[start - 1].path != block.path)
@@ -138,6 +204,7 @@ def _fields(page: tuple[Block, ...], query: str) -> Iterator[tuple[int, int]]:
                     _short_name(block.text) and any(_label(h.title, query) for h in block.path[:-1])
                 )
             )
+            and not _cross_reference(page, start, targets, labelled=False)
         ):
             yield start, i
 
@@ -203,7 +270,10 @@ def requested_fields(page: tuple[Block, ...], question: str, room: int) -> tuple
         return ()
     query = fold(question)
     scopes: dict[tuple[Heading, ...], set[int]] = defaultdict(set)
-    for start, end in _fields(page, query):
+    paths = {b.path for b in page}
+    titles = {h.title.casefold() for path in paths for h in path}
+    targets = titles | {t.split()[0].rstrip(".") for t in titles if re.match(r"^\d+[.\d]*\s", t)}
+    for start, end in _fields(page, query, targets):
         path = page[start].path
         under_field = path and _label(path[-1].title, query) and not _label(page[start].text, query)
         scope = path[:-1] if under_field else path
@@ -217,7 +287,7 @@ def requested_fields(page: tuple[Block, ...], question: str, room: int) -> tuple
     # A matching field in a different branch of the outline is not evidence
     # for a branch named by the question, even when the named branch lacks it.
     named: dict[tuple[Heading, ...], set[Heading]] = defaultdict(set)
-    for path in {b.path for b in page}:
+    for path in paths:
         for depth, heading in enumerate(path):
             if _label(heading.title, query):
                 named[path[:depth]].add(heading)
