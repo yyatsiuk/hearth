@@ -97,7 +97,7 @@ Production modules may import their own layer and lower layers.
 | `offers/cars/scheduler.py` | Per-request queue, host pacing, deadlines and read budgets |
 | `offers/cars/market_reads.py` | Selects and schedules market evidence for the car research paths |
 | `offers/cars/history/values.py` | Reads claim values and interprets dated auction facts |
-| `connected_browser/` | Extension and native host that read permitted pages through the user's own signed-in Chrome |
+| `connected_browser/` | Reads through the user's own signed-in Chrome (an extension and a native host): sites the user grants, or any unprotected site in any-site mode; off by default |
 | `changes/`, `engine/changes/` | Releases of a package or repository since a date, with their notes; the engine side reads registries and GitHub |
 | `fallback/` | Optional Firecrawl recovery and its credit ledger |
 | `evalkit/`, `evals/` | Eval runner, the cases, the accepted record, the search eval |
