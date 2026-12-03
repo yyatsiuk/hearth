@@ -12,8 +12,8 @@ from pydantic import ValidationError
 
 from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings
-from hearth.daemon.http import BoundedTransport
 from hearth.egress.context import cache_partition, route_partition
+from hearth.egress.http import BoundedTransport
 from hearth.models import (
     Document,
     EngineHealth,

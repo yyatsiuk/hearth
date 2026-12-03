@@ -19,7 +19,6 @@ from hearth.daemon.batch_protocol import (
     BATCH_ROW,
     batch_lines,
 )
-from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.one_shot import ServiceError, catalog_once, reply_once, request_sync
 from hearth.daemon.schemas import (
@@ -38,6 +37,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.daemon.sockets import paths
+from hearth.egress.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.tools.caller import replying
 from hearth.tools.reply import Reply, ToolCatalog

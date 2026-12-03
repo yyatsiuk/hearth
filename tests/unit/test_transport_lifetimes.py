@@ -7,10 +7,10 @@ import httpx
 import pytest
 
 from hearth.config import PolicySettings, Settings
-from hearth.daemon.transport import GuardedTransport
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.bridge_http import ProxyRequest
 from hearth.egress.errors import EgressUnavailable
+from hearth.egress.guarded import GuardedTransport
 from hearth.egress.selection import ResolvedRoute
 from hearth.egress.transport import RoutedTransport
 from hearth.policy.gate import PolicyGate
@@ -19,7 +19,7 @@ from hearth.policy.gate import PolicyGate
 async def test_idle_origins_are_bounded_without_interrupting_streams(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("hearth.daemon.transport._MAX_IDLE_ORIGINS", 2, raising=False)
+    monkeypatch.setattr("hearth.egress.guarded._MAX_IDLE_ORIGINS", 2, raising=False)
     gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
     opened: list[httpx.AsyncHTTPTransport] = []
     closed: list[httpx.AsyncHTTPTransport] = []

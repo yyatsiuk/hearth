@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from hearth.crawl.sitemap_parse import SitemapRead, SitemapStream
-from hearth.daemon.http import BODY_RULES, BodyRules, BoundedTransport
+from hearth.egress.http import BODY_RULES, BodyRules, BoundedTransport
 from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.policy.gate import PolicyGate, normalize_url
 from hearth.policy.host_pause import HostCooldown

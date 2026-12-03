@@ -10,11 +10,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from hearth.daemon.transport import GuardedTransport, LeasedStream
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import record_route
 from hearth.egress.dispatch import DISPATCH_HEADER
 from hearth.egress.errors import EgressUnavailable
+from hearth.egress.guarded import GuardedTransport, LeasedStream
 from hearth.egress.selection import ResolvedRoute, resolve_route, selected_route_name
 from hearth.engine.browser.driver import _finish_cleanup
 from hearth.policy.gate import PolicyGate

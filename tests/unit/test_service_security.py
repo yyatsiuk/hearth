@@ -8,7 +8,7 @@ from anyio._backends._asyncio import AsyncIOBackend
 from hearth.config import PolicySettings, Settings
 from hearth.crawl.run import SiteReader
 from hearth.daemon.logging import JsonFormatter
-from hearth.daemon.transport import GuardedTransport
+from hearth.egress.guarded import GuardedTransport
 from hearth.policy.gate import PolicyGate
 
 
