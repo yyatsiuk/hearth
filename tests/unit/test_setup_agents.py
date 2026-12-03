@@ -62,3 +62,23 @@ def test_doctor_names_a_set_the_home_pins_only_when_it_is_not_the_default(
     assert setup_agents.pinned_set(Settings().mcp) == (
         f"[mcp] tools in {config} pins the all tool set; the default is core"
     )
+
+
+def _symlinked_home(tmp_path: Path) -> Path:
+    real = tmp_path / "real-parent"
+    (real / "hearth").mkdir(parents=True)
+    alias = tmp_path / "linked-parent"
+    alias.symlink_to(real, target_is_directory=True)
+    return alias / "hearth"
+
+
+def test_agent_entries_keep_the_symlinked_home_spelling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
+
+    home = _symlinked_home(tmp_path)
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    for name in ("Claude Code", "Codex"):
+        entry = setup_agents._entry(setup_agents.Agent(name, tmp_path / "unused"))
+        assert entry["env"] == {"HEARTH_HOME": str(home)}
