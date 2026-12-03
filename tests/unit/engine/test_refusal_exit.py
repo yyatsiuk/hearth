@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine import refusal_exit
+from hearth.engine.ladder import refusal_exit
 from hearth.models import BlockInfo, Document
 
 

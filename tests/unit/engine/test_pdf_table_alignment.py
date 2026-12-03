@@ -1,7 +1,7 @@
 """A drawn separator is not necessarily a column boundary or a row boundary."""
 
-from hearth.engine.pdf import read_pdf
-from hearth.passages import select
+from hearth.answers.passages.select import select
+from hearth.engine.pdf.reader import read_pdf
 from tests.support.pdf_builder import PdfBuilder
 from tests.unit.engine.test_pdf_outline_tables import resource
 

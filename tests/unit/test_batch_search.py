@@ -7,11 +7,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
 import hearth.search as search_module
-from hearth import mcp_server
 from hearth.config import SearchSettings
 from hearth.daemon.schemas import BatchSearchRequest
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
-from hearth.output import render_batch_search
+from hearth.output.render import render_batch_search
 from hearth.search import SearxngClient
 from hearth.search.budget import bound_batch_response
 from tests.support.reply_service import installed_replies

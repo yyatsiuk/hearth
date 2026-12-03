@@ -5,11 +5,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from hearth.cars.contracts import CarQuery
-from hearth.cars.cost import service
-from hearth.cars.cost.economy import Selection
-from hearth.cars.cost.models import Assumptions, Vehicle
 from hearth.daemon import offer_depreciation
+from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars.cost import service
+from hearth.offers.cars.cost.economy import Selection
+from hearth.offers.cars.cost.models import Assumptions, Vehicle
 
 _QUERY = CarQuery(kind="value", topic="ownership_cost", make="Example", model="One")
 _VEHICLE = Vehicle(year=2024, make="Example", model="One")

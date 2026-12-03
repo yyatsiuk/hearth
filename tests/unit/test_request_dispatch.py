@@ -10,10 +10,10 @@ import pytest
 from playwright.async_api import Error, Page
 
 from hearth.config import HostPolicy
-from hearth.engine.browser_fetch import BrowserFetch
-from hearth.engine.direct import DirectClient
-from hearth.policy import PolicyGate
-from hearth.request_budget import network_slot
+from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.direct.client import DirectClient
+from hearth.policy.gate import PolicyGate
+from hearth.reading.request_budget import network_slot
 from tests.unit.test_request_admission import settings
 
 
@@ -178,7 +178,7 @@ async def test_overlapping_main_document_admissions_release_every_host_slot(
         leases.append(lease)  # Keeps collection from releasing what the reader dropped.
         return lease
 
-    monkeypatch.setattr("hearth.engine.browser_fetch.network_slot", kept)
+    monkeypatch.setattr("hearth.engine.browser.fetch.network_slot", kept)
     reader = _reader(gate)
 
     class Session:

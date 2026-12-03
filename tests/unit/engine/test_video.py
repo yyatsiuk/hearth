@@ -16,9 +16,9 @@ from unittest.mock import AsyncMock, Mock
 import psutil
 import pytest
 
-from hearth.engine import video
-from hearth.engine.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
-from hearth.engine.video import choose_track, failure, handles
+from hearth.engine.video import reader as video
+from hearth.engine.video.reader import choose_track, failure, handles
+from hearth.engine.video.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
 from hearth.worker_process import worker_output
 from tests.support.engine_defaults import SchemeGate
 
@@ -368,7 +368,7 @@ async def test_engine_reads_video_pages_through_admission_and_cache(
 ) -> None:
     from hearth.config import PolicySettings, Settings  # noqa: PLC0415
     from hearth.engine import Engine  # noqa: PLC0415
-    from hearth.policy import PolicyGate  # noqa: PLC0415
+    from hearth.policy.gate import PolicyGate  # noqa: PLC0415
 
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     calls: list[str] = []

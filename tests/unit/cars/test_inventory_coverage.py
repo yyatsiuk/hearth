@@ -6,14 +6,14 @@ from datetime import UTC, datetime
 import pytest
 from tests.unit.cars.test_listing_view import _listing, _render
 
-from hearth.cars.contracts import Batch, CarQuery, ReadTarget, report_json
-from hearth.cars.marketplaces.listings import listings
-from hearth.cars.marketplaces.structured import InventoryDocument, project
-from hearth.cars.registry import providers
-from hearth.cars.render import render
-from hearth.cars.service import research
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
+from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget, report_json
+from hearth.offers.cars.marketplaces.listings import listings
+from hearth.offers.cars.marketplaces.structured import InventoryDocument, project
+from hearth.offers.cars.registry import providers
+from hearth.offers.cars.render import render
+from hearth.offers.cars.service import research
 
 
 async def test_unsupported_market_is_not_an_empty_search() -> None:

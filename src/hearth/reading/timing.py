@@ -1,0 +1,223 @@
+"""Monotonic timing for the reader queue and requests made to the site."""
+
+import time
+from asyncio import CancelledError, get_running_loop
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from hearth.tools.caller import arg, command, scrape_step, sizing, words
+
+if TYPE_CHECKING:
+    from hearth.models import Document
+
+HOST_QUEUE = "host_queue"
+READER_QUEUE = "reader_queue"
+NOT_STARTED = "not_started"
+
+
+class Span:
+    def __init__(self, parent: "Span | None" = None) -> None:
+        # A parent span runs whenever this one does: the union of several waits.
+        self._parent = parent
+        self._active = 0
+        self._started_at: float | None = None
+        self._elapsed = 0.0
+        self._interrupted = False
+
+    @property
+    def started(self) -> bool:
+        return self._started_at is not None
+
+    @property
+    def pending_at_deadline(self) -> bool:
+        return bool(self._active) or self._interrupted
+
+    @property
+    def seconds(self) -> float:
+        if self._active:
+            assert self._started_at is not None
+            return self._elapsed + time.monotonic() - self._started_at
+        return self._elapsed
+
+    def start(self) -> None:
+        if not self._active:
+            self._started_at = time.monotonic()
+        self._active += 1
+        if self._parent is not None:
+            self._parent.start()
+
+    def stop(self) -> None:
+        self._active -= 1
+        if not self._active:
+            assert self._started_at is not None
+            self._elapsed += time.monotonic() - self._started_at
+        if self._parent is not None:
+            self._parent.stop()
+
+    @contextmanager
+    def measure(self) -> Iterator[None]:
+        self.start()
+        try:
+            yield
+        except (CancelledError, TimeoutError):
+            self._interrupted = True
+            raise
+        finally:
+            self.stop()
+
+
+class ReadTiming:
+    def __init__(self, *, call_deadline: float | None = None) -> None:
+        self.call_deadline = call_deadline
+        self.retained_document: Document | None = None
+        self.retain_refusal: Callable[[Document], None] | None = None
+        self.started_at = time.monotonic()
+        # Time in hearth's own queues: a reader, host admission, a host's or an API's pacing.
+        self.queue = Span()
+        self.reader = Span(self.queue)
+        self.host = Span(self.queue)
+        self.site = Span()
+        self.admitted = False
+        self.queue_host: str | None = None
+        # What the page showed when the read ran out of time (engine/ladder/still_loading.py).
+        self.seen: str | None = None
+        self._host_admission: tuple[float, float] | None = None
+        self._wait_starts: list[float] = []
+
+    @contextmanager
+    def host_admission(self, url: str) -> Iterator[float | None]:
+        """Measure admission and record when a wait for the evidence host began."""
+        waiting_since = (
+            get_running_loop().time()
+            if self.queue_host is not None and _hostname(url) == self.queue_host
+            else None
+        )
+        if waiting_since is not None:
+            self._wait_starts.append(waiting_since)
+        try:
+            with self.host.measure():
+                yield waiting_since
+        finally:
+            if waiting_since is not None:
+                self._wait_starts.remove(waiting_since)
+
+    def record_admission(self, waiting_since: float | None) -> None:
+        self.admitted = True
+        if waiting_since is not None and self._host_admission is None:
+            self._host_admission = (waiting_since, get_running_loop().time())
+
+    @property
+    def reached_queue_host(self) -> bool:
+        return self._host_admission is not None
+
+    def queued_behind(self, first_read_at: float, cutoff: float) -> bool:
+        """At the cutoff, was this result at its own host's gate or admitted late?"""
+        if self._host_admission is not None:
+            waiting_since, admitted_at = self._host_admission
+            return waiting_since <= cutoff and admitted_at > first_read_at
+        return any(start <= cutoff for start in self._wait_starts)
+
+    def unrequested(self) -> str | None:
+        """An unfinished admission wait before any transport reached a host slot."""
+        # Some transports (for example a subprocess) have no measured site span.
+        if self.admitted or self.site.started:
+            return None
+        if self.host.pending_at_deadline:
+            return HOST_QUEUE
+        return READER_QUEUE if self.reader.pending_at_deadline else None
+
+    def describe(self, reason: str) -> str:
+        return f"{reason} ({self.detail()})"
+
+    def mostly_host_wait(self) -> bool:
+        elapsed = time.monotonic() - self.started_at
+        # Concurrent requests can overlap the host wait. Do not blame the queue if
+        # more time was spent talking to the site than waiting for a turn.
+        return self.host.seconds > elapsed / 2 and self.host.seconds > self.site.seconds
+
+    def describe_timeout(self, reason: str) -> str:
+        if self.mostly_host_wait():
+            reason = (
+                "Read timed out: most of the time was spent waiting for hearth's turn on this host"
+            )
+        return self.describe(reason)
+
+    def detail(self) -> str:
+        text = f"reader wait {self.reader.seconds:.1f} s"
+        if self.host.seconds >= 0.05:
+            text += f", host wait {self.host.seconds:.1f} s"
+        return f"{text}, site {self.site.seconds:.1f} s"
+
+
+def _hostname(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+
+
+_MORE_TIME = "allow more time with timeout_s (CLI --timeout), up to 120 s"
+_MEMORY = " An immediate retry answers from memory for two minutes; fresh=true asks again."
+
+
+def timeout_hint(*, outline: bool = False) -> str:
+    if sizing():
+        return _MORE_TIME
+    if not outline and command() not in {"scrape", "outline"}:
+        return "read with " + scrape_step("timeout_s=120", "--timeout 120")
+    return f"allow more time with {arg('timeout_s')}, up to 120 s"
+
+
+def render_step(suggestion: str, *, outline: bool) -> str:
+    # These are hearth's generated BlockInfo suggestions, also found in older cache entries.
+    lead, unlock, rest = suggestion.partition("`hearth unlock ")
+    if unlock:
+        cli = lead.replace("ask the user to run ", "run ").replace("Ask the user to run ", "Run ")
+        suggestion = words(lead, cli) + unlock + rest
+    if suggestion.startswith("For matching rows, "):
+        if command() == "batch_scrape" and "save_to" in suggestion:
+            return (
+                f"For matching rows, pass {arg('query')} with row values and an exact column name."
+            )
+        if command() == "scrape" and "out_dir" in suggestion:
+            return f"For matching rows, pass {arg('query')}."
+        if command() in {"scrape", "batch_scrape"}:
+            for name in ("out_dir", "save_to", "section", "query"):
+                suggestion = suggestion.replace(name, arg(name))
+            return suggestion
+        return (
+            "For matching rows, use "
+            + scrape_step('query="ROW COLUMN"', '--query "ROW COLUMN"')
+            + "."
+        )
+    fresh = words("fresh=true", "--fresh")
+    if not outline and command() not in {"outline", "scrape"}:
+        fresh = scrape_step("fresh=true", "--fresh")
+        suggestion = suggestion.replace(_MEMORY, f" Cached for two minutes. Retry with {fresh}.")
+    return suggestion.replace(_MORE_TIME, timeout_hint(outline=outline)).replace(
+        "fresh=true asks", fresh + " asks"
+    )
+
+
+def timeout_step(timing: ReadTiming | None, *, remembered: bool = False) -> str:
+    """What a timeout saw and what is worth trying (docs/DESIGN.md section 5, Wording)."""
+    memory = _MEMORY if remembered else ""
+    if timing is not None:
+        if timing.mostly_host_wait():
+            return "Wait for this host's queue to clear or send fewer requests at once." + memory
+        if timing.seen == "no_response":
+            return "The site sent no response in time; use another source." + memory
+        if timing.seen == "no_text":
+            return (
+                "The page was still loading and showed no text; use another source, or "
+                f"{_MORE_TIME}." + memory
+            )
+    return f"The page did not finish in time; use another source, or {_MORE_TIME}." + memory
+
+
+# Bound just the wait to enter a transport's existing network_slot(url) context manager.
+host_wait_deadline: ContextVar[float | None] = ContextVar("hearth_host_wait_deadline", default=None)
+timing_scope: ContextVar[ReadTiming | None] = ContextVar("hearth_read_timing", default=None)

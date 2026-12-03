@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 
 from hearth.engine.http_first.record import host_of
-from hearth.throttle import QUIET_S
+from hearth.policy.throttle import QUIET_S
 
 # The plain readings' reasons (checks.plain_verdict) that say the site wants a browser.
 # A rate limit is not one: the same plain request may be answered after it.

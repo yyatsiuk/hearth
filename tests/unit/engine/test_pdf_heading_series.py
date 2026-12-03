@@ -2,8 +2,8 @@
 
 import pytest
 
-from hearth.engine.pdf import read_pdf
-from hearth.sections import sections
+from hearth.engine.pdf.reader import read_pdf
+from hearth.output.sections import sections
 from tests.support.pdf_builder import PdfBuilder
 from tests.unit.engine.test_pdf_outline_tables import resource
 

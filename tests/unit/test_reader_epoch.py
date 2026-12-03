@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth import cache
+from hearth.cache import store as cache
 
 
 def test_installed_reader_inputs_produce_an_epoch() -> None:
@@ -14,13 +14,13 @@ def test_installed_reader_inputs_produce_an_epoch() -> None:
 @pytest.mark.parametrize(
     "reader_input",
     [
-        "engine/ad_hosts.txt",
-        "engine/abstract_access_phrases.txt",
-        "sections.py",
-        "passage_table_headers.py",
-        "data_tree.py",
-        "cache_inputs.py",
-        "availability/public_page.py",
+        "engine/browser/ad_hosts.txt",
+        "output/abstract_access_phrases.txt",
+        "output/sections.py",
+        "answers/passages/table_headers.py",
+        "structured/tree.py",
+        "cache/inputs.py",
+        "offers/availability/public_page.py",
     ],
 )
 def test_epoch_tracks_reader_inputs(
@@ -30,12 +30,13 @@ def test_epoch_tracks_reader_inputs(
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("original")
-    monkeypatch.setattr(cache, "__file__", str(tmp_path / "cache.py"))
+    monkeypatch.setattr(cache, "__file__", str(tmp_path / "cache/store.py"))
     # Recompute as a new daemon would, without replacing the process-wide cached value.
     epoch = cache.reader_epoch.__wrapped__
     baseline = epoch()
     assert baseline != "unknown"
-    (tmp_path / "cli.py").write_text("changed")
+    (tmp_path / "cli").mkdir()
+    (tmp_path / "cli/__init__.py").write_text("changed")
     assert epoch() == baseline
     (tmp_path / reader_input).write_text("changed")
     assert epoch() != baseline

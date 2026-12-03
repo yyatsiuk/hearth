@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.document_output import render_document, render_header
-from hearth.engine.checks import passable
-from hearth.engine.direct import RawResource
+from hearth.engine.detect.checks import passable
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.static_html import read_html
 from hearth.engine.http_first.extract import read_plain
-from hearth.engine.static_html import read_html
 from hearth.models import Document, ScrapeOptions
+from hearth.output.document import render_document, render_header
 
 URL = "https://example.com/news/bridge"
 

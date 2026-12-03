@@ -2,17 +2,17 @@ from pathlib import Path
 
 import pytest
 
-from hearth import doctor
 from hearth.config import Settings
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser import presence, quota
 from hearth.connected_browser.install import install, installation_state, stage_path
 from hearth.connected_browser.protocol import Hello, Profile
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
 from hearth.daemon.client import ServiceClient
-from hearth.daemon.paths import paths
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
+from hearth.setup import doctor
 
 SITE = "https://example-forum.com"
 
@@ -207,7 +207,7 @@ def test_access_toggle_preserves_other_settings_and_fingerprint(
 ) -> None:
     from typer.testing import CliRunner  # noqa: PLC0415
 
-    from hearth import browser_cli  # noqa: PLC0415
+    from hearth.connected_browser import cli as browser_cli  # noqa: PLC0415
 
     home = tmp_path / "hearth"
     home.mkdir()

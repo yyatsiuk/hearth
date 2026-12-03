@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from hearth.engine.direct import RawResource
-from hearth.engine.pdf import PDF_PAGE_CAP, read_pdf
+from hearth.engine.direct.client import RawResource
+from hearth.engine.pdf.reader import PDF_PAGE_CAP, read_pdf
 from tests.support.pdf_builder import PdfBuilder, remapped_text_pdf
 
 

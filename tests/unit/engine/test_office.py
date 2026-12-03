@@ -9,9 +9,9 @@ from openpyxl import Workbook
 from pptx import Presentation
 from pptx.util import Inches
 
-from hearth.engine.direct import RawResource
-from hearth.engine.office import OfficeTooLarge, check_expansion
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
+from hearth.engine.office.reader import OfficeTooLarge, check_expansion
 
 
 def _raw(body: bytes, content_type: str = "application/octet-stream") -> RawResource:
@@ -58,7 +58,7 @@ def test_decks_read_as_slide_sections_with_tables_and_notes() -> None:
 
 
 def test_sheets_read_as_bounded_tables(monkeypatch) -> None:
-    monkeypatch.setattr("hearth.engine.office.MAX_ROWS", 3)
+    monkeypatch.setattr("hearth.engine.office.reader.MAX_ROWS", 3)
     book = Workbook()
     sheet = book.active
     sheet.title = "Sales"
@@ -112,7 +112,7 @@ def test_sheets_without_a_dimension_record_still_read() -> None:
 
 
 def test_wide_sheets_say_what_was_left_out(monkeypatch) -> None:
-    monkeypatch.setattr("hearth.engine.office.MAX_COLUMNS", 2)
+    monkeypatch.setattr("hearth.engine.office.reader.MAX_COLUMNS", 2)
     book = Workbook()
     book.active.append(["a", "b", "c", "d"])
     buffer = io.BytesIO()

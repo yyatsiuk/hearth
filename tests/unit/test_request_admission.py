@@ -13,12 +13,12 @@ from playwright.async_api import BrowserContext, Page
 
 from hearth.config import BrowserSettings, HostPolicy, PolicySettings, Settings
 from hearth.engine import Engine
-from hearth.engine.browser import ChromeManager
-from hearth.engine.browser_fetch import BrowserFetch
-from hearth.engine.direct import DirectClient
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.direct.client import DirectClient
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
-from hearth.request_budget import RequestBudget
+from hearth.policy.gate import PolicyGate
+from hearth.reading.request_budget import RequestBudget
 from hearth.request_context import request_scope
 from tests.support.engine_defaults import NullCache
 

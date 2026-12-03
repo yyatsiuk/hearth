@@ -1,0 +1,193 @@
+"""Preview and add only Hearth's user-level MCP registration."""
+
+import json
+import os
+import shutil
+import sys
+import tomllib
+from collections.abc import Callable, MutableMapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import tomlkit
+
+from hearth.config import MCPSettings, hearth_home
+from hearth.setup.config import ConfigFile
+from hearth.tools.sets import DEFAULT_TOOL_SET, TOOL_SETS
+
+
+@dataclass(frozen=True)
+class Agent:
+    name: str
+    path: Path
+    command: str | None = None
+    bundle: str | None = None
+
+    @property
+    def detected(self) -> bool:
+        return (
+            self.path.exists()
+            or (self.command is not None and shutil.which(self.command) is not None)
+            or (
+                sys.platform == "darwin"
+                and self.bundle is not None
+                and (Path("/Applications") / self.bundle).is_dir()
+            )
+        )
+
+
+def _clients(root: Path) -> tuple[Agent, ...]:
+    codex = Path(os.environ.get("CODEX_HOME") or root / ".codex").expanduser()
+    claude = (
+        Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser()
+        if "CLAUDE_CONFIG_DIR" in os.environ
+        else root
+    )
+    return (
+        Agent("Claude Code", claude / ".claude.json", "claude"),
+        Agent("Cursor", root / ".cursor/mcp.json", "cursor", "Cursor.app"),
+        Agent(
+            "Claude Desktop",
+            root / "Library/Application Support/Claude/claude_desktop_config.json",
+            bundle="Claude.app",
+        ),
+        Agent("Codex", codex / "config.toml", "codex"),
+    )
+
+
+def _entry(agent: Agent) -> dict[str, object]:
+    # Keep uv's stable launcher path, including its symlink after an upgrade.
+    # No --tools argument: the home's mcp.tools setting stays in charge of the default.
+    entry: dict[str, object] = {"command": str(Path(sys.argv[0]).absolute()), "args": ["mcp"]}
+    if agent.name == "Claude Code":
+        entry["type"] = "stdio"
+    if agent.name == "Codex":
+        entry.update(startup_timeout_sec=15, tool_timeout_sec=150)
+    if "HEARTH_HOME" in os.environ:
+        entry["env"] = {"HEARTH_HOME": str(hearth_home().resolve())}
+    return entry
+
+
+def _read(config: ConfigFile, agent: Agent) -> tuple[MutableMapping[str, object], str]:
+    if agent.name == "Codex":
+        return config.toml(), "mcp_servers"
+    try:
+        data = json.loads(config.original) if config.original is not None else {}
+    except (UnicodeError, ValueError):
+        raise ValueError(f"Fix invalid JSON in {config.path} and retry.") from None
+    if not isinstance(data, dict):
+        raise ValueError(f"Use a JSON object in {config.path}.")
+    return data, "mcpServers"
+
+
+def _servers(doc: MutableMapping[str, object], key: str) -> MutableMapping[str, object]:
+    servers = doc.get(key, {})
+    if not isinstance(servers, MutableMapping):
+        raise ValueError(f"Use a table or object for {key}.")
+    return servers
+
+
+def _save_registration(
+    config: ConfigFile,
+    agent: Agent,
+    emit: Callable[[str], None],
+    answer: Callable[[str], str] | None,
+) -> None:
+    doc, key = _read(config, agent)
+    servers = _servers(doc, key)
+    if "hearth" in servers:
+        emit(f"{agent.name} already has a Hearth entry in {agent.path}.")
+        return
+    entry = _entry(agent)
+    preview = {key: {"hearth": entry}}
+    emit(f"Add this Hearth entry for {agent.name}?")
+    emit(
+        (
+            tomlkit.dumps(preview) if agent.name == "Codex" else json.dumps(preview, indent=2)
+        ).rstrip()
+    )
+    emit(str(agent.path))
+    if answer is not None and answer("Save this change? [y/N] ").strip().lower() in {"y", "yes"}:
+        if key not in doc:
+            doc[key] = {}
+        _servers(doc, key)["hearth"] = entry
+        output = (
+            tomlkit.dumps(doc)
+            if agent.name == "Codex"
+            else json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+        )
+        config.write(output.encode())
+        emit(f"Registered Hearth for {agent.name}. Open a new agent session.")
+
+
+def _registered_set(entry: object, default: MCPSettings) -> str:
+    if not isinstance(entry, MutableMapping):
+        raise ValueError("Invalid registration")
+    if entry.get("enabled") is False:
+        return "disabled"
+    if "url" in entry:
+        return "unavailable (remote server)"
+    args = entry.get("args", [])
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        raise ValueError("Invalid registration arguments")
+    selected = None
+    for i, arg in enumerate(args):
+        if arg == "--tools":
+            selected = args[i + 1] if i + 1 < len(args) else ""
+        elif arg.startswith("--tools="):
+            selected = arg.partition("=")[2]
+    if selected is not None:
+        return selected if selected in TOOL_SETS else "unavailable (invalid --tools)"
+    env = entry.get("env", {})
+    if not isinstance(env, MutableMapping):
+        raise ValueError("Invalid registration environment")
+    override = env.get("HEARTH_MCP__TOOLS", os.getenv("HEARTH_MCP__TOOLS"))
+    if override is not None:
+        return MCPSettings.model_validate({"tools": override}).tools
+    home = env.get("HEARTH_HOME")
+    if isinstance(home, str) and Path(home).expanduser() != hearth_home():
+        config = ConfigFile.read(Path(home).expanduser() / "config.toml")
+        data = tomllib.loads((config.original or b"").decode())
+        return MCPSettings.model_validate(data.get("mcp", {})).tools
+    return default.tools
+
+
+def pinned_set(mcp: MCPSettings) -> str | None:
+    """One line when this home's settings select a set other than the default, else None."""
+    if "tools" not in mcp.model_fields_set or mcp.tools == DEFAULT_TOOL_SET:
+        return None
+    where = (
+        "HEARTH_MCP__TOOLS"
+        if "HEARTH_MCP__TOOLS" in os.environ
+        else f"[mcp] tools in {hearth_home() / 'config.toml'}"
+    )
+    return f"{where} pins the {mcp.tools} tool set; the default is {DEFAULT_TOOL_SET}"
+
+
+def registered_tool_sets(root: Path, default: MCPSettings) -> list[tuple[str, str]]:
+    """Describe the user registrations supported by setup without running them."""
+    result = []
+    for agent in _clients(root):
+        try:
+            doc, key = _read(ConfigFile.read(agent.path), agent)
+            servers = _servers(doc, key)
+            if "hearth" in servers:
+                result.append((agent.name, _registered_set(servers["hearth"], default)))
+        except (OSError, ValueError):
+            result.append((agent.name, "unavailable (configuration could not be read)"))
+    return result
+
+
+def offer_registration(
+    root: Path, emit: Callable[[str], None], answer: Callable[[str], str] | None
+) -> None:
+    found = [agent for agent in _clients(root) if agent.detected]
+    if not found:
+        emit("Agent connection is optional. Configure your MCP client to run hearth mcp.")
+    for agent in found:
+        try:
+            _save_registration(ConfigFile.read(agent.path), agent, emit, answer)
+        except EOFError:
+            return
+        except (OSError, ValueError) as exc:
+            emit(f"{agent.name} registration skipped. {exc}")

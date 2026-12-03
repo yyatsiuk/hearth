@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 from hearth.engine.adapters.common import document
 from hearth.engine.adapters.readme_html import readme_markdown
 from hearth.engine.adapters.source import close_fences, split_front_matter
-from hearth.engine.markdown import fence
+from hearth.engine.extract.markdown import fence
 from hearth.models import Document, ScrapeOptions
 
 

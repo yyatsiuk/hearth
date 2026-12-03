@@ -14,7 +14,7 @@ from unittest.mock import patch
 from research_cases import fingerprint, tasks
 
 from hearth.daemon.client import ServiceClient
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.models import Frozen
 
 

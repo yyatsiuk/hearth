@@ -12,9 +12,9 @@ from hearth.engine.adapters import huggingface
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.fetch import FetchContext, fetch
 from hearth.engine.adapters.huggingface import Card
-from hearth.engine.direct import DirectClient, RawResource
+from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.models import ScrapeOptions
-from hearth.sections import sections
+from hearth.output.sections import sections
 from tests.support.engine_defaults import SchemeGate
 
 MODEL = {

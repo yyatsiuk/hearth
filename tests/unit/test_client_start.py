@@ -28,7 +28,7 @@ def _modules_after(code: str, *args: str) -> set[str]:
 
 
 def loaded(module: str, *unneeded: str) -> set[str]:
-    watch = {"playwright", "hearth.engine.router", "hearth.engine.snapshot", *unneeded}
+    watch = {"playwright", "hearth.engine.router", "hearth.engine.snapshot.page", *unneeded}
     return _modules_after(f"import {module}").intersection(watch)
 
 
@@ -38,21 +38,21 @@ _READERS = {
     "hearth.search",
     "hearth.engine.direct",
     "hearth.engine.router",
-    "hearth.engine.snapshot",
-    "hearth.document_output",
-    "hearth.output",
-    "hearth.passages",
+    "hearth.engine.snapshot.page",
+    "hearth.output.document",
+    "hearth.output.render",
+    "hearth.answers.passages.select",
     "hearth.daemon.app",
-    "hearth.daemon.reads",
-    "hearth.cars.reader",
-    "hearth.cars.registry",
-    "hearth.availability",
+    "hearth.daemon.scrape_call",
+    "hearth.offers.cars.reader",
+    "hearth.offers.cars.registry",
+    "hearth.offers.availability.reader",
     "hearth.daemon.tool_handlers",
     "hearth.daemon.library_tools",
     "hearth.library.sync",
     "hearth.changes.render",
-    "hearth.evidence_client",
-    "hearth.stats",
+    "hearth.answers.evidence.client",
+    "hearth.daemon.stats",
 }
 
 
@@ -116,11 +116,11 @@ def test_sending_a_cli_request_does_not_load_the_readers(args: tuple[str, ...]) 
 
 def test_the_mcp_server_starts_without_the_readers() -> None:
     _check_client(
-        _modules_after("import hearth.mcp_server"),
+        _modules_after("import hearth.mcp.server"),
         32,
         "httpx",
-        "hearth.cars",
-        "hearth.availability",
+        "hearth.offers.cars",
+        "hearth.offers.availability",
     )
 
 
@@ -129,7 +129,7 @@ def test_listing_tools_without_a_daemon_does_not_load_the_handlers(tool_set: str
     # Run the CLI and exercise its discovery callback without a persistent stdio session.
     setup = """
 import asyncio, sys
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 names = set()
 def list_once(*, transport):
     assert transport == "stdio"
@@ -182,8 +182,8 @@ def test_packaged_catalog_matches_generated_definitions_and_revision(
     setup = "" if offers else "import tests.support.without_offers\n"
     code = """
 from hearth.daemon.tool_registry import catalog
-from hearth.mcp_server import packaged_catalog
-from hearth.tool_sets import TOOL_SETS
+from hearth.mcp.server import packaged_catalog
+from hearth.tools.sets import TOOL_SETS
 
 for tool_set in TOOL_SETS:
     fallback = packaged_catalog(tool_set).model_dump_json()
@@ -246,5 +246,5 @@ def test_the_engine_is_still_importable_from_its_package() -> None:
 
 
 def test_setup_and_doctor_defer_playwright_until_needed() -> None:
-    for module in ("hearth.setup", "hearth.doctor", "hearth.browser_cli"):
+    for module in ("hearth.setup.plan", "hearth.setup.doctor", "hearth.connected_browser.cli"):
         assert not loaded(module)

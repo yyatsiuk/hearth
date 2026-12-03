@@ -4,10 +4,10 @@ import asyncio
 from contextlib import nullcontext
 
 from hearth.config import PolicySettings, Settings
-from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, DocStats, Document, ScrapeOptions
-from hearth.policy import PolicyGate
-from hearth.request_budget import RequestBudget, network_slot
+from hearth.policy.gate import PolicyGate
+from hearth.policy.host_pause import HostCooldown
+from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.request_context import current_job, standing_in
 from tests.support.fake_engine import page
 

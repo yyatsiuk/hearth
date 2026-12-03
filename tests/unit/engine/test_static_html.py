@@ -2,8 +2,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.direct import RawResource
-from hearth.engine.static_html import read_html
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.static_html import read_html
 from hearth.models import ScrapeOptions
 
 _URL = "https://example.org/release/"

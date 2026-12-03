@@ -23,8 +23,7 @@ from hearth.egress.context import cache_partition, route_partition
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.changes.assemble import Notes, github_report, registry_report, start_of
 from hearth.engine.changes.changelogs import FILE_CAP, FileResult, expand
-from hearth.engine.changes.prereleases import inherit, preview_start
-from hearth.engine.changes.registry import (
+from hearth.engine.changes.indexes import (
     PYPI_INDEX_ACCEPT,
     Package,
     github_repo,
@@ -36,6 +35,7 @@ from hearth.engine.changes.registry import (
     pypi_index_url,
     pypi_metadata_url,
 )
+from hearth.engine.changes.prereleases import inherit, preview_start
 from hearth.engine.changes.releases import (
     GitHubRelease,
     next_page,
@@ -44,9 +44,9 @@ from hearth.engine.changes.releases import (
     releases_url,
 )
 from hearth.engine.changes.tags import TagFailure, recover_tags
-from hearth.engine.direct import BodyTooLarge
-from hearth.policy import PolicyGate
-from hearth.request_budget import RequestBudget
+from hearth.engine.direct.client import BodyTooLarge
+from hearth.policy.gate import PolicyGate
+from hearth.reading.request_budget import RequestBudget
 
 log = logging.getLogger(__name__)
 

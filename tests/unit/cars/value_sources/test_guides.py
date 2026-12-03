@@ -5,9 +5,9 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.cars.contracts import Batch, CarQuery, ReadTarget, Row
-from hearth.cars.registry import providers
 from hearth.models import Document
+from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget, Row
+from hearth.offers.cars.registry import providers
 
 BY_KEY = {p.key: p for p in providers()}
 KBB = "https://www.kbb.com/toyota/camry/2020/"

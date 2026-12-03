@@ -7,10 +7,11 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from typer.testing import CliRunner
 
-from hearth import cli, mcp_server
-from hearth.availability import render_lookup
+from hearth import cli
 from hearth.daemon.schemas import ScrapeRequest
+from hearth.mcp import server as mcp_server
 from hearth.models import Document
+from hearth.offers.availability import render_lookup
 from tests.support.reply_service import installed_replies
 from tests.unit.test_availability_options import card, lookup, sample
 
@@ -97,7 +98,7 @@ async def test_travel_reply_is_identical_through_offers_and_aliases(
         return doc
 
     installed_replies(monkeypatch, scrape=scrape)
-    monkeypatch.setattr("hearth.document_output.secrets.token_hex", lambda size: "0" * (size * 2))
+    monkeypatch.setattr("hearth.output.document.secrets.token_hex", lambda size: "0" * (size * 2))
     arguments = trip.model_dump(mode="json", exclude_unset=True)
     original = await mcp_server.server.call_tool("availability", arguments)
     offers = await mcp_server.server.call_tool("offers", arguments)

@@ -4,9 +4,9 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.jobs.pay import meets, midpoint, parse_pay, top
-from hearth.jobs.pay_words import stated_pay
-from hearth.jobs.text import employer_key, shows, title_key, title_matches
+from hearth.offers.jobs.pay import meets, midpoint, parse_pay, top
+from hearth.offers.jobs.pay_words import stated_pay
+from hearth.offers.jobs.text import employer_key, shows, title_key, title_matches
 
 
 @pytest.mark.parametrize(

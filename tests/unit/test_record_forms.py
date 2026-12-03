@@ -4,11 +4,11 @@ from datetime import date
 
 import pytest
 
-from hearth.evidence import render
-from hearth.evidence_official import PRIMARY_MARK
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.official import PRIMARY_MARK
+from hearth.answers.records.civic import uscis_fees
+from hearth.answers.records.forms import form_sections
 from hearth.models import SearchResponse, SearchResult
-from hearth.record_forms import form_sections
-from hearth.records_civic import uscis_fees
 from tests.support.fake_engine import page
 
 URL = "https://www.uscis.gov/sites/default/files/document/forms/g-1055.pdf"

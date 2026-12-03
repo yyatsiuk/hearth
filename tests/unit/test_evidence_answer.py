@@ -13,7 +13,7 @@ import pytest
 import uvicorn
 
 import hearth.daemon.app as app_module
-from hearth import evidence_client
+from hearth.answers.evidence import client as evidence_client
 from hearth.config import EvidenceEarlySettings, PolicySettings, SearchSettings, Settings
 from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import (

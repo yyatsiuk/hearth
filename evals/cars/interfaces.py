@@ -8,11 +8,11 @@ from unittest.mock import patch
 from mcp.types import TextContent
 from typer.testing import CliRunner
 
-from hearth.cars.contracts import CarQuery, Report, report_json
-from hearth.cars.render import render
 from hearth.cli import app
-from hearth.daemon.reply_protocol import Reply, ReplyCall
-from hearth.mcp_server import server
+from hearth.mcp.server import server
+from hearth.offers.cars.contracts import CarQuery, Report, report_json
+from hearth.offers.cars.render import render
+from hearth.tools.reply import Reply, ReplyCall
 
 ReplyAdapter = Callable[[str, ReplyCall], Awaitable[Reply]]
 
@@ -57,7 +57,7 @@ def cli_parity(query: CarQuery, expected: Report, *, reply_once: ReplyAdapter) -
 
 async def mcp_parity(query: CarQuery, expected: Report, *, reply_once: ReplyAdapter) -> None:
     """Invoke the real MCP server entry point with the same fixture reply adapter."""
-    with patch("hearth.mcp_server.reply_once", reply_once):
+    with patch("hearth.mcp.server.reply_once", reply_once):
         result = await server.call_tool(
             "offers", query.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
         )

@@ -13,7 +13,7 @@ from packaging.version import Version
 from hearth.changes.models import ChangesReport, Release
 from hearth.changes.notes import Block, blocks, render_blocks
 from hearth.changes.versions import ordered_version, split_tag, tag_version
-from hearth.engine.changes.registry import Published
+from hearth.engine.changes.indexes import Published
 from hearth.engine.changes.releases import GitHubRelease
 
 # Some changelogs announce a migration in a bullet instead of giving it a section.

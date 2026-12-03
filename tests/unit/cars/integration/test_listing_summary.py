@@ -6,15 +6,15 @@ from decimal import Decimal
 import pytest
 from tests.support.reply_service import installed_replies
 
-from hearth.cars.analysis.ask_summary import ask_summary
-from hearth.cars.contracts import Claim, Provider, Ref, Report, Row
 from hearth.daemon import offer_cars, replies
 from hearth.daemon.offer_car_plan import Part
 from hearth.daemon.offer_cars import Reader
-from hearth.daemon.reply_protocol import ReplyCall
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
-from hearth.mcp_server import server
+from hearth.mcp.server import server
+from hearth.offers.cars.analysis.ask_summary import ask_summary
+from hearth.offers.cars.contracts import Claim, Provider, Ref, Report, Row
+from hearth.tools.reply import ReplyCall
 
 _READ = datetime(2026, 11, 26, tzinfo=UTC)
 

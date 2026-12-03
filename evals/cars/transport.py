@@ -12,8 +12,8 @@ from urllib.parse import urlsplit
 
 from panel import route_key
 
-from hearth.cars.contracts import ReadTarget
 from hearth.models import Document
+from hearth.offers.cars.contracts import ReadTarget
 
 Read = Callable[[ReadTarget], Awaitable[Document]]
 

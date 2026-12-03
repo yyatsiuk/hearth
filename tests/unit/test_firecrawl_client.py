@@ -14,8 +14,8 @@ import pytest
 from hearth.config import PolicySettings, Settings
 from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
-from hearth.output import render_document
-from hearth.policy import PolicyGate
+from hearth.output.render import render_document
+from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease
 from tests.support.fake_firecrawl import (
     KEY,

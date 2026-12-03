@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.models import Document
-from hearth.output import render_document, render_header, render_outline_document
+from hearth.output.render import render_document, render_header, render_outline_document
 
 
 def document(**meta: str) -> Document:

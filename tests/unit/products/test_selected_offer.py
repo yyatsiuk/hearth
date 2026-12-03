@@ -5,15 +5,15 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import ReadTarget
-from hearth.products import service
-from hearth.products.contracts import Card, ProductPage
-from hearth.products.product_page import refine
-from hearth.products.query import ProductQuery
-from hearth.products.render import render
-from hearth.products.shops import SHOPS
-from hearth.products.target_price import store_holds
-from hearth.products.variants import condition_exclusion
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.products import service
+from hearth.offers.products.contracts import Card, ProductPage
+from hearth.offers.products.product_page import refine
+from hearth.offers.products.query import ProductQuery
+from hearth.offers.products.render import render
+from hearth.offers.products.shops import SHOPS
+from hearth.offers.products.target_price import store_holds
+from hearth.offers.products.variants import condition_exclusion
 
 AT = datetime(2026, 12, 2, tzinfo=UTC)
 

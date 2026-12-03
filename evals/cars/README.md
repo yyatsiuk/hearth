@@ -57,12 +57,12 @@ local scratch space under `.venv` and invokes the official ZIP preparer. Capture
 selects an arbitrary local file. A missing capture is reported separately. Dated synthetic and
 capture scores each have their own mode label.
 
-The offline runner calls `hearth.cars.service.research` when available and otherwise falls back
+The offline runner calls `hearth.offers.cars.service.research` when available and otherwise falls back
 to `replay.replay_research(q, read, *, families)` with the same injected reader.
-The analysis API is `hearth.cars.analysis.analyze(q, batches)`. The fixture-backed parity
+The analysis API is `hearth.offers.cars.analysis.analyze(q, batches)`. The fixture-backed parity
 helpers in `interfaces.py` exercise `hearth offers` and `server.call_tool("offers", …)`
 through a supplied daemon reply adapter. For each live read, the harness awaits
-`hearth.cars.reader.eval_reader(target)`, which takes a `ReadTarget` and returns a
+`hearth.offers.cars.reader.eval_reader(target)`, which takes a `ReadTarget` and returns a
 `Document`. The harness limits live reads to selected case addresses in the ledger, shares the
 eight-read budget, reuses identical reads, and stops a publisher at its first refusal.
 

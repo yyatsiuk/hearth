@@ -1,8 +1,8 @@
 """A section number and title identify its child material as part of the reference."""
 
-from hearth.passage_blocks import blocks
-from hearth.passage_numbered_heading import numbered_heading
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.numbered_heading import numbered_heading
+from hearth.answers.passages.select import select
 
 
 def test_quoted_rule_keeps_its_children_and_leaves_room_for_other_query_terms() -> None:

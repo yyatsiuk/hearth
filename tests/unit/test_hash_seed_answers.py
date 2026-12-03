@@ -8,11 +8,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import Ref
-from hearth.cars.manufacturers.terms import terms
-from hearth.output import render_document
-from hearth.passage_citation import passage_question
-from hearth.products.head import holds_name
+from hearth.answers.passages.citation import passage_question
+from hearth.offers.cars.contracts import Ref
+from hearth.offers.cars.guides.terms import terms
+from hearth.offers.products.head import holds_name
+from hearth.output.render import render_document
 from tests.support.fake_engine import page
 
 

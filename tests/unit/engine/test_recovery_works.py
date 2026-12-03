@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from hearth.engine.recovery.works import Work, identify, open_locations
+from hearth.engine.archive.works import Work, identify, open_locations
 
 
 @pytest.mark.parametrize(

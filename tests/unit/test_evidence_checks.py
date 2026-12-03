@@ -2,11 +2,11 @@
 
 import pytest
 
-from hearth.evidence import render
-from hearth.evidence_checks import matches
-from hearth.evidence_official import PRIMARY_MARK
+from hearth.answers.evidence.checks import matches
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.official import PRIMARY_MARK
+from hearth.answers.records.fda import LABEL_TITLE
 from hearth.models import SearchResponse, SearchResult
-from hearth.records_fda import LABEL_TITLE
 from tests.support.fake_engine import page
 
 LABEL = "https://api.fda.gov/drug/label.json?search=x&sort=effective_time%3Adesc&limit=1"

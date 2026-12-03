@@ -10,8 +10,8 @@ from threading import Event
 import pytest
 
 from hearth.config import Settings
-from hearth.policy import PolicyGate
-from hearth.policy_files import PolicyError, load_policy
+from hearth.config.policy_files import PolicyError, load_policy
+from hearth.policy.gate import PolicyGate
 
 
 @pytest.mark.parametrize("layer", ["machine", "home"])
@@ -43,7 +43,7 @@ def test_policy_requires_a_small_regular_file(
         path.write_bytes(b"#" + b" " * (64 * 1024))
     # Bound the historical FIFO hang outside pytest's own process/event loop.
     script = """from hearth.config import Settings
-from hearth.policy_files import PolicyError
+from hearth.config.policy_files import PolicyError
 import sys
 try:
     Settings()

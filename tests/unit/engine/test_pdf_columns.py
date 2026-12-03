@@ -1,8 +1,8 @@
 """Reading order when the printable columns do not meet at the page midpoint."""
 
-from hearth.engine.pdf import _ordered
-from hearth.engine.pdf_columns import _columns
-from hearth.engine.pdf_structure import Line, Span, TextBlock, structured_text
+from hearth.engine.pdf.columns import _columns
+from hearth.engine.pdf.reader import _ordered
+from hearth.engine.pdf.structure import Line, Span, TextBlock, structured_text
 
 
 def line(text: str, x: float, y: float, right: float, font: str = "Helvetica") -> Line:

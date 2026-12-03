@@ -10,8 +10,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from hearth.changes.models import Target
-from hearth.config import Settings
-from hearth.engine.urls import with_https
+from hearth.config import PolicyIdentity, Settings
 from hearth.models import (
     BrowserChoice,
     CrawlOptions,
@@ -21,7 +20,7 @@ from hearth.models import (
     SearchOptions,
     SearchResponse,
 )
-from hearth.policy_files import PolicyIdentity
+from hearth.text.urls import with_https
 
 _validation_settings: ContextVar[Settings | None] = ContextVar("validation_settings", default=None)
 
@@ -45,14 +44,14 @@ class ClientRequest(Frozen):
         if self.source != "mcp":
             return self
         if getattr(self, "overwrite", False):
-            from hearth.output import OutputPathError  # noqa: PLC0415
+            from hearth.output.render import OutputPathError  # noqa: PLC0415
 
             raise OutputPathError("Overwrite is available only through the CLI")
         for field in ("save_to", "out_dir"):
             value = getattr(self, field, None)
             if value is None:
                 continue
-            from hearth.output import allowed_roots, preflight_mcp_output  # noqa: PLC0415
+            from hearth.output.render import allowed_roots, preflight_mcp_output  # noqa: PLC0415
 
             settings = _validation_settings.get()
             allowed = allowed_roots(self.cwd, settings if settings is not None else Settings())

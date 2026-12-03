@@ -2,8 +2,8 @@
 
 from tests.unit.cars.marketplaces.fixtures import STAMP, VIN, parse, values
 
-from hearth.cars.contracts import CarQuery
-from hearth.cars.registry import providers
+from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars.registry import providers
 
 LISTING = "https://www.cargurus.com/Cars/listing/111222333"
 OTHER = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"

@@ -1,6 +1,6 @@
 """A question about a grid of listing cards gets the matching cards, not their photo captions."""
 
-from hearth.passages import selection
+from hearth.answers.passages.select import selection
 
 _SIDEBAR = "### Show only\n\n" + "".join(f"Brand {i}\n\n({i})[ ]\n\n" for i in range(40))
 

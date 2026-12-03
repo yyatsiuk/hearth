@@ -5,10 +5,10 @@ from decimal import Decimal
 import pytest
 from tests.unit.homes.fixtures import listing, query
 
-from hearth.homes.addresses import search_address
-from hearth.homes.analysis import homes, join
-from hearth.homes.normalize import feature_match, home_key, split_unit
-from hearth.homes.places import parse_destination
+from hearth.offers.homes.addresses import search_address
+from hearth.offers.homes.analysis import homes, join
+from hearth.offers.homes.normalize import feature_match, home_key, split_unit
+from hearth.offers.homes.places import parse_destination
 
 
 @pytest.mark.parametrize(

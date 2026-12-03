@@ -1,5 +1,5 @@
-from hearth.passage_history import History, remember
-from hearth.passages import select, selection
+from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.select import select, selection
 
 
 def test_a_heading_inside_a_question_keeps_its_answer_and_fills_remaining_room() -> None:

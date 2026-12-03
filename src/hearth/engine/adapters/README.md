@@ -55,9 +55,9 @@ Reddit token request goes straight to the token endpoint and is not covered.
 - GitHub: raw source files, REST READMEs, issues and PR discussion, review comments and
   reviews. Explicit repository `#readme` URLs use the README endpoint. Repository
   homepages render in the browser and spend no API quota; their reading is built from
-  the page itself (`engine/github_repo.py`): a header of the About facts, the README, the
+  the page itself (`engine/adapters/github_repo.py`): a header of the About facts, the README, the
   top-level names. Folder pages (`/tree/<ref>/<path>`) are read the same way
-  (`engine/github_tree.py`): the folder's names and its README. PR `/files` and `/commits` views also use the browser. Pagination stays on the HTTPS API origin.
+  (`engine/adapters/github_tree.py`): the folder's names and its README. PR `/files` and `/commits` views also use the browser. Pagination stays on the HTTPS API origin.
   Optional `[adapters.github] credentials` names a Keychain item or the GitHub CLI.
   A nonempty variable named by `token_env` takes precedence. Only the HTTPS API origin
   receives the token. See [configuration](../../../../docs/CONFIGURATION.md).
@@ -160,7 +160,7 @@ The following addresses also work in the default `main` mode. Use `mode=full` to
 
 openFDA answers HTTP 404 with `NOT_FOUND` when a search matches nothing; the label, recall and shortage records read that as "openFDA has no ... matching this search", an answer, and any other 404 as a failure. The machine's host restrictions and pacing apply to every request. HTTP 429 uses the adapter cooldown described above. Missing or mismatched records fall back to the original URL. SEC, NWS and Open Library receive a generic `hearth/<version>` User-Agent by default. The optional top-level `[official_sources] contact` setting in `config.toml` adds the user's contact address for those publishers only. An explicit refusal without a configured address names the setting. These requests use one HTTP hop so the contact stays at the intended endpoint. The Nasdaq records and the SEC insider report send only the generic User-Agent, never the contact; a refusal there leaves the ordinary page read in place. A quote is cached for at most a minute, an earnings calendar or insider report for at most an hour.
 
-`finance_records(question)` in `hearth/finance_records.py` names the addresses above that answer a plain question about a US-listed company's quote or valuation, its next earnings date, the earnings calendar of a named day or week, or its insider transactions. Symbols come from the question's own words (`$NVDA`, `NASDAQ: COST`, a bare `MSFT`) or from the SEC's ticker record when the caller passes it; nothing is guessed. It is the first helper of `hearth/publisher_records.py`, whose other helpers name the OpenAlex, ClinicalTrials.gov, PubMed, openFDA, NWS, USGS, ECB, BLS, Federal Reserve, Freddie Mac, ESPN, Federal Register, PyPI, npm and GitHub records here for a plain question about each; `evidence` reads them first (docs/DESIGN.md section 10, Publisher records named by the question).
+`finance_records(question)` in `hearth/answers/records/finance_records.py` names the addresses above that answer a plain question about a US-listed company's quote or valuation, its next earnings date, the earnings calendar of a named day or week, or its insider transactions. Symbols come from the question's own words (`$NVDA`, `NASDAQ: COST`, a bare `MSFT`) or from the SEC's ticker record when the caller passes it; nothing is guessed. It is the first helper of `hearth/answers/records/publisher_records.py`, whose other helpers name the OpenAlex, ClinicalTrials.gov, PubMed, openFDA, NWS, USGS, ECB, BLS, Federal Reserve, Freddie Mac, ESPN, Federal Register, PyPI, npm and GitHub records here for a plain question about each; `evidence` reads them first (docs/DESIGN.md section 10, Publisher records named by the question).
 
 ## Research records
 

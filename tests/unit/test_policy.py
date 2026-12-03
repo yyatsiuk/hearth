@@ -4,7 +4,7 @@ import itertools
 import pytest
 
 from hearth.config import HostPolicy, PolicySettings, Settings
-from hearth.policy import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate, normalize_url
 
 
 async def public_dns(host: str) -> tuple[str, ...]:

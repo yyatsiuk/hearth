@@ -14,7 +14,7 @@ from hearth.engine.adapters.official_text import FIELD_CHARS, Summary, excerpt, 
 from hearth.engine.adapters.official_urls import Record, target
 from hearth.engine.adapters.trial_outcomes import outcome_fields
 from hearth.request_context import original_redirect
-from hearth.text_cut import sentence_cut
+from hearth.text.text_cut import sentence_cut
 
 
 def obj(body: bytes) -> dict[str, Any]:

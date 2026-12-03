@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from hearth.config import CacheSettings
-from hearth.engine.table_store import TableSource, TableStore
+from hearth.engine.table.store import TableSource, TableStore
 from hearth.models import ScrapeOptions
 
 

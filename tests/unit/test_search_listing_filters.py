@@ -12,8 +12,8 @@ from hearth.search.listing_filters import (
     site_listings,
     window_start,
 )
+from hearth.search.output import render_search
 from hearth.search.parsing import site_filter
-from hearth.search_output import render_search
 from hearth.temporal import search_dates
 from tests.support.fake_engine import FakeEngine, page
 

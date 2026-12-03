@@ -109,7 +109,7 @@ markers = [
 
 [tool.coverage.run]
 source = ["src/hearth"]
-omit = ["src/hearth/cli.py", "src/hearth/mcp_server.py", "src/hearth/daemon/*"]
+omit = ["src/hearth/cli/__init__.py", "src/hearth/mcp/server.py", "src/hearth/daemon/*"]
 
 [tool.coverage.report]
 # Reported, never gated. Core logic is the target; do not chase the number past 80%.

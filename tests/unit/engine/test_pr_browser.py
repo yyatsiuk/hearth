@@ -13,11 +13,12 @@ import pytest
 from playwright.async_api import Error
 
 from hearth.config import BrowserSettings, SettleSettings
-from hearth.engine import browser, snapshot_frames
-from hearth.engine.browser import ChromeManager
-from hearth.engine.cdp_targets import TargetGuard
-from hearth.engine.settle import _quiesce
-from hearth.engine.snapshot import Node, Rect
+from hearth.engine.browser import driver as browser
+from hearth.engine.browser.cdp_targets import TargetGuard
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.browser.settle import _quiesce
+from hearth.engine.snapshot import frames as snapshot_frames
+from hearth.engine.snapshot.page import Node, Rect
 
 
 async def test_iframe_tree_attachment_runs_off_event_loop(monkeypatch) -> None:
@@ -80,7 +81,7 @@ async def test_complete_document_uses_shorter_sample_interval(monkeypatch) -> No
             }
         )
     )
-    monkeypatch.setattr("hearth.engine.settle.asyncio.sleep", sleep)
+    monkeypatch.setattr("hearth.engine.browser.settle.asyncio.sleep", sleep)
     await _quiesce(page, SettleSettings(), time.monotonic() + 10)
     assert sum(delays) < 0.5
 
@@ -105,8 +106,8 @@ async def test_loading_marker_is_honored_after_short_placeholder_grace(
     async def sleep(delay):
         clock[0] += delay
 
-    monkeypatch.setattr("hearth.engine.settle.time.monotonic", lambda: clock[0])
-    monkeypatch.setattr("hearth.engine.settle.asyncio.sleep", sleep)
+    monkeypatch.setattr("hearth.engine.browser.settle.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("hearth.engine.browser.settle.asyncio.sleep", sleep)
     await _quiesce(SimpleNamespace(evaluate=evaluate), SettleSettings(), 10)
     if loaded_at == 3:
         assert any(observed_loaded)

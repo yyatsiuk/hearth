@@ -13,15 +13,15 @@ from mcp.types import CallToolResult
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
-from hearth import mcp_server
 from hearth.config import Settings
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.direct import BodyTooLarge, DirectClient
+from hearth.engine.direct.client import BodyTooLarge, DirectClient
 from hearth.engine.router import Engine
-from hearth.engine.table_read import fetch_table
-from hearth.engine.table_scan import scan
+from hearth.engine.table.read import fetch_table
+from hearth.engine.table.scan import scan
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
-from hearth.read_focus import Focus
+from hearth.reading.focus import Focus
 from tests.support.engine_defaults import SchemeGate
 from tests.support.reply_service import installed_replies
 
@@ -177,7 +177,7 @@ _FILES = {
 @pytest.fixture
 def serve(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, httpx.Response]]:
     """Responses by URL for the direct reader, with a small inline cap."""
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 1024)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 1024)
     yield {}
 
 
@@ -230,7 +230,7 @@ async def test_a_file_over_the_cap_names_its_size_without_downloading_it(
 ) -> None:
     url = "https://bulks.example/production/All_Data.zip"
     body = _Recorded()
-    monkeypatch.setattr("hearth.engine.table_read.TRANSFER_LIMIT", 96 * 1024)
+    monkeypatch.setattr("hearth.engine.table.read.TRANSFER_LIMIT", 96 * 1024)
     serve[url] = httpx.Response(
         200,
         stream=body,

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-# Some modules read Settings() when they are imported (hearth.mcp_server builds its tool
+# Some modules read Settings() when they are imported (hearth.mcp.server builds its tool
 # descriptions from it), and pytest imports them during collection, before any fixture runs.
 # Point that import at an empty home and an empty machine policy: with the machine's own
 # config.toml in reach, a description test failed the day `allow_mcp` was set there.
@@ -66,5 +66,5 @@ def isolated_configuration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> I
         monkeypatch.setenv("TMPDIR", str(_IMPORT_ROOT))
         # A test that points HEARTH_HOME at a deep path gets the short-socket fallback;
         # keep it inside this test's directory, never the machine's /tmp/hearth-<uid>.
-        monkeypatch.setattr("hearth.daemon.paths.SHORT_ROOT", Path(home))
+        monkeypatch.setattr("hearth.config.daemon_paths.SHORT_ROOT", Path(home))
         yield

@@ -18,7 +18,7 @@ from real_tasks_agent import MODEL, Record, ask, grade, grade_inputs
 from real_tasks_providers import ALLOWED, HEARTH_ARMS, rival_config, tavily_meter
 
 from hearth.config import paths
-from hearth.tool_sets import TOOL_SETS
+from hearth.tools.sets import TOOL_SETS
 
 # A panel is a directory outside the tree: questions.jsonl, at most one noise-<N>.txt and
 # its saved runs. The example panel in the tree shows the format.

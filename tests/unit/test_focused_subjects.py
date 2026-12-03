@@ -1,6 +1,6 @@
 """A table the question names by its subject is kept, with the line that dates it."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 _PROSE = "\n\n".join(
     f"Paragraph {n}: the expense ratio and the total return of a fund change over time, "

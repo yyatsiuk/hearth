@@ -4,9 +4,9 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.availability import Lookup
-from hearth.availability.cars import CarPage, car_selection, car_state
-from hearth.engine.snapshot import Node
+from hearth.engine.snapshot.page import Node
+from hearth.offers.availability import Lookup
+from hearth.offers.availability.cars import CarPage, car_selection, car_state
 from tests.unit.test_availability_kayak import car_poll, text
 
 _NOON = "/cars/LAX/2027-01-15-12h/2027-01-18-12h"

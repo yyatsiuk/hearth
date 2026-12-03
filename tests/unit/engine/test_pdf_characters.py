@@ -7,8 +7,8 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
-from hearth.engine.pdf import _parse_pdf
-from hearth.engine.pdf_source import Rejected, opened
+from hearth.engine.pdf.reader import _parse_pdf
+from hearth.engine.pdf.source import Rejected, opened
 from tests.support.pdf_builder import remapped_text_pdf
 from tests.unit.engine.test_pdf import resource
 

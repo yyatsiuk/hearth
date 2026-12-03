@@ -1,6 +1,6 @@
-from hearth.passage_blocks import blocks
-from hearth.passage_directive import missing_default
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.directive import missing_default
+from hearth.answers.passages.select import select
 
 
 def test_default_field_wins_over_an_example_naming_a_directive_or_its_parameter() -> None:

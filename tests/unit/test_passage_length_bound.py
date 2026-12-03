@@ -1,7 +1,7 @@
-from hearth.passage_blocks import blocks
-from hearth.passage_history import Span
-from hearth.passage_length_bound import missing_bound
-from hearth.passages import select, selection
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.history import Span
+from hearth.answers.passages.length_bound import missing_bound
+from hearth.answers.passages.select import select, selection
 
 
 def test_a_stated_limit_claim_outranks_a_heading_with_the_requested_noun() -> None:

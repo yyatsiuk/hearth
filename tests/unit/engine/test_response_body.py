@@ -2,8 +2,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.direct import RawResource
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 
 _URL = "https://example.org/resource"
 

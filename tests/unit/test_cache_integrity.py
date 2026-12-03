@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-import hearth.cache as cache_module
-from hearth import cache_maintenance
-from hearth.cache import SQLiteCache
+import hearth.cache.store as cache_module
+from hearth.cache import maintenance as cache_maintenance
+from hearth.cache.store import SQLiteCache
 from hearth.config import CacheSettings
 from hearth.models import EngineHealth, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from tests.support.fake_engine import page

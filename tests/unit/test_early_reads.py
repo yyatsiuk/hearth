@@ -3,8 +3,8 @@
 import asyncio
 import time
 
+from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
-from hearth.early_reads import EarlyReadSet
 from hearth.models import Document
 from hearth.search.agreement import agreed
 from hearth.search.fusion import EngineList

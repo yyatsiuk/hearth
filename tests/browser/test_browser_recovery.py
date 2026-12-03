@@ -10,15 +10,15 @@ import pytest
 from mcp.types import CallToolResult
 from tests.support.probe_site import serve
 
-from hearth import mcp_server
 from hearth.config import Settings
 from hearth.daemon.lifecycle import stop_daemon
-from hearth.document_output import render_header
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.errors import EgressUnavailable
-from hearth.engine.browser_recovery import reader
+from hearth.engine.challenge import reader
 from hearth.engine.router import Engine
+from hearth.mcp import server as mcp_server
 from hearth.models import ScrapeOptions
+from hearth.output.document import render_header
 
 pytestmark = pytest.mark.browser
 

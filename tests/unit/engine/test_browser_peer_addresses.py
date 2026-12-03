@@ -7,9 +7,9 @@ from playwright.async_api import Page
 from hearth.config import PolicySettings, Settings
 from hearth.daemon.documents import AdmittedEngine
 from hearth.engine import Engine
-from hearth.engine.browser_fetch import BrowserFetch
-from hearth.output import render_document
-from hearth.policy import PolicyGate
+from hearth.engine.browser.fetch import BrowserFetch
+from hearth.output.render import render_document
+from hearth.policy.gate import PolicyGate
 
 
 @pytest.mark.parametrize(

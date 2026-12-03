@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from hearth.config import HostPolicy, Settings
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import stage_path
 from hearth.connected_browser.lease import Ended
 from hearth.connected_browser.origins import normalize_connected_url
@@ -25,12 +26,11 @@ from hearth.connected_browser.protocol import (
 )
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.daemon.paths import paths
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
-from hearth.output import render_document
-from hearth.policy import PolicyGate
+from hearth.output.render import render_document
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 from tests.support.shop_page import FORM, PROMPT, URL
 

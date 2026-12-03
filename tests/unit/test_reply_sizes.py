@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
+from hearth.mcp import server as mcp_server
 from hearth.models import CrawlPage, CrawlResult, DocStats, SearchResponse, SearchResult
-from hearth.output import render_crawl, render_document, render_search
+from hearth.output.render import render_crawl, render_document, render_search
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 

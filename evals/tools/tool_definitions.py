@@ -15,7 +15,7 @@ import json
 import sys
 
 from hearth.daemon.tool_registry import catalog
-from hearth.tool_sets import TOOL_SETS
+from hearth.tools.sets import TOOL_SETS
 
 
 def main() -> None:

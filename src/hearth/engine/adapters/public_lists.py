@@ -16,7 +16,7 @@ from typing import Any
 from hearth.engine.adapters.official_data import obj
 from hearth.engine.adapters.official_text import Summary, excerpt
 from hearth.engine.adapters.official_urls import Record
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 
 _WHAT = {
     "fda_label": "drug label",

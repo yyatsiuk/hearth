@@ -9,18 +9,19 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
-from hearth.engine import Engine, api_data
+from hearth.engine import Engine
 from hearth.engine.adapters.cooldown import EndpointCooldown
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct import api_data
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
+from hearth.policy.throttle import AdaptiveThrottle, retry_after_seconds
 from hearth.request_context import request_scope
-from hearth.throttle import AdaptiveThrottle, retry_after_seconds
 
 
 def test_stable_windows_ramp_and_latency_spike_backs_off() -> None:
@@ -253,7 +254,7 @@ async def test_timeout_feedback_slows_next_batch_start(
         engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
         for _ in range(2):
             # fresh: a timed-out address is otherwise answered from memory for two minutes
-            # (engine/recent_failures.py); this test is about the host's pacing.
+            # (engine/ladder/recent_failures.py); this test is about the host's pacing.
             documents = await batch_scrape(
                 engine,
                 BatchRequest(urls=(url,), cwd=str(tmp_path), options=ScrapeOptions(fresh=True)),

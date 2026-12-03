@@ -1,0 +1,225 @@
+"""Per-scrape active time: bulk admission waits pause, network and parsing do not."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextvars import ContextVar, Token
+from types import TracebackType
+
+from hearth.policy.gate import PolicyGate
+from hearth.ports import DispatchLease, Gatekeeper
+from hearth.reading.timing import ReadTiming, host_wait_deadline, timing_scope
+from hearth.request_context import standing_in
+
+current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
+
+
+class RequestBudget:
+    def __init__(
+        self,
+        seconds: float,
+        *,
+        exclude_queue: bool,
+        ceiling_s: float | None = None,
+        probe: bool = False,
+        deadline_bound: bool = False,
+    ) -> None:
+        self.exclude_queue = exclude_queue
+        # A probe gives up after its own short limit, which says nothing about the site.
+        self.probe = probe
+        # Optional work whose time the read's deadline cut below its own limit; when it
+        # runs out, the read lost part of what a longer read would have.
+        self._deadline_bound = deadline_bound
+        # Set on every enclosing budget when such work ran out (lost_to_deadline).
+        self.lost_optional = False
+        self._timeout = asyncio.timeout(seconds)
+        self._parent = current_budget.get()
+        self.timing: ReadTiming = (
+            self._parent.timing if self._parent else timing_scope.get() or ReadTiming()
+        )
+        self._token: Token[RequestBudget | None] | None = None
+        self._remaining = seconds
+        self._paused = 0
+        self._started = asyncio.get_running_loop().time()
+        self._queue_s = 0.0
+        self._queue_start = 0.0
+        self._ceiling_s = ceiling_s
+
+    @property
+    def deadline(self) -> float:
+        return self._timeout.when() or asyncio.get_running_loop().time() + self._remaining
+
+    @property
+    def host_deadline(self) -> float:
+        """How long the whole page can wait for a Retry-After, across optional readers."""
+        if self._parent is not None:
+            return self._parent.host_deadline
+        # A batch excludes queue time from page budgets, but has a hard wall-clock end.
+        if self.exclude_queue and self.timing.call_deadline is not None:
+            return self.timing.call_deadline
+        evidence = standing_in.get()
+        return min(self.deadline, evidence.deadline) if evidence else self.deadline
+
+    @property
+    def active_s(self) -> float:
+        now = asyncio.get_running_loop().time()
+        queued = self._queue_s + (now - self._queue_start if self._paused else 0)
+        return now - self._started - queued
+
+    @property
+    def whole_read_active_s(self) -> float:
+        """Include time in the ordinary reader when an optional attempt has a nested budget."""
+        return self._parent.whole_read_active_s if self._parent is not None else self.active_s
+
+    @property
+    def expired(self) -> bool:
+        return self._timeout.expired() or bool(self._parent and self._parent.expired)
+
+    @property
+    def _running(self) -> bool:
+        # Child tasks inherit this budget and can still be cleaning up after its owner exits.
+        return self._token is not None and not self._timeout.expired()
+
+    async def __aenter__(self) -> RequestBudget:
+        await self._timeout.__aenter__()
+        self._token = current_budget.set(self)
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        assert self._token is not None
+        current_budget.reset(self._token)
+        self._token = None
+        if self._deadline_bound and self._timeout.expired():
+            lost_to_deadline(self._parent)
+        await self._timeout.__aexit__(exc_type, exc, traceback)
+
+    def extend_to(self, seconds: float) -> None:
+        """Leave at least `seconds` from now before the deadline; never shortens it."""
+        if not self._running:
+            return
+        now = asyncio.get_running_loop().time()
+        if self._ceiling_s is not None:
+            queued = self._queue_s + (now - self._queue_start if self._paused else 0)
+            elapsed = now - self._started - (queued if self.exclude_queue else 0)
+            seconds = min(seconds, max(0, self._ceiling_s - elapsed))
+        if self._paused:
+            self._remaining = max(self._remaining, seconds)
+        elif self.deadline < now + seconds:
+            self._timeout.reschedule(now + seconds)
+
+    @contextmanager
+    def queued(self) -> Iterator[None]:
+        if not self._running:
+            yield
+            return
+        self._pause()
+        try:
+            if self._parent is None:
+                yield
+            else:
+                with self._parent.queued():
+                    yield
+        finally:
+            self._resume()
+
+    @contextmanager
+    def reader_queue(self) -> Iterator[None]:
+        with self.timing.reader.measure(), self.queued():
+            yield
+
+    def _pause(self) -> None:
+        if not self._paused:
+            now = asyncio.get_running_loop().time()
+            self._remaining = max(0, self.deadline - now)
+            self._queue_start = now
+            if self.exclude_queue:
+                self._timeout.reschedule(None)
+        self._paused += 1
+
+    def _resume(self) -> None:
+        self._paused -= 1
+        if not self._paused:
+            now = asyncio.get_running_loop().time()
+            self._queue_s += now - self._queue_start
+            if self.exclude_queue and self._running:
+                self._timeout.reschedule(now + self._remaining)
+
+
+def lost_to_deadline(budget: RequestBudget | None = None) -> None:
+    """Optional work of the current read ran out of the time its deadline left it.
+
+    A read that lost it holds less than one with more time would: a glance read so is not
+    reused for a later scrape (engine/router.py).
+    """
+    budget = budget if budget is not None else current_budget.get()
+    while budget is not None:
+        budget.lost_optional = True
+        budget = budget._parent
+
+
+def request_deadline(fallback: float) -> float:
+    budget = current_budget.get()
+    return budget.deadline if budget else fallback
+
+
+def check_host_pause(gate: Gatekeeper, url: str, deadline: float) -> None:
+    """Before queuing a known network hop, check the time left for the whole page."""
+    if isinstance(gate, PolicyGate):
+        budget = current_budget.get()
+        if pause := gate.cooldown_past(url, budget.host_deadline if budget else deadline):
+            raise pause
+
+
+@asynccontextmanager
+async def network_slot(
+    gate: Gatekeeper,
+    url: str,
+    *,
+    budget: RequestBudget | None = None,
+    deadline: float | None = None,
+) -> AsyncIterator[DispatchLease]:
+    budget = budget or current_budget.get()
+    if budget:
+        deadline = (
+            min(deadline, budget.host_deadline) if deadline is not None else budget.host_deadline
+        )
+    manager = gate.network_slot(url) if isinstance(gate, PolicyGate) else _plain_slot(gate, url)
+    async with AsyncExitStack() as stack:
+        token = host_wait_deadline.set(deadline)
+        try:
+            if budget is None:
+                lease = await stack.enter_async_context(manager)
+            else:
+                timing = budget.timing
+                with timing.host_admission(url) as waiting_since, budget.queued():
+                    lease = await stack.enter_async_context(manager)
+                if lease.admission.allowed:
+                    timing.record_admission(waiting_since)
+        finally:
+            host_wait_deadline.reset(token)
+        yield lease
+
+
+@asynccontextmanager
+async def _plain_slot(gate: Gatekeeper, url: str) -> AsyncIterator[DispatchLease]:
+    async def acknowledge() -> None:
+        pass
+
+    async with gate.slot(url) as admission:
+        yield DispatchLease(admission, acknowledge)
+
+
+def dispatch_trace(lease: DispatchLease) -> Callable[[str, dict[str, object]], Awaitable[None]]:
+    async def trace(event: str, info: dict[str, object]) -> None:
+        # HTTPX documents these HTTP/1.1 and HTTP/2 events as completed header writes.
+        if event in {"http11.send_request_headers.complete", "http2.send_request_headers.complete"}:
+            await lease.acknowledge()
+
+    return trace

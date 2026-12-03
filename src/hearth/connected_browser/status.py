@@ -4,11 +4,11 @@ import logging
 import sqlite3
 
 from hearth.config import Settings
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser import lease, presence, quota
 from hearth.connected_browser.install import installation_state, predates_keepalive, stage_path
 from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser.updates import UNCONFIRMED, unconfirmed
-from hearth.daemon.paths import paths
 
 logger = logging.getLogger(__name__)
 MODES = (

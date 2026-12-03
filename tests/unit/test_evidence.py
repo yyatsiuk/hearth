@@ -11,7 +11,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from typer.testing import CliRunner
 
-from hearth import cli, evidence_client, mcp_server
+from hearth import cli
+from hearth.answers.evidence import client as evidence_client
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.named import named_reply
+from hearth.answers.evidence.query import parse
+from hearth.answers.evidence.read_set import ReadSet
 from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import (
@@ -24,9 +29,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.daemon.tool_support import ToolCall
-from hearth.evidence import render
-from hearth.evidence_named import named_reply
-from hearth.evidence_query import parse
+from hearth.mcp import server as mcp_server
 from hearth.models import (
     Document,
     EngineHealth,
@@ -35,7 +38,6 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
-from hearth.read_set import ReadSet
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 

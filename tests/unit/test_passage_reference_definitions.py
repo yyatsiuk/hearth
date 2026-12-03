@@ -2,7 +2,7 @@
 
 import pytest
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 from tests.unit.test_evidence_section_quotes import quote
 
 

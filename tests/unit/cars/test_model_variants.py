@@ -4,10 +4,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, Ref, Row
-from hearth.cars.marketplaces.addresses import dropped_model
-from hearth.cars.marketplaces.alternate import alternate_targets, first_scope
-from hearth.cars.model_variants import model_fits, variant_split
+from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Coverage, Ref, Row
+from hearth.offers.cars.marketplaces.addresses import dropped_model
+from hearth.offers.cars.marketplaces.alternate import alternate_targets, first_scope
+from hearth.offers.cars.model_variants import model_fits, variant_split
 
 
 def _compact(value: str) -> str:

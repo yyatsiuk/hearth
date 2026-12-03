@@ -2,11 +2,11 @@
 
 from dataclasses import replace
 
-from hearth.document_output import render_header
-from hearth.engine.documents import from_snapshot
-from hearth.engine.drawn_tables import normalize_div_table
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.extract.drawn_tables import normalize_div_table
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
+from hearth.output.document import render_header
 
 BOX = Rect(100, 200, 600, 40)
 URL = "https://example.com/records"

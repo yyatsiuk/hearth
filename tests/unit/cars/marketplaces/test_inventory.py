@@ -18,10 +18,10 @@ from tests.unit.cars.marketplaces.fixtures import (
     values,
 )
 
-from hearth.cars.contracts import CarQuery
-from hearth.cars.marketplaces.coverage import InventoryCoverage
-from hearth.cars.marketplaces.listings import listings
-from hearth.cars.registry import providers
+from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars.marketplaces.coverage import InventoryCoverage
+from hearth.offers.cars.marketplaces.listings import listings
+from hearth.offers.cars.registry import providers
 
 
 def test_autotempest_c01_binds_distance_cash_and_publisher() -> None:

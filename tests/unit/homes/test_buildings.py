@@ -2,8 +2,8 @@
 
 from tests.unit.homes.fixtures import listing, query
 
-from hearth.homes.analysis import homes, join
-from hearth.homes.buildings import buildings
+from hearth.offers.homes.analysis import homes, join
+from hearth.offers.homes.buildings import buildings
 
 
 def _keys(groups: tuple) -> list[list[str]]:

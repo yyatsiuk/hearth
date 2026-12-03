@@ -1,8 +1,8 @@
 """A listing keeps each item's name with its price or "free", date and time."""
 
-from hearth.passage_blocks import blocks
-from hearth.passage_column_runs import column_tables
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.column_runs import column_tables
+from hearth.answers.passages.select import select
 
 
 def _schedule() -> str:

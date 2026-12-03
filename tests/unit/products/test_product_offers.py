@@ -6,11 +6,11 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from tests.support.reply_service import installed_replies
 
-from hearth.cars.contracts import ReadTarget
 from hearth.daemon import offer_products
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.models import Document
-from hearth.products.contracts import Card, ProductPage
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.products.contracts import Card, ProductPage
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 
@@ -18,7 +18,7 @@ AT = datetime(2026, 11, 26, tzinfo=UTC)
 @pytest.fixture(autouse=True)
 def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
     """The offers door spaces each store by 3 s. This file checks the reply text."""
-    monkeypatch.setattr("hearth.products.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.offers.products.service._SPACING_S", 0.0)
     monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0.0)
 
 

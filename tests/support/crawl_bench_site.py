@@ -17,11 +17,11 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import CDPSession, Route
 
-from hearth.engine.browser import ChromeManager
-from hearth.engine.browser_fetch import BrowserFetch
-from hearth.engine.cdp_targets import Session
+from hearth.engine.browser.cdp_targets import Session
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.browser.fetch import BrowserFetch
 from hearth.models import CrawlResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 
 

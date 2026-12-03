@@ -35,10 +35,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from hearth.answers.evidence.client import enough, read_results
+from hearth.answers.evidence.compose import render
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.schemas import SearchRequest
-from hearth.evidence import render
-from hearth.evidence_client import enough, read_results
 from hearth.models import SearchOptions, SearchResponse
 
 QUESTIONS = Path(__file__).resolve().parents[1] / "site" / "questions.jsonl"

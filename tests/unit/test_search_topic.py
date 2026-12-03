@@ -7,18 +7,18 @@ from pathlib import Path
 import httpx
 from starlette.requests import Request
 
-from hearth.caller import replying
+from hearth.answers.evidence.compose import render as render_evidence
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import evidence_answer
 from hearth.daemon.schemas import EvidenceRequest
-from hearth.evidence import render as render_evidence
 from hearth.models import SearchOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
 from hearth.search.fusion import EngineList
+from hearth.search.output import render_batch_search, render_search
 from hearth.search.parsing import RawResult
 from hearth.search.topic import content_terms, off_topic_engines
-from hearth.search_output import render_batch_search, render_search
+from hearth.tools.caller import replying
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_caller_hints import _check
 

@@ -10,7 +10,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from hearth.config import Settings
-from hearth.engine.direct import DirectClient
+from hearth.config.private_files import private_directory, write_private_text
+from hearth.engine.direct.client import DirectClient
 from hearth.library.lockfiles import (
     Dependency,
     docs_candidates,
@@ -18,8 +19,7 @@ from hearth.library.lockfiles import (
     project_dependencies,
     registry_url,
 )
-from hearth.policy import PolicyGate
-from hearth.private_files import private_directory, write_private_text
+from hearth.policy.gate import PolicyGate
 
 
 @dataclass(frozen=True, slots=True)

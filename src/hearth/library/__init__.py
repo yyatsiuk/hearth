@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from hearth.caller import words
 from hearth.config import LibrarySettings
-from hearth.document_output import _delimiters
 from hearth.library.index import Hit, LibraryIndex, SearchHits
 from hearth.library.layout import Mirror, current, enforce_budget, pinned, prune, write_guide
+from hearth.output.document import _delimiters
+from hearth.tools.caller import words
 
 
 def maintain(library: Path, settings: LibrarySettings, keep: Path | None = None) -> list[Mirror]:

@@ -1,0 +1,400 @@
+"""Pure Markdown emission. Code whitespace is never globally normalised."""
+
+import re
+from collections.abc import Iterator
+
+from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
+from hearth.engine.extract.code.diff import (
+    code_heading_text,
+    code_inline_text,
+    extract_code,
+    is_code_heading,
+    is_section_list,
+)
+from hearth.engine.extract.definition_headings import definition_headings
+from hearth.engine.extract.image_alts import image_links, repeated_descriptions
+from hearth.engine.extract.markdown_math import (
+    equation_blocks,
+    inline_math,
+    is_equation_table,
+    is_math_node,
+    tex,
+)
+from hearth.engine.extract.markdown_scripts import ScriptDelimiter, mark_scripts
+from hearth.engine.extract.markdown_tables import table
+from hearth.engine.extract.value_slots import unfilled_value
+from hearth.engine.urls import clean_url
+from hearth.models import ScrapeOptions
+
+_CONTAINERS = {
+    "p",
+    "div",
+    "section",
+    "article",
+    "aside",
+    "main",
+    "body",
+    "header",
+    "footer",
+    "figure",
+    "figcaption",
+    "tr",
+    "dt",
+    "dd",
+    "dl",
+}
+_FORMATTED = _CONTAINERS | {
+    "a",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "del",
+    "s",
+    "code",
+    "blockquote",
+    "summary",
+    "details",
+    "button",
+    "pre",
+    "ul",
+    "ol",
+    "table",
+    "img",
+    "input",
+    "hr",
+}
+# Rendered width and height from which an image is a figure; the size a diagram needs too.
+_FIGURE_MIN = (200.0, 100.0)
+
+
+def _walk(node: ContentNode) -> Iterator[ContentNode]:
+    yield node
+    for child in node.children:
+        yield from _walk(child)
+
+
+def _inline_code_span(value: str) -> str:
+    ticks = "`" * (max((len(m) for m in re.findall(r"`+", value)), default=0) + 1)
+    pad = " " if value.startswith("`") or value.endswith("`") else ""
+    return ticks + pad + value + pad + ticks
+
+
+def _inline_code_blocks(node: ContentNode) -> ContentNode:
+    """`node` with each code block as inline code: a heading is one line, never a fence.
+
+    Swagger UI puts the API version in a `<pre>` inside the title heading.
+    """
+    if node.tag == "pre":
+        # A block stands apart from the words beside it; spaces keep it so on one line.
+        text, _ = extract_code(node)
+        code = Inline("code", text=" ".join(text.split()))
+        return Inline("span", children=(Inline("#text", " "), code, Inline("#text", " ")))
+    children = tuple(_inline_code_blocks(child) for child in node.children)
+    if all(new is old for new, old in zip(children, node.children, strict=True)):
+        return node
+    return type(node)(node.tag, node.text, children, node.attrs)
+
+
+def fence(text: str, language: str = "") -> str:
+    ticks = "`" * max(3, 1 + max((len(m) for m in re.findall(r"`+", text)), default=0))
+    language = re.sub(r"[^a-zA-Z0-9_+.-]", "", language)
+    return f"{ticks}{language}\n{text}" + ("" if text.endswith("\n") else "\n") + ticks
+
+
+def _escape_block_starts(text: str, *, heading: bool = False) -> str:
+    # Recheck after joining transparent inline nodes: "1" + ". " is one list opener.
+    text = re.sub(
+        r"^([ \t]*)(#{1,6}(?=\s|$)|>|[-+](?=\s|$)|~{3,}|-{3,}|={3,})", r"\1\\\2", text, flags=re.M
+    )
+    punctuation = r"(\))" if heading else r"([.)])"
+    return re.sub(r"^([ \t]*\d{1,9})" + punctuation + r"(?=\s|$)", r"\1\\\2", text, flags=re.M)
+
+
+def _escape(text: str, *, heading: bool = False) -> str:
+    text = re.sub(r"\s+", " ", text)
+    return _escape_block_starts(re.sub(r"([\\*`_\[\]|<>&])", r"\\\1", text), heading=heading)
+
+
+def _tidy(text: str) -> str:
+    result: list[str] = []
+    in_fence = ""
+    for line in text.strip("\n").splitlines():
+        match = re.match(r"^(?:\s*> ?)*\s*(`{3,}|~{3,})", line)
+        if match:
+            if not in_fence:
+                in_fence = match[1]
+            elif match[1].startswith(in_fence):
+                in_fence = ""
+        if in_fence or line.strip() or (result and result[-1]):
+            result.append(line if in_fence else line.rstrip())
+    return "\n".join(result).strip("\n")
+
+
+class _Emitter:
+    def __init__(self, tree: ContentTree, options: ScrapeOptions) -> None:
+        self.base = tree.base_url
+        self.options = options
+        self.diagrams = tree.diagrams
+        self.definitions = definition_headings(tree.root)
+        self.linked, self.linked_figures = image_links(tree.root)
+        # Image lines whose words the text already holds (image_alts.py). A linked image
+        # keeps its line: the link is the way to the picture (math-wiki-fourier's File:
+        # pages, long-wiki-ww2's flag links).
+        self.repeated = repeated_descriptions(tree.root) - self.linked
+
+    def children(self, node: ContentNode, *, heading: bool = False) -> str:
+        parts: list[str] = []
+        literal: list[str] = []
+        pending = list(reversed(node.children))
+        while pending:
+            child = pending.pop()
+            if self._transparent(child):
+                # Adjacent labels name separate controls even when the served HTML has
+                # no intervening whitespace (the tab selectors in the uv install guide).
+                if (
+                    child.tag == "label"
+                    and child.attrs.get("for")
+                    and pending
+                    and pending[-1].tag == "label"
+                    and pending[-1].attrs.get("for")
+                ):
+                    pending.append(Inline("#text", " "))
+                pending.extend(reversed(child.children))
+                continue
+            rendered = self.render(child, heading=heading)
+            if child.tag in {"#text", "br"} or not rendered.strip():
+                literal.append(rendered)
+            else:
+                parts.extend((_escape_block_starts("".join(literal), heading=heading), rendered))
+                literal.clear()
+        return "".join((*parts, _escape_block_starts("".join(literal), heading=heading)))
+
+    def _transparent(self, node: ContentNode) -> bool:
+        if node.tag in {"#text", "br"} or re.fullmatch(r"h[1-6]", node.tag):
+            return False
+        if node.tag == "a":
+            return not self.options.include_links or not clean_url(
+                node.attrs.get("href", ""), self.base
+            )
+        if is_math_node(node) and tex(node) is not None:
+            return False
+        return node.tag not in _FORMATTED
+
+    def _link(self, node: ContentNode, text: str, *, heading: bool) -> str:
+        url = clean_url(node.attrs.get("href", ""), self.base)
+        if not self.options.include_links or not url or not text.strip():
+            return text
+        link = f"[{text.strip()}]({url.replace('(', '%28').replace(')', '%29')})"
+        if heading:
+            return text[: len(text) - len(text.lstrip())] + link + text[len(text.rstrip()) :]
+        return link
+
+    def _list(self, node: ContentNode) -> str:
+        # Structural section collections (e.g. Javadoc details/member lists) hold full
+        # <section>/<article> entries; indenting them as nested bullets breaks headings and fences.
+        if is_section_list(node):
+            parts = [
+                part
+                for child in node.children
+                if child.tag == "li" and (part := _tidy(self.children(child)).strip())
+            ]
+            return "\n\n".join(parts)
+        try:
+            start = int(node.attrs.get("start", "1"))
+        except ValueError:
+            start = 1
+        lines: list[str] = []
+        for index, child in enumerate(c for c in node.children if c.tag == "li"):
+            prefix = f"{start + index}. " if node.tag == "ol" else "- "
+            content = _tidy(self.children(child)).strip().splitlines() or [""]
+            lines.append(prefix + content[0])
+            lines.extend(" " * len(prefix) + line if line else "" for line in content[1:])
+        return "\n".join(lines)
+
+    def _code(self, node: ContentNode) -> str:
+        text, language = extract_code(node)
+        return fence(text, language)
+
+    def _image(self, node: ContentNode) -> str:
+        url = clean_url(node.attrs.get("src", ""), self.base)
+        labels = self.diagrams.get(url, "") if url else ""
+        image = self._picture(node, url)
+        if not labels:
+            return image
+        # An SVG diagram's own labels say what it shows, even without alt text.
+        return f"{image or '[Diagram]'}\n\nDiagram text: {_escape(labels)}\n\n"
+
+    def _picture(self, node: ContentNode, url: str | None) -> str:
+        alt = node.attrs.get("alt", "")
+        try:
+            width = float(node.attrs.get("rendered-width", "0"))
+            height = float(node.attrs.get("rendered-height", "0"))
+        except ValueError:
+            return ""
+        if width <= 1 or height <= 1:
+            return ""
+        figure = (
+            width >= _FIGURE_MIN[0]
+            and height >= _FIGURE_MIN[1]
+            and (id(node) not in self.linked or id(node) in self.linked_figures)
+        )
+        # A figure's hover text can be its caption, even when its alt is repeated in the page.
+        title = " ".join(node.attrs.get("title", "").split()) if figure else ""
+        if title == " ".join(alt.split()):
+            title = ""
+        if self.options.include_images:
+            image = f"![{_escape(alt)}]({url})" if url else ""
+        elif alt and (figure or len(alt.split()) >= 3) and id(node) not in self.repeated:
+            image = f"[Image: {_escape(alt)}]"
+        else:
+            image = ""
+        return f"{image or '[Image]'} — {_escape(title)}" if title else image
+
+    def _special(self, node: ContentNode) -> str | None:  # noqa: PLR0911 - semantic tag dispatch
+        tag = node.tag
+        if tag == "pre":
+            return "\n\n" + self._code(node) + "\n\n"
+        if tag in {"ul", "ol"}:
+            return "\n" + self._list(node) + "\n"
+        if tag == "table":
+            if (
+                is_equation_table(node)
+                and (blocks := equation_blocks(node, self.render)) is not None
+            ):
+                return blocks
+            body = table(node, self.render)
+            caption = next((c for c in node.children if c.tag == "caption"), None)
+            if caption and (title := self.render(caption).strip()):
+                # Keep a caption's section heading (CDC). Mark plain captions for row queries.
+                if not any(re.fullmatch(r"h[1-6]", child.tag) for child in _walk(caption)):
+                    title = "Table: " + " ".join(title.split())
+                body = f"{title}\n\n{body}"
+            return "\n\n" + body + "\n\n"
+        if tag == "img":
+            return self._image(node)
+        if tag == "input":
+            return "[x] " if "checked" in node.attrs else "[ ] "
+        if tag == "br":
+            return "\n"
+        if tag == "hr":
+            return "\n\n---\n\n"
+        source = tex(node) if is_math_node(node) else None
+        if source is not None:
+            block = node.attrs.get("display") in {"block", "true"}
+            return f"\n\n$$\n{source}\n$$\n\n" if block else inline_math(source)
+        return None
+
+    def _heading_text(self, node: ContentNode, *, definition: bool = False) -> str:
+        # A definition can link a type in its signature. An inline code span would
+        # erase that target, whereas a standalone signature is clearest as code.
+        literal = (
+            not any(c.tag == "a" and plain(c).strip(" ¶#") for c in _walk(node))
+            if definition
+            else is_code_heading(node)
+        )
+        if literal and (signature := code_heading_text(node)):
+            return _inline_code_span(signature)
+        return " ".join(self.children(_inline_code_blocks(node), heading=True).split())
+
+    def render(self, node: ContentNode, *, heading: bool = False) -> str:  # noqa: PLR0911 - semantic tag dispatch
+        if node.tag == "#text":
+            return (
+                node.text
+                if isinstance(node, ScriptDelimiter)
+                else _escape(node.text, heading=heading)
+            )
+        special = self._special(node)
+        if special is not None:
+            return special
+        tag = node.tag
+        if definition := self.definitions.get(id(node)):
+            level, terms = definition
+            text = " · ".join(self._heading_text(term, definition=True) for term in terms)
+            return ("\n\n" + "#" * level + " " + text + "\n\n") if text else ""
+        if re.fullmatch(r"h[1-6]", tag):
+            text = self._heading_text(node)
+            return ("\n\n" + "#" * int(tag[1]) + " " + text + "\n\n") if text else ""
+        text = self.children(node, heading=heading)
+        if tag == "button":
+            # A disclosure button's label is one line, a block of its own when it holds blocks.
+            line = " ".join(text.split())
+            held = any(isinstance(child, Block) for child in _walk(node) if child is not node)
+            return f"\n\n{line}\n\n" if held and line else line
+        if tag == "a":
+            return self._link(node, text, heading=heading)
+        if tag in {"strong", "b", "dt", "em", "i", "del", "s"}:
+            marker = "**" if tag in {"strong", "b", "dt"} else "~~" if tag in {"del", "s"} else "*"
+            leading = text[: len(text) - len(text.lstrip())]
+            trailing = text[len(text.rstrip()) :]
+            text = leading + marker + text.strip() + marker + trailing if text.strip() else text
+        if tag == "code":
+            # Some syntax highlighters put <pre> inside <code> (article-stripe-idempotency).
+            if any(c.tag == "pre" for c in _walk(node)):
+                return text
+            return _inline_code_span(code_inline_text(node))
+        if tag == "blockquote":
+            return "\n\n" + "\n".join("> " + line for line in _tidy(text).splitlines()) + "\n\n"
+        if tag == "summary":
+            if any(re.fullmatch(r"h[1-6]", c.tag) for c in _walk(node)):
+                return "<summary>\n\n" + text.strip() + "\n\n</summary>\n\n"
+            return "<summary>" + text.strip() + "</summary>\n\n"
+        if tag == "details":
+            return "\n\n<details>\n" + _tidy(text) + "\n</details>\n\n"
+        return "\n\n" + text.strip() + "\n\n" if tag in _CONTAINERS and text.strip() else text
+
+
+_PLACEHOLDER = re.compile(r"\$\{[^{}\n]{1,80}\}|\{\{[^{}\n]{1,80}\}\}")
+# A script's template literal that never ran: `${cardName} not available for the seller you
+# chose` (an Amazon buy box read on 2026-11-26). Shell variables are upper case (`${HOME}`).
+_UNRENDERED = re.compile(r"^\W{0,4}\$\{[a-z]+[A-Z][A-Za-z0-9]*(?:\\?[._][A-Za-z0-9]+)*\}")
+
+
+def _without_templates(text: str) -> str:
+    """Drop prose lines that are only unrendered template placeholders; code is untouched."""
+    kept: list[str] = []
+    in_fence = ""
+    for line in text.split("\n"):
+        match = re.match(r"^(?:\s*> ?)*\s*(`{3,}|~{3,})", line)
+        if match:
+            if not in_fence:
+                in_fence = match[1]
+            elif match[1].startswith(in_fence):
+                in_fence = ""
+        template = (
+            not in_fence
+            and "`" not in line
+            and not line.lstrip().startswith("|")  # a table keeps its rows
+            and _PLACEHOLDER.search(line)
+            and (_UNRENDERED.match(line) or not re.search(r"\w", _PLACEHOLDER.sub("", line)))
+        )
+        if not template:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def render_marked_inline(node: ContentNode, tree: ContentTree) -> str:
+    """A classified inline fragment inside Markdown, including its boundary whitespace."""
+    return _Emitter(ContentTree(node, tree.base_url, tree.diagrams), ScrapeOptions()).render(node)
+
+
+def _emit(tree: ContentTree, options: ScrapeOptions, language: str) -> str:
+    root = mark_scripts(tree.root, language=language)
+    return _Emitter(ContentTree(root, tree.base_url, tree.diagrams), options).render(root)
+
+
+def page_markdown(
+    tree: ContentTree, options: ScrapeOptions, *, language: str = ""
+) -> tuple[str, bool]:
+    """Check displayed fields before standalone template lines are removed from the reply."""
+    emitted = _emit(tree, options, language)
+    return _tidy(_without_templates(emitted)), unfilled_value(emitted)
+
+
+def to_markdown(
+    tree: ContentTree,
+    options: ScrapeOptions | None = None,
+    *,
+    language: str = "",
+) -> str:
+    return _tidy(_without_templates(_emit(tree, options or ScrapeOptions(), language)))

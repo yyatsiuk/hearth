@@ -9,14 +9,14 @@ from typing import Any, cast
 import pytest
 from playwright.async_api import BrowserContext
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.engine import Engine
-from hearth.engine.checks import with_unlock_hint
-from hearth.engine.pass_use import PassUse
+from hearth.engine.browser.pass_use import PassUse
+from hearth.engine.browser.passes import PassStore, StoredCookie
+from hearth.engine.detect.checks import with_unlock_hint
 from hearth.engine.router import ScrapeResult
 from hearth.evalkit import runner
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
-from hearth.passes import PassStore, StoredCookie
 from hearth.ports import Admission
 from hearth.request_context import request_scope
 from tests.support.engine_defaults import SchemeGate

@@ -3,14 +3,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-import hearth.availability as availability
-from hearth.availability import Lookup, read_lookup, render_lookup
-from hearth.availability.airports import metro_state
-from hearth.availability.calendar import calendar_months
-from hearth.availability.public_page import with_public_travel
+import hearth.offers.availability.reader as availability
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document
+from hearth.offers.availability import Lookup, read_lookup, render_lookup
+from hearth.offers.availability.airports import metro_state
+from hearth.offers.availability.calendar import calendar_months
+from hearth.offers.availability.public_page import with_public_travel
 from tests.unit.test_client_start import loaded
 
 _VISIBLE = Rect(0, 0, 80, 24)
@@ -122,7 +122,7 @@ def test_google_requires_visible_card_amount_dates_route_and_trip_basis() -> Non
 
 
 def test_availability_import_stays_light() -> None:
-    assert loaded("hearth.availability") == set()
+    assert loaded("hearth.offers.availability") == set()
 
 
 def test_metro_membership_comes_from_both_dated_endpoints() -> None:

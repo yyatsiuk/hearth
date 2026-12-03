@@ -4,8 +4,8 @@ import pytest
 from hearth.config import SearchSettings
 from hearth.models import Document, ScrapeOptions, SearchOptions
 from hearth.search import SearxngClient
+from hearth.search.output import render_search
 from hearth.search.parsing import PLAIN_WORDS_ENGINE, routed_options
-from hearth.search_output import render_search
 from tests.support.fake_engine import FakeEngine, page
 
 

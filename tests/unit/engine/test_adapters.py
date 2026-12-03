@@ -7,7 +7,7 @@ from hearth.engine.adapters import github, hackernews, reddit, stackexchange
 from hearth.engine.adapters.common import document, html_markdown
 from hearth.engine.adapters.source import split_front_matter
 from hearth.models import ScrapeOptions
-from hearth.sections import sections
+from hearth.output.sections import sections
 
 DATA = json.loads(Path("tests/fixtures/adapters.json").read_text())
 

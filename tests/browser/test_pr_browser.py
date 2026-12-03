@@ -5,14 +5,14 @@ from pathlib import Path
 import pytest
 from playwright.async_api import async_playwright
 
-from hearth.chrome import discover_chrome
 from hearth.config import BrowserSettings, Settings, SettleSettings
 from hearth.engine import Engine
-from hearth.engine.documents import from_snapshot
-from hearth.engine.settle import settle
-from hearth.engine.snapshot import capture
+from hearth.engine.browser.chrome import discover_chrome
+from hearth.engine.browser.settle import settle
+from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.snapshot.page import capture
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 
 sys.path.insert(0, str(Path(__file__).parents[1]))

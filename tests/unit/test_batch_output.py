@@ -6,13 +6,13 @@ from datetime import UTC, datetime
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
-from hearth.batch_output import BATCH_CHARS
-from hearth.caller import Surface, replying
-from hearth.document_output import aggregate_document
+from hearth.answers.passages.history import History
+from hearth.mcp import server as mcp_server
 from hearth.models import BlockInfo, Document
-from hearth.output import render_batch
-from hearth.passage_history import History
+from hearth.output.batch import BATCH_CHARS
+from hearth.output.document import aggregate_document
+from hearth.output.render import render_batch
+from hearth.tools.caller import Surface, replying
 from tests.support.reply_service import installed_replies
 
 _TOKEN = re.compile(r"token=[0-9a-f]{32}")

@@ -1,6 +1,6 @@
 """Numeric facts keep their source label and unit within the passage budget."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 
 def test_extracted_amount_answers_price_even_when_the_asked_currency_is_absent() -> None:

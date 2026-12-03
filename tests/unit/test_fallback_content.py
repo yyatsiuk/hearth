@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.fallback.firecrawl import FirecrawlClient
 from hearth.models import DocStats, Document, ScrapeOptions, Status
 from tests.support.fake_firecrawl import (

@@ -4,7 +4,7 @@ import asyncio
 from itertools import pairwise
 
 from hearth.config import PolicySettings, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import host_place, urgent
 from tests.unit.test_host_order import Place
 

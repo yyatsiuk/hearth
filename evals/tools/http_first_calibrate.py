@@ -25,7 +25,7 @@ from pathlib import Path
 
 from hearth.config import HTTPFirstSettings, Settings
 from hearth.engine import Engine
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.agreement import agreement
 from hearth.engine.http_first.checks import document_verdict, plain_verdict
 from hearth.engine.http_first.client import plain_client
@@ -33,7 +33,7 @@ from hearth.engine.http_first.extract import read_plain
 from hearth.evalkit.cases import Case, load_cases
 from hearth.evalkit.score import score
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 
 BROWSER = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)

@@ -6,14 +6,14 @@ from datetime import UTC, datetime
 import pytest
 from tests.unit.cars.auctions.test_auctions import parse, values
 
-from hearth.cars.analysis import analyze
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.enthusiast import PROVIDERS
-from hearth.cars.marketplaces.structured import project
-from hearth.cars.registry import providers
-from hearth.cars.render import render
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.enthusiast import PROVIDERS
+from hearth.offers.cars.marketplaces.structured import project
+from hearth.offers.cars.registry import providers
+from hearth.offers.cars.render import render
 
 
 @pytest.mark.parametrize("reserve", ["Reserve Not Met", "Reserve Status: Reserve Not Met"])

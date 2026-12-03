@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 
 from hearth.config import HostPolicy, PolicySettings, Settings
-from hearth.engine.browser_fetch import BrowserFetch
-from hearth.policy import PolicyGate
+from hearth.engine.browser.fetch import BrowserFetch
+from hearth.policy.gate import PolicyGate
 
 
 @pytest.mark.parametrize("resource", ["Script", "Stylesheet", "Image"])

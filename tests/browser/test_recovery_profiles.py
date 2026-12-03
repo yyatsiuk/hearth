@@ -8,11 +8,11 @@ from tests.support.probe_site import serve
 
 from hearth.config import BrowserSettings, HostPolicy, Settings, paths
 from hearth.egress.bridge import ProxyBridge
-from hearth.engine.browser_recovery import browser
-from hearth.engine.browser_recovery.profiles import acquire_profile
-from hearth.engine.browser_recovery.reader import read_with_artifact
+from hearth.engine.challenge import browser
+from hearth.engine.challenge.profiles import acquire_profile
+from hearth.engine.challenge.reader import read_with_artifact
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 pytestmark = pytest.mark.browser
 ARTICLE = (
@@ -153,9 +153,9 @@ async def test_next_owner_reaps_crashed_owner_chrome():
     code = """
 import asyncio, sys
 from hearth.config import BrowserSettings, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.egress.bridge import ProxyBridge
-from hearth.engine.browser_recovery.browser import open_recovery_browser
+from hearth.engine.challenge.browser import open_recovery_browser
 async def main():
     async with ProxyBridge(PolicyGate(Settings())) as bridge:
         async with open_recovery_browser(bridge.proxy, settings=BrowserSettings(mode='headless'),

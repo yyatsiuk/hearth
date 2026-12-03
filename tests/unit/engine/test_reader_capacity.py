@@ -9,10 +9,10 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from hearth.engine import api_data
-from hearth.engine.browser import ChromeManager
-from hearth.engine.browser_queue import BrowserQueue
-from hearth.engine.direct import DirectClient
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.browser.queue import BrowserQueue
+from hearth.engine.direct import api_data
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission

@@ -9,9 +9,9 @@ import pytest
 from playwright.async_api import Browser, BrowserContext, CDPSession, Error, Page
 
 from hearth.config import BrowserSettings
-from hearth.engine import browser as browser_module
-from hearth.engine.browser import ChromeManager
-from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.browser import driver as browser_module
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.router import Engine
 
 # These tests are about the close itself, so Chrome quits when the last operation ends.

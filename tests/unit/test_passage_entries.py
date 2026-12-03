@@ -1,6 +1,6 @@
-from hearth.passage_blocks import blocks
-from hearth.passage_entries import option_entries
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.entries import option_entries
+from hearth.answers.passages.select import select
 
 
 def test_named_offices_keep_their_fields_on_both_sides_of_the_page_budget() -> None:

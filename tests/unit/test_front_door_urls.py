@@ -3,7 +3,6 @@ from datetime import UTC, datetime
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.config import HostPolicy, Settings
 from hearth.daemon.schemas import (
     BatchRequest,
@@ -12,8 +11,9 @@ from hearth.daemon.schemas import (
     MapRequest,
     ScrapeRequest,
 )
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, MapReport
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.reply_service import installed_replies
 
 
@@ -84,13 +84,13 @@ async def test_map_reports_the_inferred_url_even_with_zero_matches(
     "value", ["readme.md", "main.py", "archive.zip", "example-forum.com", "v1.2/notes", "socket.io"]
 )
 def test_a_dotted_name_that_may_be_a_file_is_left_alone(value: str) -> None:
-    from hearth.engine.urls import with_https  # noqa: PLC0415
+    from hearth.text.urls import with_https  # noqa: PLC0415
 
     assert with_https(value) == value
 
 
 def test_an_address_with_a_path_is_read_over_https() -> None:
-    from hearth.engine.urls import with_https  # noqa: PLC0415
+    from hearth.text.urls import with_https  # noqa: PLC0415
 
     assert with_https("example-forum.com/a?b=1") == "https://example-forum.com/a?b=1"
     assert with_https("example-forum.com/") == "https://example-forum.com/"

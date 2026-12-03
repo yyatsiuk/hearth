@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.router import ScrapeResult
 from hearth.evalkit.cases import Case
 from hearth.evalkit.runner import _save_capture, replay

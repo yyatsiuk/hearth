@@ -6,12 +6,12 @@ from decimal import Decimal
 
 from tests.unit.jobs.fixtures import TODAY, mosaic, page, query
 
-from hearth.jobs.analysis import check
-from hearth.jobs.outcome import outcome
-from hearth.jobs.reader import same_site
-from hearth.jobs.rows import compact, full
-from hearth.jobs.sites import boards, builtin, indeed, smartrecruiters, usajobs
-from hearth.jobs.sources import SOURCES
+from hearth.offers.jobs.analysis import check
+from hearth.offers.jobs.outcome import outcome
+from hearth.offers.jobs.reader import same_site
+from hearth.offers.jobs.rows import compact, full
+from hearth.offers.jobs.sites import boards, builtin, indeed, smartrecruiters, usajobs
+from hearth.offers.jobs.sources import SOURCES
 
 _INDEED = "https://www.indeed.com/jobs?q=senior+backend+engineer&l=San+Francisco%2C+CA"
 

@@ -2,8 +2,8 @@
 
 from decimal import Decimal
 
-from hearth.jobs.pay_words import statements
-from hearth.jobs.ranges import body_text, for_place
+from hearth.offers.jobs.pay_words import statements
+from hearth.offers.jobs.ranges import body_text, for_place
 
 # Synthetic text in the shapes read on 2026-11-26 (Microsoft, Expedia, an electrician).
 _BY_PLACE = (

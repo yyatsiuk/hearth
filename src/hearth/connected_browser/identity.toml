@@ -14,7 +14,7 @@ generic = [
 ]
 # Store and location widgets: the place a shop chose for the reader, from the network address
 # or the account's saved place. The identity pass withholds them with the markers above; the
-# own-place pass (engine/own_place.py) replaces the place they show on a shop's product,
+# own-place pass (engine/extract/place/own.py) replaces the place they show on a shop's product,
 # listing and search pages on every route.
 places = [
     # The delivery location.

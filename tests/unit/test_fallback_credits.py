@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.fallback.credits import CreditLedger, CreditLedgerError
 
 

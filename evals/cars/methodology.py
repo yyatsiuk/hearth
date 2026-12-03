@@ -8,10 +8,10 @@ from checks import grade_checks
 from panel import Case, Probe, url_key
 from transport import Attempt
 
-from hearth.cars.analysis import analyze
-from hearth.cars.contracts import Batch, CarQuery, Claim, Ref, Report, Row
-from hearth.cars.render import render
-from hearth.cars.vin import check_digit
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Ref, Report, Row
+from hearth.offers.cars.render import render
+from hearth.offers.cars.vin import check_digit
 
 SUBJECT_VIN = "4T1B11HK6KUZZ0001"
 _ATTRS: dict[str, str | int] = {

@@ -2,12 +2,12 @@ from math import exp, log
 
 import pytest
 
-from hearth.cars.analysis.market_model import (
+from hearth.offers.cars.analysis.market_model import (
     DepreciationProjection,
     MarketPoint,
     fit_market_model,
 )
-from hearth.cars.analysis.variant_level import level_shift, shifted_model, with_level
+from hearth.offers.cars.analysis.variant_level import level_shift, shifted_model, with_level
 
 
 def _ask(year: int, miles: int) -> float:

@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from panel import Case, Gold, GoldValue, Probe, route_key, source_key, url_key
 from transport import Attempt, refused
 
-from hearth.cars.contracts import Claim, Ref, Report, Row
+from hearth.offers.cars.contracts import Claim, Ref, Report, Row
 
 Verdict = Literal["pass", "fail", "missing", "pending", "drift"]
 _ODOMETER = {"odometer_card_mi": "listing field", "odometer_prose_mi": "dealer description"}

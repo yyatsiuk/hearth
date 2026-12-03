@@ -12,14 +12,14 @@ from pydantic import BaseModel, ConfigDict
 from hearth.config import paths
 from hearth.engine import Engine
 from hearth.engine.adapters.capture import AdapterCapture
-from hearth.engine.direct import RawResource, looks_direct
-from hearth.engine.documents import from_snapshot
-from hearth.engine.public_html_http import read_response
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource, looks_direct
+from hearth.engine.direct.public_html_http import read_response
+from hearth.engine.direct.resources import from_raw
+from hearth.engine.direct.served_html import SOURCE as SERVED
+from hearth.engine.direct.served_html import served_reading
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.router import ScrapeResult
-from hearth.engine.served_html import SOURCE as SERVED
-from hearth.engine.served_html import served_reading
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.evalkit.cases import Case
 from hearth.evalkit.provenance import finish_run
 from hearth.evalkit.report import Run

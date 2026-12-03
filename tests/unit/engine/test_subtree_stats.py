@@ -3,7 +3,7 @@
 from dataclasses import replace
 from itertools import product
 
-from hearth.engine.snapshot import Node, subtree_stats, text_content, walk
+from hearth.engine.snapshot.page import Node, subtree_stats, text_content, walk
 
 
 def test_subtree_counts_match_concatenated_text_and_nested_anchors() -> None:

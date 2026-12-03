@@ -1,6 +1,6 @@
 """A focused read of a product page carries the facts a buyer asks for, before passages."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 _PREFIX = (
     "**Product** Spirit E-310 Gas Grill\n\n- **Price** USD 499.00\n\n"

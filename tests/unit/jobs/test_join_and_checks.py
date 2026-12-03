@@ -5,9 +5,9 @@ from decimal import Decimal
 
 from tests.unit.jobs.fixtures import TODAY, pay, posting, query
 
-from hearth.jobs.analysis import check, ordered, summary
-from hearth.jobs.join import join
-from hearth.jobs.places import fit
+from hearth.offers.jobs.analysis import check, ordered, summary
+from hearth.offers.jobs.join import join
+from hearth.offers.jobs.places import fit
 
 
 def test_a_board_posting_and_its_aggregator_copy_are_one_job_board_first() -> None:

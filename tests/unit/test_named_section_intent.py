@@ -2,7 +2,7 @@
 
 import pytest
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 
 @pytest.mark.parametrize("label", ["Coating, lining and varnish", "Coating"])

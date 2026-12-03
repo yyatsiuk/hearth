@@ -5,15 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache, document_key
+from hearth.cache.store import SQLiteCache, document_key
 from hearth.changes.models import Target
 from hearth.config import Settings, hearth_home
 from hearth.egress.context import route_scope
 from hearth.engine import Engine
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.unit.engine.test_changes_sources import RELEASES, SINCE, Api, _engine, _json, _pypi_api
 from tests.unit.engine.test_http_first_router import HOST, ON, browser_document, trust

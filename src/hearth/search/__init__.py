@@ -10,10 +10,10 @@ from datetime import UTC, datetime
 import httpx
 from pydantic import ValidationError
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings
-from hearth.daemon.http import BoundedTransport
 from hearth.egress.context import cache_partition, route_partition
+from hearth.egress.http import BoundedTransport
 from hearth.models import (
     Document,
     EngineHealth,
@@ -23,9 +23,9 @@ from hearth.models import (
     SearchResult,
     TimeRange,
 )
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
-from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
+from hearth.reading.focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.forms import EngineOutcome as EngineOutcome

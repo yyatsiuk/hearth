@@ -2,9 +2,9 @@
 
 import pytest
 
-from hearth.evidence import render
+from hearth.answers.evidence.compose import render
+from hearth.answers.passages.select import select
 from hearth.models import SearchResponse, SearchResult
-from hearth.passages import select
 from tests.support.fake_engine import page
 
 URL = "https://example.org/manual"

@@ -13,11 +13,11 @@ from tests.browser.test_connected_read import Handler, browser_driver, cli_read,
 from tests.browser.test_connected_read import signed_in_site as signed_in_site  # noqa: PLC0414
 from tests.support.connected_update import stop_fixture_daemon
 
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser.after_check import MET_CHECK
 from hearth.connected_browser.install import install
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running
-from hearth.daemon.paths import paths
 from hearth.daemon.schemas import BatchRequest
 from hearth.models import ScrapeOptions
 

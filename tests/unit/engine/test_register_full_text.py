@@ -10,13 +10,11 @@ import httpx
 import pytest
 
 from hearth import __version__
-from hearth.batch_output import render_batch
-from hearth.cache import SQLiteCache
+from hearth.answers.evidence.compose import render as render_evidence
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
-from hearth.document_output import render_document
 from hearth.engine import Engine
-from hearth.engine.direct import DirectClient
-from hearth.evidence import render as render_evidence
+from hearth.engine.direct.client import DirectClient
 from hearth.models import (
     Document,
     EngineHealth,
@@ -25,11 +23,13 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
-from hearth.output import save_document
+from hearth.output.batch import render_batch
+from hearth.output.document import render_document
+from hearth.output.render import save_document
 from hearth.ports import Admission
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from hearth.search import SearxngClient
-from hearth.search_output import render_search
+from hearth.search.output import render_search
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 BASE = "https://www.federalregister.gov"

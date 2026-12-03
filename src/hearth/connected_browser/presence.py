@@ -6,8 +6,8 @@ from pathlib import Path
 
 import psutil
 
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import _locked_stage, _write, registered_directory, stage_path
-from hearth.daemon.paths import paths
 
 logger = logging.getLogger(__name__)
 

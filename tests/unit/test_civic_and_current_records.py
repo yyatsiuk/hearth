@@ -5,10 +5,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.finance_records import finance_records
-from hearth.records_civic import minimum_wage, register, scotus, uscis_fees
-from hearth.records_now import bls, fed, gas, mortgage, scores
-from hearth.records_releases import releases
+from hearth.answers.records.civic import minimum_wage, register, scotus, uscis_fees
+from hearth.answers.records.finance_records import finance_records
+from hearth.answers.records.now import bls, fed, gas, mortgage, scores
+from hearth.answers.records.releases import releases
 
 TODAY = date(2026, 11, 26)
 

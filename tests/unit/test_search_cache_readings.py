@@ -8,12 +8,12 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings, hearth_home
 from hearth.daemon.documents import AdmittedEngine
 from hearth.egress.context import route_scope
 from hearth.models import PageRead, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
 from tests.support.fake_engine import page
 from tests.unit.test_fallback_policy import public_dns

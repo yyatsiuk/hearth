@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.config import Settings, paths
-from hearth.engine.browser_recovery import controller
+from hearth.engine.challenge import controller
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/article"

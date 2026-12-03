@@ -9,7 +9,7 @@ from typing import Any
 
 import yaml
 
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
 
 
 def fingerprint(case: dict[str, Any]) -> str:

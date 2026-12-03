@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from hearth.caller import replying
 from hearth.config import RecoverySettings, Settings
-from hearth.engine.browser_recovery import controller
+from hearth.engine.challenge import controller
+from hearth.engine.ladder.signed_in import SignedIn, signed_in_scope
 from hearth.engine.router import Engine, ScrapeResult
-from hearth.engine.signed_in import SignedIn, signed_in_scope
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.output import render_document
-from hearth.policy import PolicyGate
+from hearth.output.render import render_document
+from hearth.policy.gate import PolicyGate
+from hearth.tools.caller import replying
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/blocked"
@@ -91,9 +91,9 @@ async def advance(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
             return datetime.now(tz) + timedelta(seconds=offset)
 
     for module in (
-        "hearth.host_pause",
+        "hearth.policy.host_pause",
         "hearth.connected_browser.recent_checks",
-        "hearth.document_output",
+        "hearth.output.document",
     ):
         monkeypatch.setattr(f"{module}.datetime", WallClock)
 

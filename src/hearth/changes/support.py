@@ -5,10 +5,10 @@ from datetime import date
 import yaml
 
 from hearth.changes.models import ChangesReport, SupportEnd
+from hearth.changes.runtime_reading import LIFETIME_S
+from hearth.changes.runtime_releases import K8S_SCHEDULE, line_of
 from hearth.models import ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.runtime_reading import LIFETIME_S
-from hearth.runtime_releases import K8S_SCHEDULE, line_of
 
 
 def schedule_end(text: str, minor: str) -> date | None:

@@ -5,12 +5,12 @@ import time
 
 import pytest
 
+from hearth.answers.evidence.read_set import ReadSet
+from hearth.answers.evidence.sources import receipt
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
 from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.schemas import ENOUGH_HEADER, SPARES_HEADER
-from hearth.evidence_sources import receipt
 from hearth.models import SearchResponse, SearchResult
-from hearth.read_set import ReadSet
 from tests.unit.test_read_set import Engine, Script, urls
 from tests.unit.test_read_set_spares import words
 

@@ -1,7 +1,7 @@
 import pytest
 
 from hearth.config import PolicySettings, Settings
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 
 

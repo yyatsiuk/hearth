@@ -1,9 +1,9 @@
 """A table larger than the budget still answers a question about one of its rows."""
 
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.ranking import answering_rows
+from hearth.answers.passages.select import select
 from hearth.engine.adapters.common import html_markdown
-from hearth.passage_blocks import blocks
-from hearth.passage_ranking import answering_rows
-from hearth.passages import select
 
 
 def _holdings(rows: int) -> str:

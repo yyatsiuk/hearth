@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.records_fda import labels, recalls
-from hearth.records_fresh import quakes, rates, weather
+from hearth.answers.records.fda import labels, recalls
+from hearth.answers.records.fresh import quakes, rates, weather
 
 TODAY = date(2026, 11, 26)
 

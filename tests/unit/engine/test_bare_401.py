@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.direct import RawResource
-from hearth.engine.documents import from_snapshot
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.engine.resources import from_raw
 from hearth.models import Document, ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 
 URL = "https://tickets.example-forum.com/event/1C0064"
 # The shape of a ticket site's edge refusal: a 401 HTML page that asks the visitor to wait

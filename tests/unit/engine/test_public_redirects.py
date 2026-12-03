@@ -9,9 +9,9 @@ from playwright.async_api import Error, Page
 
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.engine import Engine
-from hearth.engine.browser_fetch import BrowserFetch, _Header, _Paused, _Request
-from hearth.engine.direct import DirectClient
-from hearth.policy import PolicyGate
+from hearth.engine.browser.fetch import BrowserFetch, _Header, _Paused, _Request
+from hearth.engine.direct.client import DirectClient
+from hearth.policy.gate import PolicyGate
 
 START = "http://www.example-forum.org/district/bridge-toolkit"
 PUBLIC_TARGET = "https://example-forum.com/district/bridge-toolkit"

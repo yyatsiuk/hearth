@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cars.analysis import analyze
-from hearth.cars.contracts import Batch, CarQuery
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.contracts import Batch, CarQuery
 
 _DETAIL = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
 _INDEX = "https://www.truecar.com/inventory/"

@@ -9,7 +9,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
 
 Mode = Literal["live", "snapshot", "stable"]
 Scalar = str | int | float | bool | None

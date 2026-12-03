@@ -24,8 +24,9 @@ from typing import Any, Literal
 import yaml
 from pydantic import TypeAdapter
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings
+from hearth.config.policy_files import machine_policy_path
 from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
 from hearth.evalkit.cases import Case, load_cases
@@ -36,8 +37,7 @@ from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
 from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document, Frozen, ScrapeOptions
-from hearth.policy import PolicyGate
-from hearth.policy_files import machine_policy_path
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
 
 LIMIT, MARGIN, CALL_LIMIT = 15, 5, 7

@@ -6,9 +6,9 @@ from pathlib import Path
 import httpx
 
 from hearth.config import PolicySettings, Settings
-from hearth.crawl import CrawlContext, SiteReader, crawl_site, map_site
+from hearth.crawl.run import CrawlContext, SiteReader, crawl_site, map_site
 from hearth.models import CrawlOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import FakeEngine, page
 
 ROOT = "https://docs.example/"

@@ -7,14 +7,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.cars import service
-from hearth.cars.contracts import CarQuery
-from hearth.cars.problems import problem_years, render_problems
-from hearth.cars.problems.service import _span
-from hearth.cars.registry import require_providers
-from hearth.cars.service import CarArgumentError
 from hearth.daemon import offer_model, offer_reads
 from hearth.models import Document
+from hearth.offers.cars import service
+from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars.problems import problem_years, render_problems
+from hearth.offers.cars.problems.service import _span
+from hearth.offers.cars.registry import require_providers
+from hearth.offers.cars.service import CarArgumentError
 
 STAMP = datetime(2026, 11, 26, tzinfo=UTC)
 VIN = "000TEST023X000341"

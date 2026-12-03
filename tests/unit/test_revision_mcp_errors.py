@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.config import Settings
 from hearth.daemon import client as daemon_client
 from hearth.daemon.lifecycle import DaemonUnavailable
+from hearth.mcp import server as mcp_server
 
 
 @pytest.mark.parametrize("kind", ["typed", "daemon_stderr"])

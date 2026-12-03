@@ -9,29 +9,29 @@ from functools import partial
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
-from hearth.cars.contracts import CarQuery, Provider, Report, Row, _exact_json, report_json
-from hearth.cars.history.recalls import recall_url
-from hearth.cars.history.web import HistoryWeb
-from hearth.cars.history_report import history_report
-from hearth.cars.reader import PublicReader, argument_error
-from hearth.cars.registry import require_providers
-from hearth.cars.render import render
-from hearth.cars.render_summary import summary_reply
-from hearth.cars.service import (
-    _CALL_DEADLINE_S,
-    CarArgumentError,
-    Read,
-    research,
-)
-from hearth.cars.vin import join_vin
 from hearth.daemon.offer_car_plan import Part, capped_note, plan
 from hearth.daemon.offer_car_summary import render_check
 from hearth.daemon.offer_history import add_market_flags, history_web
 from hearth.daemon.offer_model import model_reply, model_topic
 from hearth.daemon.offer_reads import PublicReads as _PublicReads
-from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
 from hearth.engine.http_first.rescue import cancel_and_join
+from hearth.offers.cars.contracts import CarQuery, Provider, Report, Row, _exact_json, report_json
+from hearth.offers.cars.history.recalls import recall_url
+from hearth.offers.cars.history.web import HistoryWeb
+from hearth.offers.cars.history_report import history_report
+from hearth.offers.cars.reader import PublicReader, argument_error
+from hearth.offers.cars.registry import require_providers
+from hearth.offers.cars.render import render
+from hearth.offers.cars.render_summary import summary_reply
+from hearth.offers.cars.service import (
+    _CALL_DEADLINE_S,
+    CarArgumentError,
+    Read,
+    research,
+)
+from hearth.offers.cars.vin import join_vin
+from hearth.tools.reply import Reply, ReplyCall
 
 log = logging.getLogger(__name__)
 

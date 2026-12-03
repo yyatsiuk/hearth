@@ -7,8 +7,8 @@ import httpx
 import pytest
 import zstandard
 
-from hearth.engine.detect import detect
-from hearth.engine.direct import DirectClient
+from hearth.engine.detect.verdict import detect
+from hearth.engine.direct.client import DirectClient
 from tests.support.engine_defaults import SchemeGate
 
 

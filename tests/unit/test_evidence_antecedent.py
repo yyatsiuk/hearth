@@ -1,6 +1,6 @@
 """A chosen paragraph that opens by referring back is shown with the paragraph before it."""
 
-from hearth.evidence import render
+from hearth.answers.evidence.compose import render
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

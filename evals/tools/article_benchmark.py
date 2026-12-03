@@ -10,10 +10,10 @@ from pathlib import Path
 
 from playwright.async_api import Browser, Route, async_playwright
 
-from hearth.engine.direct import RawResource
-from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot import capture
-from hearth.engine.static_html import read_html
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.static_html import read_html
+from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.snapshot.page import capture
 from hearth.evalkit.normalization import strip_links
 from hearth.models import ScrapeOptions
 

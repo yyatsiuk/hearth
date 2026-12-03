@@ -10,14 +10,12 @@ from typer.core import TyperGroup
 from typer.main import get_command
 from typer.testing import CliRunner
 
-from hearth.batch_output import _note, render_batch
-from hearth.caller import Surface, arg, notice_budget, replying
+from hearth.answers.data.reply import render_data
+from hearth.answers.evidence.compose import _advice
 from hearth.changes.render import render_changes
 from hearth.cli import app
 from hearth.daemon.offer_home_check import CheckError, check_ask
 from hearth.daemon.tool_registry import catalog
-from hearth.data_reply import render_data
-from hearth.evidence import _advice
 from hearth.models import (
     BlockInfo,
     CrawlReport,
@@ -26,8 +24,15 @@ from hearth.models import (
     MapReport,
     SearchResponse,
 )
-from hearth.output import render_crawl_report, render_document, render_map, render_outline_document
-from hearth.read_timing import timeout_step
+from hearth.output.batch import _note, render_batch
+from hearth.output.render import (
+    render_crawl_report,
+    render_document,
+    render_map,
+    render_outline_document,
+)
+from hearth.reading.timing import timeout_step
+from hearth.tools.caller import Surface, arg, notice_budget, replying
 from tests.support.fake_engine import page
 from tests.unit.test_changes_render import _many
 
@@ -133,7 +138,7 @@ def test_data_offer_and_map_hints_name_options_on_the_target(surface: Surface) -
 
 
 def test_table_hint_fits_the_original_row_budget_and_preserves_source_cells() -> None:
-    from hearth.table_hints import row_hints  # noqa: PLC0415
+    from hearth.output.table_hints import row_hints  # noqa: PLC0415
 
     original = (
         "Rows: 100 matched · 96 omitted. Next rows: offset=4 "
@@ -220,24 +225,30 @@ def test_mcp_batch_retry_and_pdf_continuation_fit_the_original_notice_widths() -
 def test_literal_hint_options_in_renderers_are_registered_on_their_commands() -> None:
     # Include uncommon validation paths even when the test inputs above do not trigger them.
     renderers = {
-        "document_output read_timing sections": "scrape outline",
-        "data_reply sdmx_json table_hints engine/adapters/official_view": (
-            "scrape outline batch-scrape search evidence"
-        ),
-        "batch_output": "batch-scrape scrape",
-        "evidence": "evidence scrape",
-        "search_output search/budget": "search batch-search scrape",
-        "output": "map batch-scrape crawl",
-        "changes/target changes/render changes/latest": "changes scrape",
-        "engine/job_board_line daemon/offer_jobs jobs/contracts": "offers/job",
-        "daemon/offer_home_check": "offers/home_check",
-        "daemon/offer_homes homes/contracts homes/render": "offers/home_rent offers/home_sale",
-        "daemon/offer_products products/query": "offers/product",
+        "output/document reading/timing output/sections": "scrape outline",
         (
-            "daemon/offer_car_plan cars/reader cars/render cars/render_recalls "
-            "cars/analysis/presentation cars/history/display cars/history/web_display"
-        ): ("offers/car_sale offers/car_check offers/car_compare offers/car_model"),
-        "availability/query availability/arguments": "offers/flight offers/train offers/car_rental",
+            "answers/data/reply answers/data/sdmx_json output/table_hints "
+            "engine/adapters/official_view"
+        ): "scrape outline batch-scrape search evidence",
+        "output/batch": "batch-scrape scrape",
+        "answers/evidence/compose": "evidence scrape",
+        "search/output search/budget": "search batch-search scrape",
+        "output/render": "map batch-scrape crawl",
+        "changes/target changes/render changes/latest": "changes scrape",
+        "engine/extract/posting/board_line daemon/offer_jobs offers/jobs/contracts": ("offers/job"),
+        "daemon/offer_home_check": "offers/home_check",
+        "daemon/offer_homes offers/homes/contracts offers/homes/render": (
+            "offers/home_rent offers/home_sale"
+        ),
+        "daemon/offer_products offers/products/query": "offers/product",
+        (
+            "daemon/offer_car_plan offers/cars/reader offers/cars/render "
+            "offers/cars/render_recalls offers/cars/analysis/presentation "
+            "offers/cars/history/display offers/cars/history/web_display"
+        ): "offers/car_sale offers/car_check offers/car_compare offers/car_model",
+        "offers/availability/query offers/availability/arguments": (
+            "offers/flight offers/train offers/car_rental"
+        ),
     }
     schemas = {t["name"]: t["inputSchema"]["properties"] for t in catalog("all").tools}
     package = Path(__file__).resolve().parents[2] / "src" / "hearth"

@@ -5,13 +5,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.availability import Lookup, direct_hotel, read_lookup, render_lookup
-from hearth.availability.hotel_prices import site_minder_state
-from hearth.availability.hotel_site import dated_engine, official_booking
-from hearth.availability.public_page import with_public_travel
 from hearth.daemon.schemas import ScrapeRequest, SearchRequest
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document, SearchResponse, SearchResult
+from hearth.offers.availability import Lookup, direct_hotel, read_lookup, render_lookup
+from hearth.offers.availability.hotel_prices import site_minder_state
+from hearth.offers.availability.hotel_site import dated_engine, official_booking
+from hearth.offers.availability.public_page import with_public_travel
 
 _BOX = Rect(0, 0, 80, 24)
 _STAMP = datetime(2026, 12, 1, tzinfo=UTC)

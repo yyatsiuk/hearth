@@ -121,7 +121,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the image, listing engines explicitly and reporting engine health on every search. |
 | 11 | Output budgets with loud truncation and `save_to` | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a cut result says so at the top and bottom and gives the next `offset`. |
 | 12 | A throwaway browser context per read, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. A throwaway context forgets a passed check, so the cookies a site sets after a person passes its check (`hearth unlock`) are kept as a pass and added to that site's fresh contexts. The recovery browser can also retain its cookie store when `[browser_recovery] profile = "persistent"`. Evals never use passes. |
-| 13 | PDFium (pypdfium2) for PDFs, with pypdf for inspecting conflicting font encodings | PyMuPDF, pure-Python page extraction | Permissive licence and fast. PyMuPDF is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and blocks itself (`engine/pdf_layout.py`) with thresholds measured against MuPDF's output; the PDF eval cases kept their recall and word counts across the move. |
+| 13 | PDFium (pypdfium2) for PDFs, with pypdf for inspecting conflicting font encodings | PyMuPDF, pure-Python page extraction | Permissive licence and fast. PyMuPDF is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and blocks itself (`engine/pdf/layout.py`) with thresholds measured against MuPDF's output; the PDF eval cases kept their recall and word counts across the move. |
 | 14 | Eval captures outside the repository (`~/.hearth/evals`) | Committing snapshots | Snapshots are third-party content and tens of megabytes. Cases (URL plus short verbatim passages) are committed; captures are reproducible with one command. |
 | 15 | Bounded parallel breadth-first crawl and one shared adaptive host scheduler | Serial crawls or a limiter per job | Workers overlap slow pages while host limits and cooldowns hold across jobs and sessions. Discovery order, page limits and numbered output stay deterministic. |
 | 16 | Optional Firecrawl handoff after an eligible block | Escalating on every failure | A paid provider can attempt a page the local reader reports as blocked. Status, host policy, public-address checks and a durable budget constrain every call. |
@@ -140,7 +140,7 @@ reported in that order, so which of two equal pages is written never depends on 
 Failed pages keep their place, cancelling a job cancels and joins its workers, and never
 more than the requested page limit is fetched.
 
-The host scheduler (`throttle.py`) is shared by every job and session:
+The host scheduler (`policy/throttle.py`) is shared by every job and session:
 
 | Signal | Effect |
 |---|---|
@@ -162,7 +162,7 @@ handoff, so browser dispatch delays cannot compress the spacing.
 ### Crawl scope
 
 With no `include`, a crawl follows only links under the start URL's folder as it lands
-after redirects; the start page always counts. The folder is `sitemaps.start_scope`, the
+after redirects; the start page always counts. The folder is `crawl.sitemaps.start_scope`, the
 same rule `map` uses for "the asked directory":
 
 | Start URL | Lands on | Scope |
@@ -184,7 +184,7 @@ compared.
 
 ### Map and sitemaps
 
-`map` reads the start page's links alongside the site's sitemaps (`sitemaps.py`) and lists
+`map` reads the start page's links alongside the site's sitemaps (`crawl/sitemaps.py`) and lists
 URLs under the asked directory first. Steps 2 and 3 run only when the steps before found no
 page under the asked directory other than the start page:
 
@@ -297,9 +297,9 @@ exceptions. The ladder, inside one deadline:
 Status is evidence, not a verdict: a full article served with HTTP 521 is `ok` with a
 warning, and 404 or 410 with an empty body is still `not_found`. A service's JSON error is
 shown with its status and up to 300 characters of its message; one that names an unknown
-column gets a next step that lists the columns (`engine/column_errors.py`).
+column gets a next step that lists the columns (`engine/table/column_errors.py`).
 
-**PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `pdf_layout.py`
+**PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `engine/pdf/layout.py`
 builds lines and blocks from positioned characters. Bookmarks and printed heading series supply the outline. Tables
 require matching header and data positions; ambiguous tables keep their rows with an alignment note. A read
 converts at most 300 pages (`PDF_PAGE_CAP`) from `first_page` and says where to continue; a
@@ -310,7 +310,7 @@ large PDF's tail by range was tried and not built: pages in the gap lose words s
 
 **Scanned pages (OCR).** On macOS a page with no text layer, or under 20 words over a large
 image, is rendered at 200 dpi and read by Apple's Vision framework in the same subprocess
-(`engine/pdf_ocr.py`), with the warning `pdf_ocr` and a header line saying the text may
+(`engine/pdf/ocr.py`), with the warning `pdf_ocr` and a header line saying the text may
 misread characters. An OCR timeout reports how many pages yielded text and where to resume.
 A detached warm-up process loads the engine after a timeout. Pages turned 90
 degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
@@ -332,18 +332,18 @@ Recoveries run likeliest first: the user's browser for a listed site, the recove
 waiting at most 8 s for a check, `reader.RECOVERY_CHECK_S`), then a copy (not under
 `[recovery] min_time_s`, 5 s). A skipped recovery is named ("Not tried in the time left: an
 open or archived copy."). A slow close continues in the background. The one exception: a
-focused CSV or XLSX read gives its scan a fresh budget after the download (`table_read.py`).
+focused CSV or XLSX read gives its scan a fresh budget after the download (`engine/table/read.py`).
 
 #### Certain refusals
 
 A 401, 403 or 429 whose headers (`cf-mitigated: challenge`, `x-datadome`) or markup name a
 vendor is captured at once, without settling, and is the answer when the detector names the
 refusal. No stored read showed the ordinary reader, which announces automation, clearing such
-a challenge by waiting (`engine/refusal_exit.py`).
+a challenge by waiting (`engine/ladder/refusal_exit.py`).
 
 #### Still loading
 
-A navigation unfinished 2.5 s before the deadline is captured as it stands (`engine/still_loading.py`).
+A navigation unfinished 2.5 s before the deadline is captured as it stands (`engine/ladder/still_loading.py`).
 With 50 or more units of main text it returns `incomplete: still loading when the time ran out`.
 Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 600 s, subject to shorter freshness limits); a thin one is not kept and is asked again.
 `fresh` asks the site again. Without readable text, the timeout reports the observed response or the dominant host wait.
@@ -351,7 +351,7 @@ Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 6
 #### Two-minute memory
 
 The daemon remembers a timeout after reaching the site, or a reset connection, for two minutes
-per address, selector and route partition (`engine/recent_failures.py`, 512 entries). A repeat answers at once
+per address, selector and route partition (`engine/ladder/recent_failures.py`, 512 entries). A repeat answers at once
 with its age unless `fresh` or a longer `timeout_s`. In one batch or `evidence` call, a
 certain refusal by a check wakes the host’s pending reads with that refusal; rate limits and bare 401s do not count.
 A blocked batch page’s retries and queue waits end at its original wall-clock limit. A one-address batch observes an explicit timeout from the start.
@@ -378,7 +378,7 @@ URL. Both are off by default: tests show they work, not that they help on live s
 ### Compressed bodies
 
 Plain requests ask for `identity`. A gzip or deflate body sent anyway is decoded 64 KiB of
-output at a time (`engine/inflate.py`), so the reader's cap refuses a bomb with `size_limit`.
+output at a time (`engine/direct/inflate.py`), so the reader's cap refuses a bomb with `size_limit`.
 Other encodings are refused: zstandard's streaming decoder is unbounded, brotli has none.
 
 ### HTTP first
@@ -435,7 +435,7 @@ the profile before the recovery browser, because the public readers fail there.
 
 ### Copies
 
-After the connected read and before the paid fallback (`engine/recovery/`):
+After the connected read and before the paid fallback (`engine/archive/`):
 
 | Route | Runs when | Identity | Source |
 |---|---|---|---|
@@ -468,16 +468,16 @@ idle; `browser.max_tabs` is 8.
 ### Ad hosts
 
 `[ad_blocking] enabled = true` refuses requests to a hand-written list of 334 ad and tracker
-hosts inside the reader's request interception (`engine/ad_hosts.py`). Ad-heavy pages were
+hosts inside the reader's request interception (`engine/browser/ad_hosts.py`). Ad-heavy pages were
 the largest cause of slow and timed-out reads. A resolver flag would miss proxied routes and
 could neither exempt the page nor count. `ad_hosts.NEVER_LISTED` keeps CDNs, comments,
 embeds, logins, consent managers, bot checks and paywall meters loading, so walls are still
-seen. A thin page asking for its ads back is read once more with them (`engine/ad_notice.py`).
+seen. A thin page asking for its ads back is read once more with them (`engine/browser/ad_notice.py`).
 
 ### Unlock and passes
 
 `hearth unlock <url>` opens an ordinary Chrome window for a person to pass a check, including
-a slider or puzzle (`verification_widget`). Hearth does not drive this window (`engine/plain_window.py`).
+a slider or puzzle (`verification_widget`). Hearth does not drive this window (`unlock/plain_window.py`).
 The cookies the site sets are stored in `$HEARTH_HOME/passes.json` (mode 0600) and added
 to that site's fresh contexts on the direct route until the check cookie expires; a read that
 meets the check again removes the pass. Values never reach a document, the cache or a log.
@@ -499,7 +499,7 @@ font-size, font-weight, white-space` and DOM rects, decoded into frozen `Node(ta
 text, rect, styles, children, shadow_root, frame_url, input_value)`; `rect` is `None` for a
 node with no layout box. It records URL, status, headers, title and capture time, and is
 stored as zstd JSON. The reply is read from Playwright's implementation object
-(`engine/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
+(`engine/browser/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
 
 ### Distill
 
@@ -507,12 +507,12 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name the tabs still missing.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
-4. On articles, remove other-story lists and menus (`engine/story_lists.py`); everywhere,
-   side lists of same-site titles (`engine/side_lists.py`).
-5. Remove appended pages (`engine/appended_pages.py`); choose a main container only if it
+4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`); everywhere,
+   side lists of same-site titles (`engine/extract/side_lists.py`).
+5. Remove appended pages (`engine/extract/appended_pages.py`); choose a main container only if it
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
 6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text.
-7. On an article naming its body, remove what follows it (`engine/article_tail.py`).
+7. On an article naming its body, remove what follows it (`engine/extract/article_tail.py`).
 8. Warn below a quarter of visible text retained. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
 
 ### Markdown
@@ -520,44 +520,44 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 ATX headings, absolute links without tracking parameters, code with its whitespace and no
 gutters, GFM tables with their captions and cell boundaries, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
 SVGs and alternative text for images, with distinct hover titles for figures. Spaces go between touching inline items
-(`engine/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
+(`engine/extract/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
 
 ### Repository homepages
 
-A GitHub homepage is read from the page's own embedded data (`engine/github_repo.py`), not
+A GitHub homepage is read from the page's own embedded data (`engine/adapters/github_repo.py`), not
 the 60-an-hour API: facts, the README, then the top-level names. Folders read the same way
-(`engine/github_tree.py`); `/blob/` is the adapter's.
+(`engine/adapters/github_tree.py`); `/blob/` is the adapter's.
 
 ### Product pages
 
 A product page starts with the shop's own facts. A schema.org `Product` must describe the
 main item; a conflicting displayed price shows both (`product_price_mismatch`); nothing is
 added up and no cheapest seller is picked. Without declared data, one amount in the item's
-own block is printed as written (`engine/text_price.py`). Shopping reads cache 60 s.
+own block is printed as written (`engine/extract/product/text_price.py`). Shopping reads cache 60 s.
 
 #### The reader's own place
 
 On catalog shop pages (`shops.toml`) the store or ZIP the shop chose for the reader is
-replaced before reading ("[the reader's own store is withheld]"; `engine/own_place.py`),
+replaced before reading ("[the reader's own store is withheld]"; `engine/extract/place/own.py`),
 because a reply travels into an agent's context. A redirect to the site's home or own error
 page is `not_found` (`home_redirect`, `error_redirect`).
 
 ### Place pages
 
 A page whose schema.org data describes a business or civic place starts with its facts:
-name, address, phone, hours, closures quoted first (`engine/place_facts.py`). No real name
+name, address, phone, hours, closures quoted first (`engine/extract/place/facts.py`). No real name
 and address or phone, no block. An unsearched store locator says so (`empty_search_app`).
 
 ### Job posting pages
 
 A single posting starts with its facts, each line from a named source, nothing estimated
-(`engine/posting_facts.py`); an expired posting says so. A board front page that lists more
+(`engine/extract/posting/facts.py`); an expired posting says so. A board front page that lists more
 jobs than were read says so (`board_list_not_read`).
 
 ### Dates
 
 `published_time` and `modified_time` come from JSON-LD, then meta tags, then microdata
-(`engine/page_dates.py`). Zoneless times are never assumed UTC. `Last-Modified` stays apart
+(`engine/extract/page_dates.py`). Zoneless times are never assumed UTC. `Last-Modified` stays apart
 (`http_last_modified`): site rebuilds send it for every page.
 
 ### Block detection
@@ -574,7 +574,7 @@ jobs than were read says so (`board_list_not_read`).
 
 A wall's body is empty. A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
 An error screen drawn by scripts over a 2xx page is answered from the served HTML
-(`engine/served_html.py`). Blocks and a site's own 404 cache 10 minutes. A passable check
+(`engine/direct/served_html.py`). Blocks and a site's own 404 cache 10 minutes. A passable check
 names `hearth unlock '<url>'`. The cache key holds a hash of the reader's source.
 
 ## 6. Adapters
@@ -655,7 +655,7 @@ named by the question) decides when they are read; these are the views
 `public_now.py`, `study_rows.py` for readings). Each keeps the publisher's own labels and
 values, names a field the record lacks, and computes nothing it does not mark as computed:
 
-- **Finance** (`hearth/finance_records.py`): Nasdaq's quote API behind its quote page, its
+- **Finance** (`hearth/answers/records/finance_records.py`): Nasdaq's quote API behind its quote page, its
   earnings calendar sorted by market cap with the record's own date and row count, and the SEC
   issuer insider report with each owner's relationship. Quotes cache a minute, calendars and
   insider reports an hour. Symbols come only from the question's words or the SEC ticker record.
@@ -674,7 +674,7 @@ values, names a field the record lacks, and computes nothing it does not mark as
 
 ### US car sources
 
-The `hearth.cars` registry holds fixed provider families: retail inventory, classifieds,
+The `hearth.offers.cars` registry holds fixed provider families: retail inventory, classifieds,
 enthusiast and salvage auctions, official records, history report menus, value guides and
 manufacturer terms. Providers build and validate public addresses and project documents into
 claims that name their publisher, locator and read time. A VIN joins offers only when its check
@@ -685,7 +685,7 @@ ends at a refusal. Section 8 (US car research) has the tool.
 
 ## 7. Policy
 
-Every request passes host admission (`policy.py`, `throttle.py`): deny rules, pacing,
+Every request passes host admission (`policy/gate.py`, `policy/throttle.py`): deny rules, pacing,
 concurrency, the private-network guard. Host caps and pacing apply to page navigations and
 direct fetches. A browser page's subresources take no scheduler slot (they load as part of
 the page, as in a person's browser) but every one still passes `gate.allows()`, deny rules
@@ -818,7 +818,7 @@ A query beyond the ordinary PDF window or into a native JSON record uses the cac
 #### Tool definitions are kept lean
 
 A session pays for every tool definition on every turn, so the listing keeps what a model
-needs to form a valid call and what a validator checks (`tool_schema.py`): no `title`
+needs to form a valid call and what a validator checks (`tools/schema.py`): no `title`
 annotations, no `default: null` or `anyOf [type, null]`, no `default: false`, no `type`
 beside a string `enum`. A description sentence goes when the same listing or the reply that
 needs it already says it. The signed-in browser's instructions appear only when
@@ -854,28 +854,28 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 - **Compact answers first.** A table row the question identifies by its label, columns or
   caption (a code or number in the label wins), with its headers, units and continuation
   rows. Tied labels keep a fitting table. Current questions keep the state and up to three newest entries per matching log, with a count and retrieval hint for older updates, or the newest rows of a dated table
-  (`passage_latest_rows.py`, `passage_row_dates.py`); a row keyed by a name, code or number
-  unique in its column (`passage_row_keys.py`); a table named by its subject
-  (`passage_subjects.py`); a list question's first rows; card grids as compact records;
-  list items with their values (`passage_value_items.py`); a value with the line that dates
-  it (`passage_stamps.py`). Ordinary words never key a row: that replaced whole pages.
+  (`answers/passages/latest_rows.py`, `answers/passages/row_dates.py`); a row keyed by a name, code or number
+  unique in its column (`answers/passages/row_keys.py`); a table named by its subject
+  (`answers/passages/subjects.py`); a list question's first rows; card grids as compact records;
+  list items with their values (`answers/passages/value_items.py`); a value with the line that dates
+  it (`answers/passages/stamps.py`). Ordinary words never key a row: that replaced whole pages.
 - **Ranking otherwise.** An exact option name identifies its entry. A complete section number and title identify the section and its children. A question matching the page’s own question gives its attributed accepted response priority. Each fitting group leaves the remaining budget for other matches. Named entries, download labels and how-to headings can also identify a section.
   Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
   heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
   section is preferred, and a highest-ranked passage in a section with a code example brings the whole section when it fits. Related short blocks (a label and its list, a run of short
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
-  run of letters, including Hangul compounds. Japanese, Chinese and Korean questions rank shared runs of two or more letters by length and section frequency. A run occurring in most sections cannot rank a passage alone. A named section keeps its answer. A bare subject keeps its lead. A question naming the page subject (including Chinese name variants) or sharing only common runs also keeps its defining lead and first labelled fact box. An explicitly named field can bring its row into the reply on its own. On German pages a noun prefix of at least five letters can match an inflection or compound (`passage_spelling.py`).
+  run of letters, including Hangul compounds. Japanese, Chinese and Korean questions rank shared runs of two or more letters by length and section frequency. A run occurring in most sections cannot rank a passage alone. A named section keeps its answer. A bare subject keeps its lead. A question naming the page subject (including Chinese name variants) or sharing only common runs also keeps its defining lead and first labelled fact box. An explicitly named field can bring its row into the reply on its own. On German pages a noun prefix of at least five letters can match an inflection or compound (`answers/passages/spelling.py`).
 - **Pages with facts.** Product reads within budget can return the requested fields, including stated selector values, and a named table together with its matching FAQ answer.
   Longer product reads and focused place or job reads lead with the page's facts (section 5).
-  Hours questions keep the hours, closure notices and address together (`passage_hours.py`).
+  Hours questions keep the hours, closure notices and address together (`answers/passages/hours.py`).
 - **Absent means absent.** The reply names missing terms after checking ordinary forms
   (abbreviations, plurals, grouped or decimal numbers), printed identifiers, version components, and the same script and compound matches used in selection. On fitting pages,
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
-  and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`passage_literal.py`).
+  and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`answers/passages/literal.py`).
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
-  A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`passage_repeats.py`),
+  A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`answers/passages/repeats.py`),
   counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
   answers a lexical match does not reach. Focused reads keep the 30,000-character default: on 60 stored questions, even 16,000 lost answers found at 30,000. Explicit limits apply as supplied. A cached copy states its age, and a "latest" question
@@ -884,8 +884,8 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 
 ### Structured reads
 
-**JSON and XML** (`data_reply.py`, `json_records.py`, `json_rows.py`, `json_object.py`,
-`xml_lists.py`). A reply shows the records, not a shape with one sample. The records are the
+**JSON and XML** (`answers/data/reply.py`, `answers/data/json_records.py`, `answers/data/json_rows.py`, `answers/data/json_object.py`,
+`answers/data/xml_lists.py`). A reply shows the records, not a shape with one sample. The records are the
 top-level array or the one array of objects holding most of the document, under envelopes at
 any depth (`results`, `message.items`, `features`, a `[metadata, records]` pair); an object
 with many fields or a title-like field is a record itself. One line per record in source
@@ -900,14 +900,14 @@ silently. A question naming fields leads each line with them; a question that pi
 shown as labelled leaves by path within 3,000 characters. An empty list is said in words
 ("The source answered with an empty list ($.results): no record matched this request.").
 XML lists (Atom entries, RSS items) use the same rows. **SDMX-JSON** data messages
-(`sdmx_json.py`) are one row per observation with the varying dimensions' labels, period,
+(`answers/data/sdmx_json.py`) are one row per observation with the varying dimensions' labels, period,
 value and unit, and what is the same in every row said once. `offset` counts records
 (`Next records: offset=25`); `save_to` with `.json`, `.xml`, `.atom` or `.rss` writes the exact
 body received. A site adapter's own view is not JSON content and reads as it is.
 
 **Data files.** CSV, TSV, XLSX, zipped and gzipped data addresses are tables
-(`delimited.py`, `table_text.py`, `table_header.py`, `table_archive.py`, `table_rows.py`,
-`table_bind.py`, `keyed_rows.py`). A text body is a table when most of its first 200 records
+(`engine/table/delimited.py`, `engine/table/text.py`, `engine/table/header.py`, `engine/table/archive.py`, `engine/table/rows.py`,
+`engine/table/bind.py`, `engine/table/keyed_rows.py`). A text body is a table when most of its first 200 records
 share one width under `,`, tab, `;` or `|` (2 when the server calls it CSV, 3 otherwise, so a
 log is not a table). The header is the first of the top 64 rows filling half the widest row,
 so a title block above it is skipped. A read with a question streams the whole file to a
@@ -942,8 +942,8 @@ index longer than 30 pages comes back as counts, failures and the path of the fu
 
 ### The offer kinds are optional
 
-The priced-offer kinds (`cars/`, `homes/`, `jobs/`, `products/`, `availability/`, `offers.py`,
-`cli_cars.py`, `cli_offers.py`, `daemon/offer_*.py`, `availability_types.py`) sit
+The priced-offer kinds (`offers/cars/`, `offers/homes/`, `offers/jobs/`, `offers/products/`, `offers/availability/`, `offers/__init__.py`,
+`offers/cli_cars.py`, `offers/cli_offers.py`, `daemon/offer_*.py`, `offers/availability/types.py`) sit
 behind one seam. The rest of `src/hearth`, the core, imports none of them, and
 `tests/unit/test_repo_rules.py` fails on such an import. `registry.py` imports `hearth.offers`
 by name and keeps what its `register()` returns: the `offers` tool and its dispatch, the
@@ -976,7 +976,7 @@ The offer kinds read public pages and site data with paid fallback off. They nev
 book, add to a cart or submit forms. Requests are paced per host and back off on rate limits.
 Car, housing, job and public product reads share a bounded pool per call (`daemon/offer_reads.PublicReads`);
 travel builds dated public requests. A row cites its source and read time. Contacts (agents, landlords, recruiters, sellers) are
-never kept. Add a kind in `offers.py`, map it in its daemon module and test it through
+never kept. Add a kind in `offers/__init__.py`, map it in its daemon module and test it through
 `server.call_tool`. [USAGE.md](USAGE.md#travel-availability) shows calls.
 
 ### Travel availability
@@ -996,7 +996,7 @@ Car kinds read the provider families of section 6 (US car sources). A call share
 across providers, two hosts at once and two spaced reads a host; a refusal ends that
 publisher's queue, is remembered ten minutes, and three in a row hold the publisher for 24
 hours (`car-refusals.json`). A model named with a variant word (Hybrid, PHEV, EV) reads the
-base model's pages first and keeps variant rows (`alternate.model_search`). A VIN joins a
+base model's pages first and keeps variant rows (`offers.cars.marketplaces.alternate.model_search`). A VIN joins a
 car's offers across platforms. Fair price fits advertised cash asks by model year, mileage
 and trim, needs 25 exact-mileage cars over a 20,000-mile span, reports its typical error, and
 names where its comparables came from. Depreciation takes one year or up to 11; NHTSA records
@@ -1004,8 +1004,8 @@ up to 12 model years a call. Auction sold comparables use confirmed sales only.
 
 ### Product offers
 
-`products/` answers what one product costs at several stores
-(`products.service.research(query, read) -> ProductReport`, kind `product`). Store search
+`offers/products/` answers what one product costs at several stores
+(`offers.products.service.research(query, read) -> ProductReport`, kind `product`). Store search
 pages (Walmart, Best Buy, Target, Newegg, B&H, Bing Shopping's organic grid) are read once,
 again with a second wording only when none showed the product. Identity decides every row: a
 stated model number must agree, otherwise the title must hold every word of the make and
@@ -1019,7 +1019,7 @@ default, because such a search lands in that account's history.
 
 ### Job postings
 
-`jobs/` answers job searches (`jobs.service.research(query, read) -> JobReport`, kind `job`).
+`offers/jobs/` answers job searches (`offers.jobs.service.research(query, read) -> JobReport`, kind `job`).
 With `employer` it reads the employer's board feed (Greenhouse, Ashby, Lever, SmartRecruiters,
 tried in that order, up to 24 MB as JSON), and it reads job sites (Indeed's first page,
 SimplyHired, Built In, USAJOBS, Remote OK). LinkedIn is never asked. Every query word must be
@@ -1028,7 +1028,7 @@ listed after. Pay is kept only as a posting states it, a ceiling apart from its 
 for shown rows without pay the posting itself is read (at most 8 reads). Listings join by
 number, or by employer, title and place; a site listing missing from a fully read board is
 left out, and closed postings are dropped and counted. Each source line says how many
-postings it states against how many were read (`jobs/lines.py`).
+postings it states against how many were read (`offers/jobs/lines.py`).
 
 ### US housing listings
 
@@ -1129,7 +1129,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 
 - Backend: SearXNG's JSON API at `search.searxng_url`, from the packaged compose file with the
   image pinned by a dated tag and the engine list curated
-  (`src/hearth/setup_data/searxng/settings.yml`, whose comments hold the measurement behind
+  (`src/hearth/setup/data/searxng/settings.yml`, whose comments hold the measurement behind
   each engine). A query with CJK characters goes to `search.cjk_engines` when that is set.
 - Hearth asks each engine for its list separately and resolves `categories` locally. With `--site`
   it combines the operator query with the original query filtered to the site. CLI JSON includes
@@ -1221,7 +1221,7 @@ limit, failed site API or unavailable route counts as not read. When at least th
 half of those that came back fail, the cause is the machine, not the pages: those reads are
 not used and the reply warns. Each read result carries `Page: read, 1,840 words`, `Page:
 nearly empty, 12 words` or `Page: unreadable, blocked (...)`, its best passage (`Page
-passage:`, 1,200 characters) and its dates, in the snippet field (`snippet_parts.py`).
+passage:`, 1,200 characters) and its dates, in the snippet field (`search/snippet_parts.py`).
 
 ### Primary records in search
 
@@ -1236,22 +1236,22 @@ original reply.
 
 ### Evidence for a question
 
-`evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; each page is searched for the question’s subject when its own title or front matter supplies the citation. It drops listings that are copies of an earlier one (`result_copies.py`:
+`evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; each page is searched for the question’s subject when its own title or front matter supplies the citation. It drops listings that are copies of an earlier one (`search/result_copies.py`:
 the same address but for a referral parameter, fragment, scheme, trailing slash, a `.md` twin
 or an index file; `?ref=main` and `?amp=` stay distinct), and reads up to `pages` (5) of them,
 recognized publisher and government listings first, then search order, within the same deadline
-(`/v1/evidence`, `read_set.py`). With `urls` there is no search and the given order is the
+(`/v1/evidence`, `answers/evidence/read_set.py`). With `urls` there is no search and the given order is the
 rank. The reply spends one character limit across all sources, the receipt included:
 
 - Readings prioritize a named section or an accepted or top answer to the page's question (section 8).
   Across sources a term weighs more the fewer blocks contain it, and a new term is worth more than a
   repeated one. Search rank and a site API's reading raise a passage's standing. A bare label or
-  breadcrumb ranks below a section headed by an unspaced question word (`evidence_headed.py`).
+  breadcrumb ranks below a section headed by an unspaced question word (`answers/evidence/headed.py`).
 - A source marked `[Primary source]`, or whose publisher the question names, goes first when
   it has a matching passage. A question asking for an amount needs the amount in the passage
-  itself, but a reply never leaves out every page it read for want of one (`evidence.py`). A
+  itself, but a reply never leaves out every page it read for want of one (`answers/evidence/compose.py`). A
   paragraph that refers back keeps its antecedent. Requested value blocks keep their field labels and list conditions when they fit.
-- **The publishing body's own page first** (`evidence_bodies.py`, `evidence_subjects.py`):
+- **The publishing body's own page first** (`answers/evidence/bodies.py`, `answers/evidence/subjects.py`):
   decided from the result alone, never from a list of sites, by the question naming the
   domain, an acronym equal to the site's name, or the page's own site name. It says
   `publisher's own page`; a government page the question does not name says `government
@@ -1262,8 +1262,8 @@ rank. The reply spends one character limit across all sources, the receipt inclu
   source numbers, the body's own value first, each with its page's date. Values are compared
   only for the same subject and release. A shared DOI, linked edition or identical reading counts as one work.
 - A version question is about one package: a lookalike PyPI or npm name (`stable_pydantic`
-  for pydantic) weighs a tenth (`evidence_names.py`).
-- Pages the caller names that fit the reply together are shown whole (`evidence._whole`). A
+  for pydantic) weighs a tenth (`answers/evidence/names.py`).
+- Pages the caller names that fit the reply together are shown whole (`answers.evidence.compose._whole`). A
   reply with no successful reads opens with `Search snippets only`. The receipt names every
   unread page with its reason: not asked while waiting for the host or a reader (with the
   suggestion `scrape(url, query)`), `timeout` with phase timings, `not waited for`, or a host
@@ -1298,31 +1298,31 @@ its primary reads and first `keep_first` results have ended. A secondary kept re
 the first is waited for at most `later_kept_s` (2.5 s); the first is waited for until the
 deadline. The fourth and fifth readings had cost most of the read phase without adding
 answers. A site-restricted search and named pages still wait for `pages` readings
-(`evidence_client.enough`), because one host reads its pages two at a time and the answer is
+(`answers.evidence.client.enough`), because one host reads its pages two at a time and the answer is
 often a later result. Only a client that sends `X-Hearth-Evidence-Enough: 1` gets this.
 
 #### Reading while the search runs
 
-`/v1/evidence` (`[evidence_early]`, `early_reads.py`, `search/agreement.py`) takes the search
+`/v1/evidence` (`[evidence_early]`, `answers/evidence/early_reads.py`, `search/agreement.py`) takes the search
 and the reads in one request. Each time an engine answers, the lists so far are fused, and a
 page within the first `top` (3) results of `engines` (2) lists begins to be read, at most
 `most` (5) a call (one per host for a site-restricted search). When the search ends the final
 order decides which listings take the slots; an early read of a chosen page (matched by
-`result_copies.page_key`) keeps its place, the others stop. The reads' deadline is `wait_s`
+`search.result_copies.page_key`) keeps its place, the others stop. The reads' deadline is `wait_s`
 after the search ends. For a general search a second stop applies `[evidence_reply] after_s`
 (0.6 s) after the final order: the first-ranked page has a usable reading and the top ranks
 supply three; a question for a measurement, a release date or a named subdivision also needs
 two independent works from different publishers. A contrary value vetoes it. A cached search, or one whose engines
 never agree, begins nothing early. A client meeting a daemon without `/v1/evidence` falls back
-to `/v1/evidence-read` (`evidence_client.search_and_read`).
+to `/v1/evidence-read` (`answers.evidence.client.search_and_read`).
 
 #### Rank order at a host
 
 Results of one call can share a host, and a request waits at the gate's admission
-(`policy.py`) and, for a render, at the host's turn to open a Chrome page
-(`engine/browser_queue.py`). Both used to serve requests first come, first served, so a
+(`policy/gate.py`) and, for a render, at the host's turn to open a Chrome page
+(`engine/browser/queue.py`). Both used to serve requests first come, first served, so a
 lower-ranked page or a spare took the host's start while a better-ranked page timed out. Now
-a call's requests to one host go in key order (`host_order.py`): by rank, primary listings
+a call's requests to one host go in key order (`policy/host_order.py`): by rank, primary listings
 first; a render goes after the call's other requests of that host while a plain reading may
 still stand in for it. Chrome's request events carry the page's place (`egress/browser.py`). A
 request defers only to a request of its own call that is free to start, so two calls never
@@ -1332,7 +1332,7 @@ order within each priority. For government questions a lower-ranked government l
 #### Waiting for the first results
 
 At the deadline, pending primary pages can use the existing `[evidence_extend] extra_s`
-(6 s, `read_window.py`). When fewer than `pages` readings are ready, the first three results
+(6 s, `reading/window.py`). When fewer than `pages` readings are ready, the first three results
 in reading order can also use that time, including time queued at a host or reader. The call
 returns when those reads end. Every other read ends at the deadline. Only a caller that leaves `wait_s` unset gets
 this (`EvidenceRequest.extend`); a `wait_s` the caller sets is a hard limit. The cost falls on
@@ -1343,32 +1343,32 @@ calls that already reached the deadline.
 Named URLs default to the single-read budget (30 s). Time in hearth's own queues (host admission,
 spacing, an API's pacing, a reader; `ReadTiming.queue`) does not count against its window,
 up to 8 s, the longest interval adaptive pacing puts between two starts at one host, for each
-named page of its host (`read_window.named_until`). An explicit `wait_s` is a hard limit. Unread
+named page of its host (`reading.window.named_until`). An explicit `wait_s` is a hard limit. Unread
 named pages get a scrape command. Direct PDF reads search past the page cap. A call with no passages fails.
 
 ### Publisher records named by the question
 
 Some questions have a publisher record that answers in one read, and `evidence` should go to
-it rather than to aggregators. `publisher_records.records(question, today)` asks a fixed list
+it rather than to aggregators. `answers.records.publisher_records.records(question, today)` asks a fixed list
 of phrase helpers, finance first, and the first that names a record answers: at most three
 records (a finance week's five calendars). Each helper is a pure function of the question and
 the day. The daemon (`daemon/evidence_answer.py`) begins reading the records when the call
 begins, lists them first as `[Primary source] <publisher>'s own ...` and counts them in
 `pages`; the search still runs; a `site` restriction gets none. Places come from the Census
-Gazetteer points in the repository (`record_places.py`): "City, ST" or "City, State", written
+Gazetteer points in the repository (`answers/records/places.py`): "City, ST" or "City, State", written
 coordinates, or a state, never a city alone.
 
 | Helper | Answers | Record |
 |---|---|---|
-| finance (`finance_records.py`) | a quote, an earnings date or calendar, insider transactions | Nasdaq's quote and calendar APIs, the SEC insider report |
-| papers (`records_papers.py`) | an author's h-index or citations; most cited works on a topic; works citing a titled paper; a DOI | OpenAlex, Crossref when named |
-| trials, pubmed (`records_health.py`) | an `NCT` number; recruiting trials near a US place; literature asked of PubMed | ClinicalTrials.gov; E-utilities search with summaries |
-| labels, shortages, recalls (`records_fda.py`, `records_drugs.py`) | a named drug's label, shortage or recalls in a window | openFDA |
-| weather, quakes, rates (`records_fresh.py`) | a forecast for a US place; earthquakes with a magnitude, span or list word; ECB exchange rates | NWS points; USGS event query; ECB reference rates |
-| bls, fed, mortgage, scores, gas (`records_now.py`) | US CPI or jobs; the federal funds range and next FOMC meeting; Freddie Mac rates; a league's scores; AAA gas prices | the publishers' own releases, tables and files |
-| register, scotus, minimum wage, fees (`records_civic.py`, `record_forms.py`) | Federal Register documents in a window; the Supreme Court's term opinions; state minimum wages; USCIS form fees | the Register's search; the Court's slip-opinion table; the Labor Department's table; the USCIS fee schedule, each asked form's own section only |
-| runtime (`records_runtime.py`) | the current version or latest release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby | the project's own release data file (`runtime_releases.py`, `runtime_reading.py`), cached an hour |
-| releases (`records_releases.py`) | the latest release of a PyPI or npm package or a GitHub `owner/repo` | the registry or GitHub's latest release |
+| finance (`answers/records/finance_records.py`) | a quote, an earnings date or calendar, insider transactions | Nasdaq's quote and calendar APIs, the SEC insider report |
+| papers (`answers/records/papers.py`) | an author's h-index or citations; most cited works on a topic; works citing a titled paper; a DOI | OpenAlex, Crossref when named |
+| trials, pubmed (`answers/records/health.py`) | an `NCT` number; recruiting trials near a US place; literature asked of PubMed | ClinicalTrials.gov; E-utilities search with summaries |
+| labels, shortages, recalls (`answers/records/fda.py`, `answers/records/drugs.py`) | a named drug's label, shortage or recalls in a window | openFDA |
+| weather, quakes, rates (`answers/records/fresh.py`) | a forecast for a US place; earthquakes with a magnitude, span or list word; ECB exchange rates | NWS points; USGS event query; ECB reference rates |
+| bls, fed, mortgage, scores, gas (`answers/records/now.py`) | US CPI or jobs; the federal funds range and next FOMC meeting; Freddie Mac rates; a league's scores; AAA gas prices | the publishers' own releases, tables and files |
+| register, scotus, minimum wage, fees (`answers/records/civic.py`, `answers/records/forms.py`) | Federal Register documents in a window; the Supreme Court's term opinions; state minimum wages; USCIS form fees | the Register's search; the Court's slip-opinion table; the Labor Department's table; the USCIS fee schedule, each asked form's own section only |
+| runtime (`answers/records/runtime.py`) | the current version or latest release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby | the project's own release data file (`changes/runtime_releases.py`, `changes/runtime_reading.py`), cached an hour |
+| releases (`answers/records/releases.py`) | the latest release of a PyPI or npm package or a GitHub `owner/repo` | the registry or GitHub's latest release |
 
 **Strictness.** A helper names a record only for a question that plainly asks for it: a
 question naming another index gets no OpenAlex record; an unquoted title needs three words; a
@@ -1377,12 +1377,12 @@ forecast beside "earnings" is not weather; a drug is named only where the wordin
 share symbols; a runtime needs a version word in the right place ("latest Go release" fires,
 "go to the latest news" does not; `tests/unit/test_records_runtime.py` holds both lists). A
 record fetched by a name is checked against its own reading before the reply is built
-(`evidence_checks.py`: the label's drug, the author's name, the paper's title, the trial
+(`answers/evidence/checks.py`: the label's drug, the author's name, the paper's title, the trial
 number, the DOI); a record that does not match, or an empty OpenAlex list, is dropped and the
 reply is the ordinary one. An empty shortage, recall, earthquake or Register list answers its
 question and stays.
 
-**How a record is shown** (`evidence_records.py`). A list or a short record is shown whole; a
+**How a record is shown** (`answers/evidence/record_text.py`). A list or a short record is shown whole; a
 long one keeps its opening paragraphs, which carry its date, then the parts that hold the
 question's rarest words, words naming the record itself not counting; a heading travels with
 what follows it, a table row with its header, and the record's own date line stays once. A
@@ -1438,22 +1438,22 @@ the tools under `evals/tools`.
 
 ```
 src/hearth/
-  models.py            contracts: ScrapeOptions, Document, SearchResult, ...
-  config.py            settings and paths
-  engine/              router, browser, settle, snapshot, distill, markdown, detect,
-                       direct, pdf, http_first/, browser_recovery/, recovery/, adapters/
-  policy.py, throttle.py, egress/   host policy, pacing, the private-network guard, routes
-  cache.py             SQLite cache
+  models.py, ports.py   document and search values, engine, gate and cache interfaces
+  config/              settings and paths
+  engine/              router.py, ladder/, direct/, http_first/, browser/, impersonate/, challenge/, archive/,
+                       snapshot/, document/, extract/, detect/, table/, pdf/, office/, video/, adapters/, changes/
+  policy/, egress/     host policy, pacing, the private-network guard, routes
+  cache/               SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads
-  crawl.py, site_map.py, sitemaps.py   crawl and map
-  output.py, sections.py, passage_*.py, data_reply.py   what a calling agent reads
-  evidence*.py, read_set.py, early_reads.py, records_*.py   evidence and publisher records
+  crawl/               crawl and map
+  output/, answers/    rendering and answers over passages, evidence, records and structured/tree.py
+  reading/, tools/     read bookkeeping and shared tool definitions
   library/, changes/   the docs library and package changes
   connected_browser/   the user's own Chrome through an extension
-  passes.py, unlock.py   passes; engine/plain_window.py opens the unlock window
-  offers.py, cars/, homes/, jobs/, products/, availability/   the optional offer kinds
+  unlock/, setup/      ordinary Chrome unlock window, installation and diagnostics
+  registry.py, offers/ offer loader and optional offer kinds
   daemon/              app, lifecycle, client, endpoints
-  mcp_server.py, cli.py   the two front doors
+  mcp/, cli/           the two front doors
   evalkit/             cases, capture, run, score, report, baselines
 evals/                 cases, accepted record, eval sets and tools
 tests/unit/            core logic

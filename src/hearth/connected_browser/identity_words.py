@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 
-from hearth.engine.widgets import clean
+from hearth.engine.extract.widgets import clean
 
 # A widget line is short: Amazon's buy-box delivery line is about 40 characters.
 LINE_LIMIT = 100

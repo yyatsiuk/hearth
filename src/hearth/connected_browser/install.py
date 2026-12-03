@@ -12,8 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from hearth.config import Settings
+from hearth.config.daemon_paths import DaemonPaths
 from hearth.connected_browser.protocol import EXTENSION_ID
-from hearth.daemon.paths import DaemonPaths
 
 EXTENSION_ASSETS = Path(__file__).with_name("extension")
 

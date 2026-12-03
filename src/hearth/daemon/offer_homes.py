@@ -6,21 +6,21 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
-from hearth.caller import arg, words
-from hearth.cars.contracts import LIMIT_CAP, ReadTarget
 from hearth.daemon.offer_home_check import home_check
 from hearth.daemon.offer_reads import PublicReads
-from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
-from hearth.engine.snapshot import PageSnapshot
-from hearth.homes.contracts import HomeQuery
-from hearth.homes.export import report_json
-from hearth.homes.places import parse_destination
-from hearth.homes.reader import read_page
-from hearth.homes.render import render
-from hearth.homes.service import ReadPage, research_homes
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document
+from hearth.offers.cars.contracts import LIMIT_CAP, ReadTarget
+from hearth.offers.homes.contracts import HomeQuery
+from hearth.offers.homes.export import report_json
+from hearth.offers.homes.places import parse_destination
+from hearth.offers.homes.reader import read_page
+from hearth.offers.homes.render import render
+from hearth.offers.homes.service import ReadPage, research_homes
 from hearth.ports import ScrapeEngine
+from hearth.tools.caller import arg, words
+from hearth.tools.reply import Reply, ReplyCall
 
 HOME_KINDS = {"home_rent": "rent", "home_sale": "sale"}
 _ACCEPTED = {

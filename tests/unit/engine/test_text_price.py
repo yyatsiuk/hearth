@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.direct import RawResource
-from hearth.engine.documents import from_snapshot
+from hearth.engine.direct.client import RawResource
+from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.extract.product.text_price import amounts
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.engine.text_price import amounts
 from hearth.models import Document, ScrapeOptions
 
 URL = "https://shop.example-forum.com/pens/travel-pen-a100/"

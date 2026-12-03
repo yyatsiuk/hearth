@@ -5,18 +5,18 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
-from hearth.crawl import CrawlContext, crawl_site
+from hearth.crawl.run import CrawlContext, crawl_site
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine.adapters.common import document as adapter_document
-from hearth.engine.direct import RawResource
-from hearth.engine.documents import from_snapshot
-from hearth.engine.resources import from_raw
-from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
+from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import CrawlOptions, ScrapeOptions
-from hearth.output import render_batch, render_document, save_document
+from hearth.output.render import render_batch, render_document, save_document
 from tests.support.fake_engine import FakeEngine
 from tests.support.pdf_builder import PdfBuilder
 from tests.unit.engine.test_extraction import n

@@ -9,7 +9,7 @@ import pytest
 from hearth.config import Settings
 from hearth.connected_browser.protocol import Hello
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.engine.signed_in import after_check
+from hearth.engine.ladder.signed_in import after_check
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.search import SearxngClient
 from tests.support.fake_engine import FakeEngine, page

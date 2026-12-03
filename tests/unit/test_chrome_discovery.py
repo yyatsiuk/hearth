@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock
 import pytest
 from playwright import async_api
 
-from hearth import doctor
-from hearth.chrome import discover_chrome
 from hearth.config import BrowserSettings, Settings
+from hearth.engine.browser.chrome import discover_chrome
+from hearth.setup import doctor
 
 
 def make_app(path: Path, name: str = "Google Chrome") -> Path:

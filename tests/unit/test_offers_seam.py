@@ -14,12 +14,12 @@ from fastapi import Request
 
 from hearth import registry
 from hearth.daemon.documents import for_caller
-from hearth.daemon.reads import Reads
-from hearth.daemon.reply_protocol import ReplyCall
+from hearth.daemon.scrape_call import Reads
 from hearth.daemon.tool_support import ToolCall, current
-from hearth.engine.job_board_line import WARNING, board_line
+from hearth.engine.extract.posting.board_line import WARNING, board_line
 from hearth.models import Diagnostics, Document
-from hearth.tool_sets import ToolSet
+from hearth.tools.reply import ReplyCall
+from hearth.tools.sets import ToolSet
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = "https://job-boards.greenhouse.io/acme"
@@ -39,12 +39,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from typer.testing import CliRunner
 
 import hearth.daemon.app  # noqa: F401
-from hearth import cli, doctor, mcp_server, registry
+from hearth import cli
+from hearth.setup import doctor
+from hearth.mcp import server as mcp_server
+from hearth import registry
 from hearth.daemon.client import reply_once
 from hearth.daemon.documents import for_caller
-from hearth.daemon.reply_protocol import ReplyCall
+from hearth.tools.reply import ReplyCall
 from hearth.daemon.tool_registry import catalog
-from hearth.engine.job_board_line import WARNING, board_line
+from hearth.engine.extract.posting.board_line import WARNING, board_line
 from hearth.models import Diagnostics, Document
 from tests.support.reply_service import installed_replies
 
@@ -138,7 +141,13 @@ def fresh_registry() -> Iterator[None]:
 
 
 @pytest.mark.parametrize(
-    "missing", ["hearth.offers", "hearth.cars", "hearth.cli_offers", "hearth.daemon.offer_tools"]
+    "missing",
+    [
+        "hearth.offers",
+        "hearth.offers.cars",
+        "hearth.offers.cli_offers",
+        "hearth.daemon.offer_tools",
+    ],
 )
 def test_a_missing_offer_module_means_the_offer_kinds_are_absent(
     monkeypatch: pytest.MonkeyPatch, fresh_registry: None, missing: str
@@ -156,8 +165,10 @@ def test_a_missing_offer_module_means_the_offer_kinds_are_absent(
         ModuleNotFoundError("No module named 'lxml'", name="lxml"),
         ModuleNotFoundError("No module named 'hearth.engine.gone'", name="hearth.engine.gone"),
         # A typo inside an offer package that is installed is a bug, not an absent package.
-        ModuleNotFoundError("No module named 'hearth.cars.contract'", name="hearth.cars.contract"),
-        ImportError("cannot import name 'Kind' from 'hearth.cars.contracts'"),
+        ModuleNotFoundError(
+            "No module named 'hearth.offers.cars.contract'", name="hearth.offers.cars.contract"
+        ),
+        ImportError("cannot import name 'Kind' from 'hearth.offers.cars.contracts'"),
         ValueError("a bug in the offer code"),
     ],
 )

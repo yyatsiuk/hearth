@@ -11,7 +11,7 @@ from hearth.config import Settings
 from hearth.connected_browser.protocol import Authorize, Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 AMAZON = "https://www.amazon.com"
 WALMART = "https://www.walmart.com"

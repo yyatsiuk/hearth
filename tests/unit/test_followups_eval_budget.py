@@ -9,7 +9,7 @@ from hearth.config import Settings
 from hearth.evalkit.cases import Case, load_cases
 from hearth.fallback.credits import CreditLedger
 from hearth.models import Document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.fake_firecrawl import Clock
 from tests.support.followups_eval import (
     BudgetedFallback,

@@ -5,8 +5,8 @@ import time
 from datetime import UTC, datetime
 
 from hearth.config import Settings
-from hearth.engine.direct import RawResource
-from hearth.engine.resources import from_raw
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import NullCache, SchemeGate
@@ -53,7 +53,7 @@ async def test_missing_extra_preserves_warning_on_browser_result(monkeypatch):
     source = RawResource(
         url, url, 403, {"cf-mitigated": "challenge"}, b"Bot check", datetime.now(UTC)
     )
-    monkeypatch.setitem(sys.modules, "hearth.engine.browser_http.client", None)
+    monkeypatch.setitem(sys.modules, "hearth.engine.impersonate.client", None)
 
     async def direct(*args, **kwargs):
         return source

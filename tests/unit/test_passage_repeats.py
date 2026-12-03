@@ -5,9 +5,9 @@
 
 import pytest
 
-from hearth.passage_blocks import blocks
-from hearth.passage_repeats import repeated
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.repeats import repeated
+from hearth.answers.passages.select import select
 
 SELF_SERVICE = "**三、自助受理机办理**"
 STEPS = "在自助机上按操作提示办理，将证件和回执单交至自助办理接待窗口，缴纳费用后领取证件。"

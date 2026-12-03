@@ -14,11 +14,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
 from hearth import __version__, registry
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings, paths
+from hearth.config.github_auth import GitHubAuthStatus, github_credentials
 from hearth.connected_browser.routes import register as register_browser
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.crawl import SiteReader
+from hearth.crawl.run import SiteReader
 from hearth.daemon.batch import BatchTasks, prepare_output
 from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_ROW
 from hearth.daemon.build import build_id
@@ -29,7 +30,6 @@ from hearth.daemon.evidence_answer import register as register_evidence_answer
 from hearth.daemon.jobs import JobFailed, Jobs
 from hearth.daemon.legacy_notice import LegacyNotices
 from hearth.daemon.logging import configure_logging, log_request
-from hearth.daemon.reads import Reads
 from hearth.daemon.replies import register as register_replies
 from hearth.daemon.schemas import (
     BatchRequest,
@@ -38,7 +38,9 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     validation_settings,
 )
+from hearth.daemon.scrape_call import Reads
 from hearth.daemon.search_sources import SearchSources
+from hearth.daemon.stats import UsageStats, collect_stats
 from hearth.daemon.stopping import (
     REFUSAL,
     REFUSED_HEADER,
@@ -48,14 +50,12 @@ from hearth.daemon.stopping import (
     presented_by,
     stop_reason,
 )
-from hearth.github_auth import GitHubAuthStatus, github_credentials
 from hearth.models import Document, SearchOptions, SearchResponse
-from hearth.policy import PolicyGate
-from hearth.read_journal import ReadJournal, record_search
+from hearth.policy.gate import PolicyGate
+from hearth.reading.journal import ReadJournal, record_search
 from hearth.search import SearxngClient as SearchClient
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import EngineChoiceMismatch
-from hearth.stats import UsageStats, collect_stats
 
 _READ_SHUTDOWN_S = 5
 

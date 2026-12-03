@@ -11,7 +11,7 @@ configuration. Any other request is refused, and the daemon keeps serving.
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from hearth.policy_files import PolicyIdentity, policy_token
+from hearth.config import PolicyIdentity, policy_token
 
 STOP_HEADER = "X-Hearth-Stop"
 BUILD_HEADER = "X-Hearth-Build"

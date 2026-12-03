@@ -10,17 +10,17 @@ import pytest
 from mcp.types import CallToolResult
 from openpyxl import Workbook
 
-from hearth import mcp_server
 from hearth.config import Settings, hearth_home
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource
+from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource
 from hearth.engine.router import Engine
-from hearth.engine.table_read import fetch_table
-from hearth.engine.table_scan import scan
+from hearth.engine.table.read import fetch_table
+from hearth.engine.table.scan import scan
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission
-from hearth.read_focus import Focus, focused
-from hearth.request_budget import RequestBudget
+from hearth.reading.focus import Focus, focused
+from hearth.reading.request_budget import RequestBudget
 from tests.support.engine_defaults import SchemeGate
 from tests.support.reply_service import installed_replies
 from tests.unit.engine.test_office import _deck
@@ -50,7 +50,7 @@ async def test_lookup_at_either_size(
     extension: str, small: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if not small:
-        monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 512)
+        monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 512)
     body = _readings(extension)
     engine = Engine(Settings(), gate=SchemeGate())
     url = "https://data.example/export." + extension
@@ -136,7 +136,7 @@ async def test_transfer_cap_and_refusal_remove_the_temporary_file(
         asked.append(request.url)
         return httpx.Response(status, headers={"content-type": "text/csv"}, content=b"a,b\n" * 100)
 
-    monkeypatch.setattr("hearth.engine.table_read.TRANSFER_LIMIT", 100)
+    monkeypatch.setattr("hearth.engine.table.read.TRANSFER_LIMIT", 100)
     async with DirectClient(SchemeGate(), transport=httpx.MockTransport(response)) as client:
         if status == 200:
             with pytest.raises(BodyTooLarge, match="size cap"):
@@ -164,8 +164,8 @@ async def test_scan_reserve_respects_the_callers_hard_deadline(
             await asyncio.sleep(0.2)
         return "complete"
 
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 12)
-    monkeypatch.setattr("hearth.engine.table_read._worker", scan_worker)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 12)
+    monkeypatch.setattr("hearth.engine.table.read._worker", scan_worker)
     async with DirectClient(SchemeGate(), transport=httpx.MockTransport(response)) as client:
         budget = RequestBudget(0.32, exclude_queue=False, ceiling_s=0.32 if explicit else 1)
 
@@ -204,7 +204,7 @@ def test_an_oversized_table_read_without_a_query_says_how_to_look_rows_up() -> N
 async def test_overlapping_questions_share_download_and_fresh_refetches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 30)
+    monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 30)
     calls = 0
 
     async def respond(request: httpx.Request) -> httpx.Response:

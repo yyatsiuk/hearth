@@ -3,11 +3,11 @@
 import pytest
 
 from conftest import PAGES
+from hearth.crawl.site_map import map_report
+from hearth.crawl.site_reader import SiteReader
 from hearth.engine import Engine
 from hearth.models import ScrapeOptions
 from hearth.request_context import glance
-from hearth.site_map import map_report
-from hearth.site_reader import SiteReader
 
 pytestmark = pytest.mark.browser
 

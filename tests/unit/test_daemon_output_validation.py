@@ -5,8 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth import policy_files
-from hearth.config import Settings
+from hearth.config import Settings, policy_files
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_batch_output_files import service_client
 

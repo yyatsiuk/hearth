@@ -1,6 +1,6 @@
 """A list's items keep their date, time and price lines with their names."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 
 def _calendar() -> str:

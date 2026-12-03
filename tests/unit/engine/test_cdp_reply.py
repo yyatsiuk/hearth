@@ -10,9 +10,10 @@ from unittest.mock import AsyncMock
 from playwright._impl.cdp_session import CDPSession as CDPSessionImpl
 from playwright.async_api import CDPSession
 
-from hearth.engine import snapshot, visibility
-from hearth.engine.cdp_reply import send_unwrapped
-from hearth.engine.visibility import RevealTracker
+from hearth.engine.browser import visibility
+from hearth.engine.browser.cdp_reply import send_unwrapped
+from hearth.engine.browser.visibility import RevealTracker
+from hearth.engine.snapshot import page as snapshot
 
 REPLY = {"documents": [{"nodes": {"nodeName": list(range(5))}}], "strings": ["#document"]}
 

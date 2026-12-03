@@ -11,15 +11,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from tests.support.reply_service import installed_replies
 from tests.unit.jobs.fixtures import STAMP, TODAY, mosaic, query, snapshot
 
-from hearth.cars.contracts import ReadTarget
 from hearth.daemon import offer_jobs
-from hearth.engine.snapshot import PageSnapshot
-from hearth.jobs import service
-from hearth.jobs.pages import Found
-from hearth.jobs.service import research
-from hearth.jobs.sites import boards
-from hearth.mcp_server import server
+from hearth.engine.snapshot.page import PageSnapshot
+from hearth.mcp.server import server
 from hearth.models import Document
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.jobs import service
+from hearth.offers.jobs.pages import Found
+from hearth.offers.jobs.service import research
+from hearth.offers.jobs.sites import boards
 
 _HOSTS = {
     "boards-api.greenhouse.io",

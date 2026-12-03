@@ -8,7 +8,7 @@ from typing import Annotated
 from pydantic import Field, TypeAdapter
 from starlette.responses import StreamingResponse
 
-from hearth.batch_output import MAX_CHARS_EACH
+from hearth.answers.records.runtime import runtime_name
 from hearth.changes.latest import render_latest, render_runtime
 from hearth.changes.render import render_changes
 from hearth.changes.support import with_support_end
@@ -17,7 +17,6 @@ from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, par
 from hearth.config import OutputSettings, Settings
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA
 from hearth.daemon.client import _job_path
-from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import (
     BatchRowRequest,
     BatchSearchRequest,
@@ -29,7 +28,6 @@ from hearth.daemon.schemas import (
 )
 from hearth.daemon.tool_registry import tool
 from hearth.daemon.tool_support import current
-from hearth.document_output import validate_offset
 from hearth.models import (
     BrowserChoice,
     CrawlOptions,
@@ -41,7 +39,9 @@ from hearth.models import (
     SearchResponse,
     TimeRange,
 )
-from hearth.output import (
+from hearth.output.batch import MAX_CHARS_EACH
+from hearth.output.document import validate_offset
+from hearth.output.render import (
     CRAWL_INLINE,
     MAP_INLINE,
     allowed_roots,
@@ -56,10 +56,10 @@ from hearth.output import (
     save_map,
     write_confined,
 )
-from hearth.read_continuation import paginating
-from hearth.read_focus import Export, exporting, focused, previewing
-from hearth.records_runtime import runtime_name
-from hearth.search_output import render_search_json
+from hearth.reading.continuation import paginating
+from hearth.reading.focus import Export, exporting, focused, previewing
+from hearth.search.output import render_search_json
+from hearth.tools.reply import Reply
 
 try:
     _SETTINGS: Settings | None = Settings()
@@ -351,7 +351,7 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
     lang: Language = None,
     urls: Annotated[list[str], Field(min_length=1, max_length=5)] | None = None,
 ) -> Reply:
-    from hearth.evidence_client import answer, answer_pages  # noqa: PLC0415 - execution only
+    from hearth.answers.evidence.client import answer, answer_pages  # noqa: PLC0415 - execution only
 
     # Left unset, the window may stretch for the first results or named pages; set, it holds.
     default = wait_s is None

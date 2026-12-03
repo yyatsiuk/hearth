@@ -16,7 +16,7 @@ from hearth.changes.versions import (
     release_kind,
     split_tag,
 )
-from hearth.engine.changes.registry import github_repo
+from hearth.engine.changes.indexes import github_repo
 
 MAX_FILES = 3
 # Vite's release-tag files measured 127 to 435 KiB. One MiB leaves growth room and keeps

@@ -5,15 +5,15 @@ from datetime import UTC, datetime
 
 import httpx
 
-from hearth.batch_output import render_batch
 from hearth.daemon.batch_protocol import (
     BATCH_REPLY_TIMEOUT_S,
     BATCH_ROW,
     BatchReplyStart,
     batch_lines,
 )
-from hearth.daemon.reply_protocol import Reply
 from hearth.models import Document
+from hearth.output.batch import render_batch
+from hearth.tools.reply import Reply
 
 
 async def read_rendered_batch(response: httpx.Response) -> Reply:

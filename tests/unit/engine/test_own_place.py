@@ -4,16 +4,16 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.static_html import read_html
+from hearth.engine.extract.place.own import withhold_own_place
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.engine.own_place import withhold_own_place
-from hearth.engine.static_html import read_html
 from hearth.models import ScrapeOptions
-from hearth.products.join import assemble
-from hearth.products.query import ProductQuery
-from hearth.products.reader import project
-from hearth.products.render import render
-from hearth.products.shops import SHOPS
+from hearth.offers.products.join import assemble
+from hearth.offers.products.query import ProductQuery
+from hearth.offers.products.reader import project
+from hearth.offers.products.render import render
+from hearth.offers.products.shops import SHOPS
 from tests.support.own_place_pages import (
     BESTBUY_SEARCH,
     PLACES,
@@ -78,7 +78,9 @@ def test_a_shop_page_keeps_its_availability_and_loses_the_readers_place(
 def test_a_place_named_for_another_reason_stays(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     url, html = UNCHANGED[name]
     doc = reading(html, url=url)
-    monkeypatch.setattr("hearth.engine.documents.withhold_own_place", lambda root, url: (root, 0))
+    monkeypatch.setattr(
+        "hearth.engine.document.assemble.withhold_own_place", lambda root, url: (root, 0)
+    )
     assert doc.markdown == reading(html, url=url).markdown
     assert "00000" in doc.markdown and not any("own_place" in w for w in doc.diagnostics.warnings)
 

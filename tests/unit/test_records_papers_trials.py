@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.records_health import trials
-from hearth.records_papers import papers
+from hearth.answers.records.health import trials
+from hearth.answers.records.papers import papers
 
 TODAY = date(2026, 11, 26)
 OA = "https://api.openalex.org/"

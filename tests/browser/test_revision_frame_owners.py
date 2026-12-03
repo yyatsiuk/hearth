@@ -7,8 +7,9 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.async_api import CDPSession, Frame, Page
 
-from hearth.engine import Engine, snapshot
-from hearth.engine.snapshot import Node
+from hearth.engine import Engine
+from hearth.engine.snapshot import page as snapshot
+from hearth.engine.snapshot.page import Node
 
 pytestmark = pytest.mark.browser
 

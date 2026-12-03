@@ -3,7 +3,7 @@
 import asyncio
 from datetime import UTC, datetime
 
-from hearth.cache import document_key
+from hearth.cache.store import document_key
 from hearth.egress.context import record_route, route_scope
 from hearth.models import Document, ScrapeOptions
 

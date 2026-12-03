@@ -2,7 +2,7 @@
 
 Every name, address, ZIP, e-mail, card and member number here is invented. The widget
 markers are the shops' own: Target, Walmart and Home Depot as their public pages showed
-them signed out on 2026-11-26, Amazon's from `engine/shop_fulfillment.py` and its known
+them signed out on 2026-11-26, Amazon's from `engine/extract/product/fulfillment.py` and its known
 buy box. Best Buy refused the signed-out read, so its page carries generic shapes only.
 """
 
@@ -13,7 +13,7 @@ import pytest
 
 from hearth.connected_browser.protocol import Capture
 from hearth.connected_browser.reader import document_from_capture
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import Document, ScrapeOptions
 

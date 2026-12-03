@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.answers.evidence.compose import render
+from hearth.cache.store import SQLiteCache
 from hearth.config import CacheSettings
-from hearth.evidence import render
 from hearth.models import Diagnostics, Document, ScrapeOptions, SearchResponse, SearchResult
-from hearth.output import render_document
+from hearth.output.render import render_document
 from hearth.shopping import mark_remote_shopping
 
 

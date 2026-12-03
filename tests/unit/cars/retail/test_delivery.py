@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import Batch, CarQuery, ReadTarget, Row
-from hearth.cars.marketplaces.listings import listings
-from hearth.cars.registry import providers
 from hearth.models import Document
+from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget, Row
+from hearth.offers.cars.marketplaces.listings import listings
+from hearth.offers.cars.registry import providers
 
 _QUERY = CarQuery(kind="listings", make="Toyota", model="Camry", zip="98101", radius_mi=50)
 _STAMP = datetime(2026, 1, 1, tzinfo=UTC)

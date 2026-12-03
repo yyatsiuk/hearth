@@ -2,10 +2,10 @@
 
 import pytest
 
-from hearth.evidence import render
+from hearth.answers.evidence.compose import render
+from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.select import select, selection
 from hearth.models import SearchResponse, SearchResult
-from hearth.passage_history import History, remember
-from hearth.passages import select, selection
 from tests.support.fake_engine import page
 
 

@@ -20,8 +20,8 @@ from mcp.types import CallToolResult
 from tests.support import connected_settle, connected_update
 from tests.support.shop_page import FORM, PROMPT
 
-from hearth import mcp_server
 from hearth.config import Settings
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser import catalog
 from hearth.connected_browser import install as staging
 from hearth.connected_browser.install import install
@@ -30,13 +30,13 @@ from hearth.connected_browser.reader import TRACE_KEY
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, stop_daemon
-from hearth.daemon.paths import paths
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.browser import ChromeManager
-from hearth.engine.snapshot import STYLES
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.snapshot.page import STYLES
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
-from hearth.output import render_document
-from hearth.policy import PolicyGate
+from hearth.output.render import render_document
+from hearth.policy.gate import PolicyGate
 
 pytestmark = pytest.mark.browser
 

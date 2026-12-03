@@ -15,18 +15,18 @@ from typing import Any
 import pytest
 from tests.support.reply_service import installed_replies
 
-from hearth.cars.contracts import ReadTarget
 from hearth.config import Settings, hearth_home
 from hearth.connected_browser import quota
 from hearth.connected_browser.protocol import Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.daemon import offer_products
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.models import BlockInfo, Document
-from hearth.policy import PolicyGate
-from hearth.products.contracts import ProductPage
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.products.contracts import ProductPage
+from hearth.policy.gate import PolicyGate
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 WALMART, AMAZON, TARGET = (
@@ -69,7 +69,7 @@ def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests check opt-in, quota and account text. The 3 s publisher gap is real
     time in products/service.py and daemon/offer_reads.py, and a fresh event loop treats
     "never started" as time 0, so the first read of each store waits out that gap."""
-    monkeypatch.setattr("hearth.products.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.offers.products.service._SPACING_S", 0.0)
     monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0.0)
 
 

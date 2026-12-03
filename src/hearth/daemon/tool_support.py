@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 from fastapi import Request
 from pydantic import BaseModel
 
-from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.schemas import (
     EvidenceAnswer,
     EvidenceRead,
@@ -19,9 +18,10 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.models import Document, SearchResponse
+from hearth.tools.reply import Reply, ReplyCall
 
 if TYPE_CHECKING:
-    from hearth.daemon.reads import Reads
+    from hearth.daemon.scrape_call import Reads
 
 
 @dataclass(frozen=True)

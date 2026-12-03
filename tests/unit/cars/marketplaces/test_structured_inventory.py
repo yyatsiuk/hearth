@@ -3,10 +3,10 @@
 import json
 from datetime import UTC, datetime
 
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.marketplaces.structured import InventoryDocument, project
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.marketplaces.structured import InventoryDocument, project
 
 URL = "https://www.autotrader.com/cars-for-sale/toyota/camry/seattle-wa?zip=98101"
 VDP = "https://www.autotrader.com/cars-for-sale/vehicle/100001"

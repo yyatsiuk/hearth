@@ -3,17 +3,17 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.analysis import analyze
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.official import PROVIDERS
-from hearth.cars.official.common import batch, claim, ref, row
-from hearth.cars.official.investigations import ARCHIVE_URL
-from hearth.cars.official.nhtsa import NHTSA
-from hearth.cars.official.reconcile import reconcile_investigations
-from hearth.cars.render import render
 from hearth.engine.adapters import official_data, official_output, official_urls
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.models import Document, ScrapeOptions
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.official import PROVIDERS
+from hearth.offers.cars.official.common import batch, claim, ref, row
+from hearth.offers.cars.official.investigations import ARCHIVE_URL
+from hearth.offers.cars.official.nhtsa import NHTSA
+from hearth.offers.cars.official.reconcile import reconcile_investigations
+from hearth.offers.cars.render import render
 
 READ = datetime(2026, 11, 26, tzinfo=UTC)
 VIN = "000TEST023X000341"

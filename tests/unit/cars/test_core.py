@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from hearth.cars import registry
-from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row, report_json
-from hearth.cars.render import render
-from hearth.cars.vin import join_vin, normalize_vin
+from hearth.offers.cars import registry
+from hearth.offers.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row, report_json
+from hearth.offers.cars.render import render
+from hearth.offers.cars.vin import join_vin, normalize_vin
 
 VIN = "4T1B11HK6KUZZ0001"
 OTHER_VIN = "000TEST023X000341"
@@ -188,8 +188,8 @@ def test_registry_skips_absence_and_surfaces_broken_families(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     families: dict[str, tuple[SimpleNamespace, ...]] = {
-        "hearth.cars.marketplaces": (SimpleNamespace(key="shop"),),
-        "hearth.cars.enthusiast": (SimpleNamespace(key="auction"),),
+        "hearth.offers.cars.marketplaces": (SimpleNamespace(key="shop"),),
+        "hearth.offers.cars.enthusiast": (SimpleNamespace(key="auction"),),
     }
 
     def discover(name: str) -> ModuleSpec | None:
@@ -205,10 +205,10 @@ def test_registry_skips_absence_and_surfaces_broken_families(
     assert tuple(p.key for p in registry.providers()) == ("shop", "auction")
     with pytest.raises(ValueError, match="Missing car provider families: classifieds"):
         registry.require_providers()
-    families["hearth.cars.enthusiast"] = families["hearth.cars.marketplaces"]
+    families["hearth.offers.cars.enthusiast"] = families["hearth.offers.cars.marketplaces"]
     with pytest.raises(ValueError, match="Duplicate car provider keys: shop"):
         registry.providers()
-    families["hearth.cars.enthusiast"] = ()
+    families["hearth.offers.cars.enthusiast"] = ()
     with pytest.raises(ModuleNotFoundError, match="broken provider dependency"):
         registry.providers()
 

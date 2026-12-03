@@ -11,13 +11,13 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from hearth.engine.signed_in import signed_in_scope
+from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
 from hearth.ports import ScrapeEngine
-from hearth.read_timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
+from hearth.reading.timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
-from hearth.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined
+from hearth.search.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined
 from hearth.temporal import document_period, permalink_day, requested_period, search_dates
 
 logger = logging.getLogger(__name__)
@@ -200,7 +200,7 @@ def annotate(
 ) -> tuple[SearchResult, ...]:
     """Keep the engine's quote and show what the already-completed page read contributed."""
     # Passage selection imports search.features while the CLI is loading.
-    from hearth.passages import select  # noqa: PLC0415
+    from hearth.answers.passages.select import select  # noqa: PLC0415
 
     annotated = []
     for result in results:

@@ -11,7 +11,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from hearth.engine.adapters.official_queries import Record, Summary
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 
 _BLANK = {"", "N/A", "NA", "--"}
 # The record's own labels, grouped onto lines; any other non-blank entry follows these.

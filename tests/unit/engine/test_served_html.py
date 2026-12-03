@@ -7,14 +7,14 @@ the response held the article. The pages here are made up.
 from datetime import UTC, datetime
 from pathlib import Path
 
-from hearth.document_output import render_header
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.served_html import served_reading
 from hearth.engine.router import ScrapeResult
-from hearth.engine.served_html import served_reading
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.evalkit.cases import Case
 from hearth.evalkit.runner import _save_capture, replay
 from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.output.document import render_header
 
 URL = "https://blog.example/posts/ledger-retries"
 SENTENCE = "Every retry of a payment carries the key of its first attempt, so it is applied once."

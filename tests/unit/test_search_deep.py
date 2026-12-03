@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 import hearth.search as search_module
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon.documents import AdmittedEngine
 from hearth.models import (
@@ -22,8 +22,8 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
-from hearth.output import render_batch_search, render_search
-from hearth.policy import PolicyGate
+from hearth.output.render import render_batch_search, render_search
+from hearth.policy.gate import PolicyGate
 from hearth.request_context import copies_allowed, current_job, glancing
 from hearth.search import SearxngClient
 from hearth.search.deep import page_evidence, page_text, read_pages

@@ -8,14 +8,14 @@ from weakref import WeakKeyDictionary
 
 from hearth.connected_browser.origins import normalize_origin
 from hearth.egress.context import current_trace
-from hearth.engine.checks import unlock_command
-from hearth.engine.page_completeness import INCOMPLETE
-from hearth.engine.signed_in import after_check
-from hearth.host_pause import RECOVERY_RATE_LIMIT_STEP, HostCooldown, recovery_evidence
+from hearth.engine.detect.checks import unlock_command
+from hearth.engine.extract.page_completeness import INCOMPLETE
+from hearth.engine.ladder.signed_in import after_check
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions, Tier
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
+from hearth.policy.host_pause import RECOVERY_RATE_LIMIT_STEP, HostCooldown, recovery_evidence
+from hearth.policy.throttle import retry_after_seconds
 from hearth.ports import Gatekeeper
-from hearth.throttle import retry_after_seconds
 
 _TTL_S = 10 * 60
 _MAX_CHECKS = 256

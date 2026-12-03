@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from playwright.async_api import Error, Page, ProxySettings
 
-from hearth.cache import SQLiteCache, deadline_limited_block
+from hearth.cache.store import SQLiteCache, deadline_limited_block
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
 from hearth.connected_browser.after_check import MET_CHECK, BulkAfterCheck
@@ -31,9 +31,6 @@ from hearth.egress.context import (
 )
 from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
 from hearth.egress.selection import selected_route_name
-from hearth.engine import api_data, video
-from hearth.engine.ad_hosts import listed_hosts
-from hearth.engine.ad_notice import ad_block_notice
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import AdapterCapture, native_view
 from hearth.engine.adapters.cooldown import EndpointCooldown
@@ -42,63 +39,73 @@ from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
-from hearth.engine.browser import ChromeManager
-from hearth.engine.browser_attachments import PendingAttachments
-from hearth.engine.browser_fetch import BrowserFetch
-from hearth.engine.browser_http.controller import BrowserHTTP
-from hearth.engine.browser_queue import BrowserQueue
-from hearth.engine.browser_recovery.controller import (
+from hearth.engine.archive import routes as recovery
+from hearth.engine.browser.ad_hosts import listed_hosts
+from hearth.engine.browser.ad_notice import ad_block_notice
+from hearth.engine.browser.attachments import PendingAttachments
+from hearth.engine.browser.diagrams import svg_labels
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.browser.navigation_check import PendingCheck, navigate
+from hearth.engine.browser.pass_use import PassUse
+from hearth.engine.browser.passes import HOME_PASSES, PassStore
+from hearth.engine.browser.queue import BrowserQueue
+from hearth.engine.browser.settle import settle
+from hearth.engine.browser.shots import capture_shots, render_shots
+from hearth.engine.browser.tables import capture_table_rows
+from hearth.engine.challenge.controller import (
     BrowserRecovery,
     failed_recovery,
     same_with_recovery,
     with_failed_recovery,
 )
-from hearth.engine.browser_tables import capture_table_rows
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
-from hearth.engine.checks import archived_check, passable, with_unlock_hint
-from hearth.engine.detect import REFUSAL_STEPS, network_kind, stale_page_verdict
-from hearth.engine.diagrams import svg_labels
-from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, looks_direct
-from hearth.engine.documents import from_snapshot
-from hearth.engine.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.detect.checks import archived_check, passable, with_unlock_hint
+from hearth.engine.detect.verdict import REFUSAL_STEPS, network_kind, stale_page_verdict
+from hearth.engine.direct import api_data
+from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
+from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
+from hearth.engine.direct.resources import from_raw
+from hearth.engine.direct.served_html import read_served
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
-from hearth.engine.navigation_check import PendingCheck, navigate
-from hearth.engine.pass_use import PassUse
-from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
-from hearth.engine.recent_failures import RecentFailures
-from hearth.engine.recovery import routes as recovery
-from hearth.engine.refusal_exit import read_at_once
-from hearth.engine.resources import from_raw
-from hearth.engine.served_html import read_served
-from hearth.engine.settle import settle
-from hearth.engine.shots import capture_shots, render_shots
-from hearth.engine.sibling_refusals import SiblingRefused, record_refusal, watching
-from hearth.engine.signed_in import SignedIn, after_check, noted
-from hearth.engine.snapshot import PageSnapshot, capture
-from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
-from hearth.engine.table_read import (
+from hearth.engine.impersonate.controller import BrowserHTTP
+from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.ladder.recent_failures import RecentFailures
+from hearth.engine.ladder.refusal_exit import read_at_once
+from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
+from hearth.engine.ladder.signed_in import SignedIn, after_check, noted
+from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
+from hearth.engine.ladder.unresolved import unresolved_step
+from hearth.engine.snapshot.page import PageSnapshot, capture
+from hearth.engine.table.read import (
     fetch_table,
     needs_source,
     refused_download,
     size_failure,
     table_failure,
 )
-from hearth.engine.table_text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
-from hearth.engine.unresolved import unresolved_step
+from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
 from hearth.engine.urls import clean_url
-from hearth.host_pause import HostCooldown
+from hearth.engine.video import reader as video
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
-from hearth.passes import HOME_PASSES, PassStore
-from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
+from hearth.output.warning_text import marked_incomplete
+from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
+from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
-from hearth.read_focus import PDF_SEARCH, current_focus, table_export, table_url
-from hearth.read_steps import finish_read, note_pacing, read_steps, step, timed
-from hearth.read_timing import ReadTiming, timeout_step, timing_scope
+from hearth.reading.focus import PDF_SEARCH, current_focus, table_export, table_url
+from hearth.reading.request_budget import (
+    RequestBudget,
+    check_host_pause,
+    current_budget,
+    request_deadline,
+)
+from hearth.reading.steps import finish_read, note_pacing, read_steps, step, timed
+from hearth.reading.timing import ReadTiming, timeout_step, timing_scope
 from hearth.registry import PageReadings, before_snapshot, observe_session
-from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
     copy_host_scope,
@@ -108,7 +115,6 @@ from hearth.request_context import (
     standing_in,
 )
 from hearth.shopping import mark_remote_shopping
-from hearth.warning_text import marked_incomplete
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
@@ -125,7 +131,7 @@ class ScrapeResult:
     snapshot: PageSnapshot | None = None
     raw: RawResource | None = None
     adapter: AdapterCapture | None = None
-    # The connected browser's note on a public result that stands (engine/signed_in.py).
+    # The connected browser's note on a public result that stands (engine/ladder/signed_in.py).
     note: SignedIn | None = None
     # The public result a connected reading answered in place of; cached as on main.
     replaced: Document | None = None

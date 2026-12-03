@@ -4,15 +4,15 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from hearth.data_reply import EMPTY
-from hearth.data_tree import parse
-from hearth.document_output import render_document
-from hearth.engine.direct import RawResource
-from hearth.engine.resources import from_raw
-from hearth.json_cells import cells
-from hearth.json_records import NoRecords, Records, find_records
+from hearth.answers.data.json_cells import cells
+from hearth.answers.data.json_records import NoRecords, Records, find_records
+from hearth.answers.data.reply import EMPTY
+from hearth.engine.direct.client import RawResource
+from hearth.engine.direct.resources import from_raw
 from hearth.models import Document
-from hearth.output import save_document
+from hearth.output.document import render_document
+from hearth.output.render import save_document
+from hearth.structured.tree import parse
 from tests.support.fake_engine import page
 
 

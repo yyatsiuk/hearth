@@ -2,10 +2,10 @@
 
 from dataclasses import replace
 
-from hearth.engine.detect import detect
-from hearth.engine.distill import distill
-from hearth.engine.markdown import to_markdown
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.detect.verdict import detect
+from hearth.engine.extract.distiller import distill
+from hearth.engine.extract.markdown import to_markdown
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 
 
@@ -154,8 +154,8 @@ def test_a_list_of_code_lines_inside_a_pre_is_code() -> None:
 def test_the_header_names_the_network_route_and_the_reader_of_a_failed_read() -> None:
     from datetime import UTC, datetime  # noqa: PLC0415 - only this test builds a document
 
-    from hearth.document_output import render_header  # noqa: PLC0415
     from hearth.models import BlockInfo, Document  # noqa: PLC0415
+    from hearth.output.document import render_header  # noqa: PLC0415
 
     # "direct" is both the default network route and the name of a reader tier; a failed
     # browser read once showed only "Route: direct", which read as "fetched directly".

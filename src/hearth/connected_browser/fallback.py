@@ -8,9 +8,9 @@ from typing import Protocol
 from hearth.connected_browser import quota
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.connected_browser.service import After, ConnectedBrowser
-from hearth.engine.signed_in import SignedIn
+from hearth.engine.ladder.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 logger = logging.getLogger(__name__)
 # Leave enough time to open a tab and start rendering within the caller's deadline.

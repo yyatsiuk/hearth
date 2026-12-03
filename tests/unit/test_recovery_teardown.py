@@ -6,7 +6,7 @@ from contextlib import AsyncExitStack
 
 import pytest
 
-from hearth.engine.browser_recovery.teardown import close_within
+from hearth.engine.challenge.teardown import close_within
 
 
 def stack_with(close: asyncio.Event, closed: list[str]) -> AsyncExitStack:

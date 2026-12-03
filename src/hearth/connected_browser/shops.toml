@@ -2,8 +2,8 @@
 # `identity`: account widgets a read through the user's browser withholds, as words matched in ids,
 # classes, data test ids and aria-labels (connected_browser/identity.py). `places`: the shop's
 # store and location widgets, withheld by that read and by the own-place pass on every route
-# (engine/own_place.py). Target, Walmart and Home Depot: their signed-out pages, 2026-11-26.
-# Amazon refused that read; its location block is the one engine/shop_fulfillment.py parses.
+# (engine/extract/place/own.py). Target, Walmart and Home Depot: their signed-out pages, 2026-11-26.
+# Amazon refused that read; its location block is the one engine/extract/product/fulfillment.py parses.
 # Best Buy's search page read on 2026-11-26 showed the ZIP in its "get it fast" filter.
 # `listings`: search and category paths beyond `search` whose pages state the reader's place;
 # they only scope the own-place pass and grant nothing (a path ending in "/" is a prefix).

@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from hearth import read_timing
 from hearth.daemon.batch import _expired
 from hearth.engine import Engine
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
-from hearth.read_timing import ReadTiming
+from hearth.policy.gate import PolicyGate
+from hearth.reading import timing as read_timing
+from hearth.reading.timing import ReadTiming
 from tests.support.engine_defaults import NullCache
 
 URL = "https://example-forum.com/page.txt"

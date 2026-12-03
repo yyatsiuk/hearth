@@ -8,7 +8,7 @@ import pytest
 from tests.support.engine_defaults import SchemeGate
 
 from hearth.config import Settings
-from hearth.engine.browser_recovery.controller import BrowserRecovery
+from hearth.engine.challenge.controller import BrowserRecovery
 from hearth.evalkit import runner
 from hearth.evalkit.cases import Case
 from hearth.models import ScrapeOptions

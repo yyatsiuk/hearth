@@ -9,7 +9,7 @@ import pytest
 from hearth.config import Settings
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.fetch import FetchContext
-from hearth.engine.direct import DirectClient, RawResource
+from hearth.engine.direct.client import DirectClient, RawResource
 from tests.support.engine_defaults import SchemeGate
 
 

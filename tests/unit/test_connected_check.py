@@ -18,10 +18,10 @@ from hearth.connected_browser.after_check import (
 )
 from hearth.connected_browser.protocol import Authorize, Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.engine.checks import PASSABLE_KINDS
+from hearth.engine.detect.checks import PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.policy import PolicyGate
-from hearth.request_budget import RequestBudget
+from hearth.policy.gate import PolicyGate
+from hearth.reading.request_budget import RequestBudget
 from tests.support.fake_engine import page
 
 ORIGIN = "https://example-forum.com"

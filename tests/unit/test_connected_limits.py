@@ -10,7 +10,7 @@ from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.protocol import Authorize, Capture, Failure, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.models import BlockInfo, ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import page
 
 ORIGIN = "https://example-forum.com"

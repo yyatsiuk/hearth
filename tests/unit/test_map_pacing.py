@@ -6,8 +6,8 @@ import httpx
 import pytest
 
 from hearth.config import HostPolicy, PolicySettings, Settings
-from hearth.policy import PolicyGate
-from hearth.site_reader import SiteReader
+from hearth.crawl.site_reader import SiteReader
+from hearth.policy.gate import PolicyGate
 
 
 @pytest.mark.parametrize(

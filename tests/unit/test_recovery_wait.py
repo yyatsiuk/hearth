@@ -10,8 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from hearth.config import Settings, SettleSettings
-from hearth.engine.browser_recovery import reader
-from hearth.engine.settle import SettleResult
+from hearth.engine.browser.settle import SettleResult
+from hearth.engine.challenge import reader
 from hearth.models import ScrapeOptions
 
 

@@ -1,6 +1,6 @@
 """Recognised lines become the paragraph blocks the reading-order rules expect."""
 
-from hearth.engine.pdf_ocr_layout import OcrLine, ocr_blocks
+from hearth.engine.pdf.ocr_layout import OcrLine, ocr_blocks
 
 
 def line(text: str, x0: float, top: float, x1: float, height: float = 11.0) -> OcrLine:

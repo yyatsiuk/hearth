@@ -1,6 +1,6 @@
 """An image line that only repeats words the reader already has is left out."""
 
-from hearth.engine.snapshot import Node
+from hearth.engine.snapshot.page import Node
 from tests.unit.engine.test_extraction import md, n
 
 ALT = "Divers inspect the harbour bridge pylons at dawn"

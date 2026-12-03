@@ -4,15 +4,15 @@ import json
 
 from tests.unit.cars.marketplaces.fixtures import AUTO, STAMP, parse, values
 
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.marketplaces.autotrader_state import state_cards
-from hearth.cars.marketplaces.card_vins import CardVinDocument, with_card_vins
-from hearth.cars.marketplaces.cards import identity
-from hearth.cars.marketplaces.structured import InventoryDocument, project
-from hearth.cars.marketplaces.trims import title_trim
-from hearth.cars.registry import providers
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.marketplaces.autotrader_state import state_cards
+from hearth.offers.cars.marketplaces.card_vins import CardVinDocument, with_card_vins
+from hearth.offers.cars.marketplaces.cards import identity
+from hearth.offers.cars.marketplaces.structured import InventoryDocument, project
+from hearth.offers.cars.marketplaces.trims import title_trim
+from hearth.offers.cars.registry import providers
 
 F150 = CarQuery(kind="listings", make="Ford", model="F-150", zip="75201", radius_mi=50)
 AT = "https://www.autotempest.com/results?make=ford&model=f150&zip=75201&radius=50"

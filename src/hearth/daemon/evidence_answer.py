@@ -14,6 +14,14 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI, Request
 
+from hearth.answers.evidence.bodies import government_page, government_question, read_priority
+from hearth.answers.evidence.early_reads import EarlyReadSet
+from hearth.answers.evidence.official import with_primary
+from hearth.answers.evidence.read_set import PageRead
+from hearth.answers.evidence.wording import wording
+from hearth.answers.records.publisher_records import Record, records
+from hearth.answers.records.runtime import asked
+from hearth.changes.runtime_reading import runtime_key
 from hearth.config import Settings
 from hearth.daemon.evidence import (
     CHECK_AFTER_S,
@@ -24,24 +32,16 @@ from hearth.daemon.evidence import (
     _page,
 )
 from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
-from hearth.early_reads import EarlyReadSet
-from hearth.evidence_bodies import government_page, government_question, read_priority
-from hearth.evidence_official import with_primary
-from hearth.evidence_wording import wording
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
-from hearth.publisher_records import Record, records
-from hearth.read_focus import table_url
-from hearth.read_set import PageRead
-from hearth.records_runtime import asked
-from hearth.result_copies import collapse
-from hearth.runtime_reading import runtime_key
+from hearth.reading.focus import table_url
 from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
 from hearth.search.comparison import comparison_queries
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import site_content_words, site_filter, site_word_match
+from hearth.search.result_copies import collapse
 from hearth.search.topic import off_topic_engines
 
 # The results offered to the reads, as `evidence_client.CANDIDATES`.

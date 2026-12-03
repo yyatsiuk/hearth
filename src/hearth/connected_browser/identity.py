@@ -9,7 +9,7 @@ an element whose id, class, data test id or aria-label marks an account or locat
 promise needs it and is dropped in the page header; everything else is dropped. Then, on a
 shop's product, listing or search page, the store or place the shop chose for the account is
 replaced where a line or widget states it, with the words around it kept
-(`engine/own_place.py`, the same rule the public reader applies).
+(`engine/extract/place/own.py`, the same rule the public reader applies).
 """
 
 import re
@@ -18,10 +18,9 @@ from dataclasses import dataclass, replace
 from hearth.connected_browser.catalog import identity_markers, place_markers, public_shop
 from hearth.connected_browser.identity_markers import generic_markers
 from hearth.connected_browser.identity_words import Kind, classify, identifying_attribute
-from hearth.engine.own_place import withhold_own_place
-from hearth.engine.own_place_words import SAVED_PLACE
-from hearth.engine.snapshot import Node, walk
-from hearth.engine.widgets import (
+from hearth.engine.extract.place.own import withhold_own_place
+from hearth.engine.extract.place.own_words import SAVED_PLACE
+from hearth.engine.extract.widgets import (
     HEADINGS,
     LABELS,
     REGIONS,
@@ -34,6 +33,7 @@ from hearth.engine.widgets import (
     worded,
     words,
 )
+from hearth.engine.snapshot.page import Node, walk
 
 MARKER = SAVED_PLACE
 
@@ -154,7 +154,7 @@ def withhold_identity(root: Node, url: str) -> tuple[Node, int]:
     """The page without the account's name, e-mail, address, ZIP, card or member number.
 
     Then, on a shop's product, listing or search page, without the store or place it chose
-    for the account (engine/own_place.py), counted with the rest.
+    for the account (engine/extract/place/own.py), counted with the rest.
     """
     cleaned, withheld = _visit(root, _Where(), _rules(url), Texts())
     cleaned, placed = withhold_own_place(cleaned, url, saved=True)

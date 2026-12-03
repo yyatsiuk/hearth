@@ -9,11 +9,11 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from hearth import mcp_server
 from hearth.cli import app
 from hearth.daemon.schemas import ScrapeRequest
+from hearth.mcp import server as mcp_server
 from hearth.models import Document
-from hearth.read_focus import current_focus
+from hearth.reading.focus import current_focus
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 from tests.unit.test_pdf_partial_output import partial

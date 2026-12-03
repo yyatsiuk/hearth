@@ -14,8 +14,9 @@ import pytest
 from tests.support.engine_defaults import NullCache
 
 from hearth.config import Settings
-from hearth.engine import Engine, browser
-from hearth.engine.ad_hosts import listed, listed_hosts
+from hearth.engine import Engine
+from hearth.engine.browser import driver as browser
+from hearth.engine.browser.ad_hosts import listed, listed_hosts
 from hearth.models import ScrapeOptions
 
 pytestmark = pytest.mark.browser

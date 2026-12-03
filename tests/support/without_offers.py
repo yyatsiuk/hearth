@@ -12,16 +12,7 @@ from importlib.abc import MetaPathFinder
 from importlib.machinery import ModuleSpec
 from types import ModuleType
 
-REFUSED = (
-    "hearth.cars",
-    "hearth.homes",
-    "hearth.jobs",
-    "hearth.products",
-    "hearth.availability",
-    "hearth.offers",
-    "hearth.availability_types",
-    "hearth.cli_cars",
-)
+REFUSED = ("hearth.offers",)
 REFUSED_PREFIX = "hearth.daemon.offer_"
 
 

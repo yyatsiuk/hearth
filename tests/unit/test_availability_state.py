@@ -6,11 +6,11 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from urllib.parse import urlencode
 
-from hearth.availability import Lookup, render_lookup
-from hearth.availability.diagnosis import select
-from hearth.availability.public_page import with_public_travel
-from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import Document
+from hearth.offers.availability import Lookup, render_lookup
+from hearth.offers.availability.diagnosis import select
+from hearth.offers.availability.public_page import with_public_travel
 
 
 def read(trip: Lookup, title: str, body: str, root: Node) -> str:

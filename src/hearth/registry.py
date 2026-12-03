@@ -23,9 +23,9 @@ if TYPE_CHECKING:
     from playwright.async_api import CDPSession, Page
     from starlette.responses import StreamingResponse
 
-    from hearth.daemon.reply_protocol import Reply, ReplyCall
-    from hearth.engine.snapshot import PageSnapshot
+    from hearth.engine.snapshot.page import PageSnapshot
     from hearth.models import Document
+    from hearth.tools.reply import Reply, ReplyCall
 
 log = logging.getLogger(__name__)
 
@@ -33,18 +33,19 @@ log = logging.getLogger(__name__)
 # changes this name and nothing else in the core.
 REGISTRATION = "hearth.offers"
 OFFER_PACKAGES = (
-    "hearth.availability",
-    "hearth.cars",
-    "hearth.homes",
-    "hearth.jobs",
-    "hearth.products",
+    "hearth.offers",
+    "hearth.offers.availability",
+    "hearth.offers.cars",
+    "hearth.offers.homes",
+    "hearth.offers.jobs",
+    "hearth.offers.products",
 )
-# Offer modules that sit beside the core's own: only offer code imports them.
+# The registration and CLI modules also count as optional when absent.
 OFFER_MODULES = (
     "hearth.offers",
-    "hearth.availability_types",
-    "hearth.cli_cars",
-    "hearth.cli_offers",
+    "hearth.offers.availability.types",
+    "hearth.offers.cli_cars",
+    "hearth.offers.cli_offers",
 )
 OFFER_MODULE_PREFIX = "hearth.daemon.offer_"
 # A call that names the offer tool while the offer kinds are absent gets this, not a traceback.

@@ -8,8 +8,8 @@ from urllib.parse import urlencode
 
 from panel import Probe, route_key
 
-from hearth.cars.contracts import CarQuery, ReadTarget
 from hearth.models import ContentType, Document, Status
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
 
 _LINK = re.compile(r"\]\((https://[^()\s]+)\)")
 # Reconstruct these failure shapes solely for offline coverage checks.

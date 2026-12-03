@@ -1,10 +1,10 @@
 """Characters to spans, lines and blocks, on synthetic glyph runs (top-left coordinates)."""
 
-from hearth.engine.pdf import _ordered
-from hearth.engine.pdf_frame import Frame
-from hearth.engine.pdf_glyphs import _text
-from hearth.engine.pdf_layout import Glyph, Style, group, text_blocks
-from hearth.engine.pdf_structure import Line, Span, TextBlock
+from hearth.engine.pdf.frame import Frame
+from hearth.engine.pdf.glyphs import _text
+from hearth.engine.pdf.layout import Glyph, Style, group, text_blocks
+from hearth.engine.pdf.reader import _ordered
+from hearth.engine.pdf.structure import Line, Span, TextBlock
 
 STYLES = (Style("Helvetica", 0), Style("Helvetica-Bold", 16))
 

@@ -4,10 +4,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from hearth.engine import snapshot
-from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot import Node, Rect
-from hearth.engine.snapshot_articles import ArticleHistory, remember_articles, restore_articles
+from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.snapshot import page as snapshot
+from hearth.engine.snapshot.articles import ArticleHistory, remember_articles, restore_articles
+from hearth.engine.snapshot.page import Node, Rect
 from hearth.models import ScrapeOptions
 
 

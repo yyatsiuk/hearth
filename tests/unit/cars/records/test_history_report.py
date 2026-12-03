@@ -1,13 +1,13 @@
 import json
 from datetime import UTC, datetime
 
-from hearth.cars.contracts import CarQuery
-from hearth.cars.history_report import history_report, render_history
-from hearth.cars.marketplaces import PROVIDERS as marketplace_sources
-from hearth.cars.official import PROVIDERS
-from hearth.cars.registry import require_providers
-from hearth.cars.salvage._lots import AUTOAUCTIONHISTORY, BIDCARS
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery
+from hearth.offers.cars.enthusiast._lots import AUTOAUCTIONHISTORY, BIDCARS
+from hearth.offers.cars.history_report import history_report, render_history
+from hearth.offers.cars.marketplaces import PROVIDERS as marketplace_sources
+from hearth.offers.cars.official import PROVIDERS
+from hearth.offers.cars.registry import require_providers
 
 VIN = "1HGCM82653AZZ0001"
 SEEN = datetime(2026, 11, 24, 18, tzinfo=UTC)
@@ -15,7 +15,7 @@ LOT = f"https://bid.cars/en/lot/1-12345678/2003-Honda-Accord-{VIN}"
 
 
 async def test_one_report_scopes_counts_and_distinguishes_hidden_bid(monkeypatch):
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
     query = CarQuery(kind="history", urls=(LOT,), limit=1)
     reads = []
 
@@ -109,7 +109,7 @@ async def test_vin_only_rereads_address_and_rejects_changed_subject():
 
 
 async def test_vin_only_discovers_public_archive_requires_exact_vin(monkeypatch):
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
     base = "https://autoauctionhistory.com/"
     lot = base + "automobile/honda/accord/abcd1234-honda_accord/"
     other = base + "automobile/honda/accord/abcd5678-honda_accord/"
@@ -148,7 +148,7 @@ async def test_invalid_checksum_no_automatic_join_or_free_clean_history():
 
 
 async def test_model_only_never_treats_an_empty_public_response_as_a_count(monkeypatch):
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
     q = CarQuery(kind="history", make="Example", model="Demo", years=(2015, 2015))
 
     async def read(t):
@@ -233,7 +233,7 @@ async def test_cold_vin_history_reads_vpic():
 
 
 async def test_vin_prefers_confirmed_marketplace_detail_and_reuses_the_decode(monkeypatch):
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
     detail = f"https://www.truecar.com/used-cars-for-sale/listing/{VIN}/"
     seen = []
 

@@ -18,16 +18,16 @@ from hearth.changes.versions import looks_prerelease, tag_version
 from hearth.engine import Engine
 from hearth.engine.changes import read
 from hearth.engine.changes.assemble import Notes, registry_report
-from hearth.engine.changes.read import ChangesReader
-from hearth.engine.changes.registry import (
+from hearth.engine.changes.indexes import (
     github_repo,
     parse_npm,
     parse_pypi_index,
     parse_pypi_metadata,
     pypi_current,
 )
+from hearth.engine.changes.read import ChangesReader
 from hearth.engine.changes.releases import clean_notes, parse_page
-from hearth.engine.direct import DirectClient
+from hearth.engine.direct.client import DirectClient
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 SINCE = date(2025, 12, 1)

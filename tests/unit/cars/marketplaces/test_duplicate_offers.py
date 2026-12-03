@@ -3,10 +3,10 @@
 import pytest
 from tests.unit.cars.test_listing_view import _listing
 
-from hearth.cars.analysis.evidence import labels
-from hearth.cars.contracts import Batch, CarQuery, Coverage, Row
-from hearth.cars.marketplaces.coverage import InventoryCoverage
-from hearth.cars.marketplaces.listings import listings
+from hearth.offers.cars.analysis.evidence import labels
+from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, Row
+from hearth.offers.cars.marketplaces.coverage import InventoryCoverage
+from hearth.offers.cars.marketplaces.listings import listings
 
 _QUERY = CarQuery(kind="listings", zip="98101", radius_mi=50)
 _SHARED = "https://www.autotrader.com/cars-for-sale/vehicle/899990"

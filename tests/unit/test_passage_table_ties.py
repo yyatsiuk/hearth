@@ -1,6 +1,6 @@
 """An ambiguous row name keeps all of its peers within the reply budget."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 
 def test_a_tied_row_name_keeps_a_small_table_and_all_ties_in_a_larger_table() -> None:

@@ -20,7 +20,7 @@ from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.fallback.credits import CreditLedger
 from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import BlockInfo, Document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 
 KEY = "synthetic-test-api-key-never-real"
 URL = "https://example.com/article"

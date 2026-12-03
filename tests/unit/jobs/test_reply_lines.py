@@ -6,14 +6,14 @@ from decimal import Decimal
 
 from tests.unit.jobs.fixtures import STAMP, TODAY, page, pay, posting, query
 
-from hearth.cars.contracts import Coverage
-from hearth.jobs.analysis import check, ordered, summary
-from hearth.jobs.contracts import JobReport, Posting
-from hearth.jobs.lines import source_lines
-from hearth.jobs.pages import Found
-from hearth.jobs.render import render
-from hearth.jobs.sites import boards
-from hearth.jobs.sources import ORDER
+from hearth.offers.cars.contracts import Coverage
+from hearth.offers.jobs.analysis import check, ordered, summary
+from hearth.offers.jobs.contracts import JobReport, Posting
+from hearth.offers.jobs.lines import source_lines
+from hearth.offers.jobs.pages import Found
+from hearth.offers.jobs.render import render
+from hearth.offers.jobs.sites import boards
+from hearth.offers.jobs.sources import ORDER
 from hearth.request_context import FEED_CAP_LIMIT, feed_cap, larger_feed
 
 _SIGN_IN = "Indeed sends further pages to its sign-in page"

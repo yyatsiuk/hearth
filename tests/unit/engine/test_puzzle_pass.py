@@ -8,16 +8,16 @@ from unittest.mock import AsyncMock, Mock, create_autospec
 import pytest
 from playwright.async_api import BrowserContext, Page
 
-from hearth.cache import SQLiteCache
-from hearth.caller import replying
+from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.engine import Engine
-from hearth.engine.pass_use import PassUse
+from hearth.engine.browser.pass_use import PassUse
+from hearth.engine.browser.passes import Pass, PassStore, StoredCookie
 from hearth.engine.router import ScrapeResult
 from hearth.models import ScrapeOptions
-from hearth.output import render_document
-from hearth.passes import Pass, PassStore, StoredCookie
-from hearth.policy import PolicyGate
+from hearth.output.render import render_document
+from hearth.policy.gate import PolicyGate
+from hearth.tools.caller import replying
 from tests.support.shop_page import URL, reading
 from tests.unit.test_machine_policy import public_dns
 

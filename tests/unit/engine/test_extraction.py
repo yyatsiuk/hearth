@@ -1,8 +1,8 @@
 from dataclasses import replace
 
-from hearth.engine.distill import distill
-from hearth.engine.markdown import to_markdown
-from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.engine.extract.distiller import distill
+from hearth.engine.extract.markdown import to_markdown
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import ScrapeOptions
 
 

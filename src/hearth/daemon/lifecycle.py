@@ -21,17 +21,15 @@ import httpx
 from pydantic import ValidationError
 
 from hearth import __version__
-from hearth.config import Settings
+from hearth.config import PolicyIdentity, Settings
 from hearth.daemon import shutdown_receipt, stale
 from hearth.daemon.build import LOADED_BUILD, build_id
-from hearth.daemon.http import BoundedTransport
 from hearth.daemon.logging import private_log_opener
 from hearth.daemon.one_shot import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
-from hearth.daemon.paths import paths
 from hearth.daemon.schemas import Health
-from hearth.daemon.sockets import Binding, bind_listener, socket_identity, unlink_owned
+from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity, unlink_owned
 from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
-from hearth.policy_files import PolicyIdentity
+from hearth.egress.http import BoundedTransport
 
 logger = logging.getLogger(__name__)
 

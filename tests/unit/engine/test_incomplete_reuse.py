@@ -7,16 +7,16 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth.cache import SQLiteCache
-from hearth.caller import Surface
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings
 from hearth.daemon import app as daemon
 from hearth.engine import Engine
-from hearth.engine.signed_in import SignedIn, signed_in_scope
-from hearth.engine.still_loading import WARNING
+from hearth.engine.ladder.signed_in import SignedIn, signed_in_scope
+from hearth.engine.ladder.still_loading import WARNING
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
+from hearth.output.warning_text import UNFILLED_VALUES
 from hearth.request_context import glance
-from hearth.warning_text import UNFILLED_VALUES
+from hearth.tools.caller import Surface
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_http_first_router import Site, browser_document
 
@@ -39,7 +39,7 @@ async def test_continuations_share_one_fetch_until_expiry_or_fresh(
         def now(cls, tz: tzinfo | None = None) -> datetime:
             return datetime.fromtimestamp(now, tz)
 
-    monkeypatch.setattr("hearth.document_output.datetime", WallClock)
+    monkeypatch.setattr("hearth.output.document.datetime", WallClock)
     cache = SQLiteCache(tmp_path / "cache.db", settings.cache, clock=lambda: now)
     engine = Engine(settings, cache=cache, gate=SchemeGate(), passes=None)
     site = Site(monkeypatch)

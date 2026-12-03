@@ -22,9 +22,9 @@ from hearth.fallback.credits import (
 )
 from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
-from hearth.request_budget import RequestBudget, current_budget, network_slot
+from hearth.reading.request_budget import RequestBudget, current_budget, network_slot
 
 logger = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
@@ -122,8 +122,8 @@ def _recovered(
     metadata = data.metadata
     # Engine's package initializer imports this client; defer its shared content helpers.
     from hearth.engine.content import content_units  # noqa: PLC0415
-    from hearth.engine.detect import detect  # noqa: PLC0415
-    from hearth.engine.documents import stats  # noqa: PLC0415
+    from hearth.engine.detect.verdict import detect  # noqa: PLC0415
+    from hearth.engine.document.assemble import stats  # noqa: PLC0415
     from hearth.engine.urls import clean_url  # noqa: PLC0415
 
     # Provider success describes its request, not whether it reached the requested content.

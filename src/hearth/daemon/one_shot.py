@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 if TYPE_CHECKING:
-    from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
     from hearth.models import Frozen
-    from hearth.tool_sets import ToolSet
+    from hearth.tools.reply import Reply, ReplyCall, ToolCatalog
+    from hearth.tools.sets import ToolSet
 
 
 class DaemonUnavailable(RuntimeError):

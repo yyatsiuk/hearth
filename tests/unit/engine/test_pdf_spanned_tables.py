@@ -2,9 +2,9 @@
 
 import pytest
 
-from hearth.engine.pdf import _parse_pdf
-from hearth.engine.pdf_spanned_tables import spanned_table
-from hearth.engine.pdf_tables import _Rule
+from hearth.engine.pdf.reader import _parse_pdf
+from hearth.engine.pdf.spanned_tables import spanned_table
+from hearth.engine.pdf.tables import _Rule
 from tests.support.pdf_builder import PdfBuilder
 from tests.unit.engine.test_pdf_outline_tables import resource
 

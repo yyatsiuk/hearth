@@ -7,11 +7,11 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 
-from hearth.cars.contracts import Batch, CarQuery
-from hearth.cars.dealers.addresses import targets as retail_targets
-from hearth.cars.marketplaces.addresses import Address, address, same_selector, search_url
-from hearth.cars.registry import providers
 from hearth.models import Document
+from hearth.offers.cars.contracts import Batch, CarQuery
+from hearth.offers.cars.dealers.addresses import targets as retail_targets
+from hearth.offers.cars.marketplaces.addresses import Address, address, same_selector, search_url
+from hearth.offers.cars.registry import providers
 
 # Display label, AutoTempest key, Autotrader/CarMax path, TrueCar/Carvana path.
 _MODELS = (

@@ -13,9 +13,9 @@ from tests.unit.cars.marketplaces.fixtures import (
     values,
 )
 
-from hearth.cars.contracts import CarQuery, Report
-from hearth.cars.registry import providers
-from hearth.cars.render import render
+from hearth.offers.cars.contracts import CarQuery, Report
+from hearth.offers.cars.registry import providers
+from hearth.offers.cars.render import render
 
 
 def test_no_pairing_with_detached_markdown_link_or_neighbour_card() -> None:

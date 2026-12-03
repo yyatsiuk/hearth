@@ -7,11 +7,11 @@ from typing import Any
 
 import httpx
 
-from hearth.caller import replying
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search import SearxngClient
-from hearth.search_output import render_search
+from hearth.search.output import render_search
+from hearth.tools.caller import replying
 
 STALLED = 30.0  # far beyond any test's patience: a wait for it fails the test's time check
 

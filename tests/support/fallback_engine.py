@@ -7,7 +7,7 @@ from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
 from hearth.models import ScrapeOptions
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import DocumentCache, Gatekeeper
 from tests.support.shop_page import FORM, PROMPT, reading
 

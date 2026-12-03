@@ -5,8 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
-from hearth.host_order import Waiter, bypasses, goes_later, next_turn
-from hearth.read_set import _Page
+from hearth.answers.evidence.read_set import _Page
+from hearth.policy.host_order import Waiter, bypasses, goes_later, next_turn
 
 
 @dataclass(eq=False)

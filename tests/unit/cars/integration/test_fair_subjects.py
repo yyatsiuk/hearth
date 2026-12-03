@@ -10,28 +10,28 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from tests.support.reply_service import installed_replies
 
-from hearth.cars.analysis.evidence import numeric
-from hearth.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Row
-from hearth.cars.fair_service import research_fair
-from hearth.cars.history.observations import Observation
-from hearth.cars.history.subject import history_subject
-from hearth.cars.marketplaces.structured import InventoryDocument
-from hearth.cars.registry import require_providers
-from hearth.cars.render import render
-from hearth.cars.service import _MarketReads, _Queue, research
 from hearth.daemon import replies
-from hearth.daemon.reply_protocol import ReplyCall
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.models import Document
+from hearth.offers.cars.analysis.evidence import numeric
+from hearth.offers.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Row
+from hearth.offers.cars.fair_service import research_fair
+from hearth.offers.cars.history.observations import Observation
+from hearth.offers.cars.history.subject import history_subject
+from hearth.offers.cars.marketplaces.structured import InventoryDocument
+from hearth.offers.cars.registry import require_providers
+from hearth.offers.cars.render import render
+from hearth.offers.cars.service import _MarketReads, _Queue, research
+from hearth.tools.reply import ReplyCall
 
 
 @pytest.fixture(autouse=True)
 def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
     """A second read of one host waits 3 s (cars/service.py). These tests check the fair
     price, not that gap."""
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0.0)
     monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0.0)
 
 
@@ -214,7 +214,7 @@ async def test_inventory_address_names_the_number_of_cars(
 async def test_compare_resolves_a_remembered_aggregator_address_like_check(
     public_inventory: tuple[tuple[Row, ...], list[ReadTarget]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
     remembered = _reader(public_inventory)
 
     async def read(target: ReadTarget) -> Document:
@@ -285,7 +285,7 @@ async def test_seeded_vin_with_odometer_and_no_ask_still_gets_an_estimate(public
 
 
 async def test_value_search_fits_read_without_shopper_bounds(public_inventory, monkeypatch) -> None:
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
     rows, seen = public_inventory
     displayed = rows[4]
 
@@ -351,7 +351,7 @@ async def test_combined_check_uses_the_card_seen_by_history(public_inventory, mo
     monkeypatch.setattr("hearth.daemon.offer_cars.PublicReader", lambda *a, **kw: split_reader)
     monkeypatch.setattr("hearth.daemon.offer_cars.require_providers", _families)
     monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0)
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
     result = await server.call_tool(
         "offers", {"kind": "car_check", "urls": [_PARTNER], "destination": "90001"}
     )
@@ -363,7 +363,7 @@ async def test_combined_check_uses_the_card_seen_by_history(public_inventory, mo
 
 
 async def test_compare_can_use_a_card_for_a_short_truecar_address(public_inventory, monkeypatch):
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
     vin = "000TEST023X000341"
     short = f"https://www.truecar.com/used-cars-for-sale/listing/{vin}/"
     actual = short + "2021-honda-civic/"

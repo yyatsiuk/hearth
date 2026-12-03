@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.library import sync
 from hearth.library.lockfiles import Dependency
 from hearth.library.sync import Plan, render_plan
+from hearth.mcp import server as mcp_server
 from tests.support.reply_service import installed_replies
 
 

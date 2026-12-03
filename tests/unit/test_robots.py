@@ -1,6 +1,6 @@
 import pytest
 
-from hearth.daemon.robots import parse_robots
+from hearth.crawl.robots import parse_robots
 
 
 @pytest.mark.parametrize(

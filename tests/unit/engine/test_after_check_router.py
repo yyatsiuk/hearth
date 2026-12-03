@@ -13,21 +13,21 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from hearth import read_steps
-from hearth.caller import Surface, replying
 from hearth.config import RecoverySettings, Settings
 from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE, AfterCheck
 from hearth.connected_browser.protocol import Hello, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine import Engine
-from hearth.engine.browser_recovery.reader import RecoveryRead
-from hearth.engine.direct import DirectClient
-from hearth.engine.page_completeness import INCOMPLETE
-from hearth.engine.signed_in import signed_in_scope
+from hearth.engine.challenge.reader import RecoveryRead
+from hearth.engine.direct.client import DirectClient
+from hearth.engine.extract.page_completeness import INCOMPLETE
+from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
-from hearth.output import render_document
-from hearth.policy import PolicyGate
+from hearth.output.render import render_document
+from hearth.policy.gate import PolicyGate
+from hearth.reading import steps as read_steps
 from hearth.request_context import glance, live_only, request_scope
+from hearth.tools.caller import Surface, replying
 from tests.support.engine_defaults import SchemeGate
 from tests.support.shop_page import reading
 from tests.unit.engine.test_recovery_router import (

@@ -1,7 +1,7 @@
 """A reply never leaves out every page it read for want of an amount (evidence.render)."""
 
-from hearth.evidence import render
-from hearth.evidence_values import amount_request
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.values import amount_request
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 
@@ -68,7 +68,7 @@ def test_a_price_index_is_not_a_money_question() -> None:
 
 def test_a_search_app_that_searched_nothing_is_not_quoted_as_an_answer() -> None:
     # A store locator read before any search says "no results"; that is no answer
-    # (engine/empty_app.py: Walgreens and CVS locators, 2026-11-26).
+    # (engine/document/empty_app.py: Walgreens and CVS locators, 2026-11-26).
     question = "Which pharmacies in the county are open 24 hours?"
     listing = SearchResponse(
         query=question,

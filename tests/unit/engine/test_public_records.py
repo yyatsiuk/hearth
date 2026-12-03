@@ -8,7 +8,7 @@ import pytest
 
 from hearth.engine.adapters import official, public_records
 from hearth.engine.adapters.official_urls import target
-from hearth.engine.direct import RawResource
+from hearth.engine.direct.client import RawResource
 from hearth.models import ScrapeOptions
 from tests.unit.engine.test_research_records import record
 

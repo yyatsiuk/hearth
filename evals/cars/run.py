@@ -29,10 +29,10 @@ from panel import (
 from replay import ReplayReader, research_path
 from transport import LiveBudget, Read, no_transport
 
-from hearth.cars.contracts import Provider
-from hearth.cars.registry import providers
-from hearth.cars.render import render
 from hearth.daemon.offer_cars import read_part
+from hearth.offers.cars.contracts import Provider
+from hearth.offers.cars.registry import providers
+from hearth.offers.cars.render import render
 
 Outcome = Literal["answered", "partial", "source unavailable", "wrong"]
 _UNPRICED_IAA = "IAA's dated fixture has no bid; the card cannot be shown as an offer."
@@ -153,9 +153,9 @@ def _options() -> argparse.Namespace:
 def _live_reader(cases: tuple[Case, ...]) -> LiveBudget:
     # Fail closed when the constrained original-public reader is unavailable; ordinary scrape
     # can try recovery.
-    if find_spec("hearth.cars.reader") is None:
-        raise SystemExit("Live evaluation requires hearth.cars.reader")
-    module = import_module("hearth.cars.reader")
+    if find_spec("hearth.offers.cars.reader") is None:
+        raise SystemExit("Live evaluation requires hearth.offers.cars.reader")
+    module = import_module("hearth.offers.cars.reader")
     reader = getattr(module, "eval_reader", None)
     if not callable(reader):
         raise SystemExit("Integration reader must export async eval_reader(ReadTarget) -> Document")

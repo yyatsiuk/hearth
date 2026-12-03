@@ -13,8 +13,8 @@ import sys
 
 from pydantic import ValidationError
 
+from hearth.config import PolicyError
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
-from hearth.policy_files import PolicyError
 
 
 def main() -> int:

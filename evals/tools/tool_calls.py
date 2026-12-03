@@ -48,7 +48,7 @@ SYSTEM = (
 _DUMP = """
 import json, sys
 from hearth.daemon.tool_registry import catalog
-from hearth.tool_sets import instructions
+from hearth.tools.sets import instructions
 listing = {}
 for name in ("all", "research", "core", "small"):
     tools = [{k: v for k, v in item.items() if v is not None} for item in catalog(name).tools]

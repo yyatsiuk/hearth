@@ -7,7 +7,7 @@ import pytest
 from hearth.engine.adapters.arxiv import _full_text
 from hearth.engine.adapters.common import html_markdown, html_tree
 from hearth.engine.adapters.readme_html import readme_markdown
-from hearth.engine.markdown import to_markdown
+from hearth.engine.extract.markdown import to_markdown
 from hearth.models import ScrapeOptions
 
 BASE = "https://example.org/paper"

@@ -25,13 +25,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import BrowserSettings, PolicySettings, Settings
-from hearth.crawl import CrawlContext, SiteReader, crawl_site
+from hearth.crawl.run import CrawlContext, SiteReader, crawl_site
 from hearth.engine import Engine
-from hearth.engine.browser import ChromeManager
+from hearth.engine.browser.driver import ChromeManager
 from hearth.models import CrawlOptions, CrawlResult
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 from hearth.request_context import request_scope
 from tests.support.crawl_bench_site import (

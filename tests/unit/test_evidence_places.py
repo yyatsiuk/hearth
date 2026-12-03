@@ -1,9 +1,9 @@
 """A question that asks for a place prefers the passage that names one it does not already name."""
 
-from hearth.evidence import render
-from hearth.evidence_query import parse
-from hearth.evidence_ranking import offers
-from hearth.evidence_sources import sources
+from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.query import parse
+from hearth.answers.evidence.ranking import offers
+from hearth.answers.evidence.sources import sources
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 

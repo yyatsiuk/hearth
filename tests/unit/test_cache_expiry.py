@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from hearth import cache as cache_module
-from hearth import cache_maintenance
-from hearth.cache import SQLiteCache
+from hearth.cache import maintenance as cache_maintenance
+from hearth.cache import store as cache_module
+from hearth.cache.store import SQLiteCache
 from hearth.config import CacheSettings
 from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.credits import CreditLedger
 from hearth.models import ScrapeOptions
-from hearth.read_focus import PDF_SEARCH
+from hearth.reading.focus import PDF_SEARCH
 from tests.support.fake_engine import page
 from tests.unit.test_cache_integrity import store_search
 

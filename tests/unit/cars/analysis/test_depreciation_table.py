@@ -5,8 +5,8 @@ from math import exp
 
 import pytest
 
-from hearth.cars.analysis.depreciation_table import assumed_miles, year_table
-from hearth.cars.analysis.market_model import MarketModel, MarketPoint, fit_market_model
+from hearth.offers.cars.analysis.depreciation_table import assumed_miles, year_table
+from hearth.offers.cars.analysis.market_model import MarketModel, MarketPoint, fit_market_model
 
 AGE, MILE = 0.06, 0.04  # log-ask lost per year of age and per 10,000 miles
 

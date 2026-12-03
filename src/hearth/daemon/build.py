@@ -3,11 +3,8 @@
 import hashlib
 import os
 from collections.abc import Iterator
-from pathlib import Path
 
-
-def package_directory() -> Path:
-    return Path(__file__).resolve().parents[1]
+from hearth.config.daemon_paths import package_directory
 
 
 def _sources(directory: str, prefix: str = "") -> Iterator[tuple[str, os.stat_result]]:

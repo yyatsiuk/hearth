@@ -5,8 +5,8 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.cars.contracts import Batch, CarQuery, Ref
-from hearth.cars.guides.caredge import caredge
+from hearth.offers.cars.contracts import Batch, CarQuery, Ref
+from hearth.offers.cars.guides.caredge import caredge
 
 
 def read(path: str, text: str) -> Batch:

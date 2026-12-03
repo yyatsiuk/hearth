@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook
 
-from hearth.engine.table_scan import scan
+from hearth.engine.table.scan import scan
 
 
 @pytest.fixture

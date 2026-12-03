@@ -9,9 +9,9 @@ import pytest
 
 from hearth.config import Settings
 from hearth.egress.bridge import ProxyBridge
-from hearth.engine.browser import ChromeManager
-from hearth.engine.browser_recovery.browser import open_recovery_browser
-from hearth.policy import PolicyGate
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.challenge.browser import open_recovery_browser
+from hearth.policy.gate import PolicyGate
 
 pytestmark = [
     pytest.mark.browser,

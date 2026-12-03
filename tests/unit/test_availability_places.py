@@ -3,10 +3,10 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from hearth.availability import Lookup, render_lookup
-from hearth.availability.stays import booking_title
-from hearth.engine.snapshot import Node
+from hearth.engine.snapshot.page import Node
 from hearth.models import Document
+from hearth.offers.availability import Lookup, render_lookup
+from hearth.offers.availability.stays import booking_title
 from tests.unit.test_availability_state import listing, read
 
 

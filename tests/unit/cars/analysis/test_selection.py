@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from hearth.cars.analysis import analyze
-from hearth.cars.contracts import Batch, CarQuery, Claim, Ref, Row
-from hearth.cars.render import render
+from hearth.offers.cars.analysis import analyze
+from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Ref, Row
+from hearth.offers.cars.render import render
 
 DETAIL = "https://www.autotrader.com/cars-for-sale/vehicle/800000101"
 INDEX = "https://www.truecar.com/inventory/"

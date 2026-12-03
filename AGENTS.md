@@ -36,28 +36,46 @@ Measurements are in `docs/BENCHMARKS.md`.
 | Path | What lives there |
 |---|---|
 | `src/hearth/models.py` | The contracts: `Document`, `ScrapeOptions`, statuses, search and crawl results |
+| `ports.py` | The scrape engine, cache and gate interfaces |
+| `registry.py` | Loads the optional offer modules by name and registers their page readers |
+| `config/` | Settings, policy-file loading, and configuration used to identify a daemon |
 | `src/hearth/engine/router.py` | The fetch ladder: cache, adapter, video, direct, browser, fallback |
-| `engine/browser*.py`, `snapshot*.py`, `settle.py` | Driving Chrome and capturing a rendered page |
-| `engine/distill.py`, `story_lists.py`, `markdown*.py` | Page to main content to Markdown; pure functions |
-| `engine/detect.py` | Blocks, walls, error pages, paywall warnings |
-| `engine/pdf*.py`, `office.py`, `video.py`, `transcript.py` | Readers for files and video |
+| `engine/direct/` | Plain HTTP client, response bytes and content routing |
+| `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
+| `engine/browser/` | Drives Hearth’s Chrome and captures a rendered page |
+| `engine/impersonate/` | Optional HTTP client for a blocked typed document |
+| `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
+| `engine/archive/` | Looks for an open or archived copy |
+| `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
+| `engine/document/` | Assembles a `Document` from a snapshot |
+| `engine/ladder/` | Fetch decisions, refusal handling and fallback |
+| `engine/extract/` | Page to main content to Markdown; pure functions |
+| `engine/detect/` | Blocks, walls, error pages, paywall warnings |
+| `engine/pdf/`, `engine/office/`, `engine/video/` | Readers for files and video |
+| `engine/table/` | Table detection, storage, query, export and scan workers |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
-| `policy.py`, `throttle.py`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
+| `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
+| `cache/` | SQLite cache, stored inputs and cache maintenance |
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
-| `evidence*.py` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
-| `passage*.py` | Pure lexical selection of question-relevant Markdown in source order |
-| `publisher_records.py`, `finance_records.py`, `records_*.py` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
-| `data_*.py` | Typed documents as bounded trees: shape, dates, field paths and the reply for one question |
-| `json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
-| `crawl*.py` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
+| `answers/evidence/` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
+| `answers/passages/` | Pure lexical selection of question-relevant Markdown in source order |
+| `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
+| `structured/tree.py` | Shared JSON and XML parser and field paths |
+| `text/` | Shared spelling, dates, address inference and text cutting |
+| `answers/data/` | Shapes, dates and field selection for a question about typed data |
+| `answers/data/json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
+| `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
-| `output.py`, `sections.py` | Everything a calling agent reads: rendering, size budgets, outlines |
-| `read_*.py` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
-| `mcp_server.py`, `cli.py` | The two front doors; thin, they call the daemon |
-| `unlock.py`, `passes.py`, `cli_unlock.py`, `engine/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
+| `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
+| `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
+| `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
+| `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
+| `engine/browser/passes.py`, `engine/browser/pass_use.py` | Store passes and apply them to a driven browser context |
+| `tools/` | Tool sets, schemas, reply types and error messages shared by clients and the daemon |
+| `setup/` | Installation plans, packaged search settings, and doctor checks |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
 | `daemon/offer_*.py` | The `offers` tool: its definition, dispatch by family and argument errors, under one public read budget |
-| `cars/`, `availability/`, `homes/`, `jobs/`, `products/`, `offers.py` | Priced offers the core runs without, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |
+| `offers/` | Priced offers the core runs without, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |
 | `connected_browser/` | Reads through the user's own signed-in Chrome (an extension and a native host): sites the user grants, or any unprotected site in any-site mode; off by default |
 | `changes/`, `engine/changes/` | Releases of a package or repository since a date, with their notes; the engine side reads registries and GitHub |
 | `fallback/` | Optional Firecrawl recovery and its credit ledger |
@@ -75,7 +93,7 @@ prohibited packages and imports, and personal paths in tracked files.
 2. **Video transcripts.** Platforms withhold captions from automated browsers (YouTube
    returns empty caption bodies to DevTools-controlled Chrome, even with the player's own
    token), and a video page is useless to an agent without its transcript. The video tier
-   (`engine/video.py`) therefore uses yt-dlp, which requests captions and metadata as the
+   (`engine/video/reader.py`) therefore uses yt-dlp, which requests captions and metadata as the
    platforms' own clients do: captions and metadata only, never media, no login, and every
    request still goes through host admission and pacing. A video without captions has no
    transcript; there is no speech-to-text.
@@ -105,10 +123,10 @@ prohibited packages and imports, and personal paths in tracked files.
   from the page, then `uv run hearth eval capture --only <id>` and
   `uv run hearth eval run --offline --only <id>`. Never edit `evals/accepted.json` by hand;
   the maintainer accepts runs.
-- **An MCP tool or CLI option:** change `mcp_server.py` and `cli.py` together, update the
+- **An MCP tool or CLI option:** change `mcp/server.py` and `cli/__init__.py` together, update the
   tool's `description` (it is the only documentation the calling agent sees), the table in
   `docs/DESIGN.md` section 8, and a test that goes through `server.call_tool`.
-- **Anything a calling agent reads** (`output.py`): keep inline replies small. Cap lists,
+- **Anything a calling agent reads** (`output/render.py`): keep inline replies small. Cap lists,
   say what was left out and name the file that has all of it.
 - **The search engine list:** measure before changing `searxng/settings.yml`. Start a
   throwaway SearXNG on another port and run `evals/tools/search_eval.py --engines ...`;

@@ -6,12 +6,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
-from hearth.cars.cost.market import depreciation_cost, market_curve
-from hearth.cars.cost.models import Vehicle
-from hearth.cars.marketplaces.structured import InventoryDocument
-from hearth.cars.registry import require_providers
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
+from hearth.offers.cars.cost.market import depreciation_cost, market_curve
+from hearth.offers.cars.cost.models import Vehicle
+from hearth.offers.cars.marketplaces.structured import InventoryDocument
+from hearth.offers.cars.registry import require_providers
 
 _STAMP = datetime(2026, 11, 15, tzinfo=UTC)
 _CAR = Vehicle(year=2024, make="Toyota", model="Camry")

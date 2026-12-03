@@ -2,8 +2,8 @@
 
 import pytest
 
-from hearth.products.query import ProductQuery
-from hearth.products.wording import wordings
+from hearth.offers.products.query import ProductQuery
+from hearth.offers.products.wording import wordings
 
 
 @pytest.mark.parametrize(

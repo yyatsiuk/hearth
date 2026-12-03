@@ -1,4 +1,4 @@
-from hearth.evidence_official import with_companion
+from hearth.answers.evidence.official import with_companion
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 
 

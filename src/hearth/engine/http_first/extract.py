@@ -21,10 +21,10 @@ from dataclasses import dataclass
 import lxml.etree
 import lxml.html
 
-from hearth.engine.direct import RawResource
-from hearth.engine.documents import from_snapshot
+from hearth.engine.direct.client import RawResource
+from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.http_first.cell_variants import CellStyles
-from hearth.engine.snapshot import Node, PageSnapshot, Rect, flatten_dom
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, flatten_dom
 from hearth.models import Document, ScrapeOptions
 
 VIEWPORT = (1280, 900)

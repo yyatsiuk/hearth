@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from hearth.models import ScrapeOptions
-from hearth.request_budget import RequestBudget, current_budget
+from hearth.reading.request_budget import RequestBudget, current_budget
 
 
 def test_omitted_timeout_survives_serialization_as_distinct_from_explicit() -> None:

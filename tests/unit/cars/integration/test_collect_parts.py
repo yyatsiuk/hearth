@@ -6,12 +6,12 @@ from collections.abc import Iterable
 import pytest
 from tests.support.fake_engine import FakeEngine
 
-from hearth.cars.contracts import CarQuery, Report
-from hearth.cars.official.vpic import VPIC
-from hearth.cars.reader import PublicReader
 from hearth.daemon.offer_car_plan import Part
 from hearth.daemon.offer_cars import collect, read_part
 from hearth.models import Document, ScrapeOptions
+from hearth.offers.cars.contracts import CarQuery, Report
+from hearth.offers.cars.official.vpic import VPIC
+from hearth.offers.cars.reader import PublicReader
 
 _QUERY = CarQuery(kind="listings")
 _REPORT = Report(rows=(), coverage=(), eligible=0, shown=0, excluded=(), sources=())

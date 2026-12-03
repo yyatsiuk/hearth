@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from hearth.finance_records import finance_records, symbol_names
+from hearth.answers.records.finance_records import finance_records, symbol_names
 
 TODAY = date(2026, 11, 26)  # a Thursday
 NASDAQ = "https://www.nasdaq.com/market-activity/"

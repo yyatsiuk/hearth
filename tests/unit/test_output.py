@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
-from hearth.output import render_batch, render_document, render_search, save_document
+from hearth.output.render import render_batch, render_document, render_search, save_document
 
 
 def doc(text: str = "", **kwargs: object) -> Document:
@@ -159,7 +159,7 @@ def test_aggregate_keeps_other_results_when_one_line_exceeds_budget() -> None:
 
 
 def test_large_maps_return_a_summary_instead_of_every_url() -> None:
-    from hearth.output import render_map  # noqa: PLC0415
+    from hearth.output.render import render_map  # noqa: PLC0415
 
     urls = [f"https://docs.example/guide/page-{i}" for i in range(600)]
     urls += [f"https://docs.example/api/v2/item-{i}" for i in range(255)]

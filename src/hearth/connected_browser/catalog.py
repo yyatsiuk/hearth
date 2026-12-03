@@ -191,7 +191,7 @@ def public_listing(url: str, layout: str) -> bool:
 
 
 def place_listing(url: str, layout: str) -> bool:
-    # Scopes the own-place pass only (engine/own_place.py); never a grant or a listing reading.
+    # Scopes the own-place pass (engine/extract/place/own.py). It grants no access.
     path = urlsplit(url).path
     return any(
         path.startswith(entry) if entry.endswith("/") else path.rstrip("/") == entry

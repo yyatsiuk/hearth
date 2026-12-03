@@ -9,10 +9,10 @@ import pytest
 from hearth.config import Settings
 from hearth.connected_browser.protocol import Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.engine.snapshot import Node
+from hearth.engine.snapshot.page import Node
 from hearth.models import ScrapeOptions
-from hearth.output import save_section
-from hearth.policy import PolicyGate
+from hearth.output.render import save_section
+from hearth.policy.gate import PolicyGate
 from tests.support.signed_in_shops import AMAZON, PAGES, WITHHELD, connected_reading
 from tests.unit.engine.test_after_check_router import Spy, blocked, connected_browser, scrape
 from tests.unit.engine.test_recovery_router import PAGE, FakeBrowser, StoreCache

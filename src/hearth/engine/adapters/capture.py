@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
-from hearth.data_output import named_fields, named_value
+from hearth.answers.data.output import named_fields, named_value
 from hearth.engine.adapters import (
     arxiv,
     github,
@@ -30,10 +30,10 @@ from hearth.engine.adapters import (
 )
 from hearth.engine.adapters.official_view import SUMMARY_CHARS, record_view
 from hearth.engine.adapters.release_fields import release_field_answer, release_values
-from hearth.engine.direct import RawResource
-from hearth.engine.documents import stats
+from hearth.engine.direct.client import RawResource
+from hearth.engine.document.assemble import stats
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.read_focus import current_focus
+from hearth.reading.focus import current_focus
 
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext

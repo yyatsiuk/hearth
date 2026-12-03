@@ -9,7 +9,7 @@ import pytest
 from hearth.config import Settings
 from hearth.engine.router import Engine
 from hearth.models import ScrapeOptions
-from hearth.output import render_document
+from hearth.output.render import render_document
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 

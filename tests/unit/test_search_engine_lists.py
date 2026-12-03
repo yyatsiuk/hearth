@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 import hearth.search as search_module
-from hearth.cache import SQLiteCache
+from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
 from hearth.search import SearxngClient

@@ -5,11 +5,11 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from hearth import passages
-from hearth.document_output import render_document
+from hearth.answers.passages import select as passages
+from hearth.answers.passages.row_dates import row_date
+from hearth.answers.passages.select import select
 from hearth.models import Document
-from hearth.passage_row_dates import row_date
-from hearth.passages import select
+from hearth.output.document import render_document
 
 
 def _weekly_page() -> str:

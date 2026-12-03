@@ -12,24 +12,24 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from hearth import document_output
-from hearth.cache import SQLiteCache
+from hearth.answers.evidence.compose import render as render_evidence
+from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, Settings
 from hearth.connected_browser.protocol import Hello
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.crawl import CrawlContext, crawl_site
+from hearth.crawl.run import CrawlContext, crawl_site
+from hearth.crawl.site_map import map_report
+from hearth.crawl.site_reader import SiteReader
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
 from hearth.engine.adapters import github, official, official_urls
-from hearth.engine.browser_recovery.guard import NetworkGuard
-from hearth.engine.direct import DirectClient
-from hearth.evidence import render as render_evidence
+from hearth.engine.challenge.guard import NetworkGuard
+from hearth.engine.direct.client import DirectClient
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
-from hearth.output import render_batch, render_document, render_search
-from hearth.policy import PolicyGate
-from hearth.site_map import map_report
-from hearth.site_reader import SiteReader
+from hearth.output import document as document_output
+from hearth.output.render import render_batch, render_document, render_search
+from hearth.policy.gate import PolicyGate
 
 ROOT = "https://example-forum.com/"
 OTHER = "https://other.example-forum.com/"

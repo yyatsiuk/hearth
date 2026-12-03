@@ -492,7 +492,7 @@ window opens when the first read begins.
 ## Ad and tracker hosts
 
 With `[ad_blocking] enabled = true` (the default), a page's requests to a host in
-`src/hearth/engine/ad_hosts.txt`, or to any subdomain of one, are refused inside hearth's own
+`src/hearth/engine/browser/ad_hosts.txt`, or to any subdomain of one, are refused inside hearth's own
 Chrome before they leave it: ad exchanges and ad servers, header-bidding and ad-quality
 vendors, ad-supported video players and audience and analytics trackers. The page's own main
 document is never refused, and a page on a listed site (an ad company's own web site) still
@@ -591,7 +591,7 @@ each response until it is back.
 
 Four general engines are on: Yahoo, DuckDuckGo (its main site), Yandex and Naver.
 Yahoo and DuckDuckGo draw on Bing's index, while Yandex and Naver crawl their own.
-`src/hearth/setup_data/searxng/settings.yml` records the measurement behind the list.
+`src/hearth/setup/data/searxng/settings.yml` records the measurement behind the list.
 
 To exclude engines, add their SearXNG names under the existing `[search]` section in
 `$HEARTH_HOME/config.toml`. For example:
@@ -619,7 +619,7 @@ Publisher lookups by `evidence` and reads of result URLs follow Hearth's host po
 
 Brave is configured but off. It has its own index, but from the connection the list was
 measured on its public site answered one query and refused the next, so it spent nearly all
-its time suspended. In a development checkout you can enable it in `src/hearth/setup_data/searxng/settings.yml` if `hearth doctor` shows it answering
+its time suspended. In a development checkout you can enable it in `src/hearth/setup/data/searxng/settings.yml` if `hearth doctor` shows it answering
 on your network. Brave's paid Search API (SearXNG's `braveapi` engine, with a key) is the
 dependable way to add its index.
 

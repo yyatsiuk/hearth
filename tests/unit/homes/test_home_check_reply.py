@@ -5,11 +5,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from tests.support.reply_service import installed_replies
 from tests.unit.homes.fixtures import STAMP, next_data, page, snapshot
 
-from hearth.cars.contracts import ReadTarget
 from hearth.daemon import offer_homes
-from hearth.engine.snapshot import PageSnapshot
-from hearth.mcp_server import server
+from hearth.engine.snapshot.page import PageSnapshot
+from hearth.mcp.server import server
 from hearth.models import Document
+from hearth.offers.cars.contracts import ReadTarget
 
 
 def _units(count: int) -> dict[str, object]:

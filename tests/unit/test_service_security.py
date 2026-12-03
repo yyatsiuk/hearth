@@ -6,10 +6,10 @@ import pytest
 from anyio._backends._asyncio import AsyncIOBackend
 
 from hearth.config import PolicySettings, Settings
-from hearth.crawl import SiteReader
+from hearth.crawl.run import SiteReader
 from hearth.daemon.logging import JsonFormatter
-from hearth.daemon.transport import GuardedTransport
-from hearth.policy import PolicyGate
+from hearth.egress.guarded import GuardedTransport
+from hearth.policy.gate import PolicyGate
 
 
 async def test_discovery_diagnostics_keep_safe_cause(caplog: pytest.LogCaptureFixture) -> None:

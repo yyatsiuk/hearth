@@ -2,10 +2,16 @@
 
 import os
 import socket
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from hearth.daemon.paths import paths
+# A running stdio client can still hold the old config.py and its socket paths.
+if TYPE_CHECKING or "hearth.daemon.paths" not in sys.modules:
+    from hearth.config.daemon_paths import paths as paths  # noqa: PLC0414
+else:
+    paths = sys.modules["hearth.daemon.paths"].paths
 
 type Identity = tuple[int, int]
 

@@ -9,8 +9,8 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from hearth.chrome import chrome_executable
-from hearth.processes import OwnedProcess, owner_alive, profile_owner, terminate, under_roots
+from hearth.daemon.processes import OwnedProcess, owner_alive, profile_owner, terminate, under_roots
+from hearth.engine.browser.chrome import chrome_executable
 
 
 class BrowserShutdown:

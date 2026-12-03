@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 
 from hearth.egress.dispatch import DISPATCH_HEADER
-from hearth.policy import normalize_url
+from hearth.policy.gate import normalize_url
 
 MAX_HEADERS = 32768
 MAX_BODY = 8 * 1024 * 1024

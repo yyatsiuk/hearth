@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
-from hearth.availability import Lookup, render_lookup
 from hearth.daemon.schemas import ScrapeRequest
+from hearth.mcp import server as mcp_server
 from hearth.models import Document
+from hearth.offers.availability import Lookup, render_lookup
 from tests.support.reply_service import installed_replies
 
 

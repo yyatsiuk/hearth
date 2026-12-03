@@ -4,11 +4,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import Batch, CarQuery, ReadTarget
-from hearth.cars.registry import providers
 from hearth.engine.content import Block, ContentTree, Inline
-from hearth.engine.markdown import to_markdown
+from hearth.engine.extract.markdown import to_markdown
 from hearth.models import Document
+from hearth.offers.cars.contracts import Batch, CarQuery, ReadTarget
+from hearth.offers.cars.registry import providers
 
 BY_KEY = {p.key: p for p in providers()}
 AT = datetime(2026, 4, 12, 11, 30, tzinfo=UTC)

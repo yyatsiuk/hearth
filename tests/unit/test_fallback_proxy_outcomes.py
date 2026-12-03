@@ -8,7 +8,7 @@ import pytest
 from hearth.config import PolicySettings, Settings
 from hearth.egress.errors import EgressUnavailable
 from hearth.fallback.firecrawl import FirecrawlClient
-from hearth.policy import PolicyGate
+from hearth.policy.gate import PolicyGate
 from tests.support.auth_proxy import AuthProxy, tls_fixture
 from tests.support.egress_engine import REFERENCE, synthetic_credentials
 from tests.support.fake_firecrawl import (

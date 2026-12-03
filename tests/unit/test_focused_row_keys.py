@@ -1,6 +1,6 @@
 """A row is kept by the key a question names in any of its cells, every such row."""
 
-from hearth.passages import select
+from hearth.answers.passages.select import select
 
 _COMPANIES = (
     ("JQVN", "Jaqven Technology", "Information Technology"),

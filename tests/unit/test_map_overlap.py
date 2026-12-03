@@ -5,11 +5,11 @@ import asyncio
 import httpx
 
 from hearth import request_context
+from hearth.crawl.site_map import map_report
+from hearth.crawl.site_reader import SiteReader
 from hearth.models import Document, ScrapeOptions
-from hearth.policy import PolicyGate
-from hearth.request_budget import RequestBudget, current_budget
-from hearth.site_map import map_report
-from hearth.site_reader import SiteReader
+from hearth.policy.gate import PolicyGate
+from hearth.reading.request_budget import RequestBudget, current_budget
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_sitemaps import ROOT, reader_for, urlset
 

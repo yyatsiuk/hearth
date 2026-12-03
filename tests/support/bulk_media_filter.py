@@ -2,7 +2,7 @@
 
 from playwright.async_api import Route
 
-from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.browser.fetch import BrowserFetch
 
 
 class MediaFilterProbe(BrowserFetch):

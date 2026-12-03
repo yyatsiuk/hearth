@@ -2,8 +2,8 @@ from datetime import UTC, datetime
 
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
-from hearth.engine.direct import RawResource
-from hearth.engine.pdf import read_pdf
+from hearth.engine.direct.client import RawResource
+from hearth.engine.pdf.reader import read_pdf
 from tests.support.pdf_builder import PdfBuilder
 
 

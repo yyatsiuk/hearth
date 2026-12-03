@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.official import PROVIDERS, economy_catalog
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.official import PROVIDERS, economy_catalog
 
 EPA = next(p for p in PROVIDERS if p.key == "epa")
 READ = datetime(2026, 11, 26, tzinfo=UTC)

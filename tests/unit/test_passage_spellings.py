@@ -2,9 +2,9 @@
 
 import pytest
 
-from hearth.passage_blocks import blocks
-from hearth.passage_literal import asked_terms, literal_blocks
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.literal import asked_terms, literal_blocks
+from hearth.answers.passages.select import select
 
 
 def _page(line: str) -> str:

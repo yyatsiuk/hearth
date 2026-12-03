@@ -13,15 +13,15 @@ from pathlib import Path
 import uvicorn
 
 from hearth.config import Settings
+from hearth.config.daemon_paths import paths
+from hearth.config.private_files import private_directory
 from hearth.daemon import shutdown_receipt
 from hearth.daemon.app import create_app
 from hearth.daemon.browser_shutdown import BrowserShutdown
 from hearth.daemon.legacy_notice import LocalHTTP
 from hearth.daemon.lifecycle import _startup_lock
 from hearth.daemon.logging import configure_logging
-from hearth.daemon.paths import paths
 from hearth.daemon.sockets import bind_listener, inherited_listener, unlink_owned
-from hearth.private_files import private_directory
 
 
 def prepare_home(home: Path) -> None:

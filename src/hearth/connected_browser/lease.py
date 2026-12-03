@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from hearth.daemon.paths import paths
+from hearth.config.daemon_paths import paths
 
 
 class Ended(ValueError):

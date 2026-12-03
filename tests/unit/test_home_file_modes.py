@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache_maintenance import private_database
-from hearth.cars import inventory_hints
+from hearth.cache.maintenance import private_database
+from hearth.config.private_files import private_directory, write_private_text
 from hearth.daemon import __main__ as daemon_main
 from hearth.engine.adapters import package_stats
 from hearth.library.layout import write_meta
-from hearth.private_files import private_directory, write_private_text
+from hearth.offers.cars import inventory_hints
 
 
 def _mode(path: Path) -> int:

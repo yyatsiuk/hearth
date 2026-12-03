@@ -6,9 +6,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth import doctor, setup
-from hearth.doctor import Check
-from hearth.setup_files import apply_plan, plan_search
+from hearth.setup import doctor
+from hearth.setup import plan as setup
+from hearth.setup.doctor import Check
+from hearth.setup.files import apply_plan, plan_search
 
 
 def test_plan_and_upgrade_preserve_port_config_and_secret(tmp_path: Path) -> None:
@@ -134,7 +135,7 @@ def test_fresh_setup_selects_an_unused_port(
 ) -> None:
     import socket  # noqa: PLC0415
 
-    from hearth import setup_files  # noqa: PLC0415
+    from hearth.setup import files as setup_files  # noqa: PLC0415
 
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -198,10 +199,10 @@ def test_setup_reapplies_exclusions_to_updated_package_and_can_restore_engines(
 ) -> None:
     import yaml  # noqa: PLC0415
 
-    from hearth import setup_files  # noqa: PLC0415
+    from hearth.setup import files as setup_files  # noqa: PLC0415
 
     package = tmp_path / "package"
-    assets = package / "setup_data"
+    assets = package / "data"
     (assets / "searxng").mkdir(parents=True)
     (assets / "compose.yaml").write_text("services: {}")
     shipped = assets / "searxng/settings.yml"

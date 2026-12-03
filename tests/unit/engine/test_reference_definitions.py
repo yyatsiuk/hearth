@@ -1,9 +1,9 @@
 """Address reference definitions without turning ordinary data labels into sections."""
 
+from hearth.answers.passages.select import select
 from hearth.engine.adapters.common import html_tree
-from hearth.engine.markdown import to_markdown
-from hearth.passages import select
-from hearth.sections import locate, sections
+from hearth.engine.extract.markdown import to_markdown
+from hearth.output.sections import locate, sections
 
 
 def _reference() -> str:

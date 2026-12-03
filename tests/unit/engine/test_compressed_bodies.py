@@ -17,7 +17,7 @@ import pytest
 from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.models import Document, ScrapeOptions
-from hearth.read_focus import focused
+from hearth.reading.focus import focused
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_http_first_router import ARTICLE, HOST, Site, trust
 

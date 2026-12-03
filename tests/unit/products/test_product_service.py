@@ -4,13 +4,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import ReadTarget
 from hearth.models import BlockInfo, Document
-from hearth.products import service
-from hearth.products.contracts import Card, ProductPage
-from hearth.products.query import ProductQuery
-from hearth.products.render import render
-from hearth.products.service import research
+from hearth.offers.cars.contracts import ReadTarget
+from hearth.offers.products import service
+from hearth.offers.products.contracts import Card, ProductPage
+from hearth.offers.products.query import ProductQuery
+from hearth.offers.products.render import render
+from hearth.offers.products.service import research
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 ITEM = "https://www.target.com/p/sony-headphones/-/A-94760871?preselect=94649372"

@@ -43,9 +43,9 @@ from urllib.parse import quote
 import httpx
 from packaging.version import InvalidVersion, Version
 
-from hearth import mcp_server
 from hearth.changes.models import ChangesReport
 from hearth.changes.render import render_changes
+from hearth.mcp import server as mcp_server
 
 TARGETS = (
     "pypi:fastapi",

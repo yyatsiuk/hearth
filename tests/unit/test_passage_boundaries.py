@@ -2,9 +2,9 @@
 
 import pytest
 
-from hearth.passage_blocks import blocks
-from hearth.passage_sentences import prose_parts
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.select import select
+from hearth.answers.passages.sentences import prose_parts
 
 
 def test_list_wrapped_spec_heading_keeps_its_first_value() -> None:

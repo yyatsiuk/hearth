@@ -30,9 +30,9 @@ from hearth.models import SearchOptions
 from hearth.search import EngineOutcome, SearxngClient
 from hearth.search.features import listing_features, page_features
 from hearth.search.fusion import EngineList, fuse
+from hearth.search.output import render_search
 from hearth.search.parsing import engine_query
 from hearth.search.ranker import model_applies, packaged_model, unasked
-from hearth.search_output import render_search
 
 PANEL = Path(__file__).resolve().parents[1] / "search" / "official-first.yaml"
 RANKING_CASES = {
@@ -158,7 +158,7 @@ async def run(cases: list[dict[str, Any]], pools: Path, output: Path, table: Pat
             urls = [r.url for r in reply.results]
             rank = next((i for i, url in enumerate(urls, 1) if matches(url, case["pages"])), None)
             # A fixed delimiter nonce makes the displayed text byte-comparable across replays.
-            with patch("hearth.document_output.secrets.token_hex", return_value="0" * 32):
+            with patch("hearth.output.document.secrets.token_hex", return_value="0" * 32):
                 rendered = render_search(reply)
             panel[label] = {
                 "rank": rank,

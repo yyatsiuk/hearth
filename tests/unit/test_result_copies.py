@@ -3,7 +3,7 @@
 import pytest
 
 from hearth.models import SearchResult
-from hearth.result_copies import collapse, page_key
+from hearth.search.result_copies import collapse, page_key
 
 PAGE = "https://docs.example.com/concepts/runtime-class/"
 

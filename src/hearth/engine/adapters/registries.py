@@ -11,8 +11,8 @@ from hearth.engine.adapters.package_stats import PyCount, npm_week, project_name
 from hearth.engine.adapters.readme_html import readme_markdown
 from hearth.engine.adapters.research_data import PackageSearch
 from hearth.engine.adapters.source import close_fences
-from hearth.engine.direct import RawResource
-from hearth.engine.markdown import fence
+from hearth.engine.direct.client import RawResource
+from hearth.engine.extract.markdown import fence
 from hearth.models import Document, ScrapeOptions
 
 
@@ -291,7 +291,7 @@ def npm_record(url: str, resources: tuple[RawResource, ...], options: ScrapeOpti
 
 
 def pypi_record(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) -> Document:
-    from hearth.engine.changes.registry import parse_pypi_metadata  # noqa: PLC0415
+    from hearth.engine.changes.indexes import parse_pypi_metadata  # noqa: PLC0415
 
     raw = resources[0]
     project = _PyPI.model_validate_json(raw.body)

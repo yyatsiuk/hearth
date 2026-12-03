@@ -2,9 +2,9 @@ from typing import Any
 
 import pytest
 
-from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot import Node, PageSnapshot, Rect, _mark_visible
-from hearth.engine.visibility import _candidate_ids
+from hearth.engine.browser.visibility import _candidate_ids
+from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, _mark_visible
 from hearth.models import ScrapeOptions
 
 

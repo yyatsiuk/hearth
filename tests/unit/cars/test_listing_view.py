@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 import pytest
 from tests.unit.cars.marketplaces.fixtures import AUTO, AUTO_INDEX, parse
 
-from hearth.cars.analysis.selection import retail_listing_view
-from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, Ref, Report, Row
-from hearth.cars.marketplaces.addresses import search_url
-from hearth.cars.marketplaces.listings import listings, merge_inventory
-from hearth.cars.marketplaces.structured import InventoryDocument
-from hearth.cars.render import render
+from hearth.offers.cars.analysis.selection import retail_listing_view
+from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Coverage, Ref, Report, Row
+from hearth.offers.cars.marketplaces.addresses import search_url
+from hearth.offers.cars.marketplaces.listings import listings, merge_inventory
+from hearth.offers.cars.marketplaces.structured import InventoryDocument
+from hearth.offers.cars.render import render
 
 _VIN = "000TEST023X000341"
 

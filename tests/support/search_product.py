@@ -128,7 +128,7 @@ def cli(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
 def doctor_canary(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     code = """
 import asyncio
-import hearth.doctor as doctor
+import hearth.setup.doctor as doctor
 async def local(settings):
     return [], True
 async def scrape():
@@ -153,7 +153,7 @@ asyncio.run(run())
 
 async def run_checks(env: dict[str, str]) -> None:
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=str(REPO), env=env
+        command=sys.executable, args=["-m", "hearth.mcp.server"], cwd=str(REPO), env=env
     )
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()

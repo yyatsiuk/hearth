@@ -4,9 +4,9 @@ import json
 
 from tests.unit.homes.fixtures import listing, next_data, page, query, snapshot
 
-from hearth.homes.analysis import homes
-from hearth.homes.detail import facts, settle
-from hearth.homes.settle import candidates, page_offer
+from hearth.offers.homes.analysis import homes
+from hearth.offers.homes.detail import facts, settle
+from hearth.offers.homes.settle import candidates, page_offer
 
 
 def test_settle_has_it_does_not_or_not_stated() -> None:

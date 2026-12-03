@@ -7,10 +7,10 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from tests.unit.cars.problems.test_report import document, overview
 
-from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.problems.bulletins import BULLETINS, BulletinQuery
-from hearth.cars.problems.service import problem_years, read_budget
 from hearth.models import Document
+from hearth.offers.cars.contracts import CarQuery, ReadTarget
+from hearth.offers.cars.problems.bulletins import BULLETINS, BulletinQuery
+from hearth.offers.cars.problems.service import problem_years, read_budget
 
 
 def test_bulletins_select_the_linked_record_for_the_requested_model_year() -> None:
@@ -65,7 +65,7 @@ def test_bulletins_select_the_linked_record_for_the_requested_model_year() -> No
 
 
 async def test_other_record_views_do_not_request_bulletins(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0.0)
     query = CarQuery(kind="facts", topic="problems", make="Acme", model="Comet", years=(2020, 2021))
     extra_reads = set()
 

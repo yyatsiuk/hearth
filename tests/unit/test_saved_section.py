@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from hearth.cli import app
 from hearth.config import PolicySettings, Settings
-from hearth.output import render_document
+from hearth.output.render import render_document
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_batch_output_files import service_client
 

@@ -14,13 +14,20 @@ from mcp.types import Tool
 from pydantic import StrictInt, StrictStr, ValidationError
 from starlette.responses import StreamingResponse
 
-from hearth.availability_types import CarClassInput, Kind, Order
-from hearth.cars.contracts import CarQuery, ListingSort, Market, SaleState, Topic, report_json
-from hearth.cars.contracts import Kind as CarKind
-from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
 from hearth.offers import CAR_TOPICS, offer_arguments, offer_family, offer_tool
+from hearth.offers.availability.types import CarClassInput, Kind, Order
+from hearth.offers.cars.contracts import (
+    CarQuery,
+    ListingSort,
+    Market,
+    SaleState,
+    Topic,
+    report_json,
+)
+from hearth.offers.cars.contracts import Kind as CarKind
+from hearth.tools.reply import Reply, ReplyCall
 
 _family = ToolManager()
 
@@ -47,13 +54,13 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     car_class: CarClassInput | None = None,
 ) -> Reply:
     values = locals()
-    from hearth.availability import Lookup, read_lookup, render_lookup  # noqa: PLC0415
+    from hearth.offers.availability import Lookup, read_lookup, render_lookup  # noqa: PLC0415
 
     call = current.get()
     try:
         trip = Lookup.model_validate(values)
     except ValidationError as error:
-        from hearth.availability.arguments import argument_error  # noqa: PLC0415
+        from hearth.offers.availability.arguments import argument_error  # noqa: PLC0415
 
         return Reply(text=argument_error(error, call.body.source), failed=True)
     if trip.unsupported:
@@ -86,10 +93,10 @@ async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     arguments.pop("vins")
     if limit is None:
         arguments["limit"] = 10 if kind == "listings" else 5
-    from hearth.cars.reader import PublicReader, argument_error  # noqa: PLC0415
-    from hearth.cars.registry import require_providers  # noqa: PLC0415
-    from hearth.cars.render import render  # noqa: PLC0415
-    from hearth.cars.service import CarArgumentError, research  # noqa: PLC0415
+    from hearth.offers.cars.reader import PublicReader, argument_error  # noqa: PLC0415
+    from hearth.offers.cars.registry import require_providers  # noqa: PLC0415
+    from hearth.offers.cars.render import render  # noqa: PLC0415
+    from hearth.offers.cars.service import CarArgumentError, research  # noqa: PLC0415
 
     call = current.get()
     try:
@@ -173,7 +180,7 @@ def argument_error(name: str, body: ReplyCall, error: ToolError) -> Reply | None
     cause = error.__cause__
     family = offer_family(name, body.arguments)
     if family == "cars" and isinstance(cause, ValidationError):
-        from hearth.cars.reader import argument_error as car_argument_error  # noqa: PLC0415
+        from hearth.offers.cars.reader import argument_error as car_argument_error  # noqa: PLC0415
 
         return Reply(text=car_argument_error(cause), tool_error=True)
     # The SDK validates the public arguments before the availability handler runs.
@@ -182,7 +189,7 @@ def argument_error(name: str, body: ReplyCall, error: ToolError) -> Reply | None
         and isinstance(cause, ValidationError)
         and not isinstance(error, UnexpectedToolError)
     ):
-        from hearth.availability.arguments import (  # noqa: PLC0415
+        from hearth.offers.availability.arguments import (  # noqa: PLC0415
             argument_error as travel_argument_error,
         )
 

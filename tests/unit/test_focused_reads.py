@@ -1,8 +1,8 @@
 """Focused replies keep the rows that answer a question, and no more than it needs."""
 
-from hearth.passage_blocks import blocks
-from hearth.passage_ranking import rank
-from hearth.passages import select
+from hearth.answers.passages.blocks import blocks
+from hearth.answers.passages.ranking import rank
+from hearth.answers.passages.select import select
 
 
 def _holdings(count: int) -> str:
