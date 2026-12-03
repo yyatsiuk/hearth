@@ -82,7 +82,7 @@ def test_builtin_rules_cover_private_services_without_blocking_public_domains() 
             "app.mercury.com",
             "healthy.kaiserpermanente.org",
             "www.onemedical.com",
-            # A www./app. entry covers its whole domain (hardening round 1).
+            # A www./app. entry covers its whole domain.
             "help.dropbox.com",
             "mercury.com",
             "www.box.com",  # app.box.com is listed, so box.com is covered
