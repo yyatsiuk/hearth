@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from hearth import mcp_server
 from hearth.config import PolicySettings, Settings
 from hearth.daemon import app as app_module
 from hearth.daemon import batch
@@ -19,6 +18,7 @@ from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA, BATCH_ROW
 from hearth.daemon.batch_recovery import read_rendered_batch
 from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import BatchRequest, Health
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.timing import timing_scope
 from tests.support.fake_engine import FakeEngine

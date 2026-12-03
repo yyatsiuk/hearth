@@ -679,7 +679,7 @@ def mcp(
     ] = None,
 ) -> None:
     """Run the stdio MCP server."""
-    from hearth.mcp_server import main  # noqa: PLC0415 - keep ordinary CLI startup small
+    from hearth.mcp.server import main  # noqa: PLC0415 - keep ordinary CLI startup small
 
     main(tools)
 

@@ -13,7 +13,6 @@ pytest.importorskip("curl_cffi")
 
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.cache.store import document_key
 from hearth.config import Settings, paths
 from hearth.daemon.lifecycle import stop_daemon
@@ -22,6 +21,7 @@ from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.direct import RawResource
 from hearth.engine.resources import from_raw
 from hearth.engine.router import Engine, ScrapeResult
+from hearth.mcp import server as mcp_server
 from hearth.models import ScrapeOptions
 from tests.support.browser_http_site import ARTICLE, resource_site
 from tests.support.engine_defaults import SchemeGate

@@ -41,7 +41,7 @@ from typer.testing import CliRunner
 import hearth.daemon.app  # noqa: F401
 from hearth import cli
 from hearth.setup import doctor
-from hearth import mcp_server
+from hearth.mcp import server as mcp_server
 from hearth import registry
 from hearth.daemon.client import reply_once
 from hearth.daemon.documents import for_caller

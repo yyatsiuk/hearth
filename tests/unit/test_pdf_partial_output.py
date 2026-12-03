@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.cache.store import SQLiteCache, document_key
 from hearth.daemon.schemas import ScrapeRequest
+from hearth.mcp import server as mcp_server
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.output.render import render_document, render_outline_document
 from hearth.reading.focus import focused

@@ -18,7 +18,7 @@ from hearth.daemon.offer_cars import Reader
 from hearth.daemon.reply_protocol import ReplyCall
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Report, Row
 from hearth.offers.cars.history.display import HistoryReport

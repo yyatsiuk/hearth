@@ -7,7 +7,7 @@ from tests.unit.homes.fixtures import STAMP, next_data, page, snapshot
 
 from hearth.daemon import offer_homes
 from hearth.engine.snapshot.model import PageSnapshot
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.models import Document
 from hearth.offers.cars.contracts import ReadTarget
 

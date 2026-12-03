@@ -20,7 +20,6 @@ from mcp.types import CallToolResult
 from tests.support import connected_settle, connected_update
 from tests.support.shop_page import FORM, PROMPT
 
-from hearth import mcp_server
 from hearth.config import Settings
 from hearth.connected_browser import catalog
 from hearth.connected_browser import install as staging
@@ -34,6 +33,7 @@ from hearth.daemon.paths import paths
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.snapshot.model import STYLES
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate

@@ -4,8 +4,8 @@ import json
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from hearth import mcp_server
 from hearth.daemon.tool_handlers import _CONNECTED_BROWSER
+from hearth.mcp import server as mcp_server
 from hearth.tools.schema import lean_schema
 from tests.support.reply_service import installed_replies
 

@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.config import Settings
 from hearth.crawl.run import CrawlContext, CrawlScope, crawl_site
 from hearth.crawl.sitemaps import start_scope
 from hearth.daemon.jobs import Jobs
 from hearth.daemon.schemas import CrawlRequest
 from hearth.library.requests import add_request
+from hearth.mcp import server as mcp_server
 from hearth.models import CrawlOptions, CrawlReport, CrawlResult, Document
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies

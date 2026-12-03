@@ -7,7 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from tests.support.reply_service import installed_replies
 
 from hearth.daemon import offer_products
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.models import Document
 from hearth.offers.cars.contracts import ReadTarget
 from hearth.offers.products.contracts import Card, ProductPage

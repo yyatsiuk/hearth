@@ -1453,7 +1453,7 @@ src/hearth/
   unlock/                passes; engine/plain_window.py opens the unlock window
   offers/                the optional offer kinds
   daemon/              app, lifecycle, client, endpoints
-  mcp_server.py, cli.py   the two front doors
+  mcp/server.py, cli.py   the two front doors
   evalkit/             cases, capture, run, score, report, baselines
 evals/                 cases, accepted record, eval sets and tools
 tests/unit/            core logic

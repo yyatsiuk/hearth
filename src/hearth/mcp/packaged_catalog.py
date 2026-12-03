@@ -1,6 +1,6 @@
 """The tool declarations a stdio server can list while its daemon is asleep.
 
-Regenerate catalog.json with `python -m hearth.daemon.generate_catalog`.
+Regenerate catalog.json with `python -m hearth.mcp.generate_catalog`.
 """
 
 from functools import cache

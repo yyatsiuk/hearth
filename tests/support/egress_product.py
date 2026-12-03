@@ -104,7 +104,7 @@ async def _mcp_checks(
     home: Path, env: dict[str, str], site: EgressSite, proxy: AuthProxy, *, browser: bool
 ) -> None:
     parameters = StdioServerParameters(
-        command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=str(REPO), env=env
+        command=sys.executable, args=["-m", "hearth.mcp.server"], cwd=str(REPO), env=env
     )
     async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
         await session.initialize()

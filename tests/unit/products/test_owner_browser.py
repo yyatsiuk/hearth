@@ -22,7 +22,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.daemon import offer_products
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.models import BlockInfo, Document
 from hearth.offers.cars.contracts import ReadTarget
 from hearth.offers.products.contracts import ProductPage

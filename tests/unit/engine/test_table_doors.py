@@ -9,7 +9,6 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from hearth import mcp_server
 from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import app as daemon
@@ -19,6 +18,7 @@ from hearth.engine.direct import DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table import read as table_read
 from hearth.engine.table.scan import scan
+from hearth.mcp import server as mcp_server
 from hearth.models import PageRead, SearchOptions, SearchResponse, SearchResult
 from hearth.reading.focus import Focus
 from hearth.search import SearxngClient

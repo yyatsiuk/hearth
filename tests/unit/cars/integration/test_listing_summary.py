@@ -12,7 +12,7 @@ from hearth.daemon.offer_cars import Reader
 from hearth.daemon.reply_protocol import ReplyCall
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
-from hearth.mcp_server import server
+from hearth.mcp.server import server
 from hearth.offers.cars.analysis.ask_summary import ask_summary
 from hearth.offers.cars.contracts import Claim, Provider, Ref, Report, Row
 

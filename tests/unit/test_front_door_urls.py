@@ -3,7 +3,6 @@ from datetime import UTC, datetime
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.config import HostPolicy, Settings
 from hearth.daemon.schemas import (
     BatchRequest,
@@ -12,6 +11,7 @@ from hearth.daemon.schemas import (
     MapRequest,
     ScrapeRequest,
 )
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, MapReport
 from hearth.policy.gate import PolicyGate
 from tests.support.reply_service import installed_replies

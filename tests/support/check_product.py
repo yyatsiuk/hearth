@@ -96,7 +96,7 @@ def scrape_records(home: Path) -> list[dict[str, object]]:
 
 async def check_mcp(home: Path, env: dict[str, str], probes: tuple[Probe, ...] = PROBES) -> None:
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=str(REPO), env=env
+        command=sys.executable, args=["-m", "hearth.mcp.server"], cwd=str(REPO), env=env
     )
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()

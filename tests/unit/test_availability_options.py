@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from pydantic import ValidationError
 
-from hearth import mcp_server
+from hearth.mcp import server as mcp_server
 from hearth.models import Document
 from hearth.offers.availability import Lookup, render_lookup
 from tests.support.reply_service import installed_replies

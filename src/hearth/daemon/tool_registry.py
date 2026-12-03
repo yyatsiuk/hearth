@@ -11,8 +11,8 @@ from mcp.types import Tool
 from starlette.responses import StreamingResponse
 
 from hearth import registry
-from hearth.daemon.packaged_catalog import finish_catalog
 from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
+from hearth.mcp.packaged_catalog import finish_catalog
 from hearth.tools.schema import lean_schema
 from hearth.tools.sets import ToolSet, listed
 

@@ -10,8 +10,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from pydantic import ValidationError
 
-from hearth import mcp_server
 from hearth.config import Settings
+from hearth.mcp import server as mcp_server
 from hearth.tools.sets import (
     ALL_INSTRUCTIONS,
     CORE_TOOLS,

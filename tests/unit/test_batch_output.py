@@ -6,9 +6,9 @@ from datetime import UTC, datetime
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.answers.passages.history import History
 from hearth.caller import Surface, replying
+from hearth.mcp import server as mcp_server
 from hearth.models import BlockInfo, Document
 from hearth.output.batch import BATCH_CHARS
 from hearth.output.document import aggregate_document

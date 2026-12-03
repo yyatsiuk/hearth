@@ -10,13 +10,13 @@ import pytest
 from mcp.types import CallToolResult
 from openpyxl import Workbook
 
-from hearth import mcp_server
 from hearth.config import Settings, hearth_home
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource
 from hearth.engine.router import Engine
 from hearth.engine.table.read import fetch_table
 from hearth.engine.table.scan import scan
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission
 from hearth.reading.focus import Focus, focused

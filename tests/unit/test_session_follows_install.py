@@ -46,7 +46,7 @@ async def test_the_next_reply_and_tool_list_use_the_installed_daemon(tmp_path: P
         "HEARTH_MCP__TOOLS": "all",  # library_list is outside the default set
     }
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=tmp_path, env=env
+        command=sys.executable, args=["-m", "hearth.mcp.server"], cwd=tmp_path, env=env
     )
     try:
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -107,7 +107,7 @@ async def test_catalog_and_recovery_when_daemon_is_unavailable(
     # library_list is outside the default set. A config broken at start lists every tool.
     env = {**os.environ, "HEARTH_MCP__TOOLS": "all"}
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=tmp_path, env=env
+        command=sys.executable, args=["-m", "hearth.mcp.server"], cwd=tmp_path, env=env
     )
     try:
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:

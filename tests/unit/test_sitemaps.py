@@ -12,7 +12,6 @@ import httpx
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
 from hearth.config import PolicySettings, Settings
 from hearth.crawl import site_reader, sitemaps
 from hearth.crawl.site_map import map_report
@@ -22,6 +21,7 @@ from hearth.crawl.sitemaps import discover, scope_of, under
 from hearth.crawl.sphinx_inventory import inventory_pages
 from hearth.daemon.http import BODY_RULES, BodyRules, BoundedTransport
 from hearth.daemon.schemas import MapRequest
+from hearth.mcp import server as mcp_server
 from hearth.models import MapReport
 from hearth.output.render import render_map, save_map
 from hearth.policy.gate import PolicyGate

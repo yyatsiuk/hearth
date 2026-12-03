@@ -109,7 +109,8 @@ def _packages(root: Path, dist: Path) -> None:
         _compare_package(wheel, len(members), expected, packaged)
     (sdist,) = dist.glob("*.tar.gz")
     with tarfile.open(sdist) as archived:
-        files = [m for m in archived.getmembers() if m.isfile()]
+        # The legacy catalog path is a link in the sdist. Compare its target bytes too.
+        files = [m for m in archived.getmembers() if m.isfile() or m.issym()]
         contents = {}
         prefix = sdist.name.removesuffix(".tar.gz") + "/src/"
         for member in files:

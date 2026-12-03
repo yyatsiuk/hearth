@@ -40,7 +40,7 @@ def command(home: Path, name: str, *args: str) -> str:
 async def check_mcp() -> None:
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "hearth.mcp_server"],
+        args=["-m", "hearth.mcp.server"],
         cwd=str(REPO),
         env={**os.environ, "HEARTH_OUTPUT__DEFAULT_MAX_CHARS": "30"},
     )

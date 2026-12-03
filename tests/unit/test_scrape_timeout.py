@@ -4,9 +4,10 @@ import pytest
 from mcp.types import CallToolResult
 from typer.testing import CliRunner
 
-from hearth import cli, mcp_server
+from hearth import cli
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.schemas import ScrapeRequest
+from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
