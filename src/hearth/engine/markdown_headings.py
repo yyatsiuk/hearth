@@ -64,6 +64,7 @@ def _target(node: ContentNode, base: str, page: str) -> tuple[str | None, bool]:
     path, _, fragment = href.partition("#")
     edit = False
     if "?" in path:
+        path = _page_address(path)
         target = urlsplit(path)
         fields = dict(parse_qsl(target.query))
         # MediaWiki can use its script, the article URL itself, or a section edit route.
@@ -114,7 +115,11 @@ def _trim_block_edge(node: ContentNode, base: str, page: str, step: int) -> Cont
             return replace(node, children=(*node.children[:i], trimmed, *node.children[i + 1 :]))
         if child.tag == "a":
             label = "".join(_mark_text(c) for c in child.children).replace("\u200b", "").strip()
-            if label in _MARKS and _target(child, base, page)[0]:
+            if (
+                label in _MARKS
+                and "#" in child.attrs.get("href", "")
+                and _target(child, base, page)[0] is not None
+            ):
                 return replace(node, children=(*node.children[:i], *node.children[i + 1 :]))
         return node
     return None
@@ -207,6 +212,16 @@ def clean_block_controls(node: ContentNode, base: str, page: str) -> ContentNode
     if node.tag in _PROSE_BLOCKS:
         for step in (1, -1):
             node = _trim_block_edge(node, base, page, step) or node
+    elif node.tag == "div" and (anchor := node.attrs.get("id")):
+        # RFC listings put the permalink beside the pre, pointing to their shared wrapper.
+        parts = [c for c in node.children if c.tag != "#text" or c.text.strip()]
+        if (
+            len(parts) == 2
+            and parts[0].tag == "pre"
+            and parts[1].tag == "a"
+            and _target(parts[1], base, page)[0] == anchor
+        ):
+            return _trim_block_edge(node, base, page, -1) or node
     children = [
         c for c in node.children if "mw-editsection" not in c.attrs.get("class", "").split()
     ]

@@ -614,7 +614,12 @@ def _content(node: Node, base_url: str, page_url: str) -> ContentNode:
         attrs["rendered-height"] = str(node.rect.height)
     for key in ("href", "src"):
         if key in attrs:
-            attrs[key] = clean_url(attrs[key], base_url) or ""
+            raw = attrs[key]
+            cleaned = clean_url(raw, base_url) or ""
+            # Keep an authored empty fragment distinct from a link to the whole page.
+            if key == "href" and cleaned and raw.rstrip().endswith("#") and "#" not in cleaned:
+                cleaned += "#"
+            attrs[key] = cleaned
     node = as_heading(node) if node.tag == "p" else node
     cls = Block if node.tag in _BLOCKS else Inline
     # A code block can show its line breaks through layout alone (pydantic.dev docs).
