@@ -8,12 +8,15 @@ a missing setting or a misspelled flag fails the build instead of reaching a rea
 
 import re
 import shlex
+import tomllib
 import typing
+from enum import Enum
 from pathlib import Path
 
 import typer
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
+from pydantic_core import PydanticUndefined
 from typer.core import TyperGroup
 
 from hearth import registry
@@ -37,6 +40,15 @@ UNDOCUMENTED_SETTINGS: dict[str, str] = {}
 # Keys that are in the TOML blocks but are not Settings fields: the contact address is
 # read from the config file by the official-sources code, not from Settings.
 DOCUMENTED_NON_FIELDS = {"official_sources.contact"}
+# Uncommented key lines whose documented value deliberately differs from the model default.
+# Prefer commenting the line out or showing the default; add here only with a reason.
+# Keyed by the exact line, because the default is also documented correctly elsewhere.
+ILLUSTRATIVE_DEFAULTS: dict[str, str] = {
+    'disabled_engines = ["yandex", "naver"]': "the page's own example of excluding engines",
+    'batch = "office"': "the egress example routes bulk jobs through a named proxy",
+    'credentials = "keychain:hearth-office-proxy"': "the egress example names a Keychain item",
+    'crawl = "office"': "the egress example routes bulk jobs through a named proxy",
+}
 # Command lines that cannot be parsed against the CLI: none today. Counted and capped.
 UNPARSEABLE_COMMAND_LINES: set[str] = set()
 BOUND_NAMES = ("ge", "gt", "le", "lt")
@@ -218,3 +230,59 @@ def test_every_documented_command_exists_with_those_flags() -> None:
     assert "--version" in root_flags
     assert skipped <= 3, f"{skipped} command lines were skipped; parse them instead"
     assert checked > 60, f"only {checked} command lines were checked; the parser lost the blocks"
+
+
+def _plain(value: object) -> object:
+    """A default or documented value in the form TOML would write it."""
+    if isinstance(value, Enum):
+        return _plain(value.value)
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        items = [_plain(item) for item in value]
+        return sorted(items, key=repr) if isinstance(value, (set, frozenset)) else items
+    return value
+
+
+def _model_default(field: FieldInfo) -> object:
+    if field.default is not PydanticUndefined:
+        return _plain(field.default)
+    if field.default_factory is None:
+        return PydanticUndefined
+    return _plain(field.default_factory())  # type: ignore[call-arg]
+
+
+def _active_lines() -> list[tuple[str, str, FieldInfo]]:
+    """(canonical name, `key = value` text, field) for each uncommented key line."""
+    found: list[tuple[str, str, FieldInfo]] = []
+    for block in re.findall(r"```toml\n(.*?)```", CONFIG_DOC.read_text(), re.S):
+        table: list[str] = []
+        for raw in block.splitlines():
+            line = raw.strip()
+            if match := TABLE_LINE.match(line):
+                table = match.group(1).split(".")
+            elif not line.startswith("#") and (match := KEY_LINE.match(line)):
+                resolved = _resolve([*table, match.group(1)])
+                if resolved:
+                    found.append((resolved[0], f"{match.group(1)} = {match.group(2)}", resolved[1]))
+    return found
+
+
+def test_documented_defaults_equal_the_models_defaults() -> None:
+    """An uncommented key line shows the default. A setting with no default (None) is shown
+    commented out, as an example; commented lines are not compared."""
+    compared = 0
+    for name, text, field in _active_lines():
+        if text in ILLUSTRATIVE_DEFAULTS:
+            continue
+        documented = _plain(tomllib.loads(text)[text.split(" =")[0]])
+        actual = _model_default(field)
+        if actual is PydanticUndefined:
+            continue  # a required setting (an egress route's proxy) has no default to show
+        compared += 1
+        assert documented == actual, (
+            f"docs/CONFIGURATION.md line `{text}` shows {documented!r} for `{name}` "
+            f"but Settings defaults to {actual!r}"
+            + (" (comment the line out: it has no default)" if actual is None else "")
+        )
+    assert compared > 80, f"only {compared} defaults were compared; the parser lost the blocks"
