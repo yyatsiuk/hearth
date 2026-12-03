@@ -41,16 +41,12 @@ DAEMON = Presented(build="new", policy_hash="p", identity="i")
 async def test_unfinished_verifier_is_killed_and_reaped(
     monkeypatch: pytest.MonkeyPatch, *, cancelled: bool
 ) -> None:
-    started = asyncio.Event()
-
-    killed = asyncio.Event()
+    started, killed = asyncio.Event(), asyncio.Event()
 
     async def communicate(_input: bytes | None = None) -> tuple[bytes, None]:
         started.set()
-        if cancelled:
-            await killed.wait()
-            return b"", None
-        raise TimeoutError
+        await killed.wait()
+        return b"", None
 
     child = Mock(
         returncode=None,
@@ -63,7 +59,15 @@ async def test_unfinished_verifier_is_killed_and_reaped(
     await started.wait()
     if cancelled:
         task.cancel()
-    with pytest.raises(asyncio.CancelledError if cancelled else stale.Unanswered):
+    else:
+        # Let the real wait_for expire once its verifier is collecting output.
+        loop = asyncio.get_running_loop()
+        now = loop.time
+        monkeypatch.setattr(loop, "time", lambda: now() + stale.ASK_TIMEOUT_S + 1)
+    with pytest.raises(
+        asyncio.CancelledError if cancelled else stale.Unanswered,
+        match=None if cancelled else "TimeoutError",
+    ):
         await task
     child.kill.assert_called_once()
     child.wait.assert_awaited_once()

@@ -5,17 +5,21 @@ import re
 import runpy
 import signal
 import socket
+import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
+import psutil
 import pytest
 
 from hearth.engine import video
 from hearth.engine.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
 from hearth.engine.video import choose_track, failure, handles
+from hearth.worker_process import worker_output
 from tests.support.engine_defaults import SchemeGate
 
 
@@ -109,30 +113,142 @@ def test_caption_byte_limit_is_shared_by_playlist_and_segments(
         video._read_captions(reader, track)
 
 
-async def test_video_cleanup_signals_helpers_after_the_worker_exits(
+async def test_group_signals_only_an_owned_pid_when_watcher_publication_is_late(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    started, pipe_closed = asyncio.Event(), asyncio.Event()
+    started, killed = asyncio.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
+    publish_spawn = threading.Event()
+    owned = False
+    signalled_while_owned: list[bool] = []
+    peer: socket.socket | None = None
+
+    def reap() -> int:
+        nonlocal owned
+        owned = False
+        return 0
 
     async def communicate(_input: bytes) -> tuple[bytes, None]:
         started.set()
-        await pipe_closed.wait()
+        await killed.wait()
         return b"", None
 
-    # The leader is reaped but one of its helpers still holds the output pipe.
-    child = Mock(returncode=0, pid=17, communicate=communicate, wait=AsyncMock())
-    signal_group = Mock(side_effect=lambda *_: pipe_closed.set())
-    monkeypatch.setattr(os, "killpg", signal_group)
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
-    task = asyncio.create_task(video._extract_document("https://example.test/video", 60))
+    # ThreadedChildWatcher already did waitpid, but its event-loop callback has not
+    # set Process.returncode. An async transport with this PID has lost ownership.
+    watched = Mock(returncode=None, pid=17, communicate=communicate, wait=AsyncMock())
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=watched))
+
+    def popen(*args: object, stdout: int, **kwargs: object) -> Mock:
+        nonlocal peer, owned
+        owned = True
+        peer = socket.fromfd(stdout, socket.AF_UNIX, socket.SOCK_STREAM)
+        loop.call_soon_threadsafe(started.set)
+        # The caller must stay responsive to cancellation while exec is launching.
+        assert publish_spawn.wait(5)
+        os.fstat(stdout)  # Its file descriptor must survive until launch returns.
+        return Mock(returncode=None, pid=17, wait=reap)
+
+    def record_signal(pid: int, sig: int) -> None:
+        assert (pid, sig) == (17, signal.SIGKILL)
+        signalled_while_owned.append(owned)
+        killed.set()
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(
+        psutil, "Process", lambda pid: Mock(ppid=lambda: os.getpid() if owned else 0)
+    )
+    monkeypatch.setattr(os, "killpg", record_signal)
+    task = asyncio.create_task(worker_output("fixture", payload=b"x", own_group=True))
     await started.wait()
     task.cancel()
+    publish_spawn.set()
     try:
         with pytest.raises(asyncio.CancelledError):
             await task
-        signal_group.assert_called_once_with(child.pid, signal.SIGKILL)
+        assert signalled_while_owned == [True]
+        assert not owned
     finally:
-        pipe_closed.set()
+        if peer is not None:
+            peer.close()
+
+
+@pytest.mark.parametrize("crash", [False, True], ids=["cancel-held-stdout", "crash-separate-stdio"])
+async def test_group_ends_surviving_helper_after_leader_exits(
+    monkeypatch: pytest.MonkeyPatch, *, crash: bool
+) -> None:
+    # Let the leader exit only once the test knows which real fixture group it owns.
+    helper = (
+        "import os, socket, sys\n"
+        "with socket.create_connection(('127.0.0.1', int(sys.argv[2]))) as s:\n"
+        "    s.sendall(os.getpgrp().to_bytes(8, 'big'))\n"
+        "    if s.recv(1):\n"
+        "        os.write(int(sys.argv[1]), b'x')\n"
+        "        s.recv(1)\n"
+    )
+    leader = (
+        "import os, subprocess, sys\n"
+        "r, w = os.pipe()\n"
+        "stdio = {}\n"
+        "if sys.argv[3] == '9':\n"
+        "    stdio = dict.fromkeys(('stdin', 'stdout', 'stderr'), subprocess.DEVNULL)\n"
+        "args = [sys.executable, '-c', sys.argv[1], str(w), sys.argv[2]]\n"
+        "subprocess.Popen(args, pass_fds=(w,), **stdio)\n"
+        "os.close(w)\n"
+        "os.read(r, 1)\n"
+        "os._exit(int(sys.argv[3]))"
+    )
+    verified_group: int | None = None
+    killpg = os.killpg
+
+    def kill_fixture(pid: int, sig: int) -> None:
+        if verified_group == pid:
+            killpg(pid, sig)
+
+    monkeypatch.setattr(os, "killpg", kill_fixture)
+    loop = asyncio.get_running_loop()
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        server.setblocking(False)
+        task = asyncio.create_task(
+            worker_output(
+                sys.executable,
+                "-c",
+                leader,
+                helper,
+                str(server.getsockname()[1]),
+                "9" if crash else "0",
+                own_group=True,
+            )
+        )
+        try:
+            async with asyncio.timeout(10):
+                peer, _ = await loop.sock_accept(server)
+                with peer:
+                    peer.setblocking(True)
+                    with peer.makefile("rb") as message:
+                        pid = int.from_bytes(await asyncio.to_thread(message.read, 8), "big")
+                    probe = psutil.Process(pid)
+                    assert probe.ppid() == os.getpid()
+                    verified_group = pid
+                    peer.setblocking(False)
+                    await loop.sock_sendall(peer, b"x")
+                    if crash:
+                        assert await task == (9, b"")
+                    else:
+                        while probe.status() != psutil.STATUS_ZOMBIE:  # noqa: ASYNC110
+                            await asyncio.sleep(0.01)
+                        task.cancel()
+                        with pytest.raises(asyncio.CancelledError):
+                            await task
+                    # The fixture helper's control connection only closes when it exits.
+                    async with asyncio.timeout(1):
+                        assert await loop.sock_recv(peer, 1) == b""
+                    assert not probe.is_running()
+        finally:
+            verified_group = None
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 @pytest.mark.parametrize("finish", ["timeout", "cancel", "complete", "socket_timeout"])
