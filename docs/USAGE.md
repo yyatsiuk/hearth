@@ -431,6 +431,8 @@ The library is a folder of Markdown files (`hearth library path` prints it) with
 file tools work on it too. `library add` and `library sync` take `--limit` (1 to 500) and
 `--depth` (0 to 10); `add` uses the `[library]` defaults (200 and 3) and `sync` uses 100 and 2.
 `sync --project` names the folder that holds the lockfiles (default: the current folder).
+The MCP `library_sync` takes `project` as the absolute path of that folder, because its default is the
+server's working directory, and `pages_each` (1 to 200, default 60).
 
 ## Health
 
