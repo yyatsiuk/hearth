@@ -31,7 +31,7 @@ from hearth.egress.context import (
 )
 from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
 from hearth.egress.selection import selected_route_name
-from hearth.engine import api_data, video
+from hearth.engine import api_data
 from hearth.engine.ad_hosts import listed_hosts
 from hearth.engine.ad_notice import ad_block_notice
 from hearth.engine.adapters import reddit
@@ -89,6 +89,7 @@ from hearth.engine.table.read import (
 from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
 from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
+from hearth.engine.video import reader as video
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE, PolicyGate

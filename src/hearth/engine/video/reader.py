@@ -24,7 +24,15 @@ from hearth.egress.errors import EgressUnavailable
 from hearth.engine.direct import TEXT_CAP
 from hearth.engine.documents import stats
 from hearth.engine.request_feedback import RequestFeedback
-from hearth.engine.transcript import Chapter, Cue, Source, VideoMeta, from_json3, from_vtt, render
+from hearth.engine.video.transcript import (
+    Chapter,
+    Cue,
+    Source,
+    VideoMeta,
+    from_json3,
+    from_vtt,
+    render,
+)
 from hearth.models import BlockInfo, Document, Status
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import current_budget, network_slot, request_deadline
@@ -273,7 +281,7 @@ async def _extract_document(url: str, socket_timeout: float) -> Document:
         sys.executable,
         "-P",
         "-m",
-        "hearth.engine.video",
+        "hearth.engine.video.reader",
         payload=json.dumps([url, socket_timeout]).encode(),
         own_group=True,
     )

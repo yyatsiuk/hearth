@@ -16,9 +16,9 @@ from unittest.mock import AsyncMock, Mock
 import psutil
 import pytest
 
-from hearth.engine import video
-from hearth.engine.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
-from hearth.engine.video import choose_track, failure, handles
+from hearth.engine.video import reader as video
+from hearth.engine.video.reader import choose_track, failure, handles
+from hearth.engine.video.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
 from hearth.worker_process import worker_output
 from tests.support.engine_defaults import SchemeGate
 

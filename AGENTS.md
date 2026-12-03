@@ -41,7 +41,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `engine/browser*.py`, `engine/snapshot/`, `settle.py` | Driving Chrome and capturing a rendered page |
 | `engine/extract/` | Page to main content to Markdown; pure functions |
 | `engine/detect/` | Blocks, walls, error pages, paywall warnings |
-| `engine/pdf*.py`, `engine/office/reader.py`, `video.py`, `transcript.py` | Readers for files and video |
+| `engine/pdf/`, `engine/office/`, `engine/video/` | Readers for files and video |
 | `engine/table/` | Table detection, storage, query, export and scan workers |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
@@ -79,7 +79,7 @@ prohibited packages and imports, and personal paths in tracked files.
 2. **Video transcripts.** Platforms withhold captions from automated browsers (YouTube
    returns empty caption bodies to DevTools-controlled Chrome, even with the player's own
    token), and a video page is useless to an agent without its transcript. The video tier
-   (`engine/video.py`) therefore uses yt-dlp, which requests captions and metadata as the
+   (`engine/video/reader.py`) therefore uses yt-dlp, which requests captions and metadata as the
    platforms' own clients do: captions and metadata only, never media, no login, and every
    request still goes through host admission and pacing. A video without captions has no
    transcript; there is no speech-to-text.
