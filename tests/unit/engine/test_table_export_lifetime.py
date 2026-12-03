@@ -48,17 +48,23 @@ async def test_failed_export_discards_partial_rows(
     assert not list((hearth_home() / "run" / "exports").iterdir())
 
 
-async def test_worker_that_exits_before_memory_monitor_returns_its_output(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("exit_code", [0, 1])
+async def test_worker_that_exits_before_memory_monitor_preserves_exit_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, exit_code: int
 ) -> None:
     spawn = asyncio.create_subprocess_exec
 
     async def already_exited(*args: object, **kwargs: Any) -> asyncio.subprocess.Process:
-        child = await spawn(sys.executable, "-c", "print('completed')", **kwargs)
-        assert await child.wait() == 0
+        code = f"print('completed'); raise SystemExit({exit_code})"
+        child = await spawn(sys.executable, "-c", code, **kwargs)
+        assert await child.wait() == exit_code
         return child
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", already_exited)
     deadline = asyncio.get_running_loop().time() + 5
-    result = await table_read._worker(tmp_path / "input", Focus("", 100), "utf-8", deadline)
-    assert result == "completed\n"
+    read = table_read._worker(tmp_path / "input", Focus("", 100), "utf-8", deadline)
+    if exit_code:
+        with pytest.raises(ValueError, match="Table is unreadable or exceeds the parser limits"):
+            await read
+    else:
+        assert await read == "completed\n"
