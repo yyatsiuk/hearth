@@ -6,7 +6,7 @@ from dataclasses import replace
 from itertools import pairwise
 
 from hearth.answers.passages.blocks import Block, assemble
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _AMOUNT = r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?"
 _MONEY = re.compile(rf"\$({_AMOUNT})")

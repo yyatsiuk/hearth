@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _NAME = r"[^\W\d]\w*(?:(?:\.|::)[^\W\d]\w*)*"
 _DECLARATION = re.compile(

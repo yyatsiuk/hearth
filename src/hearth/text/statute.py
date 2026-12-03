@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 # Dotted, hyphenated and suffixed identifiers are indivisible (1947.12, 1100-1, 82a).
 _NUMBER = r"[0-9]+(?:[.-][0-9]+)*(?:[a-zA-Z](?![a-zA-Z]))?"

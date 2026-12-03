@@ -8,7 +8,7 @@ from dataclasses import replace
 from hearth.answers.passages.blocks import Block, Heading, assemble
 from hearth.answers.passages.forms import is_pdf_page
 from hearth.answers.passages.records import _record
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _CLOCK = re.compile(r"\d{1,2}:\d{2}(?:\s*[ap]m?)?", re.I)
 _STOP = re.compile(r"([^\n(]+)\s+\(([A-Z0-9]{2,5})\)")

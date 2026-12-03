@@ -11,8 +11,8 @@ from hearth.answers.passages.han import chinese_question, fold_han
 from hearth.answers.passages.literal import QUOTED, text_read
 from hearth.answers.passages.script_opening import Opening, opening_subjects, prepare_opening
 from hearth.engine.content import has_cjk, word_count
-from hearth.match_text import compatible
 from hearth.output.sections import strip_links
+from hearth.text.match_text import compatible
 
 _HAN = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003134f"
 _HAN_RUN = re.compile(rf"[{_HAN}]{{2,}}")

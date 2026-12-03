@@ -11,8 +11,8 @@ from collections.abc import Sequence
 
 from hearth.answers.passages.blocks import Block, Heading
 from hearth.answers.passages.spelling import substring_word
-from hearth.match_text import compatible
 from hearth.search.words import script_words
+from hearth.text.match_text import compatible
 
 _SECTION_CHARS = 1200
 _SHARE = 0.5

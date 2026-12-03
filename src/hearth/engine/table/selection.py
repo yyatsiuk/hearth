@@ -13,7 +13,7 @@ from hearth.engine.table.names import kept_keys, part_names, unheld
 from hearth.engine.table.query import Columns, Query, RowMatch
 from hearth.engine.table.rows import MAX_COLUMNS, Match, aligned, row_item
 from hearth.keyed_rows import KeyGroups, alternate, words
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 MAX_ROWS = 12
 # Rows a reply can show grow with its size limit, about 60 characters a row: twelve

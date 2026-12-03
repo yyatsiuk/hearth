@@ -41,10 +41,10 @@ from hearth.answers.passages.table_headers import (
 )
 from hearth.answers.passages.table_notes import with_table_notes
 from hearth.answers.passages.timetables import timetable
-from hearth.match_text import compatible
-from hearth.period_text import DATE as _PERIOD_DATE
-from hearth.period_text import DAY as _PERIOD_DAY
-from hearth.period_text import QUALIFIER as _PERIOD_QUALIFIER
+from hearth.text.match_text import compatible
+from hearth.text.period_text import DATE as _PERIOD_DATE
+from hearth.text.period_text import DAY as _PERIOD_DAY
+from hearth.text.period_text import QUALIFIER as _PERIOD_QUALIFIER
 
 _TOKEN = re.compile(r"\d{1,2}/\d{1,2}/\d{4}|[a-z]{1,2}-\d+[a-z]*|[^\W_]+", re.I)
 _STOP = frozenset(

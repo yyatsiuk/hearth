@@ -10,7 +10,7 @@ import re
 from collections.abc import Sequence
 
 from hearth.answers.passages.blocks import Block, Heading, is_list_item
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _WEEKDAY = re.compile(

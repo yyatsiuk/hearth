@@ -6,7 +6,7 @@ from dataclasses import replace
 from itertools import pairwise
 
 from hearth.answers.passages.blocks import Block, is_list_item
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _PDF_PAGE = re.compile(r"<!-- page \d+(?: \(OCR\))? -->")
 _FORM_LABEL = re.compile(r"^[A-Z]{1,2}-\d+[A-Z]*\b")

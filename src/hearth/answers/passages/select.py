@@ -81,8 +81,8 @@ from hearth.answers.passages.unmatched import (
 )
 from hearth.answers.passages.value_items import value_items
 from hearth.engine.content import word_count
-from hearth.match_text import compatible
 from hearth.reading.continuation import full_requested
+from hearth.text.match_text import compatible
 
 
 def _add_neighbors(

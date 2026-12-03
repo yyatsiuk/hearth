@@ -1,7 +1,7 @@
 """Heading levels for signatures paired with descriptions in HTML definition lists."""
 
 from hearth.engine.content import ContentNode, plain
-from hearth.reference_names import declared_name
+from hearth.text.reference_names import declared_name
 
 type Definition = tuple[int, tuple[ContentNode, ...]]
 

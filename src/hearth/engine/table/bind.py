@@ -10,7 +10,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _SPELLED = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")  # table_query's words

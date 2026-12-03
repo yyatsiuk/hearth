@@ -33,9 +33,9 @@ from hearth.answers.data.tree import (
 )
 from hearth.keyed_rows import KeyGroups, alternate, missing, names
 from hearth.keyed_rows import parts as question_parts
-from hearth.match_text import compatible
 from hearth.search.words import tokens
-from hearth.text_cut import sentence_cut
+from hearth.text.match_text import compatible
+from hearth.text.text_cut import sentence_cut
 
 _GLOB = re.compile(r"[\w.-]*\*[\w.*?/-]+|[\w.-]+\*")
 # An intact version, dated key or code can identify a record even without quotes.

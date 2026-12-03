@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
 from hearth.answers.data.tree import Data, Field, Number
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 QUOTED = re.compile(r'`([^`\n]+)`|"([^"\n]+)"')
 _LATEST = re.compile(r"(?<![\w./-])(?:newest|latest|most recent)(?![\w/-]|\.[\w./-])", re.I)

@@ -4,8 +4,8 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from hearth.match_text import compatible
 from hearth.output.sections import fence_after_line, heading
+from hearth.text.match_text import compatible
 
 _DIGITS = "〇一二三四五六七八九"
 _KANJI = _DIGITS + "零十百千"

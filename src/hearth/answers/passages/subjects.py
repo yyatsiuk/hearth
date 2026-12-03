@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from hearth.answers.passages.blocks import Block, Heading
 from hearth.answers.passages.table_headers import explicit_caption, table_caption
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _WORD = re.compile(r"[^\W_]+")
 _YEAR = re.compile(r"(?:19|20)\d{2}")

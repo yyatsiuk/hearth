@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from hearth.answers.data.dates import key_words
 from hearth.answers.data.json_times import readable
 from hearth.answers.data.tree import Data, Number, Path, address, compact
-from hearth.text_cut import sentence_cut
+from hearth.text.text_cut import sentence_cut
 
 TEXT_CUT = 160  # characters of a long string in a record line
 LIST_SHOWN = 3  # names or values of a list before "and N more"

@@ -5,7 +5,7 @@ import re
 from hearth.engine.content import ContentNode, content_units, plain, readable_text
 from hearth.engine.extract.inline_text import BLOCK_TAGS
 from hearth.engine.extract.markdown_math import is_equation_table, is_math_node
-from hearth.ordinals import plain_ordinal
+from hearth.text.ordinals import plain_ordinal
 
 _ABBREVIATIONS = {"Mlle", "Mlles", "Mme", "Mmes", "Mgr", "Dr", "Drs", "No", "Nos", "Pr"}
 _CAPITAL = re.compile(r"(?<!\w)([A-Z])$")

@@ -19,8 +19,8 @@ from hearth.answers.passages.row_dates import (
 )
 from hearth.answers.passages.sentences import prose_parts
 from hearth.engine.content import word_count
-from hearth.period_text import MONTH, YEAR
 from hearth.search.words import tokens
+from hearth.text.period_text import MONTH, YEAR
 
 # Require a day (not a fiscal year, month label, release number or table of prices).
 _DATE = rf"{YEAR}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/{YEAR}"

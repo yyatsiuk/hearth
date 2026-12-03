@@ -7,7 +7,7 @@ from itertools import pairwise
 
 from hearth.engine.pdf.open_tables import Cell, line_cell
 from hearth.engine.pdf.structure import Line
-from hearth.period_text import DAY, PERIOD, QUALIFIER, YEAR
+from hearth.text.period_text import DAY, PERIOD, QUALIFIER, YEAR
 
 _AUX = re.compile(r"notes?|(?:percent(?:age)? )?change|\$ O/\(U\)|O/\(U\) %", re.I)
 _UNITS = re.compile(r"^\(?\$?\s*(?:amounts? |dollars? )?in (?:millions|billions|thousands)\b", re.I)

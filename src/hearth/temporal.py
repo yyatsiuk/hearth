@@ -7,9 +7,9 @@ from datetime import date, datetime, timedelta
 from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
-from hearth.article_datelines import article_date_text
 from hearth.engine.dates import month_number, parse_when, plausible
 from hearth.models import Document, SearchResult
+from hearth.text.article_datelines import article_date_text
 
 _YEAR = r"(?:19|20)[0-9]{2}"
 _MONTH = (

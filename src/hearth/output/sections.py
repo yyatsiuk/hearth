@@ -12,10 +12,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from hearth.caller import arg, words
-from hearth.match_text import compatible
 from hearth.models import Document
-from hearth.reference_names import signature_names
-from hearth.statute import heading_id
+from hearth.text.match_text import compatible
+from hearth.text.reference_names import signature_names
+from hearth.text.statute import heading_id
 
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
 _FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")

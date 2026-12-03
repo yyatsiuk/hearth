@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 
 from hearth.answers.data.dates import key_words
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 # British and American spellings of one field: "licence" asked of Crossref's `license`
 # (2026-11-26 real-task run). Applied to both sides, so a collision needs two real words.

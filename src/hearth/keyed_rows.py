@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _PARTS = re.compile(r"[;,]|\b(?:and|or|vs\.?|versus)\b", re.I)
 _WORD = re.compile(r"\w+(?:[-.'/\u2019]\w+)*")

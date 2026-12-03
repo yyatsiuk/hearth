@@ -31,7 +31,7 @@ from hearth.answers.passages.row_dates import (
     row_date,
 )
 from hearth.answers.passages.table_headers import cells
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _MIN_ROWS = 12  # past a short table of twelve lines, which shows whole (passage_row_keys.py)
 _NEWEST = 6  # rows shown for a latest value: the newest and a few before it to compare

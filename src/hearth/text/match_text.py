@@ -3,7 +3,7 @@
 import re
 from unicodedata import normalize
 
-from hearth.ordinals import plain_ordinal
+from hearth.text.ordinals import plain_ordinal
 
 # CH4 and m2 can find CH₄ and m². Preserve an index on a numeric base so 10⁷
 # cannot become the literal number 107 during lookup.

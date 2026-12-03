@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from hearth.engine.snapshot.model import Node, text_content, walk
-from hearth.statute import caption_level, heading_id
+from hearth.text.statute import caption_level, heading_id
 
 
 def paragraph_level(node: Node) -> int | None:

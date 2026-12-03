@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from hearth.period_text import QUALIFIER
+from hearth.text.period_text import QUALIFIER
 
 if TYPE_CHECKING:
     from hearth.answers.passages.blocks import Block

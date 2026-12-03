@@ -9,7 +9,7 @@ from hearth.answers.passages.unmatched import page_start
 from hearth.engine.content import word_count
 from hearth.output.sections import Section, sections
 from hearth.reading.continuation import full_requested
-from hearth.statute import grouped_sections, heading_id, requested
+from hearth.text.statute import grouped_sections, heading_id, requested
 
 _SUBSECTION = re.compile(r"^\s*\((?:[0-9]+|[a-z])\)", re.M)
 _NAVIGATION = re.compile(r"^[-*] \[Previous\b[^\n]+\n\s*[-*] \[Next\b", re.I | re.M)

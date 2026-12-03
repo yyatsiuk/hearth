@@ -23,9 +23,9 @@ from hearth.answers.passages.literal import asked_words
 from hearth.answers.passages.spelling import grouped_digits, substring_word
 from hearth.answers.passages.units import Unit, passages, units
 from hearth.answers.passages.value_runs import value_runs
-from hearth.match_text import compatible
 from hearth.search.features import quoted_phrases
 from hearth.search.words import WORD_OR_MARK, script_words, tokens
+from hearth.text.match_text import compatible
 
 # Split camel case before folding case. Word boundaries already separate dots and dashes.
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")

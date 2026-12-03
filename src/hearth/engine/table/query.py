@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from hearth.engine.table.bind import Binding, bindings
 from hearth.keyed_rows import parts
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")
 # Question syntax is not evidence from a cell: "is" matched "Santa Barbara Is."

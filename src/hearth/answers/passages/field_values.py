@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.match_text import compatible
+from hearth.text.match_text import compatible
 
 # A record states a price or a distance as the value itself ("$22,326", "46,691 mi."),
 # without the word the question used for it (cars.com results, 2026-11-25). Listing

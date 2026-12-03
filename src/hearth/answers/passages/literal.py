@@ -23,8 +23,8 @@ from hearth.answers.passages.spelling import (
 )
 from hearth.answers.passages.table_headers import NUMBER_CELL, cells
 from hearth.engine.text_price import shows_price
-from hearth.match_text import LINK_TARGET, compatible
 from hearth.search.words import WORD_OR_MARK
+from hearth.text.match_text import LINK_TARGET, compatible
 
 QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")

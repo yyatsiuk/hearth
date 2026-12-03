@@ -11,7 +11,7 @@ import re
 from calendar import month_abbr, month_name, monthrange
 
 from hearth.engine.dates import month_number
-from hearth.period_text import MONTH, YEAR
+from hearth.text.period_text import MONTH, YEAR
 
 type Key = tuple[int, int, int]
 
