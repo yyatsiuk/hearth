@@ -22,7 +22,7 @@ from hearth.daemon.schemas import BatchRequest
 from hearth.models import ScrapeOptions
 
 pytestmark = pytest.mark.browser
-MODE = "[connected_any_site]\nenabled = true\n"
+MODE = "[connected_any_site]\nenabled = true\nallow_protected = [\"127.0.0.1\"]\n"
 
 
 @pytest.fixture
