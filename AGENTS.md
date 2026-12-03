@@ -33,12 +33,17 @@ Measurements are in `docs/BENCHMARKS.md`.
 
 ## Where things are
 
+Production modules may import their own layer and lower layers.
+`tests/unit/test_import_layers.py` defines the layers and existing exceptions and uses `tests/support/import_graph.py` to reject new upward imports, cycles at import time and deferred imports that close a cycle.
+
 | Path | What lives there |
 |---|---|
 | `src/hearth/models.py` | The contracts: `Document`, `ScrapeOptions`, statuses, search and crawl results |
 | `ports.py` | The scrape engine, cache and gate interfaces |
+| `origin.py` | Connected URL normalization and the exact origins used to authorize browser reads |
 | `registry.py` | Loads the optional offer modules by name and registers their page readers |
 | `config/` | Settings, policy-file loading, and configuration used to identify a daemon |
+| `config/connected_browser/` | Per-site read limits, protected-host rules and the reviewed shop catalog, including `protected.toml` and `shops.toml` |
 | `src/hearth/engine/router.py` | The fetch ladder: cache, adapter, video, direct, browser, fallback |
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |
 | `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
@@ -47,13 +52,19 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |
 | `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
+| `engine/snapshot/dom.py` | Pure operations on snapshot nodes, including text extraction, flattening and revealable content |
 | `engine/document/` | Assembles a `Document` from a snapshot |
 | `engine/ladder/` | Fetch decisions, refusal handling and fallback |
 | `engine/extract/` | Page to main content to Markdown; pure functions |
+| `engine/html.py` | Public HTML fragments parsed into content nodes and Markdown |
+| `engine/extract/article_body.py` | Publisher markup that identifies the body of an article |
 | `engine/detect/` | Blocks, walls, error pages, paywall warnings |
+| `engine/detect/subscription.py` | Detects when the visible article ends at a subscription boundary |
+| `engine/detect/constants.py` | Teaser length threshold shared by detectors |
 | `engine/pdf/`, `engine/office/`, `engine/video/` | Readers for files and video |
 | `engine/table/` | Table detection, storage, query, export and scan workers |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
+| `engine/adapters/errors.py` | Endpoint failure shared by adapter readers and their dispatcher |
 | `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
 | `cache/` | SQLite cache, stored inputs and cache maintenance |
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
@@ -62,6 +73,7 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
 | `structured/tree.py` | Shared JSON and XML parser and field paths |
 | `text/` | Shared spelling, dates, address inference and text cutting |
+| `text/urls.py` | Scheme inference and HTTP URL canonicalization, including host, port and tracking-query handling |
 | `answers/data/` | Shapes, dates and field selection for a question about typed data |
 | `answers/data/json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
 | `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
@@ -72,11 +84,19 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
 | `engine/browser/passes.py`, `engine/browser/pass_use.py` | Store passes and apply them to a driven browser context |
 | `tools/` | Tool sets, schemas, reply types and error messages shared by clients and the daemon |
+| `tools/registration.py` | Decorators and managers that register MCP and CLI handlers |
+| `tools/service_errors.py` | Startup, transport and request errors shared by the daemon clients |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
 | `daemon/offer_*.py` | The offer families’ daemon-side readers, under one public read budget |
 | `offers/` | Priced offers and their tool definition and dispatch, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |
-| `connected_browser/` | Reads through the user's own signed-in Chrome (an extension and a native host): sites the user grants, or any unprotected site in any-site mode; off by default |
+| `offers/schema.py` | Offer kinds, topics and schema vocabulary shared by the CLI and tool |
+| `offers/tool.py` | Offer tool definition, dispatch by family and argument errors |
+| `offers/cars/contracts.py` | Car queries, providers, read callbacks and attributed evidence types |
+| `offers/cars/scheduler.py` | Per-request queue, host pacing, deadlines and read budgets |
+| `offers/cars/market_reads.py` | Selects and schedules market evidence for the car research paths |
+| `offers/cars/history/values.py` | Reads claim values and interprets dated auction facts |
+| `connected_browser/` | Extension and native host that read permitted pages through the user's own signed-in Chrome |
 | `changes/`, `engine/changes/` | Releases of a package or repository since a date, with their notes; the engine side reads registries and GitHub |
 | `fallback/` | Optional Firecrawl recovery and its credit ledger |
 | `evalkit/`, `evals/` | Eval runner, the cases, the accepted record, the search eval |
