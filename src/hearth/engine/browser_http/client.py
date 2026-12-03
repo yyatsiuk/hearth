@@ -18,9 +18,9 @@ from hearth.egress.dispatch import DISPATCH_HEADER, OriginDispatch
 from hearth.engine.browser_http.body import HeaderBody, HeadersComplete
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import DirectClient, RawResource, content_kind
-from hearth.engine.request_feedback import RequestFeedback
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import current_budget, network_slot
+from hearth.reading.request_feedback import RequestFeedback
 
 
 class BrowserHTTPClient(DirectClient):

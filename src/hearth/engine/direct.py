@@ -18,9 +18,9 @@ from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.engine.detect.verdict import detect
 from hearth.engine.inflate import REFUSED, Inflate, body_encoding
 from hearth.engine.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
-from hearth.engine.request_feedback import RequestFeedback
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.reading.request_budget import current_budget, dispatch_trace, network_slot
+from hearth.reading.request_feedback import RequestFeedback
 
 PDF_CAP = 50 * 1024 * 1024
 TEXT_CAP = 5 * 1024 * 1024

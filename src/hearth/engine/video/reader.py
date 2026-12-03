@@ -23,7 +23,6 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from hearth.egress.errors import EgressUnavailable
 from hearth.engine.direct import TEXT_CAP
 from hearth.engine.documents import stats
-from hearth.engine.request_feedback import RequestFeedback
 from hearth.engine.video.transcript import (
     Chapter,
     Cue,
@@ -36,6 +35,7 @@ from hearth.engine.video.transcript import (
 from hearth.models import BlockInfo, Document, Status
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import current_budget, network_slot, request_deadline
+from hearth.reading.request_feedback import RequestFeedback
 from hearth.worker_process import worker_output
 
 log = logging.getLogger(__name__)
