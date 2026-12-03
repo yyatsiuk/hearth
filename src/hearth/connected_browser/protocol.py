@@ -5,8 +5,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, TypeAdapter, field_validator
 
-from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.models import Frozen
+from hearth.origin import normalize_connected_url, normalize_origin
 
 MAX_WIRE_BYTES = 16 * 1024 * 1024
 EXTENSION_ID = "lohdnmdblhefccmhplgieblkhpcegohe"

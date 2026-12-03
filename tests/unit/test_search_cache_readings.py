@@ -15,6 +15,7 @@ from hearth.egress.context import route_scope
 from hearth.models import PageRead, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
+from hearth.search.health import status as search_status
 from tests.support.fake_engine import page
 from tests.unit.test_fallback_policy import public_dns
 from tests.unit.test_fallback_router import Provider, Reader
@@ -132,7 +133,7 @@ async def test_failed_batch_item_has_error_status() -> None:
         (result,) = await client.batch_search((QUERY,))
     finally:
         await client.close()
-    assert result.failed and result.status == "error"
+    assert result.failed and search_status(result) == "error"
     assert result.error and "RuntimeError" in result.error and "private fixture" not in result.error
     assert result.warnings == (result.error,)
 

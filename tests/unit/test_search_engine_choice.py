@@ -13,6 +13,7 @@ from hearth.config import SearchSettings, Settings, hearth_home
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
+from hearth.search.health import degraded
 from hearth.search.output import render_search, render_search_json
 from hearth.search.ranker import model_for_choice, packaged_model
 
@@ -76,7 +77,7 @@ async def test_cached_search_and_script_route_follow_current_choice(tmp_path: Pa
         installed.remove("yandex")
         now = await client.search("guide")
         assert set(asked) == {"one", "two"} and not now.cached
-        assert not now.degraded and not now.warnings
+        assert not degraded(now) and not now.warnings
         assert "Engine health · off by choice: yandex" in evidence_health(now)
         assert {e.name for e in now.engines} == {"one", "two"}
         assert "off by choice: yandex" in render_search(now).splitlines()[-1]

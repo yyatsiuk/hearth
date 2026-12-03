@@ -29,9 +29,9 @@ from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.output.warning_text import marked_incomplete
-from hearth.policy.gate import normalize_url
 from hearth.reading.focus import PDF_SEARCH, searching_pdf
 from hearth.shopping import STOCK_TTL_S, stock_bearing
+from hearth.text.urls import normalize_url
 
 type Table = Literal["documents", "searches"]
 # 4: PDFs cached before open tables and scripts were kept would stay flattened for a week.
@@ -103,10 +103,10 @@ _READER_FILES = (
     "engine/browser/ad_hosts.txt",
     "engine/extract/footer_phrases.txt",
     "engine/detect/verification_phrases.txt",
-    "connected_browser/catalog.py",
+    "config/catalog.py",
     "connected_browser/identity_markers.py",
     "connected_browser/identity.toml",
-    "connected_browser/shops.toml",
+    "config/shops.toml",
     "cache/inputs.py",
     "tools/caller.py",
     "answers/data/dates.py",

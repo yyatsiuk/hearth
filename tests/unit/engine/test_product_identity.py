@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.connected_browser import catalog
+from hearth.config import catalog
 from hearth.connected_browser.protocol import Capture
 from hearth.connected_browser.reader import document_from_capture
 from hearth.engine.direct.client import RawResource

@@ -4,9 +4,7 @@ import ipaddress
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-import httpx
-
-from hearth.policy.gate import normalize_url
+from hearth.text.urls import normalize_url
 
 _UNSAFE_PORTS = {
     1719,
@@ -31,6 +29,8 @@ _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
 
 def _ascii_host_url(value: str) -> str:
+    import httpx  # noqa: PLC0415 - only when validating a connected URL
+
     if any(ord(char) < 32 or ord(char) == 127 for char in value) or "\\" in value:
         raise ValueError
     original = urlsplit(value)
@@ -54,6 +54,8 @@ def _ascii_host_url(value: str) -> str:
 
 def normalize_connected_url(value: str) -> str:
     """Normalize an absolute read URL, retaining meaningful path/query bytes."""
+    import httpx  # noqa: PLC0415 - keep settings discovery transport-free
+
     try:
         if not isinstance(value, str) or not 1 <= len(value) <= 8192:
             raise ValueError

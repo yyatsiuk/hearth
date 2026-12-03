@@ -26,6 +26,7 @@ from hearth.engine.http_first.record import HostRecords
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
+from hearth.search.health import coverage_issues, degraded
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup.agents import pinned_set, registered_tool_sets
 from hearth.setup.files import docker_problem
@@ -451,10 +452,10 @@ async def _search_check(
                     Check(
                         name="Web search",
                         passed=bool(result.results),
-                        warning=bool(result.results) and result.degraded,
+                        warning=bool(result.results) and degraded(result),
                         detail=(
-                            "Limited search coverage: " + "; ".join(result.coverage_issues) + "."
-                            if result.results and result.degraded
+                            "Limited search coverage: " + "; ".join(coverage_issues(result)) + "."
+                            if result.results and degraded(result)
                             else "Sample query returned results"
                             if result.results
                             else "No results. Run hearth doctor --verbose for engine failures."

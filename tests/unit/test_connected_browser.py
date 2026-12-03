@@ -15,7 +15,6 @@ from hearth.config import HostPolicy, Settings
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import stage_path
 from hearth.connected_browser.lease import Ended
-from hearth.connected_browser.origins import normalize_connected_url
 from hearth.connected_browser.protocol import (
     Authorize,
     BuildReport,
@@ -29,6 +28,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
+from hearth.origin import normalize_connected_url
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from hearth.policy.gate import normalize_url
+from hearth.text.urls import normalize_url
 
 DUCKDUCKGO = "duckduckgo web"
 DUCKDUCKGO_PLAIN = "duckduckgo plain"  # see collect.py

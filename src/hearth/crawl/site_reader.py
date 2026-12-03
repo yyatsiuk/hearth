@@ -16,11 +16,12 @@ import httpx
 from hearth.crawl.sitemap_parse import SitemapRead, SitemapStream
 from hearth.egress.http import BODY_RULES, BodyRules, BoundedTransport
 from hearth.egress.transport import RoutedTransport, check_response_peer
-from hearth.policy.gate import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.reading.request_budget import dispatch_trace, network_slot
 from hearth.request_context import discovery_file
+from hearth.text.urls import normalize_url
 
 __all__ = ["Fetch", "SiteReader", "normal_links", "same_site", "site_url"]
 

@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from urllib.parse import parse_qs, urlsplit
 
-from hearth.connected_browser.catalog import product_target, public_shop
+from hearth.config.catalog import product_target, public_shop
 from hearth.engine.extract.page_completeness import visible
 from hearth.engine.extract.product.price import labelled_price, money, split_price
 from hearth.engine.snapshot.dom import text_content, with_children

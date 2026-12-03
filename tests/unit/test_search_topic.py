@@ -15,6 +15,7 @@ from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
 from hearth.search.fusion import EngineList
+from hearth.search.health import degraded
 from hearth.search.output import render_batch_search, render_search
 from hearth.search.parsing import RawResult
 from hearth.search.topic import content_terms, off_topic_engines
@@ -188,7 +189,7 @@ async def test_short_search_without_a_failure_reports_off_topic_engine_in_health
         await client.close()
 
     assert [r.engines for r in response.results] == [("a",), ("c",), ("a",), ("a",)]
-    assert not response.degraded
+    assert not degraded(response)
     assert "b: off-topic for this query; a: ok; c: ok" in render_search(response, 1000)
 
 
@@ -282,7 +283,7 @@ async def test_all_on_topic_search_is_byte_identical() -> None:
     finally:
         await client.close()
 
-    assert not response.warnings and not response.degraded
+    assert not response.warnings and not degraded(response)
     rendered = render_search(response)
     match = re.search(r"token=([0-9a-f]{32})", rendered)
     assert match

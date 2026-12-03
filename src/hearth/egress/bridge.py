@@ -28,9 +28,10 @@ from hearth.egress.selection import (
     resolve_target,
 )
 from hearth.egress.tunnel import DownstreamClosed, open_tunnel, relay
-from hearth.policy.gate import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.request_context import Job, current_job, request_scope
+from hearth.text.urls import normalize_url
 
 log = logging.getLogger(__name__)
 

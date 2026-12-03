@@ -18,7 +18,7 @@ an article naming a city, a venue, a listing's address or a job's location stay.
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from hearth.connected_browser.catalog import (
+from hearth.config.catalog import (
     place_listing,
     place_markers,
     public_listing,

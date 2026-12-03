@@ -7,7 +7,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from hearth.connected_browser.catalog import product_target, search_target, shop_layout
+from hearth.config.catalog import product_target, search_target, shop_layout
+from hearth.origin import normalize_origin
 
 CHECK_LIMIT_STEP = (
     "Add [[connected_read_limits]], [[connected_product_pages]] or [[connected_shops]] "
@@ -31,8 +32,6 @@ class _OriginLimit(BaseModel):
     @field_validator("origin")
     @classmethod
     def exact_origin(cls, value: str) -> str:
-        # The URL normalizer imports the policy gate which imports Settings.
-        from hearth.connected_browser.origins import normalize_origin  # noqa: PLC0415
 
         if normalize_origin(value) != value:
             raise ValueError("Use an exact canonical HTTP(S) origin without a path")

@@ -1,6 +1,9 @@
 """Infer the scheme of a web address entered by a caller."""
 
+import ipaddress
 import re
+from contextlib import suppress
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
@@ -31,3 +34,36 @@ def with_https(value: str) -> str:
     if host and not (last.isalpha() or last.startswith("xn--") or _IPV4.fullmatch(host)):
         return value
     return "https://" + value
+
+
+def normalize_url(url: str, *, keep_query: bool = False) -> str:
+    """Canonicalise HTTP URLs without reordering or re-encoding meaningful queries."""
+    if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:
+        raise ValueError("URL contains control characters or a backslash")
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Only absolute http and https URLs are allowed")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("URLs with credentials are not allowed")
+    host = parsed.hostname.rstrip(".").encode("idna").decode("ascii").lower()
+    # DNS names retain their IDNA form; IP rules use canonical literals.
+    with suppress(ValueError):
+        host = str(ipaddress.ip_address(host))
+    if "%" in host or any(c.isspace() for c in host):
+        raise ValueError("Invalid host")
+    authority = f"[{host}]" if ":" in host else host
+    port = parsed.port
+    if port is not None and (parsed.scheme.lower(), port) not in (("http", 80), ("https", 443)):
+        authority += f":{port}"
+    # Tracking fields identify visitors, not page content; preserve other query bytes.
+    query = (
+        parsed.query
+        if keep_query
+        else "&".join(part for part in parsed.query.split("&") if part and not _tracking(part))
+    )
+    return urlunsplit((parsed.scheme.lower(), authority, parsed.path or "/", query, ""))
+
+
+def _tracking(part: str) -> bool:
+    key = unquote_plus(part.split("=", 1)[0]).lower()
+    return key.startswith("utm_") or key in {"fbclid", "gclid", "mc_cid", "mc_eid"}

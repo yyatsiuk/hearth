@@ -33,9 +33,9 @@ from hearth.engine.detect.checks import CHECK_CLEARS_S
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.models import Diagnostics, Document, ScrapeOptions
-from hearth.policy.gate import normalize_url
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
+from hearth.text.urls import normalize_url
 
 log = logging.getLogger(__name__)
 

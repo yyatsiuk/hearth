@@ -19,8 +19,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from hearth.config import CacheSettings, hearth_home
 from hearth.egress.context import cache_partition
 from hearth.models import ScrapeOptions
-from hearth.policy.gate import normalize_url
 from hearth.ports import Gatekeeper
+from hearth.text.urls import normalize_url
 
 log = logging.getLogger(__name__)
 # "zip" is a zipped data file: a CSV with its side files (FAOSTAT's bulk downloads);

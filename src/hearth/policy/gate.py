@@ -7,10 +7,10 @@ import random as random_module
 import socket
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
 from functools import partial
-from urllib.parse import unquote_plus, urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from hearth.config import HostPolicy, PolicyError, Settings
 from hearth.policy.host_order import Waiter, goes_later
@@ -25,6 +25,7 @@ from hearth.request_context import (
     host_place,
     urgent,
 )
+from hearth.text.urls import normalize_url
 
 logger = logging.getLogger(__name__)
 _random = random_module.SystemRandom().random
@@ -39,39 +40,6 @@ PRIVATE_ADDRESS_GUIDANCE = (
 # can be no fresher than our check was before; connected addresses are still verified.
 _ANSWER_REUSE_S = 5.0
 _ANSWER_LIMIT = 512
-
-
-def normalize_url(url: str, *, keep_query: bool = False) -> str:
-    """Canonicalise HTTP URLs without reordering or re-encoding meaningful queries."""
-    if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:
-        raise ValueError("URL contains control characters or a backslash")
-    parsed = urlsplit(url)
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
-        raise ValueError("Only absolute http and https URLs are allowed")
-    if parsed.username is not None or parsed.password is not None:
-        raise ValueError("URLs with credentials are not allowed")
-    host = parsed.hostname.rstrip(".").encode("idna").decode("ascii").lower()
-    # DNS names retain their IDNA form; IP rules use canonical literals.
-    with suppress(ValueError):
-        host = str(ipaddress.ip_address(host))
-    if "%" in host or any(c.isspace() for c in host):
-        raise ValueError("Invalid host")
-    authority = f"[{host}]" if ":" in host else host
-    port = parsed.port
-    if port is not None and (parsed.scheme.lower(), port) not in (("http", 80), ("https", 443)):
-        authority += f":{port}"
-    # Tracking fields identify visitors, not page content; preserve other query bytes.
-    query = (
-        parsed.query
-        if keep_query
-        else "&".join(part for part in parsed.query.split("&") if part and not _tracking(part))
-    )
-    return urlunsplit((parsed.scheme.lower(), authority, parsed.path or "/", query, ""))
-
-
-def _tracking(part: str) -> bool:
-    key = unquote_plus(part.split("=", 1)[0]).lower()
-    return key.startswith("utm_") or key in {"fbclid", "gclid", "mc_cid", "mc_eid"}
 
 
 async def resolve_host(host: str) -> tuple[str, ...]:

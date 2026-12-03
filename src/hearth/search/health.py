@@ -1,6 +1,7 @@
 """Judge the coverage of the listings that survive filtering, deduplication and the limit."""
 
 import unicodedata
+from typing import Literal
 
 from hearth.models import EngineHealth, SearchResponse
 from hearth.search.result_copies import page_key
@@ -94,3 +95,13 @@ def coverage_issues(response: SearchResponse) -> tuple[str, ...]:
             f"all requested engines with measured coverage for this script failed ({names})"
         )
     return tuple(issues)
+
+
+def degraded(response: SearchResponse) -> bool:
+    return bool(coverage_issues(response))
+
+
+def status(response: SearchResponse) -> Literal["error", "empty", "degraded", "ok"]:
+    if response.failed:
+        return "error"
+    return ("degraded" if degraded(response) else "ok") if response.results else "empty"

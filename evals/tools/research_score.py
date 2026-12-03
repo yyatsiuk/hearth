@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from hearth.policy.gate import normalize_url
 from hearth.search.parsing import plain_words
+from hearth.text.urls import normalize_url
 
 
 @dataclass(frozen=True)

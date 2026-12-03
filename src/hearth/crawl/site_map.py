@@ -15,10 +15,10 @@ from hearth.crawl.sitemaps import (
     under,
 )
 from hearth.models import Document, MapReport
-from hearth.policy.gate import normalize_url
 from hearth.ports import ScrapeEngine
 from hearth.reading.pages import scrape_page
 from hearth.request_context import map_landing
+from hearth.text.urls import normalize_url
 
 __all__ = ["map_report", "map_site"]
 

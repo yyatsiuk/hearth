@@ -10,9 +10,10 @@ from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
 from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document, ScrapeOptions
-from hearth.policy.gate import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate
 from hearth.ports import DocumentCache, Gatekeeper
 from hearth.reading.request_budget import request_deadline
+from hearth.text.urls import normalize_url
 
 # Firecrawl answered in 8-18 s when it was used. A call cut off by the request deadline
 # is charged and returns nothing, so none starts with less time left than this.

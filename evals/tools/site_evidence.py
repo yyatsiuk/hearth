@@ -40,6 +40,7 @@ from hearth.answers.evidence.compose import render
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.schemas import SearchRequest
 from hearth.models import SearchOptions, SearchResponse
+from hearth.search.health import degraded
 
 QUESTIONS = Path(__file__).resolve().parents[1] / "site" / "questions.jsonl"
 MAX_CHARS, PAGES, WAIT_S, SEARCH_GAP_S = 4000, 5, 6.0, 3.2
@@ -110,7 +111,7 @@ async def ask(
         await asyncio.sleep(max(0.0, last[0] + SEARCH_GAP_S - time.monotonic()))
         last[0] = time.monotonic()
         stored = await client.search(request)
-        if stored.degraded:
+        if degraded(stored):
             print("degraded search: waiting five minutes", flush=True)
             await asyncio.sleep(300)
     searched = time.monotonic()
@@ -149,7 +150,7 @@ def row(question: dict, response: SearchResponse, documents: tuple, reply: str) 
         ),
         "answer_in_reply": present(reply, question["answer"]),
         "answer_in_read_pages": any(present(d.markdown, question["answer"]) for d in read_ok),
-        "degraded": response.degraded,
+        "degraded": degraded(response),
     }
 
 

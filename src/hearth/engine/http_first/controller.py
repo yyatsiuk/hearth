@@ -25,7 +25,6 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from hearth.config import HTTPFirstSettings, Settings
-from hearth.connected_browser.origins import normalize_origin
 from hearth.egress.context import current_trace, route_scope
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.direct.client import DirectClient, RawResource, looks_direct
@@ -58,6 +57,7 @@ from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder.still_loading import still_loading
 from hearth.models import Document, ScrapeOptions
+from hearth.origin import normalize_origin
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline

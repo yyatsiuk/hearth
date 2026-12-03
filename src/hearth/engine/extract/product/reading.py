@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from hearth.connected_browser.catalog import public_product, public_shop
+from hearth.config.catalog import public_product, public_shop
 from hearth.engine.archive import wayback
 from hearth.engine.content import plain
 from hearth.engine.extract.product.data import Item, ProductData, objects, product_data, scalar

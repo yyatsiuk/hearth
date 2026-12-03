@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from hearth.connected_browser.catalog import public_listing, public_shop
+from hearth.config.catalog import public_listing, public_shop
 from hearth.engine.adapters.github_repo import reading as repository_reading
 from hearth.engine.adapters.github_tree import reading as folder_reading
 from hearth.engine.content import content_units, readable_text

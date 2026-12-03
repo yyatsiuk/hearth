@@ -24,10 +24,11 @@ from hearth.crawl.walk import (
 from hearth.engine.router import Engine
 from hearth.models import CrawlOptions, CrawlPage, CrawlResult, Document
 from hearth.output.render import allowed_roots, claim_directory, resolve_output, write_index
-from hearth.policy.gate import PolicyGate, normalize_url
+from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.reading.pages import scrape_page
 from hearth.request_context import request_scope
+from hearth.text.urls import normalize_url
 
 __all__ = [
     "CrawlContext",

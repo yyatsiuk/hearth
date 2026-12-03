@@ -31,6 +31,7 @@ from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.forms import EngineOutcome as EngineOutcome
 from hearth.search.forms import engine_lists, form_health, has_site_results, topicality
 from hearth.search.fusion import EngineList, FusedResult, fuse
+from hearth.search.health import degraded
 from hearth.search.listing_filters import final_filter_notes, restrict_time, site_listings
 from hearth.search.parsing import (
     ConfigPayload,
@@ -184,7 +185,7 @@ class SearxngClient:
         response = final_filter_notes(response.for_limit(options.max_results), options)
         if warning := listing_word_warning(query, response.results):
             response = response.model_copy(update={"warnings": (*response.warnings, warning)})
-        if response.topic_notes and response.degraded:
+        if response.topic_notes and degraded(response):
             response = response.model_copy(
                 update={"warnings": (*response.topic_notes, *response.warnings)}
             )

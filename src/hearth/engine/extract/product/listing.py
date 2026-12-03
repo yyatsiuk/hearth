@@ -2,7 +2,7 @@
 
 from urllib.parse import urljoin, urlsplit
 
-from hearth.connected_browser.catalog import product_target
+from hearth.config.catalog import product_target
 from hearth.engine.extract.product.fulfillment import label, location_line, shown
 from hearth.engine.extract.product.price import money, split_price
 from hearth.engine.extract.product.reading import literal
