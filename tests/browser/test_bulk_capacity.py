@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from hearth.engine.browser import ChromeManager
+from hearth.engine.browser.driver import ChromeManager
 
 pytestmark = pytest.mark.browser
 

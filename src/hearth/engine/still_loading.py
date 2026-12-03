@@ -13,7 +13,7 @@ from typing import Literal
 
 from playwright.async_api import Error, Page
 
-from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.documents import from_snapshot
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.snapshot.model import PageSnapshot, capture

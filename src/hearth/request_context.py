@@ -83,7 +83,7 @@ def original_public(redirect_allowed: Callable[[str], bool]) -> Iterator[None]:
 
 # True for a read that needs only what a page shows once it is still: the pages a deep
 # search reads to order its results. Such a read skips the scroll pass, does not wait out a
-# challenge, and is not written to the page cache (engine/settle.py, engine/router.py).
+# challenge, and is not written to the page cache (engine/browser/settle.py, engine/router.py).
 glancing: ContextVar[bool] = ContextVar("hearth_glancing", default=False)
 
 

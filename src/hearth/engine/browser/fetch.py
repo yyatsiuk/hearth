@@ -19,9 +19,9 @@ from hearth.egress.bridge import ProxyBridge
 from hearth.egress.browser import BrowserRouting
 from hearth.egress.errors import EgressUnavailable, OriginRefused
 from hearth.engine.ad_hosts import AdBlock
-from hearth.engine.browser import _bounded_close, _finish_cleanup
-from hearth.engine.browser_attachments import PendingAttachments
-from hearth.engine.cdp_targets import Session, TargetGuard
+from hearth.engine.browser.attachments import PendingAttachments
+from hearth.engine.browser.cdp_targets import Session, TargetGuard
+from hearth.engine.browser.driver import _bounded_close, _finish_cleanup
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.request_feedback import RequestFeedback

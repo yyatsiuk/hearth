@@ -37,7 +37,7 @@ from hearth.connected_browser.protocol import (
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
-from hearth.engine.browser import _finish_cleanup
+from hearth.engine.browser.driver import _finish_cleanup
 from hearth.engine.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy.gate import PolicyGate

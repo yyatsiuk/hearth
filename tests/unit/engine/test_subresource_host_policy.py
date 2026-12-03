@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from hearth.config import HostPolicy, PolicySettings, Settings
-from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.browser.fetch import BrowserFetch
 from hearth.policy.gate import PolicyGate
 
 

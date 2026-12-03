@@ -499,7 +499,7 @@ font-size, font-weight, white-space` and DOM rects, decoded into frozen `Node(ta
 text, rect, styles, children, shadow_root, frame_url, input_value)`; `rect` is `None` for a
 node with no layout box. It records URL, status, headers, title and capture time, and is
 stored as zstd JSON. The reply is read from Playwright's implementation object
-(`engine/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
+(`engine/browser/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
 
 ### Distill
 
@@ -1320,7 +1320,7 @@ to `/v1/evidence-read` (`answers.evidence.client.search_and_read`).
 
 Results of one call can share a host, and a request waits at the gate's admission
 (`policy/gate.py`) and, for a render, at the host's turn to open a Chrome page
-(`engine/browser_queue.py`). Both used to serve requests first come, first served, so a
+(`engine/browser/queue.py`). Both used to serve requests first come, first served, so a
 lower-ranked page or a spare took the host's start while a better-ranked page timed out. Now
 a call's requests to one host go in key order (`policy/host_order.py`): by rank, primary listings
 first; a render goes after the call's other requests of that host while a plain reading may
@@ -1440,8 +1440,8 @@ the tools under `evals/tools`.
 src/hearth/
   models.py            contracts: ScrapeOptions, Document, SearchResult, ...
   config/                settings and paths
-  engine/              router, browser, settle, snapshot, distill, markdown, detect,
-                       direct, pdf, http_first/, browser_recovery/, recovery/, adapters/
+  engine/                router.py, browser/, snapshot/, extract/, detect/, table/, pdf/, office/, video/,
+                         direct.py, http_first/, browser_recovery/, recovery/, adapters/
   policy/, egress/       host policy, pacing, the private-network guard, routes
   cache/                 SQLite cache
   search/              SearXNG client, fusion, the learned ranker, deep-search reads

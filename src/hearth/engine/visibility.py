@@ -10,7 +10,7 @@ from typing import Any
 
 from playwright.async_api import Error
 
-from hearth.engine.cdp_reply import send_unwrapped
+from hearth.engine.browser.cdp_reply import send_unwrapped
 from hearth.engine.reader_world import ReaderWorld
 from hearth.engine.snapshot.articles import ArticleHistory, remember_articles
 from hearth.engine.snapshot.model import STYLES, _Nodes, _RawSnapshot, decode_snapshot

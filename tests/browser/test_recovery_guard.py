@@ -14,9 +14,9 @@ from tests.support.probe_site import serve
 
 from hearth.config import HostPolicy, Settings, SettleSettings, paths
 from hearth.egress.errors import EgressUnavailable
+from hearth.engine.browser.settle import SettleResult
 from hearth.engine.browser_recovery import reader as probe
 from hearth.engine.browser_recovery.browser import RecoveryBrowser, open_recovery_browser
-from hearth.engine.settle import SettleResult
 from hearth.engine.snapshot.model import PageSnapshot
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate

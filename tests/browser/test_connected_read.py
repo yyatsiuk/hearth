@@ -32,7 +32,7 @@ from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, stop_daemon
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.browser import ChromeManager
+from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.snapshot.model import STYLES
 from hearth.models import Document, ScrapeOptions
 from hearth.output.render import render_document

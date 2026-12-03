@@ -11,7 +11,7 @@ from playwright._impl.cdp_session import CDPSession as CDPSessionImpl
 from playwright.async_api import CDPSession
 
 from hearth.engine import visibility
-from hearth.engine.cdp_reply import send_unwrapped
+from hearth.engine.browser.cdp_reply import send_unwrapped
 from hearth.engine.snapshot import model as snapshot
 from hearth.engine.visibility import RevealTracker
 

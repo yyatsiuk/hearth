@@ -5,7 +5,7 @@ import logging
 
 from playwright.async_api import CDPSession
 
-from hearth.engine import browser
+from hearth.engine.browser import driver as browser
 
 log = logging.getLogger(__name__)
 

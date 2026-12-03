@@ -32,7 +32,7 @@ async def worker_output(
         return process.returncode, output
     except BaseException:
         # A client on the normal verifier path does not need the browser teardown module.
-        from hearth.engine.browser import _finish_cleanup  # noqa: PLC0415
+        from hearth.engine.browser.driver import _finish_cleanup  # noqa: PLC0415
 
         await _finish_cleanup(_stop(spawn, reply))
         raise
@@ -94,7 +94,7 @@ async def _group_output(command: tuple[str, ...], payload: bytes | None) -> tupl
             while leader.status() != psutil.STATUS_ZOMBIE:  # noqa: ASYNC110 - non-reaping probe
                 await asyncio.sleep(0.01)
         finally:
-            from hearth.engine.browser import _finish_cleanup  # noqa: PLC0415
+            from hearth.engine.browser.driver import _finish_cleanup  # noqa: PLC0415
 
             await _finish_cleanup(_stop_group(spawn))
         assert process.returncode is not None

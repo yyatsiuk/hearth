@@ -11,7 +11,7 @@ from functools import partial
 
 import httpx
 
-from hearth.engine.browser import _finish_cleanup
+from hearth.engine.browser.driver import _finish_cleanup
 from hearth.policy.gate import Resolver, resolve_host
 from hearth.ports import Gatekeeper
 

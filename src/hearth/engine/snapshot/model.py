@@ -15,8 +15,8 @@ import zstandard
 from playwright.async_api import CDPSession, Frame, Page, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from hearth.engine.cdp_reply import send_unwrapped
-from hearth.engine.numeric_settle import NumberReading
+from hearth.engine.browser.cdp_reply import send_unwrapped
+from hearth.engine.browser.numeric_settle import NumberReading
 from hearth.engine.selection_values import input_kind, input_value
 from hearth.engine.snapshot.articles import ArticleHistory, restore_articles
 from hearth.engine.snapshot.deferred import restore_hidden_styles

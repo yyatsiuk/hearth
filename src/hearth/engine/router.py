@@ -42,18 +42,19 @@ from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
-from hearth.engine.browser import ChromeManager
-from hearth.engine.browser_attachments import PendingAttachments
-from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.browser.attachments import PendingAttachments
+from hearth.engine.browser.driver import ChromeManager
+from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.browser.queue import BrowserQueue
+from hearth.engine.browser.settle import settle
+from hearth.engine.browser.tables import capture_table_rows
 from hearth.engine.browser_http.controller import BrowserHTTP
-from hearth.engine.browser_queue import BrowserQueue
 from hearth.engine.browser_recovery.controller import (
     BrowserRecovery,
     failed_recovery,
     same_with_recovery,
     with_failed_recovery,
 )
-from hearth.engine.browser_tables import capture_table_rows
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import archived_check, passable, with_unlock_hint
@@ -73,7 +74,6 @@ from hearth.engine.recovery import routes as recovery
 from hearth.engine.refusal_exit import read_at_once
 from hearth.engine.resources import from_raw
 from hearth.engine.served_html import read_served
-from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.signed_in import SignedIn, after_check, noted

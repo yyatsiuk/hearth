@@ -2,7 +2,7 @@
 
 An `evidence` call reads several results, and some share a host. Every request of a page
 waits at two per-host queues: the gate's admission (`policy.py`) and, for a render, the
-turn to open a Chrome page for the host (`engine/browser_queue.py`). Without an order a
+turn to open a Chrome page for the host (`engine/browser/queue.py`). Without an order a
 lower-ranked page that asked first held the host while a better-ranked one waited: on
 2026-11-26 an agent's call left `[1] www.edmunds.com` with 5.9 s of reader wait behind a
 render of `[3]` that was itself waiting for admission.
