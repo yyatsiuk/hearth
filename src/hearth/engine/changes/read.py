@@ -20,7 +20,8 @@ from pydantic import ValidationError
 from hearth.changes.changelog import Changelog, sections
 from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Target
 from hearth.egress.context import cache_partition, route_partition
-from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
+from hearth.engine.adapters.errors import AdapterEndpointError
+from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.changes.assemble import Notes, github_report, registry_report, start_of
 from hearth.engine.changes.changelogs import FILE_CAP, FileResult, expand
 from hearth.engine.changes.indexes import (

@@ -16,7 +16,8 @@ from hearth.engine import Engine
 from hearth.engine.adapters import official
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown
-from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext, fetch
+from hearth.engine.adapters.errors import AdapterEndpointError
+from hearth.engine.adapters.fetch import FetchContext, fetch
 from hearth.engine.adapters.official_data import bls
 from hearth.engine.adapters.official_text import label, pubmed
 from hearth.engine.adapters.official_urls import Record, target

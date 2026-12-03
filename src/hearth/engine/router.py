@@ -34,7 +34,8 @@ from hearth.egress.selection import selected_route_name
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import AdapterCapture, native_view
 from hearth.engine.adapters.cooldown import EndpointCooldown
-from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
+from hearth.engine.adapters.errors import AdapterEndpointError
+from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_urls import target as official_target
