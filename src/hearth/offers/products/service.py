@@ -113,7 +113,7 @@ def _outcome(
 async def _stage(
     queue: _Queue, read: Read, targets: tuple[ReadTarget, ...]
 ) -> list[tuple[ReadTarget, Document | None, Coverage]]:
-    """Two hosts at a time, each host spaced and capped as a car call is (cars/service)."""
+    """Two hosts at a time, each host spaced and capped as a car call is (cars/scheduler.py)."""
     done: list[tuple[ReadTarget, Document | None, Coverage]] = []
     pending = list(targets)
     while pending:

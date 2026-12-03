@@ -1,4 +1,4 @@
-"""Schedule bounded public evidence reads and analyze only attributed observations."""
+"""Route car research queries and assemble reports from attributed observations."""
 
 import asyncio
 from typing import TYPE_CHECKING

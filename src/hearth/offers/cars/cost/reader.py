@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 # the client's 130 s deadline (daemon/batch_protocol.BATCH_REPLY_TIMEOUT_S).
 READS_S = 100
 REPLY_S = 115
-# A second read of one publisher waits, as a car call does (cars/service._SPACING_S).
+# A second read of one publisher waits, as a car call does (cars/scheduler._SPACING_S).
 _SPACING_S = 3.0
 
 

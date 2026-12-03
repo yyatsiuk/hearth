@@ -239,7 +239,6 @@ class MCPSettings(_Section):
 
 
 def _exact_origins(values: tuple[str, ...]) -> tuple[str, ...]:
-
     for value in values:
         if normalize_origin(value) != value:
             raise ValueError("Use a canonical HTTP(S) origin with no trailing slash or path")

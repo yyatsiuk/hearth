@@ -1,4 +1,4 @@
-"""Infer the scheme of a web address entered by a caller."""
+"""Infer schemes for user-entered addresses and canonicalize HTTP URLs."""
 
 import ipaddress
 import re

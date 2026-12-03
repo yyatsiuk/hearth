@@ -14,7 +14,7 @@ from hearth.offers.cars.service import research
 
 @pytest.fixture(autouse=True)
 def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A second read of one host waits 3 s (cars/service.py). These tests check which
+    """A second read of one host waits 3 s (cars/scheduler.py). These tests check which
     rows are kept."""
     monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0.0)
 

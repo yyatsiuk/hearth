@@ -31,7 +31,7 @@ from hearth.tools.reply import ReplyCall
 
 @pytest.fixture(autouse=True)
 def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A second read of one host waits 3 s (cars/service.py). These tests check the fair
+    """A second read of one host waits 3 s (cars/scheduler.py). These tests check the fair
     price, not that gap."""
     monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0.0)
     monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0.0)
