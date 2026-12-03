@@ -173,11 +173,6 @@ def drop_superseded[T](
     return kept, len(items) - len(kept)
 
 
-def is_patch(version: str) -> bool:
-    """1.2.3 is a patch; 1.2.0, 1.2 and 2.0.0 are minor or major releases."""
-    return any(numbers(version)[2:])
-
-
 def release_groups(
     kinds: Mapping[int, ReleaseKind],
 ) -> tuple[int, list[int], list[int], list[int], list[int]]:
