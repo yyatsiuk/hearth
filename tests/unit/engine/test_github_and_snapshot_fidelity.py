@@ -1,7 +1,9 @@
 import base64
+import json
 from dataclasses import replace
 
 import pytest
+from pydantic import ValidationError
 
 from hearth.engine.adapters.github import parse_readme, target
 from hearth.engine.distill import distill
@@ -55,3 +57,22 @@ def test_snapshot_replays_deep_supported_dom_and_rejects_excessive_nesting() -> 
         root = Node("div", children=(root,))
     with pytest.raises(ValueError, match="nesting limit"):
         replace(snapshot, root=root)
+
+
+def test_stored_child_fields_remain_validated_with_old_capture_defaults() -> None:
+    snapshot = PageSnapshot("page", "page", Node("p", children=(Node("input"),)))
+    data = json.loads(snapshot.to_json())
+    child = data["root"]["children"][0]
+    del child["backend_node_id"], child["was_visible"]
+    child["rect"] = ["1", "2", "3", "4"]
+    restored = PageSnapshot.from_json(json.dumps(data)).root.children[0]
+    assert restored.rect == Rect(1, 2, 3, 4)
+    assert not restored.was_visible and restored.backend_node_id is None
+    for invalid in ({"extra": True}, {"tag": 7}, {"attrs": {"broken": []}}, {"rect": [1, 2]}):
+        data["root"]["children"] = [child | invalid]
+        with pytest.raises(ValidationError):
+            PageSnapshot.from_json(json.dumps(data))
+    data["root"]["children"] = [1]
+    with pytest.raises(ValidationError) as error:
+        PageSnapshot.from_json(json.dumps(data))
+    assert error.value.errors()[0]["type"] == "model_type"

@@ -3,16 +3,15 @@
 import importlib
 from collections.abc import Awaitable, Callable
 from functools import cache
-from hashlib import sha256
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.mcpserver.tools.tool_manager import ToolManager
 from mcp.types import Tool
-from pydantic import TypeAdapter
 from starlette.responses import StreamingResponse
 
 from hearth import registry
+from hearth.daemon.packaged_catalog import finish_catalog
 from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.tool_schema import lean_schema
 from hearth.tool_sets import ToolSet, listed
@@ -21,7 +20,6 @@ type ToolResult = Reply | StreamingResponse
 
 _tools = ToolManager()
 _cli_tools = ToolManager()
-_tool_list = TypeAdapter(tuple[Tool, ...])
 
 
 def tool[**P](
@@ -65,10 +63,7 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
         for item in _tools.list_tools()
         if names is None or item.name in names
     )
-    return ToolCatalog(
-        revision=sha256(_tool_list.dump_json(tools, by_alias=True)).hexdigest()[:16],
-        tools=tuple(item.model_dump(mode="json", by_alias=True) for item in tools),
-    )
+    return finish_catalog(tools)
 
 
 async def run(name: str, body: ReplyCall) -> ToolResult:

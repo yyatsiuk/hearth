@@ -10,7 +10,7 @@ such a word was on the page: a film title on a 201,848-character listing came ba
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from hearth.engine.text_price import shows_price
 from hearth.match_text import LINK_TARGET, compatible
@@ -53,12 +53,30 @@ _LEADER_VALUE = re.compile(r"\.{3,}\s*\d")
 
 
 @dataclass(frozen=True, slots=True)
+class _PageText:
+    markdown: str
+    read: str
+    words: str
+
+
+@dataclass(frozen=True, slots=True)
 class Asked:
     """The literal terms of a question and whether they are all it asks."""
 
     terms: tuple[str, ...]
     whole: bool  # a question of one or two words: nothing else to look for
     compounds: tuple[str, ...] = ()  # printed alternatives, for ranking after a named section
+
+    _page: _PageText | None = field(default=None, init=False, compare=False, repr=False)
+
+    def page_text(self, markdown: str) -> _PageText:
+        # Asked belongs to this selection. A later page or a replaced question starts fresh.
+        if self._page is not None and self._page.markdown is markdown:
+            return self._page
+        read = text_read(markdown)
+        page = _PageText(markdown, read, _words(read))
+        object.__setattr__(self, "_page", page)
+        return page
 
 
 def text_read(markdown: str) -> str:
@@ -224,19 +242,18 @@ def terms_pattern(terms: Sequence[str]) -> re.Pattern[str] | None:
 def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
     if not asked.terms:
         return ()
-    read = text_read(markdown)
-    text = _words(read)
+    page = asked.page_text(markdown)
     # "time" on a page that gives "7:00pm" is answered, not absent.
     stated = {
         kind
         for kind, pattern in _VALUE_ASKS.items()
         if any(pattern.fullmatch(term) for term in asked.terms)
-        and _stated_value(kind, markdown, read)
+        and _stated_value(kind, markdown, page.read)
     }
     return tuple(
         t
         for t in asked.terms
-        if _found_form(read, text, t) is None
+        if _found_form(page.read, page.words, t) is None
         and not any(_VALUE_ASKS[kind].fullmatch(t) for kind in stated)
     )
 
@@ -297,7 +314,6 @@ def absent_values(markdown: str, query: str) -> tuple[str, ...]:
     (2026-11-26). A table of plain numbers under a title that names prices or money states
     prices without a currency sign (`priced_numbers`).
     """
-    text = text_read(markdown)
     # "How much copper wire does it have?" asks for an amount of wire. Only a
     # monetary field or another explicit price question warrants a missing-price notice.
     query = compatible(query)
@@ -306,11 +322,18 @@ def absent_values(markdown: str, query: str) -> tuple[str, ...]:
         r"\b(?:money|cash)\b", field[1], re.I
     ):
         price_query = query[: field.start()] + field[1] + query[field.end() :]
-    return tuple(
+    wanted = [
         kind
         for kind, asks in _VALUE_ASKS.items()
         if asks.search(price_query if kind == "a price" else query)
-        and not _stated_value(kind, markdown, text)
+    ]
+    if not wanted:
+        return ()
+    text = text_read(markdown)
+    return tuple(
+        kind
+        for kind in wanted
+        if not _stated_value(kind, markdown, text)
         and not (kind == "a price" and priced_numbers(text))
     )
 
@@ -359,12 +382,13 @@ def priced_numbers(text: str) -> bool:
 
 def other_forms(markdown: str, asked: Asked) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Forms the page prints for asked words it does not print as asked ("Sun", "Nov")."""
-    read = text_read(markdown)
-    text = _words(read)
+    if not asked.terms:
+        return (), ()
+    page = asked.page_text(markdown)
     ordinary: list[str] = []
     compounds: list[str] = []
     for term in asked.terms:
-        form = _found_form(read, text, term)
+        form = _found_form(page.read, page.words, term)
         if form and form != compatible(term):
             forms = ordinary if form.casefold() in _word_forms(term.casefold()) else compounds
             forms.append(form)
@@ -383,7 +407,7 @@ def absent_line(
     if absent:
         # A passage match needs boundaries; a claim that the text lacks "1,280" is
         # already false if the reading prints "1,280円".
-        read = text_read(markdown).casefold()
+        read = asked.page_text(markdown).read.casefold()
         absent = [term for term in absent if compatible(term).casefold() not in read]
     if not absent and not values:
         return ""

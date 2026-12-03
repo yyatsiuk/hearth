@@ -72,7 +72,7 @@ installs it if needed. Put uv's tool
 directory on your `PATH` so your shell can find `hearth`.
 
 ```bash
-uv tool install --python 3.13 git+https://github.com/yyatsiuk/hearth
+uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
 ```
 
 You can now run `hearth scrape https://example.org`. hearth uses your installed Chrome
@@ -98,7 +98,7 @@ run the following with the project name printed by setup in place of `PROJECT`.
 (cd "${HEARTH_HOME:-$HOME/.hearth}/search" && docker compose -p PROJECT stop)
 ```
 
-To update, run `uv tool upgrade hearth && hearth setup`. Linux (Debian) works with
+To update, run `uv tool upgrade --compile-bytecode hearth && hearth setup`. Linux (Debian) works with
 limits. Windows is unsupported. If something fails, run `hearth doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 

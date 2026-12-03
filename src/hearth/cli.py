@@ -15,8 +15,6 @@ from pydantic import ValidationError
 
 from hearth import registry
 from hearth.browser_cli import app as browser_app
-from hearth.cache import SQLiteCache
-from hearth.caller import replying
 from hearth.changes.target import (
     DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
 )
@@ -25,13 +23,8 @@ from hearth.changes.target import (
     MIN_MAX_CHARS,
 )
 from hearth.cli_unlock import register as register_unlock
-from hearth.config import Settings, paths
-from hearth.daemon.client import ServiceError, reply_once
-from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, probe_health, stop_daemon
+from hearth.daemon.one_shot import DaemonUnavailable, ServiceError, reply_once
 from hearth.daemon.reply_protocol import ReplyCall
-from hearth.document_output import validate_offset
-from hearth.library import maintain, render_mirrors
-from hearth.library.layout import remove as remove_mirror
 from hearth.models import (
     BrowserChoice,
     DocStats,
@@ -39,13 +32,7 @@ from hearth.models import (
     ScrapeOptions,
     TimeRange,
 )
-from hearth.output import (
-    allowed_roots,
-    render_document,
-    save_section,
-)
 from hearth.policy_files import PolicyError
-from hearth.read_continuation import paginating
 from hearth.tool_sets import ToolSet
 
 app = typer.Typer(
@@ -259,6 +246,12 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
             json_output=json_output,
         )
         return
+    from hearth.caller import replying  # noqa: PLC0415
+    from hearth.config import Settings  # noqa: PLC0415
+    from hearth.document_output import validate_offset  # noqa: PLC0415
+    from hearth.output import allowed_roots, render_document, save_section  # noqa: PLC0415
+    from hearth.read_continuation import paginating  # noqa: PLC0415
+
     with replying("cli", "scrape"):
         _guard(lambda: validate_offset(query, offset))
     settings = _guard(Settings)
@@ -643,6 +636,10 @@ def library_list() -> None:
 @library_app.command("remove")
 def library_remove(name: str) -> None:
     """Delete a mirror by host, host/name or root URL."""
+    from hearth.config import Settings, paths  # noqa: PLC0415
+    from hearth.library import maintain, render_mirrors  # noqa: PLC0415
+    from hearth.library.layout import remove as remove_mirror  # noqa: PLC0415
+
     settings = _guard(Settings).library
     removed = _guard(lambda: remove_mirror(paths().library, name))
     if not removed:
@@ -657,6 +654,8 @@ def library_remove(name: str) -> None:
 @library_app.command("path")
 def library_path() -> None:
     """Print the library folder, for agents and scripts."""
+    from hearth.config import paths  # noqa: PLC0415
+
     typer.echo(str(paths().library))
 
 
@@ -687,6 +686,8 @@ def mcp(
 
 @daemon_app.command("start")
 def daemon_start() -> None:
+    from hearth.daemon.lifecycle import ensure_running  # noqa: PLC0415
+
     health = _guard(lambda: asyncio.run(ensure_running()))
     typer.echo(
         f"Daemon running: PID {health.pid}, version {health.version}, build {health.build_id}"
@@ -697,12 +698,16 @@ def daemon_start() -> None:
 
 @daemon_app.command("stop")
 def daemon_stop() -> None:
+    from hearth.daemon.lifecycle import stop_daemon  # noqa: PLC0415
+
     stopped = _guard(lambda: asyncio.run(stop_daemon()))
     typer.echo("Daemon stopped." if stopped else "Daemon is not running.")
 
 
 @daemon_app.command("status")
 def daemon_status() -> None:
+    from hearth.daemon.lifecycle import probe_health  # noqa: PLC0415
+
     health = _guard(lambda: asyncio.run(probe_health()))
     if health is None:
         typer.echo("Daemon is not running.")
@@ -712,6 +717,8 @@ def daemon_status() -> None:
 
 @daemon_app.command("logs")
 def daemon_logs(lines: Annotated[int, typer.Option(min=1)] = 20) -> None:
+    from hearth.config import paths  # noqa: PLC0415
+
     def tail() -> str:
         if not paths().log_file.exists():
             return "No daemon logs yet."
@@ -796,6 +803,7 @@ def reads(
     ] = False,
 ) -> None:
     """Show the sites, times and clients recorded by the local read journal."""
+    from hearth.config import paths  # noqa: PLC0415
     from hearth.read_report import report_lines  # noqa: PLC0415
 
     def show() -> None:
@@ -815,11 +823,15 @@ def reads(
 
 @cache_app.command("stats")
 def cache_stats() -> None:
+    from hearth.cache import SQLiteCache  # noqa: PLC0415
+
     typer.echo(_guard(lambda: asyncio.run(SQLiteCache().stats())))
 
 
 @cache_app.command("clear")
 def cache_clear() -> None:
+    from hearth.cache import SQLiteCache  # noqa: PLC0415
+
     _guard(lambda: asyncio.run(SQLiteCache().clear()))
     typer.echo("Cache cleared.")
 

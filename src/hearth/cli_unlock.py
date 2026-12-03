@@ -7,17 +7,16 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Protocol
+from typing import TYPE_CHECKING, Annotated, Protocol
 
 import typer
 
-from hearth.config import Settings
-from hearth.daemon.client import request_sync
-from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.urls import clean_url, with_https
+from hearth.daemon.one_shot import request_sync
 from hearth.models import Document, ScrapeOptions
-from hearth.passes import Pass, PassStore
-from hearth.policy import PolicyGate
+
+if TYPE_CHECKING:
+    from hearth.config import Settings
+    from hearth.passes import Pass
 
 
 class Guard(Protocol):
@@ -27,6 +26,8 @@ class Guard(Protocol):
 
 
 def _read(url: str) -> Document:
+    from hearth.daemon.schemas import ScrapeRequest  # noqa: PLC0415
+
     # Unlock verifies the pass in the ordinary reader. A successful paid read of a
     # check would otherwise say "nothing to unlock", or appear to validate a bad pass.
     options = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)
@@ -37,6 +38,8 @@ def _read(url: str) -> Document:
 def _run_unlock(url: str, timeout_s: float, settings: Settings) -> int:
     # Playwright loads only for this command.
     from hearth.engine.plain_window import plain_window  # noqa: PLC0415
+    from hearth.passes import PassStore  # noqa: PLC0415
+    from hearth.policy import PolicyGate  # noqa: PLC0415
     from hearth.unlock import UnlockDeps, unlock  # noqa: PLC0415
 
     gate = PolicyGate(settings)
@@ -78,6 +81,10 @@ def register(app: typer.Typer, guard: Guard) -> None:
         ] = None,
     ) -> None:
         """Open a page in an ordinary Chrome window so you can pass its check; hearth keeps it."""
+        from hearth.config import Settings  # noqa: PLC0415
+        from hearth.engine.urls import clean_url, with_https  # noqa: PLC0415
+        from hearth.passes import PassStore  # noqa: PLC0415
+
         settings = guard(Settings)
         target = clean_url(with_https(url))
         if not target or not target.startswith(("http://", "https://")):
@@ -106,6 +113,8 @@ def register(app: typer.Typer, guard: Guard) -> None:
         forget_all: Annotated[bool, typer.Option(help="Remove every pass")] = False,
     ) -> None:
         """List the sites with a stored pass, or forget them."""
+        from hearth.passes import PassStore  # noqa: PLC0415
+
         store = PassStore()
         if forget_all:
             count = guard(store.forget_all)
