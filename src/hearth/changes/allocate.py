@@ -24,7 +24,6 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from hearth.changes.notes import (
-    REPEATED,
     Appearance,
     Block,
     including,
@@ -54,6 +53,7 @@ class Item:
     entry: str  # "1.2.3 (2026-01-02)" in the version lists
     url: str | None
     blocks: tuple[Block, ...]
+    download_start: int  # first deferred table, or len(blocks)
     kind: ReleaseKind
     full_chars: int = 0
     changelog_url: str | None = None
@@ -88,13 +88,13 @@ def cut_marker(item: Item, kept: Sequence[int], *, shown_chars: int | None = Non
     return f"[notes cut: {omitted:,} of {total:,} chars left out{where}]"
 
 
-def entry_chars(item: Item, kept: Sequence[int], markers: Sequence[int] = ()) -> int:
+def entry_chars(item: Item, kept: Sequence[int], markers: Mapping[int, str] | None = None) -> int:
     """Exact rendered character length of one release entry for sorted `kept` indices."""
-    shown = rendered_chars(item.blocks, kept)
+    shown = rendered_chars(item.blocks, kept, markers=markers)
     length = len(item.title) + 1 + shown
     if len(kept) < len(item.blocks):
-        length += 1 + len(cut_marker(item, kept, shown_chars=shown))
-    return length - sum(len(item.blocks[i].text) - len(REPEATED) for i in markers)
+        length += 1 + len(cut_marker(item, kept, shown_chars=None if markers else shown))
+    return length
 
 
 def summary(items: Sequence[Item], collapsed: Sequence[int]) -> str:
@@ -158,9 +158,10 @@ def _body_len(entry_lens: Mapping[int, int], listing_len: int) -> int:
 
 
 def _block_groups(item: Item) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
-    section = tuple(b for b, blk in enumerate(item.blocks) if blk.section_key)
-    inline = tuple(b for b, blk in enumerate(item.blocks) if blk.key and not blk.section_key)
-    ordinary = tuple(b for b, blk in enumerate(item.blocks) if not blk.key)
+    changes = item.blocks[: item.download_start]
+    section = tuple(b for b, blk in enumerate(changes) if blk.section_key)
+    inline = tuple(b for b, blk in enumerate(changes) if blk.key and not blk.section_key)
+    ordinary = tuple(b for b, blk in enumerate(changes) if not blk.key)
     return section, inline, ordinary
 
 
@@ -300,12 +301,16 @@ def allocate(items: Sequence[Item], budget: int) -> Plan:
         alloc.fill(i, (groups[i][2],))
     for i in prereleases:
         alloc.fill(i, groups[i])
+    for i in (newest, *majors, *minors, *patches, *prereleases):
+        item = items[i]
+        if item.download_start < len(item.blocks):
+            alloc.fill(i, (range(item.download_start, len(item.blocks)),))
     return alloc.plan()
 
 
 def _newest_need(items: Sequence[Item]) -> int:
     """Room for the newest release with notes to show its highest-priority first block."""
-    with_notes = [i for i, item in enumerate(items) if item.blocks]
+    with_notes = [i for i, item in enumerate(items) if item.download_start]
     if not with_notes:
         return 0
     stable = [i for i in with_notes if items[i].kind != "prerelease"]
@@ -410,7 +415,7 @@ def render_body(items: Sequence[Item], plan: Plan) -> str:
     for index in sorted(plan.kept):
         item = items[index]
         kept = sorted(plan.kept[index])
-        markers = set(repeat_markers(seen, index, item.blocks, kept))
+        markers = repeat_markers(seen, index, item.blocks, kept)
         lines = [item.title, *render_blocks(item.blocks, kept, markers=markers)]
         if len(kept) < len(item.blocks):
             lines.append(cut_marker(item, kept))
