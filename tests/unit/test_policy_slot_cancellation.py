@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -123,20 +124,61 @@ async def test_cancelled_slot_exit_returns_capacity_and_pending_dispatch() -> No
     await read()
 
 
-async def test_policy_change_while_acquiring_host_lock_refuses_slot(tmp_path: Path) -> None:
-    gate = PolicyGate()
+async def _slot_across_change(
+    gate: PolicyGate,
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[], None],
+    *,
+    connected: bool,
+) -> tuple[Admission, list[bool]]:
     lock = ObservedLock()
     gate._conditions[HOST] = asyncio.Condition(lock)
+    checked, resume = asyncio.Event(), asyncio.Event()
+    decisions: list[bool] = []
+    original = gate.allows_connected if connected else gate.allows
+
+    async def observe(url: str) -> Admission:
+        decision = await original(url)
+        if HOST in gate._queued:  # Observe _start's checks, after slot's initial preflight.
+            decisions.append(decision.allowed)
+            if len(decisions) == 1:
+                checked.set()
+                await resume.wait()
+        return decision
+
+    monkeypatch.setattr(gate, "allows_connected" if connected else "allows", observe)
 
     async def read() -> Admission:
-        async with gate.slot(URL, connected=True) as admission:
+        async with gate.slot(URL, connected=connected) as admission:
             return admission
 
-    async with lock:
-        task = asyncio.create_task(read())
-        await lock.contended.wait()
+    task = asyncio.create_task(read())
+    try:
+        async with asyncio.timeout(5):
+            await checked.wait()
+            assert decisions == [True]
+            assert not lock.locked(), "slot admission finished while holding the host lock"
+            async with lock:
+                resume.set()
+                await lock.contended.wait()
+                change()
+            return await task, decisions
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_policy_change_while_acquiring_host_lock_refuses_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def deny_host() -> None:
         (tmp_path / "machine-policy.toml").write_text(f'[[policy]]\nhost="{HOST}"\ndeny=true\n')
-    assert not (await task).allowed
+
+    admission, checks = await _slot_across_change(
+        PolicyGate(), monkeypatch, deny_host, connected=True
+    )
+    assert checks == [True, False]
+    assert not admission.allowed
 
 
 async def test_contended_start_refreshes_an_expired_dns_answer(
@@ -149,18 +191,16 @@ async def test_contended_start_refreshes_an_expired_dns_answer(
         lookups.append(now)
         return ("93.184.216.34",)
 
-    gate = PolicyGate(resolver=resolve)
-    lock = ObservedLock()
-    gate._conditions[HOST] = asyncio.Condition(lock)
     monkeypatch.setattr("hearth.policy.time", SimpleNamespace(monotonic=lambda: now))
 
-    async def read() -> None:
-        async with gate.slot(URL) as admission:
-            assert admission.allowed
-
-    async with lock:
-        task = asyncio.create_task(read())
-        await lock.contended.wait()
+    def expire_answer() -> None:
+        nonlocal now
+        assert lookups == [100.0]
         now += 6
-    await task
+
+    admission, checks = await _slot_across_change(
+        PolicyGate(resolver=resolve), monkeypatch, expire_answer, connected=False
+    )
+    assert checks == [True, True]
     assert lookups == [100.0, 106.0]
+    assert admission.allowed
