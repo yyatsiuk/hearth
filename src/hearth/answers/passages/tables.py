@@ -11,18 +11,18 @@ from itertools import chain
 from hearth.answers.passages.blocks import Block, assemble
 from hearth.answers.passages.facts import diagram_facts, numeric_records, plan_cards
 from hearth.answers.passages.forms import structured_prose
+from hearth.answers.passages.labelled import (
+    field_pairs,
+    footnoted_fields,
+    headed_prices,
+    priced_list,
+)
 from hearth.answers.passages.list_requests import TABLE_NUMBER, list_request, nouns
 from hearth.answers.passages.listing_cards import listing_cards
 from hearth.answers.passages.listing_items import listing_items
 from hearth.answers.passages.literal import named_words
 from hearth.answers.passages.offer_cards import rental_cards
 from hearth.answers.passages.ranking import coverage
-from hearth.answers.passages.records import (
-    field_pairs,
-    footnoted_fields,
-    headed_prices,
-    priced_list,
-)
 from hearth.answers.passages.row_keys import DATE_KEY as _DATE_KEY
 from hearth.answers.passages.row_keys import key_rows
 from hearth.answers.passages.table_blocks import (

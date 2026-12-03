@@ -21,6 +21,7 @@ from hearth.answers.passages.excerpt import Excerpt, Selection
 from hearth.answers.passages.headed import headed_sections, numbered_script_heading
 from hearth.answers.passages.history import History, previously_shown
 from hearth.answers.passages.hours import hours_lists, with_hours
+from hearth.answers.passages.labelled import product_price_history, product_prices
 from hearth.answers.passages.latest_rows import dated_pick, dated_question
 from hearth.answers.passages.length_bound import asks_length_bound, missing_bound
 from hearth.answers.passages.literal import (
@@ -59,7 +60,6 @@ from hearth.answers.passages.ranking import (
     rank,
     supporting_facts,
 )
-from hearth.answers.passages.records import product_price_history, product_prices
 from hearth.answers.passages.repeats import repeated
 from hearth.answers.passages.script_opening import Opening
 from hearth.answers.passages.scripts import (

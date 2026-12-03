@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from itertools import pairwise
 
 from hearth.answers.passages.blocks import Block, Heading, assemble, is_list_item
-from hearth.answers.passages.records import _record, _same_scope
+from hearth.answers.passages.labelled import _record, _same_scope
 from hearth.text.match_text import compatible
 
 _LABEL = re.compile(r"(?:\*\*([^\n*]{2,95})\*\*:?|([^\n.!?]{2,95}):)")

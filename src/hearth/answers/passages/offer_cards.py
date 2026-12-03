@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator, Sequence
 
 from hearth.answers.passages.blocks import Block, assemble
-from hearth.answers.passages.records import _PRICE_LINE, _record
+from hearth.answers.passages.labelled import _PRICE_LINE, _record
 from hearth.text.match_text import compatible
 
 _CLASS = re.compile(r"or similar ([a-z][a-z -]{0,28})", re.I)
