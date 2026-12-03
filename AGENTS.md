@@ -74,8 +74,8 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `tools/` | Tool sets, schemas, reply types and error messages shared by clients and the daemon |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
-| `daemon/offer_*.py` | The `offers` tool: its definition, dispatch by family and argument errors, under one public read budget |
-| `offers/` | Priced offers the core runs without, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |
+| `daemon/offer_*.py` | The offer families’ daemon-side readers, under one public read budget |
+| `offers/` | Priced offers and their tool definition and dispatch, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |
 | `connected_browser/` | Reads through the user's own signed-in Chrome (an extension and a native host): sites the user grants, or any unprotected site in any-site mode; off by default |
 | `changes/`, `engine/changes/` | Releases of a package or repository since a date, with their notes; the engine side reads registries and GitHub |
 | `fallback/` | Optional Firecrawl recovery and its credit ledger |

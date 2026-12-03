@@ -146,7 +146,7 @@ def fresh_registry() -> Iterator[None]:
         "hearth.offers",
         "hearth.offers.cars",
         "hearth.offers.cli_offers",
-        "hearth.daemon.offer_tools",
+        "hearth.offers.tool",
     ],
 )
 def test_a_missing_offer_module_means_the_offer_kinds_are_absent(

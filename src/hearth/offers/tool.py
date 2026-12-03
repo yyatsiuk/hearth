@@ -16,7 +16,6 @@ from starlette.responses import StreamingResponse
 
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
-from hearth.offers import CAR_TOPICS, offer_arguments, offer_family, offer_tool
 from hearth.offers.availability.types import CarClassInput, Kind, Order
 from hearth.offers.cars.contracts import (
     CarQuery,
@@ -27,6 +26,7 @@ from hearth.offers.cars.contracts import (
     report_json,
 )
 from hearth.offers.cars.contracts import Kind as CarKind
+from hearth.offers.schema import CAR_TOPICS, offer_arguments, offer_family, offer_tool
 from hearth.tools.reply import Reply, ReplyCall
 
 _family = ToolManager()

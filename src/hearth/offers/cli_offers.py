@@ -7,12 +7,12 @@ from typing import Annotated, Any
 
 import typer
 
-from hearth.offers import CAR_TOPICS, FAMILY_KINDS, PUBLIC_KINDS
-from hearth.offers import DESCRIPTION as OFFERS_DESCRIPTION
 from hearth.offers.availability.types import KIND_HELP, CarClass, Kind, Order
 from hearth.offers.cars.contracts import Kind as CarKind
 from hearth.offers.cars.contracts import ListingSort, Market, SaleState
 from hearth.offers.cli_cars import with_selector_help
+from hearth.offers.schema import CAR_TOPICS, FAMILY_KINDS, PUBLIC_KINDS
+from hearth.offers.schema import DESCRIPTION as OFFERS_DESCRIPTION
 from hearth.registry import CliCommand, CliGroup
 
 offers_app = typer.Typer(no_args_is_help=True, help=OFFERS_DESCRIPTION)

@@ -13,15 +13,16 @@ from typing import Any
 
 from hearth.answers.records.runtime import runtime_name
 from hearth.changes.target import parse_since, parse_target
-from hearth.daemon import offer_tools, tool_registry
+from hearth.daemon import tool_registry
 from hearth.daemon.client import _job_path
 from hearth.daemon.offer_car_plan import plan
 from hearth.daemon.offer_home_check import check_ask
 from hearth.daemon.offer_homes import home_query
 from hearth.daemon.offer_jobs import job_query
 from hearth.daemon.offer_products import product_query
-from hearth.offers import CAR_TOPICS, offer_arguments, offer_family
+from hearth.offers import tool as offer_tools
 from hearth.offers.availability.query import Lookup
+from hearth.offers.schema import CAR_TOPICS, offer_arguments, offer_family
 from hearth.output.document import validate_offset
 
 tool_registry.load_tools()
