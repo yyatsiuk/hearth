@@ -183,7 +183,3 @@ class LibraryIndex:
             return {}
         with self._connect() as db:
             return {Path(mirror): at for mirror, at in db.execute("SELECT mirror, at FROM used")}
-
-    def mark_used(self, mirror: Path) -> None:
-        with self._connect() as db:
-            db.execute("INSERT OR REPLACE INTO used VALUES (?, ?)", (str(mirror), time.time()))

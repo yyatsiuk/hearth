@@ -44,11 +44,22 @@ Measurements are in `docs/BENCHMARKS.md`.
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `policy.py`, `throttle.py`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
-| `crawl*.py`, `library/` | Map, crawl and the local docs mirror |
+| `evidence*.py` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
+| `passage*.py` | Pure lexical selection of question-relevant Markdown in source order |
+| `publisher_records.py`, `finance_records.py`, `records_*.py` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
+| `data_*.py` | Typed documents as bounded trees: shape, dates, field paths and the reply for one question |
+| `json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
+| `crawl*.py` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
+| `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
 | `output.py`, `sections.py` | Everything a calling agent reads: rendering, size budgets, outlines |
+| `read_*.py` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp_server.py`, `cli.py` | The two front doors; thin, they call the daemon |
 | `unlock.py`, `passes.py`, `cli_unlock.py`, `engine/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
+| `daemon/offer_*.py` | The `offers` tool: its definition, dispatch by family and argument errors, under one public read budget |
+| `cars/`, `availability/`, `homes/`, `jobs/`, `products/`, `offers.py` | Priced offers the core runs without, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |
+| `connected_browser/` | Reads through the user's own signed-in Chrome (an extension and a native host): sites the user grants, or any unprotected site in any-site mode; off by default |
+| `changes/`, `engine/changes/` | Releases of a package or repository since a date, with their notes; the engine side reads registries and GitHub |
 | `fallback/` | Optional Firecrawl recovery and its credit ledger |
 | `evalkit/`, `evals/` | Eval runner, the cases, the accepted record, the search eval |
 | `tests/unit/`, `tests/browser/`, `tests/support/` | Core-logic tests, real-Chrome fixture tests, fakes and manual product checks |
