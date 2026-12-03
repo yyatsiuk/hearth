@@ -247,3 +247,25 @@ def test_literal_imports_of_optional_modules_are_visible_even_if_absent(tmp_path
         ("nested", "hearth.offers.missing", 8),
         ("nested", "hearth.offers.absent", 9),
     ]
+
+
+def test_loader_module_aliases_and_builtin_fromlists_are_visible(tmp_path: Path) -> None:
+    package = tmp_path / "hearth"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    (package / "caller.py").write_text(
+        "import importlib as lib\n"
+        "alias = lib\n"
+        "def read(children):\n"
+        "    __import__('hearth', fromlist=['offers'])\n"
+        "    __import__('hearth', fromlist=children)\n"
+    )
+    found = list(imports(modules(tmp_path)))
+    assert [(e.line, e.target) for e in found if isinstance(e, Edge)] == [
+        (4, "hearth"),
+        (4, "hearth.offers"),
+    ]
+    assert [(e.line, e.alias) for e in found if isinstance(e, LoaderIssue)] == [
+        (2, True),
+        (5, False),
+    ]

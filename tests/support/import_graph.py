@@ -139,16 +139,33 @@ def _loader_name(node: ast.AST) -> str:
     return ""
 
 
-def _loaded_name(call: ast.Call, constants: Mapping[str, str], *, builtin: bool) -> str | None:
+def _loaded_names(
+    call: ast.Call, constants: Mapping[str, str], *, builtin: bool
+) -> tuple[str, ...] | None:
     target = _literal(_argument(call, 0, "name"), constants)
+    unpacked = any(isinstance(arg, ast.Starred) for arg in call.args) or any(
+        kw.arg is None for kw in call.keywords
+    )
+    if target is None or unpacked:
+        return None
     if builtin:
         level = _argument(call, 4, "level")
         if level is not None and not (isinstance(level, ast.Constant) and level.value == 0):
             return None  # A relative __import__ can take its package from arbitrary globals.
-    if target and target.startswith("."):
+        children = _argument(call, 3, "fromlist")
+        if children is not None and not (
+            isinstance(children, ast.Constant) and children.value is None
+        ):
+            if not isinstance(children, (ast.Tuple, ast.List)):
+                return None
+            names = [_literal(child, constants) for child in children.elts]
+            if any(name in (None, "*") for name in names):
+                return None
+            return (target, *(f"{target}.{name}" for name in names))
+    if target.startswith("."):
         parent = _literal(_argument(call, 1, "package"), constants)
-        return resolve_name(target, parent) if parent and not builtin else None
-    return target
+        return (resolve_name(target, parent),) if parent and not builtin else None
+    return (target,)
 
 
 def _constants(tree: ast.Module, package: str) -> dict[str, str]:
@@ -185,24 +202,42 @@ def imports(paths: Mapping[str, Path]) -> Iterator[Edge | LoaderIssue]:
         loaders = _aliases(tree, "importlib", "import_module") | builtins
         checking = _aliases(tree, "typing", "TYPE_CHECKING")
         constants = _constants(tree, package)
-        calls = {node.func for node in ast.walk(tree) if isinstance(node, ast.Call)}
+        loader_modules = {
+            alias.asname or alias.name.split(".")[0]
+            for stmt in ast.walk(tree)
+            if isinstance(stmt, ast.Import)
+            for alias in stmt.names
+            if alias.name in ("importlib", "builtins")
+            or (alias.name.startswith("importlib.") and not alias.asname)
+        }
+        loader_references = loaders | loader_modules
+        # A loader may be called directly and its module may qualify an attribute.
+        # Any other reference can pass either object through an untracked alias.
+        direct = set()
+        for expr in ast.walk(tree):
+            if isinstance(expr, ast.Call):
+                direct.add(expr.func)
+            elif isinstance(expr, ast.Attribute) and _loader_name(expr.value) in loader_modules:
+                direct.add(expr.value)
         for node, scope, owner in _scopes(tree, checking):
             if isinstance(node, ast.Call) and (loader := _loader_name(node.func)) in loaders:
-                target = _loaded_name(node, constants, builtin=loader in builtins)
-                if target is None:
+                targets = _loaded_names(node, constants, builtin=loader in builtins)
+                if targets is None:
                     yield LoaderIssue(
                         path, node.lineno, owner, f"unresolved import: {ast.unparse(node)}"
                     )
-                elif target in paths or offer_module(target):
-                    arg = _argument(node, 0, "name")
-                    registration = (
-                        name == "hearth.registry"
-                        and isinstance(arg, ast.Name)
-                        and arg.id == "REGISTRATION"
-                        and loader not in builtins
-                    )
-                    yield Edge(name, target, path, node.lineno, scope, registration)
-            elif node not in calls and (loader := _loader_name(node)) in loaders:
+                    continue
+                arg = _argument(node, 0, "name")
+                registration = (
+                    name == "hearth.registry"
+                    and isinstance(arg, ast.Name)
+                    and arg.id == "REGISTRATION"
+                    and loader not in builtins
+                )
+                for target in targets:
+                    if target in paths or offer_module(target):
+                        yield Edge(name, target, path, node.lineno, scope, registration)
+            elif node not in direct and (loader := _loader_name(node)) in loader_references:
                 yield LoaderIssue(path, node.lineno, owner, f"loader alias: {loader}", alias=True)
             else:
                 for target in _targets(node, package, paths):
