@@ -325,13 +325,12 @@ def _confined(
             child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
             os.close(directory)
             directory = child
-        name = target.name
-        if overwrite:
-            temporary = ".hearth-" + secrets.token_hex(12)
-            name = temporary
+        name = ".hearth-" + secrets.token_hex(12) if overwrite else target.name
         descriptor = os.open(
             name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory
         )
+        if overwrite:
+            temporary = name
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
             write(stream)
         if temporary:

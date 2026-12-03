@@ -251,9 +251,7 @@ class PolicyGate:
             return Admission(allowed=False, reason=str(exc))
         assert host is not None
         admission = await self._admission(host)
-        if not admission.allowed:
-            return admission
-        if self.settings.policy_defaults.allow_private_hosts:
+        if not admission.allowed or self.settings.policy_defaults.allow_private_hosts:
             return admission
         try:
             try:
@@ -261,22 +259,6 @@ class PolicyGate:
                 addresses: tuple[str, ...] = (host,)
             except ValueError:
                 addresses = await self._recent_addresses(host)
-            admission = await self._admission(host)
-            if (
-                not admission.allowed
-                or not addresses
-                or not all(self.address_allowed(address) for address in addresses)
-            ):
-                return (
-                    admission
-                    if not admission.allowed
-                    else admission.model_copy(
-                        update={
-                            "allowed": False,
-                            "reason": "Private or non-public network address refused",
-                        }
-                    )
-                )
         except (OSError, ValueError) as exc:
             # Routine for ad and tracker hosts a resolver blocks: one page can ask for dozens.
             # A page's own DNS failure reaches the caller in the refusal below.
@@ -288,8 +270,21 @@ class PolicyGate:
                     "reason": type(exc).__name__,
                 }
             )
+            addresses = ()
+        admission = await self._admission(host)
+        if not admission.allowed:
+            return admission
+        if not addresses:
             return admission.model_copy(
-                update={"allowed": False, "reason": f"DNS resolution failed for {host}"}
+                update={
+                    "allowed": False,
+                    "reason": f"DNS resolution failed for {host}",
+                    "dns_unavailable": True,
+                }
+            )
+        if not all(self.address_allowed(address) for address in addresses):
+            return admission.model_copy(
+                update={"allowed": False, "reason": "Private or non-public network address refused"}
             )
         return admission
 

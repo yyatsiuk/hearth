@@ -61,6 +61,11 @@ class FallbackRouter:
         return options.model_copy(update={"fallback": enabled})
 
     async def can_reuse(self, document: Document, options: ScrapeOptions) -> bool:
+        if (
+            document.status == "blocked"
+            and "fallback_skipped_deadline" in document.diagnostics.warnings
+        ):
+            return False
         if document.meta.get("provider") != "firecrawl":
             return True
         return bool(options.fallback) and await self._admit_document(document)

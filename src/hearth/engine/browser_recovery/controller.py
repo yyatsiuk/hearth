@@ -59,6 +59,11 @@ class BrowserRecovery:
 
     async def can_reuse(self, document: Document, options: ScrapeOptions) -> bool:
         if (
+            document.status == "blocked"
+            and "browser_recovery_skipped_deadline" in document.diagnostics.warnings
+        ):
+            return False
+        if (
             document.tier != "browser_recovery"
             and "browser_recovery" not in document.diagnostics.warnings
         ):

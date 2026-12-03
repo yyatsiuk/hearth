@@ -350,8 +350,8 @@ Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 6
 
 #### Two-minute memory
 
-A timeout after reaching the site, or a reset connection, is remembered per address for two
-minutes per daemon (`engine/recent_failures.py`, 512 addresses); a repeat answers at once
+The daemon remembers a timeout after reaching the site, or a reset connection, for two minutes
+per address, selector and route partition (`engine/recent_failures.py`, 512 entries). A repeat answers at once
 with its age unless `fresh` or a longer `timeout_s`. In one batch or `evidence` call, a
 certain refusal by a check wakes the host’s pending reads with that refusal; rate limits and bare 401s do not count.
 A blocked batch page’s retries and queue waits end at its original wall-clock limit. A one-address batch observes an explicit timeout from the start.
@@ -421,7 +421,7 @@ out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeo
 After a detected check, the URL is retried once in a separate Chrome with automation markers
 off. On by default for single reads and `scrape_top` after a held-out study
 ([2026-11-20](evals/browser-recovery-2026-11-20.md)); never in crawls, glances or `evidence`
-reads. For ten minutes a failed recovery answers repeats of that address. A sibling gets an ordinary read. Success clears the record and another refusal skips recovery. `fresh` retries once the server’s pause ends. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
+reads. For ten minutes a failed recovery answers repeats of that address with the same selector. A sibling gets an ordinary read. Success clears the record and another refusal skips recovery. `fresh` retries once the server’s pause ends. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
 
 ### Explicit connected browser
 
@@ -1111,7 +1111,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   Other requests can finish after the caller leaves. A retry can use the committed reading.
 - SQLite commits readings and retained inputs before the reply (lifetimes in section 4). The 30 s timer at startup or after a write usually removes expired rows within a minute, then checks capacity.
   Maintenance yields to writers, zeroes deleted content and truncates old WAL frames once readers release them.
-  The database, WAL, SHM and both locks are 0600. `hearth cache clear` removes readings, inputs and searches.
+  The database, WAL, SHM and both locks are 0600. `hearth cache clear` removes readings, retained inputs, table sources and searches.
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.
@@ -1154,7 +1154,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.
 - Warn on zero pages or failure of every requested engine with measured coverage for the script. A failed, suspended, timed-out or cut-off request also warrants a warning
-  when fewer distinct pages than requested return, or exactly one engine contributed on-topic pages and another missed its request. Cache healthy, warning-free listings for 15 minutes.
+  when fewer distinct pages than requested return, or exactly one engine contributed on-topic pages and another missed its request. Cache healthy, warning-free engine listings for 15 minutes. A hit reads requested pages under current policy.
 - At most two searches are in flight per daemon, and a bucket of two starts refills every
   `search.min_interval_s` (2 s). Batch search has a 110-second deadline.
 - `scrape_top=N` reads the first N results and passes `fallback` as `scrape` takes it.
