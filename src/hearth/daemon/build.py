@@ -1,6 +1,8 @@
 """Cheap code identity for restarting a daemon after a local package edit."""
 
 import hashlib
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 
@@ -8,12 +10,33 @@ def package_directory() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def _sources(directory: str, prefix: str = "") -> Iterator[tuple[str, os.stat_result]]:
+    # Path sorts by path components. A depth-first walk of sorted directory entries
+    # preserves the old digest even when a directory and a module share a prefix.
+    try:
+        with os.scandir(directory) as entries:
+            ordered = sorted(entries, key=lambda entry: entry.name)
+    except OSError:
+        # As with rglob, skip directories that vanished or cannot be enumerated.
+        return
+    for entry in ordered:
+        name = prefix + entry.name
+        try:
+            if name.endswith(".py"):
+                yield name, entry.stat()
+            directory_entry = entry.is_dir(follow_symlinks=False)
+        except OSError:
+            # A file replaced mid-update is skipped; the digest still changes, which is
+            # what tells a long-lived client the install changed.
+            continue
+        if directory_entry:
+            yield from _sources(entry.path, name + os.sep)
+
+
 def build_id() -> str:
-    package = package_directory()
     digest = hashlib.sha256()
-    for source in sorted(package.rglob("*.py")):
-        stat = source.stat()
-        digest.update(f"{source.relative_to(package)}:{stat.st_mtime_ns}:{stat.st_size}\n".encode())
+    for name, stat in _sources(str(package_directory())):
+        digest.update(f"{name}:{stat.st_mtime_ns}:{stat.st_size}\n".encode())
     return digest.hexdigest()[:16]
 
 

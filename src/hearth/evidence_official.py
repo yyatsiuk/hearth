@@ -53,10 +53,6 @@ def publisher(host: str) -> str:
     return ".".join(labels[-suffix:])
 
 
-def primary_source(item: SearchResult, question: str) -> bool:
-    return item.title.startswith(PRIMARY_MARK) or named_publisher(item.url, question)
-
-
 # Two letters are too short for a name (AI, TV, US, EU, UK, IT).
 _ACRONYM = re.compile(r"\b[A-Z]{3,6}\b")
 # Acronyms for things, not bodies: each word is also a site about the thing (etf.com, vpn.com,

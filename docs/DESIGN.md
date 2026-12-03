@@ -1464,7 +1464,7 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install --python 3.13 git+https://github.com/yyatsiuk/hearth` installs the reader (3.12 also works). Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
+`uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth` installs the reader (3.12 also works). Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
 The wheel carries the Compose inputs; setup copies them to `$HEARTH_HOME/search`, writes a
 private secret once, uses a Compose project derived from that directory, and labels the
 service with the digest of the engine settings so a settings change recreates the container.
@@ -1476,7 +1476,7 @@ hidden windows and unlock need macOS ([Linux results](evals/linux-2026-11-20.md)
 
 #### Development checkout
 
-`scripts/setup-mac.sh` checks macOS and uv, installs the locked environment and runs the same
+`scripts/setup-mac.sh` checks macOS and uv, installs the locked runtime (add `--dev` for development tools) and runs the same
 setup. Set a separate `HEARTH_HOME` for a checkout that should have its own search service and
 state. Chrome is found in system and user Applications and Playwright's browsers;
 `browser.chrome_app` selects one explicitly. The lock resolves for both Mac architectures

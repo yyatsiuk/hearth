@@ -37,6 +37,7 @@ dependencies = [
     "packaging>=24",
     "playwright>=1.49",
     # OCR for scanned PDF pages through Apple's Vision framework (MIT; macOS only).
+    "pyobjc-core>=13.1; sys_platform == 'darwin'",
     "pyobjc-framework-Cocoa>=12; sys_platform == 'darwin'",
     "pyobjc-framework-Quartz>=12; sys_platform == 'darwin'",
     "pyobjc-framework-Vision>=12; sys_platform == 'darwin'",

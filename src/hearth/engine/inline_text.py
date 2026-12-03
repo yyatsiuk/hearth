@@ -76,9 +76,11 @@ def _digits(text: str) -> str:
 
 def _with_number(node: Node, children: tuple[Node, ...]) -> tuple[Node, ...]:
     number = _phone_number(node)
+    if not number:
+        return children
     label = text_content(node).strip()
     # An icon link has no label to stand beside; a label that shows the number needs none.
-    if not number or not label or _digits(number)[-7:] in _digits(label):
+    if not label or _digits(number)[-7:] in _digits(label):
         return children
     return (*children, Node("#text", text=f" {number}", rect=node.rect))
 

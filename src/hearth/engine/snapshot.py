@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 
 import zstandard
 from playwright.async_api import CDPSession, Frame, Page, Response
@@ -42,6 +42,22 @@ class Rect:
     height: float
 
 
+class SubtreeStats(NamedTuple):
+    chars: int
+    leading: int
+    trailing: int
+    anchors: int
+    anchor_chars: int
+    nodes: int
+
+    @property
+    def stripped(self) -> int:
+        return max(0, self.chars - self.leading - self.trailing)
+
+
+_EMPTY_MAP: Mapping[str, str] = MappingProxyType({})
+
+
 @dataclass(frozen=True, slots=True)
 class Node:
     tag: str
@@ -55,10 +71,15 @@ class Node:
     backend_node_id: int | None = None
     was_visible: bool = False
     input_value: str | None = None
+    _stats: SubtreeStats | None = field(default=None, init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "attrs", MappingProxyType(dict(self.attrs)))
-        object.__setattr__(self, "styles", MappingProxyType(dict(self.styles)))
+        object.__setattr__(
+            self, "attrs", MappingProxyType(dict(self.attrs)) if self.attrs else _EMPTY_MAP
+        )
+        object.__setattr__(
+            self, "styles", MappingProxyType(dict(self.styles)) if self.styles else _EMPTY_MAP
+        )
 
 
 def walk(node: Node) -> Iterator[Node]:
@@ -70,7 +91,50 @@ def walk(node: Node) -> Iterator[Node]:
 
 
 def text_content(node: Node) -> str:
-    return "".join(n.text for n in walk(node))
+    if not node.children:
+        return node.text
+    parts: list[str] = []
+    stack = [node]
+    while stack:
+        item = stack.pop()
+        if item.text:
+            parts.append(item.text)
+        if item.children:
+            stack.extend(reversed(item.children))
+    return "".join(parts)
+
+
+def subtree_stats(node: Node) -> SubtreeStats:
+    """Share descendant counts between containers in a depth-bounded snapshot.
+
+    A replaced node starts with an empty cache. Its unchanged children can still
+    supply their counts, without keeping either old trees or page text alive.
+    """
+    if node._stats is not None:
+        return node._stats
+    chars = len(node.text)
+    leading = chars - len(node.text.lstrip())
+    trailing = chars - len(node.text.rstrip())
+    anchors = anchor_chars = 0
+    nodes = 1
+    for child in node.children:
+        child_stats = subtree_stats(child)
+        if leading == chars:
+            leading += child_stats.leading
+        if child_stats.trailing == child_stats.chars:
+            trailing += child_stats.chars
+        else:
+            trailing = child_stats.trailing
+        chars += child_stats.chars
+        anchors += child_stats.anchors
+        anchor_chars += child_stats.anchor_chars
+        nodes += child_stats.nodes
+    if node.tag == "a":
+        anchors += 1
+        anchor_chars += chars
+    stats = SubtreeStats(chars, leading, trailing, anchors, anchor_chars, nodes)
+    object.__setattr__(node, "_stats", stats)
+    return stats
 
 
 def _with_children(node: Node, children: tuple[Node, ...]) -> Node:
@@ -142,7 +206,7 @@ class _NodeData(BaseModel):
             self.text,
             Rect(*self.rect) if self.rect else None,
             self.styles,
-            tuple(c.node() for c in self.children),
+            tuple(c.node() for c in self.children) if self.children else (),
             self.shadow_root,
             self.frame_url,
             self.backend_node_id,
@@ -189,7 +253,8 @@ class PageSnapshot:
             node, depth = pending.pop()
             if depth > 128:
                 raise ValueError("Snapshot DOM nesting limit exceeded (128)")
-            pending.extend((child, depth + 1) for child in node.children)
+            if node.children:
+                pending.extend((child, depth + 1) for child in node.children)
         object.__setattr__(
             self,
             "headers",
