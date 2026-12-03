@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from hearth.offers.cars.contracts import CarQuery, Ref
-from hearth.offers.cars.manufacturers.honda import honda
+from hearth.offers.cars.guides.honda import honda
 
 REF = Ref(
     source="honda",

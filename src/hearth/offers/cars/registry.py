@@ -17,7 +17,7 @@ _FAMILIES = (
     "official",
     "history",
     "guides",
-    "manufacturers",
+    "guides.manufacturers",
 )
 
 

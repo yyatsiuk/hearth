@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Ref, Row
 from hearth.offers.cars.guides._evidence import at, batch, claim
-from hearth.offers.cars.manufacturers.terms import OfferKind, anchors, terms
+from hearth.offers.cars.guides.terms import OfferKind, anchors, terms
 
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 # Treat unfamiliar model/trim headings as boundaries. A word shared by two trims is not identity.

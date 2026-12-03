@@ -3,8 +3,8 @@
 from hearth.offers.cars.contracts import Batch, CarQuery, Provider, Ref
 from hearth.offers.cars.guides._evidence import batch
 from hearth.offers.cars.guides._provider import AutoURL, ValueProvider
-from hearth.offers.cars.manufacturers.honda import honda
-from hearth.offers.cars.manufacturers.offers import subaru, tesla
+from hearth.offers.cars.guides.honda import honda
+from hearth.offers.cars.guides.offers import subaru, tesla
 
 _CIVIC = "https://automobiles.honda.com/civic-sedan"
 
