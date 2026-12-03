@@ -14,7 +14,7 @@ from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery, ReadTarget, Report
 from hearth.offers.cars.marketplaces.summary import source_lines
 from hearth.offers.cars.registry import require_providers
-from hearth.offers.cars.service import _result
+from hearth.offers.cars.source_reads import _result
 from hearth.policy.gate import PolicyGate
 
 _URL = "https://www.carmax.com/cars/toyota/camry?location=seattle+wa"

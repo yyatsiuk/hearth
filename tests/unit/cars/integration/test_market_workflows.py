@@ -16,7 +16,7 @@ from hearth.offers.cars.service import research
 def _no_real_publisher_gap(monkeypatch: pytest.MonkeyPatch) -> None:
     """A second read of one host waits 3 s (cars/service.py). These tests check which
     rows are kept."""
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0.0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0.0)
 
 
 _EVALS = Path(__file__).resolve().parents[4] / "evals" / "cars"
@@ -28,7 +28,7 @@ _TRUECAR = f"https://www.truecar.com/used-cars-for-sale/listing/{_VIN}/2020-toyo
 @pytest.mark.parametrize("count", (5, 4))
 async def test_replay_fair_lifecycle(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(_EVALS))
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     from fair_market_replay import replay, score  # noqa: PLC0415 - evaluator script path
 
     query, report = await replay(count)
@@ -38,7 +38,7 @@ async def test_replay_fair_lifecycle(count: int, monkeypatch: pytest.MonkeyPatch
 async def test_refused_detail_uses_already_read_same_publisher_row(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     query = CarQuery(kind="value", topic="fair", urls=(_TRUECAR,), zip="98101", radius_mi=50)
     families = tuple(p for p in require_providers() if p.key == "truecar")
     calls: list[ReadTarget] = []

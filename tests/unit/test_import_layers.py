@@ -54,10 +54,6 @@ BACK_EDGES: frozenset[tuple[str, str]] = frozenset(
         ("hearth.daemon.tool_registry", "hearth.daemon.tool_handlers"),
         ("hearth.offers", "hearth.daemon.offer_tools"),
         ("hearth.offers", "hearth.offers.cli_offers"),
-        ("hearth.offers.cars.history.observations", "hearth.offers.cars.history.summary"),
-        ("hearth.offers.cars.service", "hearth.offers.cars.fair_service"),
-        ("hearth.offers.cars.service", "hearth.offers.cars.history_report"),
-        ("hearth.offers.cars.service", "hearth.offers.cars.market_research"),
     }
 )
 ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(

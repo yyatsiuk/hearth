@@ -21,13 +21,12 @@ from hearth.offers.cars.analysis.market_model import (
     project_depreciation,
 )
 from hearth.offers.cars.analysis.variant_level import with_level
-from hearth.offers.cars.contracts import CarQuery, Provider, _exact_json
+from hearth.offers.cars.contracts import CarArgumentError, CarQuery, Provider, _exact_json
 from hearth.offers.cars.cost import bind_cost_reader
 from hearth.offers.cars.cost.market import Market, market_curve
 from hearth.offers.cars.cost.models import Vehicle
 from hearth.offers.cars.cost.reader import READS_S, REPLY_S, ReadSet, finished
 from hearth.offers.cars.cost.variant_depreciation import VariantFit
-from hearth.offers.cars.service import CarArgumentError
 from hearth.ports import ScrapeEngine
 from hearth.tools.reply import Reply
 

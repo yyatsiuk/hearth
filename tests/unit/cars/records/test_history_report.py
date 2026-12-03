@@ -15,7 +15,7 @@ LOT = f"https://bid.cars/en/lot/1-12345678/2003-Honda-Accord-{VIN}"
 
 
 async def test_one_report_scopes_counts_and_distinguishes_hidden_bid(monkeypatch):
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     query = CarQuery(kind="history", urls=(LOT,), limit=1)
     reads = []
 
@@ -109,7 +109,7 @@ async def test_vin_only_rereads_address_and_rejects_changed_subject():
 
 
 async def test_vin_only_discovers_public_archive_requires_exact_vin(monkeypatch):
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     base = "https://autoauctionhistory.com/"
     lot = base + "automobile/honda/accord/abcd1234-honda_accord/"
     other = base + "automobile/honda/accord/abcd5678-honda_accord/"
@@ -148,7 +148,7 @@ async def test_invalid_checksum_no_automatic_join_or_free_clean_history():
 
 
 async def test_model_only_never_treats_an_empty_public_response_as_a_count(monkeypatch):
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     q = CarQuery(kind="history", make="Example", model="Demo", years=(2015, 2015))
 
     async def read(t):
@@ -233,7 +233,7 @@ async def test_cold_vin_history_reads_vpic():
 
 
 async def test_vin_prefers_confirmed_marketplace_detail_and_reuses_the_decode(monkeypatch):
-    monkeypatch.setattr("hearth.offers.cars.service._SPACING_S", 0)
+    monkeypatch.setattr("hearth.offers.cars.scheduler._SPACING_S", 0)
     detail = f"https://www.truecar.com/used-cars-for-sale/listing/{VIN}/"
     seen = []
 

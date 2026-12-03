@@ -93,10 +93,11 @@ async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     arguments.pop("vins")
     if limit is None:
         arguments["limit"] = 10 if kind == "listings" else 5
+    from hearth.offers.cars.contracts import CarArgumentError  # noqa: PLC0415
     from hearth.offers.cars.reader import PublicReader, argument_error  # noqa: PLC0415
     from hearth.offers.cars.registry import require_providers  # noqa: PLC0415
     from hearth.offers.cars.render import render  # noqa: PLC0415
-    from hearth.offers.cars.service import CarArgumentError, research  # noqa: PLC0415
+    from hearth.offers.cars.service import research  # noqa: PLC0415
 
     call = current.get()
     try:

@@ -14,7 +14,7 @@ from collections.abc import Mapping
 
 from hearth.models import Document
 from hearth.offers.cars.contracts import Coverage, ReadTarget
-from hearth.offers.cars.service import _Queue
+from hearth.offers.cars.scheduler import _Queue
 from hearth.offers.products.contracts import Listing, ProductPage
 from hearth.offers.products.owner import FAILED, READ, OwnerShops, why_not
 from hearth.offers.products.owner_rows import owner_rows

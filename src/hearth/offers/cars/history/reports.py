@@ -13,7 +13,7 @@ from hearth.offers.cars.history.observations import (
     only,
     visible_lines,
 )
-from hearth.offers.cars.service import wall_status
+from hearth.offers.cars.source_reads import wall_status
 
 _ODOMETER = re.compile(
     r"last (?:reported )?odometer(?: reading)?\s*:?\s*([\d,]{1,12})\s*(?:mi(?:les?)?)?", re.I

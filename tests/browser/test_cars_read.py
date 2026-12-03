@@ -19,7 +19,8 @@ from hearth.engine import Engine
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.contracts import CarQuery, ReadTarget
 from hearth.offers.cars.enthusiast._venues import BAT
-from hearth.offers.cars.service import research, wall_status
+from hearth.offers.cars.service import research
+from hearth.offers.cars.source_reads import wall_status
 from hearth.request_context import original_public
 from hearth.search.deep import read_pages
 

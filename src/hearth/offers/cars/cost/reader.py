@@ -4,11 +4,12 @@ import asyncio
 import logging
 
 from hearth.models import Document
-from hearth.offers.cars.contracts import CarQuery, Coverage, Provider, ReadTarget
+from hearth.offers.cars.contracts import CarQuery, Coverage, Provider, Read, ReadTarget
 from hearth.offers.cars.cost.maintenance import MAINTENANCE
 from hearth.offers.cars.cost.prices import EIA, REPAIRPAL
 from hearth.offers.cars.reader import PublicReader
-from hearth.offers.cars.service import Read, SkippedRead, host_key, projection_query, wall_status
+from hearth.offers.cars.scheduler import host_key
+from hearth.offers.cars.source_reads import SkippedRead, projection_query, wall_status
 from hearth.ports import ScrapeEngine
 
 log = logging.getLogger(__name__)

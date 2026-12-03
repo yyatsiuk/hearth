@@ -17,6 +17,7 @@ from hearth.offers.cars.history.listing_details import (
     description_terms,
     history_companies,
 )
+from hearth.offers.cars.history.values import past_auction, val, values
 from hearth.offers.cars.marketplaces.cards import (
     INACTIVE,
     Line,
@@ -503,8 +504,6 @@ def report_link(region: tuple[Line, ...], listing_url: str, vin: str) -> str | N
 
 def from_row(row: Row) -> Observation:
     """Keep existing provider facts in the same timeline as web discoveries."""
-    from hearth.offers.cars.history.summary import past_auction, val, values  # noqa: PLC0415
-
     fields = values(row)
     ref = row.refs[0]
     auction = bool(val(fields, "venue"))
