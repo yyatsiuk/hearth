@@ -1,11 +1,22 @@
+import asyncio
+import io
+import os
 import re
+import runpy
+import signal
+import socket
+import sys
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from hearth.engine import video
 from hearth.engine.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
 from hearth.engine.video import choose_track, failure, handles
+from tests.support.engine_defaults import SchemeGate
 
 
 @pytest.mark.parametrize(
@@ -83,6 +94,99 @@ Late line
     )
 
 
+def test_caption_byte_limit_is_shared_by_playlist_and_segments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    playlist = b"#EXTM3U\na\nb"
+    bodies = {"track": playlist, "a": b"first", "b": b"second"}
+    reader = SimpleNamespace(urlopen=lambda url: io.BytesIO(bodies[url.rsplit("/", 1)[-1]]))
+    track = video.Track("en", "manual", "https://example.test/track", "vtt")
+    size = sum(map(len, bodies.values()))
+    monkeypatch.setattr(video, "TEXT_CAP", size, raising=False)
+    assert video._read_captions(reader, track) == "first\n\nsecond"
+    monkeypatch.setattr(video, "TEXT_CAP", size - 1, raising=False)
+    with pytest.raises(ValueError, match="size limit"):
+        video._read_captions(reader, track)
+
+
+async def test_video_cleanup_signals_helpers_after_the_worker_exits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started, pipe_closed = asyncio.Event(), asyncio.Event()
+
+    async def communicate(_input: bytes) -> tuple[bytes, None]:
+        started.set()
+        await pipe_closed.wait()
+        return b"", None
+
+    # The leader is reaped but one of its helpers still holds the output pipe.
+    child = Mock(returncode=0, pid=17, communicate=communicate, wait=AsyncMock())
+    signal_group = Mock(side_effect=lambda *_: pipe_closed.set())
+    monkeypatch.setattr(os, "killpg", signal_group)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    task = asyncio.create_task(video._extract_document("https://example.test/video", 60))
+    await started.wait()
+    task.cancel()
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        signal_group.assert_called_once_with(child.pid, signal.SIGKILL)
+    finally:
+        pipe_closed.set()
+
+
+@pytest.mark.parametrize("finish", ["timeout", "cancel", "complete", "socket_timeout"])
+async def test_unfinished_extractor_stops_before_video_read_returns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, finish: str
+) -> None:
+    # This extractor holds its fixture connection open until the test or the worker closes it.
+    extractor = tmp_path / "yt_dlp.py"
+    extractor.write_text(
+        "from contextlib import contextmanager\n"
+        "from socket import create_connection\n"
+        "from types import SimpleNamespace\n"
+        "from urllib.parse import urlsplit\n\n"
+        "def extract(url, download):\n"
+        "    with create_connection(('127.0.0.1', urlsplit(url).port)) as conn:\n"
+        "        if conn.recv(1) == b't':\n"
+        "            raise TimeoutError('socket read timed out')\n"
+        "    return {'title': 'Fixture'}\n\n"
+        "@contextmanager\n"
+        "def YoutubeDL(params):\n"
+        "    yield SimpleNamespace(extract_info=extract)\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path), prepend=os.pathsep)
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(**runpy.run_path(str(extractor))))
+    loop = asyncio.get_running_loop()
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        server.setblocking(False)
+        url = f"http://127.0.0.1:{server.getsockname()[1]}/video"
+        read = asyncio.create_task(video.read(url, SchemeGate(), loop.time() + 60))
+        async with asyncio.timeout(10):
+            peer, _ = await loop.sock_accept(server)
+        with peer:
+            peer.setblocking(False)
+            if finish == "complete":
+                await loop.sock_sendall(peer, b"x")
+                result = await read
+                assert result.ok and result.title == "Fixture"
+            elif finish == "socket_timeout":
+                await loop.sock_sendall(peer, b"t")
+                assert (await read).error == "Video read timed out"
+            elif finish == "cancel":
+                read.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await read
+            else:
+                # Move the event loop's timer past the deadline only after extraction starts.
+                now = loop.time
+                monkeypatch.setattr(loop, "time", lambda: now() + 70)
+                assert (await read).error == "Video read timed out"
+            assert peer.recv(1) == b"", "the extractor kept the fixture connection open"
+
+
 def test_transcript_follows_chapters_with_linked_moments() -> None:
     meta = VideoMeta(
         url="https://www.youtube.com/watch?v=abc",
@@ -154,11 +258,13 @@ async def test_engine_reads_video_pages_through_admission_and_cache(
     calls: list[str] = []
     meta = VideoMeta(url="https://www.youtube.com/watch?v=abc", title="Talk", video_id="abc")
 
-    def extract(url: str, _timeout: float) -> Any:
+    async def extract(url: str, _timeout: float) -> Any:
         calls.append(url)
-        return meta, (Cue(0, "Hello."),), video.Track("en", "manual", "u", "json3")
+        return video.document(
+            url, meta, (Cue(0, "Hello."),), video.Track("en", "manual", "u", "json3")
+        )
 
-    monkeypatch.setattr(video, "extract", extract)
+    monkeypatch.setattr(video, "_extract_document", extract)
     settings = Settings(
         policy_defaults=PolicySettings(
             allow_private_hosts=True, default_min_interval_s=0, default_jitter_s=0

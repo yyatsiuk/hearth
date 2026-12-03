@@ -13,6 +13,7 @@ import sys
 from dataclasses import dataclass
 
 from hearth.config import Settings
+from hearth.worker_process import worker_output
 
 # The child may wait for the startup lock, a draining daemon and a fresh start in turn.
 ASK_TIMEOUT_S = 90
@@ -63,20 +64,11 @@ def forget() -> None:
 
 
 async def ask_installed_code() -> Answer:
-    process = None
     try:
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "hearth.daemon.verify",
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+        _, output = await asyncio.wait_for(
+            worker_output(sys.executable, "-m", "hearth.daemon.verify"), timeout=ASK_TIMEOUT_S
         )
-        output, _ = await asyncio.wait_for(process.communicate(), timeout=ASK_TIMEOUT_S)
         answer = json.loads(output.decode().strip().splitlines()[-1])
         return Answer(build=str(answer["build"]), policy_hash=str(answer["policy_hash"]))
     except (OSError, TimeoutError, ValueError, KeyError, IndexError, TypeError) as exc:
-        if process is not None and process.returncode is None:
-            process.kill()
         raise Unanswered(type(exc).__name__) from exc
