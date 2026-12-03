@@ -42,10 +42,15 @@ class RecentFailures:
         self, url: str, document: Document, options: ScrapeOptions, partition: str = ""
     ) -> None:
         """Keep a timeout or reset for this address, selector and egress partition."""
-        if document.cached or document.meta.get(REMEMBERED) or deadline_limited_block(document):
+        if document.cached or document.meta.get(REMEMBERED):
             return
         key = (url, options.wait_for, partition)
-        if document.block is None or document.block.kind not in KINDS or document.ok:
+        if (
+            document.block is None
+            or document.block.kind not in KINDS
+            or document.ok
+            or deadline_limited_block(document)
+        ):
             self._failures.pop(key, None)
             return
         self._failures[key] = _Failure(document, _now(), options.budget_s)

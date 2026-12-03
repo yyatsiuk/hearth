@@ -9,7 +9,7 @@ import pytest
 from hearth.config import Settings
 from hearth.engine.recent_failures import RecentFailures
 from hearth.engine.router import Engine
-from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.request_budget import current_budget
 from hearth.request_context import request_scope
@@ -66,6 +66,18 @@ def test_other_outcomes_are_not_remembered_and_clear_the_address(outcome: Docume
     assert memory.answer(URL, ScrapeOptions()) is None
     memory.remember(URL, outcome, ScrapeOptions(timeout_s=30))
     assert memory.answer(URL, ScrapeOptions()) is None
+
+
+def test_deadline_skipped_block_clears_older_timeout() -> None:
+    memory = RecentFailures()
+    short, longer = ScrapeOptions(timeout_s=10), ScrapeOptions(timeout_s=30)
+    memory.remember(URL, failed("timeout"), short)
+    assert memory.answer(URL, short) is not None and memory.answer(URL, longer) is None
+    blocked = failed("cloudflare_challenge", "blocked").model_copy(
+        update={"diagnostics": Diagnostics(warnings=("fallback_skipped_deadline",))}
+    )
+    memory.remember(URL, blocked, longer)
+    assert memory.answer(URL, short) is None
 
 
 class Slow(Engine):

@@ -427,13 +427,6 @@ class Engine:
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
         cache_options, cached = await self._lookup_cached(url, options)
-        # The original URL was admitted on entry. A previous redirect may now be denied.
-        if (
-            cached
-            and cached.final_url != url
-            and not (await self.gate.allows(cached.final_url)).allowed
-        ):
-            cached = None
         incomplete_copy = cached is not None and cached.ok and marked_incomplete(cached)
         recent_answer = None
         if (
@@ -613,6 +606,11 @@ class Engine:
             # The origin record below owns this failure. A later success on another URL
             # clears it too; an old blocked row in SQLite must not resurrect it.
             cached = None
+        # A redirect may now be denied. Serving stored bytes needs no DNS answer.
+        if cached and cached.final_url != url:
+            destination = await self.gate.allows(cached.final_url)
+            if not destination.allowed and not destination.dns_unavailable:
+                cached = None
         return cache_options, cached
 
     async def _recent_recovery(

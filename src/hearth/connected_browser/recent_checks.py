@@ -28,6 +28,7 @@ class RecoveryScope:
     fallback: bool
     browser_http: bool
     connected: bool
+    wait_for: str | None
 
     @classmethod
     def for_read(cls, options: ScrapeOptions) -> "RecoveryScope":
@@ -38,6 +39,7 @@ class RecoveryScope:
             bool(options.fallback),
             bool(options.browser_http),
             after_check.get() is not None,
+            options.wait_for,
         )
 
 

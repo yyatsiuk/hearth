@@ -12,7 +12,7 @@ from hearth.egress.context import route_scope
 from hearth.engine import Engine
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import ScrapeResult
-from hearth.models import Diagnostics, Document, ScrapeOptions
+from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.unit.engine.test_changes_sources import RELEASES, SINCE, Api, _engine, _json, _pypi_api
@@ -160,22 +160,42 @@ async def test_deadline_limited_block_is_not_stored(tmp_path: Path, warning: str
 
 
 @pytest.mark.parametrize(
-    "warning", ["browser_recovery_skipped_deadline", "fallback_skipped_deadline"]
+    "warning", ["browser_recovery_skipped_deadline", "fallback_skipped_deadline", None]
 )
-async def test_cached_deadline_limited_block_is_not_a_final_answer(warning: str) -> None:
+async def test_cached_deadline_limited_block_is_not_a_final_answer(
+    tmp_path: Path, warning: str | None
+) -> None:
+    cache = SQLiteCache(tmp_path / "cache.db")
+    url = Reader.final
+    options = ScrapeOptions(browser_recovery=True, fallback=True, browser_http=False)
     blocked = Document(
-        url=HOST,
-        final_url=HOST,
+        url=url,
+        final_url=url,
         fetched_at=datetime.now(UTC),
         status="blocked",
-        diagnostics=Diagnostics(warnings=(warning,)),
+        block=BlockInfo(kind="http_403", evidence="Legacy block", suggestion="Stop"),
+        diagnostics=Diagnostics(warnings=(warning,) if warning else ()),
     )
-    options = ScrapeOptions(browser_recovery=True, fallback=True)
-    async with Engine(Settings(), gate=SchemeGate(), passes=None) as engine:
-        reusable = await engine._recovery.can_reuse(
-            blocked, options
-        ) and await engine._fallback.can_reuse(blocked, options)
-        assert not reusable
+    # Older writers persisted unfinished blocks under the same key as finished reads.
+    cache._write(
+        "documents",
+        document_key(url, options),
+        blocked.model_dump_json(),
+        blocked.fetched_at.timestamp(),
+        600,
+    )
+    hit = await cache.get(url, options)
+    assert hit and hit.cached and hit.diagnostics == blocked.diagnostics
+    settings = Settings()
+    async with Reader(
+        settings, gate=PolicyGate(settings, resolver=public_dns), cache=cache, fallback=Provider()
+    ) as engine:
+        engine.status = "ok"
+        result = await engine.scrape(url, options)
+        if warning:
+            assert result.ok and not result.cached and engine.reads == 1
+        else:
+            assert result.cached and result.block == blocked.block and engine.reads == 0
 
 
 async def test_unfinished_final_tier_is_not_remembered_as_a_completed_failure(

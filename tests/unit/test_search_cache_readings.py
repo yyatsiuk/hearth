@@ -228,3 +228,37 @@ async def test_redirected_attachment_rechecks_its_final_host(tmp_path: Path) -> 
         finally:
             await client.close()
             await cache.close()
+
+
+@pytest.mark.parametrize("dns", ["error", "empty", "private", "deny-during-error"])
+async def test_cached_redirect_during_dns_failure(tmp_path: Path, dns: str) -> None:
+    destination = "https://www.example-forum.com/docs"
+
+    async def resolve(host: str) -> tuple[str, ...]:
+        if host != "www.example-forum.com":
+            return await public_dns(host)
+        if dns == "deny-during-error":
+            (hearth_home() / "config.toml").write_text(
+                '[[policy]]\nhost="www.example-forum.com"\ndeny=true\n'
+            )
+        if dns in {"error", "deny-during-error"}:
+            raise OSError("fixture resolver unavailable")
+        return () if dns == "empty" else ("127.0.0.1",)
+
+    settings = Settings()
+    gate = PolicyGate(settings, resolver=resolve)
+    cache = SQLiteCache(tmp_path / "cache.db")
+    doc = page(URL, text="stored redirect body").model_copy(update={"final_url": destination})
+    options = ScrapeOptions(fallback=False)
+    await cache.put(URL, options, doc)
+    async with Reader(settings, gate=gate, cache=cache) as engine:
+        engine.status = "error"
+        answer = await engine.scrape(URL, options)
+        if dns in {"error", "empty"}:
+            assert answer.cached and answer.markdown == doc.markdown and engine.reads == 0
+        else:
+            assert not answer.cached and not answer.ok and engine.reads == 1
+        outbound = await gate.allows(destination)
+        assert not outbound.allowed
+        if dns in {"error", "empty"}:
+            assert outbound.reason == "DNS resolution failed for www.example-forum.com"

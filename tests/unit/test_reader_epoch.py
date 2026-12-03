@@ -7,6 +7,10 @@ import pytest
 from hearth import cache
 
 
+def test_installed_reader_inputs_produce_an_epoch() -> None:
+    assert cache.reader_epoch.__wrapped__() != "unknown"
+
+
 @pytest.mark.parametrize(
     "reader_input",
     [
