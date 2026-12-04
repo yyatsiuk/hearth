@@ -1,4 +1,4 @@
-"""Compare reads, date drops, returned order and rendered text to main at a898fe0c.
+"""Compare reads, date drops, returned order and rendered text to the recorded main baseline.
 
 The JSON uses address() indices for URLs. Read entries also preserve mode and timeout.
 The text digest excludes only random delimiters and date wording on a windowed reply.
