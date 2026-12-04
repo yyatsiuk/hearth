@@ -13,7 +13,7 @@ from hearth.engine.content import content_units
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import PageSnapshot
 
-_SUBSTANTIAL_UNITS = 350
+SUBSTANTIAL_UNITS = 350
 # A site's own check page by its title: the detector's English and Chinese names and a
 # Polish shop's JDM Shield proof-of-work check ("Weryfikacja bezpieczeństwa · JDM Shield",
 # 2026-11-30). Shared with the settle sampler, which waits on such a page as on any check.
@@ -24,7 +24,7 @@ SECURITY_TITLE = (
 
 
 @dataclass(frozen=True)
-class _Facts:
+class Facts:
     http_status: int | None
     headers: Mapping[str, str]
     final_url: str
@@ -85,7 +85,7 @@ class _Facts:
 
     @cached_property
     def short(self) -> bool:
-        return self.units < _SUBSTANTIAL_UNITS
+        return self.units < SUBSTANTIAL_UNITS
 
     @cached_property
     def security_heading(self) -> bool:

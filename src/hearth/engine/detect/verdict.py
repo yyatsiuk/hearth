@@ -9,8 +9,7 @@ from urllib.parse import unquote, urlsplit
 
 from hearth.engine.content import content_units
 from hearth.engine.detect.constants import TEASER_UNITS
-from hearth.engine.detect.facts import _SUBSTANTIAL_UNITS, _Facts
-from hearth.engine.detect.facts import SECURITY_TITLE as SECURITY_TITLE  # noqa: PLC0414 - public name
+from hearth.engine.detect.facts import SUBSTANTIAL_UNITS, Facts
 from hearth.engine.detect.subscription import subscription_preview
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
@@ -252,7 +251,7 @@ def error_landing(requested: str, final: str, heading: str, text: str, read: int
     if (
         not start.hostname
         or not end.hostname
-        or read >= _SUBSTANTIAL_UNITS
+        or read >= SUBSTANTIAL_UNITS
         or start.path.rstrip("/").lower() == end.path.rstrip("/").lower()
     ):
         return None
@@ -285,7 +284,7 @@ def stale_page_verdict(document: Document) -> bool:
         return False
     status = document.http_status
     read = document.stats.words
-    if status is not None and status >= 400 and (status < 500 or read < _SUBSTANTIAL_UNITS):
+    if status is not None and status >= 400 and (status < 500 or read < SUBSTANTIAL_UNITS):
         return True
     if document.content_type != "html":
         return False
@@ -384,7 +383,7 @@ def unreadable_body(document: Document, visible: str, retained: str) -> BlockInf
     )
 
 
-def _rate_limited(page: _Facts) -> Verdict | None:
+def _rate_limited(page: Facts) -> Verdict | None:
     if page.http_status in {403, 429, 503} and page.rate_headers and page.limited:
         return Verdict(
             "blocked",
@@ -404,7 +403,7 @@ def _rate_limited(page: _Facts) -> Verdict | None:
     return None
 
 
-def _cloudflare_challenge(page: _Facts) -> Verdict | None:
+def _cloudflare_challenge(page: Facts) -> Verdict | None:
     if page.headers.get("cf-mitigated") == "challenge":
         return _blocked("cloudflare_challenge", "cf-mitigated: challenge")
     # The DOI resolver's real 404 can also carry a Cloudflare marker (wall-180).
@@ -422,7 +421,7 @@ def _cloudflare_challenge(page: _Facts) -> Verdict | None:
     return None
 
 
-def _vendor_challenge(page: _Facts) -> Verdict | None:
+def _vendor_challenge(page: Facts) -> Verdict | None:
     vendors = [
         ("datadome", ("captcha-delivery.com", "datadome-captcha")),
         ("perimeterx", ("px-captcha", "px-block", "perimeterx")),
@@ -434,7 +433,7 @@ def _vendor_challenge(page: _Facts) -> Verdict | None:
     return None
 
 
-def _gone(page: _Facts) -> Verdict | None:
+def _gone(page: Facts) -> Verdict | None:
     if page.http_status in {404, 410}:
         return Verdict(
             "not_found",
@@ -447,7 +446,7 @@ def _gone(page: _Facts) -> Verdict | None:
     return None
 
 
-def _timed_verification(page: _Facts) -> Verdict | None:
+def _timed_verification(page: Facts) -> Verdict | None:
     # These checks inspect the captured DOM. Importing the detector stays browser-free.
     from hearth.engine.detect.verification_widget import timed_check  # noqa: PLC0415
 
@@ -463,7 +462,7 @@ def _timed_verification(page: _Facts) -> Verdict | None:
     return None
 
 
-def _human_verification(page: _Facts) -> Verdict | None:
+def _human_verification(page: Facts) -> Verdict | None:
     # A site's own check page, titled as a security measure and asking the visitor to verify
     # themselves; a marketplace served it to a signed-in browser as an ordinary 200 page
     # and it was returned as content (2026-11-23).
@@ -501,7 +500,7 @@ def _human_verification(page: _Facts) -> Verdict | None:
     return None
 
 
-def _verification_notice(page: _Facts) -> Verdict | None:
+def _verification_notice(page: Facts) -> Verdict | None:
     from hearth.engine.detect.verification_widget import verification_notice  # noqa: PLC0415
 
     if (
@@ -516,7 +515,7 @@ def _verification_notice(page: _Facts) -> Verdict | None:
     return None
 
 
-def _plain_rate_limit(page: _Facts) -> Verdict | None:
+def _plain_rate_limit(page: Facts) -> Verdict | None:
     if page.http_status == 429:
         return Verdict(
             "blocked", BlockInfo(kind="http_429", evidence="HTTP 429", suggestion=RATE_LIMIT_STEP)
@@ -524,7 +523,7 @@ def _plain_rate_limit(page: _Facts) -> Verdict | None:
     return None
 
 
-def _bare_401(page: _Facts) -> Verdict | None:
+def _bare_401(page: Facts) -> Verdict | None:
     from hearth.engine.detect.unauthorized import REFUSAL, bare_401  # noqa: PLC0415
 
     if bare_401(
@@ -539,7 +538,7 @@ def _bare_401(page: _Facts) -> Verdict | None:
     return None
 
 
-def _login_wall(page: _Facts) -> Verdict | None:
+def _login_wall(page: Facts) -> Verdict | None:
     if page.http_status in {401, 999} or (page.short and page.login):
         return Verdict(
             "login_wall",
@@ -552,7 +551,7 @@ def _login_wall(page: _Facts) -> Verdict | None:
     return None
 
 
-def _consent_wall(page: _Facts) -> Verdict | None:
+def _consent_wall(page: Facts) -> Verdict | None:
     if page.consent_only or (
         page.consent_only is None
         and page.short
@@ -576,13 +575,13 @@ def _consent_wall(page: _Facts) -> Verdict | None:
     return None
 
 
-def _forbidden(page: _Facts) -> Verdict | None:
+def _forbidden(page: Facts) -> Verdict | None:
     if page.http_status in {403, 406}:
         return _blocked("http_403", f"HTTP {page.http_status}")
     return None
 
 
-def _home_redirect(page: _Facts) -> Verdict | None:
+def _home_redirect(page: Facts) -> Verdict | None:
     if page.requested_url and home_landing(page.requested_url, page.final_url):
         return Verdict(
             "not_found",
@@ -597,7 +596,7 @@ def _home_redirect(page: _Facts) -> Verdict | None:
     return None
 
 
-def _error_redirect(page: _Facts) -> Verdict | None:
+def _error_redirect(page: Facts) -> Verdict | None:
     landed = (page.http_status is None or page.http_status < 400) and error_landing(
         page.requested_url,
         page.final_url,
@@ -617,7 +616,7 @@ def _error_redirect(page: _Facts) -> Verdict | None:
     return None
 
 
-def _http_error(page: _Facts) -> Verdict | None:
+def _http_error(page: Facts) -> Verdict | None:
     # A format/method refusal on the optional public HTTP probe still gets a browser read.
     # Its first check has only headers. Its HTML check has visible markup but no measured
     # extraction. Typed resources and finished rendered readings keep the actual status.
@@ -636,7 +635,7 @@ def _http_error(page: _Facts) -> Verdict | None:
         if (
             page.http_status >= 500
             and not page.short
-            and (page.content_units_read is None or page.content_units_read >= _SUBSTANTIAL_UNITS)
+            and (page.content_units_read is None or page.content_units_read >= SUBSTANTIAL_UNITS)
         ):
             return Verdict(warnings=(f"http_{page.http_status}_with_content",))
         shown = " ".join((page.content or page.visible_text).split())
@@ -660,7 +659,7 @@ def _http_error(page: _Facts) -> Verdict | None:
     return None
 
 
-Rule = Callable[[_Facts], Verdict | None]
+Rule = Callable[[Facts], Verdict | None]
 _BLOCKING: tuple[Rule, ...] = (
     _rate_limited,
     _cloudflare_challenge,
@@ -682,7 +681,7 @@ _BLOCKING: tuple[Rule, ...] = (
 )
 
 
-def _warnings(page: _Facts) -> Verdict:
+def _warnings(page: Facts) -> Verdict:
     # Thinness depends on extracted content and type, not raw text (text/API exemptions).
     warnings: tuple[str, ...] = ()
     # Publishers can put their name inside the subscription prompt (news-verge-alphago).
@@ -736,7 +735,7 @@ def detect(  # noqa: PLR0913 - public detector signature
     snapshot: "PageSnapshot | None" = None,
 ) -> Verdict:
     """Return the first matching verdict, or inspect the rendered content and its warnings."""
-    page = _Facts(
+    page = Facts(
         http_status, headers, final_url, title, visible_text, markers, content_units_read,
         rendered=rendered, content=content, button_prompt=button_prompt,
         consent_only=consent_only, requested_url=requested_url, snapshot=snapshot,
