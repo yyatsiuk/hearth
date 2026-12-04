@@ -16,6 +16,8 @@ async def test_explicit_comparison_keeps_each_rows_first_source_and_search_restr
     asked: list[str] = []
 
     def backend(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/config":
+            return httpx.Response(200, json={"engines": []})
         params = request.url.params
         assert params["language"] == "en" and params["time_range"] == "year"
         query = params["q"]

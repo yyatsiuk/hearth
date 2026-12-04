@@ -151,6 +151,8 @@ class Listing:
         # deep reads). Keeping its candidates also lets later rows fill filtered slots.
         ordered = site_listings(query, ordered, active_site, lang=options.lang)
         constraints: tuple[str, ...] = ()
+        if options.time_range:
+            ordered = _with_engine_dates(ordered, all_fused)
         if options.time_range and not comparison_candidates:
             ordered, constraints = await self._time_window(ordered, options.time_range, documents)
         shown = ordered if comparison_candidates else ordered[: options.max_results]
@@ -292,6 +294,19 @@ class Listing:
             response.results, options.scrape_top, table_query=query, fallback=options.fallback
         )
         return response.model_copy(update={"results": results})
+
+
+def _with_engine_dates(
+    ordered: tuple[SearchResult, ...], fused: Sequence[FusedResult]
+) -> tuple[SearchResult, ...]:
+    """Carry each engine's own date to the time-window step, which names it but never trusts it.
+
+    A listing drops it (FusedResult.listing); a search without a window never needs it.
+    """
+    dates = {f.result.url: f.result.published for f in reversed(fused) if f.result.published}
+    return tuple(
+        r.model_copy(update={"engine_date": dates[r.url]}) if r.url in dates else r for r in ordered
+    )
 
 
 def _dropped_site_note(dropped: int, active_site: SiteFilter) -> tuple[str, ...]:
