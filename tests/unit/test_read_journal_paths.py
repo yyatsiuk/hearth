@@ -18,7 +18,7 @@ from hearth.connected_browser.protocol import Capture, Hello, SiteAccess
 from hearth.daemon import app as daemon
 from hearth.daemon import batch
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.library import sync
 from hearth.library.lockfiles import Dependency
 from hearth.models import BlockInfo, ScrapeOptions, SearchOptions, SearchResponse, SearchResult

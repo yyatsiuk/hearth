@@ -10,7 +10,7 @@ import pytest
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.engine import Engine
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from tests.unit.test_fallback_policy import public_dns
