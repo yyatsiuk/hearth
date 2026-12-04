@@ -92,7 +92,11 @@ def _bindings(nodes: list[ast.AST], inherited: set[str]) -> set[str]:
                 and isinstance(value.func, ast.Name)
                 and value.func.id in {"str", "repr"}
             )
-            if _exception_result(value) or (rendered and _contains_exception(value, names)):
+            detail = value.value if isinstance(value, ast.Subscript) else value
+            detail_field = isinstance(detail, ast.Attribute) and detail.attr in _DETAILS
+            if _exception_result(value) or (
+                (rendered or detail_field) and _contains_exception(value, names)
+            ):
                 names.update(t.id for t in targets if isinstance(t, ast.Name))
     return names
 

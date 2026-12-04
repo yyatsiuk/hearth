@@ -126,7 +126,58 @@ def test_traceback_limits_exception_groups() -> None:
 
 
 def test_structured_message_uses_the_same_address_and_length_limits() -> None:
-    message = "file:///private " + "x" * 5000
+    message = "at file:///private " + "x" * 5000
     assert row({"operation": "diagnostic", "message": message})["message"] == (
-        "file://[redacted] " + "x" * 109 + "…"
+        "at file://[redacted] " + "x" * 106 + "…"
     )
+
+
+@pytest.mark.parametrize("space", [" ", "\t", "\n"])
+@pytest.mark.parametrize("prefix", ["https://", "//", "https%3A%2F%2F"])
+def test_whole_address_argument_ends_at_the_argument_boundary(prefix: str, space: str) -> None:
+    address = f"{prefix}example.com/my{space}file.pdf?token=secret"
+    origin = "//" if prefix == "//" else "https://"
+    assert row("PDF parser failed for %s (exit %d)", (address, 1))["message"] == (
+        f"PDF parser failed for {origin}example.com/[redacted] (exit 1)"
+    )
+
+
+def test_log_mapping_keeps_ordinary_http_text_and_uses_safe_address_values() -> None:
+    values = {"url": "https://example.com/a b?secret", "note": "http status", "code": 404}
+    assert row("%(note)s %(code)d for %(url)s", (values,))["message"] == (
+        "http status 404 for https://example.com/[redacted]"
+    )
+    assert values["url"].endswith("a b?secret")
+
+
+def test_structured_fields_clean_string_leaves_without_changing_the_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/fixture/owner")))
+    fields = {
+        "reason": "Address https://h.test/private/p?q=x failed",
+        "more": [
+            {"source": "ftp://h.test/my file?token=secret", "path": "/fixture/owner/output"},
+            ("x" * 200, 17, None),
+        ],
+    }
+    result = row(fields)
+    assert result["reason"] == "Address https://h.test/[redacted] failed"
+    assert result["more"] == [
+        {"source": "ftp://h.test/[redacted]", "path": "~/output"},
+        ["x" * 127 + "…", 17, None],
+    ]
+    assert "/private/p" in fields["reason"] and len(fields["more"][1][0]) == 200
+
+
+def test_structured_origin_with_a_space_in_userinfo_keeps_only_host() -> None:
+    assert row({"source": "https://private name@h.test/path"})["source"] == (
+        "https://h.test/[redacted]"
+    )
+
+
+def test_structured_home_is_abbreviated_before_the_length_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/fixture/owner")))
+    assert row({"detail": "/fixture/owner/" + "x" * 123})["detail"] == "~/" + "x" * 123

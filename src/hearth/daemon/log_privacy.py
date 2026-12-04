@@ -11,12 +11,11 @@ _ADDRESS = re.compile(
 _AUTHORITY = re.compile(r"(?:[\w.-]+|\[[a-f\d:.]+\])(?::\d{1,5})?", re.ASCII | re.I)
 
 
-def _origin(match: re.Match[str]) -> str:
+def _origin(match: re.Match[str], rest: str) -> str:
     scheme = match["scheme"]
     prefix = f"{scheme}://" if scheme else "//"
     if scheme and scheme.lower() == "file":
         return prefix + "[redacted]"
-    rest = match["rest"]
     if match["slashes"] != "//":
         rest = unquote(rest)
     # Backslashes can delimit a path too. Never print an unvalidated authority.
@@ -31,7 +30,13 @@ def _origin(match: re.Match[str]) -> str:
 
 
 def redact_urls(text: str) -> str:
-    return _ADDRESS.sub(_origin, text)
+    return _ADDRESS.sub(lambda match: _origin(match, match["rest"]), text)
+
+
+def address_argument(value: str) -> str:
+    """A leading address occupies this entire argument, including any whitespace."""
+    match = _ADDRESS.match(value)
+    return _origin(match, value[match.start("rest") :]) if match else value
 
 
 def abbreviate_home(text: str, home: str) -> str:

@@ -1,8 +1,13 @@
-"""Rotated JSON diagnostics without URL paths, query strings or page content."""
+"""Rotated JSON diagnostics without URL paths, query strings or page content.
+
+An address with a space inside a longer string built before logging has no reliable end.
+Call sites cover this case by passing only a host or origin.
+"""
 
 import json
 import logging
 import traceback
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from io import TextIOWrapper
 from logging.handlers import RotatingFileHandler
@@ -11,7 +16,7 @@ from types import TracebackType
 
 from hearth.config import DaemonSettings
 from hearth.config.private_files import private_file_opener
-from hearth.daemon.log_privacy import abbreviate_home, redact_urls
+from hearth.daemon.log_privacy import abbreviate_home, address_argument, redact_urls
 
 _MESSAGE_LIMIT = 128
 _TRACE_LIMIT = 16
@@ -63,11 +68,44 @@ def _traceback(error: BaseException | None, tb: TracebackType | None) -> str:
     return "\n".join(lines)
 
 
+def _message(record: logging.LogRecord) -> str:
+    template = str(record.msg)
+    if not record.args:
+        return template
+    try:
+        if isinstance(record.args, Mapping):
+            values = {
+                key: address_argument(value) if isinstance(value, str) else value
+                for key, value in record.args.items()
+            }
+            return template % values
+        return template % tuple(
+            address_argument(value) if isinstance(value, str) else value for value in record.args
+        )
+    except Exception:  # A broken format or argument must not lose the diagnostic.
+        return template
+
+
+def _bounded_text(value: str, home: str) -> str:
+    text = abbreviate_home(redact_urls(value), home)
+    return text if len(text) <= _MESSAGE_LIMIT else text[: _MESSAGE_LIMIT - 1] + _CUT
+
+
+def _structured_value(value: object, home: str) -> object:
+    if isinstance(value, str):
+        return _bounded_text(address_argument(value), home)
+    if isinstance(value, dict):
+        return {key: _structured_value(item, home) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_structured_value(item, home) for item in value]
+    return value
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         home = str(Path.home())
         fields = (
-            dict(record.msg)
+            {key: _structured_value(value, home) for key, value in record.msg.items()}
             if isinstance(record.msg, dict)
             else {
                 "operation": "diagnostic",
@@ -82,15 +120,7 @@ class JsonFormatter(logging.Formatter):
             and record.name.startswith("hearth.")
             and record.name.partition(".")[2].partition(".")[0] not in {"mcp", "cli"}
         ):
-            try:
-                fields["message"] = record.getMessage()
-            except Exception:  # A broken format or argument must not lose the diagnostic.
-                fields["message"] = record.msg
-        if isinstance(message := fields.get("message"), str):
-            message = abbreviate_home(redact_urls(message), home)
-            fields["message"] = (
-                message if len(message) <= _MESSAGE_LIMIT else message[: _MESSAGE_LIMIT - 1] + _CUT
-            )
+            fields["message"] = _bounded_text(_message(record), home)
         if record.exc_info:
             fields["traceback"] = _traceback(record.exc_info[1], record.exc_info[2])
         row = json.dumps({"time": datetime.now(UTC).isoformat(), **fields}, ensure_ascii=False)

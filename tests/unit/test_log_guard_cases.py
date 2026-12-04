@@ -96,3 +96,18 @@ def test_narrowed_exception_and_fstring_argument(tmp_path: Path) -> None:
         )
         == 2
     )
+
+
+@pytest.mark.parametrize("expr", ["str(err)", "repr(err)", "f'{err}'", "err.args", "err.args[0]"])
+@pytest.mark.parametrize("alias", [False, True])
+def test_structured_exception_values(tmp_path: Path, expr: str, alias: bool) -> None:
+    assert problems(
+        tmp_path,
+        f"""
+        def read():
+            try: fetch()
+            except Exception as err:
+                detail = {expr}
+                log.warning({{"reason": {"detail" if alias else expr}}})
+    """,
+    )
