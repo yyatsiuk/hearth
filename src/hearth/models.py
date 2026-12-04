@@ -7,7 +7,7 @@ only together with docs/DESIGN.md.
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PositiveInt
@@ -216,6 +216,9 @@ class SearchResponse(Frozen):
     # Request context, restored by the receiver of a raw reply. Old clients validate
     # the wire format with extra="forbid", so keep it out of JSON and the cache.
     requested_results: int | None = Field(default=None, exclude=True)
+    # Count the shown date groups after a publisher record can replace an engine result.
+    # Window, UTC check day, date drops and the original warning position.
+    window_check: tuple[TimeRange, date, int, int] | None = Field(default=None, exclude=True)
     # Rendered by the daemon, separate from outcomes of engines actually asked.
     disabled_engines: tuple[str, ...] = Field(default=(), exclude=True)
     # Produced by an individual engine search; shown only if the final answer needs them.

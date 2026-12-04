@@ -9,7 +9,7 @@ import asyncio
 import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
@@ -17,7 +17,7 @@ from hearth.ports import ScrapeEngine
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
-from hearth.search.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined
+from hearth.search.snippet_parts import DATES, FAILED, PASSAGE_CHARS, UNREAD, SnippetParts, joined
 from hearth.temporal import document_period, permalink_day, requested_period, search_dates
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ _LOCAL_ERRORS = frozenset({"egress_unavailable"})
 class DeepReads:
     documents: Mapping[str, Document]
     gaps: Mapping[str, str]
+    date_gaps: Mapping[str, str] = field(default_factory=dict)
 
 
 async def _read_one(
@@ -70,13 +71,27 @@ async def read_pages(
         # The engine enforces the same deadline itself; the margin lets it report a timeout.
         await asyncio.wait(tasks.values(), timeout=timeout_s + 1.0)
     finally:
-        for task in tasks.values():
+        cancelled = set()
+        for url, task in tasks.items():
             if not task.done():
                 task.cancel()
+                cancelled.add(url)
         await asyncio.gather(*tasks.values(), return_exceptions=True)
-    documents, gaps = {}, {}
+    return _collected(tasks, timings, cancelled)
+
+
+def _collected(
+    tasks: Mapping[str, asyncio.Task[Document]],
+    timings: Mapping[str, ReadTiming],
+    cancelled: set[str],
+) -> DeepReads:
+    documents, gaps, date_gaps = {}, {}, {}
     for url, task in tasks.items():
         timing = timings[url]
+        if url in cancelled or (timing.page_timeout is not None and timing.page_timeout.expired()):
+            date_gaps[url] = UNREAD
+        elif task.cancelled() or task.exception() is not None:
+            date_gaps[url] = FAILED
         if task.cancelled():
             gaps[url] = _deadline_gap(timing)
         elif (failure := task.exception()) is not None:
@@ -93,7 +108,7 @@ async def read_pages(
                 gaps[url] = _deadline_gap(timing)
             elif document.block and document.block.kind in _PASSING_BLOCKS:
                 gaps[url] = "rate_limited"
-    return DeepReads(documents, gaps)
+    return DeepReads(documents, gaps, date_gaps)
 
 
 def _timed_out(document: Document) -> bool:

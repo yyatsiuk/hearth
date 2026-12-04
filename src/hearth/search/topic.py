@@ -32,6 +32,7 @@ from hearth.models import SearchResult
 from hearth.search.fusion import EngineList, FusedResult
 from hearth.search.parsing import RawResult, site_content_words, site_word_match
 from hearth.search.same_page import merge_same_pages
+from hearth.search.snippet_parts import topic_snippet
 from hearth.text.words import fold, script_words, tokens, unspaced
 
 OFF_TOPIC = "off-topic for this query"
@@ -182,7 +183,7 @@ def listing_word_warning(query: str, results: Sequence[SearchResult]) -> str:
     if not terms:
         return ""
     for result in results:
-        visible = fold(f"{result.title} {result.snippet}")
+        visible = fold(f"{result.title} {topic_snippet(result.snippet)}")
         if (
             not terms.isdisjoint(tokens(visible))
             or not terms.isdisjoint(script_words(visible, pairs=True))

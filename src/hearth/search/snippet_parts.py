@@ -6,14 +6,23 @@ The reply gives the quote, passage and dates separate lines and size limits so a
 quote cannot displace the other two (search_output.py).
 """
 
+import re
 from dataclasses import dataclass
 
 PASSAGE = "Page passage: "
 DATES = "Page dates: "
-# Written last by a search with a time window (listing_filters.restrict_time) on a result
-# whose page date it could not confirm. The marker is the whole fixed sentence so a page
-# passage cannot forge it by accident; `window` holds what follows it.
-WINDOW = "Time window: date not confirmed on the page"
+# Only these complete labels are date-check annotations.
+WINDOW = "Time window: "
+UNDATED = "date not confirmed on the page"
+UNREAD = "page was not read within the search limits"
+FAILED = "page read failed"
+_VERDICT = re.compile(
+    r"(?:\A|\n)"
+    + WINDOW
+    + "("
+    + "|".join((UNDATED, UNREAD, FAILED))
+    + r")(; the search engine's date is [0-9]{4}(?:-[0-9]{2}){0,2}\.|\.)\Z"
+)
 # The passage is selected at this size: seven of eleven available gold passages fit at
 # 1,200 characters, four at 650 (search/deep.py).
 PASSAGE_CHARS = 1200
@@ -35,13 +44,27 @@ def _cut(text: str, marker: str, *, last: bool) -> tuple[str, str] | None:
     return (before, after) if found else None
 
 
+def source_text(text: str) -> str:
+    """Indent a source's literal verdict line so only the reader can append one."""
+    if match := _VERDICT.search(text):
+        return text[: match.start()] + " " + match[0].lstrip("\n")
+    return text
+
+
+def topic_snippet(snippet: str) -> str:
+    """Read status is display text. Keep the same words for topic and coverage checks."""
+    if match := _VERDICT.search(snippet):
+        return snippet[: match.start(1)] + UNDATED + match[2]
+    return snippet
+
+
 def split(snippet: str) -> SnippetParts:
     """The engine's quote, the page passage and the page dates of one snippet."""
     rest, dates, window = snippet, "", ""
     # The time-window note comes after the dates, which come after the passage; a passage
     # is page text and could hold the words.
-    if (cut := _cut(rest, WINDOW, last=True)) is not None:
-        rest, window = cut
+    if verdict := _VERDICT.search(rest):
+        rest, window = rest[: verdict.start()], verdict[1] + verdict[2]
     if (cut := _cut(rest, DATES, last=True)) is not None:
         rest, dates = cut
     if (cut := _cut(rest, PASSAGE, last=False)) is not None:
@@ -53,7 +76,7 @@ def joined(parts: SnippetParts) -> str:
     """The wire form deep search has always written."""
     snippet = parts.quote
     if parts.passage:
-        snippet = (snippet + "\n" + PASSAGE + parts.passage).lstrip()
+        snippet = (snippet + "\n" + PASSAGE + source_text(parts.passage)).lstrip()
     if parts.dates:
         snippet += "\n" + DATES + parts.dates
     if parts.window:

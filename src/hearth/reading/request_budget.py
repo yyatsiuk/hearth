@@ -64,10 +64,15 @@ class RequestBudget:
             end = asyncio.get_running_loop().time() + ceiling
             if (timing := timing_scope.get()) and timing.call_deadline is not None:
                 end = min(timing.call_deadline, end)
-            return cls(options.budget_s, exclude_queue=True, ceiling_s=ceiling, wall_deadline=end)
-        # Batch and crawl pause while queued. Evidence retains its enclosing call's deadline.
-        bulk = job in {"crawl", "batch"} and standing_in.get() is None
-        return cls(options.budget_s, exclude_queue=bulk, ceiling_s=ceiling)
+            budget = cls(options.budget_s, exclude_queue=True, ceiling_s=ceiling, wall_deadline=end)
+        else:
+            # Batch and crawl pause while queued. Evidence retains its enclosing call's deadline.
+            bulk = job in {"crawl", "batch"} and standing_in.get() is None
+            budget = cls(options.budget_s, exclude_queue=bulk, ceiling_s=ceiling)
+        # A search distinguishes expiration of its page allowance from a transport timeout.
+        if timing := timing_scope.get():
+            timing.page_timeout = budget._timeout
+        return budget
 
     def _bounded(self, when: float) -> float:
         return min(when, self.wall_deadline) if self.wall_deadline is not None else when
