@@ -17,7 +17,7 @@ def fingerprint(case: dict[str, Any]) -> str:
 
 
 def tasks(path: Path) -> list[dict[str, Any]]:
-    cases = yaml.safe_load(path.read_text())
+    cases: list[dict[str, Any]] = yaml.safe_load(path.read_text())
     ids = set()
     for case in cases:
         name = case["id"]

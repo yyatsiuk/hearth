@@ -15,6 +15,7 @@ import argparse
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -36,7 +37,9 @@ def load_groundtruth(case_id: str) -> tuple[str, str, str] | None:
     path = paths().evals / "groundtruth" / f"{case_id}.txt"
     if not path.exists():
         return None
-    content, aside, rest = [], [], []
+    content: list[str] = []
+    aside: list[str] = []
+    rest: list[str] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         match = re.match(r"\[([A-Z]+)\|[^\]]*\] (.*)", line)
         if not match:
@@ -47,7 +50,8 @@ def load_groundtruth(case_id: str) -> tuple[str, str, str] | None:
     return normalise(" ".join(content)), normalise(" ".join(aside)), normalise(" ".join(rest))
 
 
-def check(case: dict[str, object], seen: set[str]) -> list[str]:
+# Any: a case is one YAML mapping; `needles` and `anti_needles` are read as lists below.
+def check(case: dict[str, Any], seen: set[str]) -> list[str]:
     problems: list[str] = []
     case_id = str(case.get("id", ""))
     if not case_id or case_id in seen:
@@ -57,8 +61,8 @@ def check(case: dict[str, object], seen: set[str]) -> list[str]:
         problems.append("category missing, unknown, or not the id prefix")
     if case.get("expect") not in EXPECT:
         problems.append(f"expect must be one of {sorted(EXPECT)}")
-    needles = [str(n) for n in case.get("needles") or []]  # type: ignore[union-attr]
-    antis = [str(n) for n in case.get("anti_needles") or []]  # type: ignore[union-attr]
+    needles = [str(n) for n in case.get("needles") or []]
+    antis = [str(n) for n in case.get("anti_needles") or []]
     if case.get("expect") == "ok" and len(needles) < 4:
         problems.append("an ok case needs at least 4 needles")
     truth = load_groundtruth(case_id)

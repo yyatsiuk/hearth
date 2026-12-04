@@ -1,9 +1,10 @@
 """Helpers under `evals/` stay in step with the `hearth` code they wrap.
 
-Nothing type-checks `evals/`, so a patch target or an override copied from an older
+Before the type gate covered `evals/`, a patch target or an override copied from an older
 signature failed only when someone ran the helper. Two kinds of drift bit us:
 a `patch("hearth...")` string that no longer names an attribute, and a subclass of a
-`hearth` class whose override cannot accept the base method's call.
+`hearth` class whose override cannot accept the base method's call. The gate now reports
+the second kind; a patch string is only text to it, so both stay pinned here.
 
 The offers registration order lives here too: it once came from a set difference, so it
 changed on every run unless PYTHONHASHSEED was fixed.

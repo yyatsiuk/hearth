@@ -1,6 +1,7 @@
 """Failures that would silently change a paired measurement."""
 
 import json
+import subprocess
 from datetime import date
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 import real_tasks
 import real_tasks_agent
 import real_tasks_compare
+import real_tasks_providers
 from real_tasks_agent import Record, cited_blocks, grade_inputs, metrics, read_calls
 from real_tasks_providers import ALLOWED
 from real_tasks_tavily import rejected
@@ -17,7 +19,7 @@ from real_tasks_tavily import rejected
 def test_builtin_answerer_has_only_the_two_web_tools_and_no_servers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    config = real_tasks.rival_config("builtin", tmp_path / "absent", tmp_path)
+    config = real_tasks_providers.rival_config("builtin", tmp_path / "absent", tmp_path)
     assert json.loads(config.read_text()) == {"mcpServers": {}}
     tools = ["WebSearch", "WebFetch"]
     init = {"type": "system", "subtype": "init", "tools": tools}
@@ -28,9 +30,9 @@ def test_builtin_answerer_has_only_the_two_web_tools_and_no_servers(
         assert cmd[cmd.index("--max-turns") + 1] == "8"
         assert cmd[cmd.index("--mcp-config") + 1] == str(config)
         assert "--strict-mcp-config" in cmd
-        return real_tasks_agent.subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(init))
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(init))
 
-    monkeypatch.setattr(real_tasks_agent.subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "run", run)
     real_tasks_agent.call("system", "question", tmp_path, config, "builtin")
     with pytest.raises(RuntimeError, match="Missing builtin tools"):
         read_calls([{**init, "tools": tools[:1]}], "builtin")
@@ -42,7 +44,7 @@ def test_builtin_evidence_uses_fetched_page_or_individual_search_title() -> None
     url = "https://official.example/rate"
     other = "https://other.example/"
     links = [{"title": "March 5: 5%", "url": url}, {"title": "March 6: 7%", "url": other}]
-    init = {"type": "system", "subtype": "init", "tools": ["WebFetch", "WebSearch"]}
+    init: Record = {"type": "system", "subtype": "init", "tools": ["WebFetch", "WebSearch"]}
     use = {"type": "tool_use", "id": "s", "name": "WebSearch", "input": {"query": "rates"}}
     reply = "Links: " + json.dumps(links) + "\n\nEstimate: 9%"
     result = {"type": "tool_result", "tool_use_id": "s", "content": reply}
@@ -61,7 +63,7 @@ def test_builtin_evidence_uses_fetched_page_or_individual_search_title() -> None
     use = {"type": "tool_use", "id": "f", "name": "WebFetch", "input": {"url": other}}
     result = {"type": "tool_result", "tool_use_id": "f", "content": "March 5: 5%"}
     event = {"message": {"content": [result]}, "tool_use_result": {"url": url, "code": 200}}
-    events = [init, {"message": {"content": [use]}}]
+    events: list[Record] = [init, {"message": {"content": [use]}}]
     trace = read_calls([*events, event], "builtin")
     assert "March 5: 5%" in cited_blocks(url, ["official.example"], trace)[0]
     assert not cited_blocks(other, ["other.example"], trace)

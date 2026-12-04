@@ -7,7 +7,8 @@ import json
 from datetime import date
 from pathlib import Path
 
-from real_tasks import Record, default_panel, digest, locate, panel, require_panel, score_table
+from real_tasks import default_panel, digest, locate, panel, require_panel, score_table
+from real_tasks_agent import Record
 
 
 def check_run(run: Record, noise: bool, directory: Path) -> None:
@@ -23,7 +24,7 @@ def check_run(run: Record, noise: bool, directory: Path) -> None:
 
 
 def is_correct(row: Record) -> bool:
-    return row["grade"] == "CORRECT"
+    return bool(row["grade"] == "CORRECT")
 
 
 def costs(run: Record, name: str) -> None:
@@ -69,10 +70,8 @@ def main() -> None:
     args.add_argument("--panel", type=Path, default=default_panel(hard=True))
     paths = args.parse_args()
     runs = (paths.baseline, paths.repeat_a, paths.repeat_b)
-    tables(
-        *(json.loads(locate(path, paths.panel).read_text()) for path in runs),
-        directory=paths.panel,
-    )
+    full, repeat_a, repeat_b = (json.loads(locate(path, paths.panel).read_text()) for path in runs)
+    tables(full, repeat_a, repeat_b, directory=paths.panel)
 
 
 if __name__ == "__main__":

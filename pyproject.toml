@@ -143,9 +143,28 @@ max-statements = 50
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src"]
+files = ["src", "evals"]
+# Module names come from the nearest directory in `mypy_path` (or the repository root), so
+# `hearth` is src/hearth and `evals.ranking.pool` is evals/ranking/pool.py. The scripts in
+# evals/cars and evals/tools run as `python evals/tools/x.py` and import their siblings by
+# bare name (`from real_tasks import ...`): those two directories are roots of their own.
+explicit_package_bases = true
+mypy_path = ["src", "evals/cars", "evals/tools"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 module = ["lxml.*", "pypdfium2.*", "zstandard.*", "defusedxml.*", "mammoth.*", "pptx.*", "openpyxl.*", "yt_dlp.*", "curl_cffi.*", "objc.*", "Vision.*", "Quartz.*", "Foundation.*"]
 ignore_missing_imports = true
+
+# Packages the offline ranking scripts under evals/ranking import. They are not hearth
+# dependencies and are not installed here; none has a stub package to install instead.
+[[tool.mypy.overrides]]
+module = ["numpy.*", "onnxruntime.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*", "lightgbm.*"]
+ignore_missing_imports = true
+
+# `torch.no_grad()` is untyped where torch is not installed (any machine but the one that
+# trains the ranking model), and typed where it is: a `type: ignore` would be flagged as unused
+# in the second case, so the check is off for this one module.
+[[tool.mypy.overrides]]
+module = ["evals.ranking.teacher"]
+disallow_untyped_decorators = false
