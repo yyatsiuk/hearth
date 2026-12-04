@@ -14,7 +14,7 @@ from hearth.daemon.documents import AdmittedEngine
 from hearth.egress.context import route_scope
 from hearth.models import PageRead, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.health import status as search_status
 from tests.support.fake_engine import page
 from tests.unit.test_fallback_policy import public_dns

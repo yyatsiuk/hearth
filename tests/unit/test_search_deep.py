@@ -24,7 +24,8 @@ from hearth.models import (
 from hearth.output.render import render_batch_search, render_search
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import copies_allowed, current_job, glancing
-from hearth.search import SearxngClient, listing
+from hearth.search import listing
+from hearth.search.client import SearxngClient
 from hearth.search.deep import page_evidence, page_text, read_pages
 from hearth.search.trees import ModelPayload, TreeModel
 from tests.support.paced_read import PacedReader

@@ -5,7 +5,7 @@ import pytest
 
 from hearth.config import SearchSettings
 from hearth.models import EngineHealth, SearchOptions, SearchResponse, SearchResult, TimeRange
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.listing_filters import (
     final_filter_notes,
     restrict_time,

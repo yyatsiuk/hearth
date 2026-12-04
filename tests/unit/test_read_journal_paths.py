@@ -24,7 +24,7 @@ from hearth.library.lockfiles import Dependency
 from hearth.models import BlockInfo, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.reading import journal as read_journal
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.health import status as search_status
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.site_server import fixture_site

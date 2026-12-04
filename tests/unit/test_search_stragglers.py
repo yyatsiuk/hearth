@@ -9,7 +9,7 @@ import httpx
 
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions, SearchResponse
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.health import degraded
 from hearth.search.output import render_search
 from hearth.tools.caller import replying

@@ -3,7 +3,7 @@ import pytest
 
 from hearth.config import SearchSettings
 from hearth.models import Document, ScrapeOptions, SearchOptions
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.health import degraded
 from hearth.search.health import status as search_status
 from hearth.search.output import render_search

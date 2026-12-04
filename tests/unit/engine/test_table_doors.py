@@ -20,7 +20,7 @@ from hearth.engine.table.scan import scan
 from hearth.mcp import server as mcp_server
 from hearth.models import PageRead, SearchOptions, SearchResponse, SearchResult
 from hearth.reading.focus import Focus
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.health import status as search_status
 from hearth.tools.requests import Health
 from tests.support.engine_defaults import SchemeGate
