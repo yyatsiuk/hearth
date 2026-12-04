@@ -11,7 +11,7 @@ from typer.main import get_command
 from typer.testing import CliRunner
 
 from hearth.answers.data.reply import render_data
-from hearth.answers.evidence.compose import _advice
+from hearth.answers.evidence.reply_notes import _advice
 from hearth.changes.render import render_changes
 from hearth.cli import app
 from hearth.daemon.offer_home_check import CheckError, check_ask
@@ -234,7 +234,10 @@ def test_literal_hint_options_in_renderers_are_registered_on_their_commands() ->
             "engine/adapters/official_view"
         ): "scrape outline batch-scrape search evidence",
         "output/batch": "batch-scrape scrape",
-        "answers/evidence/compose": "evidence scrape",
+        (
+            "answers/evidence/compose answers/evidence/pack answers/evidence/pack_views "
+            "answers/evidence/reply_notes"
+        ): "evidence scrape",
         "search/output search/budget": "search batch-search scrape",
         "output/render": "map batch-scrape crawl",
         "changes/target changes/render changes/latest": "changes scrape",
