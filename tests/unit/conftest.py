@@ -66,19 +66,24 @@ def ocr_ready() -> None:
     so its state is not the test's to control: a stalled queue made nine tests fail for 36
     minutes, and the first recognition of a process takes 30-35 s at times. A machine without
     OCR returns at once (the test itself says what it expects then). An answer that does not
-    come in time skips with a stated reason; a wrong answer is a real defect and fails.
+    come in time skips with a stated reason; a wrong answer, or a helper that fails without
+    waiting out the limit, is a real defect and fails.
     """
     reason = pdf_ocr.unavailable()
     if reason is not None:
         return
     text, seconds = pdf_ocr.sample_check(PROBE_SECONDS)
-    if text is None:
+    if text is None and seconds >= PROBE_SECONDS - 1:
         message = (
             f"macOS text recognition did not answer in {PROBE_SECONDS} s on this machine; "
             "this is the system service, not a test failure, and `hearth doctor` shows its state."
         )
         warnings.warn(f"OCR tests skipped: {message}", stacklevel=1)
         pytest.skip(message)
+    # No text well before the limit means the helper process itself failed: a real defect.
+    assert text is not None, (
+        f"OCR sample check failed after {seconds} s without waiting out the limit"
+    )
     assert text == pdf_ocr.SAMPLE, (
         f"OCR sample check read the wrong text after {seconds} s: {text!r}"
     )
