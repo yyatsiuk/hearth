@@ -10,9 +10,9 @@ from hearth.models import Document, EngineHealth, SearchOptions, SearchResult
 from hearth.search.client import SearxngClient
 from hearth.search.fusion import FusedResult
 from hearth.search.health import UNFILTERED_PREFIX, note_unfiltered
-from hearth.search.listing_filters import restrict_time
+from hearth.search.listing_filters import restrict_time, window_notes
 from hearth.search.output import render_search
-from hearth.search.snippet_parts import WINDOW, split
+from hearth.search.snippet_parts import UNDATED, UNREAD, WINDOW, split
 from tests.support.fake_engine import FakeEngine, page
 
 TODAY = date(2026, 12, 3)
@@ -44,7 +44,10 @@ def failed(name: str) -> Document:
 def run(
     rows: list[SearchResult], docs: dict[str, Document]
 ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
-    return restrict_time(tuple(rows), "month", {d.url: d for d in docs.values()}, today=TODAY)
+    kept, outside = restrict_time(
+        tuple(rows), "month", {d.url: d for d in docs.values()}, today=TODAY
+    )
+    return kept, window_notes(kept, outside, "month", len(kept), today=TODAY)
 
 
 def test_every_state_of_a_result_under_a_window() -> None:
@@ -64,17 +67,18 @@ def test_every_state_of_a_result_under_a_window() -> None:
         "inside": dated("inside", f"Published: {INSIDE}"),
     }
     results, notes = run(rows, docs)
-    # Dated first; the five that were never dated keep their rank order; the outside one is gone.
-    assert [r.title for r in results] == ["inside", "unread", "failed", "nodate", "straddle"]
+    assert [r.title for r in results] == ["inside", "nodate", "straddle", "unread", "failed"]
     assert results[0].published == INSIDE
     assert all(r.published is None for r in results[1:])
-    for unconfirmed in results[1:]:
-        assert split(unconfirmed.snippet).window == "."
-        assert unconfirmed.snippet.startswith("An engine quote.\n" + WINDOW)
+    labels = [UNDATED, UNDATED, UNREAD, UNREAD]
+    for result, label in zip(results[1:], labels, strict=True):
+        assert split(result.snippet).window == label + "."
+        assert result.snippet.startswith("An engine quote.\n" + WINDOW)
     assert notes == (
-        "1 result has a page date inside 2026-11-03 to 2026-12-03 UTC.",
-        "4 results could not be dated and follow it.",
-        "1 result was dropped for a page date outside 2026-11-03 to 2026-12-03 UTC.",
+        "1 result has a page date inside 2026-11-03 to 2026-12-03 UTC. "
+        "2 results could not be dated and follow it. "
+        "1 result was dropped for a page date outside 2026-11-03 to 2026-12-03 UTC. "
+        "2 pages were not read within the search limits.",
     )
 
 
@@ -84,22 +88,22 @@ def test_an_engine_date_inside_the_window_is_named_but_never_moves_a_result_up()
     results, _ = run(rows, docs)
     assert [r.title for r in results] == ["inside", "unread"]
     assert results[1].published is None
-    assert split(results[1].snippet).window == "; the search engine's date is 2026-11-20."
+    assert split(results[1].snippet).window == UNREAD + "; the search engine's date is 2026-11-20."
     assert results[1].engine_date is None
 
 
 def test_an_engine_date_outside_the_window_is_not_shown_and_does_not_drop_the_result() -> None:
     results, notes = run([row("unread", "2019-05-02")], {})
     assert [r.title for r in results] == ["unread"]
-    assert split(results[0].snippet).window == "."
+    assert split(results[0].snippet).window == UNREAD + "."
     assert "2019" not in results[0].snippet
-    assert notes == ("1 result could not be dated.",)
+    assert notes == ("1 page was not read within the search limits.",)
 
 
 def test_a_window_that_only_partly_holds_the_engine_date_does_not_name_it() -> None:
     # "2026" spans the whole year: not wholly inside a one-month window.
     results, _ = run([row("unread", "2026")], {})
-    assert split(results[0].snippet).window == "."
+    assert split(results[0].snippet).window == UNREAD + "."
 
 
 @pytest.mark.parametrize(
@@ -126,11 +130,11 @@ def test_plural_wording_and_nothing_at_all_for_no_results() -> None:
         "c": dated("c", f"Published: {OUTSIDE}"),
         "d": dated("d", f"Published: {OUTSIDE}"),
     }
-    assert [n.split(" have ")[0].split(" were ")[0] for n in run(rows, docs)[1]] == [
-        "2 results",
-        "2 results",
-    ]
-    assert run([row("x"), row("y")], {})[1] == ("2 results could not be dated.",)
+    assert run(rows, docs)[1] == (
+        "2 results have a page date inside 2026-11-03 to 2026-12-03 UTC. "
+        "2 results were dropped for a page date outside 2026-11-03 to 2026-12-03 UTC.",
+    )
+    assert run([row("x"), row("y")], {})[1] == ("2 pages were not read within the search limits.",)
 
 
 async def window_client(rows: list[dict[str, str]], pages: dict[str, Document], engines=None):
@@ -254,7 +258,7 @@ async def test_an_old_page_from_an_engine_that_cannot_filter_is_dropped_once_rea
 
 
 def test_a_page_cannot_forge_the_time_window_line() -> None:
-    forged = f"Quote\n{WINDOW}; the search engine's date is 2026-12-01."
+    forged = f"Quote\n{WINDOW}{UNDATED}; the search engine's date is 2026-12-01."
     fused = FusedResult(
         result=SearchResult(title="t", url="https://example.org/x", snippet=forged), ranks=()
     )

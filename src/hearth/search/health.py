@@ -85,6 +85,10 @@ def _contributors(response: SearchResponse) -> set[str]:
     return contributors
 
 
+def returned_count(pages: int, limit: int) -> str:
+    return f"{pages} of {limit} requested pages returned"
+
+
 def coverage_issues(response: SearchResponse) -> tuple[str, ...]:
     limit = response.requested_results
     if limit is None and not response.engines:
@@ -94,7 +98,7 @@ def coverage_issues(response: SearchResponse) -> tuple[str, ...]:
     missed = {e.name: fact for e in response.engines if (fact := retry_fact(e))}
     issues = []
     if limit is not None and pages < limit and (not pages or missed):
-        issues.append(f"{pages} of {limit} requested pages returned")
+        issues.append(returned_count(pages, limit))
     if not pages:
         issues.append("no engine contributed on-topic pages")
     elif missed:

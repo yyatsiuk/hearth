@@ -51,11 +51,17 @@ def _excerpt(doc: Document) -> Document:
     )
 
 
-def _snippet(snippet: str) -> str:
+def _snippet(snippet: str, *, short: bool = False) -> str:
     """Each part of a deep search's snippet keeps its own bound (snippet_parts.py)."""
     parts = split(snippet)
+    if short:
+        return joined(
+            SnippetParts(parts.quote[:200], dates=parts.dates[:300], window=parts.window[:200])
+        )
     return joined(
-        SnippetParts(parts.quote[:1000], parts.passage[:PASSAGE_CHARS], parts.dates[:300])
+        SnippetParts(
+            parts.quote[:1000], parts.passage[:PASSAGE_CHARS], parts.dates[:300], parts.window[:200]
+        )
     )
 
 
@@ -75,11 +81,8 @@ def _fits(response: SearchResponse, engine_ranks: bool) -> bool:
     return len(payload.encode("utf-8")) <= QUERY_BUDGET_BYTES
 
 
-def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False) -> SearchResponse:
-    """Limit each query to 1 MB of UTF-8 JSON, retaining useful content when possible."""
-    if _fits(response, engine_ranks):
-        return response
-    results = tuple(
+def _short_listings(response: SearchResponse) -> tuple[SearchResult, ...]:
+    return tuple(
         SearchResult(
             title=r.title[:500],
             url=r.url,
@@ -99,6 +102,13 @@ def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False
         for r in response.results[:50]
         if len(r.url) <= 8192
     )
+
+
+def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False) -> SearchResponse:
+    """Limit each query to 1 MB of UTF-8 JSON, retaining useful content when possible."""
+    if _fits(response, engine_ranks):
+        return response
+    results = _short_listings(response)
     warnings = (
         *(w[:300] for w in response.warnings[:10]),
         "Search results and documents truncated or omitted to fit the batch response budget.",
@@ -121,7 +131,8 @@ def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False
             SearchResult(
                 title=r.title[:100],
                 url=r.url,
-                snippet=r.snippet[:200],
+                snippet=_snippet(r.snippet, short=True),
+                published=r.published,
                 engines=r.engines,
                 engine_ranks=r.engine_ranks,
             )

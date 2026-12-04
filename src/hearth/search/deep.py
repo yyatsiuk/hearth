@@ -32,6 +32,8 @@ class DeepReads:
     documents: Mapping[str, Document]
     gaps: Mapping[str, str]
 
+    deadline: float | None = None
+
 
 async def _read_one(
     engine: ScrapeEngine, url: str, options: ScrapeOptions, timing: ReadTiming
@@ -47,6 +49,7 @@ async def read_pages(
     engine: ScrapeEngine, urls: Sequence[str], timeout_s: float, *, verify_dates: bool = False
 ) -> DeepReads:
     """The completed documents and reasons for missed readings, by URL."""
+    deadline = asyncio.get_running_loop().time() + timeout_s if verify_dates else None
     options = ScrapeOptions(timeout_s=timeout_s, fallback=False)
     full = options.model_copy(update={"mode": "full"})
     timings = {url: ReadTiming() for url in urls}
@@ -74,12 +77,24 @@ async def read_pages(
             if not task.done():
                 task.cancel()
         await asyncio.gather(*tasks.values(), return_exceptions=True)
+    return _collected(tasks, timings, deadline)
+
+
+def _collected(
+    tasks: Mapping[str, asyncio.Task[Document]],
+    timings: Mapping[str, ReadTiming],
+    deadline: float | None,
+) -> DeepReads:
     documents, gaps = {}, {}
     for url, task in tasks.items():
         timing = timings[url]
         if task.cancelled():
             gaps[url] = _deadline_gap(timing)
         elif (failure := task.exception()) is not None:
+            if deadline is not None:
+                gaps[url] = (
+                    _deadline_gap(timing) if isinstance(failure, TimeoutError) else "read_failed"
+                )
             logger.warning(
                 {
                     "operation": "search",
@@ -89,14 +104,14 @@ async def read_pages(
             )
         else:
             document = documents[url] = task.result()
-            if _timed_out(document):
+            if timed_out(document):
                 gaps[url] = _deadline_gap(timing)
             elif document.block and document.block.kind in _PASSING_BLOCKS:
                 gaps[url] = "rate_limited"
-    return DeepReads(documents, gaps)
+    return DeepReads(documents, gaps, deadline)
 
 
-def _timed_out(document: Document) -> bool:
+def timed_out(document: Document) -> bool:
     error = (document.error or "").lower()
     return document.status == "error" and (
         (document.block is not None and document.block.kind == "timeout")
@@ -123,7 +138,7 @@ def page_text(document: Document) -> PageText | None:
     error = document.error or ""
     # A site API that is out of quota or slow fails the same way for every page it serves.
     if document.status == "error" and (
-        _timed_out(document) or kind in _LOCAL_ERRORS or error.startswith("Adapter ")
+        timed_out(document) or kind in _LOCAL_ERRORS or error.startswith("Adapter ")
     ):
         return None
     if document.status != "ok" or document.stats.words < READABLE_WORDS:
@@ -207,7 +222,7 @@ def annotate(
         page = pages.get(result.url)
         if page is None:
             reason = reads.gaps.get(result.url)
-            if reason and reason != "rate_limited":
+            if reason and reason not in {"rate_limited", "read_failed"}:
                 annotated.append(
                     result.model_copy(update={"page": PageRead(status="error", reason=reason)})
                 )

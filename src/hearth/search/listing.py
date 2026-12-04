@@ -1,21 +1,22 @@
 """Rank engine listings and read result pages within one client's shared deep-search limit."""
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from datetime import UTC, date, datetime
+from itertools import islice
 
 from hearth.config import SearchSettings
 from hearth.models import (
-    Document,
     ScrapeOptions,
     SearchOptions,
     SearchResponse,
     SearchResult,
-    TimeRange,
 )
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
-from hearth.search.deep import annotate, page_evidence, read_pages
+from hearth.search.date_reads import read_for_window
+from hearth.search.deep import DeepReads, annotate, page_evidence, read_pages
 from hearth.search.forms import (
     EngineOutcome,
     engine_lists,
@@ -23,7 +24,7 @@ from hearth.search.forms import (
     has_site_results,
     topicality,
 )
-from hearth.search.fusion import FusedResult, fuse
+from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.listing_filters import restrict_time, site_listings
 from hearth.search.parsing import SiteFilter, has_search_syntax, site_content_words, site_filter
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model, rank
@@ -56,21 +57,10 @@ class Listing:
             f"Comparison query returned no results: {r.query}" for r in reports if not r.results
         ]
         ordered = comparison.interleave(groups)
-        documents = None
+        reads = None
         if options.deep and self._engine is not None:
-            first = [
-                r.url
-                for r in ordered[: self._settings.deep_results]
-                if not (options.scrape_top and table_url(r.url))
-            ]
-            async with self._deep_slots:
-                reads = await read_pages(
-                    self._engine,
-                    first,
-                    self._settings.deep_timeout_s,
-                    verify_dates=bool(options.time_range),
-                )
-            documents = reads.documents
+            first = self._deep_urls((r.url for r in ordered), options)
+            reads = await self._deep_reads(first, options)
             pages, notes = page_evidence(reads.documents, len(first), gaps=reads.gaps)
             warnings.extend(notes)
             # Preserve coverage across items while moving failed reads down within each item.
@@ -78,7 +68,11 @@ class Listing:
                 tuple(
                     sorted(
                         group,
-                        key=lambda result: result.url in pages and not pages[result.url].readable,
+                        key=lambda result: (
+                            result.url in pages
+                            and not pages[result.url].readable
+                            and (not options.time_range or reads.documents[result.url].ok)
+                        ),
                     )
                 )
                 for group in groups
@@ -88,9 +82,9 @@ class Listing:
             ordered = await asyncio.to_thread(annotate, ordered, reads, pages, by_url)
         elif options.deep:
             warnings.append("deep requires a configured scrape engine.")
+        window_check = None
         if options.time_range:
-            ordered, constraints = await self._time_window(ordered, options.time_range, documents)
-            warnings.extend(constraints)
+            ordered, window_check = await self._time_window(ordered, options, reads)
         results, notes = await self._scrape_top(
             ordered[: options.max_results], options.scrape_top, fallback=options.fallback
         )
@@ -98,6 +92,7 @@ class Listing:
             query=query,
             results=results,
             engines=comparison.health(reports),
+            window_check=window_check,
             warnings=(*warnings, *notes),
         )
 
@@ -116,50 +111,28 @@ class Listing:
         lists, extra = engine_lists(outcomes), engine_lists(additional)
         off_topic = topicality(query, lists, extra)
         health, failed = form_health(
-            outcomes,
-            additional,
-            off_topic,
-            uses_syntax=has_search_syntax(sent),
+            outcomes, additional, off_topic, uses_syntax=has_search_syntax(sent)
         )
         active_site = site_filter(query, options.site)
-        # The model learned positions from one query per engine. Across two forms the
-        # positions are minima, so combine them with the ordinary fusion formula (R03).
-        combined = (
-            bool(extra)
-            and has_site_results(lists, active_site)
-            and has_site_results(extra, active_site)
-        )
-        model = None if combined else model_for_choice(self._model(), disabled)
-        if model_applies(model, requested, failed) and model is not None:
-            lists.sort(key=lambda item: model.engines.index(item.engine))
-            extra.sort(key=lambda item: model.engines.index(item.engine))
         terms = site_content_words(query) if options.site else frozenset()
-        all_fused = fuse(lists, additional=extra, terms=terms)
-        if active_site.active:
-            fused = tuple(item for item in all_fused if active_site.allows(item.result.url))
-            dropped = len(
-                merge_same_pages(
-                    tuple(item for item in all_fused if not active_site.allows(item.result.url))
-                )
-            )
-        else:
-            fused, dropped = all_fused, 0
-        ordered, omitted, unread, documents = await self._ordered(
+        all_fused, model = self._fused(
+            lists, extra, active_site, requested, failed, disabled, terms
+        )
+        fused, dropped = _on_site(all_fused, active_site)
+        ordered, omitted, unread, reads = await self._ordered(
             sent, fused, requested, failed, options, off_topic, model
         )
         # Date the combined comparison once, after interleaving distinct URLs (and any
         # deep reads). Keeping its candidates also lets later rows fill filtered slots.
         ordered = site_listings(query, ordered, active_site, lang=options.lang)
-        constraints: tuple[str, ...] = ()
+        window_check = None
         if options.time_range:
             ordered = _with_engine_dates(ordered, all_fused)
-        if options.time_range and not comparison_candidates:
-            ordered, constraints = await self._time_window(ordered, options.time_range, documents)
+            if not comparison_candidates:
+                ordered, window_check = await self._time_window(ordered, options, reads)
         shown = ordered if comparison_candidates else ordered[: options.max_results]
         dropped_note = (
-            _dropped_site_note(dropped, active_site)
-            if dropped and len(shown) < options.max_results
-            else ()
+            _dropped_site_note(dropped, active_site) if len(shown) < options.max_results else ()
         )
         results, warnings = await self._scrape_top(
             shown, options.scrape_top, fallback=options.fallback
@@ -169,26 +142,72 @@ class Listing:
             results=results,
             engines=health,
             requested_results=options.max_results,
-            warnings=(*dropped_note, *constraints, *unread, *warnings),
+            warnings=(*dropped_note, *unread, *warnings),
+            window_check=window_check,
             topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
         )
+
+    def _fused(
+        self,
+        lists: list[EngineList],
+        extra: list[EngineList],
+        site: SiteFilter,
+        requested: tuple[str, ...],
+        failed: frozenset[str],
+        disabled: tuple[str, ...],
+        terms: frozenset[str],
+    ) -> tuple[tuple[FusedResult, ...], TreeModel | None]:
+        # The model learned positions from one query per engine. Across two forms the
+        # positions are minima, so combine them with the ordinary fusion formula (R03).
+        combined = bool(extra) and has_site_results(lists, site) and has_site_results(extra, site)
+        model = None if combined else model_for_choice(self._model(), disabled)
+        if model_applies(model, requested, failed) and model is not None:
+            lists = sorted(lists, key=lambda item: model.engines.index(item.engine))
+            extra = sorted(extra, key=lambda item: model.engines.index(item.engine))
+        return fuse(lists, additional=extra, terms=terms), model
 
     async def _time_window(
         self,
         rows: tuple[SearchResult, ...],
-        window: TimeRange,
-        documents: Mapping[str, Document] | None,
-    ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
-        if documents is None and self._engine is not None:
-            # The same bounded public glances as deep search. A deep search reuses
-            # its reads; candidates beyond the read budget remain unverified.
-            first = [r.url for r in rows[: self._settings.deep_results]]
-            async with self._deep_slots:
-                reads = await read_pages(
-                    self._engine, first, self._settings.deep_timeout_s, verify_dates=True
-                )
-            documents = reads.documents
-        return restrict_time(rows, window, documents or {})
+        options: SearchOptions,
+        reads: DeepReads | None,
+    ) -> tuple[tuple[SearchResult, ...], tuple[date, int]]:
+        assert options.time_range is not None
+        today = datetime.now(UTC).date()
+        prior = reads or DeepReads({}, {})
+        if self._engine is not None:
+            prior = await read_for_window(
+                self._engine,
+                (r.url for r in rows),
+                options,
+                self._settings,
+                self._deep_slots,
+                prior,
+                today,
+            )
+        kept, outside = restrict_time(
+            rows, options.time_range, prior.documents, gaps=prior.gaps, today=today
+        )
+        return kept, (today, outside)
+
+    def _deep_urls(
+        self, urls: Iterable[str], options: SearchOptions, *, site_words: bool = False
+    ) -> list[str]:
+        count = self._settings.deep_results
+        if options.time_range and not site_words:
+            count = min(count, options.max_results)
+        return [url for url in islice(urls, count) if not (options.scrape_top and table_url(url))]
+
+    async def _deep_reads(self, urls: list[str], options: SearchOptions) -> DeepReads:
+        if self._engine is None or not urls:
+            return DeepReads({}, {})
+        async with self._deep_slots:
+            return await read_pages(
+                self._engine,
+                urls,
+                self._settings.deep_timeout_s,
+                verify_dates=bool(options.time_range),
+            )
 
     async def _ordered(
         self,
@@ -203,7 +222,7 @@ class Listing:
         tuple[SearchResult, ...],
         tuple[FusedResult, ...],
         tuple[str, ...],
-        Mapping[str, Document] | None,
+        DeepReads | None,
     ]:
         """Every kept result, best first; a deep search reads its first results to decide."""
         ordered, omitted = keep_on_topic(
@@ -216,32 +235,29 @@ class Listing:
                 tuple(f.listing() for f in ordered),
                 omitted,
                 ("deep requires a configured scrape engine.",),
-                {},
+                None,
             )
-        first = [
-            f.result.url
-            for f in ordered[: self._settings.deep_results]
-            if not (options.scrape_top and table_url(f.result.url))
-        ]
+        # A deep passage can qualify a page whose engine listing lacks the site search words.
+        site_words = bool(options.time_range and site_filter(query, options.site).active)
+        first = self._deep_urls((f.result.url for f in ordered), options, site_words=site_words)
+        reads = await self._deep_reads(first, options)
         if not first:
-            return tuple(f.listing() for f in ordered), omitted, (), {}
-        async with self._deep_slots:
-            reads = await read_pages(
-                self._engine,
-                first,
-                self._settings.deep_timeout_s,
-                verify_dates=bool(options.time_range),
-            )
+            return tuple(f.listing() for f in ordered), omitted, (), reads
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
-        reranked = rank(query, fused, requested, failed, pages=pages, model=model)
+        evidence = (
+            {url: value for url, value in pages.items() if reads.documents[url].ok}
+            if options.time_range
+            else pages
+        )
+        reranked = rank(query, fused, requested, failed, pages=evidence, model=model)
         kept, omitted = keep_on_topic(reranked, off_topic)
         results = tuple(f.listing() for f in kept)
         return (
             await asyncio.to_thread(annotate, results, reads, pages, query),
             omitted,
             warnings,
-            reads.documents,
+            reads,
         )
 
     async def _scrape_top(
@@ -296,6 +312,16 @@ class Listing:
         return response.model_copy(update={"results": results})
 
 
+def _on_site(
+    fused: tuple[FusedResult, ...], site: SiteFilter
+) -> tuple[tuple[FusedResult, ...], int]:
+    if not site.active:
+        return fused, 0
+    kept = tuple(item for item in fused if site.allows(item.result.url))
+    dropped = tuple(item for item in fused if not site.allows(item.result.url))
+    return kept, len(merge_same_pages(dropped))
+
+
 def _with_engine_dates(
     ordered: tuple[SearchResult, ...], fused: Sequence[FusedResult]
 ) -> tuple[SearchResult, ...]:
@@ -311,6 +337,8 @@ def _with_engine_dates(
 
 def _dropped_site_note(dropped: int, active_site: SiteFilter) -> tuple[str, ...]:
     """One-line notice when site filtering drops off-site results and leaves fewer than asked."""
+    if not dropped:
+        return ()
     noun = (
         "1 result from another site was"
         if dropped == 1

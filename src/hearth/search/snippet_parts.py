@@ -10,10 +10,12 @@ from dataclasses import dataclass
 
 PASSAGE = "Page passage: "
 DATES = "Page dates: "
-# Written last by a search with a time window (listing_filters.restrict_time) on a result
-# whose page date it could not confirm. The marker is the whole fixed sentence so a page
-# passage cannot forge it by accident; `window` holds what follows it.
-WINDOW = "Time window: date not confirmed on the page"
+# Only these complete labels are date-check annotations.
+WINDOW = "Time window: "
+UNDATED = "date not confirmed on the page"
+UNREAD = "page was not read within the search limits"
+FAILED = "page read failed"
+WINDOW_MARKERS = tuple(WINDOW + label for label in (UNDATED, UNREAD, FAILED))
 # The passage is selected at this size: seven of eleven available gold passages fit at
 # 1,200 characters, four at 650 (search/deep.py).
 PASSAGE_CHARS = 1200
@@ -29,10 +31,12 @@ class SnippetParts:
 
 def _cut(text: str, marker: str, *, last: bool) -> tuple[str, str] | None:
     """The text before and after the marked line, or None when there is none."""
-    if text.startswith(marker):
+    if not last and text.startswith(marker):
         return "", text[len(marker) :]
     before, found, after = (text.rpartition if last else text.partition)("\n" + marker)
-    return (before, after) if found else None
+    if found:
+        return before, after
+    return ("", text[len(marker) :]) if text.startswith(marker) else None
 
 
 def split(snippet: str) -> SnippetParts:
@@ -40,7 +44,7 @@ def split(snippet: str) -> SnippetParts:
     rest, dates, window = snippet, "", ""
     # The time-window note comes after the dates, which come after the passage; a passage
     # is page text and could hold the words.
-    if (cut := _cut(rest, WINDOW, last=True)) is not None:
+    if (cut := _cut(rest, WINDOW, last=True)) and cut[1].startswith((UNDATED, UNREAD, FAILED)):
         rest, window = cut
     if (cut := _cut(rest, DATES, last=True)) is not None:
         rest, dates = cut

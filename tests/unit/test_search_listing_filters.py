@@ -10,6 +10,7 @@ from hearth.search.listing_filters import (
     final_filter_notes,
     restrict_time,
     site_listings,
+    window_notes,
     window_start,
 )
 from hearth.search.output import render_search
@@ -75,11 +76,12 @@ async def test_window_uses_page_dates_and_counts_undated_and_old_pages(deep: boo
         assert f"Updated: {today}" in render_search(reply)
         text = render_search(reply)
         assert "2 results have a page date inside" in text
-        assert "3 results could not be dated and follow them." in text
+        assert "2 results could not be dated and follow them." in text
         assert "1 result was dropped for a page date outside" in text
         # The engine's date is named on the unconfirmed ones but dates none of them.
         note = f"Time window: date not confirmed on the page; the search engine's date is {today}."
-        assert text.count(note) == 3
+        assert text.count(note) == 2
+        assert f"Time window: page read failed; the search engine's date is {today}." in text
         assert all(r.published is None for r in reply.results[2:])
         assert sorted(engine.visited) == sorted(r["url"] for r in rows)
     finally:
@@ -123,7 +125,8 @@ def test_related_story_datelines_do_not_date_the_article() -> None:
         doc = page(url, text="An older article\n\n" + sidebar).model_copy(
             update={"title": row.title, "meta": meta}
         )
-        kept, notes = restrict_time((row,), "month", {url: doc}, today=date(2026, 12, 1))
+        kept, outside = restrict_time((row,), "month", {url: doc}, today=date(2026, 12, 1))
+        notes = window_notes(kept, outside, "month", len(kept), today=date(2026, 12, 1))
         # A sidebar date never dates the page: a page dated outside is dropped, any other
         # is kept after the dated ones with its date unconfirmed and never labelled.
         assert len(notes) == 1
@@ -216,9 +219,9 @@ async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None
         )
         assert [r.title for r in response.results] == ["Red", "Green", "Blue"]
         # The engine's 2010 date is not evidence about the page and the page is not
-        # readable, so the shared page is kept after the three dated ones, counted once.
-        assert len(response.warnings) == 2
-        assert response.warnings[1] == "1 result could not be dated and follows them."
+        # readable. It falls outside the reply, whose warning counts only the shown pages.
+        assert len(response.warnings) == 1
+        assert "page read failed" not in response.warnings[0]
         assert "3 results have a page date inside" in response.warnings[0]
         assert sorted(engine.visited) == sorted([*addresses, "https://example.org/old"])
     finally:
