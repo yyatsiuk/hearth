@@ -94,7 +94,7 @@ async def advance(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
     for module in (
         "hearth.policy.host_pause",
         "hearth.engine.ladder.recent_checks",
-        "hearth.output.document",
+        "hearth.output.document.status",
     ):
         monkeypatch.setattr(f"{module}.datetime", WallClock)
 

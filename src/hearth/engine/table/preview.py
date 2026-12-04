@@ -7,12 +7,12 @@ from itertools import islice
 from pathlib import Path
 
 from hearth.engine.direct import client as direct
-from hearth.engine.office.reader import table
 from hearth.engine.table.archive import file_note, layout, size_text
 from hearth.engine.table.header import filled, split_header
 from hearth.engine.table.query import Query
 from hearth.engine.table.rows import MAX_COLUMNS
 from hearth.engine.table.scan import _delimited, _dialect, _opener, _with_note
+from hearth.text.markdown_table import table
 
 FIRST_ROWS = 3
 # Every column name is listed, so a query can name the measure exactly.
