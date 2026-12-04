@@ -71,6 +71,7 @@ Requests: 14 in 7 days
 Page reads: 6 · read 33.3% · refused by the site 33.3% · failed 33.3% · other 0.0%
 Failed: timeout 2 (1 answered from a remembered failure)
 Refused: cloudflare_challenge 1, http_404 1
+Ended before a read: 1 · unknown 1
 Batch reads: 2 calls · 5 of 7 pages read (71.4%) · every page read in 1 calls
 Search calls: 3 (1 batch) · degraded 1 · empty 1
 Evidence: 2 calls · 1 failed
@@ -134,6 +135,23 @@ def test_a_row_without_a_tier_is_not_a_page_read(tmp_path: Path) -> None:
     stats = usage(tmp_path, [row(status="error"), row(status="blocked")])
     assert stats.page_reads == 0
     assert stats.by_tier["service"].requests == 2
+
+
+def test_ended_before_a_read_counts_only_unread_scrapes(tmp_path: Path) -> None:
+    calls = [
+        row(status="error", ended="cancelled", http_status=500),
+        row(status="cancelled", ended="cancelled"),
+        row(status="error", ended="RuntimeError"),
+        row(status="error", http_status=422),
+        row(status="error"),
+    ]
+    excluded = [row(), page("a.test", "error"), row("batch", status="error", http_status=409)]
+    text = render_stats(usage(tmp_path, [*calls, *excluded]))
+    assert (
+        "Ended before a read: 5 · cancelled 2, HTTP 422 1, RuntimeError 1, unknown 1"
+        in text.splitlines()
+    )
+    assert "Ended before a read" not in render_stats(usage(tmp_path, excluded))
 
 
 def test_batch_pages_are_counted_not_calls(tmp_path: Path) -> None:

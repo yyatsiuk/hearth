@@ -10,8 +10,8 @@ def _pct(count: int, total: int) -> str:
     return f"{count / total:.1%}" if total else "0.0%"
 
 
-def _kind_line(label: str, kinds: dict[str, int]) -> str:
-    return f"{label}: " + ", ".join(f"{name} {count:,}" for name, count in kinds.items())
+def _counts(kinds: dict[str, int]) -> str:
+    return ", ".join(f"{name} {count:,}" for name, count in kinds.items())
 
 
 def _median(value: float) -> str:
@@ -42,17 +42,19 @@ def _page_lines(stats: UsageStats) -> list[str]:
         f" · failed {_pct(stats.page_failed, total)} · other {_pct(other, total)}"
     ]
     if stats.failed_kinds:
-        line = _kind_line("Failed", stats.failed_kinds)
+        line = f"Failed: {_counts(stats.failed_kinds)}"
         if stats.remembered_failures:
             line += f" ({stats.remembered_failures:,} answered from a remembered failure)"
         lines.append(line)
     if stats.refused_kinds:
-        lines.append(_kind_line("Refused", stats.refused_kinds))
+        lines.append(f"Refused: {_counts(stats.refused_kinds)}")
     return lines
 
 
 def _call_lines(stats: UsageStats) -> list[str]:
     lines: list[str] = []
+    if reasons := stats.ended_before_read:
+        lines.append(f"Ended before a read: {sum(reasons.values()):,} · {_counts(reasons)}")
     if stats.batch_calls:
         lines.append(
             f"Batch reads: {stats.batch_calls:,} calls · {stats.batch_pages_read:,} of "
