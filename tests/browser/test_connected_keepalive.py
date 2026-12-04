@@ -208,6 +208,8 @@ async def test_reconnect_after_native_host_kill_with_profile_checkbox_only(
         driver,
         root,
     ):
+        # A fresh daemon already reports disconnected while Chrome's startup probe is in flight.
+        await driver.command("waitForStartupCheck")
         await wait_state(connected=False)
         await driver.command("startupPreference", enabled=True)
         await wait_state(connected=True, kept=True)

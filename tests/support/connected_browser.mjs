@@ -391,6 +391,9 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         return true;
       }
       case 'openPopup': await openPopup(); return true;
+      case 'waitForStartupCheck':
+        return waitFor(() => popup.evaluate(`chrome.storage.session.get(['activated','startupAttempts'])
+          .then(s => s.activated === true && s.startupAttempts === undefined)`), 'completed startup check');
       case 'startupPreference': {
         const enabled = Boolean(request.enabled);
         await popup.evaluate(`{
