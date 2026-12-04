@@ -24,7 +24,8 @@ Grades = dict[str, int | None]  # url -> grade, None when the page was unreadabl
 
 
 def dcg(grades: list[int]) -> float:
-    return sum((2**g - 1) / math.log2(rank + 1) for rank, g in enumerate(grades, 1))
+    total: float = sum((2**g - 1) / math.log2(rank + 1) for rank, g in enumerate(grades, 1))
+    return total
 
 
 def ndcg(ranked: list[int], judged: list[int], k: int) -> float:

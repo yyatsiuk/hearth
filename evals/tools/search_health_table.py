@@ -107,7 +107,10 @@ async def snapshot(revision: str, header: bool) -> None:
         )
     backend = Fixture(SearchSettings(), transport=httpx.MockTransport(no_http))
     client = SearxngClient(backend=backend, model=lambda: None)
-    reads = Reads(SimpleNamespace(search=client), logging.getLogger(__name__))
+    # A stand-in for Service: Reads.search reads only `service.search`, and building a real
+    # Service starts an engine. Checked as `Reads(Service, ...)`, so it needs this ignore.
+    stand_in = SimpleNamespace(search=client)
+    reads = Reads(stand_in, logging.getLogger(__name__))  # type: ignore[arg-type]
     try:
         for name, query, states, count, limit in cases():
             backend.outcomes = tuple(

@@ -10,7 +10,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 from urllib.parse import parse_qs, urlsplit
 
 from hearth.search.parsing import plain_words
@@ -25,6 +25,24 @@ class Source:
     page: bool
     final_url: str = ""
     passage: str = ""
+
+
+# One scored fact: rank, answer flags, the listing and engine ranks, and the cause. The
+# values are booleans, numbers, strings, lists and dicts, written out as JSON.
+type Detail = dict[str, object]
+
+
+class Scored(TypedDict):
+    id: str
+    kind: str
+    panel: str
+    tool: str
+    facts: list[Detail]
+    all_sources: bool
+    complete: bool
+    all_dated: bool
+    characters: int
+    seconds: float
 
 
 def same_page(url: str, urls: Iterable[str]) -> bool:
@@ -163,8 +181,11 @@ def diagnose(
 
 
 def detail(
-    fact: dict[str, Any], record: dict[str, Any], shown: list[Source], engines: dict | None
-) -> dict:
+    fact: dict[str, Any],
+    record: dict[str, Any],
+    shown: list[Source],
+    engines: dict[str, list[list[str]]] | None,
+) -> Detail:
     accepted = fact["urls"]
     matching = [
         (i, s)
@@ -172,7 +193,7 @@ def detail(
         if same_page(s.url, accepted) or same_page(s.final_url, accepted)
     ]
     hits = [(i, s) for i, s in matching if matches(fact, s.text)]
-    summary = {
+    summary: Detail = {
         "rank": next((i for i, _ in matching), None),
         "answer": bool(hits),
         "answer_anywhere": any(matches(fact, s.text) for s in shown),
@@ -238,10 +259,14 @@ def detail(
     return dict(**summary, cause=cause)
 
 
-def score(case: dict, record: dict, inventory: dict | None) -> dict:
+def score(
+    case: dict[str, Any],
+    record: dict[str, Any],
+    inventory: dict[str, dict[str, list[str]]] | None,
+) -> Scored:
     shown = sources(record)
     question = case["question"]
-    engines = None
+    engines: dict[str, list[list[str]]] | None = None
     if inventory is not None:
         queries = record.get("engine_queries") or [question, plain_words(question)]
         engines = defaultdict(list)
@@ -281,7 +306,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     inventory = engine_lists(args.engines) if args.engines else None
-    counts: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    counts: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     with args.out.open("w") as out:
         for case in tasks(args.cases):
             for tool in ("evidence", "search", *(("scrape",) if case.get("url") else ())):

@@ -198,8 +198,8 @@ def main() -> int:
             store(out / f"{row['id']}.json", row, engine, results)
             next_at[engine] = time.monotonic() + PACE[engine]
             if done[engine] % 20 == 0:
-                left = {e: len(q) for e, q in todo.items()}
-                print(f"{engine}: {done[engine]} done; left {left}", flush=True)
+                remaining = {e: len(q) for e, q in todo.items()}
+                print(f"{engine}: {done[engine]} done; left {remaining}", flush=True)
     print("finished", done, flush=True)
     return 0
 

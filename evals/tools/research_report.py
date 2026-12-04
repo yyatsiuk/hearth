@@ -9,8 +9,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+Run = dict[tuple[str, str], dict[str, Any]]  # (question id, tool) -> its scored row
 
-def load(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
+
+def load(path: Path) -> Run:
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     by_key = {(r["id"], r["tool"]): r for r in rows}
     if len(by_key) != len(rows):
@@ -34,7 +36,7 @@ def complete_across_calls(rows: list[dict[str, Any]]) -> int:
     )
 
 
-def report(before: dict, after: dict) -> None:
+def report(before: Run, after: Run) -> None:
     if set(before) != set(after):
         raise ValueError("Runs cover different questions or tools")
     kinds = sorted({r["kind"] for r in before.values()})
@@ -94,9 +96,9 @@ def report(before: dict, after: dict) -> None:
         f"Same deep replies, listings alone vs with page passages: {bare} → {sum(r['complete'] for r in deep)}"
     )
     for panel in sorted({r["panel"] for r in before.values()}):
-        groups = [[r for r in data.values() if r["panel"] == panel] for data in (before, after)]
+        in_panel = [[r for r in data.values() if r["panel"] == panel] for data in (before, after)]
         print(
-            f"{panel} panel, combined complete: {complete_across_calls(groups[0])} → {complete_across_calls(groups[1])} of {len({r['id'] for r in groups[0]})}"
+            f"{panel} panel, combined complete: {complete_across_calls(in_panel[0])} → {complete_across_calls(in_panel[1])} of {len({r['id'] for r in in_panel[0]})}"
         )
 
 
