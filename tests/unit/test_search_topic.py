@@ -10,7 +10,6 @@ from starlette.requests import Request
 from hearth.answers.evidence.compose import render as render_evidence
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import evidence_answer
-from hearth.daemon.schemas import EvidenceRequest
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
@@ -20,6 +19,7 @@ from hearth.search.output import render_batch_search, render_search
 from hearth.search.parsing import RawResult
 from hearth.search.topic import content_terms, off_topic_engines
 from hearth.tools.caller import replying
+from hearth.tools.requests import EvidenceRequest
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_caller_hints import _check
 

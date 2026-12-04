@@ -14,8 +14,8 @@ from hearth.answers.data.json_cells import (
 )
 from hearth.answers.data.json_records import weight
 from hearth.answers.data.json_rows import QUERY_TEXT, matching
-from hearth.answers.data.json_terms import Ask, field_hit
 from hearth.answers.data.json_times import time_note
+from hearth.structured.json_terms import Ask, field_hit
 from hearth.structured.tree import Data, Path
 
 # A work's title, authors, journal, dates, DOI, licence and citation count fit with room to

@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from hearth.fallback import credentials
-from hearth.fallback.credentials import load_api_key
+from hearth.config import credentials
+from hearth.config.credentials import load_api_key
 
 
 async def test_cli_reference_reads_exact_documented_path_and_field(

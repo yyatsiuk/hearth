@@ -12,8 +12,8 @@ from hearth.changes.runtime_reading import RuntimeReport
 from hearth.changes.runtime_releases import GO, NODE, PHP, SPECS, RuntimeRecord
 from hearth.changes.runtime_releases import Release as RuntimeRelease
 from hearth.changes.target import default_since
-from hearth.daemon.schemas import ChangesRequest
 from hearth.mcp import server as mcp_server
+from hearth.tools.requests import ChangesRequest
 from tests.support.reply_service import installed_replies
 
 FETCHED = datetime(2026, 11, 27, 4, 0, tzinfo=UTC)

@@ -26,12 +26,12 @@ from hearth.engine.browser.driver import _bounded_close
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.table.archive import size_text
-from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Document
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.reading.request_feedback import RequestFeedback
 from hearth.request_context import PUBLIC_REFUSALS, feed_cap, original_redirect
+from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
 

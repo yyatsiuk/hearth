@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
-from hearth.engine.detect.verdict import network_kind
+from hearth.egress.errors import network_kind
 from hearth.models import Document
 
 log = logging.getLogger(__name__)

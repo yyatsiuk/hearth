@@ -15,12 +15,12 @@ import pytest
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.daemon.batch import batch_scrape
-from hearth.daemon.schemas import BatchRowRequest
 from hearth.engine import Engine
 from hearth.engine.adapters import registries
 from hearth.engine.adapters.fetch import FetchContext, fetch
 from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.models import ScrapeOptions
+from hearth.tools.requests import BatchRowRequest
 from tests.support.engine_defaults import SchemeGate
 
 

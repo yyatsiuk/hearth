@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, subtree_stats, walk
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 # The share of the page's text a text column holds (distill's main-container share).
 _COLUMN_SHARE = 0.55

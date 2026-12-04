@@ -31,7 +31,6 @@ from hearth.daemon.evidence import (
     _log_fields,
     _page,
 )
-from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
@@ -44,6 +43,7 @@ from hearth.search.health import status as search_status
 from hearth.search.parsing import site_content_words, site_filter, site_word_match
 from hearth.search.result_copies import collapse
 from hearth.search.topic import off_topic_engines
+from hearth.tools.requests import EvidenceAnswer, EvidenceRequest
 
 # The results offered to the reads, as `evidence_client.CANDIDATES`.
 CANDIDATES = 10

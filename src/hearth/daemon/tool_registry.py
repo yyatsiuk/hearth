@@ -9,7 +9,7 @@ from mcp.types import Tool
 from starlette.responses import StreamingResponse
 
 from hearth import registry
-from hearth.mcp.packaged_catalog import finish_catalog
+from hearth.tools.catalog import finish_catalog
 from hearth.tools.registration import ToolResult, cli_manager, tool_manager
 from hearth.tools.reply import Reply, ReplyCall, ToolCatalog
 from hearth.tools.schema import lean_schema

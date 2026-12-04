@@ -19,12 +19,12 @@ from hearth.crawl.site_reader import SiteReader
 from hearth.crawl.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream
 from hearth.crawl.sitemaps import discover, scope_of, under
 from hearth.crawl.sphinx_inventory import inventory_pages
-from hearth.daemon.schemas import MapRequest
 from hearth.egress.http import BODY_RULES, BodyRules, BoundedTransport
 from hearth.mcp import server as mcp_server
 from hearth.models import MapReport
 from hearth.output.render import render_map, save_map
 from hearth.policy.gate import PolicyGate
+from hearth.tools.requests import MapRequest
 from tests.support.engine_defaults import SchemeGate
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.reply_service import installed_replies

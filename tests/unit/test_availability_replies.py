@@ -8,10 +8,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from typer.testing import CliRunner
 
 from hearth import cli
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.mcp import server as mcp_server
 from hearth.models import Document
 from hearth.offers.availability import render_lookup
+from hearth.tools.requests import ScrapeRequest
 from tests.support.reply_service import installed_replies
 from tests.unit.test_availability_options import card, lookup, sample
 

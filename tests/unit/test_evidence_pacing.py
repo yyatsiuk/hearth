@@ -11,7 +11,6 @@ from hearth.answers.evidence.compose import render
 from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.config import SearchSettings
 from hearth.daemon.evidence_answer import run
-from hearth.daemon.schemas import EvidenceRequest
 from hearth.models import (
     BlockInfo,
     Document,
@@ -22,6 +21,7 @@ from hearth.models import (
 )
 from hearth.reading.timing import HOST_QUEUE
 from hearth.search import SearxngClient
+from hearth.tools.requests import EvidenceRequest
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.paced_read import PacedReader
 from tests.unit.test_evidence_answer import ListBackend, site

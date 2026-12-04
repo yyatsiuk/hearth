@@ -18,15 +18,6 @@ from hearth.answers.evidence.named import named_reply
 from hearth.answers.evidence.query import parse
 from hearth.answers.evidence.read_set import ReadSet
 from hearth.daemon import evidence as daemon_evidence
-from hearth.daemon.schemas import (
-    EvidenceAnswer,
-    EvidencePage,
-    EvidenceRead,
-    EvidenceReadRequest,
-    EvidenceRequest,
-    ScrapeRequest,
-    SearchRequest,
-)
 from hearth.daemon.tool_support import ToolCall
 from hearth.mcp import server as mcp_server
 from hearth.models import (
@@ -36,6 +27,15 @@ from hearth.models import (
     SearchOptions,
     SearchResponse,
     SearchResult,
+)
+from hearth.tools.requests import (
+    EvidenceAnswer,
+    EvidencePage,
+    EvidenceRead,
+    EvidenceReadRequest,
+    EvidenceRequest,
+    ScrapeRequest,
+    SearchRequest,
 )
 from hearth.tools.service_errors import ServiceError
 from tests.support.fake_engine import page

@@ -5,7 +5,7 @@ from itertools import groupby
 
 from hearth.answers.passages.blocks import Block, is_list_item
 from hearth.answers.passages.literal import QUANTITY_FIELD, text_read
-from hearth.search.words import STOP
+from hearth.text.words import STOP
 
 # Keep the complete subject including its trailing qualifier; a common prefix can
 # identify a different model. Unrecognized wording falls back to passage ranking.

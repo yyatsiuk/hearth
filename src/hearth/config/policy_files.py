@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 
-from hearth.egress.settings import RouteName
+from hearth.config.egress import RouteName
 
 
 class PolicyError(ValueError):

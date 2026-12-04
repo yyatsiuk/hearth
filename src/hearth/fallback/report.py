@@ -1,7 +1,7 @@
 """Local credit reporting never loads credentials or calls the provider."""
 
+from hearth.config.fallback import FirecrawlSettings
 from hearth.fallback.credits import CreditLedger, CreditLedgerError
-from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Frozen
 
 

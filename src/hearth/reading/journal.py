@@ -20,8 +20,9 @@ from urllib.parse import urlsplit
 import psutil
 from starlette.requests import Request
 
-from hearth.daemon.logging import private_log_opener
+from hearth.config.private_files import private_file_opener
 from hearth.models import Document, SearchResponse, SearchStatus
+from hearth.reading.peer import peer_identity
 
 log = logging.getLogger(__name__)
 _NAME = re.compile(r"[a-zA-Z0-9_-]{1,80}")
@@ -127,11 +128,11 @@ class ReadJournal:
 
             def opener(name: str, flags: int) -> int:
                 try:
-                    return private_log_opener(name, flags | os.O_NONBLOCK, dir_fd=directory)
+                    return private_file_opener(name, flags | os.O_NONBLOCK, dir_fd=directory)
                 except FileNotFoundError:
                     # On macOS two simultaneous openat(O_CREAT) calls on a new file
                     # can give the second writer ENOENT. The other daemon created it.
-                    return private_log_opener(name, flags | os.O_NONBLOCK, dir_fd=directory)
+                    return private_file_opener(name, flags | os.O_NONBLOCK, dir_fd=directory)
 
             # One O_APPEND write per row, also when two installed daemons share a home.
             with open(f"reads-{day}.jsonl", "ab", buffering=0, opener=opener) as output:
@@ -180,8 +181,6 @@ class ReadJournal:
         if source not in ("cli", "mcp"):
             yield
             return
-        from hearth.daemon.legacy_notice import peer_identity  # noqa: PLC0415 - daemon transport only
-
         pid, connected = peer_identity(request)
         token = _caller.set(Caller(self, source, tool.removeprefix("cli_"), pid, connected))
         try:

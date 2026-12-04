@@ -23,8 +23,8 @@ from hearth.engine.extract.markdown_math import (
 from hearth.engine.extract.markdown_scripts import ScriptDelimiter, mark_scripts
 from hearth.engine.extract.markdown_tables import table
 from hearth.engine.extract.value_slots import unfilled_value
-from hearth.engine.urls import clean_url
 from hearth.models import ScrapeOptions
+from hearth.text.links import clean_url
 
 _CONTAINERS = {
     "p",

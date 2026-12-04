@@ -14,8 +14,13 @@ from pydantic import ValidationError
 from hearth.answers.evidence.compose import render
 from hearth.answers.evidence.named import named_reply
 from hearth.answers.evidence.official import with_companion
-from hearth.daemon.lifecycle import DaemonUnavailable
-from hearth.daemon.schemas import (
+from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
+from hearth.reading.window import NAMED_PACING_S
+from hearth.search.parsing import site_filter
+from hearth.search.result_copies import collapse
+from hearth.text.urls import with_https
+from hearth.tools.reply import Reply
+from hearth.tools.requests import (
     EvidenceAnswer,
     EvidencePage,
     EvidenceRead,
@@ -23,13 +28,7 @@ from hearth.daemon.schemas import (
     EvidenceRequest,
     SearchRequest,
 )
-from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
-from hearth.reading.window import NAMED_PACING_S
-from hearth.search.parsing import site_filter
-from hearth.search.result_copies import collapse
-from hearth.text.urls import with_https
-from hearth.tools.reply import Reply
-from hearth.tools.service_errors import ServiceError
+from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 
 log = logging.getLogger(__name__)
 # Past `wait_s`, for a reply already on its way: the daemon ends its reads by `wait_s` itself.

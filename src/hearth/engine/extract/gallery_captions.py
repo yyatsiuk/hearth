@@ -6,7 +6,7 @@ import re
 
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, walk
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 _GALLERY = re.compile(r"(?:^|[\s_-])(?:gallery|carousel)(?:\s|$)", re.I)
 _VARIANTS = {"caption-full", "caption-truncated", "credit"}

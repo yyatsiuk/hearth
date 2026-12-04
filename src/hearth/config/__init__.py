@@ -36,6 +36,8 @@ from hearth.config.connected_browser.limits import (
     SiteLimit,
 )
 from hearth.config.connected_browser.protected import AnySiteSettings
+from hearth.config.egress import EgressRouteSettings, RouteName, RoutingSettings
+from hearth.config.fallback import FallbackSettings
 from hearth.config.policy_files import (
     HostPolicy,
     PolicyError,
@@ -49,8 +51,6 @@ from hearth.config.policy_files import (
     policy_token,
 )
 from hearth.config.tuning import TuningSection, log_once
-from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
-from hearth.fallback.settings import FallbackSettings
 from hearth.origin import normalize_origin
 from hearth.tools.sets import DEFAULT_TOOL_SET, ToolSet
 
@@ -150,7 +150,7 @@ class EvidenceSparesSettings(TuningSection):
     A read that ends without a usable reading gives its place to the next result, and a page
     with nothing in hand after `after_s` and no plain reading to come gets the next result
     read beside it as a spare; the call returns once it holds `pages` readings. Only a client
-    that says it quotes every reading gets spares (`daemon/schemas.SPARES_HEADER`); a call
+    that says it quotes every reading gets spares (`tools/requests.SPARES_HEADER`); a call
     without it reads the first `pages`. Host admission and pacing apply to spares.
     """
 
@@ -178,7 +178,7 @@ class EvidenceEnoughSettings(TuningSection):
     The call returns once it holds `readings` usable readings and its first results
     (`[evidence_spares] keep_first`) have ended; the results not read by then speak through
     their search snippets. Only a client that says it renders such a reply gets this
-    (`daemon/schemas.ENOUGH_HEADER`); a call without it returns at `pages` readings.
+    (`tools/requests.ENOUGH_HEADER`); a call without it returns at `pages` readings.
     """
 
     readings: int = Field(default=3, ge=1, le=5)
@@ -662,7 +662,7 @@ class Paths(BaseModel):
     @property
     def cache_db(self) -> Path:
         # The ledger or HTTP-first host store can be the first user of a new home.
-        from hearth.cache.maintenance import private_database  # noqa: PLC0415
+        from hearth.config.private_database import private_database  # noqa: PLC0415
 
         return private_database(self.home / "cache.db")
 

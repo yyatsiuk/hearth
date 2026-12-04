@@ -10,7 +10,7 @@ import logging
 
 from playwright.async_api import Error, Page
 
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
 

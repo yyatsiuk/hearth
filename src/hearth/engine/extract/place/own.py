@@ -25,7 +25,7 @@ from hearth.config.connected_browser.catalog import (
     public_product,
     public_shop,
 )
-from hearth.connected_browser.identity_markers import generic_markers
+from hearth.config.connected_browser.identity_markers import generic_markers
 from hearth.engine.extract.place.own_words import (
     OWN_PLACE,
     OWN_STORE,

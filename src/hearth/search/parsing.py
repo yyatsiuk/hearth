@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from hearth.models import SearchOptions, SearchResult
-from hearth.search.words import STOP, ascii_words, fold, script_words, unspaced
+from hearth.text.words import STOP, ascii_words, fold, script_words, unspaced
 
 logger = logging.getLogger(__name__)
 # SearXNG's duckduckgo web fails on quotes and word: forms (2026-11-17: 0 of 75 answered).

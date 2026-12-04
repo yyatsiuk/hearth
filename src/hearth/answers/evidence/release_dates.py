@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from hearth.answers.evidence.subjects import names
-from hearth.search.words import tokens
+from hearth.text.words import tokens
 
 _VERSION = re.compile(r"\bv?(\d+(?:\.\d+)+(?:[-.]?(?:a|b|rc|p)\d+)?)\b", re.I)
 _CURRENT = re.compile(r"\b(?:latest|newest|current)\b", re.I)

@@ -5,9 +5,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth.daemon.schemas import BatchRequest, CrawlRequest, ScrapeRequest
 from hearth.models import SearchOptions
 from hearth.search import SearxngClient
+from hearth.tools.requests import BatchRequest, CrawlRequest, ScrapeRequest
 
 
 @pytest.mark.parametrize("request_type", [ScrapeRequest, BatchRequest, CrawlRequest])

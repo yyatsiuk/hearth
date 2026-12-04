@@ -10,10 +10,10 @@ from starlette.requests import Request
 from hearth.answers.evidence.official import PRIMARY_MARK
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import evidence_answer
-from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
 from hearth.models import Document, ScrapeOptions, SearchOptions
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
+from hearth.tools.requests import EvidenceAnswer, EvidenceRequest
 from tests.support.fake_engine import page
 from tests.unit.test_evidence_answer import ENGINES, LISTS, ListBackend, TimedEngine, site
 

@@ -44,6 +44,8 @@ Production modules may import their own layer and lower layers.
 | `origin.py` | Connected URL normalization and the exact origins used to authorize browser reads |
 | `registry.py` | Loads the optional offer modules by name and registers their page readers |
 | `config/` | Settings, policy-file loading, and configuration used to identify a daemon |
+| `config/egress.py`, `config/fallback.py`, `config/credentials.py` | Route and fallback settings and shared provider credential lookup |
+| `config/private_database.py` | Owner-only creation of SQLite databases and their sidecars |
 | `config/connected_browser/` | Per-site read limits, protected-host rules and the reviewed shop catalog, including `protected.toml` and `shops.toml` |
 | `src/hearth/engine/router.py` | The fetch ladder: cache, video, adapter, direct, browser, fallback |
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |
@@ -53,6 +55,7 @@ Production modules may import their own layer and lower layers.
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |
 | `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
+| `engine/snapshot/cdp_reply.py`, `engine/snapshot/numbers.py` | CDP reply transport and numeric node readings shared by capture and settle |
 | `engine/snapshot/dom.py` | Pure operations on snapshot nodes, including text extraction, flattening and revealable content |
 | `engine/document/` | Assembles a `Document` from a snapshot |
 | `engine/ladder/` | Fetch decisions, refusal handling and fallback |
@@ -67,6 +70,9 @@ Production modules may import their own layer and lower layers.
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `engine/adapters/errors.py` | Endpoint failure shared by adapter readers and their dispatcher |
 | `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
+| `cache/freshness.py` | Record lifetime metadata and stock freshness for cached documents |
+| `raw_resource.py` | The stored HTTP response shared by direct readers, replay and the cache |
+| `text/links.py` | Cleans links and recognizes when a detail URL lands on the home page |
 | `cache/` | SQLite cache, stored inputs and cache maintenance |
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
 | `answers/evidence/` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
@@ -74,18 +80,29 @@ Production modules may import their own layer and lower layers.
 | `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
 | `structured/tree.py` | Shared JSON and XML parser and field paths |
 | `text/` | Shared spelling, dates, address inference and text cutting |
+| `text/dates.py`, `text/words.py` | Date parsing and word tokenization shared by readers and answers |
+| `structured/fields.py`, `shape.py`, `dates.py`, `json_terms.py` | Select named values, fields, dates and records from typed data |
+| `egress/errors.py` | Route errors and classification of failures reported by the network and browser |
+| `engine/ladder/recent_checks.py`, `signed_in.py` | Remembered checks and the contract for a connected read after a public check |
+| `config/connected_browser/identity_markers.py`, `identity.toml` | Shared account and place markers for readers |
 | `text/urls.py` | Scheme inference and HTTP URL canonicalization, including host, port and tracking-query handling |
-| `answers/data/` | Shapes, dates and field selection for a question about typed data |
+| `answers/data/` | Agent-facing answers for questions about typed data |
 | `answers/data/json_*.py` | A JSON document's records as labelled cells and lines, the asked fields first, inside the reply's budget |
 | `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
+| `output/files.py` | Confined file writes and saving a page or section |
+| `text/markdown_cells.py` | Splits Markdown table rows for readers and replies |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
 | `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
 | `engine/browser/passes.py`, `engine/browser/pass_use.py` | Store passes and apply them to a driven browser context |
 | `tools/` | Tool sets, schemas, reply types and error messages shared by clients and the daemon |
+| `tools/requests.py`, `tools/catalog.py` | The shared daemon wire schemas and tool catalog revision |
+| `reading/peer.py` | Local peer identity supplied by the daemon transport |
+| `output/paths.py` | Output path validation shared by wire requests and file writers |
 | `tools/registration.py` | Decorators and managers that register MCP and CLI handlers |
+| `tools/errors.py` | Formats daemon startup and wire errors for MCP callers |
 | `tools/service_errors.py` | Startup, transport and request errors shared by the daemon clients |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |

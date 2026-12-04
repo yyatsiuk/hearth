@@ -48,7 +48,6 @@ from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, coverage_issues, engine_choice_note
 from hearth.search.output import _health, format_warning
 from hearth.search.result_copies import page_key
-from hearth.search.words import tokens
 from hearth.temporal import (
     RequestPeriod,
     document_dates,
@@ -57,6 +56,7 @@ from hearth.temporal import (
     requested_period,
 )
 from hearth.text.urls import normalize_url
+from hearth.text.words import tokens
 
 
 def _short(text: str, size: int) -> str:

@@ -7,7 +7,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationInfo, field_validator
 
-from hearth.egress.settings import keychain_service
+from hearth.config.egress import keychain_service
 
 logger = logging.getLogger(__name__)
 

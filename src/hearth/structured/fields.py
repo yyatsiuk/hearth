@@ -6,7 +6,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 
-from hearth.answers.data.dates import (
+from hearth.engine.table.keyed_rows import KeyGroups, alternate, missing, names
+from hearth.engine.table.keyed_rows import parts as question_parts
+from hearth.structured.dates import (
     QUOTED,
     DateRequest,
     date_field,
@@ -14,11 +16,8 @@ from hearth.answers.data.dates import (
     name_field,
     request,
 )
-from hearth.answers.data.json_terms import singular
-from hearth.answers.data.shape import MAX_FIELD_CHARS, MAX_ROWS, PREVIEW_CHARS, at_path, preview
-from hearth.engine.table.keyed_rows import KeyGroups, alternate, missing, names
-from hearth.engine.table.keyed_rows import parts as question_parts
-from hearth.search.words import tokens
+from hearth.structured.json_terms import singular
+from hearth.structured.shape import MAX_FIELD_CHARS, MAX_ROWS, PREVIEW_CHARS, at_path, preview
 from hearth.structured.tree import (
     Array,
     Data,
@@ -36,6 +35,7 @@ from hearth.structured.tree import (
 )
 from hearth.text.match_text import compatible
 from hearth.text.text_cut import sentence_cut
+from hearth.text.words import tokens
 
 _GLOB = re.compile(r"[\w.-]*\*[\w.*?/-]+|[\w.-]+\*")
 # An intact version, dated key or code can identify a record even without quotes.

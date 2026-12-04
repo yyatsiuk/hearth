@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from hearth.engine.detect.verdict import network_kind
+from hearth.egress.errors import network_kind
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import RequestBudget

@@ -8,9 +8,6 @@ from hearth.output.sections import sections
 from hearth.tools.caller import available, command, scrape_step, words
 
 SUMMARY_CHARS = "record_summary_chars"
-# A record that changes within the day names how long a cached reading may answer for it.
-RECORD_TTL = "record_ttl_s"
-
 _IDENTIFIER_LABELS = {
     "docket": "Docket identifiers",
     "docket id": "Docket identifiers",

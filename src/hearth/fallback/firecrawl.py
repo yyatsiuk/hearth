@@ -11,8 +11,9 @@ from datetime import UTC, datetime
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
+from hearth.config.credentials import load_api_key
+from hearth.config.fallback import FirecrawlSettings
 from hearth.egress.transport import RoutedTransport, check_response_peer
-from hearth.fallback.credentials import load_api_key
 from hearth.fallback.credit_usage import Balance, balance_delta, read_balance
 from hearth.fallback.credits import (
     CreditDispatch,
@@ -20,7 +21,6 @@ from hearth.fallback.credits import (
     CreditLedgerError,
     CreditReservation,
 )
-from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document
 from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
@@ -124,7 +124,7 @@ def _recovered(
     from hearth.engine.content import content_units  # noqa: PLC0415
     from hearth.engine.detect.verdict import detect  # noqa: PLC0415
     from hearth.engine.document.assemble import stats  # noqa: PLC0415
-    from hearth.engine.urls import clean_url  # noqa: PLC0415
+    from hearth.text.links import clean_url  # noqa: PLC0415
 
     # Provider success describes its request, not whether it reached the requested content.
     # Provider Markdown has no form. If it opens with the same verified button prompt

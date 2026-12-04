@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from hearth.engine.extract.article_body import element_names, is_article_body
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 _INLINE = frozenset(
     [

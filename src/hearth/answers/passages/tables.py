@@ -33,14 +33,10 @@ from hearth.answers.passages.table_blocks import (
     Table,
     parse_tables,
 )
-from hearth.answers.passages.table_headers import (
-    NUMBER_CELL,
-    cells,
-    explicit_caption,
-    uniform_cells,
-)
+from hearth.answers.passages.table_headers import NUMBER_CELL, explicit_caption, uniform_cells
 from hearth.answers.passages.table_notes import with_table_notes
 from hearth.answers.passages.timetables import timetable
+from hearth.text.markdown_cells import cells
 from hearth.text.match_text import compatible
 from hearth.text.period_text import DATE as _PERIOD_DATE
 from hearth.text.period_text import DAY as _PERIOD_DAY

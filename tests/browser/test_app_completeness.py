@@ -8,10 +8,10 @@ import pytest
 from conftest import PAGES
 from hearth.config import Settings
 from hearth.daemon.batch import batch_scrape
-from hearth.daemon.schemas import BatchRequest
 from hearth.egress import tunnel
 from hearth.engine.router import Engine
 from hearth.models import ScrapeOptions
+from hearth.tools.requests import BatchRequest
 
 pytestmark = pytest.mark.browser
 

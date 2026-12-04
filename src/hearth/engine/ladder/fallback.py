@@ -6,9 +6,9 @@ from typing import Protocol
 
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
+from hearth.config.fallback import FirecrawlSettings
 from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
-from hearth.fallback.settings import FirecrawlSettings
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import DocumentCache, Gatekeeper

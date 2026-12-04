@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from hearth.answers.data.dates import key_words
+from hearth.structured.dates import key_words
 from hearth.text.match_text import compatible
 
 # British and American spellings of one field: "licence" asked of Crossref's `license`

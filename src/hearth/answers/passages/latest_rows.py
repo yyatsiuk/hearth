@@ -30,7 +30,7 @@ from hearth.answers.passages.row_dates import (
     prints_day,
     row_date,
 )
-from hearth.answers.passages.table_headers import cells
+from hearth.text.markdown_cells import cells
 from hearth.text.match_text import compatible
 
 _MIN_ROWS = 12  # past a short table of twelve lines, which shows whole (passage_row_keys.py)

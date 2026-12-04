@@ -13,7 +13,6 @@ from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import app as daemon
 from hearth.daemon import client
-from hearth.daemon.schemas import Health
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table import read as table_read
@@ -23,6 +22,7 @@ from hearth.models import PageRead, SearchOptions, SearchResponse, SearchResult
 from hearth.reading.focus import Focus
 from hearth.search import SearxngClient
 from hearth.search.health import status as search_status
+from hearth.tools.requests import Health
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_focused_table import _readings
 

@@ -8,7 +8,7 @@ from itertools import groupby
 from hearth.answers.passages.blocks import Block, Heading, is_list_item
 from hearth.answers.passages.literal import text_read
 from hearth.answers.passages.spelling import substring_word
-from hearth.search.words import tokens
+from hearth.text.words import tokens
 
 # The Markdown emitter writes <dt> as a standalone strong paragraph. Its first code
 # span can name the field, with units or a type in parentheses after it.

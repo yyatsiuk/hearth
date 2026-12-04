@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 import pytest
 from mcp.types import CallToolResult
 
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.direct.client import RawResource
 from hearth.mcp import server as mcp_server
@@ -14,6 +13,7 @@ from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.output.document import render_document, render_header
 from hearth.reading.focus import focused
 from hearth.search.output import render_search
+from hearth.tools.requests import ScrapeRequest
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 

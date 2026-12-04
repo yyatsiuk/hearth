@@ -10,11 +10,11 @@ from hearth.answers.data.json_object import names_a_field as object_names_a_fiel
 from hearth.answers.data.json_object import object_view
 from hearth.answers.data.json_records import NoRecords, Records, facts, find_records, weight
 from hearth.answers.data.json_rows import names_a_field, rows_view
-from hearth.answers.data.json_terms import Ask
-from hearth.answers.data.output import Question, matching_reply
-from hearth.answers.data.shape import MAX_ROWS, PREVIEW_CHARS, at_path, preview
 from hearth.answers.data.xml_lists import harmonized
 from hearth.reading.continuation import next_read
+from hearth.structured.fields import Question, matching_reply
+from hearth.structured.json_terms import Ask
+from hearth.structured.shape import MAX_ROWS, PREVIEW_CHARS, at_path, preview
 from hearth.structured.tree import Data, exact_path, parse, requested_path
 from hearth.tools.caller import arg, command, data_body, scrape_step, sizing, words
 

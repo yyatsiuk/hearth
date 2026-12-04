@@ -13,7 +13,7 @@ from hearth.engine.extract.structured_data import ld_documents, ld_items, schema
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.engine.snapshot.dom import text_content
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 # Complete the whole label. A subscription link in the masthead is common on free pages.
 _GATE = re.compile(

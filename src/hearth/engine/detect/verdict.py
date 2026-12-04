@@ -10,9 +10,9 @@ from urllib.parse import unquote, urlsplit
 from hearth.engine.content import content_units
 from hearth.engine.detect.constants import TEASER_UNITS
 from hearth.engine.detect.subscription import subscription_preview
-from hearth.engine.urls import clean_url, home_landing
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
+from hearth.text.links import clean_url, home_landing
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import PageSnapshot
@@ -661,35 +661,3 @@ REFUSAL_STEPS = {
         "Evidence); it is not a network fault. The policy in hearth's config.toml decides it."
     ),
 }
-
-
-def network_kind(message: str) -> str:
-    # Browser discovery and headless launch can fail before Chrome makes a request.
-    if message.startswith("Chrome not found;"):
-        return "browser_missing"
-    if message.startswith("Chrome override ") and message.endswith(
-        " is not a usable app or executable"
-    ):
-        return "browser_config"
-    if message.startswith("BrowserType.launch: Executable doesn't exist at "):
-        return "chromium_missing"
-    # Playwright prefixes an exception from evaluated JavaScript with the operation.
-    if message.startswith("Reader evaluation: ") or re.match(
-        r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "
-        r"(?:[A-Za-z]*Error|DOMException):",
-        message,
-    ):
-        return "script_error"
-    message = message.lower()
-    for kind, signals in [
-        ("browser_refused", ("browser_refused", "err_blocked_by_client")),
-        ("egress_unavailable", ("egress_unavailable",)),
-        ("private_address", ("private_address", "private or non-public")),
-        ("timeout", ("timeout", "timed out")),
-        ("dns", ("name_not_resolved", "name or service", "nodename")),
-        ("tls", ("ssl", "certificate", "cert_", "tls")),
-        ("refused", ("refused", "connection reset")),
-    ]:
-        if any(s in message for s in signals):
-            return kind
-    return "network"

@@ -1,7 +1,8 @@
 import httpx
 import pytest
 
-from hearth.daemon.lifecycle import DaemonUnavailable, _no_listener, probe_health
+from hearth.daemon.lifecycle import _no_listener, probe_health
+from hearth.tools.service_errors import DaemonUnavailable
 
 
 async def test_health_timeout_is_not_a_stale_socket(monkeypatch: pytest.MonkeyPatch) -> None:

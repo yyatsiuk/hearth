@@ -38,9 +38,9 @@ from urllib.parse import urlsplit
 from hearth.answers.evidence.client import enough, read_results
 from hearth.answers.evidence.compose import render
 from hearth.daemon.client import ServiceClient
-from hearth.daemon.schemas import SearchRequest
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search.health import degraded
+from hearth.tools.requests import SearchRequest
 
 QUESTIONS = Path(__file__).resolve().parents[1] / "site" / "questions.jsonl"
 MAX_CHARS, PAGES, WAIT_S, SEARCH_GAP_S = 4000, 5, 6.0, 3.2

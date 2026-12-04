@@ -23,14 +23,14 @@ from pydantic import BaseModel, ValidationError
 
 from hearth.cache import inputs as cache_inputs
 from hearth.cache import maintenance as cache_maintenance
+from hearth.cache.freshness import RECORD_TTL, STOCK_TTL_S, stock_bearing
 from hearth.config import CacheSettings, paths
+from hearth.config.private_database import private_database
 from hearth.egress.context import cache_partition
-from hearth.engine.adapters.official_view import RECORD_TTL
-from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchStatus
 from hearth.output.warning_text import marked_incomplete
 from hearth.reading.focus import PDF_SEARCH, searching_pdf
-from hearth.shopping import STOCK_TTL_S, stock_bearing
+from hearth.text.links import home_landing
 from hearth.text.urls import normalize_url
 
 type Table = Literal["documents", "searches"]
@@ -104,26 +104,32 @@ _READER_FILES = (
     "engine/extract/footer_phrases.txt",
     "engine/detect/verification_phrases.txt",
     "config/connected_browser/catalog.py",
-    "connected_browser/identity_markers.py",
-    "connected_browser/identity.toml",
+    "config/connected_browser/identity_markers.py",
+    "config/connected_browser/identity.toml",
     "config/connected_browser/shops.toml",
     "cache/inputs.py",
+    "cache/freshness.py",
+    "text/links.py",
+    "text/dates.py",
+    "egress/errors.py",
+    "raw_resource.py",
     "tools/caller.py",
-    "answers/data/dates.py",
-    "answers/data/output.py",
-    "answers/data/shape.py",
+    "structured/dates.py",
+    "structured/fields.py",
+    "structured/shape.py",
     "structured/tree.py",
-    "answers/data/json_terms.py",
+    "structured/json_terms.py",
     "engine/table/keyed_rows.py",
     "text/match_text.py",
     "text/ordinals.py",
     "output/paging.py",
     "answers/passages/table_headers.py",
+    "text/markdown_cells.py",
     "text/period_text.py",
     "reading/focus.py",
     "text/reference_names.py",
     "registry.py",
-    "search/words.py",
+    "text/words.py",
     "output/sections.py",
     "shopping.py",
     "text/statute.py",
@@ -196,9 +202,7 @@ class SQLiteCache:
         *,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self.path = (
-            cache_maintenance.private_database(path) if path is not None else paths().cache_db
-        )
+        self.path = private_database(path) if path is not None else paths().cache_db
         self.settings = settings or CacheSettings()
         self._clock = clock
         self._lock = threading.Lock()

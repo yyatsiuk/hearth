@@ -8,7 +8,7 @@ from pathlib import Path
 from hearth.egress.context import RouteTrace
 from hearth.egress.errors import EgressUnavailable
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.output.render import save_document
+from hearth.output.files import save_document
 from hearth.ports import ScrapeEngine
 
 logger = logging.getLogger(__name__)

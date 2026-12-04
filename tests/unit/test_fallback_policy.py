@@ -7,9 +7,9 @@ from pydantic import ValidationError
 
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.daemon.lifecycle import lifecycle_action
-from hearth.daemon.schemas import Health
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
+from hearth.tools.requests import Health
 
 
 async def public_dns(host: str) -> tuple[str, ...]:

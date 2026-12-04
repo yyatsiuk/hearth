@@ -14,6 +14,8 @@ from typing import Protocol
 
 from hearth.models import Document, ScrapeOptions
 
+MET_CHECK = "connected_check_fallback_met_check"
+
 
 @dataclass(frozen=True, slots=True)
 class SignedIn:
@@ -36,6 +38,19 @@ class AfterCheck(Protocol):
     ) -> SignedIn | None:
         """None when this result and site do not qualify; behaviour is then unchanged."""
         ...
+
+
+class BulkAfterCheck:
+    """An opt-in for one caller-supplied page under batch pacing."""
+
+    def __init__(self, read: AfterCheck) -> None:
+        self.read = read
+        self.in_ladder = False
+
+    async def __call__(
+        self, url: str, options: ScrapeOptions, public: Document, deadline: float
+    ) -> SignedIn | None:
+        return await self.read(url, options, public, deadline)
 
 
 after_check: ContextVar[AfterCheck | None] = ContextVar("hearth_after_check", default=None)

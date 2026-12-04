@@ -10,8 +10,8 @@ from hearth.changes.models import ChangesReport, Release, Target
 from hearth.changes.notes import blocks, render_blocks
 from hearth.changes.ranges import collapse_versions
 from hearth.changes.render import render_changes
-from hearth.daemon.schemas import ChangesRequest
 from hearth.mcp import server as mcp_server
+from hearth.tools.requests import ChangesRequest
 from tests.support.reply_service import installed_replies
 
 FETCHED = datetime(2026, 11, 18, 22, 0, tzinfo=UTC)
