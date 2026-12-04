@@ -12,6 +12,8 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- Date filters keep a page when its publication and revision dates disagree about the window.
+
 - Date-filtered search results distinguish a page read without a usable date, a page left
   unread within the search limits, and a failed read. The warning counts the shown rows in each group and the pages dropped.
 - Page dates recognize list markers and emphasis before existing date labels and preserve

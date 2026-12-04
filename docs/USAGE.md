@@ -386,8 +386,8 @@ Pages dated inside the window come first. Other results keep their rank order. �
 confirmed on the page” means the read yielded no usable date, or no reader was configured.
 “Page was not read within the search limits” means the row limit was reached or the read
 did not finish in time. “Page read failed” means the reader encountered a refusal or error.
-An in-window engine date is named separately. Only a page date outside the window removes
-a result. One warning counts the shown outcomes and the pages dropped. The health line identifies
+An in-window engine date is named separately. A result is removed when all its page dates fall outside the window.
+When publication and revision disagree, both dates appear on the result. One warning counts the shown outcomes and the pages dropped. The health line identifies
 engines asked without the window. Hearth checks the page dates itself, in rank order.
 `--lang` takes a language code such as `uk` or `de-DE`, or `all`. Unset, an ASCII query gets
 the engines' default language (English) and any other query all languages. On

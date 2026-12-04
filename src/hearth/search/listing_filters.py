@@ -10,8 +10,9 @@ from urllib.parse import urlsplit
 
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
 from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
-from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, split
-from hearth.temporal import search_dates, stated_period
+from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, mixed_dates, split
+from hearth.temporal import StatedPeriod, search_dates, stated_period
+from hearth.text.dates import parse_when, plausible
 
 
 def window_start(window: TimeRange, today: date) -> date:
@@ -74,6 +75,37 @@ def _locale_preference(locale: str, preferred: str) -> tuple[bool, bool, bool]:
     return locale != preferred, not locale or locale != preferred.partition("-")[0], bool(locale)
 
 
+def page_window(doc: Document | None, start: date, end: date) -> tuple[str, StatedPeriod | None]:
+    """Only agreeing page dates decide. A modified timestamp may veto either decision."""
+    if doc is None or not doc.ok:
+        return UNDATED, None
+    dates = tuple(d for d in search_dates(doc) if d.kind in {"Published", "Updated"})
+    if not dates:
+        return UNDATED, None
+    # The reader can omit a revision when later dates occur in the body. The timestamp
+    # cannot date a page by itself here, but it still contradicts an old publication.
+    when = parse_when(doc.meta.get("modified_time", ""))
+    if (
+        when
+        and plausible(when, doc.fetched_at)
+        and (period := stated_period(when.day))
+        and all(d.period != period for d in dates)
+    ):
+        dates += (StatedPeriod("Modified", period),)
+    inside = [v for v in dates if start <= v.period.first and v.period.last <= end]
+    outside = [v for v in dates if v.period.last < start or v.period.first > end]
+    if len(outside) == len(dates):
+        return "outside", None
+    if len(inside) == len(dates):
+        return "inside", dates[0]
+    if inside and outside:
+        witnesses = (inside[0], outside[0])
+        return ", ".join(
+            f"{d.kind.lower()} {d.period.label}" for d in dates if d in witnesses
+        ), None
+    return UNDATED, None
+
+
 def restrict_time(
     results: tuple[SearchResult, ...],
     window: TimeRange,
@@ -89,14 +121,13 @@ def restrict_time(
     outside = 0
     for result in results:
         doc = documents.get(result.url) if documents is not None else None
-        dates = search_dates(doc) if doc and doc.ok else ()
-        # A labelled update dates the page only when its publication date is unknown.
-        dated = next((v for v in dates if v.kind in {"Published", "Updated"}), None)
-        if dated and (dated.period.first > end or dated.period.last < start):
+        verdict, dated = page_window(doc, start, end)
+        if verdict == "outside":
             outside += 1
-        elif dated is None or dated.period.first < start or dated.period.last > end:
-            label = UNDATED if documents is None else (date_gaps or {}).get(result.url, _label(doc))
-            unconfirmed.append(_unconfirmed(result, label, start, end))
+        elif dated is None:
+            if verdict == UNDATED and documents is not None:
+                verdict = (date_gaps or {}).get(result.url, _label(doc))
+            unconfirmed.append(_unconfirmed(result, verdict, start, end))
         elif dated.kind == "Published":
             inside.append(result.model_copy(update={"published": dated.period.label}))
         else:
@@ -125,8 +156,12 @@ def window_notes(
     end = today or datetime.now(UTC).date()
     labels = [split(r.snippet).window.partition(";")[0].removesuffix(".") for r in shown]
     undated, unread, failed = (labels.count(label) for label in (UNDATED, UNREAD, FAILED))
-    inside = len(shown) - undated - unread - failed
+    mixed = sum(mixed_dates(label) for label in labels)
+    inside = len(shown) - undated - unread - failed - mixed
     notes = _window_notes(inside, undated, outside, window_start(window, end), end)
+    if mixed:
+        noun = "result has" if mixed == 1 else "results have"
+        notes.append(f"{mixed} {noun} conflicting page dates.")
     if unread:
         noun = "page was" if unread == 1 else "pages were"
         notes.append(f"{unread} {noun} not read within the search limits.")
@@ -140,10 +175,16 @@ def _unconfirmed(result: SearchResult, label: str, start: date, end: date) -> Se
     """Name the engine date only when it falls wholly inside the window."""
     stated = stated_period(result.engine_date) if result.engine_date else None
     note = "."
-    if stated and start <= stated.first and stated.last <= end:
+    if not mixed_dates(label) and stated and start <= stated.first and stated.last <= end:
         note = f"; the search engine's date is {stated.label}."
     snippet = (result.snippet + "\n" + WINDOW + label + note).lstrip()
-    return result.model_copy(update={"snippet": snippet, "engine_date": None})
+    return result.model_copy(
+        update={
+            "snippet": snippet,
+            "engine_date": None,
+            "published": None if mixed_dates(label) else result.published,
+        }
+    )
 
 
 def _window_notes(inside: int, unconfirmed: int, outside: int, start: date, end: date) -> list[str]:

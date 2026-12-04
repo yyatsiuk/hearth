@@ -16,11 +16,14 @@ WINDOW = "Time window: "
 UNDATED = "date not confirmed on the page"
 UNREAD = "page was not read within the search limits"
 FAILED = "page read failed"
+_DATE = r"[0-9]{4}(?:-[0-9]{2}){0,2}"
+_PERIOD = rf"{_DATE}(?: to {_DATE})?"
+_MIXED = rf"(?:published {_PERIOD}, (?:updated|modified)|updated {_PERIOD}, modified) {_PERIOD}"
 _VERDICT = re.compile(
     r"(?:\A|\n)"
     + WINDOW
     + "("
-    + "|".join((UNDATED, UNREAD, FAILED))
+    + "|".join((UNDATED, UNREAD, FAILED, _MIXED))
     + r")(; the search engine's date is [0-9]{4}(?:-[0-9]{2}){0,2}\.|\.)\Z"
 )
 # The passage is selected at this size: seven of eleven available gold passages fit at
@@ -42,6 +45,10 @@ def _cut(text: str, marker: str, *, last: bool) -> tuple[str, str] | None:
         return "", text[len(marker) :]
     before, found, after = (text.rpartition if last else text.partition)("\n" + marker)
     return (before, after) if found else None
+
+
+def mixed_dates(label: str) -> bool:
+    return label.startswith(("published ", "updated "))
 
 
 def source_text(text: str) -> str:
