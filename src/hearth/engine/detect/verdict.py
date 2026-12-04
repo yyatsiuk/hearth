@@ -2,13 +2,15 @@
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from hearth.engine.content import content_units
 from hearth.engine.detect.constants import TEASER_UNITS
+from hearth.engine.detect.facts import _SUBSTANTIAL_UNITS, _Facts
+from hearth.engine.detect.facts import SECURITY_TITLE as SECURITY_TITLE  # noqa: PLC0414 - public name
 from hearth.engine.detect.subscription import subscription_preview
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
@@ -27,7 +29,6 @@ GENERIC_ADVICE = frozenset({_HUMAN, _CONSENT})
 # pages that discuss an error are articles.
 _ERROR_TITLE_UNITS = 120
 _ERROR_TEXT_UNITS = 60
-_SUBSTANTIAL_UNITS = 350
 _LISTING_WARNING = "Redirected to a general page. The requested detail page was not returned."
 # A path segment that names an error page as a whole, once separators and a file extension
 # are dropped. Caltrans (Sitecore) sends a missing page to
@@ -88,13 +89,6 @@ _TITLE_PARTS = re.compile(r"\s+[-|\u00b7\u2022\u2013\u2014]\s+|\s*[|\u00b7\u2022
 _VERIFICATION_TEXT = re.compile(
     r"\bhuman(?:ity)?\b|captcha|security\s+(?:check|verification)"
     r"|(?:checking|verifying)\s+your\s+browser"
-)
-# A site's own check page by its title: the detector's English and Chinese names and a
-# Polish shop's JDM Shield proof-of-work check ("Weryfikacja bezpieczeństwa · JDM Shield",
-# 2026-11-30). Shared with the settle sampler, which waits on such a page as on any check.
-SECURITY_TITLE = (
-    "(?:\u5b89\u5168\u9a8c\u8bc1|security check|security verification"
-    "|weryfikacja bezpiecze\u0144stwa)(?:\\s*[-|\u00b7\u2022\u2013\u2014].*)?"
 )
 # What such a check page says while it runs or has just passed: "This process is automatic
 # and takes a few seconds", "Checking your connection" (JDM Shield, in English and Polish).
@@ -390,7 +384,342 @@ def unreadable_body(document: Document, visible: str, retained: str) -> BlockInf
     )
 
 
-def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
+def _rate_limited(page: _Facts) -> Verdict | None:
+    if page.http_status in {403, 429, 503} and page.rate_headers and page.limited:
+        return Verdict(
+            "blocked",
+            BlockInfo(
+                kind="rate_limited",
+                evidence=f"HTTP {page.http_status}; "
+                + "; ".join(f"{k}: {v}" for k, v in page.rate_headers.items()),
+                suggestion=(
+                    "Do not retry before the reported reset or retry-after time."
+                    if any(
+                        key == "retry-after" or key.endswith("reset") for key in page.rate_headers
+                    )
+                    else RATE_LIMIT_STEP
+                ),
+            ),
+        )
+    return None
+
+
+def _cloudflare_challenge(page: _Facts) -> Verdict | None:
+    if page.headers.get("cf-mitigated") == "challenge":
+        return _blocked("cloudflare_challenge", "cf-mitigated: challenge")
+    # The DOI resolver's real 404 can also carry a Cloudflare marker (wall-180).
+    missing_doi = (
+        page.http_status == 404
+        and page.heading.strip() == "error: doi not found"
+        and urlsplit(page.final_url).hostname == "doi.org"
+        and "this doi cannot be found in the doi system" in " ".join(page.text.split())
+        and not _VERIFICATION_TEXT.search(page.text)
+    )
+    if page.short and (
+        page.heading.startswith("just a moment") or ("cf-chl-" in page.dom and not missing_doi)
+    ):
+        return _blocked("cloudflare_challenge", "Cloudflare interstitial did not clear")
+    return None
+
+
+def _vendor_challenge(page: _Facts) -> Verdict | None:
+    vendors = [
+        ("datadome", ("captcha-delivery.com", "datadome-captcha")),
+        ("perimeterx", ("px-captcha", "px-block", "perimeterx")),
+        ("akamai", ("errors.edgesuite.net", "akamai-error", "akamai-reference")),
+    ]
+    for kind, signals in vendors:
+        if page.short and any(s in page.dom for s in signals):
+            return _blocked(kind, f"{kind} challenge marker with withheld content")
+    return None
+
+
+def _gone(page: _Facts) -> Verdict | None:
+    if page.http_status in {404, 410}:
+        return Verdict(
+            "not_found",
+            BlockInfo(
+                kind=f"http_{page.http_status}",
+                evidence=f"HTTP {page.http_status}",
+                suggestion="Check the URL or use an archive.",
+            ),
+        )
+    return None
+
+
+def _timed_verification(page: _Facts) -> Verdict | None:
+    # These checks inspect the captured DOM. Importing the detector stays browser-free.
+    from hearth.engine.detect.verification_widget import timed_check  # noqa: PLC0415
+
+    if (
+        page.short
+        and page.snapshot
+        and page.http_status in {200, 403}
+        and timed_check(page.snapshot, page.text)
+    ):
+        return _blocked(
+            "verification_widget", "The page asks the visitor to complete a verification check."
+        )
+    return None
+
+
+def _human_verification(page: _Facts) -> Verdict | None:
+    # A site's own check page, titled as a security measure and asking the visitor to verify
+    # themselves; a marketplace served it to a signed-in browser as an ordinary 200 page
+    # and it was returned as content (2026-11-23).
+    verify_yourself = (
+        _TITLE_PARTS.split(page.heading.strip())[0] == "security measure"
+        and "please verify yourself" in page.text
+    )
+    # A check page whose title is the request itself ("Let's confirm you are human"); a
+    # traffic-statistics site served it to the public reader as a 29-word 200 page that was
+    # returned as content, while a person's browser got the page (2026-11-23).
+    human_title = _HUMAN_TITLE.fullmatch(_TITLE_PARTS.split(page.heading.strip())[0]) is not None
+    if page.short and (
+        (page.button_prompt and page.http_status in {200, 403})
+        or "prove your humanity" in page.text
+        or verify_yourself
+        or (human_title and page.units < 80)
+        or (page.security_heading and "verify you are human" in page.text)
+        or (
+            page.security_heading
+            and page.units < 80
+            and _CHECK_RUNNING.search(page.text) is not None
+        )
+        or (
+            "captcha" in page.dom
+            and ("verify you are human" in page.text or "security check" in page.heading)
+        )
+        or standalone_verification(page.heading, page.text, rendered=page.rendered)
+    ):
+        evidence = (
+            f'Visitor-check form: "{page.button_prompt}"'
+            if page.button_prompt
+            else "Human verification challenge with withheld content"
+        )
+        return _blocked("waf_generic", evidence)
+    return None
+
+
+def _verification_notice(page: _Facts) -> Verdict | None:
+    from hearth.engine.detect.verification_widget import verification_notice  # noqa: PLC0415
+
+    if (
+        page.short
+        and page.snapshot
+        and page.http_status in {200, 403}
+        and verification_notice(page.snapshot, page.text)
+    ):
+        return _blocked(
+            "verification_widget", "The page asks the visitor to complete a verification check."
+        )
+    return None
+
+
+def _plain_rate_limit(page: _Facts) -> Verdict | None:
+    if page.http_status == 429:
+        return Verdict(
+            "blocked", BlockInfo(kind="http_429", evidence="HTTP 429", suggestion=RATE_LIMIT_STEP)
+        )
+    return None
+
+
+def _bare_401(page: _Facts) -> Verdict | None:
+    from hearth.engine.detect.unauthorized import REFUSAL, bare_401  # noqa: PLC0415
+
+    if bare_401(
+        page.http_status,
+        page.headers,
+        page.dom,
+        sign_in=page.login,
+        html=page.html_page,
+        snapshot=page.snapshot,
+    ):
+        return Verdict("blocked", REFUSAL)
+    return None
+
+
+def _login_wall(page: _Facts) -> Verdict | None:
+    if page.http_status in {401, 999} or (page.short and page.login):
+        return Verdict(
+            "login_wall",
+            BlockInfo(
+                kind="login_required",
+                evidence="Content needs an account",
+                suggestion="Use an account-specific tool or your own browser.",
+            ),
+        )
+    return None
+
+
+def _consent_wall(page: _Facts) -> Verdict | None:
+    if page.consent_only or (
+        page.consent_only is None
+        and page.short
+        and (
+            "consent required" in page.heading
+            or (
+                "before you continue" in page.text
+                and "consent" in page.text
+                and "dialog" in page.dom
+            )
+        )
+    ):
+        return Verdict(
+            "consent_wall",
+            BlockInfo(
+                kind="consent_required",
+                evidence="Content is withheld pending consent",
+                suggestion=_CONSENT,
+            ),
+        )
+    return None
+
+
+def _forbidden(page: _Facts) -> Verdict | None:
+    if page.http_status in {403, 406}:
+        return _blocked("http_403", f"HTTP {page.http_status}")
+    return None
+
+
+def _home_redirect(page: _Facts) -> Verdict | None:
+    if page.requested_url and home_landing(page.requested_url, page.final_url):
+        return Verdict(
+            "not_found",
+            BlockInfo(
+                kind="home_redirect",
+                evidence=(
+                    f"The requested page redirected to the site's home page ({page.final_url})."
+                ),
+                suggestion="Check the product or page link.",
+            ),
+        )
+    return None
+
+
+def _error_redirect(page: _Facts) -> Verdict | None:
+    landed = (page.http_status is None or page.http_status < 400) and error_landing(
+        page.requested_url,
+        page.final_url,
+        page.heading,
+        page.content.lower() or page.text,
+        page.units if page.content_units_read is None else page.content_units_read,
+    )
+    if landed:
+        return Verdict(
+            "not_found",
+            BlockInfo(
+                kind="error_redirect",
+                evidence=f"The requested page redirected to {landed} ({page.final_url}).",
+                suggestion="Check the URL or use an archive.",
+            ),
+        )
+    return None
+
+
+def _http_error(page: _Facts) -> Verdict | None:
+    # A format/method refusal on the optional public HTTP probe still gets a browser read.
+    # Its first check has only headers. Its HTML check has visible markup but no measured
+    # extraction. Typed resources and finished rendered readings keep the actual status.
+    html = page.headers.get("content-type", "").partition(";")[0].strip() == "text/html"
+    provisional = (
+        page.http_status in {400, 405, 415}
+        and page.content_units_read is None
+        and (
+            (not page.rendered and not page.requested_url and (not page.visible_text or html))
+            or (page.rendered and page.requested_url and html and not page.content)
+        )
+    )
+    if page.http_status is not None and page.http_status >= 400 and not provisional:
+        # A complete article can accompany a server error. Count main text when available,
+        # so a long navigation menu cannot turn a short outage notice into an article.
+        if (
+            page.http_status >= 500
+            and not page.short
+            and (page.content_units_read is None or page.content_units_read >= _SUBSTANTIAL_UNITS)
+        ):
+            return Verdict(warnings=(f"http_{page.http_status}_with_content",))
+        shown = " ".join((page.content or page.visible_text).split())
+        evidence = f"HTTP {page.http_status}"
+        if (
+            shown
+            and len(shown) <= 300
+            and (page.rendered or page.headers.get("content-type", "").startswith("text/plain"))
+        ):
+            evidence += ": " + json.dumps(shown, ensure_ascii=False)
+        return Verdict(
+            "error",
+            BlockInfo(
+                kind="http_error",
+                evidence=evidence,
+                suggestion="Try later if the site recovers."
+                if page.http_status >= 500
+                else "Check the site's response and the request.",
+            ),
+        )
+    return None
+
+
+Rule = Callable[[_Facts], Verdict | None]
+_BLOCKING: tuple[Rule, ...] = (
+    _rate_limited,
+    _cloudflare_challenge,
+    _vendor_challenge,
+    _gone,
+    _timed_verification,
+    _human_verification,
+    _verification_notice,
+    # A login-looking path does not turn a plain rate limit into a sign-in request.
+    _plain_rate_limit,
+    _bare_401,
+    _login_wall,
+    _consent_wall,
+    _forbidden,
+    _home_redirect,
+    # A redirect that ends in a server error keeps the error below.
+    _error_redirect,
+    _http_error,
+)
+
+
+def _warnings(page: _Facts) -> Verdict:
+    # Thinness depends on extracted content and type, not raw text (text/API exemptions).
+    warnings: tuple[str, ...] = ()
+    # Publishers can put their name inside the subscription prompt (news-verge-alphago).
+    read = content_units(page.text) if page.content_units_read is None else page.content_units_read
+    # Only a rendered page has a title and main content to judge; raw API or text bodies
+    # are short for other reasons.
+    if page.rendered and (message := _request_notice(page.content or page.visible_text, read)):
+        return Verdict(
+            "error",
+            BlockInfo(
+                kind="error_page",
+                evidence=message,
+                suggestion="Correct the request using the page's instructions.",
+            ),
+        )
+    if page.rendered and (
+        failure := _error_page(
+            page.heading, page.text, read, page.http_status, page.content.lower(), page.short
+        )
+        or _not_rendered(page.visible_text, page.content, read)
+    ):
+        return failure
+    if (
+        read < TEASER_UNITS
+        and (
+            (page.snapshot is None and "paywall" in page.dom)
+            or "subscription to read" in page.text
+            or re.search(r"\bsubscribe\b[^.!?]{0,80}\bto\s+continue\s+reading\b", page.text)
+        )
+    ) or (page.snapshot is not None and subscription_preview(page.snapshot, read)):
+        warnings += ("possible_paywall",)
+    if page.requested_url and _listing_redirect(page.requested_url, page.final_url, page.heading):
+        warnings += (_LISTING_WARNING,)
+    return Verdict(warnings=warnings)
+
+
+def detect(  # noqa: PLR0913 - public detector signature
     http_status: int | None,
     headers: Mapping[str, str],
     final_url: str,
@@ -406,240 +735,16 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     requested_url: str = "",
     snapshot: "PageSnapshot | None" = None,
 ) -> Verdict:
-    # These checks inspect the captured DOM. Importing the detector stays browser-free.
-    from hearth.engine.detect.unauthorized import REFUSAL, bare_401  # noqa: PLC0415
-    from hearth.engine.detect.verification_widget import timed_check, verification_notice  # noqa: PLC0415
-
-    headers = {k.lower(): v.lower() for k, v in headers.items()}
-    rate_headers = {
-        key: value
-        for key, value in headers.items()
-        if key.startswith(("x-ratelimit-", "ratelimit-", "x-rate-limit-")) or key == "retry-after"
-    }
-    exhausted = any(
-        key.endswith("remaining") and value.strip() == "0" for key, value in rate_headers.items()
-    )
-    limited = exhausted or "retry-after" in rate_headers or http_status == 429
-    if http_status in {403, 429, 503} and rate_headers and limited:
-        return Verdict(
-            "blocked",
-            BlockInfo(
-                kind="rate_limited",
-                evidence=f"HTTP {http_status}; "
-                + "; ".join(f"{k}: {v}" for k, v in rate_headers.items()),
-                suggestion=(
-                    "Do not retry before the reported reset or retry-after time."
-                    if any(key == "retry-after" or key.endswith("reset") for key in rate_headers)
-                    else RATE_LIMIT_STEP
-                ),
-            ),
-        )
-    text, heading, dom = visible_text.lower(), title.lower(), markers.lower()
-    units = content_units(text)
-    short = units < _SUBSTANTIAL_UNITS
-    security_heading = re.fullmatch(SECURITY_TITLE, heading.strip()) is not None
-    if headers.get("cf-mitigated") == "challenge":
-        return _blocked("cloudflare_challenge", "cf-mitigated: challenge")
-    # The DOI resolver's real 404 can also carry a Cloudflare marker (wall-180).
-    missing_doi = (
-        http_status == 404
-        and heading.strip() == "error: doi not found"
-        and urlsplit(final_url).hostname == "doi.org"
-        and "this doi cannot be found in the doi system" in " ".join(text.split())
-        and not _VERIFICATION_TEXT.search(text)
-    )
-    if short and (heading.startswith("just a moment") or ("cf-chl-" in dom and not missing_doi)):
-        return _blocked("cloudflare_challenge", "Cloudflare interstitial did not clear")
-    vendors = [
-        ("datadome", ("captcha-delivery.com", "datadome-captcha")),
-        ("perimeterx", ("px-captcha", "px-block", "perimeterx")),
-        ("akamai", ("errors.edgesuite.net", "akamai-error", "akamai-reference")),
-    ]
-    for kind, signals in vendors:
-        if short and any(s in dom for s in signals):
-            return _blocked(kind, f"{kind} challenge marker with withheld content")
-    if http_status in {404, 410}:
-        return Verdict(
-            "not_found",
-            BlockInfo(
-                kind=f"http_{http_status}",
-                evidence=f"HTTP {http_status}",
-                suggestion="Check the URL or use an archive.",
-            ),
-        )
-    # A site's own check page, titled as a security measure and asking the visitor to verify
-    # themselves; a marketplace served it to a signed-in browser as an ordinary 200 page
-    # and it was returned as content (2026-11-23).
-    verify_yourself = (
-        _TITLE_PARTS.split(heading.strip())[0] == "security measure"
-        and "please verify yourself" in text
-    )
-    # A check page whose title is the request itself ("Let's confirm you are human"); a
-    # traffic-statistics site served it to the public reader as a 29-word 200 page that was
-    # returned as content, while a person's browser got the page (2026-11-23).
-    human_title = _HUMAN_TITLE.fullmatch(_TITLE_PARTS.split(heading.strip())[0]) is not None
-    if short and snapshot and http_status in {200, 403} and timed_check(snapshot, text):
-        return _blocked(
-            "verification_widget", "The page asks the visitor to complete a verification check."
-        )
-    if short and (
-        (button_prompt and http_status in {200, 403})
-        or "prove your humanity" in text
-        or verify_yourself
-        or (human_title and units < 80)
-        or (security_heading and "verify you are human" in text)
-        or (security_heading and units < 80 and _CHECK_RUNNING.search(text) is not None)
-        or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
-        or standalone_verification(heading, text, rendered=rendered)
-    ):
-        evidence = (
-            f'Visitor-check form: "{button_prompt}"'
-            if button_prompt
-            else "Human verification challenge with withheld content"
-        )
-        return _blocked("waf_generic", evidence)
-    if short and snapshot and http_status in {200, 403} and verification_notice(snapshot, text):
-        return _blocked(
-            "verification_widget", "The page asks the visitor to complete a verification check."
-        )
-    # A login-looking path does not turn a plain rate limit into a sign-in request.
-    if http_status == 429:
-        return Verdict(
-            "blocked", BlockInfo(kind="http_429", evidence="HTTP 429", suggestion=RATE_LIMIT_STEP)
-        )
-    login = heading.startswith(("sign in", "log in", "login")) or any(
-        p in urlsplit(final_url).path.lower()
-        for p in ("/login", "/signin", "/authwall", "-signin", "/sign-in")
-    )
-    # protected-zhihu-question: a security title plus an explicit login gate, even at HTTP 200.
-    login = login or (security_heading and "请您登录后查看更多" in text)
-    page = rendered or headers.get("content-type", "").startswith("text/html")
-    if bare_401(http_status, headers, dom, sign_in=login, html=page, snapshot=snapshot):
-        return Verdict("blocked", REFUSAL)
-    if http_status in {401, 999} or (short and login):
-        return Verdict(
-            "login_wall",
-            BlockInfo(
-                kind="login_required",
-                evidence="Content needs an account",
-                suggestion="Use an account-specific tool or your own browser.",
-            ),
-        )
-    if consent_only or (
-        consent_only is None
-        and short
-        and (
-            "consent required" in heading
-            or ("before you continue" in text and "consent" in text and "dialog" in dom)
-        )
-    ):
-        return Verdict(
-            "consent_wall",
-            BlockInfo(
-                kind="consent_required",
-                evidence="Content is withheld pending consent",
-                suggestion=_CONSENT,
-            ),
-        )
-    if http_status in {403, 406}:
-        return _blocked("http_403", f"HTTP {http_status}")
-    if requested_url and home_landing(requested_url, final_url):
-        return Verdict(
-            "not_found",
-            BlockInfo(
-                kind="home_redirect",
-                evidence=f"The requested page redirected to the site's home page ({final_url}).",
-                suggestion="Check the product or page link.",
-            ),
-        )
-    # A redirect that ends in a server error keeps the error below.
-    landed = (http_status is None or http_status < 400) and error_landing(
-        requested_url,
-        final_url,
-        heading,
-        content.lower() or text,
-        units if content_units_read is None else content_units_read,
-    )
-    if landed:
-        return Verdict(
-            "not_found",
-            BlockInfo(
-                kind="error_redirect",
-                evidence=f"The requested page redirected to {landed} ({final_url}).",
-                suggestion="Check the URL or use an archive.",
-            ),
-        )
-    # A format/method refusal on the optional public HTTP probe still gets a browser read.
-    # Its first check has only headers. Its HTML check has visible markup but no measured
-    # extraction. Typed resources and finished rendered readings keep the actual status.
-    html = headers.get("content-type", "").partition(";")[0].strip() == "text/html"
-    provisional = (
-        http_status in {400, 405, 415}
-        and content_units_read is None
-        and (
-            (not rendered and not requested_url and (not visible_text or html))
-            or (rendered and requested_url and html and not content)
-        )
-    )
-    if http_status is not None and http_status >= 400 and not provisional:
-        # A complete article can accompany a server error. Count main text when available,
-        # so a long navigation menu cannot turn a short outage notice into an article.
-        if (
-            http_status >= 500
-            and not short
-            and (content_units_read is None or content_units_read >= _SUBSTANTIAL_UNITS)
-        ):
-            return Verdict(warnings=(f"http_{http_status}_with_content",))
-        shown = " ".join((content or visible_text).split())
-        evidence = f"HTTP {http_status}"
-        if (
-            shown
-            and len(shown) <= 300
-            and (rendered or headers.get("content-type", "").startswith("text/plain"))
-        ):
-            evidence += ": " + json.dumps(shown, ensure_ascii=False)
-        return Verdict(
-            "error",
-            BlockInfo(
-                kind="http_error",
-                evidence=evidence,
-                suggestion="Try later if the site recovers."
-                if http_status >= 500
-                else "Check the site's response and the request.",
-            ),
-        )
-    # Thinness depends on extracted content and type, not raw text (text/API exemptions).
-    warnings: tuple[str, ...] = ()
-    # Publishers can put their name inside the subscription prompt (news-verge-alphago).
-    read = content_units(text) if content_units_read is None else content_units_read
-    # Only a rendered page has a title and main content to judge; raw API or text bodies
-    # are short for other reasons.
-    if rendered and (message := _request_notice(content or visible_text, read)):
-        return Verdict(
-            "error",
-            BlockInfo(
-                kind="error_page",
-                evidence=message,
-                suggestion="Correct the request using the page's instructions.",
-            ),
-        )
-    if rendered and (
-        failure := _error_page(heading, text, read, http_status, content.lower(), short)
-        or _not_rendered(visible_text, content, read)
-    ):
-        return failure
-    if (
-        read < TEASER_UNITS
-        and (
-            (snapshot is None and "paywall" in dom)
-            or "subscription to read" in text
-            or re.search(r"\bsubscribe\b[^.!?]{0,80}\bto\s+continue\s+reading\b", text)
-        )
-    ) or (snapshot is not None and subscription_preview(snapshot, read)):
-        warnings += ("possible_paywall",)
-    if requested_url and _listing_redirect(requested_url, final_url, heading):
-        warnings += (_LISTING_WARNING,)
-    return Verdict(warnings=warnings)
+    """Return the first matching verdict, or inspect the rendered content and its warnings."""
+    page = _Facts(
+        http_status, headers, final_url, title, visible_text, markers, content_units_read,
+        rendered=rendered, content=content, button_prompt=button_prompt,
+        consent_only=consent_only, requested_url=requested_url, snapshot=snapshot,
+    )  # fmt: skip
+    for rule in _BLOCKING:
+        if (verdict := rule(page)) is not None:
+            return verdict
+    return _warnings(page)
 
 
 # A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
