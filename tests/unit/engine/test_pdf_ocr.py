@@ -24,14 +24,6 @@ needs_ocr = pytest.mark.skipif(
 )
 
 
-@pytest.fixture(scope="module")
-def warm() -> None:
-    # A first recognition took 30-35 s at times on 2026-11-18, past a read's 15 s; finish it
-    # once here so the tests measure reading, not that load.
-    text, seconds = pdf_ocr.sample_check(120)
-    assert text == pdf_ocr.SAMPLE, f"OCR sample check failed after {seconds} s: {text!r}"
-
-
 FIRST = (
     "The court considered the petition filed on 14 March 2024 and the record of the\n"
     "hearing held before the administrative judge. The petitioner argued that the agency\n"
@@ -160,6 +152,7 @@ def test_ocr_note_names_the_pages_and_the_risk() -> None:
     assert "OCR text: 2 pages read had no usable text layer" in head
 
 
+@pytest.mark.usefixtures("real_ocr_warm_up")
 def test_warm_up_starts_one_process_at_a_time(monkeypatch) -> None:
     started: list[list[str]] = []
     monkeypatch.setattr(pdf_ocr.subprocess, "Popen", lambda command, **_: started.append(command))
@@ -171,8 +164,20 @@ def test_warm_up_starts_one_process_at_a_time(monkeypatch) -> None:
 # With the engine.
 
 
+@pytest.mark.usefixtures("ocr_ready")
+def test_blank_scan_read_by_the_worker_is_saved_as_unsupported(tmp_path, monkeypatch) -> None:
+    # The worker process reads the page for real: with OCR it finds nothing, without it says so.
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    pdf = PdfBuilder()
+    pdf.page()
+    doc = read_pdf(resource(pdf.build()))
+    assert doc.status == "unsupported"
+    assert doc.block.kind == "pdf_no_text_layer"
+    assert doc.saved_path and (tmp_path / "out").is_dir()
+
+
 @needs_ocr
-@pytest.mark.usefixtures("warm")
+@pytest.mark.usefixtures("ocr_ready")
 def test_scanned_page_is_read_by_ocr_and_marked() -> None:
     doc = read_pdf(resource(scanned(decision())))
     assert doc.status == "ok", doc.error
@@ -183,7 +188,7 @@ def test_scanned_page_is_read_by_ocr_and_marked() -> None:
 
 
 @needs_ocr
-@pytest.mark.usefixtures("warm")
+@pytest.mark.usefixtures("ocr_ready")
 def test_mixed_pdf_reads_the_text_layer_where_it_exists() -> None:
     doc = read_pdf(resource(scanned(decision(2), pages={1})))
     assert doc.status == "ok", doc.error
@@ -193,7 +198,7 @@ def test_mixed_pdf_reads_the_text_layer_where_it_exists() -> None:
 
 
 @needs_ocr
-@pytest.mark.usefixtures("warm")
+@pytest.mark.usefixtures("ocr_ready")
 def test_stamped_scan_is_read_by_ocr_not_by_its_stamp() -> None:
     stamp = "Case 1:23-cv-01234 Document 45 Filed 03/04/24 Page 1 of 1"
     doc = read_pdf(resource(scanned(decision(), stamp=stamp)))
@@ -203,7 +208,7 @@ def test_stamped_scan_is_read_by_ocr_not_by_its_stamp() -> None:
 
 
 @needs_ocr
-@pytest.mark.usefixtures("warm")
+@pytest.mark.usefixtures("ocr_ready")
 def test_two_column_scan_reads_the_left_column_first() -> None:
     pdf = PdfBuilder()
     left = "The left column opens the opinion\nand runs down the page in\nnarrow lines of type."
@@ -216,7 +221,7 @@ def test_two_column_scan_reads_the_left_column_first() -> None:
 
 
 @needs_ocr
-@pytest.mark.usefixtures("warm")
+@pytest.mark.usefixtures("ocr_ready")
 @pytest.mark.parametrize(
     ("dpi", "angle", "least"),
     [(300, 0.0, 0.98), (100, 0.0, 0.97), (300, 2.0, 0.97)],
@@ -229,7 +234,7 @@ def test_scan_quality_variants_read_closely(dpi: float, angle: float, least: flo
 
 
 @needs_ocr
-@pytest.mark.usefixtures("warm")
+@pytest.mark.usefixtures("ocr_ready")
 def test_long_scan_stops_at_the_time_limit_with_what_was_read() -> None:
     raw = resource(scanned(decision(40), dpi=100))
     # This process's first recognition loads the engine; keep that out of the budget.
