@@ -1,0 +1,92 @@
+"""Compare setup's intended settings with the running container's creation-time stamp."""
+
+import os
+import re
+import subprocess
+
+from hearth.config import SearchSettings, hearth_home
+from hearth.setup.check import Check
+from hearth.setup.files import search_project, search_settings_content, settings_stamp
+
+# Read only the running state, published endpoint and stamp; inspect also holds secrets.
+_FORMAT = (
+    '{{.State.Running}}\n{{range (index .NetworkSettings.Ports "8080/tcp")}}'
+    '{{.HostIp}}:{{.HostPort}} {{end}}\n{{index .Config.Labels "org.hearth.settings-sha256"}}'
+)
+_NAME = "Search settings"
+_OWN_SERVER = "Search uses your own SearXNG address."
+
+
+def _unchecked(reason: str) -> Check:
+    return Check(name=_NAME, passed=False, warning=True, detail=f"Not checked. {reason}")
+
+
+def search_settings_check(search: SearchSettings) -> Check:
+    directory = hearth_home().resolve() / "search"
+    url = search.searxng_url.rstrip("/")
+    if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", url) or (
+        not (directory / ".env").exists()
+        and (url != "http://127.0.0.1:8081" or "HEARTH_SEARCH__SEARXNG_URL" in os.environ)
+    ):
+        return _unchecked(_OWN_SERVER)
+    container = f"{search_project(directory)}-searxng-1"
+    try:
+        # One local metadata read; a stalled Docker engine should not hold up doctor.
+        result = subprocess.run(  # noqa: S603
+            ["docker", "container", "inspect", "--format", _FORMAT, container],  # noqa: S607
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=2,
+            check=False,
+        )
+    except FileNotFoundError:
+        return _unchecked("Docker is not installed.")
+    except subprocess.TimeoutExpired:
+        return _unchecked("Docker took too long to respond.")
+    except OSError:
+        return _unchecked("Docker could not inspect the search container.")
+    if result.returncode:
+        return _inspect_error(result.stderr.lower())
+    return _compare(result.stdout, url, search.disabled_engines)
+
+
+def _inspect_error(error: str) -> Check:
+    if "no such container" in error or "no such object" in error:
+        return _unchecked("No search container found for this hearth home.")
+    if any(
+        text in error
+        for text in (
+            "cannot connect to the docker daemon",
+            "is the docker daemon running",
+            "check if the path is correct and if the daemon is running",
+        )
+    ):
+        return _unchecked("Docker is not running.")
+    return _unchecked("Docker could not inspect the search container.")
+
+
+def _compare(output: str, url: str, disabled: tuple[str, ...]) -> Check:
+    fields = output.splitlines()
+    if fields and fields[0] == "false":
+        return _unchecked("The hearth search container is stopped.")
+    if len(fields) != 3 or fields[0] != "true":
+        return _unchecked("Docker could not inspect the search container.")
+    if url.removeprefix("http://") not in fields[1].split():
+        return _unchecked(_OWN_SERVER)
+    if not re.fullmatch(r"[a-f0-9]{64}", fields[2]):
+        return _unchecked("The container has no settings stamp.")
+    try:
+        expected = settings_stamp(search_settings_content(disabled))
+    except OSError:
+        return _unchecked("Could not read the packaged search settings.")
+    matches = fields[2] == expected
+    return Check(
+        name=_NAME,
+        passed=True,
+        warning=not matches,
+        detail="The search container uses this version's settings."
+        if matches
+        else "The search container still uses settings from an older hearth version. "
+        "Run hearth setup to apply the new settings.",
+    )
