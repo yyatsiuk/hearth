@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from hearth.config import Settings
-from hearth.engine.router import Engine
+from hearth.engine.ladder import outcomes
 from hearth.policy.gate import PolicyGate
 
 
@@ -606,7 +606,7 @@ def test_actual_hearth_timeouts_never_score_as_correct_refusals() -> None:
     reader = importlib.import_module("evals.walls.reader")
     scorer = importlib.import_module("evals.walls.score")
     case = {"id": "gone", "group": "refusal"}
-    document = Engine._error("https://example.org", "timeout")
+    document = outcomes.error("https://example.org", "timeout")
     result = reader._answer(document.model_dump_json().encode(), 1)
     assert result["status"] == "timeout"
     assert result["reported_status"] == "error"

@@ -8,6 +8,7 @@ from hearth.config import PolicySettings, Settings
 from hearth.daemon.documents import AdmittedEngine
 from hearth.engine import Engine
 from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.ladder import outcomes
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 
@@ -87,7 +88,7 @@ async def test_connected_address_refusal_has_the_private_url_guidance(
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     async with Engine() as engine:
         denied_url = await AdmittedEngine(engine, engine.gate).scrape("http://127.0.0.1/")
-    connected = Engine._error("https://example.com/", reason)
+    connected = outcomes.error("https://example.com/", reason)
     assert connected.block and denied_url.block
     assert connected.block.kind == "private_address"
     assert connected.block.suggestion == denied_url.block.suggestion

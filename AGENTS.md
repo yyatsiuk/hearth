@@ -84,6 +84,7 @@ Production modules may import their own layer and lower layers.
 | `text/dates.py`, `text/words.py` | Date parsing and word tokenization shared by readers and answers |
 | `structured/fields.py`, `shape.py`, `dates.py`, `json_terms.py` | Select named values, fields, dates and records from typed data |
 | `egress/errors.py` | Route errors and classification of failures reported by the network and browser |
+| `engine/ladder/outcomes.py` | Error and refusal documents, route timing, unlock advice and batch retention |
 | `engine/ladder/recent_checks.py`, `signed_in.py` | Remembered checks and the contract for a connected read after a public check |
 | `config/connected_browser/identity_markers.py`, `identity.toml` | Shared account and place markers for readers |
 | `text/urls.py` | Scheme inference and HTTP URL canonicalization, including host, port and tracking-query handling |
