@@ -46,6 +46,21 @@ def test_one_page_that_fits_is_shown_whole() -> None:
     assert text.index("Filing method 3:") < text.index("Filing method 4:") < text.index("$260")
 
 
+def test_a_named_page_that_fits_is_whole_even_when_one_section_answers() -> None:
+    question = "gasket"
+    markdown = (
+        "## Gasket\n\nThe required gasket torque is 10 Nm.\n\n## Valve\n\n"
+        + "The valve seat is ground by hand. " * 12
+    )
+    response = SearchResponse(query=question, results=(SearchResult(title="Manual", url=URL),))
+    docs = (page(URL, text=markdown),)
+    named = render(response, docs, question, 2000, named=True)
+    assert "10 Nm" in named and "valve seat" in named and "0 page words omitted" in named
+    # The same page as a search result is cut to the section that answers.
+    found = render(response, docs, question, 2000, named=False)
+    assert "10 Nm" in found and "valve seat" not in found
+
+
 def test_several_short_pages_that_fit_are_shown_whole_in_rank_order() -> None:
     urls = tuple(f"https://example{i}.org/fees" for i in range(3))
     text = reply(fee_page(3), 8000, urls=urls)
