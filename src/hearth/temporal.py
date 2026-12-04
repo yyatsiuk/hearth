@@ -9,7 +9,8 @@ from urllib.parse import unquote, urlsplit
 
 from hearth.models import Document, SearchResult
 from hearth.text.article_datelines import article_date_text
-from hearth.text.dates import month_number, parse_when, plausible
+from hearth.text.dates import parse_calendar, parse_when, plausible
+from hearth.text.page_datelines import EDGE_CHARS, EDGE_LINES, labelled_days
 
 _YEAR = r"(?:19|20)[0-9]{2}"
 _MONTH = (
@@ -45,9 +46,6 @@ _LABEL = re.compile(
     re.I,
 )
 _RELATIVE = re.compile(r"\b(?:today|this week|current(?:ly)?|latest)\b", re.I)
-_OPENING_CHARS = 1800
-_CLOSING_LINES = 16
-_HEADING_LINES = 16
 _DATE_HEADING = re.compile(
     rf"#{{1,6}}\s+(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,?\s+)?({_NAMED}|{_ISO})", re.I
 )
@@ -96,22 +94,8 @@ class StatedPeriod:
         return f"{self.kind}: {self.period.label}"
 
 
-def _named_date(value: str) -> str:
-    parts = value.replace(",", " ").replace(".", "").split()
-    if not 2 <= len(parts) <= 3 or len(parts[-1]) != 4 or not parts[-1].isdecimal():
-        return ""
-    if parts[0].isdecimal() and len(parts) == 3:
-        parts[0], parts[1] = parts[1], parts[0]
-    if (month := month_number(parts[0])) is None:
-        return ""
-    if len(parts) == 3 and not parts[1].isdecimal():
-        return ""
-    day = f"-{int(parts[1]):02d}" if len(parts) == 3 else ""
-    return f"{parts[-1]}-{month:02d}{day}"
-
-
 def _calendar(value: str) -> Period | None:
-    when = parse_when(value) or parse_when(_named_date(value))
+    when = parse_calendar(value)
     if when is None:
         return None
     label = when.day
@@ -171,14 +155,14 @@ def _line_dates(title: str, opening: str, *, pdf: bool = False) -> dict[str, Sta
         parts = _PDF_PAGE.split(opening, maxsplit=2)
         opening = parts[1] if len(parts) > 1 else parts[0]
     else:
-        opening = opening[:_OPENING_CHARS]
+        opening = opening[:EDGE_CHARS]
     lines = [title, *(line for line in opening.splitlines() if line.strip())]
     for index, raw in enumerate(lines if pdf else lines[:16]):
         line = raw.strip(" #*_\t").replace("**", "")
         if line.startswith("|"):
             continue
         match = _LABEL.match(line)
-        if match and (parsed := _at_start(line[match.end() :])):
+        if match and (pdf or match["effective"]) and (parsed := _at_start(line[match.end() :])):
             kind = (
                 "Effective"
                 if match["effective"]
@@ -254,16 +238,13 @@ def permalink_day(url: str) -> Period | None:
 def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     if not doc.ok or doc.meta.get("read_instead"):
         return ()  # A cached public copy can have its own dateline.
-    if doc.content_type == "html":
-        own = article_date_text(doc.markdown)
-        if own != doc.markdown:
-            doc = doc.model_copy(update={"markdown": own})
     dates = document_dates(doc, header=True, date_headings=False)
     if any(d.kind == "Published" for d in dates) or not (day := permalink_day(doc.final_url)):
         return dates
     # Some articles put the byline just outside the main text. Require the article
     # heading, a byline immediately beneath it, and the same day in the landed URL.
-    lines = [line.strip() for line in doc.markdown[:_OPENING_CHARS].splitlines() if line.strip()]
+    own = article_date_text(doc.markdown) if doc.content_type == "html" else doc.markdown
+    lines = [line.strip() for line in own[:EDGE_CHARS].splitlines() if line.strip()]
     title = (doc.title or "").casefold()
     for line, following in pairwise(lines):
         heading = re.fullmatch(r"#{1,3} (.+)", line)
@@ -302,27 +283,27 @@ def listing_dates(result: SearchResult) -> tuple[StatedPeriod | None, StatedPeri
     return primary, dated
 
 
-def _closing_dates(markdown: str) -> dict[str, StatedPeriod]:
-    """Labelled dates in a page's closing lines ("About this page", "Updated: ...")."""
-    lines = [line for line in markdown[-_OPENING_CHARS:].splitlines() if line.strip()]
-    found: dict[str, StatedPeriod] = {}
-    for raw in lines[-_CLOSING_LINES:]:
-        line = raw.strip(" #*_\t").replace("**", "")
-        match = _LABEL.match(line)
-        if match and not match["effective"] and (parsed := _at_start(line[match.end() :])):
-            kind = "Published" if match["published"] else "Updated"
-            # The latest of "Updated" and "Reviewed" is the page's own last date.
-            if kind not in found or found[kind].period.first < parsed[0].first:
-                found[kind] = StatedPeriod(kind, parsed[0], bounded=False)
-    return found
-
-
 def _heading_date(markdown: str) -> dict[str, StatedPeriod]:
     """A heading in the opening lines that is a date and nothing else ("26 November 2026")."""
-    for line in markdown[:_OPENING_CHARS].splitlines()[:_HEADING_LINES]:
+    for line in markdown[:EDGE_CHARS].splitlines()[:EDGE_LINES]:
         if (match := _DATE_HEADING.fullmatch(line.strip())) and (period := _calendar(match[1])):
             return {"Updated": StatedPeriod("Updated", period, bounded=False)}
     return {}
+
+
+def _visible_dates(doc: Document, own: str, date_headings: bool) -> dict[str, StatedPeriod]:
+    pdf = doc.content_type == "pdf"
+    opening = "" if pdf and doc.meta.get("pdf_first_page", "1") != "1" else own
+    found = _line_dates(doc.title or "", opening, pdf=pdf)
+    if not pdf:
+        # An unlabelled date heading can date the subject (a hearing, a rate table).
+        # Search publication windows need a label or publisher metadata.
+        headings = _heading_date(doc.markdown) if date_headings else {}
+        found.update(headings)
+        for kind, day in labelled_days(doc.title or "", doc.markdown, doc.fetched_at).items():
+            if period := _calendar(day):
+                found[kind] = StatedPeriod(kind, period, bounded=False)
+    return found
 
 
 def document_dates(
@@ -335,18 +316,10 @@ def document_dates(
     and the ECB's reference-rate page was labelled 2026-03-23 under a "26 November 2026"
     heading (2026-11-26).
     """
-    pdf = doc.content_type == "pdf"
-    opening = "" if pdf and doc.meta.get("pdf_first_page", "1") != "1" else doc.markdown
-    found = _line_dates(doc.title or "", opening, pdf=pdf)
-    if not pdf:
-        # An unlabelled date heading can date the subject (a hearing, a rate table).
-        # Search publication windows need a label or publisher metadata.
-        headings = _heading_date(doc.markdown) if date_headings else {}
-        for kind, stated in (
-            *headings.items(),
-            *_closing_dates(doc.markdown).items(),
-        ):
-            found.setdefault(kind, stated)
+    own = doc.markdown
+    if not date_headings and doc.content_type == "html":
+        own = article_date_text(own)
+    found = _visible_dates(doc, own, date_headings)
     stated_kinds = set(found)
     for key, kind in (("published_time", "Published"), ("modified_time", "Updated")):
         if (when := parse_when(doc.meta.get(key, ""))) and plausible(when, doc.fetched_at):
@@ -359,7 +332,7 @@ def document_dates(
                 and kind == "Updated"
                 and kind not in stated_kinds
                 and period
-                and _later_text_date(doc.markdown, period.last, doc.fetched_at.date())
+                and _later_text_date(own, period.last, doc.fetched_at.date())
             ):
                 continue
             if period and not (kind in stated_kinds and page and _apart(page.period, period)):

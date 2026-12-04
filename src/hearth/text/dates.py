@@ -165,3 +165,22 @@ def parse_when(value: str) -> When | None:
 def plausible(when: When, read_at: datetime) -> bool:
     """Not a placeholder from before 1990 and not more than a day after the read."""
     return int(when.text[:4]) >= EARLIEST_YEAR and when.earliest <= read_at + FUTURE_SLACK
+
+
+def _named_date(value: str) -> str:
+    parts = value.replace(",", " ").replace(".", "").split()
+    if not 2 <= len(parts) <= 3 or len(parts[-1]) != 4 or not parts[-1].isdecimal():
+        return ""
+    if parts[0].isdecimal() and len(parts) == 3:
+        parts[0], parts[1] = parts[1], parts[0]
+    if (month := month_number(parts[0])) is None:
+        return ""
+    if len(parts) == 3 and (not parts[1].isdecimal() or len(parts[1]) > 2):
+        return ""
+    day = f"-{int(parts[1]):02d}" if len(parts) == 3 else ""
+    return f"{parts[-1]}-{month:02d}{day}"
+
+
+def parse_calendar(value: str) -> When | None:
+    """A full calendar field, including English month names in displayed dates."""
+    return parse_when(value) or parse_when(_named_date(value))

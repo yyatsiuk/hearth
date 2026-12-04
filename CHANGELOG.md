@@ -12,6 +12,8 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- Time-window searches recognize more labelled publication and revision dates. Conflicting
+  dates on release lists leave the page undated unless the publisher supplies a page date.
 - `hearth doctor` now warns when the search container still uses older settings after an upgrade.
 - Open MCP sessions keep their client code and packaged tool declarations through an
   in-place update. If an update interrupts loading, tool calls ask for a reconnect.
