@@ -8,7 +8,7 @@ from threading import Lock
 from typing import Literal
 
 from hearth import registry
-from hearth.config.connected_browser.catalog import _layouts
+from hearth.config.connected_browser.catalog import hold_layouts
 from hearth.daemon.build import LOADED_BUILD, build_id
 from hearth.mcp.packaged_catalog import declarations
 
@@ -23,7 +23,7 @@ def install_changed() -> bool:
 def _hold_packaged_inputs() -> None:
     declarations()
     registry.loaded()  # Which optional tools this installation can list.
-    _layouts()  # Used by Settings and when rendering a recovered shop page.
+    hold_layouts()  # Used by Settings and when rendering a recovered shop page.
 
 
 def hold_catalog() -> None:
