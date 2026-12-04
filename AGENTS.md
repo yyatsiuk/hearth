@@ -77,6 +77,9 @@ Production modules may import their own layer and lower layers.
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
 | `answers/evidence/` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
 | `answers/passages/` | Pure lexical selection of question-relevant Markdown in source order |
+| `answers/passages/select.py` | The entry points `select` and `selection`, and the focused and fact-led branches |
+| `answers/passages/ranked_select.py` | Ranks the candidate blocks of a page and builds the selection from them |
+| `answers/passages/block_choice.py` | Picks the blocks that fit the budget: pinned groups, ranked candidates, topic follow-on, neighbours |
 | `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
 | `structured/tree.py` | Shared JSON and XML parser and field paths |
 | `text/` | Shared spelling, dates, address inference and text cutting |
