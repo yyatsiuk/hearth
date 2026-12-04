@@ -158,7 +158,7 @@ async def test_two_engines_are_both_waited_for() -> None:
     assert all(ok for ok, _ in health(response).values())
 
 
-# The packaged engine list. The early cutoff applies only to exactly this mix (search/__init__.py).
+# The packaged engine list. The early cutoff applies only to exactly this mix (search/backend.py).
 PACKAGED = ("duckduckgo web", "yandex", "yahoo", "swisscows", "naver")
 
 
