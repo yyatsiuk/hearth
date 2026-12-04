@@ -98,9 +98,7 @@ class RecordedSearch(SearxngBackend):
         return tuple(answers[engine] for engine in engines)
 
 
-async def features(
-    client: SearxngClient, case: dict[str, Any], record: dict[str, Any]
-) -> list[dict[str, object]]:
+async def features(case: dict[str, Any], record: dict[str, Any]) -> list[dict[str, object]]:
     """Model inputs for the four diagnosed, unrestricted, listing-only searches."""
     answers = outcomes(record)
     lists = [EngineList(a.engine, a.payload.results) for a in answers if a.payload]
@@ -123,7 +121,7 @@ async def features(
     evidence = page_features(query, pool, [None] * len(pool))
     inputs = [r | e for r, e in zip(rows, evidence, strict=True)]
     scores = model.score(inputs)
-    full = await replay(client, record)
+    full = await replay(record)
     order = {u: i for i, u in enumerate(full, 1)}
     return [
         {
@@ -174,7 +172,7 @@ async def run(cases: list[dict[str, Any]], pools: Path, output: Path, table: Pat
                 "text": rendered,
             }
             if table and label in RANKING_CASES:
-                rows.extend(await features(client, case, base))
+                rows.extend(await features(case, base))
             print(f"{label}  rank={rank}  results={len(urls)}  forms={len(backend.asked)}")
         finally:
             await client.close()
