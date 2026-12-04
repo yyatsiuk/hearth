@@ -58,7 +58,8 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   Firecrawl CLI file), never stored values, and never reach output, cache or logs. Logs
   hold no page content or URL queries. Hearth diagnostic messages may contain exception
   classes, internal labels, numbers and hosts or origins. Dependency messages keep only
-  metadata. Tracebacks record exception classes, modules, functions and line numbers.
+  metadata. Messages have a 128-character limit. Tracebacks keep up to 16 frames and 16
+  exception classes. A startup failure records its class here and its detail in daemon stderr.
 - **Read journal.** The daemon writes owner-only files at
   `$HEARTH_HOME/logs/reads/reads-YYYY-MM-DD.jsonl`. A page record holds its UTC start,
   duration, requested host, changed final host, tier, status, block kind, cache hit,
