@@ -13,6 +13,7 @@ from hearth.engine.router import Engine
 from hearth.engine.table.scan import scan
 from hearth.models import ScrapeOptions
 from hearth.reading.focus import focused
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
 
 # The shape of the Labor Department's childcare file: a county row with a few hundred
@@ -114,7 +115,7 @@ async def test_a_refused_plain_request_and_a_file_too_large_for_the_browser_say_
             "(91,646,976 bytes)"
         )
 
-    monkeypatch.setattr(engine, "_browser_scrape", browser)
+    install_browser_read(monkeypatch, engine, browser)
     try:
         with focused("Juniper County California 2022 MCInfant", 2400):
             doc = await engine.scrape(url, ScrapeOptions(fallback=False))

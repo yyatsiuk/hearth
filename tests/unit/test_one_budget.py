@@ -140,8 +140,9 @@ async def test_a_certain_refusal_keeps_the_time_a_copy_needs(
     settings = Settings(
         browser_recovery={"timeout_s": 5}, recovery={"min_time_s": 2.0, "archive": True}
     )
-    async with Walled(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
-        engine.unlock_available = False
+    async with Walled(
+        settings, gate=PolicyGate(settings, resolver=public_dns), unlock_available=False
+    ) as engine:
         await engine.direct.close()
         engine.direct = archive(captures)
         started = time.monotonic()

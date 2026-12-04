@@ -71,6 +71,8 @@ async def test_read_with_a_pass_after_a_cached_puzzle(
         *,
         public: bool,
         observed: object | None,
+        settle_settings: object,
+        before_snapshot: object,
     ) -> ScrapeResult:
         calls.append(url)
         assert not public
@@ -79,11 +81,12 @@ async def test_read_with_a_pass_after_a_cached_puzzle(
         return ScrapeResult(reading("<main>The lamp is in stock.</main>" if accepted else PUZZLE))
 
     gate = PolicyGate(Settings(), resolver=public_dns)
-    async with Engine(cache=cache, gate=gate, passes=store) as engine:
-        engine.unlock_available = True
+    async with Engine(cache=cache, gate=gate, passes=store, unlock_available=True) as engine:
         monkeypatch.setattr(engine.browser, "page", lambda *, proxy: nullcontext(page))
-        monkeypatch.setattr("hearth.engine.router.BrowserFetch", lambda *a, **kw: nullcontext())
-        monkeypatch.setattr(engine, "_read_page", read_page)
+        monkeypatch.setattr(
+            "hearth.engine.browser.reader.BrowserFetch", lambda *a, **kw: nullcontext()
+        )
+        monkeypatch.setattr("hearth.engine.browser.reader.read_page", read_page)
         result = await engine.scrape(URL, options)
         assert calls == [URL] and not result.cached
         if accepted:

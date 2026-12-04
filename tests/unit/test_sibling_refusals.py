@@ -82,9 +82,10 @@ class Refusing(Engine):
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.browser_reader.read = self.render  # type: ignore[method-assign]
         self.copies: list[str] = []
 
-    async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+    async def render(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
         if url == OTHER:
             return ScrapeResult(page(url, text="A guide to the harbour. " * 30))
         await asyncio.sleep(0.05 if url == FIRST else 0.4)
@@ -174,7 +175,7 @@ async def test_queued_batch_row_ends_when_another_address_is_refused(
             cancelled.set()
 
     class Queued(Refusing):
-        async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+        async def render(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
             if url == FIRST:
                 await queued.wait()
                 return ScrapeResult(refused(url))
@@ -237,7 +238,7 @@ async def test_refusal_during_cache_write_preserves_the_siblings_reading(tmp_pat
                 await refused_first.wait()
 
     class Mixed(Refusing):
-        async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+        async def render(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
             if url == FIRST:
                 await saving.wait()
                 return ScrapeResult(refused(url))
@@ -261,7 +262,7 @@ async def test_refusal_during_cache_write_preserves_the_siblings_reading(tmp_pat
 
 async def test_only_batch_row_uses_its_explicit_timeout_before_a_refusal(tmp_path: Path) -> None:
     class Waiting(Refusing):
-        async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+        async def render(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
             budget = current_budget.get()
             assert budget
             with budget.queued():

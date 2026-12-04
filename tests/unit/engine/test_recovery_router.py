@@ -23,6 +23,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.ports import Admission
 from hearth.request_context import Job, glance, live_only, request_scope
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.shop_page import reading
 
@@ -182,15 +183,18 @@ async def _scrape(
     settings = Settings(
         recovery=recovery or RecoverySettings(), browser_recovery={"enabled": False}
     )
+    # These tests are about copies. Without this, a blocked result would also carry the
+    # unlock step on macOS and not on Linux; that step has its own tests (test_pass_use).
     async with Engine(
-        settings, cache=cache or NullCache(), gate=gate or PublicGate(), passes=None
+        settings,
+        cache=cache or NullCache(),
+        gate=gate or PublicGate(),
+        passes=None,
+        unlock_available=unlock_available,
     ) as engine:
-        # These tests are about copies. Without this, a blocked result would also carry the
-        # unlock step on macOS and not on Linux; that step has its own tests (test_pass_use).
-        engine.unlock_available = unlock_available
         await engine.direct.close()
         engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(services))
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         return await engine.scrape(url, ScrapeOptions(timeout_s=timeout_s))
 
 

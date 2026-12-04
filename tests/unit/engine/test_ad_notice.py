@@ -78,9 +78,9 @@ async def test_a_notice_reading_is_replaced_by_one_read_with_ads(
             return ScrapeResult(_doc("Please allow ads on our site or subscribe."))
         return ScrapeResult(_doc("# Article\n\nThe whole article.", refused=0, thin=False))
 
-    monkeypatch.setattr(engine, "_browser_attempt", attempt)
-    result = await engine._browser_scrape("https://example.com/a", ScrapeOptions(), 0.0)
-    assert calls == [engine.ad_hosts, frozenset()]
+    monkeypatch.setattr(engine.browser_reader, "_attempt", attempt)
+    result = await engine.browser_reader.read("https://example.com/a", ScrapeOptions(), 0.0)
+    assert calls == [engine.browser_reader.ad_hosts, frozenset()]
     assert result.document.markdown == "# Article\n\nThe whole article."
     assert result.document.meta == {"ad_block_notice": "read again with ads"}
     await engine.close()
@@ -94,8 +94,8 @@ async def test_a_reading_without_a_notice_is_read_once(monkeypatch: pytest.Monke
         calls.append(ad_hosts)
         return ScrapeResult(_doc("# Article\n\nThe article, with its ads refused.", thin=False))
 
-    monkeypatch.setattr(engine, "_browser_attempt", attempt)
-    result = await engine._browser_scrape("https://example.com/a", ScrapeOptions(), 0.0)
-    assert calls == [engine.ad_hosts]
+    monkeypatch.setattr(engine.browser_reader, "_attempt", attempt)
+    result = await engine.browser_reader.read("https://example.com/a", ScrapeOptions(), 0.0)
+    assert calls == [engine.browser_reader.ad_hosts]
     assert result.document.meta == {"blocked_requests": "3"}
     await engine.close()

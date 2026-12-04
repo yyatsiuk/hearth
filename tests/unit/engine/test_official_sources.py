@@ -25,6 +25,7 @@ from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.request_context import original_public
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 PAGE = "https://clinicaltrials.gov/study/NCT07372144"
@@ -278,7 +279,7 @@ async def test_empty_api_answer_continues_to_the_original_page(
     async with Engine(cache=NullCache(), gate=gate) as engine:
         await engine.direct.close()
         engine.direct = DirectClient(gate, transport=httpx.MockTransport(missing))
-        monkeypatch.setattr(engine, "_browser_scrape", page)
+        install_browser_read(monkeypatch, engine, page)
         result = await engine.scrape(url)
     assert result.ok and result.markdown == "Ordinary vehicle page"
 

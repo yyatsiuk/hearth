@@ -9,6 +9,7 @@ from hearth.cleanup import finish_cleanup
 from hearth.config import Settings
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
+from hearth.engine.browser.reader import BrowserReader
 from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first import client as client_module
 from hearth.engine.http_first.agreement import agreement
@@ -96,7 +97,7 @@ class Site:
             return self.serve(request)
 
         async def browser(
-            engine: Engine, url: str, options: ScrapeOptions, deadline: float, **_: object
+            reader: BrowserReader, url: str, options: ScrapeOptions, deadline: float, **_: object
         ) -> ScrapeResult:
             self.renders.append(url)
             self.events.append("render")
@@ -115,7 +116,7 @@ class Site:
             return ScrapeResult(self.result or browser_document(url, self.browser_html))
 
         monkeypatch.setattr(RoutedTransport, "handle_async_request", receive)
-        monkeypatch.setattr(Engine, "_browser_scrape", browser)
+        monkeypatch.setattr(BrowserReader, "read", browser)
 
     async def _close_page(self) -> None:
         await asyncio.sleep(0.05)
@@ -140,10 +141,10 @@ async def test_switched_off_no_plain_request_and_the_reply_is_unchanged(
     site = Site(monkeypatch)
     fixed = browser_document(HOST + "/a")
 
-    async def browser(engine: Engine, url: str, *_: object, **__: object) -> ScrapeResult:
+    async def browser(reader: BrowserReader, url: str, *_: object, **__: object) -> ScrapeResult:
         return ScrapeResult(fixed)
 
-    monkeypatch.setattr(Engine, "_browser_scrape", browser)
+    monkeypatch.setattr(BrowserReader, "read", browser)
     async with Engine(OFF, gate=SchemeGate(), passes=None) as engine:
         today = await read(engine, "/a")
         assert not engine.http_first._tasks

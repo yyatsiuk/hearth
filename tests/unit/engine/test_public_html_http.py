@@ -7,6 +7,7 @@ import pytest
 from hearth.config import ConnectedBrowserSettings, PolicySettings, RecoverySettings, Settings
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
+from hearth.engine.browser.reader import BrowserReader
 from hearth.engine.direct.client import RawResource
 from hearth.engine.result import ScrapeResult
 from hearth.engine.router import _Adapted
@@ -43,7 +44,7 @@ def routes(
         return respond(request)
 
     async def browser(
-        engine: Engine,
+        reader: BrowserReader,
         url: str,
         options: ScrapeOptions,
         deadline: float,
@@ -57,7 +58,7 @@ def routes(
         return ScrapeResult(page(url, text="Rendered fixture"))
 
     monkeypatch.setattr(RoutedTransport, "handle_async_request", receive)
-    monkeypatch.setattr(Engine, "_browser_scrape", browser)
+    monkeypatch.setattr(BrowserReader, "read", browser)
     return requests, renders
 
 

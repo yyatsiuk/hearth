@@ -25,6 +25,7 @@ from hearth.engine.router import Engine
 from hearth.mcp import server as mcp_server
 from hearth.models import ScrapeOptions
 from tests.support.browser_http_site import ARTICLE, resource_site
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_browser_http_native import local_settings
 
@@ -152,7 +153,7 @@ async def test_native_401_keeps_existing_browser_with_passes_path(monkeypatch):
     monkeypatch.setattr(BrowserHTTPClient, "fetch", native)
     async with Engine(Settings(), gate=SchemeGate(), passes=None) as engine:
         monkeypatch.setattr(engine.direct, "fetch", direct)
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         result = await engine._page_tiers(
             source.url, ScrapeOptions(browser_http=True), time.monotonic() + 10, True
         )
