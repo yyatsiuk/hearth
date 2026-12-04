@@ -1,4 +1,4 @@
-"""Frozen readings from main (f1cff6ab), including its different opening and closing rules."""
+"""Frozen readings from main, including its different opening and closing rules."""
 
 from datetime import UTC, datetime
 from itertools import product
