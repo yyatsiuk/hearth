@@ -3,17 +3,22 @@
 Regenerate catalog.json with `python -m hearth.mcp.generate_catalog`.
 """
 
+from __future__ import annotations
+
 from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from mcp.types import Tool
 
-from hearth import registry
 from hearth.config import Settings
 from hearth.models import Frozen
 from hearth.tools.catalog import finish_catalog
 from hearth.tools.reply import ToolCatalog
 from hearth.tools.sets import ToolSet, listed
+
+if TYPE_CHECKING:
+    from hearth.registry import RegisteredTool
 
 CATALOG_FILE = Path(__file__).with_name("catalog.json")
 
@@ -59,11 +64,17 @@ def _configured(tool: Tool, data: Declarations, settings: Settings | None) -> To
     return tool.model_copy(update={"description": description, "input_schema": schema})
 
 
+def registered_tools() -> tuple[RegisteredTool, ...]:
+    from hearth.registry import loaded  # noqa: PLC0415 - optional tools load after initialize
+
+    return loaded().tools
+
+
 @cache
 def packaged_catalog(tool_set: ToolSet, *, include_optional: bool = True) -> ToolCatalog:
     data = declarations()
     names = listed(tool_set)
-    registrations = registry.loaded().tools if include_optional else ()
+    registrations = registered_tools() if include_optional else ()
     optional = tuple(
         data.optional.get(entry.name) or entry.definition()
         for entry in registrations

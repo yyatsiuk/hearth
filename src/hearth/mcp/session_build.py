@@ -7,10 +7,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 from typing import Literal
 
-from hearth import registry
 from hearth.config.connected_browser.catalog import hold_layouts
 from hearth.daemon.build import LOADED_BUILD, build_id
-from hearth.mcp.packaged_catalog import declarations
+from hearth.mcp.packaged_catalog import declarations, registered_tools
 
 logger = logging.getLogger(__name__)
 type LoadState = Literal["whole", "outdated", "not loaded"]
@@ -38,7 +37,7 @@ def hold_catalog(*, retry: bool = False) -> None:
 
 def _load_discovery() -> None:
     try:
-        registry.loaded()
+        registered_tools()
         from hearth.daemon.client import catalog_once  # noqa: F401, PLC0415
     finally:
         hold_catalog(retry=True)
