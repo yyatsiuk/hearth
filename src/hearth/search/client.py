@@ -20,7 +20,7 @@ from hearth.search import comparison
 from hearth.search.backend import SearxngBackend, failed_search, failure_outcome
 from hearth.search.forms import EngineOutcome
 from hearth.search.fusion import EngineList
-from hearth.search.health import degraded, left_out_for_date
+from hearth.search.health import degraded, note_unfiltered
 from hearth.search.health import status as search_status
 from hearth.search.listing import Listing
 from hearth.search.listing_filters import final_filter_notes
@@ -179,7 +179,7 @@ class SearxngClient:
             )
         return response
 
-    async def _engine_search(  # noqa: PLR0911 - one early reply per way no engine can be asked
+    async def _engine_search(
         self,
         query: str,
         options: SearchOptions,
@@ -193,17 +193,11 @@ class SearxngClient:
             return SearchResponse(query=query, error=str(exc), warnings=(str(exc),))
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
             return failed_search(query, (), (failure_outcome("", exc),))
-        left_out = (
+        unfiltered = frozenset(
             await self._backend.cannot_filter_by_date(requested)
             if options.time_range and requested
             else ()
         )
-        if left_out and len(left_out) == len(requested):
-            detail = (
-                f"{', '.join(left_out)} cannot filter by date; no search was sent "
-                "because this one has a time window."
-            )
-            return SearchResponse(query=query, error=detail, warnings=(detail,))
         if not requested:
             if disabled:
                 detail = (
@@ -213,17 +207,14 @@ class SearxngClient:
             return SearchResponse(
                 query=query, warnings=("Engine inventory is empty; search health is unknown.",)
             )
-        searched = tuple(e for e in requested if e not in left_out)
         response = await self._ask_and_fuse(
-            query, options, searched, disabled, on_answer, comparison_candidates
+            query, options, requested, disabled, on_answer, comparison_candidates, unfiltered
         )
-        if not left_out:
+        if not unfiltered:
             return response
-        # Say so in the engine health line, where an engine that was not asked belongs.
-        health = (*response.engines, *(left_out_for_date(name) for name in left_out))
-        order = {name: i for i, name in enumerate(requested)}
+        # Say so in the engine health line, where an engine asked differently belongs.
         return response.model_copy(
-            update={"engines": tuple(sorted(health, key=lambda e: order.get(e.name, len(order))))}
+            update={"engines": note_unfiltered(response.engines, unfiltered)}
         )
 
     async def _ask_and_fuse(
@@ -234,10 +225,13 @@ class SearxngClient:
         disabled: tuple[str, ...],
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
         comparison_candidates: bool,
+        unfiltered: frozenset[str] = frozenset(),
     ) -> SearchResponse:
         deadline = asyncio.get_running_loop().time() + self.settings.timeout_s
         sent = engine_query(query, options)
-        outcomes = await self._backend.ask(sent, options, requested, disabled, on_answer)
+        outcomes = await self._backend.ask(
+            sent, options, requested, disabled, on_answer, unfiltered=unfiltered
+        )
         additional: tuple[EngineOutcome, ...] = ()
         if options.site:
             # A site operator can change page-one recall in either direction (R02/R03).
@@ -245,7 +239,7 @@ class SearxngClient:
             engines = tuple(o.engine for o in outcomes if o.may_ask_again)
             if engines and asyncio.get_running_loop().time() < deadline:
                 additional = await self._backend.ask(
-                    query, options, engines, disabled, deadline=deadline
+                    query, options, engines, disabled, deadline=deadline, unfiltered=unfiltered
                 )
         if all(o.payload is None for o in (*outcomes, *additional)):
             return failed_search(query, requested, outcomes)
@@ -258,6 +252,7 @@ class SearxngClient:
             comparison_candidates=comparison_candidates,
             additional=additional,
             disabled=disabled,
+            unfiltered=unfiltered,
         )
 
     async def batch_search(

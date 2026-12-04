@@ -78,6 +78,7 @@ class Fixture(SearxngBackend):
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
         *,
         deadline: float | None = None,
+        unfiltered: frozenset[str] = frozenset(),
     ) -> tuple[EngineOutcome, ...]:
         assert engines == ENGINES
         return self.outcomes

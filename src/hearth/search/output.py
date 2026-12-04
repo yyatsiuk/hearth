@@ -15,9 +15,9 @@ from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE
 from hearth.search.health import (
     FORM_PARTIAL_PREFIX,
-    LEFT_OUT_PREFIX,
     PARTIAL_PREFIX,
     SLOW_PREFIX,
+    UNFILTERED_PREFIX,
     coverage_issues,
     engine_choice_note,
 )
@@ -35,7 +35,7 @@ def _health(engine: EngineHealth) -> str:
         engine.ok
         and engine.reason
         and engine.reason.startswith(
-            (SLOW_PREFIX, PARTIAL_PREFIX, FORM_PARTIAL_PREFIX, LEFT_OUT_PREFIX)
+            (SLOW_PREFIX, PARTIAL_PREFIX, FORM_PARTIAL_PREFIX, UNFILTERED_PREFIX)
         )
     ):
         return f": {_line(engine.reason)}"

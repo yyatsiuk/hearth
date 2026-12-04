@@ -24,7 +24,7 @@ from hearth.search.forms import (
     topicality,
 )
 from hearth.search.fusion import FusedResult, fuse
-from hearth.search.listing_filters import restrict_time, site_listings
+from hearth.search.listing_filters import read_order, restrict_time, site_listings
 from hearth.search.parsing import SiteFilter, has_search_syntax, site_content_words, site_filter
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
@@ -112,6 +112,7 @@ class Listing:
         comparison_candidates: bool = False,
         additional: tuple[EngineOutcome, ...] = (),
         disabled: tuple[str, ...] = (),
+        unfiltered: frozenset[str] = frozenset(),
     ) -> SearchResponse:
         lists, extra = engine_lists(outcomes), engine_lists(additional)
         off_topic = topicality(query, lists, extra)
@@ -154,7 +155,9 @@ class Listing:
         if options.time_range:
             ordered = _with_engine_dates(ordered, all_fused)
         if options.time_range and not comparison_candidates:
-            ordered, constraints = await self._time_window(ordered, options.time_range, documents)
+            ordered, constraints = await self._time_window(
+                ordered, options.time_range, documents, unfiltered
+            )
         shown = ordered if comparison_candidates else ordered[: options.max_results]
         dropped_note = (
             _dropped_site_note(dropped, active_site)
@@ -178,11 +181,14 @@ class Listing:
         rows: tuple[SearchResult, ...],
         window: TimeRange,
         documents: Mapping[str, Document] | None,
+        unfiltered: frozenset[str] = frozenset(),
     ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
         if documents is None and self._engine is not None:
             # The same bounded public glances as deep search. A deep search reuses
-            # its reads; candidates beyond the read budget remain unverified.
-            first = [r.url for r in rows[: self._settings.deep_results]]
+            # its reads; candidates beyond the read budget remain unverified. The budget
+            # goes first to the results an engine that applied the window returned.
+            to_read = read_order(rows, window, unfiltered)
+            first = [r.url for r in to_read[: self._settings.deep_results]]
             async with self._deep_slots:
                 reads = await read_pages(
                     self._engine, first, self._settings.deep_timeout_s, verify_dates=True
