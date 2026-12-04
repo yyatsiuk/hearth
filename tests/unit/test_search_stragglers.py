@@ -87,6 +87,19 @@ async def test_a_stalled_engine_is_given_up_once_most_engines_have_answered() ->
     assert backend.abandoned == ["stalled"]  # its request was ended, not left running
 
 
+async def test_two_given_up_engines_are_ended_in_requested_order() -> None:
+    # Three of five answered: most. Requested order is neither alphabetical nor reversed.
+    backend = TimedBackend(
+        {"one": 0, "zz": STALLED, "two": 0, "aa": STALLED, "three": 0},
+    )
+
+    response, took = await ask(backend, wait_s=0.1)
+
+    assert took < 2
+    assert backend.abandoned == ["zz", "aa"]
+    assert [e.name for e in response.engines] == ["one", "zz", "two", "aa", "three"]
+
+
 async def test_every_engine_answering_ends_the_search_before_the_wait_is_over() -> None:
     backend = TimedBackend({"one": 0, "two": 0.02, "three": 0.05})
 

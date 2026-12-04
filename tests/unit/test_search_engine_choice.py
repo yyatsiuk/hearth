@@ -116,6 +116,33 @@ async def test_straggler_majority_uses_only_eligible_engines() -> None:
         await client.close()
 
 
+async def test_a_disabled_middle_engine_leaves_the_others_in_requested_order() -> None:
+    started: list[str] = []
+
+    def backend(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/config":
+            names = ("one", "two")  # SearXNG no longer lists the disabled engine
+            return httpx.Response(
+                200, json={"engines": [{"name": n, "categories": ["general"]} for n in names]}
+            )
+        started.append(request.url.params["engines"])
+        return httpx.Response(200, json={"results": []})
+
+    (hearth_home() / "config.toml").write_text('[search]\ndisabled_engines=["yandex"]\n')
+    client = SearxngClient(
+        SearchSettings(min_interval_s=0),
+        gate=PolicyGate(Settings()),
+        transport=httpx.MockTransport(backend),
+    )
+    try:
+        response = await client.search("guide", SearchOptions(engines="one,yandex,two"))
+    finally:
+        await client.close()
+    assert started == ["one", "two"]
+    assert [e.name for e in response.engines] == ["one", "two"]
+    assert response.disabled_engines == ("yandex",)
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_installed_engine_even_if_disabled_blocks_dispatch(enabled: bool) -> None:
     def backend(request: httpx.Request) -> httpx.Response:
