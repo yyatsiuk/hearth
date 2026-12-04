@@ -51,6 +51,35 @@ def reader_phase(name: str, original_block: str | None = None) -> Iterator[None]
         raise
 
 
+# Playwright's dispatcher has lost the page GUID, or Chromium no longer has the
+# attached session named by Target.detachFromTarget. Other protocol errors stand.
+def browser_target_gone(message: str) -> bool:
+    first = message.partition("\n")[0].lower()
+    if "net::err_" in first:
+        return False
+    diagnostic = first.partition(": ")[2] or first
+    return (
+        diagnostic.startswith(
+            (
+                "target page, context or browser has been closed",
+                "page has been closed",
+                "pipe has been closed",
+                "webview has been closed",
+            )
+        )
+        or diagnostic.startswith("session already detached. most likely the page has been closed")
+        or diagnostic.startswith(
+            ("page crashed", "target crashed", "navigation failed because page crashed")
+        )
+        or first.startswith("browsercontext.new_cdp_session: page: no object with guid page@")
+        or first
+        == "cdpsession.detach: protocol error (target.detachfromtarget): no session with given id"
+    )
+
+
+BROWSER_CLOSED = "The browser tab or its session closed again during the retry."
+
+
 def network_kind(message: str) -> str:
     # Browser discovery and headless launch can fail before Chrome makes a request.
     if message.startswith("Chrome not found;"):
@@ -70,6 +99,7 @@ def network_kind(message: str) -> str:
         return "script_error"
     message = message.lower()
     for kind, signals in [
+        ("browser_closed", (BROWSER_CLOSED.lower(),)),
         ("browser_refused", ("browser_refused", "err_blocked_by_client")),
         ("egress_unavailable", ("egress_unavailable",)),
         ("private_address", ("private_address", "private or non-public")),

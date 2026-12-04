@@ -749,6 +749,7 @@ def detect(  # noqa: PLR0913 - public detector signature
 # A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
 # of an http fallback answered "Check the URL and network connection").
 REFUSAL_STEPS = {
+    "browser_closed": "Retry the page in a new read.",
     "browser_missing": "Install Google Chrome in /Applications, then retry the read.",
     "browser_config": "Set browser.chrome_app to an installed Chrome in Hearth config.toml.",
     "chromium_missing": "Install Playwright Chromium with the command shown by hearth doctor.",

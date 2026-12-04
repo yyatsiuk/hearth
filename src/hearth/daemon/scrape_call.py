@@ -21,6 +21,7 @@ from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl.run import map_site
 from hearth.crawl.site_map import map_report
+from hearth.daemon import single_read
 from hearth.daemon.batch import BatchOutput, batch_pages, batch_scrape
 from hearth.daemon.jobs import JobFailed
 from hearth.daemon.logging import log_request
@@ -28,7 +29,13 @@ from hearth.daemon.tool_support import current
 from hearth.engine.ladder.recent_checks import recent_checks
 from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.engine.table.read import export_files
-from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
+from hearth.models import (
+    CrawlReport,
+    CrawlResult,
+    Document,
+    MapReport,
+    SearchResponse,
+)
 from hearth.output.files import copy_confined, save_section
 from hearth.output.paths import allowed_roots, preflight_output
 from hearth.reading.journal import page_read
@@ -69,8 +76,22 @@ class Reads:
         self.logger = logger
 
     async def scrape(self, body: ScrapeRequest, request: Request) -> Document:
-        with read_steps() as steps, page_read(body.url) as page, export_files():
-            document = page.returned(await self._scrape(body))
+        async def read() -> Document:
+            with export_files():
+                return await self._scrape(body)
+
+        with read_steps() as steps, page_read(body.url) as page:
+            document = page.returned(
+                await single_read.bounded(
+                    request,
+                    body.url,
+                    body.options.timeout_s,
+                    read,
+                    lambda doc: doc,
+                    self.service.unwinding_reads,
+                    connected=body.browser == "connected",
+                )
+            )
         elapsed_ms = int((asyncio.get_running_loop().time() - request.state.received) * 1000)
         document = finish_read(document, elapsed_ms, steps)
         request.state.log_fields = _document_fields(document)

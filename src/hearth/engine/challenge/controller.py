@@ -105,6 +105,8 @@ class BrowserRecovery:
                 if budget and budget.exclude_queue
                 else request_deadline(deadline) - (self._floor + reserve)
             )
+            if budget and budget.wall_deadline is not None:
+                wait_until = budget.wall_deadline - (self._floor + reserve)
             try:
                 async with asyncio.timeout_at(wait_until):
                     with budget.queued() if budget is not None else nullcontext():

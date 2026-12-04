@@ -12,6 +12,9 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- A read whose browser tab or session disappears tries once on a fresh tab.
+- Single reads keep their reading time while waiting for a tab or host. The whole read
+  ends within 120 seconds of receipt or the caller’s shorter timeout.
 - `hearth doctor` now warns when the search container still uses older settings after an upgrade.
 - Open MCP sessions keep their client code and packaged tool declarations through an
   in-place update. If an update interrupts loading, tool calls ask for a reconnect.

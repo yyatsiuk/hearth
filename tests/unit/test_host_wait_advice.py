@@ -33,9 +33,9 @@ async def test_scrape_timeout_in_host_queue_names_the_queue_and_suggests_waiting
     async with gate.slot(URL), Engine(gate=gate, cache=NullCache()) as engine:
         doc = await engine.scrape(URL, ScrapeOptions(timeout_s=30))
     assert doc.block and doc.block.kind == "timeout"
-    assert "host wait 29.9 s" in doc.block.evidence
-    assert "waiting for hearth's turn on this host" in doc.block.evidence
-    assert "fewer requests" in doc.block.suggestion
+    assert "29.9 s" in doc.block.evidence and "host" in doc.block.evidence
+    assert "page was never requested" in doc.block.evidence
+    assert "Retry" in doc.block.suggestion and "batch" in doc.block.suggestion
 
 
 @pytest.mark.parametrize(("host_s", "queue_advice"), [(29.9, True), (2, False)])

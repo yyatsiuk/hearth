@@ -66,6 +66,10 @@ class Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+# Leave delivery time inside the shortest configured client tool limit (150 s).
+READ_WALL_S = 120
+
+
 class ScrapeOptions(Frozen):
     mode: Mode = "main"
     fresh: bool = False
@@ -73,7 +77,7 @@ class ScrapeOptions(Frozen):
     wait_for: str | None = None
     # None preserves a 30-second ordinary read with bounded recovery extensions.
     # An explicit value remains a hard cap, including an explicit 30 seconds.
-    timeout_s: float | None = Field(default=None, gt=0, le=120)
+    timeout_s: float | None = Field(default=None, gt=0, le=READ_WALL_S)
     include_links: bool = True
     include_images: bool = False
     # Save the page top and its visuals as PNG files for agents that can view images.
