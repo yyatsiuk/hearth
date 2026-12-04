@@ -51,11 +51,11 @@ class FusedResult:
             snippet = snippet.replace("\n" + marker, " " + marker)
         if snippet.startswith(markers):
             snippet = "Engine snippet: " + snippet
-        snippet = source_text(snippet)
         if self.snippet_engine == "yandex":
             # F14 and the stored Serbian snippet both end in a separated ellipsis + control.
             for marker in (" … ещё.", " … још."):
                 snippet = snippet.removesuffix(marker)
+        snippet = source_text(snippet)
         return self.result.model_copy(
             update={"snippet": snippet, "published": None, "engine_ranks": dict(self.ranks)}
         )

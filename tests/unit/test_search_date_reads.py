@@ -269,3 +269,10 @@ def test_publisher_only_warning_uses_its_date() -> None:
         SearchResponse(query="news", results=(row,)), SearchOptions(time_range="week")
     )
     assert len(reply.warnings) == 1 and reply.warnings[0].startswith("1 result has a page date")
+
+
+def test_source_label_exposed_by_removing_a_more_marker() -> None:
+    row = SearchResult(url=url(0), title="News", snippet=FAILED + " … ещё.")
+    clean = FusedResult(row, ranks=(), snippet_engine="yandex").listing()
+    assert split(clean.snippet).window == ""
+    assert split(clean.snippet).quote.strip() == FAILED
