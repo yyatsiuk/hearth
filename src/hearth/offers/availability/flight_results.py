@@ -12,7 +12,7 @@ from hearth.offers.availability.google import google_offers
 from hearth.offers.availability.offers import Offer
 from hearth.offers.availability.query import Lookup
 from hearth.offers.availability.result import current, primary, refusal, rows_reply, source
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 
 
 def kayak_offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:

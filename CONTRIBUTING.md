@@ -28,6 +28,10 @@ the gate. The workflow in `.github/workflows/ci.yml` runs the same script on pus
 requests, on macOS with Python 3.13 (the version in `.python-version`). Python 3.12 is supported and
 is not tested in CI; the browser suite (`pytest -m browser`) runs locally only.
 
+The tests that read scanned PDF pages use macOS text recognition, a system service: when it does
+not answer within 120 s they skip with that reason (`pytest -rs` shows it) instead of failing, and
+`hearth doctor` shows its state.
+
 ```bash
 ./scripts/check.sh            # one line per gate; the failing gate's output on failure
 ./scripts/check.sh --fix      # let ruff fix what it can first

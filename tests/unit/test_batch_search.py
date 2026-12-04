@@ -7,6 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
 import hearth.search as search_module
+import hearth.search.backend as backend_module
 from hearth.config import SearchSettings
 from hearth.mcp import server as mcp_server
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
@@ -64,7 +65,7 @@ async def test_shared_search_limit_spacing_and_cancellation_release(
         now += delay
 
     # Exercise dispatch pacing deterministically; HTTP request construction can vary under load.
-    monkeypatch.setattr(search_module.asyncio, "sleep", advance_clock)
+    monkeypatch.setattr(backend_module.asyncio, "sleep", advance_clock)
 
     async def backend(request: httpx.Request) -> httpx.Response:
         nonlocal active, maximum

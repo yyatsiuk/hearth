@@ -12,6 +12,7 @@ from openpyxl import Workbook
 
 from hearth.config import Settings, hearth_home
 from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource
+from hearth.engine.ladder import outcomes
 from hearth.engine.router import Engine
 from hearth.engine.table.read import fetch_table
 from hearth.engine.table.scan import scan
@@ -191,9 +192,9 @@ async def test_scan_reserve_respects_the_callers_hard_deadline(
 
 def test_an_oversized_table_read_without_a_query_says_how_to_look_rows_up() -> None:
     cap = "Response exceeds size cap of 5242880 bytes"
-    table = Engine._error("https://data.example/rates.xlsx", cap)
-    page = Engine._error("https://data.example/report.html", cap)
-    beyond = Engine._error(
+    table = outcomes.error("https://data.example/rates.xlsx", cap)
+    page = outcomes.error("https://data.example/report.html", cap)
+    beyond = outcomes.error(
         "https://data.example/rates.csv", "Table exceeds size cap of 100663296 bytes"
     )
     assert table.block and "query" in table.block.suggestion

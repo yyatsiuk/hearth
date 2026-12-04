@@ -8,7 +8,7 @@ import pytest
 from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.engine.browser.ad_notice import ad_block_notice
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from tests.support.engine_defaults import NullCache, SchemeGate
 

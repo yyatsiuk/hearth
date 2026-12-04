@@ -18,7 +18,8 @@ from hearth.config import PolicySettings, Settings
 from hearth.daemon import app as daemon
 from hearth.daemon import client
 from hearth.engine.direct.client import DirectClient
-from hearth.engine.router import Engine, ScrapeResult
+from hearth.engine.result import ScrapeResult
+from hearth.engine.router import Engine
 from hearth.engine.table.scan import scan
 from hearth.mcp import server as mcp_server
 from hearth.output.render import copy_confined

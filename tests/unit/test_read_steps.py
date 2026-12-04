@@ -14,7 +14,8 @@ import pytest
 from hearth.config import Settings
 from hearth.daemon import scrape_call as reads
 from hearth.daemon.scrape_call import _document_fields, batch_fields
-from hearth.engine.router import Engine, ScrapeResult
+from hearth.engine.result import ScrapeResult
+from hearth.engine.router import Engine
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.reading import steps as read_steps

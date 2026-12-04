@@ -2,7 +2,7 @@
 
 import pytest
 
-from hearth.engine.router import Engine
+from hearth.engine.ladder import outcomes
 from hearth.output.render import render_document
 
 
@@ -16,7 +16,7 @@ from hearth.output.render import render_document
     ],
 )
 def test_read_error_names_the_cause(message: str, kind: str) -> None:
-    doc = Engine._error("https://example.org/guide", message)
+    doc = outcomes.error("https://example.org/guide", message)
     reply = render_document(doc)
     assert f"ERROR ({kind})" in reply
     if kind == "script_error":

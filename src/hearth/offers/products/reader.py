@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import cast
 
 from hearth.engine.extract.place.own import withhold_own_place
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.contracts import ReadTarget

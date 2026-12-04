@@ -10,7 +10,8 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
-from hearth.output.document import _bounded, _delimiters, _line, aggregate_document
+from hearth.output.document import aggregate_document
+from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE
 from hearth.search.health import (
     FORM_PARTIAL_PREFIX,

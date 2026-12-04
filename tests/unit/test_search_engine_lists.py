@@ -3,11 +3,12 @@
 import asyncio
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import httpx
 import pytest
 
-import hearth.search as search_module
+import hearth.search.backend as backend_module
 from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
@@ -25,6 +26,7 @@ class EngineBackend:
         self.queries: dict[str, str] = {}
         self.calls = 0
         self.forms: dict[str, list[str]] = {}
+        self.started: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         params = request.url.params
@@ -34,6 +36,7 @@ class EngineBackend:
         engines = params["engines"].split(",")
         assert len(engines) == 1, f"one request named {len(engines)} engines"
         engine = engines[0]
+        self.started.append(engine)
         queries = self.forms.setdefault(engine, [])
         assert params["q"] not in queries, f"{engine} was asked the same form twice"
         queries.append(params["q"])
@@ -56,11 +59,27 @@ class EngineBackend:
     def reset(self) -> None:
         self.queries = {}
         self.forms = {}
+        self.started = []
 
 
 def client_for(backend: EngineBackend, **kwargs: Any) -> SearxngClient:
     settings = SearchSettings(min_interval_s=0)
     return SearxngClient(settings, transport=httpx.MockTransport(backend), **kwargs)
+
+
+async def test_client_asks_and_closes_the_supplied_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = EngineBackend({"one": ["https://example.com/guide"]})
+    transport = httpx.MockTransport(engine)
+    backend = backend_module.SearxngBackend(SearchSettings(), transport=transport)
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda **_: pytest.fail("unexpected HTTP"))
+    with patch.object(transport, "aclose", wraps=transport.aclose) as closed:
+        client = SearxngClient(backend=backend)
+        try:
+            await client.search("guide", SearchOptions(engines="one"))
+            assert engine.queries == {"one": "guide"}
+        finally:
+            await client.close()
+        closed.assert_awaited_once_with()
 
 
 async def test_plain_query_goes_unchanged_to_every_engine_and_is_fused() -> None:
@@ -204,7 +223,7 @@ async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
         await yield_once(0)
         now += delay
 
-    monkeypatch.setattr(search_module.asyncio, "sleep", advance_clock)
+    monkeypatch.setattr(backend_module.asyncio, "sleep", advance_clock)
 
     async def backend(request: httpx.Request) -> httpx.Response:
         engine = request.url.params["engines"]
@@ -236,6 +255,18 @@ async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
     expected = [0, 0, 5, 100, 100, 105, 110]
     assert [at for at, _ in starts] == [at for at in expected for _ in range(3)]
     assert sorted(engine for _, engine in starts) == sorted(["a", "b", "c"] * len(expected))
+
+
+@pytest.mark.parametrize("requested", ["a,b,c", "c,a,b"])
+async def test_engine_requests_start_in_the_requested_order(requested: str) -> None:
+    # "c,a,b" is neither alphabetical nor reversed alphabetical, so only the request wins.
+    backend = EngineBackend({})
+    client = client_for(backend)
+    try:
+        await client.search("query", SearchOptions(engines=requested))
+    finally:
+        await client.close()
+    assert backend.started == requested.split(",")
 
 
 async def test_a_syntax_search_is_cached_with_its_health_note(tmp_path: Path) -> None:

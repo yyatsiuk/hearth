@@ -8,6 +8,7 @@ import pytest
 
 from hearth.config import Settings
 from hearth.engine.direct.client import DirectClient
+from hearth.engine.ladder import outcomes
 from hearth.engine.router import Engine
 from hearth.engine.table.scan import scan
 from hearth.models import ScrapeOptions
@@ -167,9 +168,9 @@ async def test_a_gzipped_csv_is_read_like_a_zipped_one(monkeypatch: pytest.Monke
 
 def test_a_size_refusal_is_never_called_network() -> None:
     error = "Browser response exceeds size cap of 5242880 bytes: the file is 16.2 MiB"
-    refused = Engine._error("https://population.example/files/data.bin", error)
+    refused = outcomes.error("https://population.example/files/data.bin", error)
     assert refused.block is not None and refused.block.kind == "size_limit"
     assert "network" not in refused.block.suggestion
     # A failure that is about the network keeps its name.
-    reset = Engine._error("https://population.example/files/data.bin", "Connection reset")
+    reset = outcomes.error("https://population.example/files/data.bin", "Connection reset")
     assert reset.block is not None and reset.block.kind == "refused"

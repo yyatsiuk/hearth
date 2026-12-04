@@ -8,9 +8,9 @@ import pytest
 from playwright.async_api import Error, Page
 
 from hearth.config import HostPolicy, PolicySettings, Settings
-from hearth.engine import Engine
 from hearth.engine.browser.fetch import BrowserFetch, _Header, _Paused, _Request
 from hearth.engine.direct.client import DirectClient
+from hearth.engine.ladder import outcomes
 from hearth.policy.gate import PolicyGate
 
 START = "http://www.example-forum.org/district/bridge-toolkit"
@@ -83,7 +83,7 @@ async def test_browser_redirect_guard_names_the_refused_target() -> None:
     with pytest.raises(PermissionError) as private:
         await reader._check_redirect(_redirect(PRIVATE_TARGET))
     assert PRIVATE_TARGET in str(private.value)
-    doc = Engine._error(START, str(private.value), refused=True)
+    doc = outcomes.error(START, str(private.value), refused=True)
     assert doc.block and doc.block.kind == "private_address"
 
     denied = BrowserFetch(
@@ -91,7 +91,7 @@ async def test_browser_redirect_guard_names_the_refused_target() -> None:
     )
     with pytest.raises(PermissionError) as policy:
         await denied._check_redirect(_redirect(PUBLIC_TARGET))
-    doc = Engine._error(START, str(policy.value), refused=True)
+    doc = outcomes.error(START, str(policy.value), refused=True)
     assert doc.block and doc.block.kind == "policy_refused"
     assert PUBLIC_TARGET in doc.block.evidence
     assert "network" not in doc.block.suggestion.replace("not a network fault", "")
@@ -116,10 +116,10 @@ def test_chromes_own_block_is_named_and_is_not_a_network_problem() -> None:
     assert reader.client_block(Error(f"Page.goto: net::ERR_NAME_NOT_RESOLVED at {START}")) is None
     refusal = reader.client_block(Error(f"Page.goto: net::ERR_BLOCKED_BY_CLIENT at {START}"))
     assert refusal is not None
-    doc = Engine._error(START, str(refusal), refused=True)
+    doc = outcomes.error(START, str(refusal), refused=True)
     assert doc.block and doc.block.kind == "browser_refused"
     assert upgraded in doc.block.evidence
     assert "network connection" not in doc.block.suggestion
     # Without the reader's account, Chrome's bare error still is not called a network fault.
-    bare = Engine._error(START, f"Page.goto: net::ERR_BLOCKED_BY_CLIENT at {START}")
+    bare = outcomes.error(START, f"Page.goto: net::ERR_BLOCKED_BY_CLIENT at {START}")
     assert bare.block and bare.block.kind == "browser_refused"

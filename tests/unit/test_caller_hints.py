@@ -11,7 +11,7 @@ from typer.main import get_command
 from typer.testing import CliRunner
 
 from hearth.answers.data.reply import render_data
-from hearth.answers.evidence.compose import _advice
+from hearth.answers.evidence.reply_notes import _advice
 from hearth.changes.render import render_changes
 from hearth.cli import app
 from hearth.daemon.offer_home_check import CheckError, check_ask
@@ -225,13 +225,19 @@ def test_mcp_batch_retry_and_pdf_continuation_fit_the_original_notice_widths() -
 def test_literal_hint_options_in_renderers_are_registered_on_their_commands() -> None:
     # Include uncommon validation paths even when the test inputs above do not trigger them.
     renderers = {
-        "output/document reading/timing output/sections": "scrape outline",
+        (
+            "output/document/__init__ output/document/notes output/document/status "
+            "output/document/passages output/reply_text reading/timing output/sections"
+        ): "scrape outline",
         (
             "answers/data/reply answers/data/sdmx_json output/table_hints "
             "engine/adapters/official_view"
         ): "scrape outline batch-scrape search evidence",
         "output/batch": "batch-scrape scrape",
-        "answers/evidence/compose": "evidence scrape",
+        (
+            "answers/evidence/compose answers/evidence/pack answers/evidence/pack_views "
+            "answers/evidence/reply_notes"
+        ): "evidence scrape",
         "search/output search/budget": "search batch-search scrape",
         "output/render": "map batch-scrape crawl",
         "changes/target changes/render changes/latest": "changes scrape",

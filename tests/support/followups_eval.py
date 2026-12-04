@@ -29,7 +29,7 @@ from hearth.config import PolicySettings, Settings
 from hearth.config.fallback import FirecrawlSettings
 from hearth.config.policy_files import machine_policy_path
 from hearth.engine import Engine
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.evalkit.cases import Case, load_cases
 from hearth.evalkit.provenance import finish_run
 from hearth.evalkit.report import Run
