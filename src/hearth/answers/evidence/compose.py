@@ -1,12 +1,20 @@
 """Pack question-relevant passages and search snippets under one whole-reply limit."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import cached_property
 
 from hearth.answers.evidence.checks import drop_unmatched
 from hearth.answers.evidence.pack import _Pack
 from hearth.answers.evidence.pack_views import View, _sections
 from hearth.answers.evidence.query import follow_up
-from hearth.answers.evidence.ranking import figure_conflicts, lookup_pages, lookup_snippets, offers
+from hearth.answers.evidence.ranking import (
+    Offer,
+    figure_conflicts,
+    lookup_pages,
+    lookup_snippets,
+    offers,
+)
 from hearth.answers.evidence.record_text import RECORD_CHARS, named_record, record_text
 from hearth.answers.evidence.reply_notes import (
     _NO_MATCH,
@@ -143,19 +151,42 @@ def _final_sections(
     return shown_records, body
 
 
-def _render(  # noqa: PLR0915 - whole-reply budget, source selection and formatting
+@dataclass(frozen=True)
+class _Readings:
+    response: SearchResponse
+    docs: Sequence[Document]
+    question: str
+    max_chars: int
+    named: bool
+    limit: int
+    items: Sequence[Source]
+    amounts: bool
+    total: int
+    read: str
+    indexes: frozenset[int]
+    advice: str
+    unrequested: set[int]
+
+    @cached_property
+    def unread(self) -> str:
+        return missing_primary(self.items)
+
+    def footer(self, omitted: int, words: int, omitted_urls: int = 0) -> str:
+        noun = "source" if self.named and omitted == 1 else "sources"
+        text = f"{self.read}\n{omitted} {noun} omitted · {words:,} page words omitted"
+        if omitted_urls:
+            text += f" · {omitted_urls} unrequested URLs omitted"
+        return text + health(self.response)
+
+
+def _readings(
     response: SearchResponse,
     documents: Sequence[Document],
     question: str,
     max_chars: int,
-    *,
-    page_limit: int = 5,
-    named: bool = False,
-) -> str:
-    """The reply from the readings of the first `page_limit` results, `documents[i]` of
-    `response.results[i]`. A capture may hold readings of all ten results; an evidence
-    call's spares can read past the fifth, and the client then raises the limit to them.
-    `named`: the caller named the pages; those that fit together are shown whole."""
+    page_limit: int,
+    named: bool,
+) -> _Readings:
     # A record the call named that is not what was asked is never a source (evidence_checks).
     response, documents = drop_unmatched(response, documents)
     docs = usable(documents[: min(page_limit, len(response.results))], named=named)
@@ -173,108 +204,173 @@ def _render(  # noqa: PLR0915 - whole-reply budget, source selection and formatt
     advice = _advice(response, docs, question, items, bool(indexes))
 
     unrequested = {i for i, item in enumerate(items) if item.unrequested}
+    return _Readings(
+        response=response,
+        docs=docs,
+        question=question,
+        max_chars=max_chars,
+        named=named,
+        limit=limit,
+        items=items,
+        amounts=amounts,
+        total=total,
+        read=read,
+        indexes=indexes,
+        advice=advice,
+        unrequested=unrequested,
+    )
 
-    def footer(omitted: int, words: int, omitted_urls: int = 0) -> str:
-        noun = "source" if named and omitted == 1 else "sources"
-        text = f"{read}\n{omitted} {noun} omitted · {words:,} page words omitted"
-        if omitted_urls:
-            text += f" · {omitted_urls} unrequested URLs omitted"
-        return text + health(response)
 
-    empty = footer(len(items), total, len(unrequested))
+def _passage_room(facts: _Readings) -> int | str:
+    """Return the passage budget or the finished reply when nothing can be shown."""
+    empty = facts.footer(len(facts.items), facts.total, len(facts.unrequested))
     # Keep the same passage budget for both spellings of the advice.
     with replying("mcp", "evidence"):
-        budget_advice = _advice(response, docs, question, items, bool(indexes))
+        budget_advice = _advice(
+            facts.response, facts.docs, facts.question, facts.items, bool(facts.indexes)
+        )
     overhead = len(_frame("", budget_advice, empty))
-    if named and len(items) == 1:
+    if facts.named and len(facts.items) == 1:
         # "0 sources omitted" takes one more character than "1 source omitted".
         overhead += 1
-    unread = missing_primary(items)
-    room = max_chars - overhead - (len(unread) + 1 if unread else 0)
+    unread = facts.unread
+    room = facts.max_chars - overhead - (len(unread) + 1 if unread else 0)
     if room < 0:
-        return "" if named else empty[: max(0, max_chars)]
+        return "" if facts.named else empty[: max(0, facts.max_chars)]
 
-    if named and not any(item.whole for item in items):
+    if facts.named and not any(item.whole for item in facts.items):
         return ""
-    if named and (whole := _whole(items, room)) is not None:
+    return room
+
+
+def _named_pages(facts: _Readings, room: int) -> str | None:
+    if facts.named and (whole := _whole(facts.items, room)) is not None:
         body, omitted = whole
         advice = _passage_advice(
-            ((item.passage_query, item.whole) for item in items if item.read), advice, read=True
+            ((item.passage_query, item.whole) for item in facts.items if item.read),
+            facts.advice,
+            read=True,
         )
-        return _frame("\n".join(filter(None, (body, unread))), advice, footer(omitted, 0))
-
-    if view := _focus_page(items, docs, question, room, limit, amounts=amounts):
         return _frame(
-            _sections(items, {0: view}, unread=unread),
-            _passage_advice(((items[0].passage_query, view.page[0]),), advice, read=True),
-            footer(0, max(0, total - view.page[1])),
+            "\n".join(filter(None, (body, facts.unread))), advice, facts.footer(omitted, 0)
         )
+    return None
 
-    records = _record_views(response, items, room, question)
+
+def _focused_reply(facts: _Readings, room: int) -> str | None:
+    if view := _focus_page(
+        facts.items, facts.docs, facts.question, room, facts.limit, amounts=facts.amounts
+    ):
+        return _frame(
+            _sections(facts.items, {0: view}, unread=facts.unread),
+            _passage_advice(
+                ((facts.items[0].passage_query, view.page[0]),), facts.advice, read=True
+            ),
+            facts.footer(0, max(0, facts.total - view.page[1])),
+        )
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class _Reserved:
+    records: dict[int, View]
+    shown_records: str
+    ranked: list[Offer]
+    weights: dict[str, float]
+    figures: str
+    witnesses: tuple[Offer, ...]
+    second: str
+    leads: str
+    cited: tuple[int, ...]
+    followups: list[Offer]
+    room: int
+
+
+def _reserved_parts(facts: _Readings, room: int) -> _Reserved:
+    items, question, limit, indexes = facts.items, facts.question, facts.limit, facts.indexes
+    records = _record_views(facts.response, items, room, question)
     shown_records = _sections(items, records) if records else ""
     room -= len(shown_records) + 2 if records else 0
-    ranked, weights = offers(items, question, limit, indexes, amounts=amounts)
+    ranked, weights = offers(items, question, limit, indexes, amounts=facts.amounts)
     ranked = [offer for offer in ranked if offer.source not in records]
     figures, witnesses = _figure_summary(figure_conflicts(ranked, items), items, room // 2)
     room -= len(figures) + 2 if figures else 0
 
     second = follow_up(question)
-    leads, cited = linked_sources(docs, items, question, room // 9, compound=bool(second))
+    leads, cited = linked_sources(facts.docs, items, question, room // 9, compound=bool(second))
     room -= len(leads) + 2 if leads else 0
     followups = (
         [
             o
-            for o in offers(items, second, limit, indexes, amounts=amounts)[0]
+            for o in offers(items, second, limit, indexes, amounts=facts.amounts)[0]
             if o.source not in records
         ]
         if second
         else []
     )
+    return _Reserved(
+        records=records,
+        shown_records=shown_records,
+        ranked=ranked,
+        weights=weights,
+        figures=figures,
+        witnesses=witnesses,
+        second=second,
+        leads=leads,
+        cited=cited,
+        followups=followups,
+        room=room,
+    )
 
-    def select_passages(room: int, pinned: tuple[int, ...] = ()) -> _Pack:
-        pack = _Pack(items, question, room, amounts=amounts)
-        for i in (*pinned, *lookup_snippets(ranked, items, indexes)):
+
+def select_passages(
+    facts: _Readings, parts: _Reserved, room: int, pinned: tuple[int, ...] = ()
+) -> _Pack:
+    pack = _Pack(facts.items, facts.question, room, amounts=facts.amounts)
+    for i in (*pinned, *lookup_snippets(parts.ranked, facts.items, facts.indexes)):
+        if pack.snippet(i, 0.0):
+            pack.pinned.add(i)
+    if parts.second:
+        pack.room = room // 2
+        for i in parts.cited:
             if pack.snippet(i, 0.0):
                 pack.pinned.add(i)
-        if second:
-            pack.room = room // 2
-            for i in cited:
-                if pack.snippet(i, 0.0):
-                    pack.pinned.add(i)
-            pack.follow_up(followups)
-            pack.room = room
-        answered = pack.reserve_primary(ranked)
-        for witness in witnesses:
-            if witness.snippet:
-                if pack.snippet(witness.source, witness.score, answer=True):
-                    pack.pinned.add(witness.source)
-            else:
-                pack.take(witness)
-        # A matched section's fair share goes to its opening before question echoes spend it.
-        sections = [o for o in ranked if items[o.source].section_quote and not o.snippet]
-        share = room // max(1, sum(s.read for s in items))
-        for offer in sections:
-            pack.room = min(room, len(pack.body) + share)
-            answered |= pack.take(offer)
+        pack.follow_up(parts.followups)
         pack.room = room
-        choose(ranked, weights, pack.take, novelty=0.45, answered=answered)
-        pack.complete(ranked)
-        # A source without a passage leaves room to show more complete rows.
-        pack.tables(fair_share=False)
-        for offer in sections:
-            pack.take(offer)
-        return pack
+    answered = pack.reserve_primary(parts.ranked)
+    for witness in parts.witnesses:
+        if witness.snippet:
+            if pack.snippet(witness.source, witness.score, answer=True):
+                pack.pinned.add(witness.source)
+        else:
+            pack.take(witness)
+    # A matched section's fair share goes to its opening before question echoes spend it.
+    sections = [o for o in parts.ranked if facts.items[o.source].section_quote and not o.snippet]
+    share = room // max(1, sum(s.read for s in facts.items))
+    for offer in sections:
+        pack.room = min(room, len(pack.body) + share)
+        answered |= pack.take(offer)
+    pack.room = room
+    choose(parts.ranked, parts.weights, pack.take, novelty=0.45, answered=answered)
+    pack.complete(parts.ranked)
+    # A source without a passage leaves room to show more complete rows.
+    pack.tables(fair_share=False)
+    for offer in sections:
+        pack.take(offer)
+    return pack
 
-    pack = select_passages(room)
+
+def _attribute_note(facts: _Readings, parts: _Reserved, pack: _Pack) -> tuple[_Pack, str]:
+    room = parts.room
     note = ""
-    if attr := target(question):
+    if attr := target(facts.question):
         original = pack
         pinned = pack.missing_listings(attr)
         if pinned:
-            pack = select_passages(room, pinned)
+            pack = select_passages(facts, parts, room, pinned)
         note = pack.differ(pack.cited(attr))
         if note and len(pack.body) + len(note) + 2 > room:
-            smaller = select_passages(room - len(note) - 2, pinned)
+            smaller = select_passages(facts, parts, room - len(note) - 2, pinned)
             shorter_note = smaller.differ(smaller.cited(attr))
             if shorter_note and len(smaller.body) + len(shorter_note) + 2 <= room:
                 pack, note = smaller, shorter_note
@@ -282,19 +378,50 @@ def _render(  # noqa: PLR0915 - whole-reply budget, source selection and formatt
                 note = ""
         if not note:
             pack = original
-    views = pack.views | records
+    return pack, note
+
+
+def _render(
+    response: SearchResponse,
+    documents: Sequence[Document],
+    question: str,
+    max_chars: int,
+    *,
+    page_limit: int = 5,
+    named: bool = False,
+) -> str:
+    """The reply from the readings of the first `page_limit` results, `documents[i]` of
+    `response.results[i]`. A capture may hold readings of all ten results; an evidence
+    call's spares can read past the fifth, and the client then raises the limit to them.
+    `named`: the caller named the pages; those that fit together are shown whole."""
+    facts = _readings(response, documents, question, max_chars, page_limit, named)
+    room = _passage_room(facts)
+    if isinstance(room, str):
+        return room
+    if (reply := _named_pages(facts, room)) is not None:
+        return reply
+    if (reply := _focused_reply(facts, room)) is not None:
+        return reply
+    parts = _reserved_parts(facts, room)
+    pack = select_passages(facts, parts, parts.room)
+    pack, note = _attribute_note(facts, parts, pack)
+    views = pack.views | parts.records
     shown = sum(v.page[1] for v in views.values())
-    if named and not (shown or shown_records):
+    if named and not (shown or parts.shown_records):
         return ""
-    shown_records, body = _final_sections(pack, records, shown_records, unread)
+    shown_records, body = _final_sections(pack, parts.records, parts.shown_records, facts.unread)
     return _frame(
-        "\n\n".join(filter(None, (shown_records, note, figures, leads, body))),
+        "\n\n".join(filter(None, (shown_records, note, parts.figures, parts.leads, body))),
         _passage_advice(
-            ((items[i].passage_query, view.page[0]) for i, view in views.items()),
-            advice,
-            read=any(d.ok for d in docs),
+            ((facts.items[i].passage_query, view.page[0]) for i, view in views.items()),
+            facts.advice,
+            read=any(d.ok for d in facts.docs),
         ),
-        footer(len(items) - len(views), total - shown, len(unrequested - views.keys())),
+        facts.footer(
+            len(facts.items) - len(views),
+            facts.total - shown,
+            len(facts.unrequested - views.keys()),
+        ),
     )
 
 

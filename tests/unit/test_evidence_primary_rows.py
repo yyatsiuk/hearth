@@ -235,3 +235,29 @@ def test_top_holdings_compare_the_same_ticker_with_each_tables_date() -> None:
     assert text.index(results[1].url) < text.index(results[0].url)
     assert "Plains Holdings Corporation" not in text
     assert len(text) <= 1200
+
+
+def test_conflicting_dividends_take_room_before_a_link_to_the_unread_appendix() -> None:
+    question = "What is the quarterly dividend per share for Cedar Press?"
+    appendix = "https://cedar.test/appendix.pdf"
+    results = (
+        SearchResult(title="Dividend notice", url="https://cedar.test/notice"),
+        SearchResult(title="Dividend bulletin", url="https://gazette.test/bulletin"),
+        SearchResult(title="Appendix", url=appendix),
+    )
+    docs = (
+        page(
+            results[0].url,
+            text="The board declared a quarterly dividend of $0.45 per share.",
+            links=(appendix,),
+        ),
+        page(results[1].url, text="Cedar Press declared a quarterly dividend of $0.55 per share."),
+    )
+    response = SearchResponse(query=question, results=results)
+    lead = f"Full document linked by [1] (unread): {appendix}"
+
+    tight = render(response, docs, question, 1000)
+    summary = next(line for line in tight.splitlines() if line.startswith("Sources differ"))
+    assert "$0.45" in summary and "$0.55" in summary
+    assert lead not in tight
+    assert lead in render(response, docs, question, 1200)
