@@ -1,35 +1,42 @@
 """Calendar periods that a question requests or a page explicitly states."""
 
 import re
+from calendar import monthrange
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import Document, SearchResult
-from hearth.text.article_datelines import EDGE_CHARS, EDGE_LINES, article_date_text, labelled_fields
-from hearth.text.dates import (
-    DATE_TOKEN,
-    ISO_DATE,
-    NAMED_DATE,
-    YEAR,
-    YEAR_RANGE,
-    YEAR_TOKEN,
-    Period,
-    When,
-    calendar_period,
-    calendar_span,
-    field_day,
-    leading_period,
-    parse_when,
-    plausible,
-)
+from hearth.text.article_datelines import article_date_text, date_fields, marked_edges
+from hearth.text.dates import EARLIEST_YEAR, month_number, parse_when, plausible
 
-_PREFIX_DATE = re.compile(rf"^({DATE_TOKEN.pattern})\s+[·—]\s+", re.I)
-_STATED_YEAR = re.compile(
-    rf"\b(?:tax|fiscal|calendar|school|academic|reporting) year\s+({YEAR})\b", re.I
+_YEAR = r"(?:19|20)[0-9]{2}"
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?"
+    r"|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
 )
-_YEAR_ENDED = re.compile(rf"\b(?:fiscal )?year ended\s+({NAMED_DATE}|{ISO_DATE})\b", re.I)
+_DAY = r"[0-9]{1,2}"
+_ISO = rf"{_YEAR}-[0-9]{{2}}(?:-[0-9]{{2}})?"
+_NAMED = rf"(?:{_MONTH}\.?\s+{_DAY},?\s+{_YEAR}|{_DAY}\s+{_MONTH}\.?\s+{_YEAR})"
+# Delimit years from identifiers, versions, decimal numbers and partial ISO dates.
+_YEAR_TOKEN = re.compile(rf"(?<![\w./-][0-9])(?<!\w)(?<![0-9][./-]){_YEAR}(?!\w|[-./][0-9])")
+_DATE_TOKEN = re.compile(
+    rf"(?<!\w)(?:{_NAMED}|{_MONTH}\.?\s+{_YEAR}|{_ISO})(?!\w|[-./][0-9])", re.I
+)
+_PREFIX_DATE = re.compile(rf"^({_DATE_TOKEN.pattern})\s+[·—]\s+", re.I)
+_YEAR_RANGE = re.compile(rf"(?<![\w-])({_YEAR})\s*[\u2013\u2014-]\s*({_YEAR})(?![\w-])")
+_RANGE_SEPARATOR = r"\s*(?:[\u2013\u2014-]|\bthrough\b|\buntil\b|\bto\b)\s*"
+_DAY_RANGE = re.compile(
+    rf"^({_MONTH})\.?\s+({_DAY}){_RANGE_SEPARATOR}({_DAY})"
+    rf"(?:\s*(?:&|and)\s*({_MONTH})\.?\s+{_DAY}{_RANGE_SEPARATOR}({_DAY}))?,?\s+({_YEAR})\b",
+    re.I,
+)
+_FULL_RANGE = re.compile(rf"^({_NAMED}|{_ISO}){_RANGE_SEPARATOR}({_NAMED}|{_ISO})\b", re.I)
+_STATED_YEAR = re.compile(
+    rf"\b(?:tax|fiscal|calendar|school|academic|reporting) year\s+({_YEAR})\b", re.I
+)
+_YEAR_ENDED = re.compile(rf"\b(?:fiscal )?year ended\s+({_NAMED}|{_ISO})\b", re.I)
 _LABEL = re.compile(
     r"^(?:(?P<effective>effective(?:\s+(?:date|from|on))?|valid\s+(?:from|for))"
     r"|(?P<published>(?:first )?published(?: on)?|publication date)"
@@ -37,13 +44,37 @@ _LABEL = re.compile(
     r"(?:\s*[:·-]\s*|\s+)",
     re.I,
 )
-_RELATIVE = re.compile(r"\b(?:today|this week|current(?:ly)?|latest)\b", re.I)
-_DATE_HEADING = re.compile(
-    rf"#{{1,6}}\s+(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,?\s+)?({NAMED_DATE}|{ISO_DATE})",
+# A year followed by a named month states a more precise date than the bare year.
+_YEAR_FIRST = re.compile(rf"{_YEAR}\s+{_MONTH}\.?(?:\s+{_DAY}(?![:\d]))?(?!\w|[./-]\d)", re.I)
+# A list item can explain somebody else's date. Only a clock, zone and closing punctuation
+# may follow a complete dateline on this route.
+_DATELINE_END = re.compile(
+    r"(?:[, \t]+(?:at )?(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: ?[AP]M)?)?"
+    r"(?:\s*(?:UTC|GMT|Z|[ECMP][DS]T|CEST|CET|BST|JST|AEST|AEDT)(?:[+-]\d{2}:?\d{2})?|\s*[+-]\d{2}:?\d{2})?"
+    r"[\s.)\]]*",
     re.I,
+)
+_RELATIVE = re.compile(r"\b(?:today|this week|current(?:ly)?|latest)\b", re.I)
+_OPENING_CHARS = 1800
+_CLOSING_LINES = 16
+_HEADING_LINES = 16
+_DATE_HEADING = re.compile(
+    rf"#{{1,6}}\s+(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,?\s+)?({_NAMED}|{_ISO})", re.I
 )
 _PDF_OPENING_CHARS = 24_000
 _PDF_PAGE = re.compile(r"^<!-- page \d+(?: \(OCR\))? -->$", re.M)
+
+
+@dataclass(frozen=True, slots=True)
+class Period:
+    first: date
+    last: date
+    label: str
+
+    def relation(self, other: "Period") -> int:
+        if self.last < other.first:
+            return -1
+        return int(self.first > other.last)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,48 +106,110 @@ class StatedPeriod:
         return f"{self.kind}: {self.period.label}"
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _YearFirst(StatedPeriod):
+    # Resolve the established year against competing page fields and metadata before refining it.
+    precise: Period
+
+
+def _named_date(value: str) -> str:
+    parts = value.replace(",", " ").replace(".", "").split()
+    if not 2 <= len(parts) <= 3 or len(parts[-1]) != 4 or not parts[-1].isdecimal():
+        return ""
+    if parts[0].isdecimal() and len(parts) == 3:
+        parts[0], parts[1] = parts[1], parts[0]
+    if (month := month_number(parts[0])) is None:
+        return ""
+    if len(parts) == 3 and not parts[1].isdecimal():
+        return ""
+    day = f"-{int(parts[1]):02d}" if len(parts) == 3 else ""
+    return f"{parts[-1]}-{month:02d}{day}"
+
+
+def _calendar(value: str) -> Period | None:
+    when = parse_when(value) or parse_when(_named_date(value))
+    if when is None:
+        return None
+    label = when.day
+    values = tuple(map(int, label.split("-")))
+    year = values[0]
+    if len(values) == 1:
+        return Period(date(year, 1, 1), date(year, 12, 31), label)
+    if len(values) == 2:
+        month = values[1]
+        return Period(date(year, month, 1), date(year, month, monthrange(year, month)[1]), label)
+    day = date.fromisoformat(label)
+    return Period(day, day, label)
+
+
 def stated_period(value: str) -> Period | None:
     """The calendar period a bare date string states, such as a search engine's publishedDate."""
-    return calendar_period(value)
+    return _calendar(value)
+
+
+def _span(first: str, last: str) -> Period | None:
+    start, end = _calendar(first), _calendar(last)
+    if start is None or end is None or start.first > end.last:
+        return None
+    return Period(start.first, end.last, f"{start.label} to {end.label}")
+
+
+def _labelled(
+    line: str, *, complete: bool = False, established: bool = False
+) -> StatedPeriod | None:
+    if not (label := _LABEL.match(line)) or not label.lastgroup:
+        return None
+    kind = label.lastgroup.title()
+    text = line[label.end() :]
+    match = (
+        _DAY_RANGE.match(text)
+        or _FULL_RANGE.match(text)
+        or _YEAR_RANGE.match(text)
+        or _YEAR_FIRST.match(text)
+        or _DATE_TOKEN.match(text)
+        or _YEAR_TOKEN.match(text)
+    )
+    if not match or (complete and not _DATELINE_END.fullmatch(text[match.end() :])):
+        return None
+    if match.re is _DAY_RANGE:
+        month, first, last, end_month, end_day, year = match.groups()
+        period = _span(f"{month} {first} {year}", f"{end_month or month} {end_day or last} {year}")
+    elif match.re in (_FULL_RANGE, _YEAR_RANGE):
+        period = _span(match[1], match[2])
+    else:
+        period = _calendar(match[0])
+        if established and match.re is _YEAR_FIRST and (year_period := _calendar(text[:4])):
+            if period:
+                return _YearFirst(kind, year_period, bounded=False, precise=period)
+            period = year_period
+        return StatedPeriod(kind, period, bounded=False) if period else None
+    return StatedPeriod(kind, period, bounded=kind == "Effective") if period else None
 
 
 def _named_period(text: str) -> StatedPeriod | None:
     if match := _STATED_YEAR.search(text):
-        period = calendar_period(match[1])
+        period = _calendar(match[1])
         return StatedPeriod("Period", period) if period else None
     if match := _YEAR_ENDED.search(text):
-        period = calendar_period(match[1])
+        period = _calendar(match[1])
         if period:
             return StatedPeriod("Year ended", period)
     return None
 
 
-def _line_dates(title: str, opening: str, *, pdf: bool = False) -> dict[str, StatedPeriod]:
+def _line_dates(
+    title: str, opening: str, *, pdf: bool = False, established: bool = True
+) -> dict[str, StatedPeriod]:
     found: dict[str, StatedPeriod] = {}
-    if pdf:
-        # Printed timetables often put the edition below the first page's table.
-        # Stop at the next physical page so a later attached notice cannot date the PDF.
-        opening = opening[:_PDF_OPENING_CHARS]
-        parts = _PDF_PAGE.split(opening, maxsplit=2)
-        opening = parts[1] if len(parts) > 1 else parts[0]
-    else:
-        opening = opening[:EDGE_CHARS]
+    if not pdf:
+        opening = opening[:_OPENING_CHARS]
     lines = [title, *(line for line in opening.splitlines() if line.strip())]
-    for index, raw in enumerate(lines if pdf else lines[:EDGE_LINES]):
+    for index, raw in enumerate(lines if pdf else lines[:16]):
         line = raw.strip(" #*_\t").replace("**", "")
         if line.startswith("|"):
             continue
-        match = _LABEL.match(line)
-        if match and (parsed := leading_period(line[match.end() :])):
-            kind = (
-                "Effective"
-                if match["effective"]
-                else "Published"
-                if match["published"]
-                else "Updated"
-            )
-            period, bounded = parsed
-            found.setdefault(kind, StatedPeriod(kind, period, kind == "Effective" and bounded))
+        if stated := _labelled(line, established=established):
+            found.setdefault(stated.kind, stated)
         if (index == 0 or re.match(r"^(?:for the |the )?(?:\w+ )?year\b", line, re.I)) and (
             stated := _named_period(line)
         ):
@@ -125,18 +218,18 @@ def _line_dates(title: str, opening: str, *, pdf: bool = False) -> dict[str, Sta
 
 
 def _unique_period(value: str) -> Period | None:
-    if (match := YEAR_RANGE.search(value)) and not YEAR_TOKEN.search(
+    if (match := _YEAR_RANGE.search(value)) and not _YEAR_TOKEN.search(
         value[: match.start()] + " " + value[match.end() :]
     ):
-        return calendar_span(match[1], match[2])
-    dates = DATE_TOKEN.findall(value)
-    years = set(YEAR_TOKEN.findall(DATE_TOKEN.sub("", value)))
+        return _span(match[1], match[2])
+    dates = _DATE_TOKEN.findall(value)
+    years = set(_YEAR_TOKEN.findall(_DATE_TOKEN.sub("", value)))
     if len(dates) == 1:
-        found = calendar_period(dates[0])
+        found = _calendar(dates[0])
         if found and years <= {str(found.first.year)}:
             return found
     if not dates and len(years) == 1:
-        return calendar_period(years.pop())
+        return _calendar(years.pop())
     return None
 
 
@@ -164,8 +257,8 @@ def _address_period(url: str) -> Period | None:
         return None
     # A compact filing date has a distinct eight-digit token. Other sequences of
     # digits in paths (release serial numbers, internal IDs) don't identify a year.
-    path = re.sub(rf"(?<!\d)({YEAR})([01]\d)([0-3]\d)(?!\d)", r"\1-\2-\3", path)
-    path = re.sub(rf"/({YEAR})/([01]\d)/([0-3]\d)(?=/|$)", r"/\1-\2-\3", path)
+    path = re.sub(rf"(?<!\d)({_YEAR})([01]\d)([0-3]\d)(?!\d)", r"\1-\2-\3", path)
+    path = re.sub(rf"/({_YEAR})/([01]\d)/([0-3]\d)(?=/|$)", r"/\1-\2-\3", path)
     path = path.replace("/", " ").replace("_", " ")
     return _unique_period(re.sub(r"(?<=[A-Za-z])-|-(?=[A-Za-z])", " ", path))
 
@@ -176,29 +269,27 @@ def permalink_day(url: str) -> Period | None:
         path = urlsplit(url).path
     except ValueError:
         return None
-    match = re.search(rf"/({YEAR})/([01]\d)/([0-3]\d)/[^/]", path)
-    return calendar_period("-".join(match.groups())) if match else None
+    match = re.search(rf"/({_YEAR})/([01]\d)/([0-3]\d)/[^/]", path)
+    return _calendar("-".join(match.groups())) if match else None
 
 
 def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     if not doc.ok or doc.meta.get("read_instead"):
         return ()  # A cached public copy can have its own dateline.
-    original = doc
+    return _with_marked_dates(doc, _search_dates(doc))
+
+
+def _search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     if doc.content_type == "html":
         own = article_date_text(doc.markdown)
         if own != doc.markdown:
             doc = doc.model_copy(update={"markdown": own})
-    dates = _established_dates(doc, header=True, date_headings=False)
-    dates = _with_permalink(doc, dates)
-    return _with_fields(original, dates)
-
-
-def _with_permalink(doc: Document, dates: tuple[StatedPeriod, ...]) -> tuple[StatedPeriod, ...]:
+    dates = _document_dates(doc, header=True, date_headings=False)
     if any(d.kind == "Published" for d in dates) or not (day := permalink_day(doc.final_url)):
         return dates
     # Some articles put the byline just outside the main text. Require the article
     # heading, a byline immediately beneath it, and the same day in the landed URL.
-    lines = [line.strip() for line in doc.markdown[:EDGE_CHARS].splitlines() if line.strip()]
+    lines = [line.strip() for line in doc.markdown[:_OPENING_CHARS].splitlines() if line.strip()]
     title = (doc.title or "").casefold()
     for line, following in pairwise(lines):
         heading = re.fullmatch(r"#{1,3} (.+)", line)
@@ -214,7 +305,7 @@ def _with_permalink(doc: Document, dates: tuple[StatedPeriod, ...]) -> tuple[Sta
                 or re.search(r"\b(?:team|staff|editors?)$", author, re.I)
                 or author == doc.meta.get("author")
             )
-            and calendar_period(raw) == day
+            and _calendar(raw) == day
         ):
             return (StatedPeriod("Published", day, bounded=False), *dates)
     return dates
@@ -226,11 +317,13 @@ def without_index_dateline(snippet: str) -> str:
 
 
 def listing_dates(result: SearchResult) -> tuple[StatedPeriod | None, StatedPeriod | None]:
-    found = _line_dates(result.title, result.snippet.partition("\nPage passage:")[0])
+    found = _line_dates(
+        result.title, result.snippet.partition("\nPage passage:")[0], established=False
+    )
     primary = found.get("Effective") or found.get("Period")
     # Only a page read or a publisher record sets this field on a returned listing.
     dated = None
-    if result.published and (period := calendar_period(result.published)):
+    if result.published and (period := _calendar(result.published)):
         dated = StatedPeriod("Date", period, bounded=False)
     if primary is None and (period := _unique_period(result.title) or _address_period(result.url)):
         primary = StatedPeriod("Period", period, explicit=False)
@@ -239,43 +332,86 @@ def listing_dates(result: SearchResult) -> tuple[StatedPeriod | None, StatedPeri
 
 def _closing_dates(markdown: str) -> dict[str, StatedPeriod]:
     """Labelled dates in a page's closing lines ("About this page", "Updated: ...")."""
-    lines = [line for line in markdown[-EDGE_CHARS:].splitlines() if line.strip()]
+    lines = [line for line in markdown[-_OPENING_CHARS:].splitlines() if line.strip()]
     found: dict[str, StatedPeriod] = {}
-    for raw in lines[-EDGE_LINES:]:
+    for raw in lines[-_CLOSING_LINES:]:
         line = raw.strip(" #*_\t").replace("**", "")
-        match = _LABEL.match(line)
-        if match and not match["effective"] and (parsed := leading_period(line[match.end() :])):
-            kind = "Published" if match["published"] else "Updated"
+        if (stated := _labelled(line, established=True)) and stated.kind != "Effective":
             # The latest of "Updated" and "Reviewed" is the page's own last date.
-            if kind not in found or found[kind].period.first < parsed[0].first:
-                found[kind] = StatedPeriod(kind, parsed[0], bounded=False)
+            if stated.kind not in found or found[stated.kind].period.first < stated.period.first:
+                found[stated.kind] = stated
     return found
 
 
 def _heading_date(markdown: str) -> dict[str, StatedPeriod]:
     """A heading in the opening lines that is a date and nothing else ("26 November 2026")."""
-    for line in markdown[:EDGE_CHARS].splitlines()[:EDGE_LINES]:
-        if (match := _DATE_HEADING.fullmatch(line.strip())) and (
-            period := calendar_period(match[1])
-        ):
+    for line in markdown[:_OPENING_CHARS].splitlines()[:_HEADING_LINES]:
+        if (match := _DATE_HEADING.fullmatch(line.strip())) and (period := _calendar(match[1])):
             return {"Updated": StatedPeriod("Updated", period, bounded=False)}
     return {}
 
 
-def _visible_dates(doc: Document, date_headings: bool) -> dict[str, StatedPeriod]:
+def _opening(doc: Document) -> str:
+    if doc.content_type != "pdf":
+        return doc.markdown[:_OPENING_CHARS]
+    if doc.meta.get("pdf_first_page", "1") != "1":
+        return ""
+    # Printed timetables often state the edition below the first table, before the next page.
+    parts = _PDF_PAGE.split(doc.markdown[:_PDF_OPENING_CHARS], maxsplit=2)
+    return parts[1] if len(parts) > 1 else parts[0]
+
+
+def _chronological(dates: dict[str, StatedPeriod]) -> bool:
+    pub, rev = dates.get("Published"), dates.get("Updated")
+    return not pub or not rev or (rev.period != pub.period and rev.period.last >= pub.period.first)
+
+
+def _with_marked_dates(doc: Document, dates: tuple[StatedPeriod, ...]) -> tuple[StatedPeriod, ...]:
+    found = {d.kind: d for d in dates}
+    title, opening = doc.title or "", _opening(doc)
     pdf = doc.content_type == "pdf"
-    opening = "" if pdf and doc.meta.get("pdf_first_page", "1") != "1" else doc.markdown
-    found = _line_dates(doc.title or "", opening, pdf=pdf)
-    if not pdf:
-        # An unlabelled date heading can date the subject (a hearing, a rate table).
-        # Search publication windows need a label or publisher metadata.
-        headings = _heading_date(doc.markdown) if date_headings else {}
-        for kind, stated in (*headings.items(), *_closing_dates(doc.markdown).items()):
-            found.setdefault(kind, stated)
-    return found
+    markdown = opening if pdf else doc.markdown
+    candidates = {
+        pos: stated
+        for pos, line, head in marked_edges(title, markdown, opening, _OPENING_CHARS, pdf=pdf)
+        if (stated := _labelled(line, complete=True))
+        and stated.kind not in found
+        and (head or stated.kind != "Effective")
+    }
+    if not candidates:
+        return dates
+    seen: dict[str, set[Period]] = {}
+    eligible: dict[str, StatedPeriod] = {}
+    for pos, line, own in date_fields(title, markdown):
+        if stated := candidates.get(pos) or _labelled(line):
+            seen.setdefault(stated.kind, set()).add(stated.period)
+            if own and pos in candidates:
+                eligible[stated.kind] = stated
+    for kind in ("Published", "Updated", "Effective"):
+        if not (added := eligible.get(kind)) or len(seen[kind]) != 1:
+            continue
+        if kind != "Effective" and (
+            added.period.first.year < EARLIEST_YEAR
+            or added.period.first > doc.fetched_at.date() + timedelta(days=1)
+        ):
+            continue
+        # Supplemental publication and revision dates cannot displace an established reading.
+        if _chronological(found | {kind: added}):
+            found[kind] = added
+    return tuple(
+        found[k]
+        for k in ("Published", "Updated", "Effective", "Period", "Year ended")
+        if k in found
+    )
 
 
-def _established_dates(
+def document_dates(
+    doc: Document, *, header: bool = False, date_headings: bool = True
+) -> tuple[StatedPeriod, ...]:
+    return _with_marked_dates(doc, _document_dates(doc, header=header, date_headings=date_headings))
+
+
+def _document_dates(
     doc: Document, *, header: bool = False, date_headings: bool = True
 ) -> tuple[StatedPeriod, ...]:
     """The page's own labelled dates, then trusted metadata for what the page does not state.
@@ -285,14 +421,21 @@ def _established_dates(
     and the ECB's reference-rate page was labelled 2026-03-23 under a "26 November 2026"
     heading (2026-11-26).
     """
-    found = _visible_dates(doc, date_headings)
+    pdf = doc.content_type == "pdf"
+    found = _line_dates(doc.title or "", _opening(doc), pdf=pdf)
+    if not pdf:
+        # An unlabelled date heading can date the subject (a hearing, a rate table).
+        # Search publication windows need a label or publisher metadata.
+        headings = _heading_date(doc.markdown) if date_headings else {}
+        for kind, stated in (
+            *headings.items(),
+            *_closing_dates(doc.markdown).items(),
+        ):
+            found.setdefault(kind, stated)
     stated_kinds = set(found)
     for key, kind in (("published_time", "Published"), ("modified_time", "Updated")):
-        value = doc.meta.get(key, "")
-        if kind == "Published" and _article_meta(doc):
-            value = ""  # Resolve article metadata after visible dates and the permalink.
-        if (when := parse_when(value)) and plausible(when, doc.fetched_at):
-            period = calendar_period(when.day)
+        if (when := parse_when(doc.meta.get(key, ""))) and plausible(when, doc.fetched_at):
+            period = _calendar(when.day)
             page = found.get(kind)
             # A release already past at fetch time can contradict metadata (Kubernetes).
             # A future conference or support deadline says nothing about the page's age.
@@ -308,67 +451,26 @@ def _established_dates(
                 found[kind] = StatedPeriod(kind, period, bounded=False)
         elif kind in found and doc.fetched_at.date() < found[kind].period.first - timedelta(days=1):
             del found[kind]
-    if (
-        (published := found.get("Published"))
-        and (updated := found.get("Updated"))
-        and (updated.period.last < published.period.first or updated.period == published.period)
-    ):
-        del found["Updated"]
-    return tuple(found[k] for k in ("Published", "Updated", "Effective", "Period") if k in found)
+    return _resolved_periods(found, doc.fetched_at.date())
 
 
-def _article_meta(doc: Document) -> bool:
-    return doc.meta.get("published_time_source") == "og:article:published_time"
-
-
-def _additional_days(
-    doc: Document, missing: set[str], published: When | None, read_at: datetime
-) -> dict[str, str]:
-    seen: dict[str, set[str]] = {}
-    eligible: dict[str, str] = {}
-    if "Published" in missing and published and plausible(published, read_at):
-        seen["Published"] = {published.day}
-        eligible["Published"] = published.day
-    for kind, value, own in labelled_fields(doc.title or "", doc.markdown, missing, bool(eligible)):
-        if kind in missing and (when := field_day(value)):
-            seen.setdefault(kind, set()).add(when.day)
-            if own and plausible(when, read_at):
-                eligible[kind] = when.day
-    return {kind: day for kind, day in eligible.items() if len(seen[kind]) == 1}
-
-
-def _with_fields(doc: Document, dates: tuple[StatedPeriod, ...]) -> tuple[StatedPeriod, ...]:
-    found = {d.kind: d for d in dates}
-    if doc.content_type == "pdf" or {"Updated", "Published"} <= found.keys():
-        return dates
-    read_at = doc.fetched_at if doc.fetched_at.tzinfo else doc.fetched_at.replace(tzinfo=UTC)
-    article_date = parse_when(doc.meta.get("published_time", "")) if _article_meta(doc) else None
-    missing = {"Updated", "Published"} - found.keys()
-    if _article_meta(doc) and not article_date:
-        missing.discard("Published")  # The head tags named competing publication dates.
-    fields = _additional_days(doc, missing, article_date, read_at) if missing else {}
-    for kind in ("Published", "Updated"):
-        if kind in found or not (day := fields.get(kind)) or not (period := calendar_period(day)):
-            continue
-        # A supplemental date cannot displace an established date of either kind.
-        other = found.get("Updated" if kind == "Published" else "Published")
-        if other:
-            published, updated = (
-                (period, other.period) if kind == "Published" else (other.period, period)
-            )
-            if updated.last < published.first or updated == published:
-                continue
-        found[kind] = StatedPeriod(kind, period, bounded=False)
-    return tuple(found[k] for k in ("Published", "Updated") if k in found) + tuple(
-        d for d in dates if d.kind not in {"Published", "Updated"}
+def _resolved_periods(found: dict[str, StatedPeriod], today: date) -> tuple[StatedPeriod, ...]:
+    precise = {
+        key: StatedPeriod(stated.kind, stated.precise, bounded=False)
+        if isinstance(stated, _YearFirst)
+        and (key == "Effective" or stated.precise.first <= today + timedelta(days=1))
+        else stated
+        for key, stated in found.items()
+    }
+    if not _chronological(precise):
+        if _chronological(found):
+            # Keep a separately established revision when a more precise publication would erase it.
+            precise.update({key: found[key] for key in ("Published", "Updated")})
+        else:
+            del precise["Updated"]
+    return tuple(
+        precise[k] for k in ("Published", "Updated", "Effective", "Period") if k in precise
     )
-
-
-def document_dates(
-    doc: Document, *, header: bool = False, date_headings: bool = True
-) -> tuple[StatedPeriod, ...]:
-    dates = _established_dates(doc, header=header, date_headings=date_headings)
-    return _with_fields(doc, dates)
 
 
 _LINK_TARGET = re.compile(r"\]\([^\n)]*\)|https?://[^\s<>]+|<!--.*?-->", re.S)
@@ -377,8 +479,8 @@ _LINK_TARGET = re.compile(r"\]\([^\n)]*\)|https?://[^\s<>]+|<!--.*?-->", re.S)
 def _later_text_date(markdown: str, after: date, through: date) -> bool:
     visible = _LINK_TARGET.sub(" ", markdown)
     return any(
-        (p := calendar_period(m[0])) and after < p.first and p.last <= through
-        for m in DATE_TOKEN.finditer(visible)
+        (p := _calendar(m[0])) and after < p.first and p.last <= through
+        for m in _DATE_TOKEN.finditer(visible)
     )
 
 

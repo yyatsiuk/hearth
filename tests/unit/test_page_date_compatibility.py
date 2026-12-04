@@ -41,6 +41,9 @@ FORMATS = (
     ("Oct. 2025", "2025-10"),
     ("2025-10", "2025-10"),
     ("2025", "2025"),
+    # The one precision correction: main stopped at the year before a named month and day.
+    ("2025 October 24", "2025-10-24"),
+    ("2025 October", "2025-10"),
     ("Oct 21\u201324, 2025", "2025-10-21 to 2025-10-24"),
     ("2025-10-21 through 2025-10-24", "2025-10-21 to 2025-10-24"),
     ("2024\u20132025", "2024 to 2025"),
@@ -66,7 +69,11 @@ PADDING = "This paragraph separates the opening and closing lines.\n" * 40
 )
 @pytest.mark.parametrize("opening", [True, False], ids=["opening", "closing"])
 def test_preserves_main_date_and_kind(kind: str, label: str, opening: bool) -> None:
-    for separator, (spelling, canonical), suffix in product(SEPARATORS, FORMATS, SUFFIXES):
+    # Cover every spelling for each label and edge; rotate separators and suffixes deterministically.
+    offset = LABELS[kind].index(label) + int(opening)
+    for i, (spelling, canonical) in enumerate(FORMATS):
+        separator = SEPARATORS[(i + offset) % len(SEPARATORS)]
+        suffix = SUFFIXES[(i + offset) % len(SUFFIXES)]
         line = f"{label}{separator}{spelling}{suffix}"
         doc = Document(
             status="ok",

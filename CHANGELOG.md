@@ -12,8 +12,8 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
-- Time-window searches also read labelled publication and update dates in list items and
-  two-cell rows, and publication dates in article-prefixed Open Graph metadata.
+- Page dates recognize list markers and emphasis before existing date labels and preserve
+  the stated precision of a year followed by a month name and optional day.
 - `hearth doctor` now warns when the search container still uses older settings after an upgrade.
 - Open MCP sessions keep their client code and packaged tool declarations through an
   in-place update. If an update interrupts loading, tool calls ask for a reconnect.
