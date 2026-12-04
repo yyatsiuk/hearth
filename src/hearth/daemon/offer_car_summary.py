@@ -12,7 +12,7 @@ from hearth.offers.cars.history.timeline import spotlight
 from hearth.offers.cars.history.values import _PACIFIC
 from hearth.offers.cars.history.web_display import _event, _listing_badges, _reports
 from hearth.offers.cars.render_text import _text, _value
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 
 _MAX_CHARS = 2500
 _HISTORY = {

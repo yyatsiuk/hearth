@@ -9,7 +9,7 @@ from hearth.offers.cars.contracts import Ref
 from hearth.offers.cars.history.observations import Observation, no_accident
 from hearth.offers.cars.history.timeline import price_text, spotlight, states_seen
 from hearth.offers.cars.render_text import _text
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 from hearth.tools.caller import words
 
 if TYPE_CHECKING:

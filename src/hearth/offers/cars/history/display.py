@@ -16,7 +16,7 @@ from hearth.offers.cars.history.web import WebCoverage
 from hearth.offers.cars.history.web_display import render_web
 from hearth.offers.cars.render_text import _source, _text
 from hearth.offers.cars.vin import join_vin
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 from hearth.tools.caller import words
 
 GAPS = (
