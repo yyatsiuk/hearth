@@ -1,9 +1,11 @@
 """One stdio process keeps serving through a real install edit and daemon replacement."""
 
 import asyncio
+import json
 import os
 import shutil
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -11,7 +13,8 @@ from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 import hearth
-from hearth.daemon.lifecycle import probe_health, stop_daemon
+from hearth.daemon.lifecycle import SessionOutdated, probe_health, stop_daemon
+from tests.support.session_stdio import stdio_server
 
 
 async def _list(session: ClientSession, **args: bool) -> list[str]:
@@ -35,7 +38,8 @@ async def _pid(env: dict[str, str], *, start: bool = False) -> str:
     return out.decode().strip()
 
 
-async def test_the_next_reply_and_tool_list_use_the_installed_daemon(tmp_path: Path) -> None:
+@pytest.fixture
+async def installed(tmp_path: Path) -> AsyncIterator[tuple[Path, dict[str, str]]]:
     install = tmp_path / "installed"
     source = Path(hearth.__file__).parent
     shutil.copytree(source, install / "hearth", ignore=shutil.ignore_patterns("__pycache__"))
@@ -45,55 +49,66 @@ async def test_the_next_reply_and_tool_list_use_the_installed_daemon(tmp_path: P
         "PYTHONDONTWRITEBYTECODE": "1",
         "HEARTH_MCP__TOOLS": "all",  # library_list is outside the default set
     }
-    params = StdioServerParameters(
-        command=sys.executable, args=["-m", "hearth.mcp.server"], cwd=tmp_path, env=env
-    )
     try:
-        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-            await session.initialize()
-            tools = (await session.list_tools()).tools
-            assert len(tools) == 15
-            initial = await _list(session)
-            assert len(initial) == 1 and "Library" in initial[0]
-            first_pid = await _pid(env, start=True)
-
-            renderer = install / "hearth/library/__init__.py"
-            code = renderer.read_text()
-            marker = 'f"Library {library}:'
-            assert marker in code
-            renderer.write_text(code.replace(marker, 'f"Updated library {library}:', 1))
-
-            assert await _list(session) == [initial[0].replace("Library ", "Updated library ", 1)]
-            second_pid = await _pid(env)
-            assert second_pid != first_pid
-
-            handlers = install / "hearth/daemon/library_tools.py"
-            code = handlers.read_text()
-            old = "async def library_list() -> Reply:"
-            new = """async def library_list(details: bool = False) -> Reply:
-    if details:
-        return Reply(text="Rendered by the updated daemon")
-"""
-            assert old in code
-            handlers.write_text(code.replace(old, new))
-
-            # Use the added option even before the host chooses to refresh its catalog.
-            updated = await _list(session, details=True)
-            assert updated[0] == "Rendered by the updated daemon"
-            assert len(updated) == 2 and "library_list" in updated[1]
-            assert await _list(session, details=True) == updated[:1]
-            assert await _pid(env) != second_pid
-            fresh = next(t for t in (await session.list_tools()).tools if t.name == "library_list")
-            assert "details" in fresh.input_schema["properties"]
+        yield install, env
     finally:
         stop = await asyncio.create_subprocess_exec(
             sys.executable,
             "-c",
-            "import asyncio; from hearth.daemon.lifecycle import stop_daemon; "
-            "asyncio.run(stop_daemon())",
+            "import asyncio, psutil\n"
+            "from hearth.daemon.lifecycle import probe_health, stop_daemon\n"
+            "health = asyncio.run(probe_health())\n"
+            "daemon = psutil.Process(health.pid) if health else None\n"
+            "asyncio.run(stop_daemon())\n"
+            "if daemon: daemon.wait(10)",
             env=env,
         )
         assert await asyncio.wait_for(stop.wait(), 30) == 0
+
+
+async def test_the_next_reply_and_tool_list_use_the_installed_daemon(
+    tmp_path: Path, installed: tuple[Path, dict[str, str]]
+) -> None:
+    install, env = installed
+    params = StdioServerParameters(
+        command=sys.executable, args=["-m", "hearth.mcp.server"], cwd=tmp_path, env=env
+    )
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+        await session.initialize()
+        tools = (await session.list_tools()).tools
+        assert len(tools) == 15
+        initial = await _list(session)
+        assert len(initial) == 1 and "Library" in initial[0]
+        first_pid = await _pid(env, start=True)
+
+        renderer = install / "hearth/library/__init__.py"
+        code = renderer.read_text()
+        marker = 'f"Library {library}:'
+        assert marker in code
+        renderer.write_text(code.replace(marker, 'f"Updated library {library}:', 1))
+
+        assert await _list(session) == [initial[0].replace("Library ", "Updated library ", 1)]
+        second_pid = await _pid(env)
+        assert second_pid != first_pid
+
+        handlers = install / "hearth/daemon/library_tools.py"
+        code = handlers.read_text()
+        old = "async def library_list() -> Reply:"
+        new = """async def library_list(details: bool = False) -> Reply:
+    if details:
+        return Reply(text="Rendered by the updated daemon")
+"""
+        assert old in code
+        handlers.write_text(code.replace(old, new))
+
+        # Use the added option even before the host chooses to refresh its catalog.
+        updated = await _list(session, details=True)
+        assert updated[0] == "Rendered by the updated daemon"
+        assert len(updated) == 2 and "library_list" in updated[1]
+        assert await _list(session, details=True) == updated[:1]
+        assert await _pid(env) != second_pid
+        fresh = next(t for t in (await session.list_tools()).tools if t.name == "library_list")
+        assert "details" in fresh.input_schema["properties"]
 
 
 @pytest.mark.parametrize("broken_at_start", [False, True])
@@ -135,3 +150,141 @@ async def test_catalog_and_recovery_when_daemon_is_unavailable(
             assert current.input_schema["properties"][prop]["default"] == 18000
     finally:
         await stop_daemon()
+
+
+def _replace(path: Path, old: str, new: str) -> None:
+    source = path.read_text()
+    assert old in source
+    path.write_text(source.replace(old, new))
+
+
+def _refactor(install: Path) -> None:
+    package = install / "hearth"
+    renames = {
+        "hearth.daemon.batch_recovery": "hearth.daemon.batch_reader",
+        "hearth.tools.errors": "hearth.tools.failures",
+    }
+    for old, new in renames.items():
+        (install / old.replace(".", "/")).with_suffix(".py").rename(
+            (install / new.replace(".", "/")).with_suffix(".py")
+        )
+    for path in package.rglob("*.py"):
+        source = path.read_text()
+        rewritten = source
+        for old, new in renames.items():
+            rewritten = rewritten.replace(old, new)
+        if rewritten != source:
+            path.write_text(rewritten)
+    _replace(package / "library/__init__.py", 'f"Library {library}:', 'f"Updated {library}:')
+
+
+async def test_whole_session_survives_a_client_refactor(
+    tmp_path: Path, installed: tuple[Path, dict[str, str]]
+) -> None:
+    install, env = installed
+    config = Path(env["HEARTH_HOME"]) / "config.toml"
+    config.write_text('[[policy]]\nhost = "example-forum.com"\ndeny = true\n')
+    async with stdio_server(env, tmp_path) as session:
+        await session.initialize()
+        await session.send("notifications/initialized")
+        first = await session.request("tools/call", name="library_list", arguments={})
+        original = first["content"][0]["text"]
+        assert original.startswith("Library ")
+
+        _refactor(install)
+        updated = await session.request("tools/call", name="library_list", arguments={})
+        assert updated["content"][0]["text"] == original.replace("Library ", "Updated ", 1)
+        batch = await session.request(
+            "tools/call",
+            name="batch_scrape",
+            arguments={"urls": ["https://example-forum.com/"], "fallback": False},
+        )
+        config.write_text("[output]\ndefault_max_chars = 'not an integer'\n")
+        failure = await session.request("tools/call", name="library_list", arguments={})
+        assert "Denied by host policy" in batch["content"][0]["text"], batch
+        assert failure["content"][0]["text"] == (
+            f"Hearth could not complete this request: {SessionOutdated()}"
+        )
+
+
+async def test_update_between_initialize_and_initialized(
+    tmp_path: Path, installed: tuple[Path, dict[str, str]]
+) -> None:
+    install, env = installed
+    async with stdio_server(env, tmp_path) as session:
+        await session.initialize()
+        _refactor(install)
+        # The updated reader understands a new field that the old reader rejects.
+        catalog_file = install / "hearth/mcp/catalog.json"
+        data = json.loads(catalog_file.read_bytes())
+        data["edition"] = "new"
+        catalog_file.write_text(json.dumps(data))
+        _replace(
+            install / "hearth/mcp/packaged_catalog.py",
+            "class Declarations(Frozen):",
+            'class Declarations(Frozen):\n    edition: str = "old"',
+        )
+        # The new install also omits the optional offer package. The original list is held.
+        (install / "hearth/offers").rename(install / "removed-offers")
+        await session.send("notifications/initialized")
+        expected = f"Hearth could not complete this request: {SessionOutdated()}"
+        names = {tool["name"] for tool in data["builtins"]} | set(data["optional"])
+        for name in ["library_list", *sorted(names - {"library_list"})]:
+            result = await session.request("tools/call", name=name, arguments={})
+            assert [part["text"] for part in result["content"]] == [expected], name
+        listing = await session.request("tools/list")
+        assert {tool["name"] for tool in listing["tools"]} == names
+        run_dir = Path(env["HEARTH_HOME"]) / "run"
+        assert not await asyncio.to_thread(lambda: list(run_dir.glob("*.sock")))
+
+
+# Add a test-only frame after the production initialized handler and its background work.
+# This lets the driver edit the files after loading without making a tool call or sleeping.
+_AFTER_LOADING = """
+from hearth.mcp import server as module
+
+async def after_loading(ctx, call_next):
+    result = await call_next(ctx)
+    if ctx.method == "notifications/initialized":
+        build = getattr(module, "session_build", None)
+        if build is not None:
+            assert build._future is not None
+            build._future.result(timeout=15)
+        await ctx.session.send_tool_list_changed()
+    return result
+
+module.server.middleware.insert(0, after_loading)
+module.main()
+"""
+
+
+async def test_first_call_after_daemon_edit_uses_the_installed_verifier(
+    tmp_path: Path, installed: tuple[Path, dict[str, str]]
+) -> None:
+    install, env = installed
+    async with stdio_server(env, tmp_path, launcher=_AFTER_LOADING) as session:
+        await session.initialize()
+        await session.send("notifications/initialized")
+        assert (await session.receive())["method"] == "notifications/tools/list_changed"
+
+        verifier_parent = tmp_path / "verifier-parent"
+        _replace(
+            install / "hearth/daemon/verify.py",
+            "def main() -> int:",
+            "def main() -> int:\n    import os\n    from pathlib import Path\n"
+            f"    Path({str(verifier_parent)!r}).write_text(str(os.getppid()))",
+        )
+        config = Path(env["HEARTH_HOME"]) / "config.toml"
+        config.write_text("[output]\ndefault_max_chars = 'not an integer'\n")
+        failure = await session.request("tools/call", name="library_list", arguments={})
+        assert verifier_parent.exists(), "first tool call did not ask the installed verifier"
+        assert int(verifier_parent.read_text()) == session.pid
+        assert failure["content"][0]["text"] == (
+            f"Hearth could not complete this request: {SessionOutdated()}"
+        )
+
+        verifier_parent.unlink()
+        config.write_text("")
+        repaired = await session.request("tools/call", name="library_list", arguments={})
+        assert repaired["content"][0]["text"].startswith("Library ")
+        assert int(verifier_parent.read_text()) == session.pid
