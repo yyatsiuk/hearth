@@ -81,6 +81,7 @@ class RecordedSearch(SearxngClient):
         query: str,
         options: SearchOptions,
         engines: tuple[str, ...],
+        disabled: tuple[str, ...],
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
         *,
         deadline: float | None = None,

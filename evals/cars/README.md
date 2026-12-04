@@ -59,11 +59,11 @@ capture scores each have their own mode label.
 
 The offline runner calls `hearth.offers.cars.service.research` when available and otherwise falls back
 to `replay.replay_research(q, read, *, families)` with the same injected reader.
-The analysis API is `hearth.offers.cars.analysis.analyze(q, batches)`. The fixture-backed parity
-helpers in `interfaces.py` exercise `hearth offers` and `server.call_tool("offers", …)`
-through a supplied daemon reply adapter. For each live read, the harness awaits
-`hearth.offers.cars.reader.eval_reader(target)`, which takes a `ReadTarget` and returns a
-`Document`. The harness limits live reads to selected case addresses in the ledger, shares the
+The analysis API is `hearth.offers.cars.analysis.analyze(q, batches)`. That `hearth offers` and
+the MCP `offers` tool give the same car reply is a unit test
+(`tests/unit/cars/integration/test_interfaces.py`), not part of this panel. For each live read,
+the harness awaits `hearth.offers.cars.reader.eval_reader(target)`, which takes a `ReadTarget`
+and returns a `Document`. The harness limits live reads to selected case addresses in the ledger, shares the
 eight-read budget, reuses identical reads, and stops a publisher at its first refusal.
 
 Offline execution guards Python socket and subprocess transport, including DNS. Attempts cause
