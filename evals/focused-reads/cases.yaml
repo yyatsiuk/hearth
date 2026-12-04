@@ -1846,6 +1846,14 @@
   max_chars: 3000
   max_reply: 4500
 
+# https://www.w3.org/TR/png-3/
+- id: png-chunk-crc-bytes
+  pages: [qty-png]
+  query: "what is the number of bytes in the CRC of a PNG chunk"
+  needles: ["A four-byte CRC calculated on the preceding bytes in the chunk"]
+  max_chars: 3000
+  max_reply: 4500
+
 # https://en.wikipedia.org/wiki/IPv4
 - id: ipv4-fragment-offset-bits
   pages: [qty-ipv4]

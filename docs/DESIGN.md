@@ -856,7 +856,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (`answers/passages/subjects.py`); a list question's first rows; card grids as compact records;
   list items with their values (`answers/passages/value_items.py`); a value with the line that dates
   it (`answers/passages/stamps.py`). Ordinary words never key a row: that replaced whole pages.
-- **Ranking otherwise.** An exact option name identifies its entry. A complete section number and title identify the section and its children. A question matching the page’s own question gives its attributed accepted response priority. Each fitting group leaves the remaining budget for other matches. Named entries, download labels and how-to headings can also identify a section.
+- **Ranking otherwise.** An exact option name identifies its entry. A complete section number and title identify the section and its children. A question matching the page’s own question gives its attributed accepted response priority. Each fitting group leaves the remaining budget for other matches. A named record answers alone unless other passages cover more of the question than its opening can show within budget. Download labels and how-to headings can also identify a section.
   Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
   heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
   section is preferred, and a highest-ranked passage in a section with a code example brings the whole section when it fits. Related short blocks (a label and its list, a run of short

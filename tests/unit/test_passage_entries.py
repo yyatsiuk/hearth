@@ -1,3 +1,5 @@
+import pytest
+
 from hearth.answers.passages.blocks import blocks
 from hearth.answers.passages.entries import option_entries
 from hearth.answers.passages.select import select
@@ -11,8 +13,9 @@ def test_named_offices_keep_their_fields_on_both_sides_of_the_page_budget() -> N
     )
     for limit in (125, 500):
         text = select(page, "Larch address phone 12345", limit).text
-        assert "### Larch" in text and "[Directions](https://example.org/18)" in text
-        assert "The Address Hall" not in text and "### Elm" not in text
+        assert text == (
+            "# Directory\n\n### Larch\n\n- Counter\n\nPhone: 18\n\n[Directions](https://example.org/18)"
+        )
     text = select(page, "Larch and Elm phone", 500).text
     assert "### Larch" in text and "### Elm" in text and "The Address Hall" not in text
 
@@ -21,6 +24,53 @@ def test_entry_labels_can_name_short_values_and_hyphenated_line_names() -> None:
     page = "# Routes\n\n**Line 2-Green**\n\nFirst: 07:00\n\n**Line 1-Blue**\n\nFirst: 05:30"
     text = select(page, "Line 1 Blue first departure", 300).text
     assert "Line 1-Blue" in text and "05:30" in text and "07:00" not in text
+
+
+_SEAL_DEFINITION = "A check value for transmission errors."
+_SEAL_ROW = "| Seal | A four-byte value for each record. |"
+
+
+def _record_manual(*, note: bool, first_row: bool = False) -> str:
+    seal = f"**Seal**\n\n{_SEAL_DEFINITION}"
+    guard = f"**Guard**\n\n{_SEAL_DEFINITION}"
+    if note:
+        seal += "\n\nNote\n\nCompare both copies."
+        guard = "**Guard**\n\nA marker for incomplete writes.\n\nNote\n\nInspect the last field."
+    tag = "| Tag | One letter. |"
+    rows = (_SEAL_ROW, tag) if first_row else (tag, _SEAL_ROW)
+    table = "\n".join(("| Field | Description |", "| --- | --- |", *rows))
+    return "\n\n".join(("# Handbook", "## Terms", seal, guard, "## Record layout", table))
+
+
+@pytest.mark.parametrize(
+    ("note", "first_row"),
+    [(True, False), (False, False), (True, True)],
+    ids=["note", "no-note", "first-row"],
+)
+def test_named_entry_leaves_room_for_a_fact_elsewhere(note: bool, first_row: bool) -> None:
+    page = _record_manual(note=note, first_row=first_row)
+    assert _SEAL_ROW in select(page, "How many bytes long is the seal of a record?", 300).text
+
+
+def test_definition_question_keeps_only_the_named_entry() -> None:
+    page = _record_manual(note=False)
+    text = select(page, "What is the Seal check value?", 500).text
+    assert text == f"# Handbook\n\n## Terms\n\n**Seal**\n\n{_SEAL_DEFINITION}"
+
+
+def test_ranking_can_quote_the_answer_beyond_a_named_entry_opening() -> None:
+    answer = "The seal of a record is four bytes long."
+    page = _record_manual(note=True).replace(
+        "Compare both copies.", "Compare both copies. " * 15 + answer
+    )
+    assert answer in select(page, "How many bytes long is the seal of a record?", 200).text
+
+
+def test_named_entry_can_yield_to_a_fitting_part_of_a_fence() -> None:
+    glossary = _record_manual(note=True).partition("## Record layout")[0]
+    answer = "The seal of a record is four bytes long."
+    page = glossary + "## Format\n\n```\n" + "Padding for a field.\n\n" * 22 + answer + "\n```"
+    assert answer in select(page, "How many bytes long is the seal of a record?", 200).text
 
 
 def test_month_names_under_different_years_keep_the_requested_year() -> None:

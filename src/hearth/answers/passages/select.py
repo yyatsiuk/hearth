@@ -270,6 +270,44 @@ def _source_blocks(markdown: str, query: str, max_chars: int) -> tuple[Block, ..
     return column_tables(product_price_history(blocks(markdown, max_chars), query))
 
 
+def _compact_selection(
+    source: _Page,
+    query: str,
+    max_chars: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+    required: re.Pattern[str] | None,
+) -> tuple[Selection | None, tuple[Block, ...]]:
+    original, expanded = source.original, source.candidates
+    markdown, total = source.markdown, source.total
+    entire = (
+        entry_answer(original, query, max_chars, ranked_page=expanded) if required is None else ()
+    )
+    focused, page = (
+        (entire, expanded)
+        if entire
+        else focus_or_rank(original, query, max_chars, ranked_page=expanded)
+    )
+    if not focused or (required and not required.search(compatible(assemble(focused)[0]))):
+        return None, page
+    named_records = bool(entire)
+    # Asking for the section by its title includes its prose as well as its table.
+    if required is None and not entire:
+        entire = named_section(original, query, max_chars, exact=True)
+    chosen = _focused_selection(entire or focused, seen, total, limit=max_chars if entire else None)
+    if not _bare(chosen.excerpt):
+        if entire:
+            chosen = other_named_matches(
+                chosen, markdown, original, query, names, seen, records=named_records
+            )
+        return chosen, page
+    # Never a few labels, or nothing, of a page that was read (flightaware.com,
+    # 2026-11-26: "showing 0 of 655 words"). The passages are ranked instead.
+    ranked = _ranked(source, query, max_chars, names, seen, required)
+    note = f"The focused pick held {chosen.excerpt.shown_words} words; ranked passages instead."
+    return replace(ranked, excerpt=replace(ranked.excerpt, note=note)), page
+
+
 def _selection(
     markdown: str,
     query: str,
@@ -293,35 +331,12 @@ def _selection(
             excerpt = replace(chosen.excerpt, note=pick.note, omitted_rows=pick.omitted)
             return replace(chosen, excerpt=excerpt)
     expanded, required = prepare_preformatted(original, query, max_chars)
-    entire = entry_answer(original, query, max_chars) if required is None else ()
-    named_records = bool(entire)
-    focused, page = (
-        (entire, expanded)
-        if entire
-        else focus_or_rank(original, query, max_chars, ranked_page=expanded)
-    )
-    if focused and (required is None or required.search(compatible(assemble(focused)[0]))):
-        # Asking for the section by its title includes its prose as well as its table.
-        if required is None and not entire:
-            entire = named_section(original, query, max_chars, exact=True)
-        chosen = _focused_selection(
-            entire or focused, seen, total, limit=max_chars if entire else None
-        )
-        if not _bare(chosen.excerpt):
-            if entire:
-                chosen = other_named_matches(
-                    chosen, markdown, original, query, names, seen, records=named_records
-                )
-            return chosen
-        # Never a few labels, or nothing, of a page that was read (flightaware.com,
-        # 2026-11-26: "showing 0 of 655 words"). The passages are ranked instead.
-        ranked = _ranked(
-            _Page(markdown, original, expanded, total), query, max_chars, names, seen, required
-        )
-        note = f"The focused pick held {chosen.excerpt.shown_words} words; ranked passages instead."
-        return replace(ranked, excerpt=replace(ranked.excerpt, note=note))
+    source = _Page(markdown, original, expanded, total)
+    compact, page = _compact_selection(source, query, max_chars, names, seen, required)
+    if compact:
+        return compact
     asked = asked or asked_terms(query)
-    matches = _Page(markdown, original, page, total)
+    matches = replace(source, candidates=page)
     chosen = _ranked(matches, query, max_chars, names, seen, required, asked)
     # Preserve a reading that already quotes the value for this subject.
     if (

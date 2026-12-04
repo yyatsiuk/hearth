@@ -8,6 +8,7 @@ from itertools import groupby, pairwise, zip_longest
 
 from hearth.answers.passages.blocks import Block, Heading, assemble, without_captions
 from hearth.answers.passages.budget import Budget, opening
+from hearth.answers.passages.ranking import competing_passages
 from hearth.answers.passages.table_notes import with_table_notes
 from hearth.engine.content import word_count
 from hearth.engine.extract.product.text_price import amounts
@@ -316,10 +317,14 @@ def _named_prices(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
     return tuple(result)
 
 
-def entry_answer(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
+def entry_answer(
+    page: tuple[Block, ...], query: str, limit: int, *, ranked_page: tuple[Block, ...]
+) -> tuple[Block, ...]:
     bounds = headed_ranges(page)
-    return (
-        _named_entries(page, query, bounds, limit)
-        or _document_links(page, query, bounds, limit)
-        or with_table_notes(page, _named_prices(page, query), limit)
+    named = _named_entries(page, query, bounds, limit)
+    # A glossary entry can name the subject while a different passage answers the question.
+    if named and not competing_passages(ranked_page, opening(named, limit), query, limit):
+        return named
+    return _document_links(page, query, bounds, limit) or with_table_notes(
+        page, _named_prices(page, query), limit
     )
