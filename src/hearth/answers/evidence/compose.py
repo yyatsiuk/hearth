@@ -50,7 +50,7 @@ from hearth.answers.passages.select import focus_or_rank, select
 from hearth.engine.content import word_count
 from hearth.engine.table.excerpt import excerpt as table_excerpt
 from hearth.models import Document, SearchResponse
-from hearth.output.document import _delimiters, _line
+from hearth.output.reply_text import _delimiters, _line
 from hearth.output.table_hints import row_hints
 from hearth.search.result_copies import page_key
 from hearth.tools.caller import replying, words

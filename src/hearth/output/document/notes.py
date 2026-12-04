@@ -1,0 +1,195 @@
+"""The wording of a read's warning notes and the plain-HTTP note."""
+
+from hearth.models import Document
+from hearth.output.reply_text import _bounded, _line
+from hearth.output.untrusted_line import untrusted_line
+from hearth.output.warning_text import (
+    ABSTRACT_PREVIEW,
+    explanation,
+)
+from hearth.reading.continuation import next_read
+from hearth.reading.focus import PDF_SEARCH
+from hearth.tools.caller import arg, command, scrape_step, words
+
+# A bare token is easy to read past; these two change how the content should be used.
+_WARNING_NOTES = {
+    "product_price_missing": "This product page supplied no identifiable price for the item.",
+    "product_price_mismatch": (
+        "The displayed price and the declared offer differ. Both appear in the product facts."
+    ),
+    "connected_subscription_preview": (
+        "The signed-in browser also sees only the preview. A subscription is needed."
+    ),
+    # The public reader's time ran out with the page's text on screen (still_loading.py).
+    "incomplete: still loading when the time ran out": (
+        "The page was still loading when its time ran out: this is what it showed by then, "
+        "and content it had yet to show may be missing. {more_time}"
+    ),
+    # The extension took the page before its text settled or its data requests answered.
+    "connected_browser_incomplete": (
+        "The page was still loading when it was read: content it had yet to show may be missing."
+    ),
+    "possible_paywall": "Likely subscription preview. Treat the visible text as an excerpt.",
+    # A closed posting must not pass for an open job (posting_facts.py).
+    "posting_expired": 'Posting expired: the page says "{posting_expired}"',
+    "thin_content": (
+        "Thin content: only {words:,} words were found. The page may be empty, an error "
+        "page, or need a login or interaction."
+    ),
+    # A long PDF is read a window of pages at a time; the rest needs another request.
+    "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were {read}{why}",
+    # Recognised text misreads characters a text layer never would; say which pages it is.
+    "pdf_ocr": (
+        "OCR text: {ocr_pages} read had no usable text layer, so their text was recognised "
+        "from the page image on this machine and may misread characters, numbers and names. "
+        "Their page comments are marked (OCR)."
+    ),
+    # A copy read instead of the page must never pass for a live read (docs/DESIGN.md 5).
+    "archived_copy": (
+        "Archived copy, not the live page: the page {original_state}, so this is the "
+        "Internet Archive's capture of {archived_at}. It may be out of date."
+    ),
+    "open_copy": (
+        "Open copy: the page {original_state}, so this is an open-access copy of the same "
+        "work ({identifier}{version}). Its text may differ from the publisher's version."
+    ),
+    # The page as served, read because its scripts drew an error screen (served_html.py).
+    "script_error_screen": (
+        "Chrome showed an error screen once the page's scripts ran ({error_screen}). This is "
+        "the page as the server sent it, read without running its scripts: content they draw "
+        "may be missing."
+    ),
+    # A rescue is the page's markup, not what Chrome would have shown (docs/DESIGN.md 5).
+    "browser_timeout": (
+        "Chrome did not finish this page in time. This is its HTML read over plain HTTP, "
+        "not rendered: content that scripts draw may be missing. {retry_browser}"
+    ),
+}
+
+
+_COPY_VERSIONS = {
+    "submittedVersion": ", the submitted manuscript",
+    "acceptedVersion": ", the accepted manuscript",
+    "publishedVersion": ", the published version",
+}
+
+
+def _copy_fields(meta: dict[str, str]) -> dict[str, object]:
+    return {
+        "original_state": _line(meta.get("original_state", "could not be read")),
+        "archived_at": _line(meta.get("archived_at", "an unknown date")),
+        "identifier": _line(meta.get("identifier", "unknown identifier")),
+        "version": _COPY_VERSIONS.get(meta.get("copy_version", ""), ""),
+    }
+
+
+def _ocr_pages(meta: dict[str, str]) -> str:
+    count = meta.get("pdf_ocr_pages", "")
+    if not count.isdecimal() or len(count) > 12:
+        return "Some pages"
+    return "1 page" if count == "1" else f"{int(count):,} pages"
+
+
+def _fresh(*, outline: bool = False) -> str:
+    if not outline and command() not in {"scrape", "outline"}:
+        return scrape_step("fresh=true", "--fresh")
+    return words("fresh=true", "--fresh")
+
+
+def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
+    meta = doc.meta
+    embedded = not outline and command() not in {"scrape", "outline"}
+    fresh = _fresh(outline=outline)
+    longer = (
+        scrape_step("fresh=true, timeout_s=120", "--fresh --timeout 120")
+        if embedded
+        else words("fresh=true and timeout_s=120", "--fresh --timeout 120")
+    )
+    fields: dict[str, object] = {
+        "words": doc.stats.words,
+        "retry_browser": f"Retry Chrome with {fresh}."
+        if embedded
+        else f"Call again with {fresh} to try Chrome again.",
+        "more_time": (
+            f"Retry with {_fresh(outline=True)}."
+            if outline
+            else f"For a longer fresh read, use {longer}."
+        ),
+        "ocr_pages": _ocr_pages(meta),
+        "error_screen": untrusted_line(meta.get("error_screen", "an error message"), 300),
+        "posting_expired": untrusted_line(meta.get("posting_expired", "it has closed"), 300),
+        # A read with a query searched every page it reached (engine/pdf/reader.py).
+        "read": "searched for the query" if meta.get(PDF_SEARCH) == "true" else "read",
+        **_copy_fields(meta),
+    }
+    if "pdf_partial" not in doc.diagnostics.warnings or not all(
+        0 < len(meta.get(key, "")) <= 12 and meta[key].isdecimal()
+        for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
+    ):
+        return fields | {"first": 0, "last": 0, "total": 0, "why": "."}
+    first, last, total = (
+        int(meta[key]) for key in ("pdf_first_page", "pdf_last_page", "pdf_pages")
+    )
+    if "pdf_time_limit" in doc.diagnostics.warnings:
+        why = "; parsing timed out." if embedded else "; parsing stopped at the time limit."
+        if meta.get("pdf_ocr_pages") == "0":
+            why += " OCR returned text for 0 pages."
+    elif last < total:
+        count = last - first + 1
+        why = (
+            f"; {count:,} pages per read."
+            if embedded
+            else f"; hearth reads at most {count:,} pages per request."
+        )
+    else:
+        why = (
+            f" (from page {first})."
+            if command() not in {"scrape", "outline"}
+            else f" (from {arg('first_page', first)})."
+        )
+    if last < total:
+        if invocation := next_read(first_page=last + 1):
+            fields["next_pages"] = invocation
+        else:
+            step = (
+                arg("first_page", last + 1)
+                if outline or command() in {"scrape", "outline"}
+                else scrape_step(f"first_page={last + 1}", f"--first-page {last + 1}")
+            )
+            why += f" Next: {step}." if embedded else f" Continue with {step}."
+    return fields | {"first": first, "last": last, "total": total, "why": why}
+
+
+def _warning_notes(doc: Document, *, outline: bool = False) -> list[str]:
+    notes = set(doc.diagnostics.warnings)
+    if notes.intersection({"connected_subscription_preview", ABSTRACT_PREVIEW}):
+        notes.discard("possible_paywall")
+    fields = _note_fields(doc, outline=outline)
+    lines = [note.format(**fields) for warning, note in _WARNING_NOTES.items() if warning in notes]
+    for warning in dict.fromkeys(doc.diagnostics.warnings):
+        if warning not in _WARNING_NOTES and (line := explanation(warning)):
+            lines.append(_line(line))
+    lines = [_bounded(line) for line in lines]
+    if step := fields.get("next_pages"):
+        lines.append(f"Next pages: {step}")
+    return lines
+
+
+# A page read without Chrome must say so: scripts and style sheets did not run on it.
+_PLAIN_HTTP_NOTE = (
+    "Read over plain HTTP, not rendered in Chrome: earlier pages on this site read the same "
+    "both ways."
+)
+
+
+def _plain_note(doc: Document, outline: bool) -> str:
+    if outline and doc.cached:
+        return _PLAIN_HTTP_NOTE + f" Refresh with {_fresh(outline=True)}."
+    if not outline and command() == "scrape":
+        return (
+            _PLAIN_HTTP_NOTE
+            + " Pass "
+            + words("browser_http=false", "--no-browser-http")
+            + " to render it."
+        )
+    return _PLAIN_HTTP_NOTE

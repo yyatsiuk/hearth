@@ -225,7 +225,10 @@ def test_mcp_batch_retry_and_pdf_continuation_fit_the_original_notice_widths() -
 def test_literal_hint_options_in_renderers_are_registered_on_their_commands() -> None:
     # Include uncommon validation paths even when the test inputs above do not trigger them.
     renderers = {
-        "output/document reading/timing output/sections": "scrape outline",
+        (
+            "output/document/__init__ output/document/notes output/document/status "
+            "output/document/passages output/reply_text reading/timing output/sections"
+        ): "scrape outline",
         (
             "answers/data/reply answers/data/sdmx_json output/table_hints "
             "engine/adapters/official_view"

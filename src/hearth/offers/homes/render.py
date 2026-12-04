@@ -11,7 +11,7 @@ from hearth.offers.homes.buildings import shown
 from hearth.offers.homes.contracts import Home, HomeQuery, HomeReport
 from hearth.offers.homes.normalize import feature_match
 from hearth.offers.homes.summary import summary_line, usd
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 from hearth.tools.caller import words
 
 _MAX_CHARS = 6000

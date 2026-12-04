@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from hearth.offers.cars.contracts import CALLER_SOURCE, CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.offers.cars.render_text import _source, _text, _value
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 from hearth.tools.caller import words
 
 from .asking_fit import MARKET_CAVEAT
