@@ -18,7 +18,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.search import comparison
 from hearth.search.backend import SearxngBackend, failed_search, failure_outcome
-from hearth.search.forms import EngineOutcome as EngineOutcome
+from hearth.search.forms import EngineOutcome
 from hearth.search.fusion import EngineList
 from hearth.search.health import degraded
 from hearth.search.health import status as search_status
