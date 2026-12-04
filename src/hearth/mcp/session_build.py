@@ -7,9 +7,16 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 from typing import Literal
 
+from mcp.types import Tool
+
 from hearth.config.connected_browser.catalog import hold_layouts
 from hearth.daemon.build import LOADED_BUILD, build_id
-from hearth.mcp.packaged_catalog import declarations, registered_tools
+from hearth.mcp.packaged_catalog import (
+    Declarations,
+    declarations,
+    optional_definitions,
+    registered_tools,
+)
 
 logger = logging.getLogger(__name__)
 type LoadState = Literal["whole", "outdated", "not loaded"]
@@ -19,28 +26,39 @@ def install_changed() -> bool:
     return build_id() != LOADED_BUILD
 
 
-def hold_catalog(*, retry: bool = False) -> None:
+def hold_catalog(*, retry: bool = False) -> Declarations | None:
     # Data-only edits don't move the build ID. Each reader caches a successful hold.
     failures: list[str] = []
-    for filename, read in (("catalog.json", declarations), ("shops.toml", hold_layouts)):
+
+    def hold[T](filename: str, read: Callable[[], T]) -> T | None:
         try:
-            read()
+            return read()
         except Exception as exc:
             failures.append(f"{filename} ({type(exc).__name__})")
+            return None
+
+    data = hold("catalog.json", declarations)
+    hold("shops.toml", hold_layouts)
     if failures:
         logger.log(
             logging.WARNING if retry else logging.DEBUG,
             "Could not hold packaged client data: %s",
             ", ".join(failures),
         )
+    return data
 
 
-def _load_discovery() -> None:
+def _discover_tools() -> tuple[Tool, ...]:
     try:
-        registered_tools()
-        from hearth.daemon.client import catalog_once  # noqa: F401, PLC0415
+        registrations = registered_tools()
     finally:
-        hold_catalog(retry=True)
+        data = hold_catalog(retry=True)
+    return optional_definitions(data, registrations) if data is not None else ()
+
+
+def _load_transport() -> None:
+    from hearth.daemon.client import catalog_once  # noqa: F401, PLC0415
+    from hearth.tools.catalog import finish_catalog  # noqa: F401, PLC0415
 
 
 def _load_client() -> None:
@@ -71,9 +89,18 @@ def _checked_load(load: Callable[[], None]) -> LoadState:
 
 class SessionBuild:
     def __init__(self) -> None:
+        self.optional: tuple[Tool, ...] | Exception = ()
         self._lock = Lock()
         self._discovery: Future[LoadState] | None = None
         self._future: Future[LoadState] | None = None
+
+    def _load_discovery(self) -> None:
+        try:
+            self.optional = _discover_tools()
+        except Exception as exc:
+            self.optional = exc
+            raise
+        _load_transport()
 
     @staticmethod
     def _finish(discovery: Future[LoadState]) -> LoadState:
@@ -85,15 +112,14 @@ class SessionBuild:
         with self._lock:
             if self._future is None:
                 worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hearth-client-load")
-                self._discovery = worker.submit(_checked_load, _load_discovery)
+                self._discovery = worker.submit(_checked_load, self._load_discovery)
                 self._future = worker.submit(self._finish, self._discovery)
                 worker.shutdown(wait=False)
             return self._future
 
-    async def discovery_ready(self) -> bool:
+    async def discovery_state(self) -> LoadState:
         # Both the optional registrations and the catalog transport need a verified load.
         load = self.start()
-        if load.done() and load.result() == "outdated":
-            return False
         assert self._discovery is not None  # Both stages were submitted together.
-        return await asyncio.shield(asyncio.wrap_future(self._discovery)) == "whole"
+        state = await asyncio.shield(asyncio.wrap_future(self._discovery))
+        return "outdated" if load.done() and load.result() == "outdated" else state

@@ -111,7 +111,7 @@ async def test_socket_list_during_loading_uses_only_a_verified_transport(
         loop.call_soon_threadsafe(started.set)
         assert release.wait(timeout=10)
 
-    monkeypatch.setattr(builds, "_load_discovery", discovery)
+    monkeypatch.setattr(builds, "_load_transport", discovery)
     build.start()
     try:
         await asyncio.wait_for(started.wait(), 10)

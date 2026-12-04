@@ -121,7 +121,7 @@ server.run = lambda *, transport: None
 main()
 """
     modules = _modules_after(code)
-    _check_client(modules, 29, "httpx", "typer", "hearth.registry", "hearth.offers")
+    _check_client(modules, 27, "httpx", "typer", "hearth.registry", "hearth.offers")
 
 
 @pytest.mark.parametrize(

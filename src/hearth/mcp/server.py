@@ -1,8 +1,10 @@
 """Stdio MCP facade. The installed daemon owns tool definitions and finished replies."""
 
+from __future__ import annotations
+
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import Context, MCPServer
@@ -17,9 +19,11 @@ from hearth.config.daemon_paths import paths
 from hearth.mcp.packaged_catalog import builtin_tools, packaged_catalog
 from hearth.mcp.session_build import SessionBuild, hold_catalog, install_changed
 from hearth.tools.error_text import SESSION_OUTDATED, incomplete_request
-from hearth.tools.reply import ReplyCall, ToolCatalog
 from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 from hearth.tools.sets import ToolSet, instructions
+
+if TYPE_CHECKING:
+    from hearth.tools.reply import ToolCatalog
 
 session_build = SessionBuild()
 _OUTDATED = incomplete_request(SESSION_OUTDATED)
@@ -47,22 +51,23 @@ class _Server(MCPServer[None]):
         self._lowlevel_server.instructions = instructions(tool_set)
 
     async def list_tools(self) -> list[Tool]:
-        ready = await session_build.discovery_ready()
-        try:
-            return await self._list_tools(ready)
-        except (ImportError, ValueError, OSError):
-            if not install_changed():
-                raise
-            if self._seen is not None:
-                return self._listed(self._seen)
+        state = await session_build.discovery_state()
+        if state == "whole" or (state == "not loaded" and not install_changed()):
             try:
-                return builtin_tools(self._tool_set)
+                return await self._list_tools()
             except (ImportError, ValueError, OSError):
-                raise MCPError(code=INTERNAL_ERROR, message=_OUTDATED) from None
-
-    async def _list_tools(self, ready: bool) -> list[Tool]:
+                if not install_changed():
+                    raise
+        if self._seen is not None:
+            return self._listed(self._seen)
         try:
-            if ready and paths().socket.exists():
+            return builtin_tools(self._tool_set)
+        except (ImportError, ValueError, OSError):
+            raise MCPError(code=INTERNAL_ERROR, message=_OUTDATED) from None
+
+    async def _list_tools(self) -> list[Tool]:
+        try:
+            if paths().socket.exists():
                 # A list may query a running daemon but never starts one.
                 from hearth.daemon.client import catalog_once  # noqa: PLC0415
 
@@ -72,7 +77,10 @@ class _Server(MCPServer[None]):
         except ImportError:
             if not install_changed():
                 raise
-        return self._listed(packaged_catalog(self._tool_set, include_optional=ready))
+        optional = session_build.optional
+        if isinstance(optional, Exception):
+            raise optional
+        return self._listed(packaged_catalog(self._tool_set, optional=optional))
 
     def _listed(self, catalog: ToolCatalog) -> list[Tool]:
         tools = [Tool.model_validate(item) for item in catalog.tools]
@@ -95,6 +103,7 @@ class _Server(MCPServer[None]):
     async def _reply(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         try:
             from hearth.daemon.one_shot import reply_once  # noqa: PLC0415
+            from hearth.tools.reply import ReplyCall  # noqa: PLC0415
 
             reply = await reply_once(
                 name, ReplyCall(cwd=str(Path.cwd()), arguments=arguments, tool_set=self._tool_set)

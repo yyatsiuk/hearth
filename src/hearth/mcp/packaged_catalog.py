@@ -13,12 +13,11 @@ from mcp.types import Tool
 
 from hearth.config import Settings
 from hearth.models import Frozen
-from hearth.tools.catalog import finish_catalog
-from hearth.tools.reply import ToolCatalog
 from hearth.tools.sets import ToolSet, listed
 
 if TYPE_CHECKING:
     from hearth.registry import RegisteredTool
+    from hearth.tools.reply import ToolCatalog
 
 CATALOG_FILE = Path(__file__).with_name("catalog.json")
 
@@ -75,15 +74,19 @@ def builtin_tools(tool_set: ToolSet) -> list[Tool]:
     return [tool for tool in declarations().builtins if names is None or tool.name in names]
 
 
-@cache
-def packaged_catalog(tool_set: ToolSet, *, include_optional: bool = True) -> ToolCatalog:
+def optional_definitions(
+    data: Declarations, registrations: tuple[RegisteredTool, ...]
+) -> tuple[Tool, ...]:
+    return tuple(data.optional.get(entry.name) or entry.definition() for entry in registrations)
+
+
+def packaged_catalog(tool_set: ToolSet, *, optional: tuple[Tool, ...] | None = None) -> ToolCatalog:
+    from hearth.tools.catalog import finish_catalog  # noqa: PLC0415 - held in discovery
+
     data = declarations()
+    if optional is None:
+        optional = optional_definitions(data, registered_tools())
     names = listed(tool_set)
-    registrations = registered_tools() if include_optional else ()
-    optional = tuple(
-        data.optional.get(entry.name) or entry.definition()
-        for entry in registrations
-        if names is None or entry.name in names
-    )
+    offers = tuple(tool for tool in optional if names is None or tool.name in names)
     tools = tuple(_configured(tool, data, _settings()) for tool in builtin_tools(tool_set))
-    return finish_catalog(optional + tools)
+    return finish_catalog(offers + tools)
