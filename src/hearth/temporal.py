@@ -4,17 +4,12 @@ import re
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from functools import cache
 from itertools import pairwise
-from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import Document, SearchResult
-from hearth.text.article_datelines import article_date_text
+from hearth.text.article_datelines import PageDatelines, article_date_text, year_first
 from hearth.text.dates import month_number, parse_when, plausible
-
-if TYPE_CHECKING:
-    from hearth.text.page_datelines import PageDatelines
 
 _YEAR = r"(?:19|20)[0-9]{2}"
 _MONTH = (
@@ -149,15 +144,16 @@ def _span(first: str, last: str) -> Period | None:
     return Period(start.first, end.last, f"{start.label} to {end.label}")
 
 
-@cache
-def _datelines() -> "PageDatelines":
-    # Session startup loads the period types; only a page read needs the dateline reader.
-    from hearth.text.page_datelines import PageDatelines, year_first  # noqa: PLC0415
-
-    ranges = _DAY_RANGE, _FULL_RANGE, _YEAR_RANGE
-    dates = year_first(_YEAR, _MONTH, _DAY), _DATE_TOKEN, _YEAR_TOKEN
-    limits = _OPENING_CHARS, _PDF_OPENING_CHARS, _PDF_PAGE
-    return PageDatelines(_LABEL, ranges, dates, limits, _calendar, _span, StatedPeriod, _YearFirst)
+_DATELINES = PageDatelines(
+    _LABEL,
+    (_DAY_RANGE, _FULL_RANGE, _YEAR_RANGE),
+    (year_first(_YEAR, _MONTH, _DAY), _DATE_TOKEN, _YEAR_TOKEN),
+    (_OPENING_CHARS, _PDF_OPENING_CHARS, _PDF_PAGE),
+    _calendar,
+    _span,
+    StatedPeriod,
+    _YearFirst,
+)
 
 
 def _named_period(text: str) -> StatedPeriod | None:
@@ -182,7 +178,7 @@ def _line_dates(
         line = raw.strip(" #*_\t").replace("**", "")
         if line.startswith("|"):
             continue
-        if stated := _datelines().labelled(line, established=established):
+        if stated := _DATELINES.labelled(line, established=established):
             found.setdefault(stated.kind, stated)
         if (index == 0 or re.match(r"^(?:for the |the )?(?:\w+ )?year\b", line, re.I)) and (
             stated := _named_period(line)
@@ -257,7 +253,7 @@ def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
             doc = doc.model_copy(update={"markdown": own})
     dates = _document_dates(doc, header=True, date_headings=False)
     if any(d.kind == "Published" for d in dates) or not (day := permalink_day(doc.final_url)):
-        return _datelines().with_marked_dates(original, dates)
+        return _DATELINES.with_marked_dates(original, dates)
     # Some articles put the byline just outside the main text. Require the article
     # heading, a byline immediately beneath it, and the same day in the landed URL.
     lines = [line.strip() for line in doc.markdown[:_OPENING_CHARS].splitlines() if line.strip()]
@@ -280,7 +276,7 @@ def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
         ):
             dates = (StatedPeriod("Published", day, bounded=False), *dates)
             break
-    return _datelines().with_marked_dates(original, dates)
+    return _DATELINES.with_marked_dates(original, dates)
 
 
 def without_index_dateline(snippet: str) -> str:
@@ -310,7 +306,7 @@ def _closing_dates(markdown: str) -> dict[str, StatedPeriod]:
         line = raw.strip(" #*_\t").replace("**", "")
         # The latest of "Updated" and "Reviewed" is the page's own last date.
         if (
-            (stated := _datelines().labelled(line, established=True))
+            (stated := _DATELINES.labelled(line, established=True))
             and stated.kind != "Effective"
             and (stated.kind not in found or found[stated.kind].period.first < stated.period.first)
         ):
@@ -330,7 +326,7 @@ def document_dates(
     doc: Document, *, header: bool = False, date_headings: bool = True
 ) -> tuple[StatedPeriod, ...]:
     dates = _document_dates(doc, header=header, date_headings=date_headings)
-    return _datelines().with_marked_dates(doc, dates)
+    return _DATELINES.with_marked_dates(doc, dates)
 
 
 def _document_dates(doc: Document, header: bool, date_headings: bool) -> tuple[StatedPeriod, ...]:
@@ -342,7 +338,7 @@ def _document_dates(doc: Document, header: bool, date_headings: bool) -> tuple[S
     heading (2026-11-26).
     """
     pdf = doc.content_type == "pdf"
-    found = _line_dates(doc.title or "", _datelines().opening(doc), pdf=pdf)
+    found = _line_dates(doc.title or "", _DATELINES.opening(doc), pdf=pdf)
     if not pdf:
         # An unlabelled date heading can date the subject (a hearing, a rate table).
         # Search publication windows need a label or publisher metadata.
@@ -371,7 +367,7 @@ def _document_dates(doc: Document, header: bool, date_headings: bool) -> tuple[S
                 found[kind] = StatedPeriod(kind, period, bounded=False)
         elif kind in found and doc.fetched_at.date() < found[kind].period.first - timedelta(days=1):
             del found[kind]
-    return _datelines().resolve(found, doc.fetched_at.date())
+    return _DATELINES.resolve(found, doc.fetched_at.date())
 
 
 _LINK_TARGET = re.compile(r"\]\([^\n)]*\)|https?://[^\s<>]+|<!--.*?-->", re.S)
