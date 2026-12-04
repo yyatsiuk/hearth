@@ -82,9 +82,7 @@ MODIFIED_META = (
     "last-modified",
     "revised",
 )
-# Some publishers repeat the Open Graph namespace on the article's own publication property.
-_OG_PUBLISHED = "og:article:published_time"
-_WANTED_META = frozenset((*PUBLISHED_META, *MODIFIED_META, _OG_PUBLISHED))
+_WANTED_META = frozenset(PUBLISHED_META + MODIFIED_META)
 _MICRODATA_PUBLISHED = (frozenset({"datePublished", "pubdate"}), frozenset({"dateCreated"}))
 _MICRODATA_MODIFIED = (frozenset({"dateModified"}),)
 # Servers that build a page on request send the time of the request as Last-Modified.
@@ -120,10 +118,7 @@ class PageDates:
             "modified_time": self.modified,
             "http_last_modified": self.served,
         }
-        meta = {key: when.text for key, when in found.items() if when is not None}
-        if self.published_from == _OG_PUBLISHED:
-            meta["published_time_source"] = _OG_PUBLISHED
-        return meta
+        return {key: when.text for key, when in found.items() if when is not None}
 
 
 @dataclass(slots=True)
@@ -153,10 +148,9 @@ def _text(node: Element) -> str:
 def _collect(root: Element) -> _Found:
     found = _Found()
     # (node, nearest item scope: None outside any item, True when it is the page's item)
-    pending: list[tuple[Element, bool | None, bool]] = [(root, None, False)]
+    pending: list[tuple[Element, bool | None]] = [(root, None)]
     while pending:
-        node, scope, head = pending.pop()
-        head = head or node.tag == "head"
+        node, scope = pending.pop()
         attrs = node.attrs
         if node is not root and getattr(node, "frame_url", None):
             continue  # an embedded document (an ad, a tweet) states its own dates
@@ -172,14 +166,12 @@ def _collect(root: Element) -> _Found:
         elif node.tag == "time" and "pubdate" in attrs and attrs.get("datetime"):
             found.microdata.append(("pubdate", attrs["datetime"]))
         if node.tag == "meta":  # docs.docker.com marks one tag both ways
-            key = (
-                attrs.get("property") or attrs.get("name") or attrs.get("http-equiv") or ""
-            ).lower()
-            if key in _WANTED_META and (head or key != _OG_PUBLISHED) and attrs.get("content"):
-                found.meta.append((key, attrs["content"]))
+            key = attrs.get("property") or attrs.get("name") or attrs.get("http-equiv") or ""
+            if key.lower() in _WANTED_META and attrs.get("content"):
+                found.meta.append((key.lower(), attrs["content"]))
         if "itemscope" in attrs:
             scope = _page_scope(attrs.get("itemtype", ""))
-        pending.extend((child, scope, head) for child in reversed(node.children))
+        pending.extend((child, scope) for child in reversed(node.children))
     return found
 
 
@@ -316,16 +308,4 @@ def page_dates(
     served = None if modified else _last_modified(headers, read_at)
     if published and served and served.latest < published.earliest:
         served = None
-    if not published:
-        # A card or competing edition cannot establish the current article's publication.
-        tags = [
-            w for key, v in found.meta if key == _OG_PUBLISHED and (w := _plausible(v, read_at))
-        ]
-        if len({w.day for w in tags}) > 1:
-            # Carry the disagreement into visible-field selection even without a publication value.
-            published_from = _OG_PUBLISHED
-        elif tags:
-            day = tags[0]
-            if all(not other or other.latest >= day.earliest for other in (modified, served)):
-                published, published_from = day, _OG_PUBLISHED
     return PageDates(published, modified, served, published_from, modified_from)

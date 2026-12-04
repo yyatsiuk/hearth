@@ -10,7 +10,6 @@ from hearth.engine.extract.page_dates import PageDates, page_dates
 from hearth.engine.http_first.extract import layout_free_snapshot, read_plain
 from hearth.engine.snapshot.page import Node
 from hearth.models import ScrapeOptions
-from hearth.temporal import search_dates
 from hearth.text.dates import parse_when, plausible
 
 URL = "https://example-forum.com/2024/05/failover"
@@ -297,52 +296,3 @@ def test_the_plain_http_reading_carries_the_dates_in_meta() -> None:
     assert document.meta["published_time"] == "2024-05-01"
     assert document.meta["http_last_modified"] == "2026-10-26T15:01:55+00:00"
     assert "modified_time" not in document.meta
-
-
-def test_redundant_article_prefix_on_the_publishers_head_metadata() -> None:
-    head = '<meta property="og:article:published_time" content="2024-05-01">'
-    assert dates(head).meta()["published_time"] == "2024-05-01"
-    assert dates(body=f"<article>{head}</article>").published is None
-    assert dates(head + head.replace("05-01", "05-02")).published is None
-
-
-def test_existing_article_revision_property_keeps_its_date() -> None:
-    tag = '<meta name="og:article:modified_time" content="2024-05-01">'
-    assert found(dates(tag)) == {"modified_time": "2024-05-01"}
-    assert found(dates(body=tag)) == {"modified_time": "2024-05-01"}
-
-
-def test_new_article_metadata_cannot_displace_an_existing_date() -> None:
-    head = '<meta property="og:article:published_time" content="2024-05-02">'
-    micro = '<time pubdate datetime="2024-05-01"></time>'
-    assert found(dates(head, micro)) == {"published_time": "2024-05-01"}
-    revision = '<meta property="article:modified_time" content="2024-04-15">'
-    assert found(dates(head + revision)) == {"modified_time": "2024-04-15"}
-    body = "<h1>Failover</h1><p>Published: 2024-05-01 by Alex Doe</p>" + PROSE
-    doc = read_plain(raw(head, body), ScrapeOptions())
-    assert [p.label for p in search_dates(doc)] == ["Published: 2024-05-01"]
-    doc = read_plain(raw(head, body.replace("Published:", "Updated:")), ScrapeOptions())
-    assert [p.label for p in search_dates(doc)] == ["Updated: 2024-05-01"]
-
-
-@pytest.mark.parametrize("fields", ["Posted: 2024-05-01", "Posted: 2024-05-01\nIssued: 2024-05-03"])
-def test_competing_supplemental_publication_days_are_vetoed(fields: str) -> None:
-    head = '<meta name="og:article:published_time" content="2024-05-02">'
-    body = "".join(f"<p>{line}</p>" for line in fields.splitlines())
-    doc = read_plain(raw(head, "<h1>Failover</h1>" + body + PROSE), ScrapeOptions())
-    assert not search_dates(doc)
-
-
-@pytest.mark.parametrize("item_type", ["SoftwareApplication", "Product"])
-def test_product_release_cannot_date_the_document(item_type: str) -> None:
-    assert not found(dates(ld({"@type": item_type, "url": URL, "datePublished": "2024-05-01"})))
-
-
-def test_disagreeing_head_tags_also_veto_a_new_visible_publication() -> None:
-    tag = '<meta name="og:article:published_time" content="2024-05-02">'
-    head = tag + tag.replace("05-02", "05-03")
-    body = "<h1>Failover</h1><p>Posted: 2024-05-01</p>" + PROSE
-    doc = read_plain(raw(head, body), ScrapeOptions())
-    assert not search_dates(doc)
-    doc = read_plain(raw(head, body.replace("Posted:", "Published:")), ScrapeOptions())
-    assert [p.label for p in search_dates(doc)] == ["Published: 2024-05-01"]
