@@ -47,7 +47,10 @@ async def test_public_page_keeps_loopback_subresources_on_the_relay(
     with serve() as target:
         image = target.url("/image", host="image.localhost")
         frame = target.url("/frame", host="127.0.0.1")
-        async with Engine(settings, gate=gate) as engine, engine._browser_page() as (page, bridge):
+        async with (
+            Engine(settings, gate=gate) as engine,
+            engine.browser_reader.page() as (page, bridge),
+        ):
             await page.route(
                 article,
                 lambda route: route.fulfill(
@@ -165,7 +168,7 @@ async def test_direct_browser_uses_the_gate_resolver(fixture_server: str, origin
                 if not allow:
                     # Exercise the transport even when the engine could refuse early. The
                     # installed relay must refuse this navigation before contacting the origin.
-                    async with engine._browser_page() as context:
+                    async with engine.browser_reader.page() as context:
                         page, bridge = context[0], context[1]
                         assert bridge is not None, "public browser has no address-pinning relay"
                         try:

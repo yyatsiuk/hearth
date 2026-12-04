@@ -10,21 +10,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import date
-from functools import partial
 from urllib.parse import urlsplit
 
 import httpx
-from playwright.async_api import Error, Page, ProxySettings
+from playwright.async_api import Error
 
 from hearth.cache.store import SQLiteCache, deadline_limited_block
 from hearth.changes.models import ChangesReport, Target
-from hearth.config import Settings, paths
-from hearth.egress.bridge import ProxyBridge
+from hearth.config import Settings
 from hearth.egress.context import (
     RouteTrace,
     route_partition,
     route_scope,
-    routing_active,
 )
 from hearth.egress.errors import (
     EgressUnavailable,
@@ -43,19 +40,11 @@ from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.archive import routes as recovery
-from hearth.engine.browser.ad_hosts import listed_hosts
-from hearth.engine.browser.ad_notice import ad_block_notice
 from hearth.engine.browser.attachments import PendingAttachments
-from hearth.engine.browser.diagrams import svg_labels
 from hearth.engine.browser.driver import ChromeManager
-from hearth.engine.browser.fetch import BrowserFetch
-from hearth.engine.browser.navigation_check import PendingCheck, navigate
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.passes import HOME_PASSES, PassStore
-from hearth.engine.browser.queue import BrowserQueue
-from hearth.engine.browser.settle import settle
-from hearth.engine.browser.shots import capture_shots, render_shots
-from hearth.engine.browser.tables import capture_table_rows
+from hearth.engine.browser.reader import BrowserReader
 from hearth.engine.challenge.controller import (
     BrowserRecovery,
     failed_recovery,
@@ -70,8 +59,6 @@ from hearth.engine.direct import api_data
 from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.direct.resources import from_raw
-from hearth.engine.direct.served_html import read_served
-from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
@@ -80,12 +67,9 @@ from hearth.engine.ladder import outcomes
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.ladder.recent_checks import RecentChecks, recent_checks
 from hearth.engine.ladder.recent_failures import RecentFailures
-from hearth.engine.ladder.refusal_exit import read_at_once
 from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.ladder.signed_in import MET_CHECK, BulkAfterCheck, after_check, noted
-from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.result import ScrapeResult
-from hearth.engine.snapshot.page import capture
 from hearth.engine.table.read import (
     fetch_table,
     needs_source,
@@ -101,13 +85,11 @@ from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.reading.focus import PDF_SEARCH, current_focus, table_export, table_url
 from hearth.reading.request_budget import (
     RequestBudget,
-    check_host_pause,
-    current_budget,
     request_deadline,
 )
 from hearth.reading.steps import finish_read, note_pacing, read_steps, step, timed
 from hearth.reading.timing import ReadTiming
-from hearth.registry import PageReadings, before_snapshot, observe_session
+from hearth.registry import before_snapshot, observe_session
 from hearth.request_context import (
     copies_allowed,
     copy_host_scope,
@@ -170,6 +152,8 @@ class Engine:
         gate: Gatekeeper | None = None,
         fallback: FallbackProvider | None = None,
         passes: PassStore | None = HOME_PASSES,
+        unlock_available: bool | None = None,
+        browser: ChromeManager | None = None,
     ) -> None:
         self.settings = settings or Settings()
         # Cookies a person's passed check left behind (`hearth unlock`); None disables them.
@@ -177,6 +161,8 @@ class Engine:
         # Unlock opens real Chrome on macOS; a pass from it does not fit a headless reader.
         self.unlock_available = (
             sys.platform == "darwin" and self.settings.browser.mode != "headless"
+            if unlock_available is None
+            else unlock_available
         )
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
         self._owns_cache = cache is None
@@ -187,9 +173,12 @@ class Engine:
         # Timeouts and resets of an address, answered for two minutes (recent_failures.py).
         self._failures = RecentFailures()
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
-        self._browser_queue = BrowserQueue()
         self._attachments = PendingAttachments()
-        self.browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
+        self.browser = (
+            browser
+            if browser is not None
+            else ChromeManager(self.settings.browser, slots=slots, proxied=True)
+        )
         self.direct = DirectClient(self.gate)
         # Each table worker may use 256 MiB. A batch can name a hundred files.
         self._table_slots = asyncio.Semaphore(2)
@@ -201,15 +190,20 @@ class Engine:
         self._recovery = BrowserRecovery(self.settings, self.gate, slots)
         self._browser_http = BrowserHTTP(self.settings, self.gate)
         self._public_html = PublicHTMLHTTP(self._browser_http, self.passes)
+        self.browser_reader = BrowserReader(
+            self.settings,
+            self.gate,
+            self.browser,
+            self._attachments,
+            self.passes,
+            unlock_available=self.unlock_available,
+            observe_session=observe_session,
+            before_snapshot=before_snapshot,
+        )
         # Plain HTTP for hosts whose pages read the same as in the browser ([http_first]).
         self.http_first = HTTPFirst(
-            self.settings, self.gate, self._browser_http, self.passes, self._background_browser
+            self.settings, self.gate, self._browser_http, self.passes, self.browser_reader.compare
         )
-
-    @property
-    def ad_hosts(self) -> frozenset[str]:
-        """Each page gets the current list and keeps it for that navigation."""
-        return listed_hosts() if self.settings.ad_blocking.enabled else frozenset()
 
     async def __aenter__(self) -> Engine:
         return self
@@ -668,7 +662,7 @@ class Engine:
             if adapted is not None:
                 return adapted.result
             raise ValueError("The public recall adapter returned no response")
-        return await self._browser_scrape(url, options, deadline)
+        return await self.browser_reader.read(url, options, deadline)
 
     async def _page_or_copy(
         self,
@@ -1081,7 +1075,7 @@ class Engine:
             try:
                 result = await timed(
                     "render",
-                    self._browser_scrape(
+                    self.browser_reader.read(
                         url,
                         options,
                         deadline,
@@ -1120,7 +1114,7 @@ class Engine:
         adapter_deadline = time.monotonic() + seconds
 
         async def browser_bytes(endpoint: str) -> RawResource:
-            result = await self._browser_scrape(endpoint, options, adapter_deadline)
+            result = await self.browser_reader.read(endpoint, options, adapter_deadline)
             if result.raw is None:
                 raise ValueError("Adapter JSON endpoint returned HTML or a block")
             return result.raw
@@ -1176,326 +1170,3 @@ class Engine:
                 ScrapeResult(document.model_copy(update={"tier": "adapter"})),
                 endpoint_failed=True,
             )
-
-    async def _browser_scrape(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        *,
-        use_passes: bool = False,
-        prefetched: RawResource | None = None,
-    ) -> ScrapeResult:
-        # Before reserving Chrome, check the navigation that would contact this host.
-        # A prefetched response is already in hand; any subsequent hop checks at dispatch.
-        if prefetched is None:
-            check_host_pause(self.gate, url, deadline)
-        attempt = partial(
-            self._browser_attempt,
-            url,
-            options,
-            deadline,
-            use_passes=use_passes,
-            prefetched=prefetched,
-        )
-        result = await attempt(ad_hosts=self.ad_hosts)
-        if original_redirect.get() is not None or ad_block_notice(result.document) is None:
-            return result
-        # The page answered its refused ads by withholding its text: that thin reading is a
-        # wall, not the page. Read it once more with every request, within the same deadline;
-        # that reading is the reply (docs/DESIGN.md section 5, Ad hosts).
-        log.info("Ad-block notice instead of the page; reading it again with ads")
-        retried = await attempt(ad_hosts=frozenset())
-        document = retried.document.model_copy(
-            update={"meta": {**retried.document.meta, "ad_block_notice": "read again with ads"}}
-        )
-        return replace(retried, document=document)
-
-    async def _browser_attempt(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        *,
-        use_passes: bool,
-        prefetched: RawResource | None,
-        ad_hosts: frozenset[str],
-    ) -> ScrapeResult:
-        budget = current_budget.get()
-        host = (urlsplit(url).hostname or "").rstrip(".")
-        paced = bool(host and current_job.get() == "batch" and prefetched is None)
-        async with (
-            self._browser_queue.turn(host) if paced else nullcontext() as release_turn,
-            self._browser_page() as (page, proxy),
-            BrowserFetch(
-                page,
-                self.gate,
-                url,
-                budget=budget,
-                proxy=proxy,
-                abort=partial(self.browser.abort, page.context.browser),
-                attachments=self._attachments,
-                prefetched=prefetched,
-                ad_hosts=ad_hosts,
-                release_turn=release_turn,
-            ) as reader,
-        ):
-            # A pass was made from this machine's own address in real Chrome; a relayed or
-            # headless read can differ. The local pinning relay on a direct route keeps it here.
-            if use_passes and self.unlock_available and not routing_active(self.gate):
-                used = await self.passes.apply(page.context, url)
-            else:
-                used = ()
-            observed = (
-                observe_session(reader.session, url)
-                if not used and original_redirect.get() is None
-                else None
-            )
-            result = await self._read_page(
-                page, reader, url, options, deadline, public=not used, observed=observed
-            )
-            block = result.document.block
-            if block and block.kind == "not_rendered":
-                # An exception elsewhere on a readable page does not invalidate the reading.
-                errors = await page.page_errors(filter="since-navigation")
-                if errors and (message := " ".join(str(errors[0]).split())[:240]):
-                    block = block.model_copy(
-                        update={"evidence": f"{block.evidence} Page script: {message}"}
-                    )
-                    result = replace(
-                        result, document=result.document.model_copy(update={"block": block})
-                    )
-            if observed and result.snapshot:
-                document = await observed.enrich(
-                    result.document, result.snapshot, request_deadline(deadline)
-                )
-                result = replace(result, document=document)
-            if (
-                prefetched
-                and reader.rendered_prefetch
-                and result.document.final_url == prefetched.final_url
-            ):
-                document = result.document.model_copy(
-                    update={
-                        "meta": {
-                            **result.document.meta,
-                            "html_source": "http_rendered",
-                            "public_http": "true",
-                        }
-                    }
-                )
-                result = replace(result, document=document, raw=prefetched if document.ok else None)
-            if used:
-                settled = await self.passes.settle(page.context, used, url, result.document)
-                result = replace(result, document=settled)
-            return result
-
-    async def _read_page(  # noqa: PLR0912, PLR0915 - ordered navigation, capture, checks
-        self,
-        page: Page,
-        reader: BrowserFetch,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        *,
-        public: bool,
-        observed: PageReadings | None,
-    ) -> ScrapeResult:
-        budget = current_budget.get()
-        navigation_start = budget.active_s if budget else time.monotonic()
-        response = None
-        # Kept back to capture the page as it stands when its time runs out (still_loading.py).
-        reserve = reserve_s(options.budget_s)
-        try:
-            timeout_ms = (
-                0
-                if budget and budget.exclude_queue
-                else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
-            )
-            response = await in_time(
-                navigate(page, reader, url, options, timeout_ms),
-                lambda: request_deadline(deadline),
-                reserve,
-            )
-        except Late:
-            return await self._as_it_stands(page, reader, url, options, deadline, navigation_start)
-        except Error as exc:
-            if failure := (
-                reader.failure or reader.connection_refusal(exc) or reader.client_block(exc)
-            ):
-                raise failure from exc
-            if reader.raw is None:
-                raise
-        reader.navigation_done()
-        navigation_ms = int(
-            ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
-        )
-        if isinstance(response, PendingCheck):
-            return ScrapeResult(response.observed(reader, navigation_ms), response.snapshot)
-        if reader.raw:
-            document = reader.original_refusal() or await asyncio.to_thread(
-                from_raw,
-                reader.raw,
-                deadline=request_deadline(deadline),
-                first_page=options.first_page,
-            )
-            if document is not None:
-                reader.observe(document)
-                if not public and document.meta.get("workbook"):
-                    # Use the bytes in this call only when the browser carried a pass.
-                    document = document.model_copy(
-                        update={"meta": {**document.meta, "workbook": "session"}}
-                    )
-                return ScrapeResult(document.model_copy(update={"tier": "browser"}), raw=reader.raw)
-            raise ValueError("HTML attachment cannot be rendered without a page navigation")
-        if (refusal := await read_at_once(page, reader, url, response, options)) is not None:
-            # The response is itself the refusal: nothing to wait out (refusal_exit.py).
-            return ScrapeResult(refusal.observed(reader, navigation_ms), refusal.snapshot)
-        for attempt in range(2):
-            try:
-                settled = await timed(
-                    "settling",
-                    settle(
-                        page,
-                        self.settings.settle,
-                        # Leave time to capture the observed shell if it stays pending.
-                        deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
-                        wait_for=options.wait_for,
-                        mode=options.mode,
-                        glance=glancing.get(),
-                        data_pending=reader.data_pending,
-                    ),
-                )
-                if original_redirect.get() is None:
-                    await before_snapshot(
-                        page, url, request_deadline(deadline), public=public, observed=observed
-                    )
-                snapshot_start = time.monotonic()
-                remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
-                diagrams = await svg_labels(page, page.url, remaining_ms / 4)
-                snapshot = await capture(
-                    page,
-                    url,
-                    response,
-                    seen_visible=settled.visible_nodes,
-                    observed_articles=settled.articles,
-                    numbers=settled.numbers,
-                    diagrams=diagrams,
-                )
-                snapshot = await capture_table_rows(
-                    page,
-                    snapshot,
-                    self.settings.settle,
-                    request_deadline(deadline),
-                    enabled=public and not glancing.get(),
-                )
-                snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
-                break
-            except Error as exc:
-                # A client-side navigation can replace the DOM during settling (CSDN eval).
-                if attempt or "Execution context was destroyed" not in str(exc):
-                    raise
-                log.debug("Document navigated while settling; observing the replacement")
-                await page.wait_for_load_state(
-                    "domcontentloaded",
-                    timeout=max(1, (request_deadline(deadline) - time.monotonic()) * 1000),
-                )
-        if reader.failure:
-            raise reader.failure
-        if reader.response:
-            snapshot = await asyncio.to_thread(
-                replace, snapshot, http_status=reader.response[0], headers=reader.response[1]
-            )
-        extraction_start = time.monotonic()
-        document = await asyncio.to_thread(
-            from_snapshot,
-            snapshot,
-            options,
-            settled.elapsed_ms - settled.scroll_ms,
-            page_hooks=public,
-        )
-        extraction_ms = int((time.monotonic() - extraction_start) * 1000)
-        document = document.model_copy(
-            update={
-                "meta": {**document.meta, **reader.ad_block.meta()},
-                "diagnostics": document.diagnostics.model_copy(
-                    update={
-                        "navigation_ms": navigation_ms,
-                        "scroll_ms": settled.scroll_ms,
-                        "snapshot_ms": snapshot_ms,
-                        "extraction_ms": extraction_ms,
-                        "closed_child_targets": reader.closed_child_targets,
-                        "connected_ip_version": reader.connected_ip_version,
-                        "warnings": document.diagnostics.warnings
-                        + (("virtualized_content_limit",) if settled.articles.truncated else ())
-                        + settled.growth.warnings(document.stats.words),
-                    }
-                ),
-            }
-        )
-        # The page's scripts drew an error screen over a response that held the page
-        # (article-medium-airbnb): read that response (served_html.py).
-        # Chrome already holds the body; 3 s bounds a renderer that does not answer.
-        seconds = min(3.0, request_deadline(deadline) - time.monotonic() - 0.5)
-        served = (
-            await read_served(response, snapshot, document, options, seconds)
-            if response is not None and original_redirect.get() is None
-            else None
-        )
-        if served is not None:
-            document = served[0]
-        if options.screenshots:
-            budget_s = (request_deadline(deadline) - time.monotonic()) / 2
-            shots = await capture_shots(page, url, paths().home, budget_s)
-            document = document.model_copy(
-                update={"markdown": document.markdown + render_shots(shots)}
-            )
-        reader.observe(document)
-        return ScrapeResult(document, snapshot, raw=served[1] if served else None)
-
-    @staticmethod
-    async def _as_it_stands(
-        page: Page,
-        reader: BrowserFetch,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        navigation_start: float,
-    ) -> ScrapeResult:
-        """The deadline nears and the page is still loading: read it as it is now."""
-        reader.navigation_done()
-        budget = current_budget.get()
-        navigation_ms = int(
-            ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
-        )
-        document, snapshot = await read_as_it_stands(
-            page, reader, url, options, lambda: request_deadline(deadline)
-        )
-        # It did not finish in time: its host is paced as after a timeout.
-        reader.ran_out_of_time()
-        diagnostics = document.diagnostics.model_copy(update={"navigation_ms": navigation_ms})
-        return ScrapeResult(document.model_copy(update={"diagnostics": diagnostics}), snapshot)
-
-    async def _background_browser(self, url: str, options: ScrapeOptions) -> Document:
-        """A browser read outside any request: an HTTP-first spot check."""
-        async with (
-            self.operation(),
-            RequestBudget(options.budget_s, exclude_queue=False) as budget,
-        ):
-            return (await self._browser_scrape(url, options, budget.deadline)).document
-
-    @asynccontextmanager
-    async def _browser_page(self) -> AsyncIterator[tuple[Page, ProxyBridge]]:
-        # The relay connects to the admitted IP. Even a direct read must not let Chrome
-        # resolve the name again between policy admission and opening the socket.
-        direct_only = original_redirect.get() is not None or not routing_active(self.gate)
-        async with ProxyBridge(self.gate, direct_only=direct_only) as bridge:
-            config = bridge.proxy
-            proxy = ProxySettings(
-                server=config["server"],
-                username=config["username"],
-                password=config["password"],
-                bypass=config["bypass"],
-            )
-            async with self.browser.page(proxy=proxy) as page:
-                yield page, bridge

@@ -14,6 +14,7 @@ import pytest
 from hearth.config import Settings
 from hearth.daemon import scrape_call as reads
 from hearth.daemon.scrape_call import _document_fields, batch_fields
+from hearth.engine.browser.reader import BrowserReader
 from hearth.engine.result import ScrapeResult
 from hearth.engine.router import Engine
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
@@ -106,7 +107,7 @@ def test_short_read_and_commit_appear_in_json_at_millisecond_precision() -> None
 class Timed(Engine):
     """A refused render, then a copy lookup that finds nothing; each takes a moment."""
 
-    async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+    async def render(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
         await asyncio.sleep(0.2)
         return ScrapeResult(wall(url))
 
@@ -118,6 +119,7 @@ class Timed(Engine):
 async def test_a_read_carries_its_steps_and_a_slow_failure_states_them() -> None:
     settings = Settings(http_first={"enabled": False}, browser_recovery={"enabled": False})
     async with Timed(settings, cache=NullCache(), gate=SchemeGate(), passes=None) as engine:
+        engine.browser_reader.read = engine.render  # type: ignore[method-assign]
         doc = await engine.scrape(URL, ScrapeOptions(fresh=True))
     steps = read_steps.decoded(doc.meta)
     assert steps.keys() >= {"render", "copy"}
@@ -155,7 +157,7 @@ async def test_cache_commit_and_reuse_time_this_read(monkeypatch: pytest.MonkeyP
         return ScrapeResult(page)
 
     cache = Cache()
-    monkeypatch.setattr(Engine, "_browser_scrape", render)
+    monkeypatch.setattr(BrowserReader, "read", render)
     settings = Settings(http_first={"enabled": False})
     async with Engine(settings, cache=cache, gate=SchemeGate(), passes=None) as engine:
         fresh = await engine.scrape(URL, ScrapeOptions(fresh=True))

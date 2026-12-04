@@ -82,7 +82,7 @@ async def main() -> None:
         seed_refusals(root, source)
         logger.info("Starting %s; existing refusals reused, never retried", label)
         experiment = (
-            patch("hearth.engine.router.BrowserFetch", MediaFilterProbe)
+            patch("hearth.engine.browser.reader.BrowserFetch", MediaFilterProbe)
             if enabled
             else nullcontext()
         )

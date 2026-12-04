@@ -266,8 +266,7 @@ async def benchmark(home: Path) -> dict[str, object]:
     reader = SiteReader(gate=gate)
     browser = ObservedChrome(settings.browser)
     try:
-        async with Engine(settings, gate=gate) as engine:
-            engine.browser = browser
+        async with Engine(settings, gate=gate, browser=browser) as engine:
             async with browser.page():
                 pass  # Warm only owned Chrome; no remote request or scheduler warmup.
             started = time.monotonic()

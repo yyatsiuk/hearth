@@ -44,8 +44,7 @@ async def test_cancellation_during_cache_write_retains_the_replacement(
         await asyncio.Future()
 
     timing.retain_refusal = retain
-    async with Engine(gate=SchemeGate(), passes=None) as engine:
-        engine.unlock_available = False
+    async with Engine(gate=SchemeGate(), passes=None, unlock_available=False) as engine:
         monkeypatch.setattr(engine, "_ladder", AsyncMock(return_value=ScrapeResult(public)))
         cache_write = AsyncMock(side_effect=put)
         monkeypatch.setattr(engine.cache, "put", cache_write)

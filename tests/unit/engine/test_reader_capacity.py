@@ -18,6 +18,7 @@ from hearth.engine.router import Engine
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission
 from hearth.request_context import host_place
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.test_host_order import Place
 
@@ -44,7 +45,7 @@ async def test_extensionless_api_json_uses_direct_reader(monkeypatch: pytest.Mon
         engine._api_data.client = DirectClient(
             engine.gate, transport=httpx.MockTransport(answer), public_html=True, data_only=True
         )
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         result = await engine.scrape(URL, ScrapeOptions(fresh=True, fallback=False))
     assert result.ok and result.tier == "direct"
     assert result.content_type == "json" and result.markdown == '{"latest":42}'
@@ -155,7 +156,7 @@ async def test_api_probe_leaves_redirects_and_browser_override_to_chrome(
         engine._api_data.client = DirectClient(
             engine.gate, transport=httpx.MockTransport(answer), public_html=True, data_only=True
         )
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         redirected = await engine.scrape(URL, ScrapeOptions(fresh=True, fallback=False))
         forced = await engine.scrape(
             URL, ScrapeOptions(fresh=True, fallback=False, browser_http=False)
@@ -207,6 +208,6 @@ async def test_paced_api_does_not_fall_back_while_waiting_for_dispatch(
             public_html=True,
             data_only=True,
         )
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         result = await engine.scrape(URL, ScrapeOptions(fresh=True, fallback=False, timeout_s=1))
     assert result.ok and result.tier == "direct"
