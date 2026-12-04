@@ -5,7 +5,7 @@ import pytest
 
 from hearth.config import SearchSettings
 from hearth.models import EngineHealth, SearchOptions, SearchResponse, SearchResult, TimeRange
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.listing_filters import (
     final_filter_notes,
     restrict_time,
@@ -46,7 +46,7 @@ async def test_window_uses_page_dates_and_counts_undated_and_old_pages(deep: boo
         }
         for name in ("old", "undated", "recent", "updated", "event", "blocked")
     ]
-    old, undated, recent, updated, event, _ = (row["url"] for row in rows)
+    old, undated, recent, updated, event, blocked = (row["url"] for row in rows)
     rows[1]["content"] = f"Published: {today}\nPage dates: Updated: {today}"
     engine = FakeEngine(
         {
@@ -69,31 +69,69 @@ async def test_window_uses_page_dates_and_counts_undated_and_old_pages(deep: boo
         reply = await client.search(
             "news", SearchOptions(engines="one", time_range="week", deep=deep)
         )
-        assert [r.url for r in reply.results] == [recent, updated]
+        # Dated pages first, then the three that could not be dated, in rank order.
+        assert [r.url for r in reply.results] == [recent, updated, undated, event, blocked]
         assert reply.results[0].published == today and reply.results[1].published is None
         assert f"Updated: {today}" in render_search(reply)
-        assert "3 results without a verified page date" in render_search(reply)
-        assert "1 result" in render_search(reply) and "outside" in render_search(reply)
+        text = render_search(reply)
+        assert "2 results have a page date inside" in text
+        assert "3 results could not be dated and follow them." in text
+        assert "1 result was dropped for a page date outside" in text
+        # The engine's date is named on the unconfirmed ones but dates none of them.
+        note = f"Time window: date not confirmed on the page; the search engine's date is {today}."
+        assert text.count(note) == 3
+        assert all(r.published is None for r in reply.results[2:])
         assert sorted(engine.visited) == sorted(r["url"] for r in rows)
     finally:
         await client.close()
+
+
+async def test_scrape_top_reads_the_first_page_inside_the_time_window() -> None:
+    old, recent = "https://example.org/old", "https://example.org/recent"
+    today = datetime.now(UTC).date().isoformat()
+    engine = FakeEngine(
+        {
+            old: page(old, text="Published: 2010-01-01"),
+            recent: page(recent, text="Published: " + today),
+        }
+    )
+    rows = [{"url": old}, {"url": recent}]
+    client = SearxngClient(
+        engine=engine,
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"results": rows})),
+    )
+    try:
+        response = await client.search(
+            "news", SearchOptions(engines="one", time_range="week", scrape_top=1, max_results=1)
+        )
+    finally:
+        await client.close()
+    assert [row.url for row in response.results] == [recent]
+    # Both pages are glanced at for dates. Only the surviving result gets a full read.
+    assert engine.visited == [old, recent, recent]
 
 
 def test_related_story_datelines_do_not_date_the_article() -> None:
     url = "https://example.org/older"
     card = "[New article](https://example.org/new-article)\n\nPublished: November 28, 2026"
     row = SearchResult(title="An older article", url=url)
-    for sidebar, meta, reason in (
-        ("## Related stories\n\n" + card, {"published_time": "2020-03-07"}, "outside"),
-        ("## Related stories\n\n" + card, {}, "without a verified page date"),
-        (card, {}, "without a verified page date"),
+    for sidebar, meta, dropped in (
+        ("## Related stories\n\n" + card, {"published_time": "2020-03-07"}, True),
+        ("## Related stories\n\n" + card, {}, False),
+        (card, {}, False),
     ):
         doc = page(url, text="An older article\n\n" + sidebar).model_copy(
             update={"title": row.title, "meta": meta}
         )
         kept, notes = restrict_time((row,), "month", {url: doc}, today=date(2026, 12, 1))
-        assert not kept
-        assert len(notes) == 1 and reason in notes[0]
+        # A sidebar date never dates the page: a page dated outside is dropped, any other
+        # is kept after the dated ones with its date unconfirmed and never labelled.
+        assert len(notes) == 1
+        if dropped:
+            assert not kept and "dropped for a page date outside" in notes[0]
+        else:
+            assert [r.published for r in kept] == [None] and "could not be dated" in notes[0]
+            assert "date not confirmed on the page" in kept[0].snippet
 
     footer = "## About this page\n\nPublished: November 29, 2026"
     doc = page(url, text="## Related stories\n\n" + card + "\n\n" + footer).model_copy(
@@ -146,6 +184,8 @@ async def test_site_words_ignore_operator_numbers_and_match_the_visible_listing(
 
 async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None:
     async def backend(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/config":
+            return httpx.Response(200, json={"engines": []})
         q = req.url.params["q"]
         item = next(color for color in ("Red", "Green", "Blue") if color in q)
         return httpx.Response(
@@ -175,7 +215,11 @@ async def test_comparison_counts_expired_shared_pages_once_and_refills() -> None
             SearchOptions(engines="one", max_results=3, time_range="day", site="example.org"),
         )
         assert [r.title for r in response.results] == ["Red", "Green", "Blue"]
-        assert len(response.warnings) == 1 and "Dropped 1 result" in response.warnings[0]
+        # The engine's 2010 date is not evidence about the page and the page is not
+        # readable, so the shared page is kept after the three dated ones, counted once.
+        assert len(response.warnings) == 2
+        assert response.warnings[1] == "1 result could not be dated and follows them."
+        assert "3 results have a page date inside" in response.warnings[0]
         assert sorted(engine.visited) == sorted([*addresses, "https://example.org/old"])
     finally:
         await client.close()

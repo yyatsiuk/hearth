@@ -14,7 +14,7 @@ from hearth.config import SearchSettings
 from hearth.daemon.tool_registry import catalog
 from hearth.mcp import server as mcp_server
 from hearth.models import SearchOptions, SearchResponse
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.parsing import engine_language
 from hearth.tools.reply import Reply, ReplyCall
 from hearth.tools.requests import SearchRequest

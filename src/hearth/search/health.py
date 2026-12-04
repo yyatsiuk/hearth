@@ -16,6 +16,24 @@ _YANDEX = {"CYRILLIC", "ARABIC", "HEBREW", "GREEK", "DEVANAGARI"}
 SLOW_PREFIX = "slow; stopped waiting after "
 PARTIAL_PREFIX = "incomplete comparison searches: "
 FORM_PARTIAL_PREFIX = "one search form incomplete: "
+UNFILTERED_PREFIX = "asked without the date filter: "
+
+
+def note_unfiltered(
+    health: tuple[EngineHealth, ...], names: frozenset[str]
+) -> tuple[EngineHealth, ...]:
+    """Say, in the health line, which engines were asked without the search's time window.
+
+    An engine that cannot filter by date (SearXNG skips it under a window and answers nothing)
+    is asked without the window; the page-date check then decides what stays. An engine that
+    already carries a worse reason keeps that reason.
+    """
+    return tuple(
+        e.model_copy(update={"reason": UNFILTERED_PREFIX + "it cannot filter by date"})
+        if e.name in names and e.ok and e.reason is None
+        else e
+        for e in health
+    )
 
 
 def engine_choice_note(response: SearchResponse) -> str:

@@ -5,7 +5,7 @@ import httpx
 
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.comparison import comparison_queries
 from hearth.search.health import degraded
 from tests.support.fake_engine import FakeEngine, page
@@ -16,6 +16,8 @@ async def test_explicit_comparison_keeps_each_rows_first_source_and_search_restr
     asked: list[str] = []
 
     def backend(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/config":
+            return httpx.Response(200, json={"engines": []})
         params = request.url.params
         assert params["language"] == "en" and params["time_range"] == "year"
         query = params["q"]

@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
 from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
-from hearth.search.snippet_parts import DATES, split
-from hearth.temporal import search_dates
+from hearth.search.snippet_parts import DATES, WINDOW, split
+from hearth.temporal import search_dates, stated_period
 
 
 def window_start(window: TimeRange, today: date) -> date:
@@ -81,40 +81,75 @@ def restrict_time(
     *,
     today: date | None = None,
 ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
-    """An index date, a subject period or an HTTP cache date cannot date the page."""
+    """Order by the evidence for the window; drop a result only on a page date outside it.
+
+    An index date, a subject period or an HTTP cache date cannot date the page. Results whose
+    page date lies inside the window come first, in rank order. A result whose date could not
+    be confirmed (not read, a failed read, no date on the page, a period that straddles the
+    window) follows them in rank order with a line saying so: a read budget or a page that
+    prints no date is no reason to hide a page that may match.
+    """
     end = today or datetime.now(UTC).date()
     start = window_start(window, end)
-    kept = []
-    unknown = outside = 0
+    inside: list[SearchResult] = []
+    unconfirmed: list[SearchResult] = []
+    outside = 0
     for result in results:
         doc = documents.get(result.url)
         dates = search_dates(doc) if doc and doc.ok else ()
         # A new edit to an old article does not make it newly published. Use a
         # labelled update only if the page has no publication date.
         dated = next((v for v in dates if v.kind in {"Published", "Updated"}), None)
-        if dated is None:
-            unknown += 1
-        elif dated.period.first > end or dated.period.last < start:
+        if dated is not None and (dated.period.first > end or dated.period.last < start):
             outside += 1
-        elif dated.period.first < start or dated.period.last > end:
+        elif dated is None or dated.period.first < start or dated.period.last > end:
             # A bare year that overlaps the week cannot establish the page is from this week.
-            unknown += 1
+            unconfirmed.append(_unconfirmed(result, start, end))
         elif dated.kind == "Published":
-            kept.append(result.model_copy(update={"published": dated.period.label}))
+            inside.append(result.model_copy(update={"published": dated.period.label}))
         else:
             line = DATES + dated.label
             snippet = result.snippet
             if not result.page or split(snippet).dates.partition(" · ")[0] != dated.label:
                 snippet = (snippet + "\n" + line).lstrip()
-            kept.append(result.model_copy(update={"snippet": snippet}))
+            inside.append(result.model_copy(update={"snippet": snippet}))
+    return (*inside, *unconfirmed), _window_notes(
+        len(inside), len(unconfirmed), outside, start, end
+    )
+
+
+def _unconfirmed(result: SearchResult, start: date, end: date) -> SearchResult:
+    """The result, unchanged but for one line: its date was not confirmed on the page.
+
+    The search engine's own date is named only when it falls inside the window. It never
+    moves the result into the dated group.
+    """
+    stated = stated_period(result.engine_date) if result.engine_date else None
+    note = "."
+    if stated and start <= stated.first and stated.last <= end:
+        note = f"; the search engine's date is {stated.label}."
+    snippet = (result.snippet + "\n" + WINDOW + note).lstrip()
+    return result.model_copy(update={"snippet": snippet, "engine_date": None})
+
+
+def _window_notes(
+    inside: int, unconfirmed: int, outside: int, start: date, end: date
+) -> tuple[str, ...]:
+    span = f"{start} to {end} UTC"
     notes = []
-    for count, reason in (
-        (unknown, "without a verified page date in the requested window"),
-        (outside, f"with a page date outside {start} to {end} UTC"),
-    ):
-        if count:
-            notes.append(f"Dropped {count} {'result' if count == 1 else 'results'} {reason}.")
-    return tuple(kept), tuple(notes)
+    if inside:
+        noun = "1 result has a page date" if inside == 1 else f"{inside} results have a page date"
+        notes.append(f"{noun} inside {span}.")
+    if unconfirmed:
+        one = unconfirmed == 1
+        text = "1 result could not be dated" if one else f"{unconfirmed} results could not be dated"
+        if inside:
+            text += f" and {'follows' if one else 'follow'} {'it' if inside == 1 else 'them'}"
+        notes.append(text + ".")
+    if outside:
+        noun = "1 result was" if outside == 1 else f"{outside} results were"
+        notes.append(f"{noun} dropped for a page date outside {span}.")
+    return tuple(notes)
 
 
 def final_filter_notes(response: SearchResponse, options: SearchOptions) -> SearchResponse:

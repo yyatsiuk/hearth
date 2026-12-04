@@ -22,7 +22,7 @@ def main() -> None:
     sets = sys.argv[1:] or list(TOOL_SETS)
     listing = {}
     for name in sets:
-        found = catalog(name)  # type: ignore[arg-type]
+        found = catalog(name)
         listing[name] = {"revision": found.revision, "tools": list(found.tools)}
     json.dump(listing, sys.stdout, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     sys.stdout.write("\n")

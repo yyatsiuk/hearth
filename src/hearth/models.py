@@ -188,6 +188,9 @@ class SearchResult(Frozen):
     engines: tuple[str, ...] = ()
     # Raw daemon clients reject unknown fields. The CLI JSON and the cache opt in below.
     engine_ranks: dict[str, PositiveInt] = Field(default_factory=dict, exclude=True)
+    # The date a search engine attached, kept only while a time window is applied. Never a
+    # page date; the reply shows it, labelled, on a result whose page date is unconfirmed.
+    engine_date: str | None = Field(default=None, exclude=True)
     score: float | None = None
     document: Document | None = None
     # Set by a deep search for the results it read.

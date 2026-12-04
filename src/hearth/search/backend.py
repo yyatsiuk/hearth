@@ -110,6 +110,15 @@ class SearxngBackend:
             return tuple(e for e in explicit if e in installed)
         return config.enabled(options.categories)
 
+    async def cannot_filter_by_date(self, engines: tuple[str, ...]) -> tuple[str, ...]:
+        """The named engines SearXNG reports as unable to filter by date (none if unknown)."""
+        try:
+            config = await self._inventory(fresh=False)
+        except (httpx.HTTPError, ValidationError, ValueError):
+            return ()
+        unable = {e.name for e in config.engines if not e.time_range_support}
+        return tuple(e for e in engines if e in unable)
+
     async def ask(
         self,
         query: str,
@@ -119,6 +128,7 @@ class SearxngBackend:
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
         *,
         deadline: float | None = None,
+        unfiltered: frozenset[str] = frozenset(),
     ) -> tuple[EngineOutcome, ...]:
         """One search is one paced query: a slot and a start, then every engine at once.
 
@@ -136,7 +146,14 @@ class SearxngBackend:
                 await self._pace()
                 tasks = [
                     asyncio.create_task(
-                        self._ask_engine(queries[engine], language, options, engine, disabled)
+                        self._ask_engine(
+                            queries[engine],
+                            language,
+                            options,
+                            engine,
+                            disabled,
+                            windowed=engine not in unfiltered,
+                        )
                     )
                     for engine in engines
                 ]
@@ -227,10 +244,14 @@ class SearxngBackend:
         options: SearchOptions,
         engine: str,
         disabled: tuple[str, ...],
+        *,
+        windowed: bool = True,
     ) -> EngineOutcome:
         params = {"format": "json", "q": query, "pageno": "1", "engines": engine}
         # No categories: SearXNG adds every engine of a named category to an engines= list.
-        optional = {"language": language, "time_range": options.time_range}
+        # An engine that cannot filter by date is asked without the window (SearXNG would
+        # skip it and answer nothing); the page-date check applies to what it returns.
+        optional = {"language": language, "time_range": options.time_range if windowed else None}
         params.update({name: value for name, value in optional.items() if value is not None})
         # A search may have waited behind other searches since it checked the inventory.
         if await self.current_disabled() != disabled:

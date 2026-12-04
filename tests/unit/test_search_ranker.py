@@ -7,8 +7,9 @@ import httpx
 import pytest
 import yaml
 
+from hearth.config import SearchSettings
 from hearth.models import SearchOptions, SearchResult
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.features import PAGE_FEATURES, PageText, listing_features
 from hearth.search.fusion import FusedResult
 from hearth.search.ranker import model_applies, packaged_model, rank
@@ -61,6 +62,31 @@ def test_the_model_reorders_and_equal_scores_keep_the_formulas_order() -> None:
     ordered = rank("retry budget", RESULTS, ENGINES, NONE, model=TITLE_MODEL)
 
     assert names(ordered) == ["second", "first", "third"]
+
+
+async def test_explicitly_disabled_training_engine_keeps_the_formula_order() -> None:
+    query = "retry budget"
+    first = {"url": "https://example.org/guide", "title": "Guide", "content": query}
+    exact = {"url": "https://example.org/retries", "title": query}
+
+    def backend(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/config":
+            return httpx.Response(200, json={"engines": [{"name": name} for name in ENGINES[:2]]})
+        return httpx.Response(200, json={"results": [first, exact]})
+
+    # Both runs ask the same two engines. An intentional opt-out of the third
+    # training engine changes the order even though the listings are identical.
+    for disabled, expected in [((), [exact, first]), (("naver",), [first, exact])]:
+        client = SearxngClient(
+            SearchSettings(disabled_engines=disabled),
+            transport=httpx.MockTransport(backend),
+            model=lambda: TITLE_MODEL,
+        )
+        try:
+            reply = await client.search(query, SearchOptions(engines="yahoo,yandex"))
+        finally:
+            await client.close()
+        assert [r.url for r in reply.results] == [row["url"] for row in expected]
 
 
 @pytest.mark.parametrize("has_plain_result", [False, True])

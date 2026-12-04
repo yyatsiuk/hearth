@@ -17,10 +17,11 @@ from hearth.search.health import (
     FORM_PARTIAL_PREFIX,
     PARTIAL_PREFIX,
     SLOW_PREFIX,
+    UNFILTERED_PREFIX,
     coverage_issues,
     engine_choice_note,
 )
-from hearth.search.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
+from hearth.search.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, WINDOW, split
 from hearth.search.topic import OFF_TOPIC
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
 from hearth.tools.caller import arg, notice_budget, words
@@ -33,7 +34,9 @@ def _health(engine: EngineHealth) -> str:
     if (
         engine.ok
         and engine.reason
-        and engine.reason.startswith((SLOW_PREFIX, PARTIAL_PREFIX, FORM_PARTIAL_PREFIX))
+        and engine.reason.startswith(
+            (SLOW_PREFIX, PARTIAL_PREFIX, FORM_PARTIAL_PREFIX, UNFILTERED_PREFIX)
+        )
     ):
         return f": {_line(engine.reason)}"
     if not engine.ok:
@@ -71,6 +74,9 @@ def _snippet_lines(snippet: str) -> list[str]:
     if parts.dates:
         # A few labels hearth wrote itself (deep.annotate); kept whole.
         lines.append(f"   {DATES}{_line(parts.dates)}")
+    if parts.window:
+        # Written by restrict_time: a fixed sentence and at most one date.
+        lines.append(f"   {WINDOW}{_line(parts.window)}")
     return lines
 
 

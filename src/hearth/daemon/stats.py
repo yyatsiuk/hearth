@@ -58,6 +58,8 @@ class RequestEvent(BaseModel):
     cached: bool = False
     pages: int = 0
     pages_read: int = 0
+    http_status: int | None = None
+    ended: str | None = None
 
     @property
     def is_page_read(self) -> bool:
@@ -91,6 +93,7 @@ class UsageStats(Frozen):
     failed_kinds: dict[str, int] = Field(default_factory=dict)
     refused_kinds: dict[str, int] = Field(default_factory=dict)
     remembered_failures: int = 0
+    ended_before_read: dict[str, int] = Field(default_factory=dict)
     batch_calls: int = 0
     batch_pages: int = 0
     batch_pages_read: int = 0
@@ -155,8 +158,8 @@ def _read_events(path: Path, cutoff: datetime) -> tuple[tuple[RequestEvent, ...]
     return tuple(events), invalid
 
 
-def _kinds(events: Iterable[RequestEvent]) -> dict[str, int]:
-    counts = Counter(e.block_kind or "none" for e in events)
+def _counts(reasons: Iterable[str]) -> dict[str, int]:
+    counts = Counter(reasons)
     return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
 
 
@@ -169,9 +172,14 @@ def _page_fields(events: tuple[RequestEvent, ...]) -> dict[str, object]:
         "page_read": sum(outcome(e.status) == "read" for e in reads),
         "page_refused": len(refused),
         "page_failed": len(failed),
-        "failed_kinds": _kinds(failed),
-        "refused_kinds": _kinds(refused),
+        "failed_kinds": _counts(e.block_kind or "none" for e in failed),
+        "refused_kinds": _counts(e.block_kind or "none" for e in refused),
         "remembered_failures": sum(e.cached for e in failed),
+        "ended_before_read": _counts(
+            e.ended or (f"HTTP {e.http_status}" if e.http_status is not None else "unknown")
+            for e in events
+            if e.operation == "scrape" and e.tier is None and e.status != "ok"
+        ),
     }
 
 

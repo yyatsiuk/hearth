@@ -232,6 +232,25 @@ def test_every_documented_command_exists_with_those_flags() -> None:
     assert checked > 60, f"only {checked} command lines were checked; the parser lost the blocks"
 
 
+def test_offers_commands_have_help_and_usage_names_those_that_print_json() -> None:
+    root = typer.main.get_command(app)
+    assert isinstance(root, TyperGroup)
+    offers = root.commands["offers"]
+    assert isinstance(offers, TyperGroup)
+    listed = {name: command for name, command in offers.commands.items() if not command.hidden}
+    assert not [name for name, command in listed.items() if not command.help]
+
+    usage = (ROOT / "docs" / "USAGE.md").read_text()
+    sentence = re.search(r"`hearth offers` kinds returns structured output: (.+?)\.", usage, re.S)
+    assert sentence, "USAGE.md no longer names the offers kinds that take --json"
+    documented = set(re.findall(r"`([a-z_*]+)`", sentence.group(1)))
+    prefixes = tuple(name[:-1] for name in documented if name.endswith("*"))
+    takes_json = {name for name, command in listed.items() if "--json" in _flags(command)}
+    assert takes_json == {
+        name for name in listed if name in documented or (prefixes and name.startswith(prefixes))
+    }
+
+
 def _plain(value: object) -> object:
     """A default or documented value in the form TOML would write it."""
     if isinstance(value, Enum):

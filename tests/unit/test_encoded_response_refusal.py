@@ -7,7 +7,7 @@ from hearth.config import PolicySettings, Settings
 from hearth.crawl.run import SiteReader
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 
 
 class EncodedStream(httpx.AsyncByteStream):

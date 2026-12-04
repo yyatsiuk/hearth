@@ -1115,10 +1115,10 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.
-- `logs/hearthd.jsonl` records request metadata and read steps (10 MB, three backups, mode 0600).
+- `logs/hearthd.jsonl` records request metadata and read steps (10 MB, three backups, mode 0600). Each request row includes `in_flight` at arrival. The middleware records `http_status` for error responses and `ended` when a handler raises or is cancelled. Batches count returned unread pages by cause in `page_kinds`.
 - `logs/reads/reads-YYYY-MM-DD.jsonl` records each page's hosts, UTC start, duration, tier, status, block, cache hit, words and egress. Searches record their result count and status.
   Each row includes the surface, command and socket peer's process chain. `hearth reads` groups the records. The daemon retains 90 UTC dates with mode 0600 (see SECURITY.md).
-- `hearth stats` reads the log: page reads split into read, refused by the site and failed (by status), batch pages, searches and evidence calls, by tier and by the hosts with a failed or refused read.
+- `hearth stats` reads the log: page reads split into read, refused by the site and failed (by status), scrapes that ended before a read, batch pages, searches and evidence calls, by tier and by the hosts with a failed or refused read.
   `hearth doctor` checks Chrome, the daemon, the cache, a fresh read of `https://example.com`,
   PDF OCR, HTTP first and one search; `--verbose` adds policy, routing and each engine,
   `--quick` lists engines without a query.
@@ -1149,7 +1149,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   that was not asked is dropped (SearXNG answers an unknown engine name with its defaults). An
   engine's crawl-age prefix and recorded trailing “more” markers are removed from its snippet.
   Matching listings and publisher aliases share a slot, as do locale variants with `--site`. A site restriction
-  requires a host and content-word match; a time window checks up to `deep_results` pages, keeps verified publication dates (or updates when publication is unknown) wholly inside its inclusive UTC bounds, and counts the others.
+  requires a host and content-word match; a time window checks up to `deep_results` pages and lists first the results whose verified publication date (or update, when publication is unknown) lies wholly inside its inclusive UTC bounds, then the rest in rank order with a line saying their date was not confirmed (an engine's own date is named there, never trusted); it drops a result only for a page date outside the bounds, whatever engine returned it; engines that cannot filter by date are asked without the window (the health line says so) and hearth checks the page dates itself, in rank order (12 replayed searches: 64 of 96 shown on topic against 16 on main).
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.
@@ -1444,7 +1444,7 @@ src/hearth/
                        snapshot/, document/, extract/, detect/, table/, pdf/, office/, video/, adapters/, changes/
   policy/, egress/     host policy, pacing, the private-network guard, routes
   cache/               SQLite cache
-  search/              SearXNG client and backend, fusion, the learned ranker, deep-search reads
+  search/              SearXNG client in client.py, backend in backend.py, result ordering and page reads in listing.py
   crawl/               crawl and map
   output/, answers/    rendering and answers over passages, evidence, records and structured/tree.py
   reading/, tools/     read bookkeeping and shared tool definitions

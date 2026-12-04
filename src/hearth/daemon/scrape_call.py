@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, suppress
 from logging import Logger
@@ -272,6 +273,7 @@ class Reads:
             service.active_requests -= 1
             service.last_used = time.monotonic()
             fields = batch_fields(result)
+            fields["in_flight"] = request.state.in_flight
             if len(result) != len(body.urls):
                 fields["status"] = "cancelled"
             elapsed = int((asyncio.get_running_loop().time() - received) * 1000)
@@ -296,7 +298,8 @@ def _document_fields(doc: Document) -> dict[str, object]:
 
 
 def batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, object]:
-    return {
+    unread = Counter(d.block.kind if d.block else d.status for d in result if not d.ok)
+    fields: dict[str, object] = {
         "status": "ok" if result and all(d.ok for d in result) else "error",
         "words": sum(d.stats.words for d in result),
         "cached": bool(result) and all(d.cached for d in result),
@@ -306,3 +309,6 @@ def batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, obj
         "connected_reads": sum(d.tier == "connected_browser" for d in result),
         "page_steps": [decoded(d.meta) for d in result],
     }
+    if unread:
+        fields["page_kinds"] = dict(sorted(unread.items(), key=lambda item: (-item[1], item[0])))
+    return fields

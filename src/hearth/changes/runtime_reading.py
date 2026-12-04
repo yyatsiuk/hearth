@@ -133,8 +133,8 @@ def _text(document: Document) -> str:
     if document.status == "unsupported" and document.saved_path:
         try:
             return Path(document.saved_path).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            log.warning("Runtime record: saved file %s not readable", document.saved_path)
+        except OSError as exc:
+            log.warning("Runtime record: saved file not readable (%s)", type(exc).__name__)
     return ""
 
 

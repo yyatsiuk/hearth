@@ -12,7 +12,7 @@ from starlette.requests import Request
 from hearth.config import SearchSettings
 from hearth.daemon.scrape_call import Reads
 from hearth.models import SearchOptions, SearchResponse
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.output import render_search, render_search_json
 from hearth.tools.caller import replying
 from hearth.tools.requests import SearchRequest

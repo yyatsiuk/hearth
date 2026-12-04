@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 from research_cases import tasks
 from research_score import matches
@@ -14,7 +15,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.tools.requests import ScrapeRequest
 
 
-def check(document: Document, fact: dict) -> bool:
+def check(document: Document, fact: dict[str, Any]) -> bool:
     if not document.ok:
         return False
     text = document.markdown

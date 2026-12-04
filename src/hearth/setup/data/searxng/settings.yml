@@ -111,8 +111,37 @@ engines:
   # times, against 33 for the mix before it (bing, brave, duckduckgo html, naver, yahoo,
   # yandex), with the slowest search 2.1 s instead of 4.4 s.
   - name: yahoo
+    # Time windows, 2026-12-03, isolated instance, SearXNG 2026.11.14: this engine sends
+    # `btf` for day, week and month only and nothing for year (searx/engines/yahoo.py, lines
+    # 32-35 and 132-133). A windowed request returned the same ten pages in the same order
+    # as an unwindowed one on 4 of 4 queries. One read of Yahoo's own page in a browser with
+    # `btf=w` did change its list, so the engine may be fixable; until it is, it is declared
+    # unable to filter. SearXNG then skips it for any request that carries `time_range`
+    # (verified on a throwaway instance: /config reports false, a windowed request returns
+    # 0 rows, an unwindowed one still returns 10). hearth reads the flag from /config and
+    # asks such an engine WITHOUT the window, saying so in the engine health line; it dates
+    # the pages it returns by reading them, in rank order, like any other.
+    # What decided it, 12 searches with a window (recorded engine answers, real page reads,
+    # each result judged once, blind to the variant, over the first 8 shown per search):
+    #   window sent to Yahoo, DuckDuckGo left out (main):  on topic AND dated inside the
+    #     window 5, on topic 16 of 96, first three on topic 8 of 36, dropped for a date
+    #     outside 13.
+    #   Yahoo and DuckDuckGo asked without the window (this setting): 17, 17, 18 over three
+    #     runs; 64, 64, 62 of 96; 30 of 36 in each; dropped 32, 33, 37.
+    # Reading first the results of the engines that do filter dated more pages (36) but only
+    # 10 of them were on topic, so the date reads stay in plain rank order.
+    time_range_support: false
     disabled: false
   - name: duckduckgo web
+    # Time windows: this engine cannot filter by date. searx/engines/duckduckgo_web.py has
+    # no `time_range_support` (line 167: "TODO: support safesearch, timerange"), so SearXNG
+    # skips it, without an error or a request to DuckDuckGo, for any request that carries
+    # `time_range` (searx/search/processors/abstract.py, lines 267-268; searxng#6957):
+    # 0 rows, no unresponsive entry. Declaring support here would only make it ignore the
+    # window. hearth reads `time_range_support` from /config and asks such an engine without
+    # the window, saying so in the engine health line (the measurement is in the yahoo entry
+    # above); a page date outside the window still drops what it returns. The html endpoint
+    # (`duckduckgo`, which has `df`) answered a CAPTCHA to a windowed request on 2026-12-03.
     # The duckduckgo.com endpoint. The html.duckduckgo.com one (`duckduckgo`) answered
     # 0 of 24 with a CAPTCHA from the same connection.
     # It fails ("parsing error", a KeyError on "results" inside the engine) on every

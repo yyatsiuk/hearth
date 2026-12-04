@@ -11,7 +11,7 @@ from hearth.connected_browser.protocol import Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine.ladder.signed_in import after_check
 from hearth.models import BlockInfo, Document, ScrapeOptions
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_batch_output_files import service_client
 

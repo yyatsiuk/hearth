@@ -8,7 +8,6 @@ from typing import Any
 import httpx
 import pytest
 
-import hearth.search as search_module
 from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon.documents import AdmittedEngine
@@ -25,7 +24,8 @@ from hearth.models import (
 from hearth.output.render import render_batch_search, render_search
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import copies_allowed, current_job, glancing
-from hearth.search import SearxngClient
+from hearth.search import listing
+from hearth.search.client import SearxngClient
 from hearth.search.deep import page_evidence, page_text, read_pages
 from hearth.search.trees import ModelPayload, TreeModel
 from tests.support.paced_read import PacedReader
@@ -266,13 +266,13 @@ async def test_the_ranker_sees_the_site_restriction_as_the_engines_did(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[str] = []
-    real = search_module.rank
+    real = listing.rank
 
     def recording(query: str, *args: Any, **kwargs: Any) -> Any:
         seen.append(query)
         return real(query, *args, **kwargs)
 
-    monkeypatch.setattr(search_module, "rank", recording)
+    monkeypatch.setattr(listing, "rank", recording)
     searcher = client(ReadingEngine({}))
     try:
         await searcher.search("query", SearchOptions(site="example.com"))
@@ -324,7 +324,13 @@ def test_a_nearly_empty_page_is_not_reported_as_read() -> None:
     )
 
 
-async def test_two_deep_searches_read_at_a_time() -> None:
+@pytest.mark.parametrize(
+    "options",
+    [SearchOptions(deep=True), SearchOptions(time_range="week")],
+    ids=["deep", "date check"],
+)
+async def test_two_searches_read_pages_at_a_time(options: SearchOptions) -> None:
+    """Deep reads and the date checks of a time window share one limit per client."""
     reading, most = 0, 0
 
     class CountingEngine(ReadingEngine):
@@ -339,9 +345,7 @@ async def test_two_deep_searches_read_at_a_time() -> None:
     searcher = client(CountingEngine({}), deep_results=2)
     try:
         # Different queries, so no search is answered from another's result.
-        await asyncio.gather(
-            *(searcher.search(f"query {n}", SearchOptions(deep=True)) for n in range(5))
-        )
+        await asyncio.gather(*(searcher.search(f"query {n}", options) for n in range(5)))
     finally:
         await searcher.close()
 
