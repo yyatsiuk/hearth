@@ -85,6 +85,7 @@ from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.reading.focus import PDF_SEARCH, current_focus, table_export, table_url
 from hearth.reading.request_budget import (
     RequestBudget,
+    current_budget,
     request_deadline,
 )
 from hearth.reading.steps import finish_read, note_pacing, read_steps, step, timed
@@ -263,17 +264,12 @@ class Engine:
         if isinstance(read := after_check.get(), BulkAfterCheck):
             read.in_ladder = True
         start = time.monotonic()
-        # Bulk reads leave queued time out of a page's limit; an evidence call's reads end
-        # with the call, on the wall clock (read_set.py).
-        bulk = current_job.get() in {"crawl", "batch"} and standing_in.get() is None
         normalized = clean_url(url)
         if not normalized or not normalized.startswith(("http://", "https://")):
             return ScrapeResult(outcomes.error(url, "Invalid HTTP(S) URL"))
         trace: RouteTrace | None = None
         route = "direct"
-        budget = RequestBudget(
-            options.budget_s, exclude_queue=bulk, ceiling_s=options.timeout_s or 120
-        )
+        budget = RequestBudget.for_page(options)
         try:
             async with budget:
                 admission = await self.gate.allows(normalized)
@@ -325,7 +321,12 @@ class Engine:
                 # A PermissionError without an OS error number is hearth's own refusal.
                 refused = isinstance(exc, PermissionError) and exc.errno is None
                 error = outcomes.error(
-                    url, message, elapsed_ms=elapsed_ms, timing=budget.timing, refused=refused
+                    url,
+                    message,
+                    elapsed_ms=elapsed_ms,
+                    timing=budget.timing,
+                    refused=refused,
+                    single=budget.wall_deadline is not None,
                 )
             if not isinstance(exc, EgressUnavailable):
                 # The kind the caller is told: a refusal inside hearth is not logged as network.
@@ -1130,7 +1131,9 @@ class Engine:
         )
         try:
             async with RequestBudget(
-                seconds, exclude_queue=current_job.get() in {"crawl", "batch"}
+                seconds,
+                exclude_queue=current_job.get() in {"crawl", "batch"}
+                or bool((parent := current_budget.get()) and parent.exclude_queue),
             ):
                 captured = await fetch_adapter(context, options)
                 if captured is None:

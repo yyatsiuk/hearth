@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from hearth.models import BlockInfo
 from hearth.tools.caller import arg, command, scrape_step, sizing, words
 
 if TYPE_CHECKING:
@@ -81,6 +82,7 @@ class ReadTiming:
         self.host = Span(self.queue)
         self.site = Span()
         self.admitted = False
+        self.plain_rescue: ReadTiming | None = None
         self.queue_host: str | None = None
         # What the page showed when the read ran out of time (engine/ladder/still_loading.py).
         self.seen: str | None = None
@@ -123,11 +125,22 @@ class ReadTiming:
     def unrequested(self) -> str | None:
         """An unfinished admission wait before any transport reached a host slot."""
         # Some transports (for example a subprocess) have no measured site span.
-        if self.admitted or self.site.started:
+        if self.admitted or self.site.started or (self.plain_rescue and self.plain_rescue.admitted):
             return None
         if self.host.pending_at_deadline:
             return HOST_QUEUE
         return READER_QUEUE if self.reader.pending_at_deadline else None
+
+    def queue_timeout(self) -> BlockInfo | None:
+        if (waiting := self.unrequested()) is None:
+            return None
+        turn = "a turn on this host" if waiting == HOST_QUEUE else "a free reader"
+        seconds = self.host.seconds if waiting == HOST_QUEUE else self.reader.seconds
+        return BlockInfo(
+            kind="timeout",
+            evidence=f"Waited {seconds:.1f} s for {turn}. The page was never requested.",
+            suggestion="Retry this page, or send several pages in a batch.",
+        )
 
     def describe(self, reason: str) -> str:
         return f"{reason} ({self.detail()})"

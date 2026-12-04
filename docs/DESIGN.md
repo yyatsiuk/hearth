@@ -326,12 +326,12 @@ the read actually took, including any cleanup the caller waited for.
 
 #### One budget
 
-All tiers share a 30 s read budget or the caller's `timeout_s`, up to 120 s. Cancellation and reply delivery can take additional time.
+A single page gets 30 s of reading across all tiers. Waiting for a reader or host pauses that clock. The wall limit, including recovery, is 120 s from receipt or the caller’s shorter `timeout_s`.
 Recoveries run likeliest first: the user's browser for a listed site, the recovery browser
 (the time left less its close and a copy's share, at most 40 s, not started under 10 s,
 waiting at most 8 s for a check, `reader.RECOVERY_CHECK_S`), then a copy (not under
 `[recovery] min_time_s`, 5 s). A skipped recovery is named ("Not tried in the time left: an
-open or archived copy."). A slow close continues in the background. The one exception: a
+open or archived copy."). A slow close continues in the background. Within the same wall limit, a
 focused CSV or XLSX read gives its scan a fresh budget after the download (`engine/table/read.py`).
 
 #### Certain refusals
@@ -358,7 +358,7 @@ A blocked batch page’s retries and queue waits end at its original wall-clock 
 
 #### Wording
 
-When waiting for hearth's turn on a host took most of a timed-out read, the headline says so
+A single page never requested says how long it queued and suggests a retry or batch. When the host wait dominated a read that reached the site, the headline says so
 and suggests waiting or sending fewer requests at once. Otherwise the next step names the
 observed response and, for a page still loading, how to give it more time.
 

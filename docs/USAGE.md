@@ -175,6 +175,10 @@ lists available measure columns. A second question can reuse the downloaded file
 Reads show the page's stated dates and open with the age of a cached copy. Choosing which
 sources to trust and writing the answer stay with the agent.
 
+A single page gets 30 seconds of reading time. Waiting for a reader or for the site's turn
+pauses that clock. The whole read, including queues and recovery, has 120 seconds from
+receipt. Set `--timeout` (MCP `timeout_s`) to give it a shorter wall limit.
+
 ### What hearth reads
 
 | Input | What the agent gets |

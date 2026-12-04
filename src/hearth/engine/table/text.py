@@ -76,8 +76,6 @@ async def downloaded_rows(
     workbook: bytes | None = None,
     export: Export | None = None,
 ) -> Document:
-    if focus is not None and focus.deadline is not None:
-        deadline = min(deadline, focus.deadline)
     root = hearth_home() / "run" / "tables"
     private_directory(root)
     budget = current_budget.get()
@@ -85,6 +83,10 @@ async def downloaded_rows(
     async with AsyncExitStack() as stack:
         with budget.reader_queue() if budget else nullcontext():
             await stack.enter_async_context(slots)
+        if budget and budget.wall_deadline is not None:
+            deadline = budget.deadline
+        if focus is not None and focus.deadline is not None:
+            deadline = min(deadline, focus.deadline)
         directory = stack.enter_context(tempfile.TemporaryDirectory(dir=root))
         path = Path(directory) / "input"
         if workbook is not None:

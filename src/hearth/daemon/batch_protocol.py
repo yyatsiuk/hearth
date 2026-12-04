@@ -5,11 +5,11 @@ from collections.abc import AsyncIterator
 import httpx
 from pydantic import Field, TypeAdapter
 
-from hearth.models import Document, Frozen
+from hearth.models import READ_WALL_S, Document, Frozen
 
 BATCH_MEDIA = "application/x-ndjson"
 BATCH_REPLY_MEDIA = "application/x-hearth-batch-reply+ndjson"
-BATCH_LIMIT_S = 120
+BATCH_LIMIT_S = READ_WALL_S
 BATCH_REPLY_TIMEOUT_S = 130
 BATCH_ROW = TypeAdapter(tuple[int, Document])
 

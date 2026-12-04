@@ -10,11 +10,13 @@ from pydantic import ValidationError
 from starlette.responses import StreamingResponse
 
 from hearth import registry
-from hearth.daemon import tool_registry
+from hearth.daemon import single_read, tool_registry
 from hearth.daemon.evidence import _disconnected
 from hearth.daemon.jobs import JobFailed
 from hearth.daemon.scrape_call import Reads
 from hearth.daemon.tool_support import ToolCall, current
+from hearth.models import Document, ScrapeOptions
+from hearth.output.document import render_header, render_outline_document
 from hearth.output.paths import OutputPathError
 from hearth.tools.caller import replying
 from hearth.tools.errors import could_not_complete, output_refusal
@@ -75,6 +77,29 @@ async def _while_connected(name: str, body: ReplyCall, request: Request) -> Tool
         await asyncio.gather(gone, work, return_exceptions=True)
 
 
+async def _single_reply(name: str, body: ReplyCall, request: Request, reads: Reads) -> ToolResult:
+    # Before filesystem validation or rendering can queue in the thread pool. Leave an
+    # invalid timeout or missing address to the SDK's normal argument error.
+    url = body.arguments.get("url")
+    try:
+        seconds = ScrapeOptions(timeout_s=body.arguments.get("timeout_s")).timeout_s
+    except ValidationError:
+        return await _run(name, body)
+    if not isinstance(url, str):
+        return await _run(name, body)
+
+    def expired(doc: Document) -> Reply:
+        request.state.log_fields = {"status": "error", "block": "timeout"}
+        if body.json_output:
+            return Reply(text=doc.model_dump_json(indent=2), failed=True)
+        render = render_outline_document if name == "outline" else render_header
+        return Reply(text=render(doc), failed=True)
+
+    return await single_read.bounded(
+        request, url, seconds, lambda: _run(name, body), expired, reads.service.unwinding_reads
+    )
+
+
 def register(app: FastAPI, reads: Reads) -> None:
     # Build the catalog with the daemon's environment, after --home has been applied. The
     # offer kinds load here too, before the first read runs their page hooks.
@@ -91,7 +116,9 @@ def register(app: FastAPI, reads: Reads) -> None:
         try:
             with replying(body.source, name, body.tool_set):
                 reply = await (
-                    _while_connected(name, body, request)
+                    _single_reply(name, body, request, reads)
+                    if name in {"scrape", "outline"}
+                    else _while_connected(name, body, request)
                     if name in _DISCONNECT_SENSITIVE or registry.facts(name).stop_on_disconnect
                     else _run(name, body)
                 )

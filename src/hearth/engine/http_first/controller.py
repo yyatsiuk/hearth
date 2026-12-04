@@ -62,6 +62,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.reading.steps import stop_task_steps, timed
+from hearth.reading.timing import ReadTiming, timing_scope
 from hearth.request_context import (
     StandIn,
     copies_allowed,
@@ -404,6 +405,11 @@ class HTTPFirst:
         ends = request_deadline(deadline) - MARGIN_S
         # Its own task: its queue waits must not pause the request's budget, which the
         # browser read beside it is using, and it may outlive a reply as the comparison.
+        if (budget := current_budget.get()) and budget.wall_deadline is not None:
+            # A parallel HTTP request rules out “never requested”, but its wait and site
+            # times do not belong to the primary browser read.
+            budget.timing.plain_rescue = ReadTiming()
+            timing_scope.set(budget.timing.plain_rescue)
         current_budget.set(None)
         # An evidence call's renders hold the host's slots for seconds; its plain requests,
         # which free theirs within a second, start first (policy.py).
@@ -458,6 +464,7 @@ class HTTPFirst:
         # The task runs in a copy of the request's context. The reply's budget and route
         # trace belong to the finished request; this work gets its own.
         current_budget.set(None)
+        timing_scope.set(None)
         trace = current_trace.get()
         try:
             with route_scope(
