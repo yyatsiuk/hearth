@@ -84,7 +84,7 @@ from hearth.engine.ladder.refusal_exit import read_at_once
 from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.ladder.signed_in import MET_CHECK, BulkAfterCheck, after_check, noted
 from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
-from hearth.engine.result import ScrapeResult as _ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.engine.snapshot.page import capture
 from hearth.engine.table.read import (
     fetch_table,
@@ -128,7 +128,7 @@ async def _no_browser(url: str) -> RawResource:
     raise ValueError("Copy lookups are JSON APIs read directly, never through the browser")
 
 
-def _view_input(result: _ScrapeResult, doc: Document) -> bytes | None:
+def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
     if not doc.ok or doc.tier in {"fallback", "connected_browser"} or result.replaced is not None:
         return None
     # A workbook delivered by a page route needs its bytes for later row queries and saves.
@@ -156,7 +156,7 @@ def _view_input(result: _ScrapeResult, doc: Document) -> bytes | None:
 
 @dataclass(frozen=True, slots=True)
 class _Adapted:
-    result: _ScrapeResult
+    result: ScrapeResult
     # True when the endpoint failed for its own reasons; the page itself may still be readable.
     endpoint_failed: bool
 
@@ -255,7 +255,7 @@ class Engine:
 
     async def scrape_with_artifact(
         self, url: str, options: ScrapeOptions | None = None
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         started = time.monotonic()
         with read_steps() as steps:
             async with self.operation():
@@ -264,7 +264,7 @@ class Engine:
         elapsed_ms = int((time.monotonic() - started) * 1000)
         return replace(result, document=finish_read(result.document, elapsed_ms, steps))
 
-    async def _scrape_once(self, url: str, options: ScrapeOptions | None = None) -> _ScrapeResult:
+    async def _scrape_once(self, url: str, options: ScrapeOptions | None = None) -> ScrapeResult:
         options = options or ScrapeOptions()
         if isinstance(read := after_check.get(), BulkAfterCheck):
             read.in_ladder = True
@@ -274,7 +274,7 @@ class Engine:
         bulk = current_job.get() in {"crawl", "batch"} and standing_in.get() is None
         normalized = clean_url(url)
         if not normalized or not normalized.startswith(("http://", "https://")):
-            return _ScrapeResult(outcomes.error(url, "Invalid HTTP(S) URL"))
+            return ScrapeResult(outcomes.error(url, "Invalid HTTP(S) URL"))
         trace: RouteTrace | None = None
         route = "direct"
         budget = RequestBudget(
@@ -300,7 +300,7 @@ class Engine:
             return result
         except HostCooldown as pause:
             trace = trace or RouteTrace(route, "")
-            return _ScrapeResult(outcomes.stamped(trace, pause.document(url), start))
+            return ScrapeResult(outcomes.stamped(trace, pause.document(url), start))
         except Exception as exc:
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
@@ -339,9 +339,9 @@ class Engine:
                 log.warning("Scrape failed: kind=%s", kind)
             self._remember(normalized, error, options, budget.timing, trace.partition)
             note_pacing(budget.timing.host.seconds)
-            return _ScrapeResult(trace.stamp(error))
+            return ScrapeResult(trace.stamp(error))
 
-    async def _project(self, result: _ScrapeResult, deadline: float) -> _ScrapeResult:
+    async def _project(self, result: ScrapeResult, deadline: float) -> ScrapeResult:
         focus = current_focus.get()
         document = result.document
         if document.meta.get("workbook") and (focus or table_export.get()):
@@ -392,21 +392,21 @@ class Engine:
         started: float,
         admission: Admission,
         trace: RouteTrace,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         if original_redirect.get() is not None:
             with reader_phase("ordinary"):
                 result = await self._original_page(url, options, budget.deadline)
             return replace(result, document=outcomes.stamped(trace, result.document, started))
         if (remembered := self._failures.answer(url, options, trace.partition)) is not None:
             # This address timed out or reset moments ago: do not pay again.
-            return _ScrapeResult(outcomes.stamped(trace, remembered, started))
+            return ScrapeResult(outcomes.stamped(trace, remembered, started))
         try:
             return await self._read_cached_or_live(url, options, budget, started, admission, trace)
         except SiblingRefused as stopped:
             answer = outcomes.hint(
                 stopped.answer, url, admission.retry_on_block, self.unlock_available
             )
-            return _ScrapeResult(outcomes.stamped(trace, answer, started))
+            return ScrapeResult(outcomes.stamped(trace, answer, started))
 
     async def _read_cached_or_live(
         self,
@@ -416,7 +416,7 @@ class Engine:
         started: float,
         admission: Admission,
         trace: RouteTrace,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
@@ -442,7 +442,7 @@ class Engine:
                 and cached.meta.get("read_instead")
                 else None
             )
-            recent_answer = _ScrapeResult(mark_remote_shopping(recent.answer(url, copy)))
+            recent_answer = ScrapeResult(mark_remote_shopping(recent.answer(url, copy)))
             if not incomplete_copy:
                 return recent_answer
         if (
@@ -485,7 +485,7 @@ class Engine:
                 if native is not None
                 else cached
             )
-            reused = _ScrapeResult(
+            reused = ScrapeResult(
                 mark_remote_shopping(read.model_copy(update={"cached": True, "tier": tier})),
                 workbook=workbook,
             )
@@ -500,7 +500,7 @@ class Engine:
                 and (pause := self.gate.cooldown_past(cached.final_url, budget.host_deadline))
             ):
                 # Keep the original HTTP response and its age, with the current reset time.
-                return _ScrapeResult(pause.describe(reused.document))
+                return ScrapeResult(pause.describe(reused.document))
             # A remembered block keeps the site from being asked again; the person's own
             # browser (a site he listed) and a copy ask elsewhere.
             outcomes.retain_batch_refusal(
@@ -586,7 +586,7 @@ class Engine:
         )
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
-            _ScrapeResult(document)
+            ScrapeResult(document)
             if document.tier == "fallback"
             else replace(result, document=document)
         )
@@ -647,7 +647,7 @@ class Engine:
         return None
 
     async def _store_read(
-        self, url: str, options: ScrapeOptions, doc: Document, result: _ScrapeResult
+        self, url: str, options: ScrapeOptions, doc: Document, result: ScrapeResult
     ) -> None:
         stored_options = self._browser_http.options(self._recovery.options(options), url)
         if isinstance(self.cache, SQLiteCache):
@@ -657,7 +657,7 @@ class Engine:
 
     async def _original_page(
         self, url: str, options: ScrapeOptions, deadline: float
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         # The tested vehicle recall adapter makes a single anonymous direct API GET.
         # Generic adapters can make several requests and some use credentials.
         record = official_target(url)
@@ -677,10 +677,10 @@ class Engine:
         deadline: float,
         retry_on_block: bool,
         cache_options: ScrapeOptions,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         """The ladder, then an open or archived copy when the page is blocked or gone."""
         if (failure := await self._recent_recovery(url, cache_options, retry_on_block)) is not None:
-            return _ScrapeResult(failure, remembered_recovery=True)
+            return ScrapeResult(failure, remembered_recovery=True)
         try:
             async with watching(url, options):
                 with reader_phase("ordinary"):
@@ -690,7 +690,7 @@ class Engine:
         except Exception as exc:
             # A host that no longer resolves is a gone page; other failures stay errors.
             message = str(exc).splitlines()[0] if str(exc) else "timeout"
-            failed = _ScrapeResult(outcomes.error(url, message))
+            failed = ScrapeResult(outcomes.error(url, message))
             if network_kind(message) != "dns":
                 # The person's own browser may answer where the site ended this reader's
                 # connection; connected_browser/after_check.py decides which failures.
@@ -725,9 +725,9 @@ class Engine:
         url: str,
         options: ScrapeOptions,
         deadline: float,
-        result: _ScrapeResult,
+        result: ScrapeResult,
         retry_on_block: bool,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         # A site the person listed for his own browser goes there first. Recovery needs no
         # person, but he listed the site because the public readers fail on it, and trying
         # recovery first cost about 7 s of each Amazon read before the connected read began
@@ -751,9 +751,9 @@ class Engine:
         url: str,
         options: ScrapeOptions,
         deadline: float,
-        failed: _ScrapeResult,
+        failed: ScrapeResult,
         retry_on_block: bool,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         """For a remembered block: the person's own browser for a site he listed; then (or
         when it does not answer) an open or archived copy. The site is not asked again, so
         browser recovery has no part here."""
@@ -771,9 +771,9 @@ class Engine:
         url: str,
         options: ScrapeOptions,
         deadline: float,
-        failed: _ScrapeResult,
+        failed: ScrapeResult,
         retry_on_block: bool,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         read = after_check.get()
         # Only the caller's single scrape or an opted-in bulk page may use the profile.
         bulk = isinstance(read, BulkAfterCheck)
@@ -803,11 +803,11 @@ class Engine:
             }
         )
         # Its snapshot is the person's page and is not replayed or cached.
-        return _ScrapeResult(answered, replaced=failed.document)
+        return ScrapeResult(answered, replaced=failed.document)
 
     async def _recover_browser(
-        self, result: _ScrapeResult, options: ScrapeOptions, deadline: float
-    ) -> _ScrapeResult:
+        self, result: ScrapeResult, options: ScrapeOptions, deadline: float
+    ) -> ScrapeResult:
         document = result.document
         original_block = document.block.kind if document.block else None
         try:
@@ -843,7 +843,7 @@ class Engine:
             return result
         if recovered.retained_original:
             return replace(result, document=recovered.document)
-        return _ScrapeResult(recovered.document, snapshot=recovered.snapshot)
+        return ScrapeResult(recovered.document, snapshot=recovered.snapshot)
 
     def _copy_time(self, failed: Document) -> float:
         """The time a copy route needs after the recovery browser, when one can follow.
@@ -862,8 +862,8 @@ class Engine:
         return settings.min_time_s + RECOVERY_MARGIN_S
 
     async def _recover(
-        self, url: str, options: ScrapeOptions, deadline: float, failed: _ScrapeResult
-    ) -> _ScrapeResult:
+        self, url: str, options: ScrapeOptions, deadline: float, failed: ScrapeResult
+    ) -> ScrapeResult:
         """Read an open or archived copy instead; any failure of the route keeps `failed`."""
         settings = self.settings.recovery
         # A crawl mirrors the live site and an eval measures the reader: copies mislead both.
@@ -914,7 +914,7 @@ class Engine:
             log.info("No copy was read before the deadline")
             return failed
         # The copy's snapshot cannot replay as the original page, so no artifacts travel.
-        return failed if found is None else _ScrapeResult(found)
+        return failed if found is None else ScrapeResult(found)
 
     async def _may_disclose(self, url: str, failed: Document) -> bool:
         """Whether `url` may be sent to OpenAlex or the Internet Archive.
@@ -945,16 +945,16 @@ class Engine:
 
     async def _ladder(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         if video.handles(url):
-            return _ScrapeResult(await timed("video", video.read(url, self.gate, deadline)))
+            return ScrapeResult(await timed("video", video.read(url, self.gate, deadline)))
         adapted = await timed("adapter", self._adapter(url, options, deadline))
         if adapted is None and retry_on_block and api_data.eligible(url, options):
             data = await timed("plain", self._api_data.read(url, options, deadline))
             if data is not None and data.document is not None:
                 if (slot := standing_in.get()) is not None:
                     slot.declined()
-                return _ScrapeResult(data.document, raw=data.raw)
+                return ScrapeResult(data.document, raw=data.raw)
         if adapted is None and retry_on_block:
             # The page itself: a copy is read with retry_on_block=False (`_recover`), an
             # adapter URL never gets here, and a host rule against second attempts keeps
@@ -964,7 +964,7 @@ class Engine:
                 options,
                 deadline,
                 lambda: self._page_tiers(url, options, deadline, retry_on_block),
-                lambda document, raw: _ScrapeResult(document, raw=raw),
+                lambda document, raw: ScrapeResult(document, raw=raw),
             )
         if adapted is None:
             return await self._page_tiers(url, options, deadline, retry_on_block)
@@ -980,8 +980,8 @@ class Engine:
         options: ScrapeOptions,
         deadline: float,
         retry_on_block: bool,
-        failed: _ScrapeResult,
-    ) -> _ScrapeResult:
+        failed: ScrapeResult,
+    ) -> ScrapeResult:
         """Read the page itself; keep the endpoint's failure unless that read is ok."""
         try:
             result = await self._page_tiers(url, options, deadline, retry_on_block)
@@ -1007,7 +1007,7 @@ class Engine:
 
     async def _page_tiers(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         warnings: tuple[str, ...] = ()
         prefetched: RawResource | None = None
         refused: int | None = None  # the status of a plain request the site refused
@@ -1023,7 +1023,7 @@ class Engine:
                     slots=self._table_slots,
                 )
                 if isinstance(download, Document):
-                    return _ScrapeResult(download)
+                    return ScrapeResult(download)
                 raw = download
                 document = await asyncio.to_thread(
                     from_raw,
@@ -1050,13 +1050,13 @@ class Engine:
                 and "retry-after" not in raw.headers
             )
             if document is not None and not retry:
-                return _ScrapeResult(document, raw=raw)
+                return ScrapeResult(document, raw=raw)
             refused = raw.status if retry else None
         elif retry_on_block:
             public = await timed("plain", self._public_html.read(url, options, deadline))
             if public is not None:
                 if public.document is not None and not unfilled_plain_read(public.document):
-                    return _ScrapeResult(public.document, raw=public.raw)
+                    return ScrapeResult(public.document, raw=public.raw)
                 if public.raw.render_reusable:
                     prefetched = public.raw
         try:
@@ -1076,7 +1076,7 @@ class Engine:
         retry_on_block: bool,
         prefetched: RawResource | None,
         warnings: tuple[str, ...],
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         for attempt in range(2):
             try:
                 result = await timed(
@@ -1142,7 +1142,7 @@ class Engine:
                 if captured is None:
                     return None
                 document, captured = await captured.read(context, options)
-                return _Adapted(_ScrapeResult(document, adapter=captured), endpoint_failed=False)
+                return _Adapted(ScrapeResult(document, adapter=captured), endpoint_failed=False)
         except AdapterEndpointError as exc:
             failed_document = await asyncio.to_thread(
                 from_raw,
@@ -1155,7 +1155,7 @@ class Engine:
             if exc.quota and failed_document.block:
                 block = failed_document.block.model_copy(update={"suggestion": exc.quota})
                 failed_document = failed_document.model_copy(update={"block": block})
-            result = _ScrapeResult(
+            result = ScrapeResult(
                 failed_document.model_copy(
                     update={"url": url, "final_url": url, "tier": "adapter"}
                 ),
@@ -1173,7 +1173,7 @@ class Engine:
             )
             # Timeouts, network errors and invalid payloads say nothing about the page itself.
             return _Adapted(
-                _ScrapeResult(document.model_copy(update={"tier": "adapter"})),
+                ScrapeResult(document.model_copy(update={"tier": "adapter"})),
                 endpoint_failed=True,
             )
 
@@ -1185,7 +1185,7 @@ class Engine:
         *,
         use_passes: bool = False,
         prefetched: RawResource | None = None,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         # Before reserving Chrome, check the navigation that would contact this host.
         # A prefetched response is already in hand; any subsequent hop checks at dispatch.
         if prefetched is None:
@@ -1220,7 +1220,7 @@ class Engine:
         use_passes: bool,
         prefetched: RawResource | None,
         ad_hosts: frozenset[str],
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         budget = current_budget.get()
         host = (urlsplit(url).hostname or "").rstrip(".")
         paced = bool(host and current_job.get() == "batch" and prefetched is None)
@@ -1300,7 +1300,7 @@ class Engine:
         *,
         public: bool,
         observed: PageReadings | None,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         budget = current_budget.get()
         navigation_start = budget.active_s if budget else time.monotonic()
         response = None
@@ -1331,7 +1331,7 @@ class Engine:
             ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
         )
         if isinstance(response, PendingCheck):
-            return _ScrapeResult(response.observed(reader, navigation_ms), response.snapshot)
+            return ScrapeResult(response.observed(reader, navigation_ms), response.snapshot)
         if reader.raw:
             document = reader.original_refusal() or await asyncio.to_thread(
                 from_raw,
@@ -1346,13 +1346,11 @@ class Engine:
                     document = document.model_copy(
                         update={"meta": {**document.meta, "workbook": "session"}}
                     )
-                return _ScrapeResult(
-                    document.model_copy(update={"tier": "browser"}), raw=reader.raw
-                )
+                return ScrapeResult(document.model_copy(update={"tier": "browser"}), raw=reader.raw)
             raise ValueError("HTML attachment cannot be rendered without a page navigation")
         if (refusal := await read_at_once(page, reader, url, response, options)) is not None:
             # The response is itself the refusal: nothing to wait out (refusal_exit.py).
-            return _ScrapeResult(refusal.observed(reader, navigation_ms), refusal.snapshot)
+            return ScrapeResult(refusal.observed(reader, navigation_ms), refusal.snapshot)
         for attempt in range(2):
             try:
                 settled = await timed(
@@ -1453,7 +1451,7 @@ class Engine:
                 update={"markdown": document.markdown + render_shots(shots)}
             )
         reader.observe(document)
-        return _ScrapeResult(document, snapshot, raw=served[1] if served else None)
+        return ScrapeResult(document, snapshot, raw=served[1] if served else None)
 
     @staticmethod
     async def _as_it_stands(
@@ -1463,7 +1461,7 @@ class Engine:
         options: ScrapeOptions,
         deadline: float,
         navigation_start: float,
-    ) -> _ScrapeResult:
+    ) -> ScrapeResult:
         """The deadline nears and the page is still loading: read it as it is now."""
         reader.navigation_done()
         budget = current_budget.get()
@@ -1476,7 +1474,7 @@ class Engine:
         # It did not finish in time: its host is paced as after a timeout.
         reader.ran_out_of_time()
         diagnostics = document.diagnostics.model_copy(update={"navigation_ms": navigation_ms})
-        return _ScrapeResult(document.model_copy(update={"diagnostics": diagnostics}), snapshot)
+        return ScrapeResult(document.model_copy(update={"diagnostics": diagnostics}), snapshot)
 
     async def _background_browser(self, url: str, options: ScrapeOptions) -> Document:
         """A browser read outside any request: an HTTP-first spot check."""
