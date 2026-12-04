@@ -55,7 +55,7 @@ def test_unknown_tuning_option_warns_once_and_keeps_values_private(
         assert settings.tuning_warnings() == ("Ignored unknown key 'sampel_ms' in [settle]",)
         assert settings.settle.sample_ms == 250
         assert settings.policy_hash == expected_hash
-    assert caplog.text.count("sampel_ms") == 1
+    assert caplog.text.count("Unknown tuning option") == 1
     assert "value-must-stay-private" not in caplog.text
 
 
