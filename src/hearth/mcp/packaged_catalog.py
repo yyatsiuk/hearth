@@ -70,6 +70,11 @@ def registered_tools() -> tuple[RegisteredTool, ...]:
     return loaded().tools
 
 
+def builtin_tools(tool_set: ToolSet) -> list[Tool]:
+    names = listed(tool_set)
+    return [tool for tool in declarations().builtins if names is None or tool.name in names]
+
+
 @cache
 def packaged_catalog(tool_set: ToolSet, *, include_optional: bool = True) -> ToolCatalog:
     data = declarations()
@@ -80,9 +85,5 @@ def packaged_catalog(tool_set: ToolSet, *, include_optional: bool = True) -> Too
         for entry in registrations
         if names is None or entry.name in names
     )
-    tools = tuple(
-        _configured(tool, data, _settings())
-        for tool in data.builtins
-        if names is None or tool.name in names
-    )
+    tools = tuple(_configured(tool, data, _settings()) for tool in builtin_tools(tool_set))
     return finish_catalog(optional + tools)

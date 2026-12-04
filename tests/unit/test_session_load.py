@@ -48,17 +48,41 @@ async def test_import_failure_at_either_door(
     monkeypatch.setattr(one_shot, "reply_once", AsyncMock(side_effect=fault))
     monkeypatch.setattr(mcp, "paths", Mock(side_effect=fault))
     if changed:
-        from mcp.shared.exceptions import MCPError  # noqa: PLC0415
-
         call = await mcp.server.call_tool("library_list", {})
         assert "Reconnect hearth in this session" in call.content[0].text
-        with pytest.raises(MCPError, match="Reconnect hearth in this session"):
-            await mcp.server.list_tools()
+        expected = mcp.packaged_catalog(mcp.server._tool_set)
+        assert [tool.name for tool in await mcp.server.list_tools()] == [
+            tool["name"] for tool in expected.tools
+        ]
     else:
         with pytest.raises(ImportError, match="missing at the call site"):
             await mcp.server.call_tool("library_list", {})
         with pytest.raises(ImportError, match="missing at the call site"):
             await mcp.server.list_tools()
+
+
+async def test_list_uses_held_definitions_until_no_catalog_is_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mcp.shared.exceptions import MCPError  # noqa: PLC0415
+
+    from hearth.mcp import session_build as builds  # noqa: PLC0415
+
+    build = builds.SessionBuild()
+    monkeypatch.setattr(mcp, "session_build", build)
+    assert await asyncio.wrap_future(build.start()) == "whole"
+    previous = mcp.packaged_catalog("all")
+    monkeypatch.setattr(mcp.server, "_seen", previous)
+    monkeypatch.setattr(builds, "build_id", lambda: "updated")
+    monkeypatch.setattr(mcp, "packaged_catalog", Mock(side_effect=ImportError("catalog moved")))
+    assert [tool.name for tool in await mcp.server.list_tools()] == [
+        item["name"] for item in previous.tools
+    ]
+    monkeypatch.setattr(mcp.server, "_seen", None)
+    assert await mcp.server.list_tools() == mcp.builtin_tools(mcp.server._tool_set)
+    monkeypatch.setattr(mcp, "builtin_tools", Mock(side_effect=FileNotFoundError("catalog.json")))
+    with pytest.raises(MCPError, match="Reconnect hearth in this session"):
+        await mcp.server.list_tools()
 
 
 async def test_socket_list_during_loading_uses_only_a_verified_transport(

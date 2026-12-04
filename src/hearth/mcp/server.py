@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from hearth import __version__
 from hearth.config import Settings
 from hearth.config.daemon_paths import paths
-from hearth.mcp.packaged_catalog import packaged_catalog
+from hearth.mcp.packaged_catalog import builtin_tools, packaged_catalog
 from hearth.mcp.session_build import SessionBuild, hold_catalog, install_changed
 from hearth.tools.error_text import SESSION_OUTDATED, incomplete_request
 from hearth.tools.reply import ReplyCall, ToolCatalog
@@ -50,10 +50,15 @@ class _Server(MCPServer[None]):
         ready = await session_build.discovery_ready()
         try:
             return await self._list_tools(ready)
-        except ImportError:
-            if install_changed():
+        except (ImportError, ValueError, OSError):
+            if not install_changed():
+                raise
+            if self._seen is not None:
+                return self._listed(self._seen)
+            try:
+                return builtin_tools(self._tool_set)
+            except (ImportError, ValueError, OSError):
                 raise MCPError(code=INTERNAL_ERROR, message=_OUTDATED) from None
-            raise
 
     async def _list_tools(self, ready: bool) -> list[Tool]:
         try:
@@ -64,6 +69,9 @@ class _Server(MCPServer[None]):
                 return self._listed(await catalog_once(self._tool_set))
         except (DaemonUnavailable, ServiceError, ValueError, OSError):
             pass  # Invalid daemon definitions also fall back to this build's catalog.
+        except ImportError:
+            if not install_changed():
+                raise
         return self._listed(packaged_catalog(self._tool_set, include_optional=ready))
 
     def _listed(self, catalog: ToolCatalog) -> list[Tool]:
