@@ -323,7 +323,13 @@ def test_a_nearly_empty_page_is_not_reported_as_read() -> None:
     )
 
 
-async def test_two_deep_searches_read_at_a_time() -> None:
+@pytest.mark.parametrize(
+    "options",
+    [SearchOptions(deep=True), SearchOptions(time_range="week")],
+    ids=["deep", "date check"],
+)
+async def test_two_searches_read_pages_at_a_time(options: SearchOptions) -> None:
+    """Deep reads and the date checks of a time window share one limit per client."""
     reading, most = 0, 0
 
     class CountingEngine(ReadingEngine):
@@ -338,9 +344,7 @@ async def test_two_deep_searches_read_at_a_time() -> None:
     searcher = client(CountingEngine({}), deep_results=2)
     try:
         # Different queries, so no search is answered from another's result.
-        await asyncio.gather(
-            *(searcher.search(f"query {n}", SearchOptions(deep=True)) for n in range(5))
-        )
+        await asyncio.gather(*(searcher.search(f"query {n}", options) for n in range(5)))
     finally:
         await searcher.close()
 
