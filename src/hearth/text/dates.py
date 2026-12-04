@@ -14,6 +14,7 @@ and a bare date any instant of that day in any zone.
 from __future__ import annotations
 
 import re
+from calendar import monthrange
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -175,12 +176,94 @@ def _named_date(value: str) -> str:
         parts[0], parts[1] = parts[1], parts[0]
     if (month := month_number(parts[0])) is None:
         return ""
-    if len(parts) == 3 and (not parts[1].isdecimal() or len(parts[1]) > 2):
+    if len(parts) == 3 and not parts[1].isdecimal():
         return ""
-    day = f"-{int(parts[1]):02d}" if len(parts) == 3 else ""
+    day = ""
+    if len(parts) == 3:
+        digits = parts[1].lstrip("0") or "0"
+        if len(digits) > 2:
+            return ""
+        day = f"-{int(digits):02d}"
     return f"{parts[-1]}-{month:02d}{day}"
 
 
-def parse_calendar(value: str) -> When | None:
-    """A full calendar field, including English month names in displayed dates."""
-    return parse_when(value) or parse_when(_named_date(value))
+@dataclass(frozen=True, slots=True)
+class Period:
+    first: date
+    last: date
+    label: str
+
+    def relation(self, other: Period) -> int:
+        if self.last < other.first:
+            return -1
+        return int(self.first > other.last)
+
+
+def calendar_period(value: str) -> Period | None:
+    when = parse_when(value) or parse_when(_named_date(value))
+    if when is None:
+        return None
+    label = when.day
+    values = tuple(map(int, label.split("-")))
+    year = values[0]
+    if len(values) == 1:
+        return Period(date(year, 1, 1), date(year, 12, 31), label)
+    if len(values) == 2:
+        month = values[1]
+        return Period(date(year, month, 1), date(year, month, monthrange(year, month)[1]), label)
+    day = date.fromisoformat(label)
+    return Period(day, day, label)
+
+
+YEAR = r"(?:19|20)[0-9]{2}"
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?"
+    r"|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+_DAY = r"[0-9]{1,2}"
+ISO_DATE = rf"{YEAR}-[0-9]{{2}}(?:-[0-9]{{2}})?"
+NAMED_DATE = rf"(?:{_MONTH}\.?\s+{_DAY},?\s+{YEAR}|{_DAY}\s+{_MONTH}\.?\s+{YEAR})"
+# Delimit years from identifiers, versions, decimal numbers and partial ISO dates.
+YEAR_TOKEN = re.compile(rf"(?<![\w./-][0-9])(?<!\w)(?<![0-9][./-]){YEAR}(?!\w|[-./][0-9])")
+DATE_TOKEN = re.compile(
+    rf"(?<!\w)(?:{NAMED_DATE}|{_MONTH}\.?\s+{YEAR}|{ISO_DATE})(?!\w|[-./][0-9])", re.I
+)
+YEAR_RANGE = re.compile(rf"(?<![\w-])({YEAR})\s*[\u2013\u2014-]\s*({YEAR})(?![\w-])")
+_RANGE_SEPARATOR = r"\s*(?:[\u2013\u2014-]|\bthrough\b|\buntil\b|\bto\b)\s*"
+_DAY_RANGE = re.compile(
+    rf"^({_MONTH})\.?\s+({_DAY}){_RANGE_SEPARATOR}({_DAY})"
+    rf"(?:\s*(?:&|and)\s*({_MONTH})\.?\s+{_DAY}{_RANGE_SEPARATOR}({_DAY}))?,?\s+({YEAR})\b",
+    re.I,
+)
+_FULL_RANGE = re.compile(
+    rf"^({NAMED_DATE}|{ISO_DATE}){_RANGE_SEPARATOR}({NAMED_DATE}|{ISO_DATE})\b", re.I
+)
+
+
+def calendar_span(first: str, last: str) -> Period | None:
+    start, end = calendar_period(first), calendar_period(last)
+    if start is None or end is None or start.first > end.last:
+        return None
+    return Period(start.first, end.last, f"{start.label} to {end.label}")
+
+
+def leading_period(text: str) -> tuple[Period, bool] | None:
+    if match := _DAY_RANGE.match(text):
+        month, first, last, end_month, end_day, year = match.groups()
+        period = calendar_span(
+            f"{month} {first} {year}", f"{end_month or month} {end_day or last} {year}"
+        )
+        return (period, True) if period else None
+    if match := _FULL_RANGE.match(text) or YEAR_RANGE.match(text):
+        period = calendar_span(match[1], match[2])
+        return (period, True) if period else None
+    match = DATE_TOKEN.match(text) or YEAR_TOKEN.match(text)
+    period = calendar_period(match[0]) if match else None
+    return (period, False) if period else None
+
+
+def field_day(value: str) -> When | None:
+    # Year-first slashes identify the same calendar day as ISO; month-first slashes are ambiguous.
+    value = re.sub(r"(?<![\w/])(\d{4})/(\d{2})/(\d{2})(?![\w/])", r"\1-\2-\3", value)
+    parsed = leading_period(value)
+    return parse_when(parsed[0].label) if parsed and not parsed[1] else None
