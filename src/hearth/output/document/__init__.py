@@ -9,7 +9,7 @@ from hearth.answers.passages.more import selector_names
 from hearth.engine.adapters.official_view import record_view
 from hearth.models import Document
 from hearth.output.document.notes import _plain_note, _warning_notes
-from hearth.output.document.passages import _passage_lines
+from hearth.output.document.passages import _passage_lines, _record_content
 from hearth.output.document.status import (
     _cached_line,
     _failure,
@@ -18,7 +18,7 @@ from hearth.output.document.status import (
     archive_label,
 )
 from hearth.output.paging import _slice
-from hearth.output.reply_text import _bounded, _delimiters, _line, _record_content
+from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.output.saved_body import html_at_pdf_address, writes_body
 from hearth.output.sections import locate, render_outline, section_view, sections
 from hearth.output.table_hints import next_row, row_hints

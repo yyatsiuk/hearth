@@ -16,7 +16,7 @@ from hearth.models import Document
 from hearth.output.document.status import cache_age
 from hearth.output.page_downloads import downloads_line
 from hearth.output.paging import _slice
-from hearth.output.reply_text import _bounded, _delimiters, _line, _record_content
+from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.output.warning_text import (
     ABSTRACT_PREVIEW,
     explanation,
@@ -25,6 +25,13 @@ from hearth.output.warning_text import (
 from hearth.reading.continuation import full_requested
 from hearth.structured.tree import exact_path
 from hearth.tools.caller import arg, command, scrape_step, sizing, words
+
+
+def _record_content(content: str, record: RecordView | None) -> list[str]:
+    if record is None:
+        return [content]
+    opening, closing = _delimiters("page content")
+    return [opening, content, closing]
 
 
 def _cited_selection(
