@@ -14,7 +14,7 @@ from hearth.engine import Engine
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.passes import PassStore, StoredCookie
 from hearth.engine.detect.checks import with_unlock_hint
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.evalkit import runner
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.ports import Admission

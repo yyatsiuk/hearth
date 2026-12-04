@@ -18,7 +18,7 @@ from playwright.async_api import Error
 from hearth.config import RecoverySettings, Settings
 from hearth.engine import Engine
 from hearth.engine.direct.client import DirectClient
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.ports import Admission

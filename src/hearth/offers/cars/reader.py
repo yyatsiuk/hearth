@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from hearth.config import paths
 from hearth.engine import Engine
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.contracts import CarQuery, Provider, ReadTarget
 from hearth.offers.cars.marketplaces.structured import project
