@@ -110,6 +110,15 @@ class SearxngBackend:
             return tuple(e for e in explicit if e in installed)
         return config.enabled(options.categories)
 
+    async def cannot_filter_by_date(self, engines: tuple[str, ...]) -> tuple[str, ...]:
+        """The named engines SearXNG reports as unable to filter by date (none if unknown)."""
+        try:
+            config = await self._inventory(fresh=False)
+        except (httpx.HTTPError, ValidationError, ValueError):
+            return ()
+        unable = {e.name for e in config.engines if not e.time_range_support}
+        return tuple(e for e in engines if e in unable)
+
     async def ask(
         self,
         query: str,

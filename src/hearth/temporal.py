@@ -126,6 +126,11 @@ def _calendar(value: str) -> Period | None:
     return Period(day, day, label)
 
 
+def stated_period(value: str) -> Period | None:
+    """The calendar period a bare date string states, such as a search engine's publishedDate."""
+    return _calendar(value)
+
+
 def _span(first: str, last: str) -> Period | None:
     start, end = _calendar(first), _calendar(last)
     if start is None or end is None or start.first > end.last:

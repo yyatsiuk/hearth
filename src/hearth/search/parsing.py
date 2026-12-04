@@ -83,6 +83,9 @@ class ConfigEngine(Payload):
     enabled: bool = True
     disabled: bool = False
     categories: tuple[str, ...] = ()
+    # SearXNG skips, without a word, an engine that lacks this when a request carries a
+    # time range (searxng/searxng#6957). Absent in the payload counts as able to filter.
+    time_range_support: bool = True
 
 
 class ConfigPayload(Payload):

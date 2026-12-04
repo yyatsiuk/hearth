@@ -16,6 +16,16 @@ _YANDEX = {"CYRILLIC", "ARABIC", "HEBREW", "GREEK", "DEVANAGARI"}
 SLOW_PREFIX = "slow; stopped waiting after "
 PARTIAL_PREFIX = "incomplete comparison searches: "
 FORM_PARTIAL_PREFIX = "one search form incomplete: "
+LEFT_OUT_PREFIX = "left out of this search: "
+
+
+def left_out_for_date(name: str) -> EngineHealth:
+    """An engine that cannot filter by date, not asked for a search that has a time window.
+
+    Asked anyway it either returns nothing (SearXNG skips it) or ignores the window and adds
+    the pages the caller asked to exclude.
+    """
+    return EngineHealth(name=name, ok=True, reason=LEFT_OUT_PREFIX + "it cannot filter by date")
 
 
 def engine_choice_note(response: SearchResponse) -> str:
