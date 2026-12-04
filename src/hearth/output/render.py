@@ -11,13 +11,7 @@ from urllib.parse import urlsplit
 from hearth.config import paths
 from hearth.models import CrawlReport, CrawlResult, MapReport
 from hearth.output.batch import render_batch
-from hearth.output.document import (
-    _delimiters,
-    _line,
-    render_document,
-    render_header,
-    render_outline_document,
-)
+from hearth.output.document import render_document, render_header, render_outline_document
 from hearth.output.files import copy_confined, save_document, save_section, write_confined
 from hearth.output.paging import _slice
 from hearth.output.paths import (
@@ -27,6 +21,7 @@ from hearth.output.paths import (
     preflight_output,
     resolve_output,
 )
+from hearth.output.reply_text import _delimiters, _line
 from hearth.output.warning_text import compact_warning
 from hearth.search.output import render_batch_search, render_search
 from hearth.tools.caller import arg, command, words
