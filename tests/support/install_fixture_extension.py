@@ -1,33 +1,45 @@
 """Install an unpacked extension persistently in the driver's fresh Chrome for Testing profile."""
 
 import asyncio
+import os
 import sys
 from pathlib import Path
 
+from connected_chrome_observer import ChromeTrace
 from playwright.async_api import async_playwright
 
 
 async def install(executable: Path, profile: Path, extension: Path, extension_id: str) -> None:
+    args = ["--enable-unsafe-extension-debugging", "--use-mock-keychain"]
+    trace = None
+    if filename := os.environ.get("HEARTH_TEST_TRACE"):
+        trace = ChromeTrace(filename, "installer", extension_id)
     async with async_playwright() as playwright:
         context = await playwright.chromium.launch_persistent_context(
             profile,
             executable_path=executable,
             headless=True,
-            args=["--enable-unsafe-extension-debugging", "--use-mock-keychain"],
+            args=args,
             ignore_default_args=["--disable-extensions"],
         )
         try:
+            assert context.browser
+            pipe = (
+                await trace.observe(context.browser)
+                if trace
+                else await context.browser.new_browser_cdp_session()
+            )
             extensions = context.pages[0]
             await extensions.goto("chrome://extensions/")
             developer_mode = extensions.locator("#devMode")
             if not await developer_mode.evaluate("toggle => toggle.checked"):
                 await developer_mode.click()
-            assert context.browser
-            pipe = await context.browser.new_browser_cdp_session()
             loaded = await pipe.send("Extensions.loadUnpacked", {"path": str(extension)})
             assert loaded["id"] == extension_id
         finally:
             await context.close()
+            if trace:
+                trace.ended()
 
 
 if __name__ == "__main__":

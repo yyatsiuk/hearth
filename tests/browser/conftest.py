@@ -1,6 +1,7 @@
 """Only synthetic local pages; no third-party captured content in the repository."""
 
 import contextlib
+import os
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,12 +11,32 @@ from typing import ClassVar
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from tests.support.connected_chrome_observer import ChromeTrace
+from tests.support.connected_chrome_sweep import sweep
+from tests.support.connected_trace import (  # noqa: F401 - registered by pytest
+    connected_trace,
+    pytest_runtest_makereport,
+)
 from tests.support.pdf_builder import PdfBuilder
+
+
+@pytest.fixture(scope="session", autouse=True)
+def sweep_abandoned_connected_chrome() -> None:
+    sweep()
 
 
 def fixture_pdf() -> bytes:
     """The one-page paper the fixture server serves at /paper.pdf."""
     return PdfBuilder().page().text(72, 72, "Fixture paper with real selectable text.").build()
+
+
+@pytest.fixture
+def public_chrome_trace() -> Iterator[ChromeTrace]:
+    trace = ChromeTrace(os.environ["HEARTH_TEST_TRACE"], "public-fixture")
+    try:
+        yield trace
+    finally:
+        trace.ended()
 
 
 @pytest.fixture(autouse=True)

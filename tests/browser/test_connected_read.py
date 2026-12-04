@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 import pytest
 from mcp.types import CallToolResult
 from tests.support import connected_settle, connected_update
+from tests.support.connected_chrome_observer import ChromeTrace
+from tests.support.connected_trace import TRACE_ENV, record
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth.config import Settings
@@ -315,6 +317,15 @@ async def browser_driver(extension: Path, profile: Path, origin: str) -> AsyncIt
     try:
         assert (await driver.line()).get("ready")
         yield driver
+    except Exception as exc:
+        if path := os.environ.get(TRACE_ENV):
+            record(
+                Path(path),
+                "driver-context-exception",
+                error=type(exc).__name__,
+                load_average=os.getloadavg(),
+            )
+        raise
     finally:
         try:
             if process.returncode is None:
@@ -760,7 +771,7 @@ async def test_full_restart_replaces_legacy_registration_before_the_first_read(
 
 
 async def test_catalog_search_navigation_and_chrome_capture(
-    signed_in_site: str, monkeypatch: pytest.MonkeyPatch
+    signed_in_site: str, monkeypatch: pytest.MonkeyPatch, public_chrome_trace: ChromeTrace
 ) -> None:
     # Exercise the reviewed grammar on loopback with the actual Chrome snapshot representation.
     monkeypatch.setattr(catalog, "_origins", lambda: {signed_in_site: "amazon"})
@@ -770,6 +781,7 @@ async def test_catalog_search_navigation_and_chrome_capture(
     url = signed_in_site + "/s?k=desk+lamp&page=2"
     try:
         async with manager.page() as page, asyncio.timeout(15):
+            await public_chrome_trace.observe(page.context.browser)
             pending = asyncio.create_task(
                 bridge.scrape(signed_in_site + "/s?page=2&k=desk%20lamp", ScrapeOptions())
             )
