@@ -93,7 +93,11 @@ def held_tools(
     # With no held settings, leave built-ins raw: validating connected origins can import HTTPX.
     if _settings.cache_info().currsize:
         settings = _settings()
-    return _tool_list(tool_set, optional, data, settings)
+    try:
+        return _tool_list(tool_set, optional, data, settings)
+    except (KeyError, TypeError):
+        # A held scrape schema may lack the max_chars property the overlay expects.
+        return _tool_list(tool_set, optional, data, None)
 
 
 def optional_definitions(
