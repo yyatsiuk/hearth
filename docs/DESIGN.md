@@ -1118,7 +1118,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - `logs/hearthd.jsonl` records request metadata and read steps (10 MB, three backups, mode 0600).
 - `logs/reads/reads-YYYY-MM-DD.jsonl` records each page's hosts, UTC start, duration, tier, status, block, cache hit, words and egress. Searches record their result count and status.
   Each row includes the surface, command and socket peer's process chain. `hearth reads` groups the records. The daemon retains 90 UTC dates with mode 0600 (see SECURITY.md).
-- `hearth stats` reads the log: success rate by host and tier, block kinds, empty searches.
+- `hearth stats` reads the log: page reads split into read, refused by the site and failed (by status), batch pages, searches and evidence calls, by tier and by the hosts with a failed or refused read.
   `hearth doctor` checks Chrome, the daemon, the cache, a fresh read of `https://example.com`,
   PDF OCR, HTTP first and one search; `--verbose` adds policy, routing and each engine,
   `--quick` lists engines without a query.

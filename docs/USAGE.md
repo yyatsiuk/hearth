@@ -438,7 +438,7 @@ server's working directory, and `pages_each` (1 to 200, default 60).
 
 ```bash
 hearth doctor
-hearth stats --days 7
+hearth stats --days 7   # --hosts N lists N hosts with a failed or refused read; 0 lists all
 hearth daemon status
 hearth daemon logs --lines 50
 hearth daemon stop
