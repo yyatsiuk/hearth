@@ -1,7 +1,6 @@
 """One-time CLI setup for an installed tool or an editable checkout."""
 
 import asyncio
-import hashlib
 import os
 import shlex
 import subprocess
@@ -17,7 +16,14 @@ from hearth.config import Settings, hearth_home
 from hearth.daemon.lifecycle import stop_daemon
 from hearth.setup.agents import offer_registration
 from hearth.setup.doctor import diagnose, render_doctor
-from hearth.setup.files import SearchPlan, apply_plan, docker_problem, plan_search, setup_lock
+from hearth.setup.files import (
+    SearchPlan,
+    apply_plan,
+    docker_problem,
+    plan_search,
+    settings_stamp,
+    setup_lock,
+)
 from hearth.tools.service_errors import DaemonUnavailable
 
 _SEARCH_COST = (
@@ -95,7 +101,7 @@ def _start_search() -> SearchPlan:
         # Compose cannot detect a change inside a bind mount. The label also makes
         # a retry recreate the container after an interrupted settings upgrade.
         settings = plan.directory / "searxng/settings.yml"
-        env["HEARTH_SETTINGS_SHA256"] = hashlib.sha256(settings.read_bytes()).hexdigest()
+        env["HEARTH_SETTINGS_SHA256"] = settings_stamp(settings.read_bytes())
         deadline = time.monotonic() + 145
         try:
             subprocess.run(  # noqa: S603

@@ -29,20 +29,15 @@ from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.health import coverage_issues, degraded
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup.agents import pinned_set, registered_tool_sets
+from hearth.setup.check import Check
 from hearth.setup.files import docker_problem
+from hearth.setup.search_settings import search_settings_check
 from hearth.setup.stray_chrome import stray_pids
 from hearth.tools.requests import Health, ScrapeRequest, SearchRequest
 from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 
 # A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
 _OCR_CHECK_S = 90.0
-
-
-class Check(Frozen):
-    name: str
-    passed: bool
-    detail: str
-    warning: bool = False
 
 
 class DoctorReport(Frozen):
@@ -535,6 +530,8 @@ async def diagnose(
                 detail="Off by choice: " + ", ".join(settings.search.disabled_engines),
             )
         )
+    if not skip_search and optional_search is None:
+        checks.append(await asyncio.to_thread(search_settings_check, settings.search))
     if daemon_ok and not skip_search:
         checks.extend(
             await _search_check(

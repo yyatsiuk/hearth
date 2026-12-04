@@ -12,6 +12,13 @@ from hearth.setup.doctor import Check
 from hearth.setup.files import apply_plan, plan_search
 
 
+def test_compact_doctor_hides_healthy_search_settings() -> None:
+    check = Check(name="Search settings", passed=True, detail="Current settings.")
+    report = doctor.DoctorReport(checks=(check,), exit_code=0)
+    assert doctor.render_doctor(report) == "PASS Search settings: Current settings."
+    assert doctor.render_doctor(report, compact=True) == ""
+
+
 def test_plan_and_upgrade_preserve_port_config_and_secret(tmp_path: Path) -> None:
     home = tmp_path / "hearth"
     first = plan_search(home, "19321", None)
