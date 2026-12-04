@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import yaml
+from evals.ranking.pool import ENGINE_ORDER
 from evals.ranking.replay import outcomes, replay
 
 from hearth.config import SearchSettings
@@ -71,7 +72,14 @@ class RecordedSearch(SearxngBackend):
             engine_query(form["q"], SearchOptions.model_validate(form["options"])): form
             for form in forms
         }
+        self.inventory = tuple(forms[0].get("requested", ENGINE_ORDER))
         self.asked: list[str] = []
+
+    async def requested(self, options: SearchOptions, disabled: tuple[str, ...]) -> tuple[str, ...]:
+        """A capture taken with the default engines replays the engines it recorded."""
+        if options.engines:
+            return await super().requested(options, disabled)
+        return self.inventory
 
     async def ask(
         self,
