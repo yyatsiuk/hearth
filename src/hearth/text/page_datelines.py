@@ -37,7 +37,7 @@ _OWN_SECTION = re.compile(
 )
 _EMAIL = re.compile(r"(?:from|to|subject|sent|message-id|reply-to):", re.I)
 _EVENT = re.compile(r"\b(?:event|meetup|webinar|conference|festival|schedule|calendar)\b", re.I)
-_VERSION = re.compile(r"(?:[\w.-]+ )*v?\d+(?:\.\d+)+(?:[-\w.]*)", re.I)
+_VERSION = re.compile(r"(?:(?P<name>[\w. -]+) )?v?\d+(?:\.\d+)+[-\w.]*", re.I)
 _MARKUP = re.compile(r"^(?:#{1,6}\s+)?(?:[-+*•]\s+)?")
 _EMPHASIS = re.compile(r"(?<!\w)[*_]{1,3}|[*_]{1,3}(?!\w)")
 
@@ -63,7 +63,18 @@ def _owned(field: re.Match[str], title: str, section: str) -> bool:
     if field["posting"]:
         return own_section  # A posting under another author or subject can be a reply.
     if field["release"]:
-        return bool(_RELEASE.search(title) and (own_section or _VERSION.fullmatch(section)))
+        if own_section:
+            return bool(_RELEASE.search(title))
+        # A version heading can name this release or an entirely different component.
+        version = _VERSION.fullmatch(section)
+        if not version or not _RELEASE.search(title):
+            return False
+        name = version["name"]
+        return (
+            not name
+            or name.lower() in {"release", "version", "edition"}
+            or bool(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", title, re.I))
+        )
     if field["date"]:
         return bool(
             own_section

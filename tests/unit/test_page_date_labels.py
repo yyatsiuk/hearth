@@ -116,6 +116,7 @@ def test_closing_date_after_code_and_related_links_belongs_to_the_page() -> None
         ("Guide", "## 1 comment\nPosted on: 2025-10-24"),
         ("Guide", "## Reply from a reader\nPosted on: 2025-10-24"),
         ("Release notes", "## Supported controller\n| Release date | 2025-10-24 |"),
+        ("Release notes", "## Supported controller 2.0\n| Release date | 2025-10-24 |"),
         ("Annual report launch event", "Date: 2025-10-24"),
         ("Report", "~~~\n## Comments\n~~~\n## Example\n~~~\nPosted on: 2025-10-24\n~~~"),
         ("Release notes", "Posted: 2025-10-24\n## Edition 2\nPosted: 2099-01-01"),

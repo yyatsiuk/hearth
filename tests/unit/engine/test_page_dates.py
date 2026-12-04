@@ -353,6 +353,8 @@ def test_catalog_course_without_page_identity_does_not_date_the_catalog() -> Non
     "course",
     [
         {"@type": "Course", "@id": URL + "#card", "url": URL + "/course"},
+        {"@type": "Course", "url": URL + "#course-a"},
+        {"@type": "Course", "url": URL + "#course-a", "@id": URL + "/course"},
         {"@type": ["Product", "Course"], "url": URL},
         {"@type": ["Course", "SoftwareApplication"], "url": URL},
     ],

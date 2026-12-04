@@ -243,9 +243,14 @@ def _own_course(item: Mapping[str, Any], page: frozenset[str], documents: list[o
         return False
     root = len(documents) == 1 and documents[0] is item
     owners = [key for key in ("url", "mainEntityOfPage") if key in item]
+    url = item.get("url")
+    if not root and "mainEntityOfPage" not in item and isinstance(url, str) and "#" in url:
+        return False  # A catalog's fragment URL can identify a course within the listing.
     if not root and not owners:
         return False  # A fragment inside a catalog can name a course card.
-    for key in owners or (["@id"] if "@id" in item else []):
+    for key in ("url", "mainEntityOfPage", "@id"):
+        if key not in item:
+            continue
         if not _identifiers({key: item[key]}) & page:
             return False
     return True
