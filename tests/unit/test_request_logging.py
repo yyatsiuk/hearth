@@ -71,6 +71,16 @@ async def test_refused_invalid_and_normal_read(
     assert (read["operation"], read["tier"], read["host"]) == ("scrape", "browser", "127.0.0.1")
 
 
+async def test_a_page_that_was_not_read_keeps_its_own_status(
+    http: httpx.AsyncClient, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    missing = "http://127.0.0.1/missing"
+    reply = await http.post("/v1/scrape", json={"url": missing, "cwd": str(tmp_path)})
+    assert (reply.status_code, reply.json()["status"]) == (200, "not_found")
+    # The reply is a document, so the row says what the document says, not "ok".
+    assert outcome(rows(caplog)[0]) == {"status": "not_found", "in_flight": 1}
+
+
 async def test_handler_exception(
     http: httpx.AsyncClient,
     caplog: pytest.LogCaptureFixture,
