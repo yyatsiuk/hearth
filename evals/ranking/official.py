@@ -26,9 +26,12 @@ import httpx
 import yaml
 from evals.ranking.replay import outcomes, replay
 
+from hearth.config import SearchSettings
 from hearth.models import SearchOptions
-from hearth.search import EngineOutcome, SearxngClient
+from hearth.search import SearxngClient
+from hearth.search.backend import SearxngBackend
 from hearth.search.features import listing_features, page_features
+from hearth.search.forms import EngineOutcome
 from hearth.search.fusion import EngineList, fuse
 from hearth.search.output import render_search
 from hearth.search.parsing import engine_query
@@ -56,27 +59,21 @@ def matches(url: str, pages: Sequence[str]) -> bool:
     )
 
 
-class RecordedSearch(SearxngClient):
-    """Run normal listing, scoped search on recorded engine answers."""
+class RecordedSearch(SearxngBackend):
+    """Serve recorded answers for each query form requested by the client."""
 
     def __init__(self, forms: Sequence[dict[str, Any]]) -> None:
         def offline(_: httpx.Request) -> httpx.Response:
             raise AssertionError("panel replay attempted a network request")
 
-        super().__init__(transport=httpx.MockTransport(offline))
+        super().__init__(SearchSettings(), transport=httpx.MockTransport(offline))
         self.forms = {
             engine_query(form["q"], SearchOptions.model_validate(form["options"])): form
             for form in forms
         }
-        self.inventory = tuple(forms[0]["requested"])
         self.asked: list[str] = []
 
-    async def enabled_engines(
-        self, categories: str | None = None, *, fresh: bool = False
-    ) -> tuple[str, ...]:
-        return self.inventory
-
-    async def _ask_engines(
+    async def ask(
         self,
         query: str,
         options: SearchOptions,
@@ -151,7 +148,8 @@ async def run(cases: list[dict[str, Any]], pools: Path, output: Path, table: Pat
         forms = [base]
         if (path := pools / f"{label}-plain.json").is_file():
             forms.append(json.loads(path.read_text()))
-        client = RecordedSearch(forms)
+        backend = RecordedSearch(forms)
+        client = SearxngClient(backend=backend)
         try:
             reply = await client.search(
                 case["query"], options.model_copy(update={"max_results": 10})
@@ -164,12 +162,12 @@ async def run(cases: list[dict[str, Any]], pools: Path, output: Path, table: Pat
             panel[label] = {
                 "rank": rank,
                 "urls": urls,
-                "forms": client.asked,
+                "forms": backend.asked,
                 "text": rendered,
             }
             if table and label in RANKING_CASES:
                 rows.extend(await features(client, case, base))
-            print(f"{label}  rank={rank}  results={len(urls)}  forms={len(client.asked)}")
+            print(f"{label}  rank={rank}  results={len(urls)}  forms={len(backend.asked)}")
         finally:
             await client.close()
     await asyncio.to_thread(output.write_text, json.dumps(panel, ensure_ascii=False, indent=2))

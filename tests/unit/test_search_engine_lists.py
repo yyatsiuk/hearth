@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-import hearth.search as search_module
+import hearth.search.backend as backend_module
 from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
@@ -207,7 +207,7 @@ async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
         await yield_once(0)
         now += delay
 
-    monkeypatch.setattr(search_module.asyncio, "sleep", advance_clock)
+    monkeypatch.setattr(backend_module.asyncio, "sleep", advance_clock)
 
     async def backend(request: httpx.Request) -> httpx.Response:
         engine = request.url.params["engines"]
