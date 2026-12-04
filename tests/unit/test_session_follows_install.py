@@ -216,10 +216,13 @@ async def test_whole_session_survives_a_client_refactor(
         )
 
 
+@pytest.mark.parametrize("offers_installed", [False, True], ids=["removed", "installed"])
 async def test_update_between_initialize_and_initialized(
-    tmp_path: Path, installed: tuple[Path, dict[str, str]]
+    tmp_path: Path, installed: tuple[Path, dict[str, str]], offers_installed: bool
 ) -> None:
     install, env = installed
+    config = Path(env["HEARTH_HOME"]) / "config.toml"
+    config.write_text("[output]\ndefault_max_chars = 17321\n")
     async with stdio_server(env, tmp_path) as session:
         await session.initialize()
         _refactor(install)
@@ -233,20 +236,23 @@ async def test_update_between_initialize_and_initialized(
             "class Declarations(Frozen):",
             'class Declarations(Frozen):\n    edition: str = "old"',
         )
-        # Only built-in definitions are guaranteed. The optional registration can disappear
-        # before discovery starts, while the packaged declarations are already held.
-        (install / "hearth/offers").rename(install / "removed-offers")
+        # The worker only starts after the notification, so its registrations are deterministic.
+        if not offers_installed:
+            (install / "hearth/offers").rename(install / "removed-offers")
         await session.send("notifications/initialized")
+        listing = await session.request("tools/list")
+        optional = list(data["optional"].values()) if offers_installed else []
+        expected_tools = optional + data["builtins"]
+        assert [tool["name"] for tool in listing["tools"]] == [t["name"] for t in expected_tools]
+        scrape = next(t for t in expected_tools if t["name"] == "scrape")
+        scrape["inputSchema"]["properties"]["max_chars"]["default"] = 17321
+        assert listing["tools"] == expected_tools
+        assert "No module named" not in json.dumps(listing)
         expected = f"Hearth could not complete this request: {SessionOutdated()}"
         names = {tool["name"] for tool in data["builtins"]} | set(data["optional"])
         for name in ["library_list", *sorted(names - {"library_list"})]:
             result = await session.request("tools/call", name=name, arguments={})
             assert [part["text"] for part in result["content"]] == [expected], name
-        listing = await session.request("tools/list")
-        by_name = {tool["name"]: tool for tool in listing["tools"]}
-        assert by_name.keys() <= names
-        assert [by_name[tool["name"]] for tool in data["builtins"]] == data["builtins"]
-        assert "No module named" not in json.dumps(listing)
         run_dir = Path(env["HEARTH_HOME"]) / "run"
         assert not await asyncio.to_thread(lambda: list(run_dir.glob("*.sock")))
 

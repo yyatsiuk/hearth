@@ -69,9 +69,31 @@ def registered_tools() -> tuple[RegisteredTool, ...]:
     return loaded().tools
 
 
-def builtin_tools(tool_set: ToolSet) -> list[Tool]:
+def _tool_list(
+    tool_set: ToolSet,
+    optional: tuple[Tool, ...],
+    data: Declarations | None,
+    settings: Settings | None,
+) -> list[Tool]:
     names = listed(tool_set)
-    return [tool for tool in declarations().builtins if names is None or tool.name in names]
+    tools = [tool for tool in optional if names is None or tool.name in names]
+    if data is not None:
+        tools.extend(
+            _configured(tool, data, settings)
+            for tool in data.builtins
+            if names is None or tool.name in names
+        )
+    return tools
+
+
+def held_tools(
+    tool_set: ToolSet, optional: tuple[Tool, ...], settings: Settings | None
+) -> list[Tool]:
+    data = declarations() if declarations.cache_info().currsize else None
+    # With no held settings, leave built-ins raw: validating connected origins can import HTTPX.
+    if _settings.cache_info().currsize:
+        settings = _settings()
+    return _tool_list(tool_set, optional, data, settings)
 
 
 def optional_definitions(
@@ -87,7 +109,4 @@ def packaged_catalog(tool_set: ToolSet, *, optional: tuple[Tool, ...] | None = N
     data = declarations()
     if optional is None:
         optional = optional_definitions(data, registered_tools())
-    names = listed(tool_set)
-    offers = tuple(tool for tool in optional if names is None or tool.name in names)
-    tools = tuple(_configured(tool, data, _settings()) for tool in builtin_tools(tool_set))
-    return finish_catalog(offers + tools)
+    return finish_catalog(tuple(_tool_list(tool_set, optional, data, _settings())))

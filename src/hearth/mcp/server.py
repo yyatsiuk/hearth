@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from hearth import __version__
 from hearth.config import Settings
 from hearth.config.daemon_paths import paths
-from hearth.mcp.packaged_catalog import builtin_tools, packaged_catalog
+from hearth.mcp.packaged_catalog import held_tools, packaged_catalog
 from hearth.mcp.session_build import SessionBuild, hold_catalog, install_changed
 from hearth.tools.error_text import SESSION_OUTDATED, incomplete_request
 from hearth.tools.service_errors import DaemonUnavailable, ServiceError
@@ -41,11 +41,13 @@ async def _after_initialized(
 class _Server(MCPServer[None]):
     # Every tool until `main` selects the connection's set (in-process callers reach all).
     _tool_set: ToolSet = "all"
+    _startup_settings: Settings | None = None
     _seen: ToolCatalog | None = None
     _announced: str = ""
 
-    def use_tools(self, tool_set: ToolSet) -> None:
+    def use_tools(self, tool_set: ToolSet, settings: Settings | None = None) -> None:
         self._tool_set = tool_set
+        self._startup_settings = settings
         self._seen = None
         self._announced = ""
         self._lowlevel_server.instructions = instructions(tool_set)
@@ -60,10 +62,13 @@ class _Server(MCPServer[None]):
                     raise
         if self._seen is not None:
             return self._listed(self._seen)
-        try:
-            return builtin_tools(self._tool_set)
-        except (ImportError, ValueError, OSError):
-            raise MCPError(code=INTERNAL_ERROR, message=_OUTDATED) from None
+        optional = session_build.optional
+        tools = held_tools(
+            self._tool_set, optional if isinstance(optional, tuple) else (), self._startup_settings
+        )
+        if tools:
+            return tools
+        raise MCPError(code=INTERNAL_ERROR, message=_OUTDATED)
 
     async def _list_tools(self) -> list[Tool]:
         try:
@@ -150,15 +155,17 @@ server = _Server(
 
 def main(tool_set: ToolSet | None = None) -> None:
     """Serve over stdio; `tool_set` (the `--tools` argument) overrides `[mcp] tools`."""
+    settings = None
     if tool_set is None:
         try:
-            tool_set = Settings().mcp.tools
+            settings = Settings()
+            tool_set = settings.mcp.tools
         except (ValueError, OSError):
             # The set the home asks for is unknown, so none of its tools is withheld for the
             # life of the session. Calls report the config error through their reply path.
             tool_set = "all"
     hold_catalog()
-    server.use_tools(tool_set)
+    server.use_tools(tool_set, settings)
     server.run(transport="stdio")
 
 

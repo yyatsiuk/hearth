@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from functools import cache
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -67,23 +68,30 @@ async def test_list_uses_held_definitions_until_no_catalog_is_left(
 ) -> None:
     from mcp.shared.exceptions import MCPError  # noqa: PLC0415
 
+    from hearth.mcp import packaged_catalog as packaged  # noqa: PLC0415
     from hearth.mcp import session_build as builds  # noqa: PLC0415
 
     build = builds.SessionBuild()
     monkeypatch.setattr(mcp, "session_build", build)
     assert await asyncio.wrap_future(build.start()) == "whole"
+    server = mcp._Server("held-catalog")
     previous = mcp.packaged_catalog("all")
-    monkeypatch.setattr(mcp.server, "_seen", previous)
+    monkeypatch.setattr(server, "_seen", previous)
     monkeypatch.setattr(builds, "build_id", lambda: "updated")
     monkeypatch.setattr(mcp, "packaged_catalog", Mock(side_effect=ImportError("catalog moved")))
-    assert [tool.name for tool in await mcp.server.list_tools()] == [
+    assert [tool.name for tool in await server.list_tools()] == [
         item["name"] for item in previous.tools
     ]
-    monkeypatch.setattr(mcp.server, "_seen", None)
-    assert await mcp.server.list_tools() == mcp.builtin_tools(mcp.server._tool_set)
-    monkeypatch.setattr(mcp, "builtin_tools", Mock(side_effect=FileNotFoundError("catalog.json")))
+    monkeypatch.setattr(server, "_seen", None)
+    assert [tool.name for tool in await server.list_tools()] == [
+        item["name"] for item in previous.tools
+    ]
+    unread = Mock(side_effect=AssertionError("read catalog from the changed install"))
+    monkeypatch.setattr(packaged, "declarations", cache(unread))
+    assert [tool.name for tool in await server.list_tools()] == ["offers"]
+    server.use_tools("core")
     with pytest.raises(MCPError, match="Reconnect hearth in this session"):
-        await mcp.server.list_tools()
+        await server.list_tools()
 
 
 async def test_socket_list_during_loading_uses_only_a_verified_transport(
