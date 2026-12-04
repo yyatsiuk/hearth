@@ -170,7 +170,7 @@ prohibited packages and imports, and personal paths in tracked files.
   from the page, then `uv run hearth eval capture --only <id>` and
   `uv run hearth eval run --offline --only <id>`. Never edit `evals/accepted.json` by hand;
   the maintainer accepts runs.
-- **An MCP tool or CLI option:** change `mcp/server.py` and `cli/__init__.py` together, update the
+- **An MCP tool or CLI option:** change `mcp/server.py` and the `cli/` command modules together, update the
   tool's `description` (it is the only documentation the calling agent sees), the table in
   `docs/DESIGN.md` section 8, and a test that goes through `server.call_tool`.
 - **Anything a calling agent reads** (`output/render.py`): keep inline replies small. Cap lists,
