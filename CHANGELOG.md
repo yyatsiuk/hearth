@@ -12,6 +12,7 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- `hearth doctor` now warns when the search container still uses older settings after an upgrade.
 - Open MCP sessions keep their client code and packaged tool declarations through an
   in-place update. If an update interrupts loading, tool calls ask for a reconnect.
 
