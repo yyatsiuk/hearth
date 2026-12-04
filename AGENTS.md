@@ -77,6 +77,10 @@ Production modules may import their own layer and lower layers.
 | `cache/` | SQLite cache, stored inputs and cache maintenance |
 | `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
 | `answers/evidence/` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
+| `answers/evidence/compose.py` | The whole-reply driver `render` and the shortcut paths (named pages shown whole, records, a focused page) |
+| `answers/evidence/pack.py` | The stateful first-fit packer that fills the room left in an evidence reply |
+| `answers/evidence/pack_views.py` | One source's view of what it shows, and the views rendered into reply sections |
+| `answers/evidence/reply_notes.py` | The advice line, the frame, the no-passage notices and the conflicting-figure summary |
 | `answers/passages/` | Pure lexical selection of question-relevant Markdown in source order |
 | `answers/passages/select.py` | The entry points `select` and `selection`, and the focused and fact-led branches |
 | `answers/passages/ranked_select.py` | Ranks the candidate blocks of a page and builds the selection from them |
