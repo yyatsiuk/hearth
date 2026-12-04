@@ -61,7 +61,7 @@ def _call_lines(stats: UsageStats) -> list[str]:
         )
     if stats.searches:
         lines.append(
-            f"Searches: {stats.searches:,} ({stats.batch_searches:,} in batches)"
+            f"Search calls: {stats.searches:,} ({stats.batch_searches:,} batch)"
             f" · degraded {stats.degraded_searches:,} · empty {stats.empty_searches:,}"
         )
     if stats.evidence_calls:

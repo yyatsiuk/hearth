@@ -72,7 +72,7 @@ Page reads: 6 · read 33.3% · refused by the site 33.3% · failed 33.3% · othe
 Failed: timeout 2 (1 answered from a remembered failure)
 Refused: cloudflare_challenge 1, http_404 1
 Batch reads: 2 calls · 5 of 7 pages read (71.4%) · every page read in 1 calls
-Searches: 3 (1 in batches) · degraded 1 · empty 1
+Search calls: 3 (1 batch) · degraded 1 · empty 1
 Evidence: 2 calls · 1 failed
 Tier | requests | read | refused | failed | median ms
 batch | 2 | 50.0% | - | 50.0% | 500
