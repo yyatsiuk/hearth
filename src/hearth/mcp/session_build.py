@@ -34,7 +34,8 @@ def hold_catalog(*, retry: bool = False) -> Declarations | None:
         try:
             return read()
         except Exception as exc:
-            failures.append(f"{filename} ({type(exc).__name__})")
+            message = " ".join(str(exc).splitlines())
+            failures.append(f"{filename} ({type(exc).__name__}: {message})")
             return None
 
     data = hold("catalog.json", declarations)

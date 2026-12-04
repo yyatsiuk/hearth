@@ -135,7 +135,7 @@ async def test_socket_list_during_loading_uses_only_a_verified_transport(
 @pytest.mark.parametrize(
     ("reader", "filename"), [("declarations", "catalog.json"), ("hold_layouts", "shops.toml")]
 )
-@pytest.mark.parametrize("recovers", [False, True], ids=["still-missing", "repaired"])
+@pytest.mark.parametrize("recovers", [False, True], ids=["still-broken", "repaired"])
 async def test_packaged_data_retry_keeps_code_whole(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -149,8 +149,8 @@ async def test_packaged_data_retry_keeps_code_whole(
     readers = {"declarations": Mock(return_value=data), "hold_layouts": Mock(return_value=None)}
     for name, read in readers.items():
         monkeypatch.setattr(builds, name, read)
-    missing = FileNotFoundError(filename)
-    readers[reader].side_effect = [missing, readers[reader].return_value if recovers else missing]
+    error = ValueError("invalid declaration\nat line 3, column 7")
+    readers[reader].side_effect = [error, readers[reader].return_value if recovers else error]
     monkeypatch.setattr(builds, "install_changed", lambda: False)
 
     build = builds.SessionBuild()
@@ -169,4 +169,5 @@ async def test_packaged_data_retry_keeps_code_whole(
         assert "offers" in [tool.name for tool in tools]
     else:
         assert len(warnings) == 1
-        assert filename in warnings[0] and "FileNotFoundError" in warnings[0]
+        assert f"{filename} (ValueError: invalid declaration at line 3, column 7)" in warnings[0]
+        assert len(warnings[0].splitlines()) == 1
