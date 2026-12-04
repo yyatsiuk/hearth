@@ -12,7 +12,6 @@ import pytest
 from hearth.cache.store import SQLiteCache
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.daemon.batch import batch_scrape
-from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.direct import api_data
@@ -22,6 +21,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.policy.throttle import AdaptiveThrottle, retry_after_seconds
 from hearth.request_context import request_scope
+from hearth.tools.requests import BatchRequest
 
 
 def test_stable_windows_ramp_and_latency_spike_backs_off() -> None:

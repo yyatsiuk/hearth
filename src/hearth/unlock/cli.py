@@ -26,7 +26,7 @@ class Guard(Protocol):
 
 def _read(url: str) -> Document:
     from hearth.daemon.one_shot import request_sync  # noqa: PLC0415
-    from hearth.daemon.schemas import ScrapeRequest  # noqa: PLC0415
+    from hearth.tools.requests import ScrapeRequest  # noqa: PLC0415
 
     # Unlock verifies the pass in the ordinary reader. A successful paid read of a
     # check would otherwise say "nothing to unlock", or appear to validate a bad pass.
@@ -83,7 +83,7 @@ def register(app: typer.Typer, guard: Guard) -> None:
         """Open a page in an ordinary Chrome window so you can pass its check; hearth keeps it."""
         from hearth.config import Settings  # noqa: PLC0415
         from hearth.engine.browser.passes import PassStore  # noqa: PLC0415
-        from hearth.engine.urls import clean_url  # noqa: PLC0415
+        from hearth.text.links import clean_url  # noqa: PLC0415
         from hearth.text.urls import with_https  # noqa: PLC0415
 
         settings = guard(Settings)

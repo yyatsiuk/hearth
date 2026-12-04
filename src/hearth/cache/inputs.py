@@ -20,8 +20,8 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 def pdf_view(doc: Document, body: bytes, options: ScrapeOptions, searching: bool) -> Document:
     """Parse the other page range from this download, keeping how the PDF was obtained."""
-    from hearth.engine.direct.client import RawResource  # noqa: PLC0415 - clients also import the cache
     from hearth.engine.pdf.reader import read_pdf  # noqa: PLC0415 - only for a different PDF window
+    from hearth.raw_resource import RawResource  # noqa: PLC0415
     from hearth.reading.request_budget import request_deadline  # noqa: PLC0415
 
     raw = RawResource(doc.url, doc.final_url, doc.http_status or 200, {}, body, doc.fetched_at)

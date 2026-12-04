@@ -29,11 +29,11 @@ from hearth.engine.extract.product.fulfillment import location_line
 from hearth.engine.extract.product.reading import literal, product_reading
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.engine.table.coverage import drawing_warnings
-from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.output.warning_text import UNFILLED_VALUES
 from hearth.output.withheld_content import access_warnings
 from hearth.registry import rewrite
+from hearth.text.links import clean_url
 
 
 def metadata(snapshot: PageSnapshot) -> dict[str, str]:

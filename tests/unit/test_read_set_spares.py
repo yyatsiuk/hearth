@@ -9,14 +9,14 @@ from hearth.answers.evidence.compose import render
 from hearth.answers.evidence.read_set import REPLACE_MIN_S, ReadSet
 from hearth.config import EvidenceSparesSettings
 from hearth.daemon import evidence as daemon_evidence
-from hearth.daemon.schemas import (
+from hearth.models import SearchResponse, SearchResult
+from hearth.tools.requests import (
     EvidenceAnswer,
     EvidenceRead,
     EvidenceReadRequest,
     EvidenceRequest,
     SearchRequest,
 )
-from hearth.models import SearchResponse, SearchResult
 from hearth.tools.service_errors import ServiceError
 from tests.unit.test_read_set import Engine, Script, urls
 

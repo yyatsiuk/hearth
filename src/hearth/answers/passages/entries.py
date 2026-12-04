@@ -8,13 +8,13 @@ from itertools import groupby, pairwise, zip_longest
 
 from hearth.answers.passages.blocks import Block, Heading, assemble, without_captions
 from hearth.answers.passages.budget import Budget, opening
-from hearth.answers.passages.table_headers import cells
 from hearth.answers.passages.table_notes import with_table_notes
 from hearth.engine.content import word_count
 from hearth.engine.extract.product.text_price import amounts
 from hearth.output.sections import strip_links
-from hearth.search.words import STOP
+from hearth.text.markdown_cells import cells
 from hearth.text.match_text import compatible
+from hearth.text.words import STOP
 
 _WORD = re.compile(r"[^\W_]+")
 _STRONG = re.compile(r"\*\*([^*\n]+)\*\*")

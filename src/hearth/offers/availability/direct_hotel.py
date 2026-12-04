@@ -7,7 +7,6 @@ from time import monotonic
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
-from hearth.daemon.schemas import ScrapeRequest, SearchRequest
 from hearth.models import Document, SearchOptions, SearchResponse
 from hearth.offers.availability.hotel_prices import direct_rates
 from hearth.offers.availability.hotel_site import (
@@ -19,6 +18,7 @@ from hearth.offers.availability.hotel_site import (
 )
 from hearth.offers.availability.result import current, primary, refusal, rows_reply, source
 from hearth.offers.availability.stays import named_unavailable
+from hearth.tools.requests import ScrapeRequest, SearchRequest
 
 if TYPE_CHECKING:
     from hearth.offers.availability.query import Lookup

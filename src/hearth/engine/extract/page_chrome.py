@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from hearth.engine.extract.widget_chrome import trailing_policy_row
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 _GROUP = {"div", "section", "header", "ul", "ol"}
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}

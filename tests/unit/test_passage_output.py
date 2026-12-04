@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.mcp import server as mcp_server
 from hearth.models import DocStats, Document, SearchResponse, SearchResult
 from hearth.output.render import render_batch, render_batch_search, render_document, render_search
+from hearth.tools.requests import ScrapeRequest
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 

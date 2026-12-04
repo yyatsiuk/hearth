@@ -16,8 +16,8 @@ from hearth import __version__
 from hearth.daemon import __main__ as daemon_main
 from hearth.daemon import client as client_module
 from hearth.daemon import lifecycle, shutdown_receipt
-from hearth.daemon.schemas import Health
 from hearth.daemon.sockets import Binding, socket_identity
+from hearth.tools.requests import Health
 
 
 async def test_exiting_daemon_preserves_replacement_socket(monkeypatch: pytest.MonkeyPatch) -> None:

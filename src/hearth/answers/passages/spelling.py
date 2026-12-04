@@ -3,7 +3,7 @@
 import re
 from functools import lru_cache
 
-from hearth.search.words import has_unspaced
+from hearth.text.words import has_unspaced
 
 # CLDR number symbols (UTS #35, Numbers): grouping may be a comma, period, space
 # (including narrow no-break space), or apostrophe. Never join across a line or

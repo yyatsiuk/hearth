@@ -6,12 +6,8 @@ from dataclasses import dataclass, replace
 
 from hearth.answers.passages.blocks import Block, Heading
 from hearth.answers.passages.forms import filing_header, form_headings, is_fee_row, is_pdf_page
-from hearth.answers.passages.table_headers import (
-    cells,
-    table_caption,
-    table_header_end,
-    uniform_cells,
-)
+from hearth.answers.passages.table_headers import table_caption, table_header_end, uniform_cells
+from hearth.text.markdown_cells import cells
 
 LINK_TARGET = re.compile(r"\]\(https?://[^\s)]+\)")
 IMAGE = re.compile(r"\[\[Image: [^\]]*\]\](?:\([^)]*\))?")

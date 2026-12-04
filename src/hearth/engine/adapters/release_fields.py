@@ -3,8 +3,8 @@
 import json
 import re
 
-from hearth.answers.data.output import named_fields, named_value
 from hearth.models import Document
+from hearth.structured.fields import named_fields, named_value
 
 # Normalize label punctuation so Requires-Python, requires_python and Requires: Python
 # all ask for the field the package publisher declared.

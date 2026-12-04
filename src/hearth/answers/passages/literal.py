@@ -21,10 +21,11 @@ from hearth.answers.passages.spelling import (
     number_pattern,
     substring_word,
 )
-from hearth.answers.passages.table_headers import NUMBER_CELL, cells
+from hearth.answers.passages.table_headers import NUMBER_CELL
 from hearth.engine.extract.product.text_price import shows_price
-from hearth.search.words import WORD_OR_MARK
+from hearth.text.markdown_cells import cells
 from hearth.text.match_text import LINK_TARGET, compatible
+from hearth.text.words import WORD_OR_MARK
 
 QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")

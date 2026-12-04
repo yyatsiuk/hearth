@@ -7,7 +7,7 @@ from hearth.answers.evidence.value_blocks import requested_fields
 from hearth.answers.passages.blocks import Block, Heading
 from hearth.answers.passages.budget import opening
 from hearth.answers.passages.named_section import named_section
-from hearth.search.words import tokens
+from hearth.text.words import tokens
 
 _ANSWER = {"accepted answer": 0, "top answer": 1, "answer": 2}
 _ATTRIBUTION = re.compile(r"^\*\*[^\n]+\*\* · score (?:-?\d+|unavailable) · [^\n]+$")

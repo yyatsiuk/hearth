@@ -14,12 +14,12 @@ from tests.browser.test_connected_read import signed_in_site as signed_in_site  
 from tests.support.connected_update import stop_fixture_daemon
 
 from hearth.config.daemon_paths import paths
-from hearth.connected_browser.after_check import MET_CHECK
 from hearth.connected_browser.install import install
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running
-from hearth.daemon.schemas import BatchRequest
+from hearth.engine.ladder.signed_in import MET_CHECK
 from hearth.models import ScrapeOptions
+from hearth.tools.requests import BatchRequest
 
 pytestmark = pytest.mark.browser
 MODE = '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n'

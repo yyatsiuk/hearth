@@ -5,7 +5,7 @@ address again at once, and pays the whole deadline again: on 2026-11-26 one ques
 hearth 185.5 s, a FlightAware read, its retry with a longer limit, then a batch with it. A
 second read of the address within two minutes answers at once with the first outcome and
 its age, unless the caller passes `fresh` or gives the read more time than the first had.
-Kept in memory, per daemon, like the remembered checks (connected_browser/recent_checks.py);
+Kept in memory, per daemon, like the remembered checks (engine/ladder/recent_checks.py);
 the cache keeps blocks and gone pages for their own times.
 """
 

@@ -11,7 +11,7 @@ from hearth.config.daemon_paths import paths
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import probe_health, stop_daemon
 from hearth.daemon.processes import profile_owner, terminate, under_roots
-from hearth.daemon.schemas import ScrapeRequest
+from hearth.tools.requests import ScrapeRequest
 
 pytestmark = pytest.mark.browser
 

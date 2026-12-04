@@ -22,8 +22,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from hearth.engine.dates import When, parse_when, plausible
 from hearth.engine.extract.structured_data import ld_documents, ld_items, schema_types
+from hearth.text.dates import When, parse_when, plausible
 
 # schema.org types whose dates are the page's own. An article-like item beats the page.
 _ARTICLES = frozenset(

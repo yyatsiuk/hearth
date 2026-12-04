@@ -17,41 +17,72 @@ from tests.support.import_graph import (
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# A: Root values, configuration, ports, and tool contracts.
-# B: Output, storage, policy, egress, and read bookkeeping.
-# C: Pure snapshot, extraction, detection, and structured content.
+# A: Root values, release contracts, configuration, ports, and tool contracts.
+# B: Output leaves, storage, policy, egress, and read bookkeeping.
+# C: Snapshot capture over CDP, and pure release, archive, table, extraction and detection logic.
 # D: Reader implementations, adapters, and fetch orchestration.
-# E: Search, answers, and other application services.
-# F: Daemon, optional offer handlers, installation, and evaluations.
-# G: User-facing CLI and MCP entry points.
+# E: Composed document and batch replies, search, answers, and other application services.
+# F: Daemon, optional offer registration and handlers, installation, and evaluations. Also
+#    `tools.errors`: it words the daemon's lifecycle errors for the front doors, and keeps the
+#    import path that sessions opened before an update load it from.
+# G: CLI and MCP entry points, including the command lines owned by feature packages.
 LAYERS = {
     "A": (
         "",
         "cleanup",
+        "changes.models",
         "config",
         "models",
+        "raw_resource",
         "ports",
+        "output.paths",
         "origin",
         "tools",
         "text",
         "temporal",
         "worker_process",
     ),
-    "B": ("cache", "output", "document_output", "policy", "egress", "reading", "request_context"),
+    "B": ("cache", "output", "policy", "egress", "reading", "request_context"),
     "C": (
+        "changes.changelog",
+        "changes.notes",
+        "changes.versions",
         "engine.snapshot",
         "engine.extract",
         "engine.detect",
         "engine.content",
-        "engine.urls",
-        "engine.dates",
+        "engine.archive.wayback",
+        "engine.table.columns",
+        "engine.table.keyed_rows",
         "engine.html",
         "structured",
     ),
     "D": ("engine", "fallback", "shopping"),
-    "E": ("answers", "search", "crawl", "library", "changes", "connected_browser", "unlock"),
-    "F": ("daemon", "registry", "offers", "setup", "evalkit"),
-    "G": ("cli", "mcp", "mcp_server", "offers.cli_cars", "offers.cli_offers"),
+    "E": (
+        "output.document",
+        "output.batch",
+        "output.render",
+        "document_output",
+        "answers",
+        "search",
+        "crawl",
+        "library",
+        "changes",
+        "connected_browser",
+        "unlock",
+    ),
+    "F": ("daemon", "tools.errors", "registry", "offers", "setup", "evalkit"),
+    "G": (
+        "cli",
+        "mcp",
+        "mcp_server",
+        "connected_browser.cli",
+        "evalkit.cli",
+        "evalkit.__main__",
+        "unlock.cli",
+        "offers.cli_cars",
+        "offers.cli_offers",
+    ),
 }
 LAYER = {
     ("hearth." + prefix if prefix else "hearth"): layer
@@ -69,78 +100,14 @@ def layer(module: str) -> str:
 BACK_EDGES: frozenset[tuple[str, str]] = frozenset()
 ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
     {
-        ("hearth.answers.evidence.client", "hearth.daemon.lifecycle"),
-        ("hearth.answers.evidence.client", "hearth.daemon.schemas"),
-        ("hearth.cache.inputs", "hearth.engine.direct.client"),
+        # A second PDF page range is parsed from stored bytes by the real PDF reader.
         ("hearth.cache.inputs", "hearth.engine.pdf.reader"),
-        ("hearth.cache.store", "hearth.engine.adapters.official_view"),
-        ("hearth.cache.store", "hearth.engine.urls"),
-        ("hearth.cache.store", "hearth.shopping"),
-        ("hearth.config", "hearth.cache.maintenance"),
-        ("hearth.config", "hearth.egress.settings"),
-        ("hearth.config", "hearth.fallback.settings"),
-        ("hearth.config.github_auth", "hearth.fallback.credentials"),
-        ("hearth.config.policy_files", "hearth.egress.settings"),
-        ("hearth.connected_browser.cli", "hearth.daemon.client"),
-        ("hearth.connected_browser.cli", "hearth.daemon.lifecycle"),
-        ("hearth.connected_browser.cli", "hearth.daemon.one_shot"),
-        ("hearth.connected_browser.cli", "hearth.setup.config"),
-        ("hearth.connected_browser.cli", "hearth.setup.files"),
-        ("hearth.daemon.tool_registry", "hearth.mcp.packaged_catalog"),
-        ("hearth.engine.adapters.capture", "hearth.answers.data.output"),
-        ("hearth.engine.adapters.release_fields", "hearth.answers.data.output"),
-        ("hearth.engine.changes.assemble", "hearth.changes.models"),
-        ("hearth.engine.changes.assemble", "hearth.changes.versions"),
-        ("hearth.engine.changes.changelogs", "hearth.changes.changelog"),
-        ("hearth.engine.changes.changelogs", "hearth.changes.models"),
-        ("hearth.engine.changes.changelogs", "hearth.changes.notes"),
-        ("hearth.engine.changes.changelogs", "hearth.changes.versions"),
-        ("hearth.engine.changes.prereleases", "hearth.changes.models"),
-        ("hearth.engine.changes.prereleases", "hearth.changes.notes"),
-        ("hearth.engine.changes.prereleases", "hearth.changes.versions"),
-        ("hearth.engine.changes.read", "hearth.changes.changelog"),
-        ("hearth.engine.changes.read", "hearth.changes.models"),
-        ("hearth.engine.changes.releases", "hearth.changes.versions"),
-        ("hearth.engine.changes.tags", "hearth.changes.models"),
-        ("hearth.engine.changes.tags", "hearth.changes.versions"),
+        # Snapshot assembly runs the optional rewrite registered by the offer package.
         ("hearth.engine.document.assemble", "hearth.registry"),
-        ("hearth.engine.extract.markdown_tables", "hearth.engine.table.columns"),
-        ("hearth.engine.extract.place.own", "hearth.connected_browser.identity_markers"),
-        ("hearth.engine.extract.product.data", "hearth.engine.archive.wayback"),
-        ("hearth.engine.extract.product.reading", "hearth.engine.archive.wayback"),
-        ("hearth.engine.extract.product.shop_item", "hearth.engine.archive.wayback"),
-        ("hearth.engine.router", "hearth.changes.models"),
-        ("hearth.engine.router", "hearth.connected_browser.after_check"),
-        ("hearth.engine.router", "hearth.connected_browser.recent_checks"),
+        # The router obtains optional browser hooks from the one lazy offer registration.
         ("hearth.engine.router", "hearth.registry"),
-        ("hearth.engine.snapshot.page", "hearth.engine.browser.cdp_reply"),
-        ("hearth.engine.snapshot.page", "hearth.engine.browser.numeric_settle"),
-        ("hearth.library.requests", "hearth.daemon.schemas"),
+        # Registration materializes Typer commands here, also when entry points list offers.
         ("hearth.offers", "hearth.offers.cli_offers"),
-        ("hearth.output.batch", "hearth.answers.passages.history"),
-        ("hearth.output.document", "hearth.answers.data.reply"),
-        ("hearth.output.document", "hearth.answers.passages.blocks"),
-        ("hearth.output.document", "hearth.answers.passages.counts"),
-        ("hearth.output.document", "hearth.answers.passages.excerpt"),
-        ("hearth.output.document", "hearth.answers.passages.history"),
-        ("hearth.output.document", "hearth.answers.passages.more"),
-        ("hearth.output.document", "hearth.answers.passages.select"),
-        ("hearth.output.document", "hearth.engine.adapters.official_view"),
-        ("hearth.output.document", "hearth.engine.adapters.release_fields"),
-        ("hearth.output.document", "hearth.engine.archive.wayback"),
-        ("hearth.output.document", "hearth.engine.table.excerpt"),
-        ("hearth.output.document", "hearth.shopping"),
-        ("hearth.output.document", "hearth.structured.tree"),
-        ("hearth.output.render", "hearth.search.output"),
-        ("hearth.output.withheld_content", "hearth.answers.passages.table_headers"),
-        ("hearth.ports", "hearth.egress.settings"),
-        ("hearth.reading.journal", "hearth.daemon.legacy_notice"),
-        ("hearth.reading.journal", "hearth.daemon.logging"),
-        ("hearth.reading.request_feedback", "hearth.engine.detect.verdict"),
-        ("hearth.temporal", "hearth.engine.dates"),
-        ("hearth.tools.errors", "hearth.daemon.lifecycle"),
-        ("hearth.unlock.cli", "hearth.daemon.one_shot"),
-        ("hearth.unlock.cli", "hearth.daemon.schemas"),
     }
 )
 

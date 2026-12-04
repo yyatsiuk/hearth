@@ -7,7 +7,7 @@ import pytest
 from hearth import __version__
 from hearth.config import PolicySettings, Settings
 from hearth.daemon import lifecycle
-from hearth.daemon.schemas import Health
+from hearth.tools.requests import Health
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_batch_output_files import service_client
 

@@ -11,12 +11,12 @@ from urllib.parse import urlsplit
 from hearth.daemon.offer_reads import PublicReads
 from hearth.engine.router import ScrapeResult
 from hearth.engine.snapshot.page import PageSnapshot
-from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.contracts import ReadTarget
 from hearth.offers.cars.source_reads import wall_status
 from hearth.ports import ScrapeEngine
 from hearth.request_context import original_public, request_scope
+from hearth.text.links import clean_url
 
 # The car reader's options: one fresh anonymous attempt, no paid fallback, no recovery.
 _OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)

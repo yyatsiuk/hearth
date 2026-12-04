@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, SecretStr
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("hearth.fallback.credentials")
 _FILE_LIMIT = 64 * 1024
 _KEY_LIMIT = 4096
 _COMMAND_TIMEOUT_S = 5

@@ -12,11 +12,10 @@ import pytest
 from pydantic import SecretStr
 
 from hearth.changes.models import Target
-from hearth.config import Settings
+from hearth.config import Settings, credentials
 from hearth.config.github_auth import github_credentials
 from hearth.engine import Engine
 from hearth.engine.direct.client import DirectClient
-from hearth.fallback import credentials
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import NullCache, SchemeGate
 

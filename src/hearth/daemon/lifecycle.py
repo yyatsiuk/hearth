@@ -23,13 +23,13 @@ from pydantic import ValidationError
 from hearth import __version__
 from hearth.config import PolicyIdentity, Settings
 from hearth.config.child import child_context
+from hearth.config.private_files import private_file_opener
 from hearth.daemon import shutdown_receipt, stale
 from hearth.daemon.build import LOADED_BUILD, build_id
-from hearth.daemon.logging import private_log_opener
-from hearth.daemon.schemas import Health
 from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity, unlink_owned
 from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
 from hearth.egress.http import BoundedTransport
+from hearth.tools.requests import Health
 from hearth.tools.service_errors import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
 
 logger = logging.getLogger(__name__)
@@ -147,7 +147,7 @@ def _spawn(binding: Binding | None = None) -> subprocess.Popen[bytes]:
         descriptors = (binding.listener.fileno(),)
         context["env"]["HEARTH_LISTENER_FD"] = str(descriptors[0])
         context["env"]["HEARTH_LISTENER_ID"] = ":".join(str(n) for n in binding.identity)
-    with open(layout.stderr_file, "wb", opener=private_log_opener) as log:
+    with open(layout.stderr_file, "wb", opener=private_file_opener) as log:
         process = subprocess.Popen(  # noqa: S603 - local interpreter and owned data directory
             [sys.executable, "-P", "-m", "hearth.daemon", "--home", str(layout.home)],
             stdin=subprocess.DEVNULL,

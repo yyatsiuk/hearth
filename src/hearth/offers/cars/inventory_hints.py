@@ -6,8 +6,8 @@ from contextlib import closing
 from dataclasses import dataclass
 from time import time
 
-from hearth.cache.maintenance import private_database
 from hearth.config import paths
+from hearth.config.private_database import private_database
 from hearth.config.private_files import private_directory
 from hearth.offers.cars.analysis.evidence import claims, label, model_year
 from hearth.offers.cars.analysis.fair_subject import address_keys

@@ -8,12 +8,12 @@ from mcp.types import CallToolResult
 
 from hearth.config import SearchSettings, Settings
 from hearth.daemon import search_sources
-from hearth.daemon.schemas import SearchRequest
 from hearth.daemon.search_sources import SearchSources
 from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.search import SearxngClient
+from hearth.tools.requests import SearchRequest
 from tests.support.reply_service import installed_replies
 from tests.unit.engine.test_pr_direct_security import Peer
 

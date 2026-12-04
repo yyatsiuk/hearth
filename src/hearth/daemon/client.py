@@ -19,8 +19,13 @@ from hearth.daemon.batch_protocol import (
     BATCH_ROW,
     batch_lines,
 )
-from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
-from hearth.daemon.schemas import (
+from hearth.daemon.lifecycle import ensure_running, presented_policy_hash
+from hearth.daemon.sockets import paths
+from hearth.egress.http import MAX_SERVICE_BYTES, BoundedTransport
+from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
+from hearth.tools.caller import replying
+from hearth.tools.reply import Reply, ToolCatalog
+from hearth.tools.requests import (
     ENOUGH_HEADER,
     SPARES_HEADER,
     BatchRequest,
@@ -35,12 +40,7 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     SearchRequest,
 )
-from hearth.daemon.sockets import paths
-from hearth.egress.http import MAX_SERVICE_BYTES, BoundedTransport
-from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
-from hearth.tools.caller import replying
-from hearth.tools.reply import Reply, ToolCatalog
-from hearth.tools.service_errors import ServiceError
+from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 from hearth.tools.sets import ToolSet
 
 __all__ = ["ServiceClient", "ServiceError", "catalog_once"]

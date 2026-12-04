@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache.maintenance import private_database
+from hearth.config.private_database import private_database
 from hearth.config.private_files import private_directory, write_private_text
 from hearth.daemon import __main__ as daemon_main
 from hearth.engine.adapters import package_stats

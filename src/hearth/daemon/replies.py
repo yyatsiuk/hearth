@@ -15,7 +15,7 @@ from hearth.daemon.evidence import _disconnected
 from hearth.daemon.jobs import JobFailed
 from hearth.daemon.scrape_call import Reads
 from hearth.daemon.tool_support import ToolCall, current
-from hearth.output.render import OutputPathError
+from hearth.output.paths import OutputPathError
 from hearth.tools.caller import replying
 from hearth.tools.errors import could_not_complete, output_refusal
 from hearth.tools.registration import ToolResult

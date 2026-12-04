@@ -16,11 +16,11 @@ from hearth.daemon import client as wire
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA, BATCH_ROW
 from hearth.daemon.batch_recovery import read_rendered_batch
-from hearth.daemon.schemas import BatchRequest, Health
 from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.timing import timing_scope
 from hearth.tools.reply import Reply
+from hearth.tools.requests import BatchRequest, Health
 from tests.support.fake_engine import FakeEngine
 from tests.unit.test_batch_output_files import service_client
 

@@ -23,7 +23,6 @@ from urllib.parse import urlsplit
 from hearth.daemon.offer_reads import PublicReads
 from hearth.engine.router import ScrapeResult
 from hearth.engine.snapshot.page import PageSnapshot
-from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.offers.cars.contracts import ReadTarget
 from hearth.offers.cars.source_reads import wall_status
@@ -36,6 +35,7 @@ from hearth.request_context import (
     original_public,
     request_scope,
 )
+from hearth.text.links import clean_url
 
 _OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)
 _PAGE_POSTS = frozenset(("usajobs",))

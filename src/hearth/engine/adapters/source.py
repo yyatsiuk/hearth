@@ -3,8 +3,8 @@
 import re
 from collections.abc import Mapping
 
-from hearth.engine.urls import clean_url
 from hearth.models import ScrapeOptions
+from hearth.text.links import clean_url
 
 
 def _end(text: str, start: int, opening: str, closing: str) -> int:

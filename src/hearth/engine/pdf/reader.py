@@ -19,7 +19,6 @@ from hearth.config import paths
 from hearth.config.child import child_context
 from hearth.config.private_files import private_directory, private_file_opener
 from hearth.engine.content import content_units
-from hearth.engine.direct.raw_resource import RawResource
 from hearth.engine.extract.doc_stats import stats
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.engine.pdf.columns import ordered as _ordered
@@ -39,6 +38,7 @@ from hearth.engine.pdf.table_continuation import PageTables, join_continuations,
 from hearth.engine.pdf.table_text import PdfTable
 from hearth.engine.pdf.tables import page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
+from hearth.raw_resource import RawResource
 from hearth.reading.focus import PDF_SEARCH
 
 # Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured

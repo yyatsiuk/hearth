@@ -11,7 +11,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
-from hearth.egress.settings import RouteName
+from hearth.config.egress import RouteName
 from hearth.models import Document, Frozen, ScrapeOptions
 
 

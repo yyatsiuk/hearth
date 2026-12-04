@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from playwright.async_api import Page
 
 from hearth.config import SettleSettings
-from hearth.engine.browser.numeric_settle import WATCH_NUMBERS, NumberReading, finish_numbers
+from hearth.engine.browser.numeric_settle import WATCH_NUMBERS, finish_numbers
 from hearth.engine.browser.reader_world import ReaderWorld, reader_world
 from hearth.engine.browser.scroll_activity import ScrollActivity
 from hearth.engine.browser.scroll_items import OBSERVE_ITEMS, ScrollGrowth
@@ -17,6 +17,7 @@ from hearth.engine.browser.visibility import RevealTracker
 from hearth.engine.detect.verdict import LOADING_TEXT, SECURITY_TITLE
 from hearth.engine.extract.page_completeness import EMPTY_RESULT, PENDING_MAIN
 from hearth.engine.snapshot.articles import ArticleHistory
+from hearth.engine.snapshot.numbers import NumberReading
 from hearth.models import Mode
 
 

@@ -11,8 +11,6 @@ from pathlib import Path
 from hearth.config import DaemonSettings
 from hearth.config.private_files import private_file_opener
 
-private_log_opener = private_file_opener
-
 
 class PrivateRotatingFileHandler(RotatingFileHandler):
     def _open(self) -> TextIOWrapper:
@@ -21,7 +19,7 @@ class PrivateRotatingFileHandler(RotatingFileHandler):
             "a",
             encoding=self.encoding,
             errors=self.errors,
-            opener=private_log_opener,
+            opener=private_file_opener,
         )
 
 

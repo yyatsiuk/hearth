@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult
 
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.mcp import server as mcp_server
 from hearth.models import BlockInfo, Document
 from hearth.output.render import render_document, render_outline_document, save_document
 from hearth.output.sections import section_document
 from hearth.reading.timing import ReadTiming, timeout_step
+from hearth.tools.requests import ScrapeRequest
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 

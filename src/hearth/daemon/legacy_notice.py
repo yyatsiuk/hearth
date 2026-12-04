@@ -11,9 +11,9 @@ from fastapi import Request
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from hearth.models import Document, SearchResponse
+from hearth.reading.peer import PEER_PID
 
 _NOTICE = "This session started before the last hearth update; restart for the new reply format."
-_PEER_PID = "hearth.peer_pid"
 
 
 def _peer_pid(transport: asyncio.Transport) -> int | None:
@@ -34,10 +34,6 @@ def _peer_pid(transport: asyncio.Transport) -> int | None:
     return pid if pid > 0 else None
 
 
-def peer_identity(request: Request) -> tuple[int | None, float]:
-    return request.scope.get(_PEER_PID), request.scope.get("hearth.connected_at", 0.0)
-
-
 class LocalHTTP(H11Protocol):
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         assert isinstance(transport, asyncio.Transport)
@@ -50,7 +46,7 @@ class LocalHTTP(H11Protocol):
 
         async def identify(scope: dict[str, Any], receive: Any, send: Any) -> None:
             # ASGI's client address is None for a Unix socket. Do not trust an HTTP header.
-            scope[_PEER_PID] = pid
+            scope[PEER_PID] = pid
             scope["hearth.connected_at"] = connected
             await application(scope, receive, send)
 
@@ -62,7 +58,7 @@ class LegacyNotices:
         self._shown: set[int] = set()
 
     def _claim(self, request: Request, source: str) -> bool:
-        pid = request.scope.get(_PEER_PID)
+        pid = request.scope.get(PEER_PID)
         if source != "mcp" or pid is None or pid in self._shown:
             return False
         self._shown.add(pid)

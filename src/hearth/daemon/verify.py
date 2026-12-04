@@ -14,7 +14,8 @@ import sys
 from pydantic import ValidationError
 
 from hearth.config import PolicyError
-from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
+from hearth.daemon.lifecycle import ensure_running
+from hearth.tools.service_errors import DaemonUnavailable
 
 
 def main() -> int:

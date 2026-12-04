@@ -5,11 +5,11 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
+from hearth.cache.freshness import RECORD_TTL
 from hearth.engine.adapters import official_releases, research_access
 from hearth.engine.adapters.common import document
 from hearth.engine.adapters.official_text import FIELD_CHARS, Summary, excerpt
 from hearth.engine.adapters.official_urls import Record
-from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.direct.client import RawResource
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.request_context import original_redirect

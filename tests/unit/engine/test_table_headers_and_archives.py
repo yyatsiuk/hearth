@@ -14,7 +14,6 @@ from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 from hearth.config import Settings
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.direct.client import BodyTooLarge, DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table.read import fetch_table
@@ -22,6 +21,7 @@ from hearth.engine.table.scan import scan
 from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.focus import Focus
+from hearth.tools.requests import ScrapeRequest
 from tests.support.engine_defaults import SchemeGate
 from tests.support.reply_service import installed_replies
 

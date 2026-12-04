@@ -44,14 +44,14 @@ class ClientRequest(Frozen):
         if self.source != "mcp":
             return self
         if getattr(self, "overwrite", False):
-            from hearth.output.render import OutputPathError  # noqa: PLC0415
+            from hearth.output.paths import OutputPathError  # noqa: PLC0415
 
             raise OutputPathError("Overwrite is available only through the CLI")
         for field in ("save_to", "out_dir"):
             value = getattr(self, field, None)
             if value is None:
                 continue
-            from hearth.output.render import allowed_roots, preflight_mcp_output  # noqa: PLC0415
+            from hearth.output.paths import allowed_roots, preflight_mcp_output  # noqa: PLC0415
 
             settings = _validation_settings.get()
             allowed = allowed_roots(self.cwd, settings if settings is not None else Settings())

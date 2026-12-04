@@ -4,16 +4,16 @@ import pytest
 from mcp.types import CallToolResult
 
 from hearth.config import HostPolicy, Settings
-from hearth.daemon.schemas import (
+from hearth.mcp import server as mcp_server
+from hearth.models import Document, MapReport
+from hearth.policy.gate import PolicyGate
+from hearth.tools.requests import (
     BatchRequest,
     CrawlRequest,
     EvidenceReadRequest,
     MapRequest,
     ScrapeRequest,
 )
-from hearth.mcp import server as mcp_server
-from hearth.models import Document, MapReport
-from hearth.policy.gate import PolicyGate
 from tests.support.reply_service import installed_replies
 
 

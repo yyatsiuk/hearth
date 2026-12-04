@@ -14,9 +14,9 @@ from fractions import Fraction
 from hearth.models import SearchResult
 from hearth.search.parsing import RawResult, SiteFilter, on_site
 from hearth.search.snippet_parts import DATES, PASSAGE
-from hearth.search.words import fold, script_words
 from hearth.temporal import without_index_dateline
 from hearth.text.urls import normalize_url
+from hearth.text.words import fold, script_words
 
 logger = logging.getLogger(__name__)
 # Engines open a snippet with when they last saw the page ("4 days ago · ..."). It reads as

@@ -14,8 +14,8 @@ import uvicorn
 
 import hearth.daemon.app as app_module
 from hearth.config import PolicySettings, Settings
-from hearth.daemon.schemas import SPARES_HEADER, EvidenceRead
 from hearth.models import Document, ScrapeOptions
+from hearth.tools.requests import SPARES_HEADER, EvidenceRead
 from tests.support.fake_engine import page
 
 URLS = [f"https://docs.example.com/{name}" for name in ("a", "b", "c")]

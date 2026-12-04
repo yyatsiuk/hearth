@@ -7,7 +7,7 @@ from hearth.engine.extract.article_body import is_article_body
 from hearth.engine.extract.drawn_tables import row_cells, table_rows
 from hearth.engine.snapshot.dom import text_content
 from hearth.engine.snapshot.page import Node, walk
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 _FIELDS = {"input", "select", "textarea"}
 _TEXT_INPUTS = {"text", "search", "email", "tel", "url", "password", "number"}

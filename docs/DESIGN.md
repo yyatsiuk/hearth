@@ -499,7 +499,7 @@ font-size, font-weight, white-space` and DOM rects, decoded into frozen `Node(ta
 text, rect, styles, children, shadow_root, frame_url, input_value)`; `rect` is `None` for a
 node with no layout box. It records URL, status, headers, title and capture time, and is
 stored as zstd JSON. The reply is read from Playwright's implementation object
-(`engine/browser/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
+(`engine/snapshot/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
 
 ### Distill
 
@@ -1198,7 +1198,7 @@ alternates the lists (`search/comparison.py`).
   (SearXNG's engine code): Yahoo filters by the code for the 31 languages it knows (any other,
   `all` included, is no filter) and a region picks a regional host; Yandex sends `lang` for ten
   codes; Swisscows maps it to a locale; DuckDuckGo and Naver send none.
-- **Words in every script** (`search/words.py`). A word is letters, digits and marks in any
+- **Words in every script** (`text/words.py`). A word is letters, digits and marks in any
   script; scripts written without spaces give overlapping character pairs; Latin, Greek and
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.

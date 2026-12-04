@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from hearth.config import paths
-from hearth.daemon.schemas import CrawlRequest
 from hearth.library.layout import generation_dir, include_for, write_meta
 from hearth.models import CrawlOptions
 from hearth.text.urls import with_https
+from hearth.tools.requests import CrawlRequest
 
 
 def add_request(url: str, limit: int, max_depth: int, *, cwd: str, source: str) -> CrawlRequest:

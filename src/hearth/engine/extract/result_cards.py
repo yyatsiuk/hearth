@@ -10,7 +10,7 @@ from hearth.engine.extract.page_completeness import visible
 from hearth.engine.extract.product.price import labelled_price, money, split_price
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, walk
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 _HEADING = re.compile(r"h[2-6]")
 _STARS = re.compile(

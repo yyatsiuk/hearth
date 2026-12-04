@@ -16,7 +16,7 @@ from hearth.engine.extract.drawn_tables import (
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.snapshot.dom import text_content
 from hearth.engine.snapshot.page import Node
-from hearth.engine.urls import clean_url
+from hearth.text.links import clean_url
 
 _NUMBER = r"[0-9][0-9,]{0,10}"
 _RANGE = re.compile(

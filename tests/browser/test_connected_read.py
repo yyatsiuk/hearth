@@ -32,13 +32,13 @@ from hearth.connected_browser.reader import TRACE_KEY
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, stop_daemon
-from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.snapshot.page import STYLES
 from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
+from hearth.tools.requests import ScrapeRequest
 
 pytestmark = pytest.mark.browser
 

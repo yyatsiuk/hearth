@@ -20,8 +20,7 @@ from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import keepalive_detail, setup_step
 from hearth.connected_browser.updates import FILTER_UPDATE
 from hearth.daemon.client import ServiceClient
-from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
-from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
+from hearth.daemon.lifecycle import ensure_running
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.engine.http_first.record import HostRecords
 from hearth.engine.pdf import ocr as pdf_ocr
@@ -32,7 +31,8 @@ from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup.agents import pinned_set, registered_tool_sets
 from hearth.setup.files import docker_problem
 from hearth.setup.stray_chrome import stray_pids
-from hearth.tools.service_errors import ServiceError
+from hearth.tools.requests import Health, ScrapeRequest, SearchRequest
+from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 
 # A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
 _OCR_CHECK_S = 90.0
