@@ -20,7 +20,7 @@ offers_app = typer.Typer(no_args_is_help=True, help=OFFERS_DESCRIPTION)
 
 def _reply(name: str, arguments: dict[str, Any], *, json_output: bool = False) -> None:
     # The command line is loaded whole by the time one of its commands runs.
-    from hearth.cli import _reply as send  # noqa: PLC0415
+    from hearth.cli.common import _reply as send  # noqa: PLC0415
 
     send(name, arguments, json_output=json_output)
 
