@@ -91,7 +91,7 @@ Production modules may import their own layer and lower layers.
 | `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
 | `output/files.py` | Confined file writes and saving a page or section |
-| `text/markdown_cells.py` | Splits Markdown table rows for readers and replies |
+| `text/markdown_cells.py`, `text/markdown_table.py` | Split Markdown table rows and render cells and tables for readers and replies |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
 | `mcp/session_build.py` | Pins the stdio client build and loads its call, recovery and catalog paths after initialization |
