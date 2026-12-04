@@ -1087,11 +1087,11 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - `/v1/reply/tools/{name}` returns finished text and the CLI failure flag. `/v1/reply/catalog/{tool_set}`
   returns definitions. The raw routes, models and health reply stay compatible. A legacy MCP peer can get
   one restart reminder from a raw scrape, batch or batch-search reply.
-- Stdio tries to hold packaged declarations and shop layouts before initialize. The initialized notification
-  or first list or call starts one worker. It resolves optional tools (the CLI registers its commands earlier),
-  loads the daemon client (lifecycle, wire models and HTTP transport), retries the data and warns once on failure.
-  All lists wait for discovery. Calls wait for the full client, including batch recovery. A whole client follows updates.
-  An update during loading asks callers to reconnect. A code failure on the same build warns and leaves calls lazy.
+- Stdio tries to hold packaged declarations and shop layouts before initialize. The initialized notification or first list or call starts a worker.
+  It retries the data even if registration fails, warning once on failure. Once optional tools resolve, it loads the daemon client
+  (lifecycle, wire models and HTTP transport). The CLI registers its commands earlier. All lists wait for discovery.
+  Calls wait for the full load, including batch recovery, only if discovery succeeds. On an unchanged build, a code failure warns and calls import on demand.
+  A whole client follows updates. An update during loading makes calls return reconnect text while lists serve the available held definitions.
 - The daemon build ID covers Python files. Browser reads use the current ad-host list,
   and search checks the ranker file's version before ranking.
 - Health answers outside the browser lease. Leases are counted on the event loop apart from
