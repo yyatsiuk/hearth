@@ -18,11 +18,11 @@ from itertools import islice
 from pathlib import Path
 from typing import TextIO
 
-from hearth.engine.office.reader import cell
 from hearth.engine.table.archive import layout
 from hearth.engine.table.header import filled, split_header
 from hearth.engine.table.query import Query
 from hearth.engine.table.scan import Opener, Scan, _dialect, _opener, select_bound
+from hearth.text.markdown_table import cell
 
 # Rows of a query's answer held for a save; past them the save says it is partial.
 EXPORT_ROWS = 20_000

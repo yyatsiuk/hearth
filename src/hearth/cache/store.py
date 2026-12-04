@@ -125,6 +125,7 @@ _READER_FILES = (
     "output/paging.py",
     "answers/passages/table_headers.py",
     "text/markdown_cells.py",
+    "text/markdown_table.py",
     "text/period_text.py",
     "reading/focus.py",
     "text/reference_names.py",
