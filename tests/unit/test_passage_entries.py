@@ -67,6 +67,13 @@ def test_definition_question_keeps_only_the_named_entry() -> None:
     assert text == f"# Handbook\n\n## Terms\n\n**Seal**\n\n{_SEAL_DEFINITION}"
 
 
+def test_named_table_row_beats_another_field_that_mentions_its_name() -> None:
+    length = "| Length | The number of bytes in a record, excluding the seal. |"
+    page = _record_manual(note=True).replace("| Tag | One letter. |", length)
+    text = select(page, "What is the number of bytes in the seal of a record?", 500).text
+    assert _SEAL_ROW in text and length not in text
+
+
 def test_ranking_can_quote_the_answer_beyond_a_named_entry_opening() -> None:
     answer = "The seal of a record is four bytes long."
     page = _record_manual(note=True).replace(
@@ -88,6 +95,14 @@ def test_named_entry_precedes_a_fitting_part_of_a_fence() -> None:
 
 _LARCH = "## Sites\n\n### Larch\n\nAddress: 18 Oak Road\n\nHours: 9-5\n\nPhone: 101"
 _DIRECTORY = _LARCH + "\n\n### Elm\n\nAddress: 35 Elm Road\n\nHours: 10-6\n\nPhone: 202"
+
+
+def test_office_visit_sentence_omits_unrelated_prose_even_when_the_paragraph_fits() -> None:
+    visit = "Visitors to the Larch office should bring a pass."
+    unrelated = "The west wing will be repainted in winter."
+    page = f"{_DIRECTORY}\n\n## Visitors\n\n{visit} {unrelated}"
+    text = select(page, "Where is the Larch office?", 900).text
+    assert text.startswith(_LARCH) and visit in text and unrelated not in text
 
 
 @pytest.mark.parametrize("mentions", [1, 3])

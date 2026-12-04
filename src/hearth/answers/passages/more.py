@@ -120,34 +120,17 @@ def supplement(
     room = limit - len(chosen.excerpt.text)
     if not missing or room <= 0:
         return chosen
-    visible = chosen.visible
-    choices = list(_choices(page, records, query, missing, visible[-1], seen))
-    # Stop when no fitting passage supplies a question word still missing from the reply.
-    while missing:
-        fitting = (
-            (block, terms & missing, weight, len(prefix(visible[-1], block)) + len(block.text))
-            for block, terms, weight in choices
-            if terms & missing
-        )
-        best = max(
-            (c for c in fitting if c[3] <= room),
-            key=lambda c: (len(c[1]), c[2]),
-            default=None,
-        )
-        if best is None:
-            break
-        block, added, _, cost = best
-        visible = (*visible, block)
-        room -= cost
-        missing -= added
-        choices = [
-            choice
-            for choice in choices
-            if choice[0].start >= block.start + len(block.text)
-            or choice[0].start + len(choice[0].text) <= block.start
-        ]
-    if visible == chosen.visible:
+    lead = chosen.visible[-1]
+    fitting = (
+        (block, terms, weight)
+        for block, terms, weight in _choices(page, records, query, missing, lead, seen)
+        if len(prefix(lead, block)) + len(block.text) <= room
+    )
+    # A single passage can supply several missing words. Prefer the one covering the most.
+    best = max(fitting, key=lambda choice: (len(choice[1]), choice[2]), default=None)
+    if best is None:
         return chosen
+    visible = (*chosen.visible, best[0])
     text, words = assemble(visible)
     return replace(
         chosen, visible=visible, excerpt=replace(chosen.excerpt, text=text, shown_words=words)
