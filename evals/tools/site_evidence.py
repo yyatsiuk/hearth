@@ -33,15 +33,18 @@ import time
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from hearth.answers.evidence.client import enough, read_results
 from hearth.answers.evidence.compose import render
 from hearth.daemon.client import ServiceClient
-from hearth.models import SearchOptions, SearchResponse
+from hearth.models import Document, SearchOptions, SearchResponse
 from hearth.search.health import degraded
 from hearth.tools.requests import SearchRequest
 
+# Any: a question is one parsed line of questions.jsonl (id, site, class, question, url, answer).
+type Question = dict[str, Any]
 QUESTIONS = Path(__file__).resolve().parents[1] / "site" / "questions.jsonl"
 MAX_CHARS, PAGES, WAIT_S, SEARCH_GAP_S = 4000, 5, 6.0, 3.2
 VERSIONED = {
@@ -90,7 +93,7 @@ def any_version(host: str, path: str) -> tuple[str, str]:
     return host, path
 
 
-def is_gold(question: dict, url: str) -> bool:
+def is_gold(question: Question, url: str) -> bool:
     gold, other = normal(question["url"]), normal(url)
     if gold == other:
         return True
@@ -98,8 +101,8 @@ def is_gold(question: dict, url: str) -> bool:
 
 
 async def ask(
-    client: ServiceClient, question: dict, stored: SearchResponse | None, last: list[float]
-) -> tuple[SearchResponse, tuple, str, dict[str, float]]:
+    client: ServiceClient, question: Question, stored: SearchResponse | None, last: list[float]
+) -> tuple[SearchResponse, tuple[Document, ...], str, dict[str, float]]:
     request = SearchRequest(
         cwd=str(Path.cwd()),
         source="cli",
@@ -125,7 +128,9 @@ async def ask(
     return stored, documents, reply, {"search_s": searched - start, "total_s": end - start}
 
 
-def row(question: dict, response: SearchResponse, documents: tuple, reply: str) -> dict:
+def row(
+    question: Question, response: SearchResponse, documents: tuple[Document, ...], reply: str
+) -> dict[str, object]:
     urls = [r.url for r in response.results]
     read_ok = [d for d in documents if d.status == "ok"]
     return {
@@ -184,7 +189,7 @@ async def run(args: argparse.Namespace) -> None:
 
 def table(out: Path) -> None:
     rows = {r["id"]: r for r in map(json.loads, (out / "results.jsonl").open())}
-    groups: dict[str, list[dict]] = defaultdict(list)
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in rows.values():
         groups[r["site"]].append(r)
         groups[f"{r['class']} (all sites)"].append(r)

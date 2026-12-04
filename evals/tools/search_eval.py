@@ -131,7 +131,7 @@ def main() -> int:
                 "--observe requires explicit --engines and a loopback throwaway --url on another port"
             )
         if __package__:
-            from .engine_measure import observe  # noqa: PLC0415 - evaluation mode only
+            from .engine_measure import observe  # type: ignore[import-not-found]  # noqa: PLC0415 - mypy checks this file as a top-level module, where no package exists
         else:
             from engine_measure import observe  # noqa: PLC0415 - standalone evaluation script
 

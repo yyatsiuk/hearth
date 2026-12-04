@@ -39,7 +39,8 @@ class Recorder:
             if file.exists():
                 record = json.loads(file.read_text())
                 time.sleep(record["seconds"])
-                return record["data"]
+                cached: dict[str, Any] = record["data"]
+                return cached
             stop = self.directory / ("stopped-" + hashlib.sha256(engine.encode()).hexdigest())
             elapsed = 0.0
             if stop.exists():

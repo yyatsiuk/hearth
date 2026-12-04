@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from evals.ranking.pool import (
     HOME,
@@ -123,7 +124,8 @@ def clean_env(environ: dict[str, str]) -> dict[str, str]:
     return {name: value for name, value in environ.items() if not name.startswith("CLAUDE")}
 
 
-def ask(model: str, prompt: str) -> dict[int, dict[str, object]]:
+# Any: each item is a grade object parsed from the model's JSON reply, read at the first use.
+def ask(model: str, prompt: str) -> dict[int, dict[str, Any]]:
     done = subprocess.run(
         [
             model_command(dict(os.environ)),

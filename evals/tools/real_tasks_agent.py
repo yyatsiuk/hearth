@@ -97,7 +97,7 @@ def call(
     elapsed = round(time.monotonic() - started, 2)
     # Select the stream fields used for measurement. Init events contain machine information.
     if not config:
-        final = json.loads(result.stdout)
+        final: Record = json.loads(result.stdout)
         return final, [], elapsed
     events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
     final = next((ev for ev in reversed(events) if ev.get("type") == "result"), {})

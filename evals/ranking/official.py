@@ -18,7 +18,7 @@ import math
 import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -45,6 +45,13 @@ RANKING_CASES = {
     "of-sw-rust-e0382",
     "of-sw-curl-retry-all-errors",
 }
+
+
+class PanelEntry(TypedDict):
+    rank: int | None
+    urls: list[str]
+    forms: list[str]
+    text: str
 
 
 def matches(url: str, pages: Sequence[str]) -> bool:
@@ -143,7 +150,7 @@ async def features(case: dict[str, Any], record: dict[str, Any]) -> list[dict[st
 
 
 async def run(cases: list[dict[str, Any]], pools: Path, output: Path, table: Path | None) -> None:
-    panel = {}
+    panel: dict[str, PanelEntry] = {}
     rows = []
     for case in cases:
         label = case["id"]
