@@ -6,6 +6,7 @@ from collections.abc import Callable, Coroutine
 
 from fastapi import HTTPException, Request
 
+from hearth.connected_browser.service import connected_timeout
 from hearth.daemon.evidence import _disconnected
 from hearth.models import READ_WALL_S, BlockInfo, Document
 from hearth.reading.pages import failed_document
@@ -22,6 +23,8 @@ async def bounded[T](
     read: Callable[[], Coroutine[object, object, T]],
     expired: Callable[[Document], T],
     unwinding: set[asyncio.Task[object]],
+    *,
+    connected: bool,
 ) -> T:
     # The installed tool renders a raw read. Its outer call already watches the same peer.
     if timing_scope.get() is not None:
@@ -57,13 +60,17 @@ async def bounded[T](
                 task.add_done_callback(unwinding.discard)
                 task.add_done_callback(_closed)
             await asyncio.gather(gone, return_exceptions=True)
+    document = connected_timeout(url) if connected else _public_timeout(url, timing)
+    return expired(finish_read(document, int((loop.time() - received) * 1000), {}))
+
+
+def _public_timeout(url: str, timing: ReadTiming) -> Document:
     block = timing.queue_timeout() or BlockInfo(
         kind="timeout",
         evidence=timing.describe_timeout("Read timed out"),
         suggestion=timeout_step(timing),
     )
-    document = failed_document(url, block.evidence, block)
-    return expired(finish_read(document, int((loop.time() - received) * 1000), {}))
+    return failed_document(url, block.evidence, block)
 
 
 def _closed(task: asyncio.Task[object]) -> None:

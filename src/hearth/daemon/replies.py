@@ -96,7 +96,13 @@ async def _single_reply(name: str, body: ReplyCall, request: Request, reads: Rea
         return Reply(text=render(doc), failed=True)
 
     return await single_read.bounded(
-        request, url, seconds, lambda: _run(name, body), expired, reads.service.unwinding_reads
+        request,
+        url,
+        seconds,
+        lambda: _run(name, body),
+        expired,
+        reads.service.unwinding_reads,
+        connected=name == "scrape" and body.arguments.get("browser") == "connected",
     )
 
 

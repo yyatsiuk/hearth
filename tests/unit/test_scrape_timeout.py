@@ -14,7 +14,7 @@ from hearth import cli
 from hearth.daemon.replies import register
 from hearth.daemon.scrape_call import Reads
 from hearth.mcp import server as mcp_server
-from hearth.models import Document, ScrapeOptions
+from hearth.models import BrowserChoice, Document, ScrapeOptions
 from hearth.tools.reply import Reply, ReplyCall
 from hearth.tools.requests import ScrapeRequest
 from tests.support.fake_engine import page
@@ -63,9 +63,11 @@ async def test_mcp_forwards_timeout_and_rejects_invalid_deadlines(
     assert seen == [ScrapeOptions().timeout_s, 1.25]
 
 
-@pytest.mark.parametrize("seconds", [None, 5.0])
+@pytest.mark.parametrize(
+    ("seconds", "browser"), [(None, "public"), (5.0, "public"), (5.0, "connected")]
+)
 async def test_daemon_deadline_counts_from_receipt_and_replies_while_cleanup_finishes(
-    monkeypatch: pytest.MonkeyPatch, seconds: float | None
+    monkeypatch: pytest.MonkeyPatch, seconds: float | None, browser: BrowserChoice
 ) -> None:
     loop = asyncio.get_running_loop()
     now = loop.time()
@@ -86,7 +88,9 @@ async def test_daemon_deadline_counts_from_receipt_and_replies_while_cleanup_fin
         return page(body.url)
 
     monkeypatch.setattr(reads, "_scrape", read)
-    body = ScrapeRequest(cwd=str(Path.cwd()), url=URL, options=ScrapeOptions(timeout_s=seconds))
+    body = ScrapeRequest(
+        cwd=str(Path.cwd()), url=URL, browser=browser, options=ScrapeOptions(timeout_s=seconds)
+    )
     request = Mock(
         state=Mock(received=received), receive=AsyncMock(side_effect=asyncio.Event().wait)
     )
@@ -99,7 +103,10 @@ async def test_daemon_deadline_counts_from_receipt_and_replies_while_cleanup_fin
             await asyncio.sleep(0)
         assert call.done() and closing.is_set()
         doc = call.result()
-        assert doc.block and doc.block.kind == "timeout"
+        if browser == "connected":
+            assert doc.error == "Connected browser: timeout" and doc.tier == "connected_browser"
+        else:
+            assert doc.block and doc.block.kind == "timeout"
         assert service.unwinding_reads
     finally:
         finish.set()
@@ -107,9 +114,11 @@ async def test_daemon_deadline_counts_from_receipt_and_replies_while_cleanup_fin
         await asyncio.gather(*service.unwinding_reads, return_exceptions=True)
 
 
-@pytest.mark.parametrize("disconnect", [False, True])
+@pytest.mark.parametrize(
+    ("disconnect", "browser"), [(False, "public"), (False, "connected"), (True, "public")]
+)
 async def test_installed_scrape_ends_during_request_validation_or_rendering(
-    monkeypatch: pytest.MonkeyPatch, disconnect: bool
+    monkeypatch: pytest.MonkeyPatch, disconnect: bool, browser: BrowserChoice
 ) -> None:
     # A stalled worker must not delay the timeout reply. Closing the peer during
     # a render likewise cancels the call without waiting for a page or executor.
@@ -140,7 +149,12 @@ async def test_installed_scrape_ends_during_request_validation_or_rendering(
     app = FastAPI()
     register(app, reads)
     endpoint = next(route.endpoint for route in app.routes if route.name == "tool_reply")
-    body = ReplyCall(cwd=str(Path.cwd()), arguments={"url": URL, "max_chars": 500, "timeout_s": 4})
+    body = ReplyCall(
+        cwd=str(Path.cwd()),
+        arguments={"url": URL, "max_chars": 500, "timeout_s": 4, "browser": browser},
+        source="cli" if browser == "connected" else "mcp",
+        json_output=browser == "connected",
+    )
     request = Mock(state=Mock(received=received), receive=receive)
     call = asyncio.create_task(endpoint("scrape", body, request))
     try:
@@ -158,7 +172,12 @@ async def test_installed_scrape_ends_during_request_validation_or_rendering(
             assert exc.value.status_code == 499
         else:
             result = call.result()
-            assert result.failed and "Status: ERROR (timeout)" in result.text
+            assert result.failed
+            if browser == "connected":
+                doc = Document.model_validate_json(result.text)
+                assert doc.error == "Connected browser: timeout" and doc.tier == "connected_browser"
+            else:
+                assert "Status: ERROR (timeout)" in result.text
     finally:
         finish.set()
         await asyncio.gather(call, return_exceptions=True)

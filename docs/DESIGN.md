@@ -326,7 +326,7 @@ the read actually took, including any cleanup the caller waited for.
 
 #### One budget
 
-A single page gets 30 s of reading across all tiers. Waiting for a reader or host pauses that clock. The wall limit, including recovery, is 120 s from receipt or the caller’s shorter `timeout_s`.
+A single page gets 30 s of reading by default. Waiting for a reader or host pauses that clock. The wall limit, including recovery, is 120 s from receipt. An explicit `timeout_s` sets both limits.
 Recoveries run likeliest first: the user's browser for a listed site, the recovery browser
 (the time left less its close and a copy's share, at most 40 s, not started under 10 s,
 waiting at most 8 s for a check, `reader.RECOVERY_CHECK_S`), then a copy (not under

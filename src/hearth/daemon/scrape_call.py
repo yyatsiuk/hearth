@@ -89,6 +89,7 @@ class Reads:
                     read,
                     lambda doc: doc,
                     self.service.unwinding_reads,
+                    connected=body.browser == "connected",
                 )
             )
         elapsed_ms = int((asyncio.get_running_loop().time() - request.state.received) * 1000)
