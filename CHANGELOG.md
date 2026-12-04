@@ -12,6 +12,7 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- A read whose browser tab or session disappears tries once on a fresh tab.
 - Single reads keep their reading time while waiting for a tab or host. The whole read
   ends within 120 seconds of receipt or the caller’s shorter timeout.
 

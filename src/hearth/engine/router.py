@@ -24,7 +24,9 @@ from hearth.egress.context import (
     route_scope,
 )
 from hearth.egress.errors import (
+    BROWSER_CLOSED,
     EgressUnavailable,
+    browser_target_gone,
     network_kind,
     origin_refusal,
     reader_phase,
@@ -1102,11 +1104,11 @@ class Engine:
                     )
                 return result
             except Error as exc:
-                if attempt or not any(
-                    word in str(exc).lower() for word in ("has been closed", "crashed")
-                ):
+                if not browser_target_gone(str(exc)):
                     raise
-                log.warning("Browser closed during scrape; relaunching once")
+                if attempt:
+                    raise RuntimeError(BROWSER_CLOSED) from exc
+                log.warning("Browser tab closed during scrape; retrying once on a fresh tab")
         raise RuntimeError("Unreachable browser retry state")
 
     async def _adapter(self, url: str, options: ScrapeOptions, deadline: float) -> _Adapted | None:
