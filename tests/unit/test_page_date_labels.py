@@ -69,7 +69,10 @@ def test_lookalikes(body: str) -> None:
 
 
 def test_each_kind_keeps_its_precision_and_an_established_date_wins() -> None:
-    body = "First Published: 2026 November 20 16:00 GMT\n- Updated: 2026 November 21\n- Published: 2025"
+    body = (
+        "First Published: 2026 November 20 16:00 GMT\n"
+        "- Updated: 2026 November 21\n- Published: 2025"
+    )
     assert readings(body) == (["Published: 2026-11-20", "Updated: 2026-11-21"],) * 2
     assert (
         readings("- Published: 2026-11-20\nUpdated: 2026-01-02") == (["Updated: 2026-01-02"],) * 2

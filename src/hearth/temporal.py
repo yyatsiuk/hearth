@@ -336,10 +336,13 @@ def _closing_dates(markdown: str) -> dict[str, StatedPeriod]:
     found: dict[str, StatedPeriod] = {}
     for raw in lines[-_CLOSING_LINES:]:
         line = raw.strip(" #*_\t").replace("**", "")
-        if (stated := _labelled(line, established=True)) and stated.kind != "Effective":
-            # The latest of "Updated" and "Reviewed" is the page's own last date.
-            if stated.kind not in found or found[stated.kind].period.first < stated.period.first:
-                found[stated.kind] = stated
+        # The latest of "Updated" and "Reviewed" is the page's own last date.
+        if (
+            (stated := _labelled(line, established=True))
+            and stated.kind != "Effective"
+            and (stated.kind not in found or found[stated.kind].period.first < stated.period.first)
+        ):
+            found[stated.kind] = stated
     return found
 
 

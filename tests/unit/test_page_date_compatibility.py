@@ -69,7 +69,7 @@ PADDING = "This paragraph separates the opening and closing lines.\n" * 40
 )
 @pytest.mark.parametrize("opening", [True, False], ids=["opening", "closing"])
 def test_preserves_main_date_and_kind(kind: str, label: str, opening: bool) -> None:
-    # Cover every spelling for each label and edge; rotate separators and suffixes deterministically.
+    # Rotate separators and suffixes across the spellings for each label and page edge.
     offset = LABELS[kind].index(label) + int(opening)
     for i, (spelling, canonical) in enumerate(FORMATS):
         separator = SEPARATORS[(i + offset) % len(SEPARATORS)]
