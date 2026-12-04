@@ -97,6 +97,7 @@ class RecordedSearch(SearxngBackend):
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
         *,
         deadline: float | None = None,
+        unfiltered: frozenset[str] = frozenset(),
     ) -> tuple[EngineOutcome, ...]:
         if query not in self.forms:
             raise ValueError(f"No capture for requested form: {query}")
