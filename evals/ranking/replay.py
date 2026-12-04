@@ -13,14 +13,15 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-import httpx
 from evals.ranking import pool
 from evals.ranking.content_score import content_ndcg, stored_text_key
 from evals.ranking.pool import DUCKDUCKGO, DUCKDUCKGO_PLAIN, ENGINE_ORDER, held_out
 from evals.ranking.score import bootstrap, ndcg, split_judgments
 
+from hearth.config import SearchSettings
 from hearth.models import SearchOptions
-from hearth.search import EngineOutcome, SearxngClient
+from hearth.search.forms import EngineOutcome
+from hearth.search.listing import Listing
 from hearth.search.parsing import RawResult, SearchPayload, engine_query, has_search_syntax
 
 
@@ -62,14 +63,7 @@ def outcomes(record: dict[str, Any]) -> tuple[EngineOutcome, ...]:
     return tuple(answers)
 
 
-def offline_client() -> SearxngClient:
-    def offline(_: httpx.Request) -> httpx.Response:
-        raise AssertionError("pool replay attempted a network request")
-
-    return SearxngClient(transport=httpx.MockTransport(offline))
-
-
-async def replay(client: SearxngClient, record: dict[str, Any]) -> list[str]:
+async def replay(record: dict[str, Any]) -> list[str]:
     answers = outcomes(record)
     options = SearchOptions.model_validate(record.get("options", {}))
     if options.deep or options.scrape_top:
@@ -78,7 +72,7 @@ async def replay(client: SearxngClient, record: dict[str, Any]) -> list[str]:
     # The number of raw rows bounds the whole order before its final display cut.
     size = sum(len(o.payload.results) for o in answers if o.payload)
     options = options.model_copy(update={"max_results": max(size, options.max_results)})
-    response = await client._fused_response(
+    response = await Listing(SearchSettings()).fuse(
         record["q"],
         engine_query(record["q"], options),
         options,
@@ -90,24 +84,20 @@ async def replay(client: SearxngClient, record: dict[str, Any]) -> list[str]:
 
 async def run(split: str, output: Path, engines: tuple[str, ...] = ()) -> None:
     rows = {}
-    client = offline_client()
-    try:
-        for path in sorted((pool.HOME / "candidates").glob("*.json")):
-            if not (path.stem.startswith("pub-") if split == "public" else held_out(path.stem)):
-                continue
-            raw = path.read_bytes()
-            record = json.loads(raw)
-            if engines:
-                record["requested"] = engines
-            urls = await replay(client, record)
-            rows[path.stem] = {
-                "urls": urls,
-                "category": record.get("category") or split,
-                "pool": hashlib.sha256(raw).hexdigest(),
-                "day": date.today().isoformat(),
-            }
-    finally:
-        await client.close()
+    for path in sorted((pool.HOME / "candidates").glob("*.json")):
+        if not (path.stem.startswith("pub-") if split == "public" else held_out(path.stem)):
+            continue
+        raw = path.read_bytes()
+        record = json.loads(raw)
+        if engines:
+            record["requested"] = engines
+        urls = await replay(record)
+        rows[path.stem] = {
+            "urls": urls,
+            "category": record.get("category") or split,
+            "pool": hashlib.sha256(raw).hexdigest(),
+            "day": date.today().isoformat(),
+        }
     if not rows:
         raise SystemExit("no candidate pools selected")
     await asyncio.to_thread(output.write_text, json.dumps(rows))

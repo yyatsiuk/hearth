@@ -1,0 +1,341 @@
+"""Rank engine listings and read result pages within one client's shared deep-search limit."""
+
+import asyncio
+from collections.abc import Callable, Mapping, Sequence
+
+from hearth.config import SearchSettings
+from hearth.models import (
+    Document,
+    ScrapeOptions,
+    SearchOptions,
+    SearchResponse,
+    SearchResult,
+    TimeRange,
+)
+from hearth.ports import ScrapeEngine
+from hearth.reading.focus import TABLE_RESULT_LIMIT, focused, table_url
+from hearth.search import comparison
+from hearth.search.deep import annotate, page_evidence, read_pages
+from hearth.search.forms import (
+    EngineOutcome,
+    engine_lists,
+    form_health,
+    has_site_results,
+    topicality,
+)
+from hearth.search.fusion import FusedResult, fuse
+from hearth.search.listing_filters import restrict_time, site_listings
+from hearth.search.parsing import SiteFilter, has_search_syntax, site_content_words, site_filter
+from hearth.search.ranker import model_applies, model_for_choice, packaged_model, rank
+from hearth.search.same_page import merge_same_pages
+from hearth.search.topic import keep_on_topic
+from hearth.search.trees import TreeModel
+
+
+class Listing:
+    def __init__(
+        self,
+        settings: SearchSettings | None,
+        *,
+        engine: ScrapeEngine | None = None,
+        model: Callable[[], TreeModel | None] = packaged_model,
+    ) -> None:
+        self._settings = settings or SearchSettings()
+        self._engine = engine
+        self._model = model
+        # Two deep searches read at a time, so a batch does not queue a hundred pages at
+        # once and lose them all to the deadline.
+        self._deep_slots = asyncio.Semaphore(2)
+
+    async def comparison(
+        self, query: str, options: SearchOptions, reports: list[SearchResponse]
+    ) -> SearchResponse:
+        groups = [comparison.listings(r) for r in reports]
+        warnings = list(dict.fromkeys(w for r in reports for w in r.warnings))
+        warnings += [
+            f"Comparison query returned no results: {r.query}" for r in reports if not r.results
+        ]
+        ordered = comparison.interleave(groups)
+        documents = None
+        if options.deep and self._engine is not None:
+            first = [
+                r.url
+                for r in ordered[: self._settings.deep_results]
+                if not (options.scrape_top and table_url(r.url))
+            ]
+            async with self._deep_slots:
+                reads = await read_pages(
+                    self._engine,
+                    first,
+                    self._settings.deep_timeout_s,
+                    verify_dates=bool(options.time_range),
+                )
+            documents = reads.documents
+            pages, notes = page_evidence(reads.documents, len(first), gaps=reads.gaps)
+            warnings.extend(notes)
+            # Preserve coverage across items while moving failed reads down within each item.
+            groups = [
+                tuple(
+                    sorted(
+                        group,
+                        key=lambda result: result.url in pages and not pages[result.url].readable,
+                    )
+                )
+                for group in groups
+            ]
+            ordered = comparison.interleave(groups)
+            by_url = {r.url: report.query for report in reversed(reports) for r in report.results}
+            ordered = await asyncio.to_thread(annotate, ordered, reads, pages, by_url)
+        elif options.deep:
+            warnings.append("deep requires a configured scrape engine.")
+        if options.time_range:
+            ordered, constraints = await self._time_window(ordered, options.time_range, documents)
+            warnings.extend(constraints)
+        results, notes = await self._scrape_top(
+            ordered[: options.max_results], options.scrape_top, fallback=options.fallback
+        )
+        return SearchResponse(
+            query=query,
+            results=results,
+            engines=comparison.health(reports),
+            warnings=(*warnings, *notes),
+        )
+
+    async def fuse(  # noqa: PLR0913 - shared with the offline ranking replay
+        self,
+        query: str,
+        sent: str,
+        options: SearchOptions,
+        requested: tuple[str, ...],
+        outcomes: tuple[EngineOutcome, ...],
+        *,
+        comparison_candidates: bool = False,
+        additional: tuple[EngineOutcome, ...] = (),
+        disabled: tuple[str, ...] = (),
+    ) -> SearchResponse:
+        lists, extra = engine_lists(outcomes), engine_lists(additional)
+        off_topic = topicality(query, lists, extra)
+        health, failed = form_health(
+            outcomes,
+            additional,
+            off_topic,
+            uses_syntax=has_search_syntax(sent),
+        )
+        active_site = site_filter(query, options.site)
+        # The model learned positions from one query per engine. Across two forms the
+        # positions are minima, so combine them with the ordinary fusion formula (R03).
+        combined = (
+            bool(extra)
+            and has_site_results(lists, active_site)
+            and has_site_results(extra, active_site)
+        )
+        model = None if combined else model_for_choice(self._model(), disabled)
+        if model_applies(model, requested, failed) and model is not None:
+            lists.sort(key=lambda item: model.engines.index(item.engine))
+            extra.sort(key=lambda item: model.engines.index(item.engine))
+        terms = site_content_words(query) if options.site else frozenset()
+        all_fused = fuse(lists, additional=extra, terms=terms)
+        if active_site.active:
+            fused = tuple(item for item in all_fused if active_site.allows(item.result.url))
+            dropped = len(
+                merge_same_pages(
+                    tuple(item for item in all_fused if not active_site.allows(item.result.url))
+                )
+            )
+        else:
+            fused, dropped = all_fused, 0
+        ordered, omitted, unread, documents = await self._ordered(
+            sent, fused, requested, failed, options, off_topic, model
+        )
+        # Date the combined comparison once, after interleaving distinct URLs (and any
+        # deep reads). Keeping its candidates also lets later rows fill filtered slots.
+        ordered = site_listings(query, ordered, active_site, lang=options.lang)
+        constraints: tuple[str, ...] = ()
+        if options.time_range and not comparison_candidates:
+            ordered, constraints = await self._time_window(ordered, options.time_range, documents)
+        shown = ordered if comparison_candidates else ordered[: options.max_results]
+        dropped_note = (
+            _dropped_site_note(dropped, active_site)
+            if dropped and len(shown) < options.max_results
+            else ()
+        )
+        results, warnings = await self._scrape_top(
+            shown, options.scrape_top, fallback=options.fallback
+        )
+        return SearchResponse(
+            query=query,
+            results=results,
+            engines=health,
+            requested_results=options.max_results,
+            warnings=(*dropped_note, *constraints, *unread, *warnings),
+            topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
+        )
+
+    async def _time_window(
+        self,
+        rows: tuple[SearchResult, ...],
+        window: TimeRange,
+        documents: Mapping[str, Document] | None,
+    ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
+        if documents is None and self._engine is not None:
+            # The same bounded public glances as deep search. A deep search reuses
+            # its reads; candidates beyond the read budget remain unverified.
+            first = [r.url for r in rows[: self._settings.deep_results]]
+            async with self._deep_slots:
+                reads = await read_pages(
+                    self._engine, first, self._settings.deep_timeout_s, verify_dates=True
+                )
+            documents = reads.documents
+        return restrict_time(rows, window, documents or {})
+
+    async def _ordered(
+        self,
+        query: str,
+        fused: tuple[FusedResult, ...],
+        requested: tuple[str, ...],
+        failed: frozenset[str],
+        options: SearchOptions,
+        off_topic: frozenset[str],
+        model: TreeModel | None,
+    ) -> tuple[
+        tuple[SearchResult, ...],
+        tuple[FusedResult, ...],
+        tuple[str, ...],
+        Mapping[str, Document] | None,
+    ]:
+        """Every kept result, best first; a deep search reads its first results to decide."""
+        ordered, omitted = keep_on_topic(
+            rank(query, fused, requested, failed, model=model), off_topic
+        )
+        if not options.deep:
+            return tuple(f.listing() for f in ordered), omitted, (), None
+        if self._engine is None:
+            return (
+                tuple(f.listing() for f in ordered),
+                omitted,
+                ("deep requires a configured scrape engine.",),
+                {},
+            )
+        first = [
+            f.result.url
+            for f in ordered[: self._settings.deep_results]
+            if not (options.scrape_top and table_url(f.result.url))
+        ]
+        if not first:
+            return tuple(f.listing() for f in ordered), omitted, (), {}
+        async with self._deep_slots:
+            reads = await read_pages(
+                self._engine,
+                first,
+                self._settings.deep_timeout_s,
+                verify_dates=bool(options.time_range),
+            )
+        # A read that timed out or met a rate limit says nothing about the page.
+        pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
+        reranked = rank(query, fused, requested, failed, pages=pages, model=model)
+        kept, omitted = keep_on_topic(reranked, off_topic)
+        results = tuple(f.listing() for f in kept)
+        return (
+            await asyncio.to_thread(annotate, results, reads, pages, query),
+            omitted,
+            warnings,
+            reads.documents,
+        )
+
+    async def _scrape_top(
+        self,
+        results: tuple[SearchResult, ...],
+        count: int,
+        *,
+        table_query: str | None = None,
+        fallback: bool | None = None,
+    ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
+        """Read the first `count` results; `fallback` as `scrape` takes it (None: config)."""
+        if not count:
+            return results, ()
+        if self._engine is None:
+            return results, ("scrape_top requires a configured scrape engine.",)
+        engine = self._engine
+        options = ScrapeOptions(fallback=fallback)
+        tasks = {}
+        for i, r in enumerate(results[:count]):
+            if table_url(r.url):
+                # Attach rows only after cache retrieval and final ranking. Old cached
+                # listings may still carry a whole file or a size refusal.
+                if table_query:
+                    with focused(table_query, TABLE_RESULT_LIMIT):
+                        tasks[i] = asyncio.create_task(engine.scrape(r.url, options))
+            elif r.document is None:
+                tasks[i] = asyncio.create_task(engine.scrape(r.url, options))
+        try:
+            await asyncio.gather(*tasks.values())
+        finally:
+            for task in tasks.values():
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks.values(), return_exceptions=True)
+        return tuple(
+            r.model_copy(update={"document": tasks[i].result() if i in tasks else None})
+            if i in tasks or (i >= count and r.document is not None)
+            else r
+            for i, r in enumerate(results)
+        ), ()
+
+    async def attach(
+        self, response: SearchResponse, options: SearchOptions, query: str
+    ) -> SearchResponse:
+        """Read the requested pages after cache retrieval, augmentation and the final cut."""
+        if not options.scrape_top or self._engine is None:
+            return response
+        # A primary listing can have entered the requested top pages after the engine search.
+        results, _ = await self._scrape_top(
+            response.results, options.scrape_top, table_query=query, fallback=options.fallback
+        )
+        return response.model_copy(update={"results": results})
+
+
+def _dropped_site_note(dropped: int, active_site: SiteFilter) -> tuple[str, ...]:
+    """One-line notice when site filtering drops off-site results and leaves fewer than asked."""
+    noun = (
+        "1 result from another site was"
+        if dropped == 1
+        else f"{dropped} results from other sites were"
+    )
+    target = " or ".join(f"site:{host}" for host in active_site.hosts)
+    return (f"{noun} dropped for {target}.",)
+
+
+def _join_names(names: Sequence[str]) -> str:
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def _off_topic_notes(
+    omitted: Sequence[FusedResult],
+    requested: Sequence[str],
+    remaining: int,
+    options: SearchOptions,
+) -> tuple[str, ...]:
+    """Explain left-out off-topic pages, and name a next step when fewer than three remain."""
+    if not omitted:
+        return ()
+    seen = {engine for item in omitted for engine, _ in item.ranks}
+    engines = [name for name in requested if name in seen]
+    count = len(omitted)
+    noun = "1 result" if count == 1 else f"{count} results"
+    verb = "was" if count == 1 else "were"
+    source = f" from {_join_names(engines)}" if engines else ""
+    notes = [f"{noun}{source} {verb} left out: none shared a topic word with the query."]
+    if remaining < 3:
+        step = (
+            "Try a different lang value, or fewer or different words."
+            if options.lang
+            else "Try a lang value, or fewer or different words."
+        )
+        if remaining == 0:
+            notes.append(f"No on-topic results remained. {step}")
+        else:
+            left = "1 result" if remaining == 1 else f"{remaining} results"
+            notes.append(f"Only {left} remained. {step}")
+    return tuple(notes)

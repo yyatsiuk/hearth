@@ -1444,7 +1444,7 @@ src/hearth/
                        snapshot/, document/, extract/, detect/, table/, pdf/, office/, video/, adapters/, changes/
   policy/, egress/     host policy, pacing, the private-network guard, routes
   cache/               SQLite cache
-  search/              SearXNG client and backend, fusion, the learned ranker, deep-search reads
+  search/              SearXNG client and backend, result ordering and page reads in listing.py
   crawl/               crawl and map
   output/, answers/    rendering and answers over passages, evidence, records and structured/tree.py
   reading/, tools/     read bookkeeping and shared tool definitions

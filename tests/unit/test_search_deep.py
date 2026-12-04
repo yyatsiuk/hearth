@@ -8,7 +8,6 @@ from typing import Any
 import httpx
 import pytest
 
-import hearth.search as search_module
 from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon.documents import AdmittedEngine
@@ -25,7 +24,7 @@ from hearth.models import (
 from hearth.output.render import render_batch_search, render_search
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import copies_allowed, current_job, glancing
-from hearth.search import SearxngClient
+from hearth.search import SearxngClient, listing
 from hearth.search.deep import page_evidence, page_text, read_pages
 from hearth.search.trees import ModelPayload, TreeModel
 from tests.support.paced_read import PacedReader
@@ -266,13 +265,13 @@ async def test_the_ranker_sees_the_site_restriction_as_the_engines_did(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[str] = []
-    real = search_module.rank
+    real = listing.rank
 
     def recording(query: str, *args: Any, **kwargs: Any) -> Any:
         seen.append(query)
         return real(query, *args, **kwargs)
 
-    monkeypatch.setattr(search_module, "rank", recording)
+    monkeypatch.setattr(listing, "rank", recording)
     searcher = client(ReadingEngine({}))
     try:
         await searcher.search("query", SearchOptions(site="example.com"))
