@@ -321,7 +321,10 @@ def page_dates(
         tags = [
             w for key, v in found.meta if key == _OG_PUBLISHED and (w := _plausible(v, read_at))
         ]
-        if tags and len({w.day for w in tags}) == 1:
+        if len({w.day for w in tags}) > 1:
+            # Carry the disagreement into visible-field selection even without a publication value.
+            published_from = _OG_PUBLISHED
+        elif tags:
             day = tags[0]
             if all(not other or other.latest >= day.earliest for other in (modified, served)):
                 published, published_from = day, _OG_PUBLISHED

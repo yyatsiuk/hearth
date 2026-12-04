@@ -71,6 +71,7 @@ def _sections(
                 continue
             if line.startswith(("    ", "\t")) or line.lstrip().startswith(">"):
                 continue
+            line = line.lstrip(" ")  # Up to three spaces can precede a Markdown heading.
         if boundary := _BOUNDARY.fullmatch(line):
             title = (boundary["heading"] or boundary["plain"] or "").strip(" *:")
             level = len(boundary["marks"] or "") or 7

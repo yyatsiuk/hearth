@@ -336,3 +336,13 @@ def test_competing_supplemental_publication_days_are_vetoed(fields: str) -> None
 @pytest.mark.parametrize("item_type", ["SoftwareApplication", "Product"])
 def test_product_release_cannot_date_the_document(item_type: str) -> None:
     assert not found(dates(ld({"@type": item_type, "url": URL, "datePublished": "2024-05-01"})))
+
+
+def test_disagreeing_head_tags_also_veto_a_new_visible_publication() -> None:
+    tag = '<meta name="og:article:published_time" content="2024-05-02">'
+    head = tag + tag.replace("05-02", "05-03")
+    body = "<h1>Failover</h1><p>Posted: 2024-05-01</p>" + PROSE
+    doc = read_plain(raw(head, body), ScrapeOptions())
+    assert not search_dates(doc)
+    doc = read_plain(raw(head, body.replace("Posted:", "Published:")), ScrapeOptions())
+    assert [p.label for p in search_dates(doc)] == ["Published: 2024-05-01"]

@@ -180,10 +180,10 @@ def _named_date(value: str) -> str:
         return ""
     day = ""
     if len(parts) == 3:
-        digits = parts[1].lstrip("0") or "0"
-        if len(digits) > 2:
+        try:
+            day = f"-{int(parts[1]):02d}"
+        except ValueError:  # A numeric field may exceed the interpreter's integer digit limit.
             return ""
-        day = f"-{int(digits):02d}"
     return f"{parts[-1]}-{month:02d}{day}"
 
 

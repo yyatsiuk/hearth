@@ -326,7 +326,7 @@ def _additional_days(
 ) -> dict[str, str]:
     seen: dict[str, set[str]] = {}
     eligible: dict[str, str] = {}
-    if published and plausible(published, read_at):
+    if "Published" in missing and published and plausible(published, read_at):
         seen["Published"] = {published.day}
         eligible["Published"] = published.day
     for kind, value, own in labelled_fields(doc.title or "", doc.markdown, missing, bool(eligible)):
@@ -344,7 +344,9 @@ def _with_fields(doc: Document, dates: tuple[StatedPeriod, ...]) -> tuple[Stated
     read_at = doc.fetched_at if doc.fetched_at.tzinfo else doc.fetched_at.replace(tzinfo=UTC)
     article_date = parse_when(doc.meta.get("published_time", "")) if _article_meta(doc) else None
     missing = {"Updated", "Published"} - found.keys()
-    fields = _additional_days(doc, missing, article_date, read_at)
+    if _article_meta(doc) and not article_date:
+        missing.discard("Published")  # The head tags named competing publication dates.
+    fields = _additional_days(doc, missing, article_date, read_at) if missing else {}
     for kind in ("Published", "Updated"):
         if kind in found or not (day := fields.get(kind)) or not (period := calendar_period(day)):
             continue
