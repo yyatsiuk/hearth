@@ -30,13 +30,12 @@ from hearth.answers.passages.prose_sections import (
     example_section,
     strongest_sections,
 )
+from hearth.answers.passages.ranked_matches import ranked_matches, ranking_query, unique_matches
 from hearth.answers.passages.ranking import (
     Candidate,
     Evidence,
     answering_rows,
-    rank,
 )
-from hearth.answers.passages.repeats import repeated
 from hearth.answers.passages.script_opening import Opening
 from hearth.answers.passages.scripts import (
     ScriptMatches,
@@ -55,29 +54,6 @@ from hearth.answers.passages.unmatched import (
 from hearth.answers.passages.value_items import value_items
 from hearth.engine.content import word_count
 from hearth.reading.continuation import full_requested
-from hearth.text.match_text import compatible
-
-
-def _phrase_plurals(query: str, markdown: str) -> str:
-    # A search for "industrial zone" missed the zoning rule written as "industrial zones".
-    # Recover a missing query term without giving an already-matched noun a second vote.
-    if '"' in query or "`" in query:
-        return query
-    pairs = re.findall(r"(?=\b([a-z]{3,})\s+([a-z]{3,})\b)", query.lower())
-    if not pairs:
-        return query
-    page = compatible(markdown).lower()
-    plurals: dict[str, None] = {}
-    for lead, noun in pairs:
-        phrase = f"{lead} {noun}s"
-        if (
-            not noun.endswith("s")
-            and phrase in page
-            and re.search(rf"\b{phrase}\b", page)
-            and not re.search(rf"\b{noun}\b", page)
-        ):
-            plurals[noun + "s"] = None
-    return " ".join((query, *plurals)) if plurals else query
 
 
 def _bare(excerpt: Excerpt) -> bool:
@@ -195,70 +171,77 @@ def _rank_inputs(
     return page, copies, priority, subjects + records, opening
 
 
-def _distinct_matches(
-    ranked: list[Candidate], asked: Asked | None, common: frozenset[str]
-) -> tuple[list[Candidate], Asked | None]:
-    """A common script word cannot re-admit the same passage through ordinary ranking."""
-    if common:
-        ranked = [c for c in ranked if not common.issuperset(c.terms)]
-        if asked:
-            asked = replace(asked, terms=tuple(t for t in asked.terms if t not in common))
-    return ranked, asked
+@dataclass(frozen=True, slots=True)
+class _RankInputs:
+    source: _Page
+    max_chars: int
+    names: dict[int, str] | None
+    seen: History | None
+    page: tuple[Block, ...]
+    copies: dict[int, str]
+    priority: _Groups
+    table_groups: _Groups
+    opening: Opening
+    scripts: ScriptMatches
+    shared: _Groups
 
 
-def _ranked(
+def _ranked_page(
     source: _Page,
     query: str,
     max_chars: int,
     names: dict[int, str] | None,
     seen: History | None,
     required: re.Pattern[str] | None,
-    asked: Asked | None = None,
-) -> Selection:
-    markdown, original, total = source.markdown, source.original, source.total
+) -> _RankInputs:
     page, copies, priority, table_groups, opening = _rank_inputs(
         source, query, max_chars, seen, required
     )
     scripts = script_passages(page, query) if required is None else ScriptMatches()
     shared = opening.rank(page, scripts.groups)
-    pinned = (
-        priority
-        + shared
-        + tuple((i,) for i in product_prices(page, query))
-        + hours_lists(page, query, max_chars)
-        + table_groups
-        + named_parts(page, query, max_chars)
-        + headed_sections(page, query, max_chars, common=scripts.common)
+    return _RankInputs(
+        source=source,
+        max_chars=max_chars,
+        names=names,
+        seen=seen,
+        page=page,
+        copies=copies,
+        priority=priority,
+        table_groups=table_groups,
+        opening=opening,
+        scripts=scripts,
+        shared=shared,
     )
-    if (
-        required is None
-        and not priority
-        and (named := _named_selection(source, query, max_chars, names, seen, exact=bool(pinned)))
-    ):
-        return named
-    if required is None and reading_size(markdown) > max_chars:
-        pinned += option_entries(page, query)
-    if asked and asked.compounds:
-        # A printed alternative can rank a passage but adds no requested word to its title.
-        query = " ".join((query, *asked.compounds))
-    query = _phrase_plurals(query, markdown)
-    ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
-    if required is not None and not ranked:
-        # Every line holding the reference was already shown in this conversation.
-        required = None
-        ranked, evidence = rank(page, query, max_chars, copies, phrases=True)
-    ranked, asked = _distinct_matches(ranked, asked, scripts.common)
-    # A second copy of the page's own text is never shown (passage_repeats.py).
-    repeats = repeated(page)
-    if repeats:
-        pinned = tuple(g for group in pinned if (g := tuple(i for i in group if i not in repeats)))
-        ranked = [c for c in ranked if not repeats.issuperset(c.unit.indices)]
-    matched = bool(ranked or pinned)
-    # The word is there, only where ranking does not look (a caption, a heading).
-    found = literal_selection(original, asked, total, max_chars) if not matched and asked else None
-    if found:
-        return found
-    if reading_size(markdown) <= max_chars and not (
+
+
+def _pinned_groups(facts: _RankInputs, query: str) -> _Groups:
+    return (
+        facts.priority
+        + facts.shared
+        + tuple((i,) for i in product_prices(facts.page, query))
+        + hours_lists(facts.page, query, facts.max_chars)
+        + facts.table_groups
+        + named_parts(facts.page, query, facts.max_chars)
+        + headed_sections(facts.page, query, facts.max_chars, common=facts.scripts.common)
+    )
+
+
+type _Ranking = tuple[list[Candidate], Evidence]
+type _Chosen = tuple[tuple[Block, ...], set[int], tuple[str, ...]]
+
+
+def _whole_selection(
+    facts: _RankInputs,
+    query: str,
+    asked: Asked | None,
+    required: re.Pattern[str] | None,
+    ranking: _Ranking,
+    pinned: _Groups,
+    matched: bool,
+) -> Selection | None:
+    ranked, evidence = ranking
+    markdown, original, total = facts.source.markdown, facts.source.original, facts.source.total
+    if reading_size(markdown) <= facts.max_chars and not (
         ranked
         and asked
         and (asked.compounds or substring_word(query))
@@ -266,60 +249,104 @@ def _ranked(
     ):
         strong = (
             None
-            if pinned or required or copies or full_requested()
-            else _strongest_selection(source, page, ranked, evidence, max_chars, seen, names)
+            if pinned or required or facts.copies or full_requested()
+            else _strongest_selection(
+                facts.source, facts.page, ranked, evidence, facts.max_chars, facts.seen, facts.names
+            )
         )
         # A partial match inside a printed run (시간표 in 열차시간표) identifies its passage.
         # The whole page includes its headings. A timetable can name the station only
         # there and give just clock times in the body, leaving no passage to rank.
-        heading_query = " ".join(asked.terms) if asked and scripts.common else query
+        heading_query = " ".join(asked.terms) if asked and facts.scripts.common else query
         matched = matched or heading_matches(original, heading_query, asked or asked_terms(query))
         return strong or unseen_selection(
-            Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
+            Excerpt(markdown, matched, total, total, ()), facts.page, facts.copies, facts.max_chars
         )
+    return None
+
+
+def _accepted_groups(
+    facts: _RankInputs,
+    query: str,
+    required: re.Pattern[str] | None,
+    pinned: _Groups,
+    matched: bool,
+) -> tuple[_Groups, bool]:
     if (
-        not copies
+        not facts.copies
         and required is None
-        and (response := accepted_reply(page, query))
-        and _Budget(page, max_chars).add(*response)
+        and (response := accepted_reply(facts.page, query))
+        and _Budget(facts.page, facts.max_chars).add(*response)
     ):
         pinned = (response, *pinned)
         matched = True
-    if not matched:
-        return unmatched(markdown, original, total, max_chars, seen, whole=False)
+    return pinned, matched
+
+
+def _budget_choice(
+    facts: _RankInputs,
+    query: str,
+    required: re.Pattern[str] | None,
+    ranking: _Ranking,
+    pinned: _Groups,
+    repeats: frozenset[int],
+) -> tuple[_Chosen, _Groups, list[int]]:
+    ranked, evidence = ranking
+    page, copies, shared = facts.page, facts.copies, facts.shared
     # A shared run establishes rank. Its accompanying worked example still gets the room left.
     if ranked and not (copies or required) and set(pinned).issubset(shared):
         pinned += example_section(page, ranked[0])
     visible, omitted, neighbors_seen = _choose(
-        _Budget(page, max_chars, repeats),
+        _Budget(page, facts.max_chars, repeats),
         ranked,
         evidence,
         copies,
-        _topic(page, query, max_chars, copies, required),
+        _topic(page, query, facts.max_chars, copies, required),
         pinned=pinned,
-        context=frozenset(i for (i,) in set(shared).difference(scripts.groups))
-        if opening.lead or opening.box
+        context=frozenset(i for (i,) in set(shared).difference(facts.scripts.groups))
+        if facts.opening.lead or facts.opening.box
         else frozenset(),
     )
     delivered = set(visible)
     shared_left = [
         i for (i,) in shared if page[i] not in delivered and i not in repeats and i not in copies
     ]
+    return (visible, omitted, neighbors_seen), pinned, shared_left
+
+
+def _indivisible_selection(
+    facts: _RankInputs, visible: tuple[Block, ...], shared_left: list[int]
+) -> Selection | None:
     if not visible and shared_left:
         # A long run without spaces or a fenced example may be one indivisible block.
-        body = assemble((page[shared_left[0]],))[0]
-        text, _ = page_start(body, blocks(body, max_chars), max_chars)
+        body = assemble((facts.page[shared_left[0]],))[0]
+        text, _ = page_start(body, blocks(body, facts.max_chars), facts.max_chars)
         excerpt = Excerpt(
             text,
             True,
             word_count(text),
-            total,
+            facts.source.total,
             (),
             clipped=True,
             budget_limited=True,
             note="The matching passage exceeds the budget. Showing its start.",
         )
-        return Selection(excerpt, blocks(text, max_chars))
+        return Selection(excerpt, blocks(text, facts.max_chars))
+    return None
+
+
+def _final_excerpt(
+    facts: _RankInputs,
+    ranking: _Ranking,
+    chosen: _Chosen,
+    pinned: _Groups,
+    repeats: frozenset[int],
+    shared_left: list[int],
+) -> Selection:
+    ranked, evidence = ranking
+    visible, omitted, neighbors_seen = chosen
+    copies = facts.copies
+    markdown, page, names = facts.source.markdown, facts.page, facts.names
     eligible = (
         i
         for c in ranked
@@ -339,18 +366,60 @@ def _ranked(
         text,
         True,
         shown,
-        total,
+        facts.source.total,
         more,
         omitted_items=left,
         budget_limited=bool(omitted or shared_left),
         more_sections=count,
         note=(
             "Only common wording matched. Showing the article opening for context."
-            if scripts.common_only
-            and not scripts.groups
+            if facts.scripts.common_only
+            and not facts.scripts.groups
             and not ranked
-            and (opening.lead or opening.box)
+            and (facts.opening.lead or facts.opening.box)
             else ""
         ),
     )
     return Selection(excerpt, visible, earlier)
+
+
+def _ranked(
+    source: _Page,
+    query: str,
+    max_chars: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+    required: re.Pattern[str] | None,
+    asked: Asked | None = None,
+) -> Selection:
+    markdown, original, total = source.markdown, source.original, source.total
+    facts = _ranked_page(source, query, max_chars, names, seen, required)
+    pinned = _pinned_groups(facts, query)
+    if (
+        required is None
+        and not facts.priority
+        and (named := _named_selection(source, query, max_chars, names, seen, exact=bool(pinned)))
+    ):
+        return named
+    if required is None and reading_size(markdown) > max_chars:
+        pinned += option_entries(facts.page, query)
+    query = ranking_query(query, asked, markdown)
+    ranked, evidence, required, asked = ranked_matches(
+        facts.page, query, max_chars, facts.copies, required, asked, facts.scripts.common
+    )
+    ranked, pinned, repeats = unique_matches(facts.page, ranked, pinned)
+    ranking = ranked, evidence
+    matched = bool(ranked or pinned)
+    # The word is there, only where ranking does not look (a caption, a heading).
+    found = literal_selection(original, asked, total, max_chars) if not matched and asked else None
+    if found:
+        return found
+    if whole := _whole_selection(facts, query, asked, required, ranking, pinned, matched):
+        return whole
+    pinned, matched = _accepted_groups(facts, query, required, pinned, matched)
+    if not matched:
+        return unmatched(markdown, original, total, max_chars, seen, whole=False)
+    chosen, pinned, shared_left = _budget_choice(facts, query, required, ranking, pinned, repeats)
+    if clipped := _indivisible_selection(facts, chosen[0], shared_left):
+        return clipped
+    return _final_excerpt(facts, ranking, chosen, pinned, repeats, shared_left)
