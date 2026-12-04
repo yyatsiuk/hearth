@@ -16,7 +16,7 @@ from hearth.engine import Engine
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.direct import api_data
 from hearth.engine.direct.client import DirectClient
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.policy.throttle import AdaptiveThrottle, retry_after_seconds

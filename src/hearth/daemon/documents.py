@@ -20,7 +20,7 @@ from hearth.reading.journal import page_read
 from hearth.tools.sets import listed
 
 if TYPE_CHECKING:
-    from hearth.engine.router import ScrapeResult
+    from hearth.engine.result import ScrapeResult
 
 from hearth.reading.pages import _route_failure, failed_document, scrape_page
 

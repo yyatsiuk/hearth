@@ -8,7 +8,8 @@ from hearth.config import ConnectedBrowserSettings, PolicySettings, RecoverySett
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.direct.client import RawResource
-from hearth.engine.router import ScrapeResult, _Adapted
+from hearth.engine.result import ScrapeResult
+from hearth.engine.router import _Adapted
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission

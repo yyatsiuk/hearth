@@ -48,6 +48,7 @@ Production modules may import their own layer and lower layers.
 | `config/private_database.py` | Owner-only creation of SQLite databases and their sidecars |
 | `config/connected_browser/` | Per-site read limits, protected-host rules and the reviewed shop catalog, including `protected.toml` and `shops.toml` |
 | `src/hearth/engine/router.py` | The fetch ladder: cache, video, adapter, direct, browser, fallback |
+| `engine/result.py` | A scrape’s document, captured inputs and recovery state |
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |
 | `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
 | `engine/browser/` | Drives Hearth’s Chrome and captures a rendered page |

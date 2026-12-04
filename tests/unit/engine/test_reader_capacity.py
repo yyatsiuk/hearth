@@ -13,7 +13,8 @@ from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.queue import BrowserQueue
 from hearth.engine.direct import api_data
 from hearth.engine.direct.client import DirectClient
-from hearth.engine.router import Engine, ScrapeResult
+from hearth.engine.result import ScrapeResult
+from hearth.engine.router import Engine
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission
 from hearth.request_context import host_place

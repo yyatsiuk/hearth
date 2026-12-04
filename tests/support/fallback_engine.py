@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from hearth.config import Settings
 from hearth.engine import Engine
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import DocumentCache, Gatekeeper

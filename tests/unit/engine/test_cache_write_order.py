@@ -7,7 +7,7 @@ import pytest
 
 from hearth.engine import Engine
 from hearth.engine.ladder.signed_in import BulkAfterCheck, SignedIn, signed_in_scope
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.timing import ReadTiming, timing_scope
 from hearth.request_context import request_scope
