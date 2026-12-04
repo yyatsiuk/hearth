@@ -14,13 +14,6 @@ async def install(executable: Path, profile: Path, extension: Path, extension_id
     trace = None
     if filename := os.environ.get("HEARTH_TEST_TRACE"):
         trace = ChromeTrace(filename, "installer", extension_id)
-        args.extend(
-            [
-                "--enable-logging",
-                f"--log-file={trace.path.parent}/connected-chrome-{trace.session}.log",
-            ]
-        )
-        trace.record("chrome-launch")
     async with async_playwright() as playwright:
         context = await playwright.chromium.launch_persistent_context(
             profile,
@@ -29,7 +22,6 @@ async def install(executable: Path, profile: Path, extension: Path, extension_id
             args=args,
             ignore_default_args=["--disable-extensions"],
         )
-        pipe = None
         try:
             assert context.browser
             pipe = (
@@ -45,13 +37,9 @@ async def install(executable: Path, profile: Path, extension: Path, extension_id
             loaded = await pipe.send("Extensions.loadUnpacked", {"path": str(extension)})
             assert loaded["id"] == extension_id
         finally:
-            try:
-                if trace and pipe:
-                    await trace.snapshot(pipe, "chrome-closing")
-            finally:
-                await context.close()
-                if trace:
-                    trace.ended()
+            await context.close()
+            if trace:
+                trace.ended()
 
 
 if __name__ == "__main__":

@@ -33,8 +33,8 @@ is not tested in CI; the browser suite (`pytest -m browser`) runs locally only.
 ./scripts/check.sh --fix      # let ruff fix what it can first
 ```
 
-The browser suite drives a real Chrome against a local fixture server. Chrome runs hidden
-and never takes focus:
+The browser suite drives Chrome against a local fixture server.
+Connected-browser tests open real Google Chrome for Testing windows. Closing one fails the test.
 
 ```bash
 uv run pytest -q -m browser tests/browser

@@ -1,4 +1,4 @@
-"""CDP process and target events for a disposable Python-driven browser."""
+"""Passively observe the installer's Chrome and the standalone public fixture browser."""
 
 import json
 import os
@@ -11,50 +11,36 @@ from playwright.async_api import Browser, CDPSession
 
 
 class ChromeTrace:
-    """Observe page and fixture worker targets through a browser-level CDP session."""
-
     def __init__(self, filename: str, source: str, extension_id: str | None = None) -> None:
         self.path = Path(filename)
         self.source = source
-        self.session = f"{source}-{os.getpid()}"
-        self.initial = True
-        self.pid: int | None = None
-        self.pids: list[int] = []
-        self.pages: dict[str, str] = {}
-        self.workers: set[str] = set()
         self.extension_id = extension_id
+        self.pid: int | None = None
+        self.targets: dict[str, str] = {}
 
     def record(self, event: str, **fields: object) -> None:
-        row = {
-            "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
-            "source": self.source,
-            "session": self.session,
-            "pid": self.pid,
-            "event": event,
+        row = dict(
+            time=datetime.now(UTC).isoformat(timespec="milliseconds"),
+            source=self.source,
+            pid=self.pid,
+            event=event,
             **fields,
-        }
-        with self.path.open("a", encoding="utf-8") as output:
-            output.write(json.dumps(row, separators=(",", ":")) + "\n")
+        )
+        with self.path.open("a", encoding="utf-8") as out:
+            out.write(json.dumps(row) + "\n")
 
     def target_info(self, message: dict[str, Any]) -> None:
         info = message["targetInfo"]
-        target = info["targetId"]
-        url = urlsplit(info["url"])
+        target, url = info["targetId"], urlsplit(info["url"])
         if (
             info["type"] == "service_worker"
             and url.scheme == "chrome-extension"
             and url.hostname == self.extension_id
-            and target not in self.workers
         ):
-            self.workers.add(target)
-            self.record(
-                "worker-target-start",
-                target=target,
-                via="initial-discovery" if self.initial else "target-reported",
-            )
-        if info["type"] != "page":
+            kind = "worker"
+        elif info["type"] != "page":
             return
-        if url.scheme == "chrome-extension":
+        elif url.scheme == "chrome-extension":
             kind = "extension"
         elif url.scheme in {"http", "https"} and url.hostname in {
             "127.0.0.1",
@@ -64,56 +50,39 @@ class ChromeTrace:
             kind = "fixture"
         else:
             kind = "other"
-        if target not in self.pages:
-            self.record(
-                "tab-created",
-                target=target,
-                kind=kind,
-                via="initial-discovery" if self.initial else "target-created",
-            )
-        elif kind != self.pages[target]:
-            self.record("tab-kind", target=target, kind=kind)
-        self.pages[target] = kind
+        previous = self.targets.get(target)
+        if kind != previous:
+            event = "worker-target-start" if kind == "worker" else "tab-created"
+            self.record("tab-kind" if previous else event, target=target, kind=kind)
+            self.targets[target] = kind
 
     def removed(self, message: dict[str, Any]) -> None:
         target = message["targetId"]
-        if target in self.workers:
-            self.workers.remove(target)
-            self.record("worker-target-end", target=target, via="target-destroyed")
-        if (kind := self.pages.pop(target, None)) is not None:
-            self.record("tab-removed", target=target, kind=kind, via="target-destroyed")
-
-    async def snapshot(self, pipe: CDPSession, event: str) -> None:
-        info = (await pipe.send("SystemInfo.getProcessInfo"))["processInfo"]
-        self.pid = next(proc["id"] for proc in info if proc["type"] == "browser")
-        self.pids = [proc["id"] for proc in info]
-        self.record(event, pids=self.pids)
+        if kind := self.targets.pop(target, None):
+            self.record(
+                "worker-target-end" if kind == "worker" else "tab-removed", target=target, kind=kind
+            )
 
     async def observe(self, browser: Browser | None) -> CDPSession:
         assert browser
-        browser.on("disconnected", lambda _: self.record("browser-disconnected"))
         pipe = await browser.new_browser_cdp_session()
-        await self.snapshot(pipe, "chrome-start")
+        info = (await pipe.send("SystemInfo.getProcessInfo"))["processInfo"]
+        self.pid = next(p["id"] for p in info if p["type"] == "browser")
+        self.record("chrome-start")
         pipe.on("Target.targetCreated", self.target_info)
         pipe.on("Target.targetInfoChanged", self.target_info)
         pipe.on("Target.targetDestroyed", self.removed)
         await pipe.send("Target.setDiscoverTargets", {"discover": True})
-        self.initial = False
         return pipe
 
     def ended(self) -> None:
-        living = []
-        for pid in self.pids:
+        if self.pid is not None:
             try:
-                os.kill(pid, 0)
-                living.append(pid)
+                os.kill(self.pid, 0)
             except ProcessLookupError:
-                pass
-        if self.pid is None or self.pid in living:
-            self.record("chrome-close-returned", pids=living)
-            return
-        for target, kind in self.pages.items():
-            self.record("tab-removed", target=target, kind=kind, via="browser-exit")
-        for target in self.workers:
-            self.record("worker-target-end", target=target, via="browser-exit")
-        self.record("chrome-end", pids=living)
+                for target, kind in self.targets.items():
+                    event = "worker-target-end" if kind == "worker" else "tab-removed"
+                    self.record(event, target=target, kind=kind, via="browser-exit")
+                self.record("chrome-end")
+            else:
+                self.record("chrome-close-returned")

@@ -138,7 +138,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args',
     '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-component-update', '--use-mock-keychain', ...trace.flags]);
+    '--disable-component-update', '--use-mock-keychain']);
   const port = await waitFor(async () => {
     const contents = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     return contents.split('\n')[0];
@@ -166,11 +166,15 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     // A background CDP target alone may have no macOS window. Open a regular, unfocused
     // fixture window before testing, so Chrome can display its actual debugger infobar.
     await waitFor(() => bootstrap.evaluate('document.readyState === "complete"'), 'bootstrap popup');
-    await bootstrap.evaluate(`chrome.windows.create({url:${JSON.stringify(popupUrl)},type:'normal',focused:false}).then(w=>w.id)`);
+    // A previous popup may survive a reload with the same URL.
+    const existing = new Set((await targets()).map(t => t.id));
+    const windowId = await bootstrap.evaluate(`chrome.windows.create({
+      url:${JSON.stringify(popupUrl)}, type:'normal', focused:false}).then(w => w.id)`);
     const info = await waitFor(async () => (await targets())
-      .find(t => t.url === popupUrl && t.id !== bootstrap.targetId), 'regular fixture window');
+      .find(t => t.url === popupUrl && !existing.has(t.id)), 'new fixture popup');
+    popup?.close();
     popup = {targetId: info.id, ...await cdp(info.webSocketDebuggerUrl)};
-    trace.record('popup-current', {target:popup.targetId, bootstrapTarget:bootstrap.targetId});
+    trace.record('popup-current', {windowId, target:popup.targetId, bootstrapTarget:bootstrap.targetId});
     await trace.watchRemovals(popup);
     await closeTarget(bootstrap);
     await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'initialized popup');
@@ -180,7 +184,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     if (closed) return;
     closed = true;
     try {
-      await trace.closing(browser, reason);
+      trace.closing(reason);
       popup?.close();
       await browser.send('Browser.close');
     } finally {
