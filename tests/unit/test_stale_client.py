@@ -272,10 +272,10 @@ async def test_client_that_cannot_read_a_newer_config_asks_every_time(
 
 
 async def test_client_that_cannot_follow_an_update_fails_by_itself(
-    monkeypatch: pytest.MonkeyPatch, outlived_an_update: None
+    monkeypatch: pytest.MonkeyPatch, outlived_an_update: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def installed_code() -> stale.Answer:
-        raise stale.Unanswered("TimeoutError")
+        raise stale.Unanswered("private diagnostic") from TimeoutError("private filename")
 
     async def probe() -> Health:
         return health("new", "anything")
@@ -284,6 +284,7 @@ async def test_client_that_cannot_follow_an_update_fails_by_itself(
     monkeypatch.setattr(lifecycle, "probe_health", probe)
     with pytest.raises(lifecycle.SessionOutdated, match="Reconnect hearth"):
         await lifecycle.ensure_running()
+    assert caplog.records[-1].msg["reason"] == "TimeoutError"
 
 
 async def test_current_client_proves_its_code_when_it_replaces_the_daemon(
