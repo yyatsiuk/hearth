@@ -178,12 +178,17 @@ def _refactor(install: Path) -> None:
     _replace(package / "library/__init__.py", 'f"Library {library}:', 'f"Updated {library}:')
 
 
+@pytest.mark.parametrize("missing_catalog", [False, True], ids=["intact", "missing-catalog"])
 async def test_whole_session_survives_a_client_refactor(
-    tmp_path: Path, installed: tuple[Path, dict[str, str]]
+    tmp_path: Path, installed: tuple[Path, dict[str, str]], missing_catalog: bool
 ) -> None:
     install, env = installed
     config = Path(env["HEARTH_HOME"]) / "config.toml"
     config.write_text('[[policy]]\nhost = "example-forum.com"\ndeny = true\n')
+    catalog = install / "hearth/mcp/catalog.json"
+    saved = tmp_path / "saved-catalog.json"
+    if missing_catalog:
+        catalog.rename(saved)
     async with stdio_server(env, tmp_path) as session:
         await session.initialize()
         await session.send("notifications/initialized")
@@ -191,6 +196,10 @@ async def test_whole_session_survives_a_client_refactor(
         original = first["content"][0]["text"]
         assert original.startswith("Library ")
 
+        # The first call waited for this build's worker while its catalog was missing.
+        # Restore the data for the updated daemon before moving the old client's modules.
+        if missing_catalog:
+            saved.rename(catalog)
         _refactor(install)
         updated = await session.request("tools/call", name="library_list", arguments={})
         assert updated["content"][0]["text"] == original.replace("Library ", "Updated ", 1)

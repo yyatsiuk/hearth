@@ -20,25 +20,28 @@ def install_changed() -> bool:
     return build_id() != LOADED_BUILD
 
 
-def _hold_packaged_inputs() -> None:
-    declarations()
-    hold_layouts()  # Used by Settings and when rendering a recovered shop page.
-
-
-def hold_catalog() -> None:
-    # Data-only edits don't move the daemon build ID. Hold the packaged inputs before the
-    # handshake, but apply the user's settings when the first offline list actually runs.
-    try:
-        _hold_packaged_inputs()
-    except Exception as exc:
-        # Retry in the worker, which classifies and reports an incomplete installation.
-        logger.debug("Packaged client inputs unavailable at startup (%s)", type(exc).__name__)
+def hold_catalog(*, retry: bool = False) -> None:
+    # Data-only edits don't move the build ID. Each reader caches a successful hold.
+    failures: list[str] = []
+    for filename, read in (("catalog.json", declarations), ("shops.toml", hold_layouts)):
+        try:
+            read()
+        except Exception as exc:
+            failures.append(f"{filename} ({type(exc).__name__})")
+    if failures:
+        logger.log(
+            logging.WARNING if retry else logging.DEBUG,
+            "Could not hold packaged client data: %s",
+            ", ".join(failures),
+        )
 
 
 def _load_discovery() -> None:
-    registry.loaded()
-    _hold_packaged_inputs()
-    from hearth.daemon.client import catalog_once  # noqa: F401, PLC0415
+    try:
+        registry.loaded()
+        from hearth.daemon.client import catalog_once  # noqa: F401, PLC0415
+    finally:
+        hold_catalog(retry=True)
 
 
 def _load_client() -> None:
