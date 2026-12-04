@@ -14,7 +14,9 @@ _FORMAT = (
     '{{.HostIp}}:{{.HostPort}} {{end}}\n{{index .Config.Labels "org.hearth.settings-sha256"}}'
 )
 _NAME = "Search settings"
-_OWN_SERVER = "Search uses your own SearXNG address."
+_OWN_SERVER = Check(
+    name=_NAME, passed=True, detail="Not checked. Search uses your own SearXNG address."
+)
 
 
 def _unchecked(reason: str) -> Check:
@@ -28,7 +30,7 @@ def search_settings_check(search: SearchSettings) -> Check:
         not (directory / ".env").exists()
         and (url != "http://127.0.0.1:8081" or "HEARTH_SEARCH__SEARXNG_URL" in os.environ)
     ):
-        return _unchecked(_OWN_SERVER)
+        return _OWN_SERVER
     container = f"{search_project(directory)}-searxng-1"
     try:
         # One local metadata read; a stalled Docker engine should not hold up doctor.
@@ -53,7 +55,11 @@ def search_settings_check(search: SearchSettings) -> Check:
 
 def _inspect_error(error: str) -> Check:
     if "no such container" in error or "no such object" in error:
-        return _unchecked("No search container found for this hearth home.")
+        return _unchecked(
+            "No container made by hearth setup was found for this home. "
+            "If search runs from another container, such as one started from a repository "
+            "checkout, its settings are unverified."
+        )
     if any(
         text in error
         for text in (
@@ -73,9 +79,12 @@ def _compare(output: str, url: str, disabled: tuple[str, ...]) -> Check:
     if len(fields) != 3 or fields[0] != "true":
         return _unchecked("Docker could not inspect the search container.")
     if url.removeprefix("http://") not in fields[1].split():
-        return _unchecked(_OWN_SERVER)
+        return _OWN_SERVER
     if not re.fullmatch(r"[a-f0-9]{64}", fields[2]):
-        return _unchecked("The container has no settings stamp.")
+        return _unchecked(
+            "The container has no settings stamp from hearth setup, as can happen with a "
+            "repository checkout. Its settings are unverified."
+        )
     try:
         expected = settings_stamp(search_settings_content(disabled))
     except OSError:
@@ -87,6 +96,6 @@ def _compare(output: str, url: str, disabled: tuple[str, ...]) -> Check:
         warning=not matches,
         detail="The search container uses this version's settings."
         if matches
-        else "The search container still uses settings from an older hearth version. "
-        "Run hearth setup to apply the new settings.",
+        else "The search container's settings are out of date after a hearth upgrade "
+        "or a search configuration change. Run hearth setup to apply the current settings.",
     )

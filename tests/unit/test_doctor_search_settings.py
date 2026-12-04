@@ -13,8 +13,12 @@ from hearth.setup.files import apply_plan, plan_search
 
 _PASS = "PASS Search settings: The search container uses this version's settings."
 _STALE = (
-    "WARN Search settings: The search container still uses settings from an older hearth version. "
-    "Run hearth setup to apply the new settings."
+    "WARN Search settings: The search container's settings are out of date after a hearth upgrade "
+    "or a search configuration change. Run hearth setup to apply the current settings."
+)
+_NO_STAMP = (
+    "The container has no settings stamp from hearth setup, as can happen with a repository "
+    "checkout. Its settings are unverified."
 )
 _UNCHECKED = "WARN Search settings: Not checked. "
 
@@ -36,9 +40,11 @@ def healthy_reader(monkeypatch: pytest.MonkeyPatch) -> None:
 async def expect_line(settings: Settings, expected: str) -> None:
     report = await doctor.diagnose(settings)
     assert report.exit_code == 0
-    for compact in (True, False):
-        lines = doctor.render_doctor(report, compact=compact).splitlines()
-        assert [line for line in lines if "Search settings:" in line] == [expected]
+    full = doctor.render_doctor(report).splitlines()
+    assert [line for line in full if "Search settings:" in line] == [expected]
+    compact = doctor.render_doctor(report, compact=True).splitlines()
+    visible = [expected] if expected.startswith("WARN ") else []
+    assert [line for line in compact if "Search settings:" in line] == visible
 
 
 def inspected(stdout: str = "", error: str = "") -> subprocess.CompletedProcess[str]:
@@ -77,11 +83,13 @@ async def test_compares_with_the_stamp_setup_gives_compose(monkeypatch: pytest.M
         (inspected(error="Cannot connect to the Docker daemon"), "Docker is not running."),
         (
             inspected(error="Error: No such container: example"),
-            "No search container found for this hearth home.",
+            "No container made by hearth setup was found for this home. "
+            "If search runs from another container, such as one started from a repository "
+            "checkout, its settings are unverified.",
         ),
         (inspected("false\n\n\n"), "The hearth search container is stopped."),
-        (inspected("true\n127.0.0.1:8081\n\n"), "The container has no settings stamp."),
-        (inspected("true\n127.0.0.1:8081\ncheckout\n"), "The container has no settings stamp."),
+        (inspected("true\n127.0.0.1:8081\n\n"), _NO_STAMP),
+        (inspected("true\n127.0.0.1:8081\ncheckout\n"), _NO_STAMP),
         (subprocess.TimeoutExpired("docker", 2), "Docker took too long to respond."),
         (PermissionError(), "Docker could not inspect the search container."),
     ],
@@ -103,7 +111,7 @@ async def test_unchecked_reason_keeps_doctor_healthy(
 async def test_checks_only_the_configured_search_service(monkeypatch: pytest.MonkeyPatch) -> None:
     inspect = Mock(side_effect=AssertionError("inspected Docker for a remote SearXNG"))
     monkeypatch.setattr(subprocess, "run", inspect)
-    own = _UNCHECKED + "Search uses your own SearXNG address."
+    own = "PASS Search settings: Not checked. Search uses your own SearXNG address."
     await expect_line(Settings(search=SearchSettings(searxng_url="https://search.example")), own)
 
     # A managed container can coexist with another server on a different loopback port.

@@ -556,7 +556,7 @@ def render_doctor(report: DoctorReport, *, compact: bool = False) -> str:
     lines = []
     reader_ok = all(c.passed for c in report.checks if c.name in {"Chrome", "Daemon", "Cache"})
     for check in report.checks:
-        if compact and check.passed and not check.warning and check.name != "Search settings":
+        if compact and check.passed and not check.warning:
             if check.name == "Chrome":
                 lines.append(f"Reader browser: {check.detail}")
             elif check.name == "Scrape canary" and reader_ok:
