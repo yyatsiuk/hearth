@@ -93,11 +93,12 @@ Production modules may import their own layer and lower layers.
 | `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
 | `output/files.py` | Confined file writes and saving a page or section |
-| `text/markdown_cells.py` | Splits Markdown table rows for readers and replies |
+| `text/markdown_cells.py`, `text/markdown_table.py` | Split Markdown table rows and render cells and tables for readers and replies |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `output/document/` | The reply for one read: header assembly and the entry points in `__init__.py`, warning and plain-HTTP notes in `notes.py`, status line, failure block and cache age in `status.py`, passage replies for a read with a query in `passages.py` |
 | `output/reply_text.py` | The three small text helpers (`_line`, `_bounded`, `_delimiters`) every reply renderer shares; it imports the standard library only |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
+| `mcp/session_build.py` | Pins the stdio client build and loads its call, recovery and catalog paths after initialization |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
 | `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
 | `engine/browser/passes.py`, `engine/browser/pass_use.py` | Store passes and apply them to a driven browser context |
@@ -106,6 +107,7 @@ Production modules may import their own layer and lower layers.
 | `reading/peer.py` | Local peer identity supplied by the daemon transport |
 | `output/paths.py` | Output path validation shared by wire requests and file writers |
 | `tools/registration.py` | Decorators and managers that register MCP and CLI handlers |
+| `tools/error_text.py` | Shared reconnect and request failure text held before the stdio handshake |
 | `tools/errors.py` | Formats daemon startup and wire errors for MCP callers |
 | `tools/service_errors.py` | Startup, transport and request errors shared by the daemon clients |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
@@ -203,7 +205,9 @@ prohibited packages and imports, and personal paths in tracked files.
 - **A running session keeps the code it started with.** An MCP server lives as long as its
   session. List new fields of fingerprinted sections in `config._LATER_FIELDS` so clients
   that omit the new defaults still recognize the daemon. Keep the health response's field
-  list stable. After an update, test a call from an open session and a fresh command.
+  list stable. Keep every client path and its packaged data in the post-handshake load;
+  the fresh-interpreter drift test exercises even interrupted batch replies. After an
+  update, test a session before and after its first call, and a fresh command.
 
 ## Code
 

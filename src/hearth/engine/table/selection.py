@@ -7,12 +7,12 @@ from dataclasses import dataclass, field, replace
 from heapq import merge
 from itertools import chain, islice
 
-from hearth.engine.office.reader import cell, table
 from hearth.engine.table.header import series_header, with_unit
 from hearth.engine.table.keyed_rows import KeyGroups, alternate, words
 from hearth.engine.table.names import kept_keys, part_names, unheld
 from hearth.engine.table.query import Columns, Query, RowMatch
 from hearth.engine.table.rows import MAX_COLUMNS, Match, aligned, row_item
+from hearth.text.markdown_table import cell, table
 from hearth.text.match_text import compatible
 
 MAX_ROWS = 12
