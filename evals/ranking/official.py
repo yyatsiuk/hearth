@@ -29,8 +29,8 @@ from evals.ranking.replay import outcomes, replay
 
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
-from hearth.search import SearxngClient
 from hearth.search.backend import SearxngBackend
+from hearth.search.client import SearxngClient
 from hearth.search.features import listing_features, page_features
 from hearth.search.forms import EngineOutcome
 from hearth.search.fusion import EngineList, fuse

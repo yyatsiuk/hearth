@@ -1,7 +1,7 @@
 import httpx
 
 from hearth.models import SearchOptions
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 
 
 async def test_malformed_search_entries_preserve_valid_results_and_health() -> None:

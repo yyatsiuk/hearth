@@ -19,8 +19,8 @@ from starlette.requests import Request
 from hearth.config import SearchSettings
 from hearth.daemon.scrape_call import Reads
 from hearth.models import SearchOptions
-from hearth.search import SearxngClient
 from hearth.search.backend import SearxngBackend, late_outcome
+from hearth.search.client import SearxngClient
 from hearth.search.forms import EngineOutcome
 from hearth.search.fusion import EngineList
 from hearth.search.output import render_search

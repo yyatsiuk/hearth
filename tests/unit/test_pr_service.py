@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from hearth.models import SearchOptions
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.tools.requests import BatchRequest, CrawlRequest, ScrapeRequest
 
 

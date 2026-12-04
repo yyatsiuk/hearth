@@ -12,7 +12,7 @@ from hearth.daemon.search_sources import SearchSources
 from hearth.mcp import server as mcp_server
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.tools.requests import SearchRequest
 from tests.support.reply_service import installed_replies
 from tests.unit.engine.test_pr_direct_security import Peer

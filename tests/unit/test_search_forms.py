@@ -1,7 +1,7 @@
 import httpx
 
 from hearth.models import SearchOptions
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 
 QUERY = "rebuild checkpoint"
 HOST = "atlas.example"

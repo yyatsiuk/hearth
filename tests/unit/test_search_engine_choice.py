@@ -12,7 +12,7 @@ from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings, Settings, hearth_home
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.health import degraded
 from hearth.search.output import render_search, render_search_json
 from hearth.search.ranker import model_for_choice, packaged_model

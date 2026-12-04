@@ -16,7 +16,7 @@ import hearth.daemon.app as app_module
 from hearth.answers.evidence import client as evidence_client
 from hearth.config import EvidenceEarlySettings, PolicySettings, SearchSettings, Settings
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.fusion import EngineList
 from hearth.tools.requests import (
     EvidenceAnswer,

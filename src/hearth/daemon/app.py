@@ -46,7 +46,7 @@ from hearth.daemon.stopping import (
 from hearth.models import Document, SearchOptions, SearchResponse
 from hearth.policy.gate import PolicyGate
 from hearth.reading.journal import ReadJournal, record_search
-from hearth.search import SearxngClient as SearchClient
+from hearth.search.client import SearxngClient as SearchClient
 from hearth.search.fusion import EngineList
 from hearth.search.health import status as search_status
 from hearth.search.parsing import EngineChoiceMismatch

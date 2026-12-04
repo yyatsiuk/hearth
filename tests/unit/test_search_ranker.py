@@ -9,7 +9,7 @@ import yaml
 
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions, SearchResult
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.features import PAGE_FEATURES, PageText, listing_features
 from hearth.search.fusion import FusedResult
 from hearth.search.ranker import model_applies, packaged_model, rank
