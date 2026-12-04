@@ -1084,14 +1084,14 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - A client that cannot connect takes a lock file, starts the daemon detached and waits for
   `/v1/health`, which carries the code version, build and policy identity (section 7, Daemon
   identity). It exits after 30 idle minutes; nothing runs when nothing is used.
-- `/v1/reply/tools/{name}` returns finished text and the CLI failure flag, and
-  `/v1/reply/catalog/{tool_set}` the tool definitions. The raw routes, models and health
-  answer stay compatible with older clients, which get one restart reminder in replies with a warnings field.
-- The stdio server holds its packaged data at the handshake. The initialized notification (or the first
-  list or call) starts one worker. Discovery needs only the catalog transport. Calls wait for all
-  the client code, including batch recovery. A matching build keeps working across updates.
-  An update during loading makes calls ask for a reconnect. A failure on an unchanged build
-  logs one warning and keeps the lazy paths available.
+- `/v1/reply/tools/{name}` returns finished text and the CLI failure flag. `/v1/reply/catalog/{tool_set}`
+  returns definitions. The raw routes, models and health reply stay compatible. A legacy MCP peer can get
+  one restart reminder from a raw scrape, batch or batch-search reply.
+- Stdio tries to hold packaged declarations and shop layouts before initialize. The initialized notification
+  or first list or call starts one worker. It resolves optional tools (the CLI registers its commands earlier),
+  loads the daemon client (lifecycle, wire models and HTTP transport), retries the data and warns once on failure.
+  All lists wait for discovery. Calls wait for the full client, including batch recovery. A whole client follows updates.
+  An update during loading asks callers to reconnect. A code failure on the same build warns and leaves calls lazy.
 - The daemon build ID covers Python files. Browser reads use the current ad-host list,
   and search checks the ranker file's version before ranking.
 - Health answers outside the browser lease. Leases are counted on the event loop apart from
