@@ -179,7 +179,7 @@ async def test_choice_changed_during_pacing_withholds_queued_requests(
 
     gate = PolicyGate(Settings())
     client = SearxngClient(gate=gate, transport=httpx.MockTransport(backend))
-    monkeypatch.setattr(client, "_pace", wait)
+    monkeypatch.setattr(client._backend, "_pace", wait)
     try:
         task = asyncio.create_task(client.search("guide"))
         await asyncio.wait_for(queued.wait(), 2)
