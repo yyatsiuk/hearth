@@ -120,6 +120,7 @@ async def test_children_run_outside_the_callers_directory(
         assert not list((directory / "__pycache__").glob("json.*.pyc"))
 
 
+@pytest.mark.usefixtures("real_ocr_warm_up")
 async def test_optional_workers_set_safe_path_before_launch(
     caller: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
