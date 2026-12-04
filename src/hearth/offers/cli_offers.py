@@ -249,7 +249,11 @@ for offer_family, offer_command in (("availability", availability), ("cars", car
         offers_app.command(offer_kind, help=_OFFER_HELP.get(offer_kind))(
             _offer_command(offer_kind, offer_command)
         )
-    for offer_kind in set(FAMILY_KINDS[offer_family]) - set(PUBLIC_KINDS[offer_family]):
+    # Declared order, not a set difference: a set of strings iterates differently on every
+    # run unless PYTHONHASHSEED is fixed, which made the registration order unstable.
+    for offer_kind in (
+        k for k in FAMILY_KINDS[offer_family] if k not in PUBLIC_KINDS[offer_family]
+    ):
         offers_app.command(offer_kind, hidden=True)(_offer_command(offer_kind, offer_command))
 
 
