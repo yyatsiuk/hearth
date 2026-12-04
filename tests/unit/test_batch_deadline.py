@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
 
 import httpx
@@ -81,23 +83,84 @@ class MixedReads(FakeEngine):
             timing = timing_scope.get()
             assert timing
             with (timing.site if url == URLS[1] else timing.reader).measure():
-                await asyncio.sleep(2)
+                await self.stall()
         return document(url, blocked=url == URLS[2])
+
+    async def stall(self) -> None:
+        await asyncio.sleep(2)
 
     async def close(self) -> None:
         pass
 
 
+class HeldReads(MixedReads):
+    """The slow and queued pages never answer: only the batch deadline ends them."""
+
+    async def stall(self) -> None:
+        await asyncio.Event().wait()
+
+
+# Far beyond any real test run, so the real clock never reaches it.
+BATCH_LIMIT = 3600.0
+# One phase of a test that deadlocks fails after this long. Nothing else waits on real time.
+DEADLOCK_S = 30
+
+
+class BatchDeadline:
+    """The batch limit arrives when the test says, never because the machine was slow.
+
+    The running loop's clock is the real one plus an offset. The limit is set far away, the
+    call runs, and once `retained` pages have been handed to the collector the offset jumps past
+    the limit. Every deadline the batch derived from the loop clock expires at that moment, and
+    no real time is needed for the pages that finished before it.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, retained: int) -> None:
+        self.offset = 0.0
+        self._saved = 0
+        self._reached = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        real = loop.time
+        monkeypatch.setattr(loop, "time", lambda: real() + self.offset)
+        monkeypatch.setattr(batch, "BATCH_LIMIT_S", BATCH_LIMIT)
+        save = batch._save
+
+        async def counted(*args: Any, **kwargs: Any) -> Document:
+            doc = await save(*args, **kwargs)
+            self._saved += 1
+            if self._saved >= retained:
+                self._reached.set()
+            return doc
+
+        monkeypatch.setattr(batch, "_save", counted)
+
+    async def trip[T](self, call: Awaitable[T]) -> T:
+        task = asyncio.ensure_future(call)
+        reached = asyncio.ensure_future(self._reached.wait())
+        try:
+            await asyncio.wait(
+                {task, reached}, timeout=DEADLOCK_S, return_when=asyncio.FIRST_COMPLETED
+            )
+            assert reached.done(), "the batch did not retain the immediate pages before it ended"
+            self.offset += BATCH_LIMIT + 1
+            async with asyncio.timeout(DEADLOCK_S):
+                return await task
+        finally:
+            task.cancel()
+            reached.cancel()
+
+
 async def test_batch_keeps_results_in_order_at_the_call_deadline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.1)
-    async with asyncio.timeout(1):
-        docs = await batch_scrape(
-            MixedReads(),
+    deadline = BatchDeadline(monkeypatch, retained=2)
+    docs = await deadline.trip(
+        batch_scrape(
+            HeldReads(),
             BatchRequest(cwd=str(tmp_path), urls=(*URLS, QUEUED)),
             Settings(),
         )
+    )
     assert [d.url for d in docs] == [*URLS, QUEUED]
     assert [d.status for d in docs] == ["ok", "error", "blocked", "error"]
     assert docs[1].block and docs[1].block.kind == "timeout"
@@ -110,11 +173,10 @@ async def test_unreached_page_names_its_queue_in_this_batch(
 ) -> None:
     # Pages waiting for their host's turn behind this batch's own pages on that host.
     urls = ("https://fast.test/one", QUEUED, "https://paced.test/five")
-    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.1)
-    async with asyncio.timeout(1):
-        docs = await batch_scrape(
-            MixedReads(), BatchRequest(cwd=str(tmp_path), urls=urls), Settings()
-        )
+    deadline = BatchDeadline(monkeypatch, retained=2)
+    docs = await deadline.trip(
+        batch_scrape(HeldReads(), BatchRequest(cwd=str(tmp_path), urls=urls), Settings())
+    )
     assert [d.status for d in docs] == ["ok", "error", "ok"]
     assert docs[1].block and docs[1].block.kind == "not_started"
     assert docs[1].block.suggestion == (
@@ -127,16 +189,16 @@ async def test_unreached_page_names_its_queue_in_this_batch(
 async def test_installed_batch_reply_keeps_completed_pages_on_the_deadline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stream: bool
 ) -> None:
-    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.15)
+    # The fast and the blocked page are retained, then the limit arrives.
+    deadline = BatchDeadline(monkeypatch, retained=2)
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
-    async with (
-        service_client(monkeypatch, tmp_path, MixedReads(), settings) as client,
-        asyncio.timeout(2),
-    ):
-        response = await client.post(
-            "/v1/reply/tools/batch_scrape",
-            json={"cwd": str(tmp_path), "arguments": {"urls": list(URLS)}},
-            headers={"Accept": BATCH_REPLY_MEDIA} if stream else None,
+    async with service_client(monkeypatch, tmp_path, HeldReads(), settings) as client:
+        response = await deadline.trip(
+            client.post(
+                "/v1/reply/tools/batch_scrape",
+                json={"cwd": str(tmp_path), "arguments": {"urls": list(URLS)}},
+                headers={"Accept": BATCH_REPLY_MEDIA} if stream else None,
+            )
         )
     assert response.status_code == 200, response.text
     if stream:
@@ -155,19 +217,21 @@ async def test_installed_batch_reply_keeps_completed_pages_on_the_deadline(
 async def test_installed_batch_reply_fails_only_when_no_page_was_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stream: bool
 ) -> None:
-    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.15)
+    # Only the blocked page is retained before the limit arrives.
+    deadline = BatchDeadline(monkeypatch, retained=1)
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
-    async with (
-        service_client(monkeypatch, tmp_path, MixedReads(), settings) as client,
-        asyncio.timeout(2),
-    ):
-        response = await client.post(
-            "/v1/reply/tools/batch_scrape",
-            json={"cwd": str(tmp_path), "arguments": {"urls": list(URLS[1:])}},
-            headers={"Accept": BATCH_REPLY_MEDIA} if stream else None,
+    async with service_client(monkeypatch, tmp_path, HeldReads(), settings) as client:
+        response = await deadline.trip(
+            client.post(
+                "/v1/reply/tools/batch_scrape",
+                json={"cwd": str(tmp_path), "arguments": {"urls": list(URLS[1:])}},
+                headers={"Accept": BATCH_REPLY_MEDIA} if stream else None,
+            )
         )
     reply = await read_rendered_batch(response) if stream else Reply.model_validate(response.json())
     assert reply.failed and URLS[2] in reply.text and "blocked" in reply.text.lower()
+    # The blocked page answered before the limit, so it is reported as blocked, not unreached.
+    assert "Status: BLOCKED" in reply.text and "not_started" not in reply.text
 
 
 class PartialStream(httpx.AsyncByteStream):
