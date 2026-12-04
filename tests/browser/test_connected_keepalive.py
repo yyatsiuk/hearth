@@ -130,8 +130,8 @@ async def test_reconnect_after_daemon_restart_without_launching_a_daemon(
     async with profile(monkeypatch, signed_in_site, count_starts=True) as (driver, root):
         await wait_state(connected=True, kept=True)
         await driver.command("grant")
-        await _worker_kept(driver)
         starts = root / "starts"
+        await _kept_host(driver, starts)
         before = len(starts.read_text().splitlines())
         await stop_daemon()
         started = time.monotonic()
@@ -153,9 +153,37 @@ async def test_reconnect_after_daemon_restart_without_launching_a_daemon(
         assert (await cli_read(signed_in_site + "/frames", connected=True)).ok
 
 
-async def _worker_kept(driver: Driver) -> None:
+def _native_host(pid: int, socket: Path, *, connected: bool = False) -> psutil.Process | None:
+    socket_name = str(socket)
+    try:
+        proc = psutil.Process(pid)
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return None
+        native = ["-m", "hearth.connected_browser.native", "--socket", socket_name]
+        if proc.cmdline()[-5:-1] != native:
+            return None
+        # The startup probe uses the same command line but never connects to the daemon.
+        if connected and not any(str(c.raddr) == socket_name for c in proc.net_connections("unix")):
+            return None
+        return proc
+    except psutil.NoSuchProcess:
+        return None  # A recorded launch can exit between any two process lookups.
+
+
+async def _kept_host(driver: Driver, starts: Path, *, after: int = 0) -> psutil.Process:
+    socket = paths().socket
+
+    def connected_host() -> psutil.Process | None:
+        for line in reversed(starts.read_text().splitlines()[after:]):
+            if host := _native_host(int(line), socket, connected=True):
+                return host
+        return None
+
     async with asyncio.timeout(20):
-        while not (await driver.command("state")).get("kept"):  # noqa: ASYNC110 - external worker
+        while True:
+            kept = (await driver.command("state")).get("kept")
+            if kept and (host := await asyncio.to_thread(connected_host)):
+                return host
             await asyncio.sleep(0.1)
 
 
@@ -167,8 +195,8 @@ async def test_reconnect_when_restart_leaves_a_stale_socket(
         root,
     ):
         await wait_state(connected=True, kept=True, any_site_active=True)
-        await _worker_kept(driver)
         starts = root / "starts"
+        await _kept_host(driver, starts)
         before = len(starts.read_text().splitlines())
         health = await probe_health()
         assert health
@@ -184,12 +212,12 @@ async def test_reconnect_when_restart_leaves_a_stale_socket(
         await asyncio.sleep(2)
         launched = starts.read_text().splitlines()[before:]
         assert len(launched) == 1
+        waiting = _native_host(int(launched[0]), paths().socket)
         print(
-            f"Stale socket, native launches: {len(launched)}, alive: "
-            f"{psutil.pid_exists(int(launched[0]))}",
+            f"Stale socket, native launches: {len(launched)}, alive: {waiting is not None}",
             flush=True,
         )
-        assert psutil.pid_exists(int(launched[0]))
+        assert waiting is not None
         assert (await ensure_running()).pid != health.pid
         ready = time.monotonic()
         async with asyncio.timeout(12):
@@ -213,19 +241,15 @@ async def test_reconnect_after_native_host_kill_with_profile_checkbox_only(
         await wait_state(connected=False)
         await driver.command("startupPreference", enabled=True)
         await wait_state(connected=True, kept=True)
-        await _worker_kept(driver)
+        starts = root / "starts"
+        await _kept_host(driver, starts)
         await driver.command("grant")
-        pid = int((root / "starts").read_text().splitlines()[-1])
-        proc = psutil.Process(pid)
-        assert (
-            str(paths().socket) in proc.cmdline()
-            and "hearth.connected_browser.native" in proc.cmdline()
-        )
+        proc = await _kept_host(driver, starts)
+        before = len(starts.read_text().splitlines())
         proc.kill()
         async with asyncio.timeout(12):
-            while int((root / "starts").read_text().splitlines()[-1]) == pid:  # noqa: ASYNC110
-                await asyncio.sleep(0.1)
-        await _worker_kept(driver)
+            replacement = await _kept_host(driver, starts, after=before)
+        assert replacement != proc
         assert (await cli_read(signed_in_site + "/frames", connected=True)).ok
 
 
