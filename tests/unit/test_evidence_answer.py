@@ -86,6 +86,49 @@ async def test_the_search_shows_each_engines_list_as_it_answers() -> None:
     assert seen == [("one",), ("one", "two"), ("one", "two", "slow")]
 
 
+class GatedBackend(ListBackend):
+    """A ListBackend whose engines answer when the test opens their gate, not after a delay."""
+
+    def __init__(self, lists: dict[str, tuple[float, list[str]]]) -> None:
+        super().__init__(lists)
+        self.gates = {engine: asyncio.Event() for engine in lists}
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        await self.gates[request.url.params["engines"]].wait()
+        return await super().__call__(request)
+
+
+async def test_requested_order_survives_engines_answering_in_reverse() -> None:
+    # Three engines, each first with a different page: all three pages score 1 at rank 1, so
+    # fusion's tie-break "first requested engine" (search/fusion.py, _sort_key) alone orders
+    # them. The URLs run against requested order alphabetically, and against the order of
+    # answers, so neither a name sort nor completion order can pass.
+    names = {"one": "zulu", "two": "alpha", "three": "mike"}
+    backend = GatedBackend({engine: (0.0, [name]) for engine, name in names.items()})
+    seen: list[tuple[str, ...]] = []
+    # Each answer opens the next gate when on_answer sees it: answers arrive three, two, one.
+    opens = iter(["two", "one"])
+
+    def answered(lists: tuple[EngineList, ...]) -> None:
+        seen.append(tuple(item.engine for item in lists))
+        if engine := next(opens, None):
+            backend.gates[engine].set()
+
+    search = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    backend.gates["three"].set()
+    try:
+        response = await search.search(
+            "query", SearchOptions(engines="one,two,three"), on_answer=answered
+        )
+    finally:
+        await search.close()
+    assert [r.url for r in response.results] == [site("zulu"), site("alpha"), site("mike")]
+    assert [e.name for e in response.engines] == ["one", "two", "three"]
+    # Each call lists the engines that have answered, walked in requested order, so the
+    # second and third calls put the earlier-requested engine first although it answered later.
+    assert seen == [("three",), ("two", "three"), ("one", "two", "three")]
+
+
 class TimedEngine:
     """Pages read at once, except those named slow; when each read began."""
 
