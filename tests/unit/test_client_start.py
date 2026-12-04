@@ -114,30 +114,80 @@ def test_sending_a_cli_request_does_not_load_the_readers(args: tuple[str, ...]) 
     _check_client(_modules_after(_WIRE + _CLI + "\nassert len(sent) == 1", *args), 66, "mcp")
 
 
-def test_the_mcp_server_starts_without_the_readers() -> None:
-    _check_client(
-        _modules_after("import hearth.mcp.server"),
-        32,
-        "httpx",
-        "hearth.offers.cars",
-        "hearth.offers.availability",
-    )
-
-
-@pytest.mark.parametrize("tool_set", ["core", "all"])
-def test_listing_tools_without_a_daemon_does_not_load_the_handlers(tool_set: str) -> None:
-    # Run the CLI and exercise its discovery callback without a persistent stdio session.
-    setup = """
-import asyncio, sys
-from hearth.mcp.server import server
-names = set()
-def list_once(*, transport):
-    assert transport == "stdio"
-    names.update(tool.name for tool in asyncio.run(server.list_tools()))
-server.run = list_once
+def test_the_mcp_handshake_holds_data_without_loading_the_clients() -> None:
+    code = """
+from hearth.mcp.server import main, server
+server.run = lambda *, transport: None
+main()
 """
-    check = '\nassert "scrape" in names and ("offers" in names) == (sys.argv[-1] == "all")'
-    _check_client(_modules_after(setup + _CLI + check, "mcp", "--tools", tool_set), 60, "httpx")
+    modules = _modules_after(code)
+    _check_client(modules, 27, "httpx", "typer", "hearth.registry", "hearth.offers")
+
+
+@pytest.mark.parametrize(
+    ("entry", "tool_set", "list_budget", "whole_budget"),
+    [("server", "all", 56, 236), ("cli", "core", 62, 242), ("cli", "all", 62, 242)],
+)
+def test_offline_listing_and_whole_session_fit_their_module_budgets(
+    entry: str, tool_set: str, list_budget: int, whole_budget: int
+) -> None:
+    setup = """
+import asyncio, json, sys
+from threading import Event
+from unittest.mock import patch
+from hearth.mcp import server as mcp, session_build as builds
+
+def list_once(*, transport):
+    assert transport == "stdio" and not mcp.paths().socket.exists()
+    release = Event()
+    loading = Event()
+    load_client = builds._load_client
+    def after_list():
+        loading.set()
+        assert release.wait(10), "offline listing waited for the full client"
+        load_client()
+    with patch.object(builds, "_load_client", after_list):
+        try:
+            names = {tool.name for tool in asyncio.run(mcp.server.list_tools())}
+            assert "scrape" in names and ("offers" in names) == (sys.argv[-1] == "all")
+            assert loading.wait(10), "listing did not start the session load"
+            listed = list(sys.modules)
+        finally:
+            release.set()
+        assert mcp.session_build.start().result() == "whole"
+        print(json.dumps([listed, list(sys.modules)]))
+mcp.server.run = list_once
+"""
+    invoke = _CLI if entry == "cli" else "\nmcp.main(sys.argv[-1])"
+    listed, modules = map(set, json.loads(_run(setup + invoke, "mcp", "--tools", tool_set)))
+    _check_client(listed, list_budget, "hearth.daemon.batch_recovery")
+    assert "hearth.daemon.batch_recovery" in modules
+    unwanted = {
+        "playwright",
+        "hearth.daemon.app",
+        "hearth.engine.router",
+        "hearth.engine.html",
+        "hearth.engine.office.reader",
+    }
+    assert not (modules & unwanted), sorted(modules & unwanted)
+    hearth = {name for name in modules if name == "hearth" or name.startswith("hearth.")}
+    assert len(hearth) <= whole_budget, sorted(hearth)
+
+
+def test_first_offline_list_uses_the_current_configuration() -> None:
+    code = r"""
+import asyncio
+from hearth.config import hearth_home
+from hearth.mcp.server import hold_catalog, server, session_build
+
+hold_catalog()
+assert session_build.start().result() == "whole"
+(hearth_home() / "config.toml").write_text("[output]\ndefault_max_chars = 17321\n")
+tools = asyncio.run(server.list_tools())
+scrape = next(tool for tool in tools if tool.name == "scrape")
+print(scrape.input_schema["properties"]["max_chars"]["default"])
+"""
+    assert _run(code) == "17321"
 
 
 async def test_unix_socket_clients_do_not_need_a_ca_bundle(

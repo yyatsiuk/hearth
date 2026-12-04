@@ -4,6 +4,7 @@ from pydantic import ValidationError
 
 from hearth.config import PolicyError
 from hearth.daemon.lifecycle import DaemonBusy, DaemonUnavailable, SessionOutdated
+from hearth.tools.error_text import incomplete_request
 
 
 def reason(exc: Exception) -> str:
@@ -30,7 +31,7 @@ def reason(exc: Exception) -> str:
 
 
 def could_not_complete(exc: Exception) -> str:
-    return f"Hearth could not complete this request: {reason(exc)}"
+    return incomplete_request(reason(exc))
 
 
 def output_refusal(exc: Exception) -> str:
