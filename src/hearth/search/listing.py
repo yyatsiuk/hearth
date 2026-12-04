@@ -1,9 +1,8 @@
 """Rank engine listings and read result pages within one client's shared deep-search limit."""
 
 import asyncio
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
-from itertools import islice
 
 from hearth.config import SearchSettings
 from hearth.models import (
@@ -11,11 +10,11 @@ from hearth.models import (
     SearchOptions,
     SearchResponse,
     SearchResult,
+    TimeRange,
 )
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
-from hearth.search.date_reads import read_for_window
 from hearth.search.deep import DeepReads, annotate, page_evidence, read_pages
 from hearth.search.forms import (
     EngineOutcome,
@@ -59,7 +58,11 @@ class Listing:
         ordered = comparison.interleave(groups)
         reads = None
         if options.deep and self._engine is not None:
-            first = self._deep_urls((r.url for r in ordered), options)
+            first = [
+                r.url
+                for r in ordered[: self._settings.deep_results]
+                if not (options.scrape_top and table_url(r.url))
+            ]
             reads = await self._deep_reads(first, options)
             pages, notes = page_evidence(reads.documents, len(first), gaps=reads.gaps)
             warnings.extend(notes)
@@ -68,11 +71,7 @@ class Listing:
                 tuple(
                     sorted(
                         group,
-                        key=lambda result: (
-                            result.url in pages
-                            and not pages[result.url].readable
-                            and (not options.time_range or reads.documents[result.url].ok)
-                        ),
+                        key=lambda result: result.url in pages and not pages[result.url].readable,
                     )
                 )
                 for group in groups
@@ -171,36 +170,23 @@ class Listing:
         rows: tuple[SearchResult, ...],
         options: SearchOptions,
         reads: DeepReads | None,
-    ) -> tuple[tuple[SearchResult, ...], tuple[date, int]]:
+    ) -> tuple[tuple[SearchResult, ...], tuple[TimeRange, date, int]]:
         assert options.time_range is not None
+        if reads is None and self._engine is not None:
+            first = [r.url for r in rows[: self._settings.deep_results]]
+            reads = await self._deep_reads(first, options)
         today = datetime.now(UTC).date()
-        prior = reads or DeepReads({}, {})
-        if self._engine is not None:
-            prior = await read_for_window(
-                self._engine,
-                (r.url for r in rows),
-                options,
-                self._settings,
-                self._deep_slots,
-                prior,
-                today,
-            )
         kept, outside = restrict_time(
-            rows, options.time_range, prior.documents, gaps=prior.gaps, today=today
+            rows,
+            options.time_range,
+            reads.documents if reads is not None else None,
+            gaps=reads.gaps if reads is not None else None,
+            today=today,
         )
-        return kept, (today, outside)
-
-    def _deep_urls(
-        self, urls: Iterable[str], options: SearchOptions, *, site_words: bool = False
-    ) -> list[str]:
-        count = self._settings.deep_results
-        if options.time_range and not site_words:
-            count = min(count, options.max_results)
-        return [url for url in islice(urls, count) if not (options.scrape_top and table_url(url))]
+        return kept, (options.time_range, today, outside)
 
     async def _deep_reads(self, urls: list[str], options: SearchOptions) -> DeepReads:
-        if self._engine is None or not urls:
-            return DeepReads({}, {})
+        assert self._engine is not None
         async with self._deep_slots:
             return await read_pages(
                 self._engine,
@@ -237,20 +223,17 @@ class Listing:
                 ("deep requires a configured scrape engine.",),
                 None,
             )
-        # A deep passage can qualify a page whose engine listing lacks the site search words.
-        site_words = bool(options.time_range and site_filter(query, options.site).active)
-        first = self._deep_urls((f.result.url for f in ordered), options, site_words=site_words)
-        reads = await self._deep_reads(first, options)
+        first = [
+            f.result.url
+            for f in ordered[: self._settings.deep_results]
+            if not (options.scrape_top and table_url(f.result.url))
+        ]
         if not first:
-            return tuple(f.listing() for f in ordered), omitted, (), reads
+            return tuple(f.listing() for f in ordered), omitted, (), DeepReads({}, {})
+        reads = await self._deep_reads(first, options)
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
-        evidence = (
-            {url: value for url, value in pages.items() if reads.documents[url].ok}
-            if options.time_range
-            else pages
-        )
-        reranked = rank(query, fused, requested, failed, pages=evidence, model=model)
+        reranked = rank(query, fused, requested, failed, pages=pages, model=model)
         kept, omitted = keep_on_topic(reranked, off_topic)
         results = tuple(f.listing() for f in kept)
         return (

@@ -217,7 +217,7 @@ class SearchResponse(Frozen):
     # the wire format with extra="forbid", so keep it out of JSON and the cache.
     requested_results: int | None = Field(default=None, exclude=True)
     # Count the shown date groups after a publisher record can replace an engine result.
-    window_check: tuple[date, int] | None = Field(default=None, exclude=True)
+    window_check: tuple[TimeRange, date, int] | None = Field(default=None, exclude=True)
     # Rendered by the daemon, separate from outcomes of engines actually asked.
     disabled_engines: tuple[str, ...] = Field(default=(), exclude=True)
     # Produced by an individual engine search; shown only if the final answer needs them.

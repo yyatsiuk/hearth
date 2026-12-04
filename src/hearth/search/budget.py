@@ -4,7 +4,8 @@ import json
 
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
 from hearth.output.render import _slice
-from hearth.search.snippet_parts import PASSAGE_CHARS, SnippetParts, joined, split
+from hearth.search.listing_filters import window_notes
+from hearth.search.snippet_parts import PASSAGE_CHARS, WINDOW, SnippetParts, joined, split
 from hearth.tools.caller import words
 
 QUERY_BUDGET_BYTES = 1_000_000
@@ -51,18 +52,22 @@ def _excerpt(doc: Document) -> Document:
     )
 
 
-def _snippet(snippet: str, *, short: bool = False) -> str:
+def _snippet(snippet: str) -> str:
     """Each part of a deep search's snippet keeps its own bound (snippet_parts.py)."""
     parts = split(snippet)
-    if short:
-        return joined(
-            SnippetParts(parts.quote[:200], dates=parts.dates[:300], window=parts.window[:200])
-        )
     return joined(
         SnippetParts(
-            parts.quote[:1000], parts.passage[:PASSAGE_CHARS], parts.dates[:300], parts.window[:200]
+            parts.quote[:1000], parts.passage[:PASSAGE_CHARS], parts.dates[:300], parts.window
         )
     )
+
+
+def _short_snippet(snippet: str) -> str:
+    parts = split(snippet)
+    if parts.window:
+        prefix = snippet.removesuffix(WINDOW + parts.window).removesuffix("\n")
+        return joined(SnippetParts(prefix[:200], window=parts.window))
+    return snippet[:200]
 
 
 def _health(response: SearchResponse) -> tuple[EngineHealth, ...]:
@@ -104,20 +109,30 @@ def _short_listings(response: SearchResponse) -> tuple[SearchResult, ...]:
     )
 
 
+def _budget_notes(response: SearchResponse, shown: tuple[SearchResult, ...]) -> tuple[str, ...]:
+    notes = response.warnings
+    if response.window_check is not None and len(shown) != len(response.results):
+        window, day, dropped = response.window_check
+        limit = response.requested_results or len(response.results)
+        old = window_notes(response.results, dropped, window, limit, today=day)
+        fresh = window_notes(shown, dropped, window, limit, today=day)
+        notes = (*fresh, *(w for w in notes if w not in old))
+    return (
+        *(w[:300] for w in notes[:10]),
+        "Search results and documents truncated or omitted to fit the batch response budget.",
+    )
+
+
 def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False) -> SearchResponse:
     """Limit each query to 1 MB of UTF-8 JSON, retaining useful content when possible."""
     if _fits(response, engine_ranks):
         return response
     results = _short_listings(response)
-    warnings = (
-        *(w[:300] for w in response.warnings[:10]),
-        "Search results and documents truncated or omitted to fit the batch response budget.",
-    )
     limited = SearchResponse(
         query=response.query[:4096],
         results=results,
         engines=_health(response),
-        warnings=warnings,
+        warnings=_budget_notes(response, results),
         cached=response.cached,
         requested_results=response.requested_results,
         disabled_engines=response.disabled_engines,
@@ -125,21 +140,21 @@ def bound_batch_response(response: SearchResponse, *, engine_ranks: bool = False
     if _fits(limited, engine_ranks):
         return limited
     # Pathological escaped text can still exceed the cap; retain summaries and health.
+    summaries = tuple(
+        SearchResult(
+            title=r.title[:100],
+            url=r.url,
+            snippet=_short_snippet(r.snippet),
+            engines=r.engines,
+            engine_ranks=r.engine_ranks,
+        )
+        for r in results[:10]
+    )
     return SearchResponse(
         query=response.query[:4096],
-        results=tuple(
-            SearchResult(
-                title=r.title[:100],
-                url=r.url,
-                snippet=_snippet(r.snippet, short=True),
-                published=r.published,
-                engines=r.engines,
-                engine_ranks=r.engine_ranks,
-            )
-            for r in results[:10]
-        ),
+        results=summaries,
         engines=_health(response)[:20],
-        warnings=warnings,
+        warnings=_budget_notes(response, summaries),
         cached=response.cached,
         requested_results=response.requested_results,
         disabled_engines=response.disabled_engines,

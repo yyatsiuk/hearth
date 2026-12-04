@@ -1,7 +1,6 @@
 """Search replies with a shared, display-only budget and passage history."""
 
 import json
-import re
 from collections.abc import Sequence
 
 from hearth.answers.passages.history import History
@@ -169,17 +168,7 @@ def _body(response: SearchResponse, limit: int, seen: History, room: int | None)
         listing = _listing(index, result, request)
         if room is not None:
             if len(listing) + len(marker) + 2 > room:
-                # A partial listing can lose its window verdict at the end of the snippet.
-                if not (
-                    split(result.snippet).window
-                    or response.window_check is not None
-                    or any(
-                        re.match(r"^\d+ results? (?:has|have) a page date inside \d{4}-", w)
-                        for w in response.warnings
-                    )
-                ):
-                    lines.append(listing[: max(0, room - len(marker) - 2)])
-                lines.append(marker)
+                lines.extend((listing[: max(0, room - len(marker) - 2)], marker))
                 break
             room -= len(listing) + 1
         lines.append(listing)

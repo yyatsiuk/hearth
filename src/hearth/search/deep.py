@@ -32,8 +32,6 @@ class DeepReads:
     documents: Mapping[str, Document]
     gaps: Mapping[str, str]
 
-    deadline: float | None = None
-
 
 async def _read_one(
     engine: ScrapeEngine, url: str, options: ScrapeOptions, timing: ReadTiming
@@ -49,7 +47,6 @@ async def read_pages(
     engine: ScrapeEngine, urls: Sequence[str], timeout_s: float, *, verify_dates: bool = False
 ) -> DeepReads:
     """The completed documents and reasons for missed readings, by URL."""
-    deadline = asyncio.get_running_loop().time() + timeout_s if verify_dates else None
     options = ScrapeOptions(timeout_s=timeout_s, fallback=False)
     full = options.model_copy(update={"mode": "full"})
     timings = {url: ReadTiming() for url in urls}
@@ -77,13 +74,12 @@ async def read_pages(
             if not task.done():
                 task.cancel()
         await asyncio.gather(*tasks.values(), return_exceptions=True)
-    return _collected(tasks, timings, deadline)
+    return _collected(tasks, timings)
 
 
 def _collected(
     tasks: Mapping[str, asyncio.Task[Document]],
     timings: Mapping[str, ReadTiming],
-    deadline: float | None,
 ) -> DeepReads:
     documents, gaps = {}, {}
     for url, task in tasks.items():
@@ -91,10 +87,8 @@ def _collected(
         if task.cancelled():
             gaps[url] = _deadline_gap(timing)
         elif (failure := task.exception()) is not None:
-            if deadline is not None:
-                gaps[url] = (
-                    _deadline_gap(timing) if isinstance(failure, TimeoutError) else "read_failed"
-                )
+            if not isinstance(failure, TimeoutError):
+                gaps[url] = "read_failed"
             logger.warning(
                 {
                     "operation": "search",
@@ -108,7 +102,7 @@ def _collected(
                 gaps[url] = _deadline_gap(timing)
             elif document.block and document.block.kind in _PASSING_BLOCKS:
                 gaps[url] = "rate_limited"
-    return DeepReads(documents, gaps, deadline)
+    return DeepReads(documents, gaps)
 
 
 def timed_out(document: Document) -> bool:

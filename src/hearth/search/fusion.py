@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from hearth.models import SearchResult
 from hearth.search.parsing import RawResult, SiteFilter, on_site
-from hearth.search.snippet_parts import DATES, PASSAGE, WINDOW_MARKERS
+from hearth.search.snippet_parts import DATES, PASSAGE, UNDATED, WINDOW, source_text
 from hearth.temporal import without_index_dateline
 from hearth.text.urls import normalize_url
 from hearth.text.words import fold, script_words
@@ -46,10 +46,12 @@ class FusedResult:
         """Engine dates are ranking features, never verified publication dates."""
         snippet = without_index_dateline(self.result.snippet)
         # Only Hearth may introduce these annotated lines after reading the page.
-        for marker in (DATES, PASSAGE, *WINDOW_MARKERS):
+        markers = (DATES, PASSAGE, WINDOW + UNDATED)
+        for marker in markers:
             snippet = snippet.replace("\n" + marker, " " + marker)
-        if snippet.startswith((DATES, PASSAGE, *WINDOW_MARKERS)):
+        if snippet.startswith(markers):
             snippet = "Engine snippet: " + snippet
+        snippet = source_text(snippet)
         if self.snippet_engine == "yandex":
             # F14 and the stored Serbian snippet both end in a separated ellipsis + control.
             for marker in (" … ещё.", " … још."):

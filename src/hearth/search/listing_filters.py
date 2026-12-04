@@ -13,7 +13,7 @@ from hearth.search.deep import timed_out
 from hearth.search.health import returned_count
 from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, split
-from hearth.temporal import StatedPeriod, search_dates, stated_period
+from hearth.temporal import search_dates, stated_period
 
 
 def window_start(window: TimeRange, today: date) -> date:
@@ -76,45 +76,46 @@ def _locale_preference(locale: str, preferred: str) -> tuple[bool, bool, bool]:
     return locale != preferred, not locale or locale != preferred.partition("-")[0], bool(locale)
 
 
-def page_date(doc: Document | None) -> StatedPeriod | None:
-    # An update can stand in only when the page gives no publication date.
-    dates = search_dates(doc) if doc and doc.ok else ()
-    return next((v for v in dates if v.kind in {"Published", "Updated"}), None)
-
-
 def restrict_time(
     results: tuple[SearchResult, ...],
     window: TimeRange,
-    documents: Mapping[str, Document],
+    documents: Mapping[str, Document] | None,
     *,
     gaps: Mapping[str, str] | None = None,
     today: date | None = None,
 ) -> tuple[tuple[SearchResult, ...], int]:
-    """Rank confirmed, read-undated and unchecked rows, preserving rank within each group."""
+    """Keep confirmed pages first and all other surviving rows in their original order."""
     end = today or datetime.now(UTC).date()
     start = window_start(window, end)
-    inside, undated, unchecked = [], [], []
+    inside, unconfirmed = [], []
     outside = 0
     for result in results:
-        doc = documents.get(result.url)
-        gap = (gaps or {}).get(result.url)
-        if doc is None or not doc.ok or gap:
-            failed = gap in {"rate_limited", "read_failed"} or (
-                doc is not None and not gap and not timed_out(doc)
-            )
-            label = FAILED if failed else UNREAD
-            unchecked.append(_unconfirmed(result, label, start, end))
-            continue
-        dated = page_date(doc)
+        doc = documents.get(result.url) if documents is not None else None
+        dates = search_dates(doc) if doc and doc.ok else ()
+        # A labelled update dates the page only when its publication date is unknown.
+        dated = next((v for v in dates if v.kind in {"Published", "Updated"}), None)
         if dated and (dated.period.first > end or dated.period.last < start):
             outside += 1
         elif dated is None or dated.period.first < start or dated.period.last > end:
-            undated.append(_unconfirmed(result, UNDATED, start, end))
+            label = UNDATED if documents is None else _label(doc, (gaps or {}).get(result.url))
+            unconfirmed.append(_unconfirmed(result, label, start, end))
         elif dated.kind == "Published":
             inside.append(result.model_copy(update={"published": dated.period.label}))
         else:
-            inside.append(_updated(result, dated))
-    return (*inside, *undated, *unchecked), outside
+            line = DATES + dated.label
+            snippet = result.snippet
+            if not result.page or split(snippet).dates.partition(" · ")[0] != dated.label:
+                snippet = (snippet + "\n" + line).lstrip()
+            inside.append(result.model_copy(update={"snippet": snippet}))
+    return (*inside, *unconfirmed), outside
+
+
+def _label(doc: Document | None, gap: str | None) -> str:
+    if gap == "read_failed":
+        return FAILED
+    if doc is None or timed_out(doc):
+        return UNREAD
+    return UNDATED if doc.ok else FAILED
 
 
 def window_notes(
@@ -140,13 +141,6 @@ def window_notes(
     if outside and len(shown) < limit:
         notes.append(returned_count(len(shown), limit) + ".")
     return (" ".join(notes),) if notes else ()
-
-
-def _updated(result: SearchResult, dated: StatedPeriod) -> SearchResult:
-    if result.page and split(result.snippet).dates.partition(" · ")[0] == dated.label:
-        return result
-    snippet = (result.snippet + "\n" + DATES + dated.label).lstrip()
-    return result.model_copy(update={"snippet": snippet})
 
 
 def _unconfirmed(result: SearchResult, label: str, start: date, end: date) -> SearchResult:
@@ -182,10 +176,12 @@ def final_filter_notes(response: SearchResponse, options: SearchOptions) -> Sear
     if options.time_range and (
         response.window_check is not None or any(r.published for r in response.results)
     ):
-        day, dropped = response.window_check or (datetime.now(UTC).date(), 0)
-        notes = window_notes(
-            response.results, dropped, options.time_range, options.max_results, today=day
+        window, day, dropped = response.window_check or (
+            options.time_range,
+            datetime.now(UTC).date(),
+            0,
         )
+        notes = window_notes(response.results, dropped, window, options.max_results, today=day)
         response = response.model_copy(update={"warnings": (*notes, *response.warnings)})
     if response.results or not any(e.ok for e in response.engines):
         return response

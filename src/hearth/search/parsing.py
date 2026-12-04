@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from hearth.models import SearchOptions, SearchResult
+from hearth.search.snippet_parts import topic_snippet
 from hearth.text.words import STOP, ascii_words, fold, script_words, unspaced
 
 logger = logging.getLogger(__name__)
@@ -223,7 +224,8 @@ def site_word_match(result: SearchResult, terms: frozenset[str]) -> bool:
     host = parts.hostname or ""
     with suppress(UnicodeError):
         host = host.encode("ascii").decode("idna")
-    text = f"{result.title} {result.snippet} {host} {unquote(parts.path)} {unquote(parts.query)}"
+    snippet = topic_snippet(result.snippet)
+    text = f"{result.title} {snippet} {host} {unquote(parts.path)} {unquote(parts.query)}"
     folded = fold(text)
     # A single Han character in the query can stand within a longer run in the listing.
     return not terms.isdisjoint(script_words(folded, pairs=True)) or any(

@@ -67,10 +67,10 @@ def test_every_state_of_a_result_under_a_window() -> None:
         "inside": dated("inside", f"Published: {INSIDE}"),
     }
     results, notes = run(rows, docs)
-    assert [r.title for r in results] == ["inside", "nodate", "straddle", "unread", "failed"]
+    assert [r.title for r in results] == ["inside", "unread", "failed", "nodate", "straddle"]
     assert results[0].published == INSIDE
     assert all(r.published is None for r in results[1:])
-    labels = [UNDATED, UNDATED, UNREAD, UNREAD]
+    labels = [UNREAD, UNREAD, UNDATED, UNDATED]
     for result, label in zip(results[1:], labels, strict=True):
         assert split(result.snippet).window == label + "."
         assert result.snippet.startswith("An engine quote.\n" + WINDOW)
