@@ -99,6 +99,11 @@ def _layouts() -> dict[str, Layout]:
     return TypeAdapter(dict[str, Layout]).validate_python(data)
 
 
+def hold_layouts() -> None:
+    """Keep this installation's shop layouts available across an in-place update."""
+    _layouts()
+
+
 @cache
 def _origins() -> dict[str, str]:
     return {"https://" + host: name for name, layout in _layouts().items() for host in layout.hosts}

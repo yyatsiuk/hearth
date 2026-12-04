@@ -9,7 +9,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import date
 from functools import partial
 from urllib.parse import urlsplit
 
@@ -22,21 +22,19 @@ from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import (
     RouteTrace,
-    current_trace,
     route_partition,
     route_scope,
     routing_active,
 )
 from hearth.egress.errors import (
     EgressUnavailable,
-    OriginRefused,
     network_kind,
     origin_refusal,
     reader_phase,
 )
 from hearth.egress.selection import selected_route_name
 from hearth.engine.adapters import reddit
-from hearth.engine.adapters.capture import AdapterCapture, native_view
+from hearth.engine.adapters.capture import native_view
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.errors import AdapterEndpointError
 from hearth.engine.adapters.fetch import FetchContext
@@ -66,8 +64,8 @@ from hearth.engine.challenge.controller import (
 )
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
-from hearth.engine.detect.checks import archived_check, passable, with_unlock_hint
-from hearth.engine.detect.verdict import REFUSAL_STEPS, stale_page_verdict
+from hearth.engine.detect.checks import archived_check, passable
+from hearth.engine.detect.verdict import stale_page_verdict
 from hearth.engine.direct import api_data
 from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
@@ -78,27 +76,26 @@ from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.impersonate.controller import BrowserHTTP
+from hearth.engine.ladder import outcomes
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.ladder.recent_checks import RecentChecks, recent_checks
 from hearth.engine.ladder.recent_failures import RecentFailures
 from hearth.engine.ladder.refusal_exit import read_at_once
 from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
-from hearth.engine.ladder.signed_in import MET_CHECK, BulkAfterCheck, SignedIn, after_check, noted
+from hearth.engine.ladder.signed_in import MET_CHECK, BulkAfterCheck, after_check, noted
 from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
-from hearth.engine.ladder.unresolved import unresolved_step
-from hearth.engine.snapshot.page import PageSnapshot, capture
+from hearth.engine.result import ScrapeResult
+from hearth.engine.snapshot.page import capture
 from hearth.engine.table.read import (
     fetch_table,
     needs_source,
     refused_download,
-    size_failure,
-    table_failure,
 )
 from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
 from hearth.engine.video import reader as video
-from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
+from hearth.models import Document, ScrapeOptions
 from hearth.output.warning_text import marked_incomplete
-from hearth.policy.gate import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
+from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.reading.focus import PDF_SEARCH, current_focus, table_export, table_url
@@ -109,7 +106,7 @@ from hearth.reading.request_budget import (
     request_deadline,
 )
 from hearth.reading.steps import finish_read, note_pacing, read_steps, step, timed
-from hearth.reading.timing import ReadTiming, timeout_step, timing_scope
+from hearth.reading.timing import ReadTiming
 from hearth.registry import PageReadings, before_snapshot, observe_session
 from hearth.request_context import (
     copies_allowed,
@@ -129,24 +126,6 @@ RECOVERY_MARGIN_S = 0.5
 
 async def _no_browser(url: str) -> RawResource:
     raise ValueError("Copy lookups are JSON APIs read directly, never through the browser")
-
-
-@dataclass(frozen=True, slots=True)
-class ScrapeResult:
-    document: Document
-    snapshot: PageSnapshot | None = None
-    raw: RawResource | None = None
-    adapter: AdapterCapture | None = None
-    # The connected browser's note on a public result that stands (engine/ladder/signed_in.py).
-    note: SignedIn | None = None
-    # The public result a connected reading answered in place of; cached as on main.
-    replaced: Document | None = None
-    # An exceptional failure in the optional retry must leave the original verdict in place.
-    stop_recovery: bool = False
-    # Source for a row query or save from the cached workbook preview.
-    workbook: bytes | None = None
-    # The recovery advice is transient. Never store it as a new failure at this address.
-    remembered_recovery: bool = False
 
 
 def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
@@ -295,7 +274,7 @@ class Engine:
         bulk = current_job.get() in {"crawl", "batch"} and standing_in.get() is None
         normalized = clean_url(url)
         if not normalized or not normalized.startswith(("http://", "https://")):
-            return ScrapeResult(self._error(url, "Invalid HTTP(S) URL"))
+            return ScrapeResult(outcomes.error(url, "Invalid HTTP(S) URL"))
         trace: RouteTrace | None = None
         route = "direct"
         budget = RequestBudget(
@@ -321,7 +300,7 @@ class Engine:
             return result
         except HostCooldown as pause:
             trace = trace or RouteTrace(route, "")
-            return ScrapeResult(self._stamped(trace, pause.document(url), start))
+            return ScrapeResult(outcomes.stamped(trace, pause.document(url), start))
         except Exception as exc:
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
@@ -347,11 +326,11 @@ class Engine:
             trace = trace or RouteTrace(route, route_partition(self.gate))
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
-                error = self._refused(url, refusal, elapsed_ms)
+                error = outcomes.refused(url, refusal, elapsed_ms)
             else:
                 # A PermissionError without an OS error number is hearth's own refusal.
                 refused = isinstance(exc, PermissionError) and exc.errno is None
-                error = self._error(
+                error = outcomes.error(
                     url, message, elapsed_ms=elapsed_ms, timing=budget.timing, refused=refused
                 )
             if not isinstance(exc, EgressUnavailable):
@@ -417,15 +396,17 @@ class Engine:
         if original_redirect.get() is not None:
             with reader_phase("ordinary"):
                 result = await self._original_page(url, options, budget.deadline)
-            return replace(result, document=self._stamped(trace, result.document, started))
+            return replace(result, document=outcomes.stamped(trace, result.document, started))
         if (remembered := self._failures.answer(url, options, trace.partition)) is not None:
             # This address timed out or reset moments ago: do not pay again.
-            return ScrapeResult(self._stamped(trace, remembered, started))
+            return ScrapeResult(outcomes.stamped(trace, remembered, started))
         try:
             return await self._read_cached_or_live(url, options, budget, started, admission, trace)
         except SiblingRefused as stopped:
-            answer = self._hint(stopped.answer, url, admission.retry_on_block)
-            return ScrapeResult(self._stamped(trace, answer, started))
+            answer = outcomes.hint(
+                stopped.answer, url, admission.retry_on_block, self.unlock_available
+            )
+            return ScrapeResult(outcomes.stamped(trace, answer, started))
 
     async def _read_cached_or_live(
         self,
@@ -522,7 +503,9 @@ class Engine:
                 return ScrapeResult(pause.describe(reused.document))
             # A remembered block keeps the site from being asked again; the person's own
             # browser (a site he listed) and a copy ask elsewhere.
-            self._retain_batch_refusal(reused.document, url, retry_on_block)
+            outcomes.retain_batch_refusal(
+                reused.document, url, retry_on_block, self.unlock_available
+            )
             async with watching(url, options) if not reused.document.ok else nullcontext():
                 recovered = (
                     reused
@@ -535,7 +518,9 @@ class Engine:
             if recovered.document is reused.document:
                 # Neither answered: the remembered result stands, with the unlock step where
                 # one applies.
-                document = self._hint(reused.document, url, retry_on_block)
+                document = outcomes.hint(
+                    reused.document, url, retry_on_block, self.unlock_available
+                )
                 return replace(reused, document=noted(document, recovered.note))
             result = recovered
         else:
@@ -544,7 +529,7 @@ class Engine:
             )
             if recent_answer is not None or result.remembered_recovery:
                 return recent_answer or replace(
-                    result, document=self._stamped(trace, result.document, started)
+                    result, document=outcomes.stamped(trace, result.document, started)
                 )
         document = reddit.explain_block(result.document)
         if not result.stop_recovery and not refused_public_http(document):
@@ -555,11 +540,13 @@ class Engine:
                         document, options, budget.deadline, requested=requested_fallback
                     ),
                 )
-        document = mark_remote_shopping(self._stamped(trace, document, started))
+        document = mark_remote_shopping(outcomes.stamped(trace, document, started))
         if document.ok and budget.timing.retained_document is not None:
             # Recovery produced a reading. If the deadline interrupts its cache write,
             # the batch returns that reading in place of the earlier refusal.
-            budget.timing.retained_document = self._hint(document, url, retry_on_block)
+            budget.timing.retained_document = outcomes.hint(
+                document, url, retry_on_block, self.unlock_available
+            )
         self._checks.clear_on_success(document)
         # A connected reader may have a setup or grant that the user can fix immediately.
         if (
@@ -569,7 +556,9 @@ class Engine:
             and not deadline_limited_block(document)
         ):
             self._checks.remember(
-                url, self._hint(document, url, retry_on_block), recovery=cache_options
+                url,
+                outcomes.hint(document, url, retry_on_block, self.unlock_available),
+                recovery=cache_options,
             )
         # A glance can hold less than the page; the next scrape must read the page itself.
         # What a glance reads whole, by the route a scrape takes, is cached: a site API, a
@@ -578,7 +567,7 @@ class Engine:
         # A signed-in reading is never cached; the public result it answered for is, as it
         # would have been without it, so a repeat within the block's lifetime skips the check.
         remembered = (
-            self._stamped(trace, reddit.explain_block(result.replaced), started)
+            outcomes.stamped(trace, reddit.explain_block(result.replaced), started)
             if result.replaced is not None
             else document
         )
@@ -592,7 +581,9 @@ class Engine:
             and remembered.tier != "connected_browser"
         ):
             await timed("cache_write", self._store_read(url, options, remembered, result))
-        document = noted(self._hint(document, url, retry_on_block), result.note)
+        document = noted(
+            outcomes.hint(document, url, retry_on_block, self.unlock_available), result.note
+        )
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
             ScrapeResult(document)
@@ -699,7 +690,7 @@ class Engine:
         except Exception as exc:
             # A host that no longer resolves is a gone page; other failures stay errors.
             message = str(exc).splitlines()[0] if str(exc) else "timeout"
-            failed = ScrapeResult(self._error(url, message))
+            failed = ScrapeResult(outcomes.error(url, message))
             if network_kind(message) != "dns":
                 # The person's own browser may answer where the site ended this reader's
                 # connection; connected_browser/after_check.py decides which failures.
@@ -713,9 +704,11 @@ class Engine:
             if recovered is failed:
                 raise
             return recovered
-        self._retain_batch_refusal(result.document, url, retry_on_block)
+        outcomes.retain_batch_refusal(result.document, url, retry_on_block, self.unlock_available)
         if result.document.status == "blocked" and result.document.block:
-            public = self._hint(reddit.explain_block(result.document), url, retry_on_block)
+            public = outcomes.hint(
+                reddit.explain_block(result.document), url, retry_on_block, self.unlock_available
+            )
             failure = await self._recent_recovery(
                 url, cache_options, retry_on_block, refused=public
             )
@@ -1158,7 +1151,7 @@ class Engine:
                 first_page=options.first_page,
             )
             if failed_document is None or failed_document.status == "ok":
-                failed_document = self._error(url, str(exc))
+                failed_document = outcomes.error(url, str(exc))
             if exc.quota and failed_document.block:
                 block = failed_document.block.model_copy(update={"suggestion": exc.quota})
                 failed_document = failed_document.model_copy(update={"block": block})
@@ -1175,7 +1168,9 @@ class Engine:
             raise
         except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
             log.info("Public adapter failed (%s)", type(exc).__name__)
-            document = self._error(url, str(exc).splitlines()[0] if str(exc) else "Adapter timeout")
+            document = outcomes.error(
+                url, str(exc).splitlines()[0] if str(exc) else "Adapter timeout"
+            )
             # Timeouts, network errors and invalid payloads say nothing about the page itself.
             return _Adapted(
                 ScrapeResult(document.model_copy(update={"tier": "adapter"})),
@@ -1504,91 +1499,3 @@ class Engine:
             )
             async with self.browser.page(proxy=proxy) as page:
                 yield page, bridge
-
-    @staticmethod
-    def _stamped(trace: RouteTrace, document: Document, started: float) -> Document:
-        stamped = trace.stamp(document)
-        # A connected reading went through the person's Chrome; the public reader's routes
-        # stay listed beside it.
-        egress = (
-            "connected_browser"
-            if document.tier == "connected_browser"
-            else stamped.diagnostics.egress
-        )
-        return stamped.model_copy(
-            update={
-                "diagnostics": stamped.diagnostics.model_copy(
-                    update={"egress": egress, "total_ms": int((time.monotonic() - started) * 1000)}
-                )
-            }
-        )
-
-    def _retain_batch_refusal(self, document: Document, url: str, retry_on_block: bool) -> None:
-        timing = timing_scope.get()
-        if document.status == "blocked" and timing and timing.retain_refusal:
-            if trace := current_trace.get():
-                document = trace.stamp(document)
-            timing.retain_refusal(self._hint(document, url, retry_on_block))
-
-    def _hint(self, document: Document, url: str, retry_on_block: bool) -> Document:
-        # Added at read time, never cached: host policy can forbid unlock after a block.
-        if not retry_on_block or not self.unlock_available:
-            return document
-        return with_unlock_hint(document, url)
-
-    @staticmethod
-    def _refused(url: str, error: OriginRefused, elapsed_ms: int = 0) -> Document:
-        return Document(
-            url=url,
-            final_url=url,
-            status="blocked",
-            fetched_at=datetime.now(UTC),
-            diagnostics=Diagnostics(total_ms=elapsed_ms),
-            block=BlockInfo(
-                kind=error.kind,
-                evidence=str(error),
-                suggestion=(
-                    # Chrome had already tried twice; it is remembered (recent_failures.py).
-                    "The site reset the connection on each try; use another source. An "
-                    "immediate retry answers from memory for two minutes; fresh=true asks again."
-                    if error.kind == "connection_reset"
-                    else "Try the original URL again later."
-                ),
-            ),
-        )
-
-    @staticmethod
-    def _error(
-        url: str,
-        error: str,
-        *,
-        elapsed_ms: int = 0,
-        timing: ReadTiming | None = None,
-        refused: bool = False,
-    ) -> Document:
-        failure = table_failure(url, error) or size_failure(error)
-        kind = failure.kind if failure else network_kind(error)
-        if refused and kind == "network":
-            kind = "policy_refused"
-        return Document(
-            url=url,
-            final_url=url,
-            status="error",
-            error=error,
-            fetched_at=datetime.now(UTC),
-            diagnostics=Diagnostics(total_ms=elapsed_ms),
-            block=failure
-            or BlockInfo(
-                kind=kind,
-                evidence=error,
-                suggestion=PRIVATE_ADDRESS_GUIDANCE
-                if kind == "private_address"
-                else (
-                    timeout_step(timing, remembered=bool(timing and timing.site.started))
-                    if kind == "timeout"
-                    else unresolved_step(url)
-                    if kind == "dns"
-                    else REFUSAL_STEPS.get(kind, "Check the URL and network connection.")
-                ),
-            ),
-        )

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from hearth.output.table_hints import row_hints
 from hearth.reading.continuation import next_read
 from hearth.structured.tree import Data, Number
+from hearth.text.markdown_table import table as markdown_table
 from hearth.tools.caller import arg, command, data_body, scrape_step
 
 _KEY = re.compile(r"\d+(?::\d+)*")
@@ -317,10 +318,10 @@ def render(table: SdmxTable, query: str | None, limit: int, offset: int) -> tupl
             data_body(),
         )
     lines = [f"Rows {offset + 1:,}-{{end}} of {total:,}, one per observation:"]
-    lines += _markdown([table.header]).split("\n")
+    lines += markdown_table([table.header]).split("\n")
     end = offset
     for row in table.rows[offset:]:
-        line = _markdown([table.header, row]).split("\n")[-1]
+        line = markdown_table([table.header, row]).split("\n")[-1]
         if sum(len(item) + 1 for item in lines) + len(line) > room:
             break
         lines.append(line)
@@ -339,12 +340,6 @@ def render(table: SdmxTable, query: str | None, limit: int, offset: int) -> tupl
         footer = f"{arg('query')} selects rows by their labels and periods; " + data_body()
         footer += "\nNext rows: " + concrete
     return "SDMX observations, one row each:", _joined(lead, "\n".join(lines)), footer
-
-
-def _markdown(rows: list[tuple[str, ...]]) -> str:
-    from hearth.engine.office.reader import table  # noqa: PLC0415 - SDMX replies only
-
-    return table(rows)
 
 
 def _joined(lead: str, body: str) -> str:
