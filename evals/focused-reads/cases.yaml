@@ -1498,3 +1498,423 @@
   absent: ["Nothing matched the query"]
   max_chars: 1000
   max_reply: 2200
+
+# Quantity questions ("how many ...") kept from a rejected ranking experiment,
+# as a regression guard: each passes on main at the smallest budget it declares.
+
+# https://arxiv.org/pdf/1706.03762
+- id: ct-heads
+  pages: [ct-attention]
+  query: "how many attention heads does the base model use"
+  needles: ["h = 8 parallel attention layers, or heads"]
+  max_reply: 31500
+
+# https://arxiv.org/pdf/1706.03762
+- id: ct-gpus
+  pages: [ct-attention]
+  query: "how many GPUs did the authors train their models on"
+  needles: ["8 NVIDIA P100 GPUs"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://arxiv.org/pdf/1706.03762
+- id: ct-base-steps
+  pages: [ct-attention]
+  query: "how many training steps did the base model use"
+  needles: ["100,000 steps"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://www.postgresql.org/docs/current/limits.html
+- id: ct-table-cols
+  pages: [ct-pg-limits]
+  query: "What is the maximum number of columns in a table?"
+  needles: ["columns per table | 1,600"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://www.postgresql.org/docs/current/limits.html
+- id: ct-index-cols
+  pages: [ct-pg-limits]
+  query: "How many columns can an index have by default?"
+  needles: ["columns per index | 32"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://www.postgresql.org/docs/current/limits.html
+- id: ct-function-args
+  pages: [ct-pg-limits]
+  query: "How many arguments can a function take by default?"
+  needles: ["function arguments | 100"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.postgresql.org/docs/current/limits.html
+- id: ct-partition-keys
+  pages: [ct-pg-limits]
+  query: "What is the maximum number of partition keys?"
+  needles: ["partition keys | 32"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.sqlite.org/limits.html
+- id: ct-joins
+  pages: [ct-sqlite-limits]
+  query: "How many tables can participate in a join?"
+  needles: ["more than 64 tables"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.sqlite.org/limits.html
+- id: ct-compound
+  pages: [ct-sqlite-limits]
+  query: "How many terms can a compound SELECT statement have by default?"
+  needles: ["COMPOUND\\_SELECT which defaults to 500"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.sqlite.org/limits.html
+- id: ct-attach
+  pages: [ct-sqlite-limits]
+  query: "How many databases may be attached to one connection by default?"
+  needles: ["ATTACHED which is set to 10 by default"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc4648.txt
+- id: ct-base64
+  pages: [ct-base-encoding]
+  query: "How many bits does each character represent in base 64 encoding?"
+  needles: ["enabling 6 bits"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc4648.txt
+- id: ct-base32
+  pages: [ct-base-encoding]
+  query: "How many bits does each character represent in base 32 encoding?"
+  needles: ["enabling 5 bits"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://www.rfc-editor.org/rfc/rfc4291.txt
+- id: ct-ip-bits
+  pages: [ct-ipv6]
+  query: "How many bits are in an IPv6 address?"
+  needles: ["IPv6 addresses are 128-bit identifiers"]
+  max_reply: 31500
+
+# https://www.rfc-editor.org/rfc/rfc4291.txt
+- id: ct-ip-kinds
+  pages: [ct-ipv6]
+  query: "How many types of IPv6 addresses are there?"
+  needles: ["three types of addresses"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc4291.txt
+- id: ct-ip-text
+  pages: [ct-ipv6]
+  query: "How many conventional forms are there for representing IPv6 addresses as text strings?"
+  needles: ["three conventional forms"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.python.org/3/library/stdtypes.html
+- id: ct-numeric-types
+  pages: [ct-stdtypes]
+  query: "How many distinct numeric types are there?"
+  needles: ["three distinct numeric types"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.python.org/3/library/stdtypes.html
+- id: ct-comparisons
+  pages: [ct-stdtypes]
+  query: "How many comparison operations are there?"
+  needles: ["eight comparison operations"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.python.org/3/library/hashlib.html
+- id: ct-sha-bytes
+  pages: [ct-hashlib]
+  query: "How many bytes of data must be supplied for hashlib to release the GIL?"
+  needles: ["more than 2047 bytes"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.python.org/3/library/functools.html
+- id: ct-cache
+  pages: [ct-functools]
+  query: "What is the default cache size of lru_cache?"
+  needles: ["maxsize=128"]
+  max_reply: 31500
+
+# https://www.rfc-editor.org/rfc/rfc9562.txt
+- id: ct-uuid-time
+  pages: [ct-uuid]
+  query: "How many bits hold the Unix timestamp in UUIDv7?"
+  needles: ["48-bit big-endian unsigned number of the Unix Epoch timestamp"]
+  max_reply: 31500
+
+# https://www.rfc-editor.org/rfc/rfc9562.txt
+- id: ct-uuid-size
+  pages: [ct-uuid]
+  query: "How many octets are in a UUID?"
+  needles: ["UUID format is 16 octets"]
+  max_reply: 31500
+
+# https://www.rfc-editor.org/rfc/rfc1952.txt
+- id: ct-gzip-id
+  pages: [ct-gzip]
+  query: "How many identification bytes mark a gzip file?"
+  needles: ["ID1 = 31", "ID2 = 139"]
+  max_reply: 31500
+
+# https://docs.python.org/3/library/functools.html
+- id: ct-cache-workers
+  pages: [ct-functools]
+  query: "How many worker threads does lru_cache start by default?"
+  needles: []
+  absent: ["128 worker threads", "128 threads by default"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc1952.txt
+- id: ct-gzip-members
+  pages: [ct-gzip]
+  query: "What is the maximum number of members in a gzip file?"
+  needles: []
+  absent: ["maximum of 256 members", "at most 255 members"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc4291.txt
+- id: ct-ip-interfaces
+  pages: [ct-ipv6]
+  query: "What is the maximum number of interfaces on an IPv6 node?"
+  needles: []
+  absent: ["at most 128 interfaces", "maximum of 64 interfaces"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc4648.txt
+- id: ct-encoding-throughput
+  pages: [ct-base-encoding]
+  query: "How many octets per second must a Base32 encoder process?"
+  needles: []
+  absent: ["32 octets per second", "40 octets per second"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.python.org/3/library/hashlib.html
+- id: ct-hash-workers
+  pages: [ct-hashlib]
+  query: "How many worker threads does sha256 create by default?"
+  needles: []
+  absent: ["256 worker threads", "one worker thread"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc7540.txt
+- id: ho-h2-frame-header
+  pages: [ho-http2]
+  query: "how many octets long is the fixed header at the start of every HTTP/2 frame"
+  needles: ["9-octet header"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc6455.txt
+- id: ho-ws-mask
+  pages: [ho-websocket]
+  query: "how many bits is the masking key in a WebSocket frame"
+  needles: ["32-bit value"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/
+- id: ho-redis-slots
+  pages: [ho-redis-cluster]
+  query: "how many hash slots does Redis Cluster have"
+  needles: ["16384"]
+  max_reply: 31500
+
+# https://www.rfc-editor.org/rfc/rfc3629.txt
+- id: ho-utf8-octets
+  pages: [ho-utf8]
+  query: "how many octets can one UTF-8 encoded character use"
+  needles: ["1 to 4 octets"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc3629.txt
+- id: ho-utf8-surrogates-absent
+  pages: [ho-utf8]
+  query: "how many surrogate code points are there"
+  needles: []
+  absent: ["2048", "2,048"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc2104.txt
+- id: ho-hmac-block
+  pages: [ho-hmac]
+  query: "how many bytes is the block size of the hash function in HMAC"
+  needles: ["B=64"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.python.org/3/library/random.html
+- id: ho-random-precision
+  pages: [ho-random]
+  query: "how many bits of precision do the floats from random.random have"
+  needles: ["53-bit precision"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc768.txt
+- id: ho-udp-fields-absent
+  pages: [ho-udp]
+  query: "how many fields does the UDP header have"
+  needles: []
+  absent: ["four fields", "4 fields", "four header fields"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.rfc-editor.org/rfc/rfc1321.txt
+- id: ho-md5-digest
+  pages: [ho-md5]
+  query: "how many bits is the MD5 message digest"
+  needles: ["128-bit"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://go.dev/ref/spec
+- id: go-arith-operators
+  pages: [qty-go-spec]
+  query: "how many standard arithmetic operators does Go define"
+  needles: ["The four standard arithmetic operators"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.mongodb.com/docs/manual/reference/limits/
+- id: mongo-indexes-per-collection
+  pages: [qty-mongodb-limits]
+  query: "how many indexes can a single collection have"
+  needles: ["than 64 indexes"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://en.wikipedia.org/wiki/Large_Hadron_Collider
+- id: lhc-detectors
+  pages: [qty-lhc]
+  query: "how many detectors have been built at the LHC"
+  needles: ["Nine detectors have been built"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.docker.com/reference/dockerfile/
+- id: docker-healthcheck-forms
+  pages: [qty-dockerfile]
+  query: "how many forms does the HEALTHCHECK instruction have"
+  needles: ["The `HEALTHCHECK` instruction has two forms"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://ar5iv.labs.arxiv.org/html/2010.11929
+- id: vit-imagenet21k-images
+  pages: [qty-vit]
+  query: "how many images does ImageNet-21k contain"
+  needles: ["21k classes and 14M images"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://en.wikipedia.org/wiki/PCI_Express
+- id: pcie-zen4-server-lanes
+  pages: [qty-pcie]
+  query: "how many PCIe 5.0 lanes does AMD Zen 4 support on server platforms"
+  needles: ["128 lanes on server platforms"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.w3.org/TR/png-3/
+- id: png-chunk-type-bytes
+  pages: [qty-png]
+  query: "how many bytes long is the chunk type field in a PNG chunk"
+  needles: ["A sequence of four bytes defining the chunk type"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://en.wikipedia.org/wiki/IPv4
+- id: ipv4-fragment-offset-bits
+  pages: [qty-ipv4]
+  query: "how many bits wide is the fragment offset field in an IPv4 header"
+  needles: ["Fragment Offset: 13 bits"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://dev.mysql.com/doc/refman/8.4/en/storage-requirements.html
+- id: mysql-max-row-size
+  pages: [qty-mysql-storage]
+  query: "how large can a table row be regardless of the storage engine"
+  needles: ["maximum row size of 65,535 bytes"]
+  max_chars: 3000
+  max_reply: 4500
+
+# https://www.rfc-editor.org/rfc/rfc8446.txt
+- id: tls-plaintext-fragment-size
+  pages: [qty-tls13]
+  query: "what size is the largest TLSPlaintext fragment"
+  needles: ["The length MUST NOT exceed 2^14 bytes."]
+  max_reply: 31500
+
+# https://docs.python.org/3/library/struct.html
+- id: struct-double-complex-size
+  pages: [qty-struct]
+  query: "how large in bytes is a standard-size double complex value"
+  needles: ["| `Zd` | double complex | complex | 16 |"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://www.mongodb.com/docs/manual/reference/limits/
+- id: mongo-m50-connections
+  pages: [qty-mongodb-limits]
+  query: "how many connections can an M50 tier node accept"
+  needles: ["| `M50` | 16000 |"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.docker.com/reference/dockerfile/
+- id: docker-healthcheck-retries
+  pages: [qty-dockerfile]
+  query: "what is the default number of health check retries"
+  needles: ["`--retries=N` (default: `3`)"]
+  max_reply: 31500
+
+# https://go.dev/ref/spec
+- id: absent-go-keywords
+  pages: [qty-go-spec]
+  query: "how many keywords does Go reserve"
+  needles: []
+  absent: ["25 keywords", "twenty-five keywords", "25 reserved", "twenty-five reserved"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://docs.python.org/3/library/struct.html
+- id: absent-struct-format-chars
+  pages: [qty-struct]
+  query: "how many format characters does the struct module define"
+  needles: []
+  absent: ["23 format characters", "23 type codes", "23 format codes", "twenty-three"]
+  max_chars: 900
+  max_reply: 2400
+
+# https://ar5iv.labs.arxiv.org/html/2010.11929
+- id: absent-vit-patches
+  pages: [qty-vit]
+  query: "how many patches does the model split an image into"
+  needles: []
+  absent: ["196 patches", "256 patches", "49 patches", "into 196"]
+  max_chars: 900
+  max_reply: 2400
