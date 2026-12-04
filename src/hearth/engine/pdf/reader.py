@@ -384,7 +384,7 @@ def _wait_for_parser(process: subprocess.Popen[bytes], deadline: float) -> None:
                 queue.control([event], 1, max(0, deadline - time.monotonic()))
         except OSError as exc:
             # A worker can already have exited, or the OS can refuse a new queue.
-            logger.debug("Using timed wait for PDF parser: %s", exc)
+            logger.debug("Using timed wait for PDF parser: %s", type(exc).__name__)
     process.wait(timeout=max(0, deadline - time.monotonic()))
 
 
@@ -447,7 +447,9 @@ def read_pdf(
         output = directory / "document.json"
         if process.returncode or not output.is_file():
             kind, reason = _exit_reason(process.returncode, directory / "stderr.txt")
-            logger.warning("PDF parser failed for %s: %s", raw.url, reason)
+            logger.warning(
+                "PDF parser failed (%s, exit %d) for %s", kind, process.returncode, raw.url
+            )
             return _failure(base, kind, reason)
         return Document.model_validate_json(output.read_bytes())
 

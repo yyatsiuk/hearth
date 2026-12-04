@@ -1,5 +1,6 @@
 import asyncio
 import io
+import logging
 import os
 import re
 import runpy
@@ -21,6 +22,19 @@ from hearth.engine.video.reader import choose_track, failure, handles
 from hearth.engine.video.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
 from hearth.worker_process import worker_output
 from tests.support.engine_defaults import SchemeGate
+
+
+def test_downloader_console_keeps_levels_and_counts(caplog: pytest.LogCaptureFixture) -> None:
+    console = video._Log()
+    with caplog.at_level(logging.DEBUG, logger=video.__name__):
+        for emit in (console.debug, console.info, console.warning, console.error):
+            emit("private title\nprivate filename")
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("DEBUG", "yt-dlp debug output (2 lines)"),
+        ("DEBUG", "yt-dlp info output (2 lines)"),
+        ("INFO", "yt-dlp warning output (2 lines)"),
+        ("INFO", "yt-dlp error output (2 lines)"),
+    ]
 
 
 @pytest.mark.parametrize(

@@ -172,7 +172,9 @@ def _reserve(service: str, now: float, window: int, limit: int) -> bool:
                 return False
             db.execute("INSERT INTO requests VALUES (?)", (now,))
     except sqlite3.Error as exc:
-        logging.getLogger(__name__).warning("%s request quota unavailable: %s", service, exc)
+        logging.getLogger(__name__).warning(
+            "%s request quota unavailable: %s", service, type(exc).__name__
+        )
         return False
     return True
 

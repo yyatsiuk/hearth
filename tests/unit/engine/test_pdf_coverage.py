@@ -50,13 +50,15 @@ def _fake_parser(monkeypatch, code: str) -> None:
     monkeypatch.setattr(subprocess, "Popen", parser)
 
 
-def test_parser_crash_reports_its_exception(monkeypatch) -> None:
+def test_parser_crash_reports_its_exception(monkeypatch, caplog) -> None:
     # "exited without a result" hid 30 encoding crashes behind one message; say what died.
     _fake_parser(monkeypatch, "raise MemoryError('page 3 needs more memory')")
     doc = read_pdf(resource(b"%PDF-1.7\n"))
     assert doc.status == "error" and doc.block is not None
     assert doc.block.kind == "invalid_pdf"
     assert doc.error == "PDF parser failed: MemoryError: page 3 needs more memory"
+    assert "invalid_pdf, exit 1" in caplog.text
+    assert "page 3 needs more memory" not in caplog.text
 
 
 def test_parser_killed_by_a_signal_says_so(monkeypatch) -> None:
