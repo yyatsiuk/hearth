@@ -1115,7 +1115,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.
-- `logs/hearthd.jsonl` records request metadata and read steps (10 MB, three backups, mode 0600).
+- `logs/hearthd.jsonl` records request metadata and read steps (10 MB, three backups, mode 0600). Request rows include `in_flight` at arrival, `http_status` for HTTP errors and `ended` on cancellation or exception. Batches count unread pages by cause in `page_kinds`.
 - `logs/reads/reads-YYYY-MM-DD.jsonl` records each page's hosts, UTC start, duration, tier, status, block, cache hit, words and egress. Searches record their result count and status.
   Each row includes the surface, command and socket peer's process chain. `hearth reads` groups the records. The daemon retains 90 UTC dates with mode 0600 (see SECURITY.md).
 - `hearth stats` reads the log: success rate by host and tier, block kinds, empty searches.

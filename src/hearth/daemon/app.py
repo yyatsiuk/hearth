@@ -239,17 +239,26 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         # An evidence call's deadline counts from here, queue time included (evidence.py).
         request.state.received = asyncio.get_running_loop().time()
         service.active_requests += 1
-        status = "error"
+        request.state.in_flight = service.active_requests
+        fields: dict[str, object] = {"status": "error", "in_flight": request.state.in_flight}
         try:
-            if not native and (refused := await _policy_mismatch(service, request)):
-                return refused
-            response = (
-                await _read_with_browser_lease(service, request, call_next)
-                if leased
-                else await call_next(request)
-            )
-            status = "ok" if response.status_code < 400 else "error"
+            response: Response | None = None if native else await _policy_mismatch(service, request)
+            if response is None:
+                response = (
+                    await _read_with_browser_lease(service, request, call_next)
+                    if leased
+                    else await call_next(request)
+                )
+            if response.status_code >= 400:
+                fields["http_status"] = response.status_code
+            else:
+                fields["status"] = "ok"
             return response
+        except BaseException as exc:
+            fields["ended"] = (
+                "cancelled" if isinstance(exc, asyncio.CancelledError) else type(exc).__name__
+            )
+            raise
         finally:
             service.active_requests -= 1
             service.last_used = time.monotonic()
@@ -263,8 +272,8 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
                     or registry.facts(name).stats
                     or name.replace("_", "-")
                 )
-            fields = {"status": status, **getattr(request.state, "log_fields", {})}
             if not native and not getattr(request.state, "batch_stream", False):
+                fields.update(getattr(request.state, "log_fields", {}))
                 log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
 
     @app.exception_handler(EngineChoiceMismatch)
