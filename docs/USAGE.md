@@ -382,13 +382,13 @@ publisher's own record (Nasdaq, SEC) and lists it first.
 most 30,000); its whole reply holds at most 60,000 characters, and `-o` writes every page whole.
 `--time day|week|month|year` limits `search`, `batch-search` and `evidence` to that period
 (`--time-range` is the same option on `evidence`, and `time_range` for the MCP tools).
-Hearth checks pages in rank order until enough places are filled, it has tried 30 rows, or its
-reading time runs out (10 seconds by default). Pages dated inside the window come first.
-An update counts when the page gives no publication date. Read pages without a usable date follow,
-then pages whose reads failed or did not finish. Each gets a label. An engine date is named
-separately if it falls inside the window. Only a page date wholly outside the window removes a result.
-The warning counts the visible results in each group and the pages dropped. The engine health line
-identifies engines asked without the date filter because they cannot apply it.
+Pages dated inside the window come first. Other results keep their rank order. “Date not
+confirmed on the page” means the read yielded no usable date, or no reader was configured.
+“Page was not read within the search limits” means the row limit was reached or the read
+did not finish in time. “Page read failed” means the reader encountered a refusal or error.
+An in-window engine date is named separately. Only a page date outside the window removes
+a result. One warning counts the shown outcomes and the pages dropped. The health line identifies
+engines asked without the window. Hearth checks the page dates itself, in rank order.
 `--lang` takes a language code such as `uk` or `de-DE`, or `all`. Unset, an ASCII query gets
 the engines' default language (English) and any other query all languages. On
 `batch-search`, `--categories` takes a comma-separated list of engine categories (`general`
