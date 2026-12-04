@@ -77,9 +77,17 @@ Production modules may import their own layer and lower layers.
 | `raw_resource.py` | The stored HTTP response shared by direct readers, replay and the cache |
 | `text/links.py` | Cleans links and recognizes when a detail URL lands on the home page |
 | `cache/` | SQLite cache, stored inputs and cache maintenance |
-| `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
+| `search/`, `searxng/settings.yml` | Search client, SearXNG inventory and paced requests in `backend.py`, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
 | `answers/evidence/` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
+| `answers/evidence/compose.py` | The whole-reply driver `render` and the shortcut paths (named pages shown whole, records, a focused page) |
+| `answers/evidence/pack.py` | The stateful first-fit packer that fills the room left in an evidence reply |
+| `answers/evidence/pack_views.py` | One source's view of what it shows, and the views rendered into reply sections |
+| `answers/evidence/reply_notes.py` | The advice line, the frame, the no-passage notices and the conflicting-figure summary |
 | `answers/passages/` | Pure lexical selection of question-relevant Markdown in source order |
+| `answers/passages/select.py` | The entry points `select` and `selection`, and the focused and fact-led branches |
+| `answers/passages/ranked_select.py` | Ranks the candidate blocks of a page and builds the selection from them |
+| `answers/passages/ranked_matches.py` | Prepares the ranking query, retries already-shown matches and filters duplicate passages |
+| `answers/passages/block_choice.py` | Picks the blocks that fit the budget: pinned groups, ranked candidates, topic follow-on, neighbours |
 | `answers/records/` | Publisher records an evidence call reads first, each named only for a question that plainly asks for one |
 | `structured/tree.py` | Shared JSON and XML parser and field paths |
 | `text/` | Shared spelling, dates, address inference and text cutting |
@@ -95,9 +103,12 @@ Production modules may import their own layer and lower layers.
 | `crawl/` | Bounded sitemap discovery and breadth-first, robots-aware site crawls |
 | `library/` | Docs mirrored as local Markdown files that agents can grep, read and search |
 | `output/files.py` | Confined file writes and saving a page or section |
-| `text/markdown_cells.py` | Splits Markdown table rows for readers and replies |
+| `text/markdown_cells.py`, `text/markdown_table.py` | Split Markdown table rows and render cells and tables for readers and replies |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
+| `output/document/` | The reply for one read: header assembly and the entry points in `__init__.py`, warning and plain-HTTP notes in `notes.py`, status line, failure block and cache age in `status.py`, passage replies for a read with a query in `passages.py` |
+| `output/reply_text.py` | The three small text helpers (`_line`, `_bounded`, `_delimiters`) every reply renderer shares; it imports the standard library only |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
+| `mcp/session_build.py` | Pins the stdio client build and loads its call, recovery and catalog paths after initialization |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
 | `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
 | `engine/browser/passes.py`, `engine/browser/pass_use.py` | Store passes and apply them to a driven browser context |
@@ -106,6 +117,7 @@ Production modules may import their own layer and lower layers.
 | `reading/peer.py` | Local peer identity supplied by the daemon transport |
 | `output/paths.py` | Output path validation shared by wire requests and file writers |
 | `tools/registration.py` | Decorators and managers that register MCP and CLI handlers |
+| `tools/error_text.py` | Shared reconnect and request failure text held before the stdio handshake |
 | `tools/errors.py` | Formats daemon startup and wire errors for MCP callers |
 | `tools/service_errors.py` | Startup, transport and request errors shared by the daemon clients |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
@@ -165,7 +177,7 @@ prohibited packages and imports, and personal paths in tracked files.
   from the page, then `uv run hearth eval capture --only <id>` and
   `uv run hearth eval run --offline --only <id>`. Never edit `evals/accepted.json` by hand;
   the maintainer accepts runs.
-- **An MCP tool or CLI option:** change `mcp/server.py` and `cli/__init__.py` together, update the
+- **An MCP tool or CLI option:** change `mcp/server.py` and the `cli/` command modules together, update the
   tool's `description` (it is the only documentation the calling agent sees), the table in
   `docs/DESIGN.md` section 8, and a test that goes through `server.call_tool`.
 - **Anything a calling agent reads** (`output/render.py`): keep inline replies small. Cap lists,
@@ -203,7 +215,9 @@ prohibited packages and imports, and personal paths in tracked files.
 - **A running session keeps the code it started with.** An MCP server lives as long as its
   session. List new fields of fingerprinted sections in `config._LATER_FIELDS` so clients
   that omit the new defaults still recognize the daemon. Keep the health response's field
-  list stable. After an update, test a call from an open session and a fresh command.
+  list stable. Keep every client path and its packaged data in the post-handshake load;
+  the fresh-interpreter drift test exercises even interrupted batch replies. After an
+  update, test a session before and after its first call, and a fresh command.
 
 ## Code
 

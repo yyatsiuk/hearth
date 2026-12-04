@@ -9,7 +9,7 @@ from hearth.offers.homes.contracts import Home, HomeQuery
 from hearth.offers.homes.export import Sources, home_data
 from hearth.offers.homes.render import home_line, source_line
 from hearth.offers.homes.summary import usd
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 
 
 def _query(report: CheckReport) -> HomeQuery:

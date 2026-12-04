@@ -115,8 +115,12 @@ def recognise(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
     """Lines in reading order, or None when recognition did not finish within timeout_s.
 
     On 2026-11-18 a process's first recognition took 30-35 s three times, and longer than
-    120 s once (cause not established), against 0.1-0.6 s a page otherwise, so a page gets
-    its own deadline: the worker returns the pages read so far instead of being killed.
+    120 s once, against 0.1-0.6 s a page otherwise, so a page gets its own deadline: the
+    worker returns the pages read so far instead of being killed. On 2026-12-03 every
+    recognition on the machine timed out for 36 minutes while the system's model compiler
+    worked through a queue of requests, and other projects report first-request stalls with
+    this API on macOS 27 (sw33tLie/macshot#439). What macOS does there is not established;
+    30 fresh processes measured after the queue cleared each answered in under 0.5 s.
     """
     outcome: list[tuple[OcrLine, ...] | BaseException] = []
     finished = threading.Event()

@@ -747,8 +747,8 @@ user-directed read and does not.
 
 Health includes a SHA-256 hash of the effective policy (machine rules, home and environment
 rules after precedence, all defaults). Clients compare it when they reuse a daemon and on
-every request before side effects. An MCP server lives as long as its session, so after an
-update old client code meets a new daemon. Two rules keep that working:
+every request before side effects. An MCP session records its Python build before the handshake.
+An update during process startup, before that first identity is recorded, can escape detection.
 
 - A settings field added later to a hashed section is left out of the hash while it holds its
   default (`config._LATER_FIELDS`, guarded by a test), and a field whose default changed is
@@ -756,14 +756,11 @@ update old client code meets a new daemon. Two rules keep that working:
   Clients that omit those fields must still recognize the same daemon.
 - The daemon decides who may stop it (`daemon/stopping.py`): the user (`hearth daemon
   stop`), the daemon's own staleness, or a client running the daemon's own code with another
-  fingerprint. Any other stop request gets 409 and the daemon keeps serving. A client whose
-  loaded code is older than the installed code never stops or starts a daemon itself
-  (`daemon/stale.py`): a child process running the installed code brings the daemon up and
-  returns the fingerprint to present.
+  fingerprint. Other stop requests get 409. An older client never starts or stops the daemon
+  itself. A child running the installed code brings it up and returns the fingerprint (`daemon/stale.py`).
 
-The health answer keeps its fields: clients reject a field they do not know (a test pins
-the list). A daemon slow to answer health is busy: the client waits up to 12 s and never
-replaces it.
+A test pins the health fields because clients reject unknown fields. When health is slow,
+the client waits up to 12 s and leaves the busy daemon running.
 
 ### Access features and their evidence
 
@@ -1087,13 +1084,16 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - A client that cannot connect takes a lock file, starts the daemon detached and waits for
   `/v1/health`, which carries the code version, build and policy identity (section 7, Daemon
   identity). It exits after 30 idle minutes; nothing runs when nothing is used.
-- `/v1/reply/tools/{name}` returns finished text and the CLI failure flag, and
-  `/v1/reply/catalog/{tool_set}` the tool definitions. The raw routes, models and health
-  answer stay compatible with clients started before an update; such a process gets a
-  reminder to restart once, in a warnings field, when it has one.
-- The build ID covers Python files. A data-only update takes effect in the running daemon:
-  new browser reads load the current ad-host list, and search checks the ranker file's
-  version before ranking.
+- `/v1/reply/tools/{name}` returns finished text and the CLI failure flag. `/v1/reply/catalog/{tool_set}`
+  returns definitions. The raw routes, models and health reply stay compatible. A legacy MCP peer can get
+  one restart reminder from a raw scrape, batch or batch-search reply.
+- Stdio tries to hold packaged declarations and shop layouts before initialize. The initialized notification or first list or call starts a worker.
+  It retries the data even if registration fails, warning once on failure. Once optional tools resolve, it loads the daemon client
+  (lifecycle, wire models and HTTP transport). The CLI registers its commands earlier. All lists wait for discovery.
+  Calls wait for the full load, including batch recovery, only if discovery succeeds. On an unchanged build, a code failure warns and calls import on demand.
+  A whole client follows updates. An update during loading makes calls return reconnect text while lists serve the available held definitions.
+- The daemon build ID covers Python files. Browser reads use the current ad-host list,
+  and search checks the ranker file's version before ranking.
 - Health answers outside the browser lease. Leases are counted on the event loop apart from
   the Chrome lock, which covers only launches, context setup and teardown; under heavy local
   load (`tests/support/daemon_load.py`) health had waited on that lock past the client's
@@ -1118,7 +1118,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - `logs/hearthd.jsonl` records request metadata and read steps (10 MB, three backups, mode 0600).
 - `logs/reads/reads-YYYY-MM-DD.jsonl` records each page's hosts, UTC start, duration, tier, status, block, cache hit, words and egress. Searches record their result count and status.
   Each row includes the surface, command and socket peer's process chain. `hearth reads` groups the records. The daemon retains 90 UTC dates with mode 0600 (see SECURITY.md).
-- `hearth stats` reads the log: success rate by host and tier, block kinds, empty searches.
+- `hearth stats` reads the log: page reads split into read, refused by the site and failed (by status), batch pages, searches and evidence calls, by tier and by the hosts with a failed or refused read.
   `hearth doctor` checks Chrome, the daemon, the cache, a fresh read of `https://example.com`,
   PDF OCR, HTTP first and one search; `--verbose` adds policy, routing and each engine,
   `--quick` lists engines without a query.
@@ -1444,7 +1444,7 @@ src/hearth/
                        snapshot/, document/, extract/, detect/, table/, pdf/, office/, video/, adapters/, changes/
   policy/, egress/     host policy, pacing, the private-network guard, routes
   cache/               SQLite cache
-  search/              SearXNG client, fusion, the learned ranker, deep-search reads
+  search/              SearXNG client and backend, fusion, the learned ranker, deep-search reads
   crawl/               crawl and map
   output/, answers/    rendering and answers over passages, evidence, records and structured/tree.py
   reading/, tools/     read bookkeeping and shared tool definitions

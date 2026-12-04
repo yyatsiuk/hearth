@@ -73,6 +73,7 @@ def print_table(table: dict[str, Counter[str]]) -> None:
 
 def _stated(snapshot: PageSnapshot) -> list[str]:
     from hearth.engine.extract import page_dates as pd  # noqa: PLC0415
+    from hearth.engine.extract.structured_data import ld_documents, ld_items  # noqa: PLC0415
 
     lines = []
     names = set(pd.PUBLISHED_META + pd.MODIFIED_META)
@@ -88,8 +89,8 @@ def _stated(snapshot: PageSnapshot) -> list[str]:
         if node.tag == "time" and "pubdate" in attrs:
             lines.append(f"<time pubdate> = {attrs.get('datetime')!r}")
         if node.tag == "script" and "ld+json" in attrs.get("type", "").lower():
-            for document in pd._ld_documents(["".join(n.text for n in walk(node))]):
-                for item in pd._ld_items(document):
+            for document in ld_documents(["".join(n.text for n in walk(node))]):
+                for item in ld_items(document):
                     dates = {
                         k: item[k]
                         for k in ("datePublished", "dateCreated", "dateModified")

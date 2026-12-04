@@ -3,9 +3,11 @@ import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from hearth.engine.direct.client import RawResource
+from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.engine.pdf import reader
 from hearth.engine.pdf.reader import read_pdf
 from tests.support.pdf_builder import PdfBuilder
@@ -52,10 +54,14 @@ def test_two_column_reading_order_headings_and_hyphenation() -> None:
 
 
 def test_no_text_layer_is_saved_as_unsupported(tmp_path, monkeypatch) -> None:
+    # In process with an engine that finds nothing: what is checked is the saved result, not
+    # macOS text recognition. The same page read by the worker is in test_pdf_ocr.py.
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    monkeypatch.setattr(pdf_ocr, "unavailable", lambda: None)
+    monkeypatch.setattr(pdf_ocr, "recognise", lambda raster, timeout_s: ())
     pdf = PdfBuilder()
     pdf.page()
-    doc = read_pdf(resource(pdf.build()))
+    doc = reader._parse_pdf(resource(pdf.build()))
     assert doc.status == "unsupported"
     assert doc.block.kind == "pdf_no_text_layer"
     assert doc.saved_path and (tmp_path / "out").is_dir()
@@ -216,6 +222,7 @@ def test_bold_field_close_to_its_value_still_reads_as_a_row() -> None:
     assert "| lastIncludedIndex | the snapshot replaces entries |" in doc.markdown
 
 
+@pytest.mark.usefixtures("ocr_ready")
 def test_saved_pdf_and_parser_work_files_are_private(monkeypatch, tmp_path) -> None:
     home = tmp_path / "new-home"
     monkeypatch.setenv("HEARTH_HOME", str(home))

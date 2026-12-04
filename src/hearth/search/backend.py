@@ -1,0 +1,333 @@
+"""SearXNG engine inventory, paced requests and failure reporting."""
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+
+import httpx
+from pydantic import ValidationError
+
+from hearth.config import SearchSettings
+from hearth.egress.http import BoundedTransport
+from hearth.models import EngineHealth, SearchOptions, SearchResponse
+from hearth.policy.gate import PolicyGate
+from hearth.search.forms import EngineOutcome
+from hearth.search.fusion import EngineList
+from hearth.search.parsing import (
+    ConfigPayload,
+    EngineChoiceMismatch,
+    SearchPayload,
+    engine_language,
+    engine_queries,
+    has_search_syntax,
+)
+
+logger = logging.getLogger(__package__)
+# DuckDuckGo Web and Yandex supplied the most unique top-five results in the
+# recorded known-item and research searches. Keep this limited to that engine mix.
+_FAST_ENGINES = frozenset({"duckduckgo web", "yandex", "yahoo", "naver"})
+# A SearXNG not restarted since swisscows left the list still enables it; it never answers
+# (searxng/settings.yml), so that mix waits as the four do.
+_FAST_MIXES = frozenset({_FAST_ENGINES, _FAST_ENGINES | {"swisscows"}})
+_FAST_CORE = frozenset({"duckduckgo web", "yandex"})
+_FAST_MAJORITY = _FAST_CORE | {"yahoo"}
+_FAST_MAJORITY_MIN_S = 1.35
+_FAST_MAJORITY_GRACE_S = 0.30
+_FAST_FOUR_GRACE_S = 0.20
+
+
+class SearxngBackend:
+    """Inventory and engine queries share one HTTP client and one pair of query slots."""
+
+    def __init__(
+        self,
+        settings: SearchSettings,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        gate: PolicyGate | None = None,
+    ) -> None:
+        self.settings = settings
+        self.gate = gate
+        self._clock = clock
+        self._http = httpx.AsyncClient(
+            base_url=self.settings.searxng_url.rstrip("/"),
+            timeout=self.settings.timeout_s,
+            headers={"X-Forwarded-For": "127.0.0.1"},
+            transport=BoundedTransport(transport or httpx.AsyncHTTPTransport(trust_env=False)),
+            follow_redirects=False,
+            trust_env=False,
+        )
+        self._config: ConfigPayload | None = None
+        self._config_at = float("-inf")
+        self._config_lock = asyncio.Lock()
+        self._query_lock = asyncio.Lock()
+        self._query_slots = asyncio.Semaphore(2)
+        self._next_start: float | None = None
+
+    async def close(self) -> None:
+        await self._http.aclose()
+
+    def disabled(self) -> tuple[str, ...]:
+        settings = self.gate.settings.search if self.gate else self.settings
+        return settings.disabled_engines
+
+    async def current_disabled(self) -> tuple[str, ...]:
+        if self.gate and not await self.gate.refresh_policy():
+            raise EngineChoiceMismatch(
+                "Search configuration is unavailable. Check config.toml and retry."
+            )
+        return self.disabled()
+
+    async def enabled(
+        self, categories: str | None = None, *, fresh: bool = False
+    ) -> tuple[str, ...]:
+        config = await self._inventory(fresh=fresh)
+        config.verify_exclusions(await self.current_disabled())
+        return config.enabled(categories)
+
+    async def _inventory(self, *, fresh: bool) -> ConfigPayload:
+        async with self._config_lock:
+            if fresh or self._config is None or self._clock() - self._config_at >= 600:
+                async with self._query_slots:
+                    response = await self._http.get("/config")
+                response.raise_for_status()
+                self._config = ConfigPayload.model_validate(response.json())
+                self._config_at = self._clock()
+            return self._config
+
+    async def requested(self, options: SearchOptions, disabled: tuple[str, ...]) -> tuple[str, ...]:
+        explicit = tuple(
+            dict.fromkeys(e.strip() for e in (options.engines or "").split(",") if e.strip())
+        )
+        if options.engines and not disabled:
+            return explicit
+        config = await self._inventory(fresh=bool(disabled))
+        config.verify_exclusions(disabled)
+        if options.engines:
+            installed = {e.name for e in config.engines}
+            return tuple(e for e in explicit if e in installed)
+        return config.enabled(options.categories)
+
+    async def ask(
+        self,
+        query: str,
+        options: SearchOptions,
+        engines: tuple[str, ...],
+        disabled: tuple[str, ...],
+        on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
+        *,
+        deadline: float | None = None,
+    ) -> tuple[EngineOutcome, ...]:
+        """One search is one paced query: a slot and a start, then every engine at once.
+
+        An engine still silent `straggler_wait_s` after the start is given up once most of
+        the engines have answered with results; its request is ended and it is reported as
+        late. With fewer answers the search goes on waiting, one answer at a time.
+        """
+        queries = engine_queries(query, engines)
+        language = engine_language(query, options)
+        # Slots and start spacing are shared by all callers of the daemon-owned client.
+        tasks: list[asyncio.Task[EngineOutcome]] = []
+        began = asyncio.get_running_loop().time()
+        try:
+            async with asyncio.timeout_at(deadline), self._query_slots:
+                await self._pace()
+                tasks = [
+                    asyncio.create_task(
+                        self._ask_engine(queries[engine], language, options, engine, disabled)
+                    )
+                    for engine in engines
+                ]
+                if on_answer is not None:
+                    for task in tasks:
+                        task.add_done_callback(lambda _: on_answer(_answered(tasks)))
+                prioritize = (
+                    frozenset(engines) in _FAST_MIXES
+                    and options.site is None
+                    and options.engines is None
+                    and not options.deep
+                    and not has_search_syntax(query)
+                )
+                try:
+                    wait_s = await self._enough(tasks, prioritize)
+                finally:
+                    late = [task for task in tasks if not task.done()]
+                    for task in late:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+        except TimeoutError:
+            if not tasks:
+                return ()  # The shared queue or start pacing used the remaining budget.
+            wait_s = asyncio.get_running_loop().time() - began
+        return tuple(
+            late_outcome(engine, wait_s) if task.cancelled() else task.result()
+            for engine, task in zip(engines, tasks, strict=True)
+        )
+
+    async def _pace(self) -> None:
+        """A full bucket holds two starts and earns one per interval."""
+        async with self._query_lock:
+            now = self._clock()
+            if self._next_start is None:
+                self._next_start = now  # The first start leaves one available.
+                return
+            delay = self._next_start - now
+            if delay > 0:
+                await asyncio.sleep(delay)
+            # Advance the refill schedule once per admitted search. After a long idle
+            # period, keep at most one more start available immediately.
+            self._next_start = max(self._clock(), self._next_start + self.settings.min_interval_s)
+
+    async def _enough(self, tasks: list[asyncio.Task[EngineOutcome]], prioritize: bool) -> float:
+        """Give a qualified set of early answers a grace, within the ordinary wait."""
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        ordinary = began + self.settings.straggler_wait_s
+        most = len(tasks) // 2 + 1
+        cutoff = ordinary
+        done: set[asyncio.Task[EngineOutcome]] = set()
+        pending = set(tasks)
+        while pending:
+            now = loop.time()
+            if prioritize and now < cutoff:
+                cutoff = self._early_cutoff(done, began, now, cutoff)
+            if now >= cutoff and sum(map(_has_results, done)) >= most:
+                return now - began
+            answered, pending = await asyncio.wait(
+                pending,
+                timeout=(cutoff - now) if now < cutoff else None,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            done |= answered
+        return self.settings.straggler_wait_s
+
+    @staticmethod
+    def _early_cutoff(
+        done: set[asyncio.Task[EngineOutcome]], began: float, now: float, cutoff: float
+    ) -> float:
+        names = {
+            outcome.engine
+            for task in done
+            if _has_results(task)
+            and (outcome := task.result()).payload is not None
+            and outcome.engine not in dict(outcome.payload.unresponsive_engines)
+        }
+        if len(names) >= 4 and names >= _FAST_CORE:
+            return min(cutoff, now + _FAST_FOUR_GRACE_S)
+        if names >= _FAST_MAJORITY:
+            return min(cutoff, max(began + _FAST_MAJORITY_MIN_S, now + _FAST_MAJORITY_GRACE_S))
+        return cutoff
+
+    async def _ask_engine(
+        self,
+        query: str,
+        language: str | None,
+        options: SearchOptions,
+        engine: str,
+        disabled: tuple[str, ...],
+    ) -> EngineOutcome:
+        params = {"format": "json", "q": query, "pageno": "1", "engines": engine}
+        # No categories: SearXNG adds every engine of a named category to an engines= list.
+        optional = {"language": language, "time_range": options.time_range}
+        params.update({name: value for name, value in optional.items() if value is not None})
+        # A search may have waited behind other searches since it checked the inventory.
+        if await self.current_disabled() != disabled:
+            raise EngineChoiceMismatch(
+                "Engine choices changed while this search was running. Retry the search."
+            )
+        try:
+            if disabled:
+                # Keep the opt-out auditable without logging search terms or result URLs.
+                logger.info(
+                    {"operation": "diagnostic", "event": "search_engine_request", "engine": engine}
+                )
+            response = await self._http.get("/search", params=params)
+            response.raise_for_status()
+            return EngineOutcome(engine, SearchPayload.model_validate(response.json()))
+        except (httpx.HTTPError, ValidationError, ValueError) as exc:
+            return failure_outcome(engine, exc)
+
+
+def _answered(tasks: list[asyncio.Task[EngineOutcome]]) -> tuple[EngineList, ...]:
+    """The lists of the engines that have answered with results, in requested order."""
+    return tuple(
+        EngineList(outcome.engine, outcome.payload.results)
+        for task in tasks
+        if task.done() and _has_results(task) and (outcome := task.result()).payload is not None
+    )
+
+
+def _has_results(task: asyncio.Task[EngineOutcome]) -> bool:
+    if task.cancelled() or task.exception() is not None:
+        return False
+    payload = task.result().payload
+    return payload is not None and bool(payload.results)
+
+
+def late_outcome(engine: str, wait_s: float) -> EngineOutcome:
+    logger.info(
+        {
+            "operation": "diagnostic",
+            "event": "search_engine_late",
+            "engine": engine,
+            "wait_s": round(wait_s, 3),
+        }
+    )
+    return EngineOutcome(engine, stopped_after_s=wait_s)
+
+
+def failure_outcome(engine: str, exc: Exception) -> EngineOutcome:
+    logger.warning(
+        {
+            "operation": "diagnostic",
+            "event": "search_backend_failed",
+            "engine": engine or None,
+            "reason": type(exc).__name__,
+        }
+    )
+    connection = isinstance(
+        exc,
+        (
+            httpx.NetworkError,
+            httpx.ConnectTimeout,
+            httpx.ReadTimeout,
+            httpx.WriteTimeout,
+            httpx.RemoteProtocolError,
+        ),
+    )
+    reason = (
+        "HTTP 429"
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429
+        else type(exc).__name__
+    )
+    return EngineOutcome(engine, reason=reason, connection_failed=connection)
+
+
+def failed_search(
+    query: str, requested: tuple[str, ...], failures: tuple[EngineOutcome, ...]
+) -> SearchResponse:
+    """Every request failed: the backend, not one engine, is the problem."""
+    if all(f.connection_failed for f in failures):
+        warning = (
+            "Search backend unavailable. For local search, start Docker Desktop or Docker Engine"
+            " and run hearth setup. For your own SearXNG, start that server."
+        )
+    else:
+        reason = next(f.reason for f in failures if not f.connection_failed)
+        warning = (
+            f"Search backend returned an invalid or failed response ({reason}); "
+            "check the backend response and engine health."
+        )
+    reasons = {f.engine: f.reason for f in failures}
+    return SearchResponse(
+        query=query,
+        engines=tuple(
+            EngineHealth(name=name, ok=False, reason=reasons.get(name, failures[0].reason))
+            for name in requested
+        ),
+        warnings=(warning,),
+        # No request was answered, so nothing was searched: an error, not an empty web.
+        error=warning,
+    )
