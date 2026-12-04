@@ -271,6 +271,21 @@ module.main()
 """
 
 
+async def test_first_offline_list_after_catalog_repair_includes_offers(
+    tmp_path: Path, installed: tuple[Path, dict[str, str]]
+) -> None:
+    install, env = installed
+    catalog = install / "hearth/mcp/catalog.json"
+    saved = catalog.rename(tmp_path / "saved-catalog.json")
+    async with stdio_server(env, tmp_path, launcher=_AFTER_LOADING) as session:
+        await session.initialize()
+        await session.send("notifications/initialized")
+        assert (await session.receive())["method"] == "notifications/tools/list_changed"
+        saved.rename(catalog)
+        listing = await session.request("tools/list")
+        assert "offers" in [tool["name"] for tool in listing["tools"]]
+
+
 async def test_first_call_after_daemon_edit_uses_the_installed_verifier(
     tmp_path: Path, installed: tuple[Path, dict[str, str]]
 ) -> None:

@@ -128,7 +128,7 @@ async def test_socket_list_during_loading_uses_only_a_verified_transport(
     ("reader", "filename"), [("declarations", "catalog.json"), ("hold_layouts", "shops.toml")]
 )
 @pytest.mark.parametrize("recovers", [False, True], ids=["still-missing", "repaired"])
-def test_packaged_data_retry_keeps_code_whole(
+async def test_packaged_data_retry_keeps_code_whole(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     reader: str,
@@ -137,23 +137,28 @@ def test_packaged_data_retry_keeps_code_whole(
 ) -> None:
     from hearth.mcp import session_build as builds  # noqa: PLC0415
 
-    readers = {"declarations": Mock(), "hold_layouts": Mock()}
+    data = builds.declarations()
+    readers = {"declarations": Mock(return_value=data), "hold_layouts": Mock(return_value=None)}
     for name, read in readers.items():
         monkeypatch.setattr(builds, name, read)
     missing = FileNotFoundError(filename)
-    readers[reader].side_effect = [missing, None if recovers else missing]
+    readers[reader].side_effect = [missing, readers[reader].return_value if recovers else missing]
     monkeypatch.setattr(builds, "install_changed", lambda: False)
 
+    build = builds.SessionBuild()
+    monkeypatch.setattr(mcp, "session_build", build)
     with caplog.at_level(logging.WARNING, logger=builds.__name__):
         builds.hold_catalog()
         assert not caplog.records
         assert all(read.called for read in readers.values())
-        assert builds.SessionBuild().start().result(timeout=10) == "whole"
+        assert await asyncio.wrap_future(build.start()) == "whole"
 
     assert readers[reader].call_count == 2
     warnings = [r.message for r in caplog.records if r.name == builds.__name__]
     if recovers:
         assert not warnings
+        tools = await mcp._Server("repaired-catalog").list_tools()
+        assert "offers" in [tool.name for tool in tools]
     else:
         assert len(warnings) == 1
         assert filename in warnings[0] and "FileNotFoundError" in warnings[0]

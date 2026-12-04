@@ -53,7 +53,7 @@ def _discover_tools() -> tuple[Tool, ...]:
         registrations = registered_tools()
     finally:
         data = hold_catalog(retry=True)
-    return optional_definitions(data, registrations) if data is not None else ()
+    return optional_definitions(data, registrations)
 
 
 def _load_transport() -> None:

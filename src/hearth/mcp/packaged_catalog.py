@@ -75,9 +75,10 @@ def builtin_tools(tool_set: ToolSet) -> list[Tool]:
 
 
 def optional_definitions(
-    data: Declarations, registrations: tuple[RegisteredTool, ...]
+    data: Declarations | None, registrations: tuple[RegisteredTool, ...]
 ) -> tuple[Tool, ...]:
-    return tuple(data.optional.get(entry.name) or entry.definition() for entry in registrations)
+    packaged = data.optional if data is not None else {}
+    return tuple(packaged.get(entry.name) or entry.definition() for entry in registrations)
 
 
 def packaged_catalog(tool_set: ToolSet, *, optional: tuple[Tool, ...] | None = None) -> ToolCatalog:
