@@ -12,11 +12,17 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from tests.support.connected_chrome_observer import ChromeTrace
+from tests.support.connected_chrome_sweep import sweep
 from tests.support.connected_trace import (  # noqa: F401 - registered by pytest
     connected_trace,
     pytest_runtest_makereport,
 )
 from tests.support.pdf_builder import PdfBuilder
+
+
+@pytest.fixture(scope="session", autouse=True)
+def sweep_abandoned_connected_chrome() -> None:
+    sweep()
 
 
 def fixture_pdf() -> bytes:

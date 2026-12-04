@@ -3,6 +3,7 @@
 // automatic attachment to every tab would itself enable focus emulation on the read tab.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
@@ -135,10 +136,11 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     await fs.rm(path.join(profile, 'DevToolsActivePort'), {force:true});
   }
   const trace = chromeTrace(relaunch, id);
+  const nonce = randomBytes(16).toString('hex');
   execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args',
     '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-component-update', '--use-mock-keychain']);
+    '--disable-component-update', '--use-mock-keychain', '--hearth-fixture-instance=' + nonce]);
   const port = await waitFor(async () => {
     const contents = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     return contents.split('\n')[0];
@@ -148,6 +150,8 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   const browser = await cdp(version.webSocketDebuggerUrl,
     code => trace.record('browser-disconnected', {code}));
   const pid = await trace.start(browser);
+  await fs.writeFile(path.join(path.dirname(profile), 'hearth-connected-chrome.json'),
+    JSON.stringify({pid, nonce}), {mode:0o600});
   const targets = async () => (await (await fetch(base + '/json/list')).json());
   const target = async (url, role, newWindow = false) => {
     const {targetId} = await browser.send('Target.createTarget', {url, background: true, newWindow});
