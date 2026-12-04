@@ -16,9 +16,12 @@ from types import SimpleNamespace
 import httpx
 from starlette.requests import Request
 
+from hearth.config import SearchSettings
 from hearth.daemon.scrape_call import Reads
 from hearth.models import SearchOptions
-from hearth.search import EngineOutcome, SearxngClient, _late
+from hearth.search import SearxngClient
+from hearth.search.backend import SearxngBackend, late_outcome
+from hearth.search.forms import EngineOutcome
 from hearth.search.fusion import EngineList
 from hearth.search.output import render_search
 from hearth.search.parsing import RawResult, SearchPayload
@@ -48,7 +51,7 @@ def cases() -> Iterator[tuple[str, str, tuple[str, ...], int, int]]:
 
 def outcome(name: str, state: str, query: str, count: int) -> EngineOutcome:
     if state == "slow":
-        return _late(name, 1.35)
+        return late_outcome(name, 1.35)
     if state == "failed":
         return EngineOutcome(name, reason="ConnectError", connection_failed=True)
     if state in ("timeout", "suspended"):
@@ -63,10 +66,10 @@ def outcome(name: str, state: str, query: str, count: int) -> EngineOutcome:
     return EngineOutcome(name, SearchPayload(results=results))
 
 
-class Fixture(SearxngClient):
+class Fixture(SearxngBackend):
     outcomes: tuple[EngineOutcome, ...]
 
-    async def _ask_engines(
+    async def ask(
         self,
         query: str,
         options: SearchOptions,
@@ -102,11 +105,12 @@ async def snapshot(revision: str, header: bool) -> None:
                 "MCP health",
             )
         )
-    client = Fixture(model=lambda: None, transport=httpx.MockTransport(no_http))
+    backend = Fixture(SearchSettings(), transport=httpx.MockTransport(no_http))
+    client = SearxngClient(backend=backend, model=lambda: None)
     reads = Reads(SimpleNamespace(search=client), logging.getLogger(__name__))
     try:
         for name, query, states, count, limit in cases():
-            client.outcomes = tuple(
+            backend.outcomes = tuple(
                 outcome(e, s, query, count) for e, s in zip(ENGINES, states, strict=True)
             )
             options = SearchOptions(engines=",".join(ENGINES), max_results=limit)

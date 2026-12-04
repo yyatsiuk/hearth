@@ -12,9 +12,12 @@ changed on every run unless PYTHONHASHSEED was fixed.
 import ast
 import importlib
 import inspect
+import json
 import subprocess
 import sys
 from pathlib import Path
+
+from evals.ranking import official
 
 ROOT = Path(__file__).resolve().parents[2]
 _PATCHERS = {"patch", "setattr"}
@@ -122,20 +125,42 @@ def test_eval_overrides_accept_the_base_call() -> None:
 def test_scan_flags_a_missing_patch_target_and_a_short_override(tmp_path: Path) -> None:
     (tmp_path / "bad.py").write_text(
         "from unittest.mock import patch\n"
-        "from hearth.search import SearxngClient\n"
+        "from hearth.search.backend import SearxngBackend\n"
         "with patch('hearth.cli.no_such_name', 1): pass\n"
         "with patch('hearth.daemon.one_shot.reply_once', 1): pass\n"
-        "class Old(SearxngClient):\n"
-        "    async def _ask_engines(self, query, options, engines, on_answer=None):\n"
+        "class Old(SearxngBackend):\n"
+        "    async def ask(self, query, options, engines, on_answer=None):\n"
         "        return ()\n"
-        "class Fine(SearxngClient):\n"
-        "    async def _ask_engines(self, *args, **kwargs):\n"
+        "class Fine(SearxngBackend):\n"
+        "    async def ask(self, *args, **kwargs):\n"
         "        return ()\n"
     )
     assert unresolved_patch_targets(tmp_path) == ["bad.py:3 hearth.cli.no_such_name"]
     [problem] = incompatible_overrides(tmp_path)
-    assert problem.startswith("bad.py:6 Old._ask_engines:")
+    assert problem.startswith("bad.py:6 Old.ask:")
     assert "disabled" in problem and "deadline" in problem
+
+
+async def test_official_replay_takes_its_engines_from_the_capture(tmp_path: Path) -> None:
+    """A capture taken with the default engines names them itself; nothing asks SearXNG."""
+    query = "zoneinfo time zone support"
+    page = {"url": "https://docs.example.org/zoneinfo.html", "title": "zoneinfo", "snippet": query}
+    capture = {
+        "q": query,
+        "options": {},
+        "requested": ["one", "two"],
+        "engines": {"one": {"results": [page]}, "two": {"error": "ReadTimeout"}},
+    }
+    (tmp_path / "case.json").write_text(json.dumps(capture))
+    case = {"id": "case", "query": query, "pages": ["docs.example.org/zoneinfo.html"]}
+    output = tmp_path / "panel.json"
+
+    await official.run([case], tmp_path, output, None)
+
+    replayed = json.loads(output.read_text())["case"]
+    assert replayed["rank"] == 1
+    assert replayed["forms"] == [query]
+    assert replayed["text"].endswith("Engine health: one: ok; two: unresponsive (ReadTimeout)")
 
 
 def test_hidden_offers_register_in_the_same_order_for_every_hash_seed() -> None:
