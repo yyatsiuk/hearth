@@ -6,10 +6,11 @@ import httpx
 import pytest
 
 from hearth.config import SearchSettings
-from hearth.models import Document, SearchOptions, SearchResult
+from hearth.models import Document, EngineHealth, SearchOptions, SearchResult
 from hearth.search.client import SearxngClient
 from hearth.search.fusion import FusedResult
-from hearth.search.listing_filters import read_order, restrict_time
+from hearth.search.health import UNFILTERED_PREFIX, note_unfiltered
+from hearth.search.listing_filters import restrict_time
 from hearth.search.output import render_search
 from hearth.search.snippet_parts import WINDOW, split
 from tests.support.fake_engine import FakeEngine, page
@@ -217,33 +218,10 @@ async def test_an_engine_that_cannot_filter_by_date_is_asked_without_the_window(
     assert not only.error and only.results
 
 
-def test_page_reads_go_first_to_results_an_engine_that_applied_the_window_returned() -> None:
-    def made(name: str, engines: tuple[str, ...], engine_date: str | None = None) -> SearchResult:
-        return row(name, engine_date).model_copy(update={"engines": engines})
-
-    rows = (
-        made("old1", ("beta",)),
-        made("old2", ("beta",), "2019-05-02"),
-        made("both", ("beta", "alpha")),
-        made("dated", ("beta",), INSIDE),
-        made("filtered", ("alpha",)),
-    )
-    ordered = read_order(rows, "month", frozenset({"beta"}), today=TODAY)
-    # Window-filtered or engine-dated inside first, each group in rank order.
-    assert [r.title for r in ordered] == ["both", "dated", "filtered", "old1", "old2"]
-    # With no engine left unfiltered, the order is the rank order.
-    assert read_order(rows, "month", frozenset(), today=TODAY) == rows
-
-
-async def windowed_pair(
-    beta: list[str],
-    pages: dict[str, Document],
-    deep_results: int,
-    alpha: tuple[str, ...] = ("fresh",),
-):
+async def windowed_pair(beta: list[str], pages: dict[str, Document], deep_results: int):
     """A search over `alpha` (filters by date, returns the `alpha` pages) and `beta` (does not)."""
     base = "https://example.org/"
-    fresh = [base + n for n in alpha]
+    fresh = [base + "fresh"]
 
     def reply(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/config":
@@ -266,19 +244,6 @@ async def windowed_pair(
     return engine, reply_
 
 
-async def test_the_read_budget_goes_first_to_results_an_engine_that_filters_returned() -> None:
-    base = "https://example.org/"
-    old = [base + n for n in ("olda", "oldb", "oldc")]
-    engine, reply_ = await windowed_pair(
-        old, {u: page(u) for u in old}, deep_results=2, alpha=("fresha", "freshb")
-    )
-    # By rank alone the first beta page would take the second read.
-    assert sorted(engine.visited) == [base + "fresha", base + "freshb"]
-    assert [r.url for r in reply_.results[:2]] == [base + "fresha", base + "freshb"]
-    # Nothing was dropped for want of a read: the unread pages follow, unconfirmed.
-    assert sorted(r.url for r in reply_.results[2:]) == old
-
-
 async def test_an_old_page_from_an_engine_that_cannot_filter_is_dropped_once_read() -> None:
     stale = "https://example.org/stale"
     docs = {stale: page(stale, text=f"Published: {OUTSIDE}")}
@@ -294,3 +259,38 @@ def test_a_page_cannot_forge_the_time_window_line() -> None:
         result=SearchResult(title="t", url="https://example.org/x", snippet=forged), ranks=()
     )
     assert split(fused.listing().snippet).window == ""
+
+
+async def test_an_unfiltered_engine_that_failed_keeps_its_own_reason() -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/config":
+            return httpx.Response(200, json={"engines": ENGINES})
+        if request.url.params["engines"] == "beta":
+            return httpx.Response(500)
+        return httpx.Response(
+            200, json={"results": [{"url": "https://example.org/a", "title": "a"}]}
+        )
+
+    client = SearxngClient(transport=httpx.MockTransport(reply))
+    try:
+        windowed = await client.search("news", SearchOptions(time_range="week"))
+    finally:
+        await client.close()
+    by_name = {e.name: e for e in windowed.engines}
+    assert not by_name["beta"].ok
+    assert "asked without" not in (by_name["beta"].reason or "")
+    assert "asked without" not in render_search(windowed)
+
+
+def test_a_reason_an_engine_already_has_is_not_replaced_by_the_unfiltered_note() -> None:
+    health = (
+        EngineHealth(name="a", ok=True),
+        EngineHealth(name="b", ok=True, reason="slow; stopped waiting after 5 s"),
+        EngineHealth(name="c", ok=False, reason="suspended"),
+        EngineHealth(name="d", ok=True),
+    )
+    noted = {e.name: e for e in note_unfiltered(health, frozenset({"a", "b", "c"}))}
+    assert noted["a"].reason == UNFILTERED_PREFIX + "it cannot filter by date"
+    assert noted["b"].reason == "slow; stopped waiting after 5 s"
+    assert noted["c"].reason == "suspended" and not noted["c"].ok
+    assert noted["d"].reason is None  # asked with the window: no note

@@ -252,7 +252,6 @@ class SearxngClient:
             comparison_candidates=comparison_candidates,
             additional=additional,
             disabled=disabled,
-            unfiltered=unfiltered,
         )
 
     async def batch_search(

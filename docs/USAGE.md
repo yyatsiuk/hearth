@@ -381,8 +381,7 @@ a date that overlaps the window's edge, follow them in the same order, each with
 date was not confirmed on the page (and the search engine's own date, when that falls inside the
 window). Only a page date outside the window removes a result, and the warnings count each group.
 Engines that cannot filter by date are asked without the window, and their health line says
-so. The page reads that date the results go first to results an engine that did apply the
-window returned.
+so; hearth checks the page dates itself, in rank order.
 `--lang` takes a language code such as `uk` or `de-DE`, or `all`. Unset, an ASCII query gets
 the engines' default language (English) and any other query all languages. On
 `batch-search`, `--categories` takes a comma-separated list of engine categories (`general`

@@ -118,37 +118,6 @@ def restrict_time(
     )
 
 
-def read_order(
-    results: tuple[SearchResult, ...],
-    window: TimeRange,
-    unfiltered: frozenset[str],
-    *,
-    today: date | None = None,
-) -> tuple[SearchResult, ...]:
-    """The order in which a time window spends its page reads: those most likely to confirm a date.
-
-    First the results that an engine which applied the window returned, or that carry an
-    engine date wholly inside it; then every other result. Each group keeps its rank order.
-    Engines asked without the window (they cannot filter) supply old pages as readily as new
-    ones, and their good ranks would otherwise take the whole read budget.
-    """
-    if not unfiltered:
-        return results
-    end = today or datetime.now(UTC).date()
-    start = window_start(window, end)
-
-    def promising(result: SearchResult) -> bool:
-        if any(engine not in unfiltered for engine in result.engines):
-            return True
-        stated = stated_period(result.engine_date) if result.engine_date else None
-        return bool(stated and start <= stated.first and stated.last <= end)
-
-    return (
-        *(r for r in results if promising(r)),
-        *(r for r in results if not promising(r)),
-    )
-
-
 def _unconfirmed(result: SearchResult, start: date, end: date) -> SearchResult:
     """The result, unchanged but for one line: its date was not confirmed on the page.
 
