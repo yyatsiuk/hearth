@@ -22,7 +22,6 @@ def install_changed() -> bool:
 
 def _hold_packaged_inputs() -> None:
     declarations()
-    registry.loaded()  # Which optional tools this installation can list.
     hold_layouts()  # Used by Settings and when rendering a recovered shop page.
 
 
@@ -37,6 +36,7 @@ def hold_catalog() -> None:
 
 
 def _load_discovery() -> None:
+    registry.loaded()
     _hold_packaged_inputs()
     from hearth.daemon.client import catalog_once  # noqa: F401, PLC0415
 
@@ -86,11 +86,10 @@ class SessionBuild:
                 worker.shutdown(wait=False)
             return self._future
 
-    async def can_list_from_daemon(self) -> bool:
-        # The socket path may exist immediately after initialize. Never run a newly
-        # imported catalog transport until it has passed its own identity check.
+    async def discovery_ready(self) -> bool:
+        # Both the optional registrations and the catalog transport need a verified load.
         load = self.start()
-        if load.done():
-            return load.result() != "outdated"
+        if load.done() and load.result() == "outdated":
+            return False
         assert self._discovery is not None  # Both stages were submitted together.
-        return await asyncio.shield(asyncio.wrap_future(self._discovery)) != "outdated"
+        return await asyncio.shield(asyncio.wrap_future(self._discovery)) == "whole"

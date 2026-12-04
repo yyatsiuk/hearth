@@ -224,7 +224,8 @@ async def test_update_between_initialize_and_initialized(
             "class Declarations(Frozen):",
             'class Declarations(Frozen):\n    edition: str = "old"',
         )
-        # The new install also omits the optional offer package. The original list is held.
+        # Only built-in definitions are guaranteed. The optional registration can disappear
+        # before discovery starts, while the packaged declarations are already held.
         (install / "hearth/offers").rename(install / "removed-offers")
         await session.send("notifications/initialized")
         expected = f"Hearth could not complete this request: {SessionOutdated()}"
@@ -233,7 +234,10 @@ async def test_update_between_initialize_and_initialized(
             result = await session.request("tools/call", name=name, arguments={})
             assert [part["text"] for part in result["content"]] == [expected], name
         listing = await session.request("tools/list")
-        assert {tool["name"] for tool in listing["tools"]} == names
+        by_name = {tool["name"]: tool for tool in listing["tools"]}
+        assert by_name.keys() <= names
+        assert [by_name[tool["name"]] for tool in data["builtins"]] == data["builtins"]
+        assert "No module named" not in json.dumps(listing)
         run_dir = Path(env["HEARTH_HOME"]) / "run"
         assert not await asyncio.to_thread(lambda: list(run_dir.glob("*.sock")))
 

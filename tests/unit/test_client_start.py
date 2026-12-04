@@ -114,9 +114,12 @@ def test_sending_a_cli_request_does_not_load_the_readers(args: tuple[str, ...]) 
     _check_client(_modules_after(_WIRE + _CLI + "\nassert len(sent) == 1", *args), 66, "mcp")
 
 
-def test_the_mcp_server_starts_without_the_readers() -> None:
+def test_the_mcp_handshake_holds_data_without_loading_the_clients() -> None:
+    modules = _modules_after("from hearth.mcp.server import hold_catalog\nhold_catalog()")
+    unwanted = {"httpx", "typer", "hearth.offers"} & modules
+    assert not unwanted, sorted(unwanted)
     _check_client(
-        _modules_after("import hearth.mcp.server"),
+        modules,
         32,
         "httpx",
         "hearth.offers.cars",

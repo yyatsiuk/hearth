@@ -60,12 +60,13 @@ def _configured(tool: Tool, data: Declarations, settings: Settings | None) -> To
 
 
 @cache
-def packaged_catalog(tool_set: ToolSet) -> ToolCatalog:
+def packaged_catalog(tool_set: ToolSet, *, include_optional: bool = True) -> ToolCatalog:
     data = declarations()
     names = listed(tool_set)
+    registrations = registry.loaded().tools if include_optional else ()
     optional = tuple(
         data.optional.get(entry.name) or entry.definition()
-        for entry in registry.loaded().tools
+        for entry in registrations
         if names is None or entry.name in names
     )
     tools = tuple(

@@ -47,24 +47,24 @@ class _Server(MCPServer[None]):
         self._lowlevel_server.instructions = instructions(tool_set)
 
     async def list_tools(self) -> list[Tool]:
-        session_build.start()
+        ready = await session_build.discovery_ready()
         try:
-            return await self._list_tools()
+            return await self._list_tools(ready)
         except ImportError:
             if install_changed():
                 raise MCPError(code=INTERNAL_ERROR, message=_OUTDATED) from None
             raise
 
-    async def _list_tools(self) -> list[Tool]:
+    async def _list_tools(self, ready: bool) -> list[Tool]:
         try:
-            if paths().socket.exists() and await session_build.can_list_from_daemon():
+            if ready and paths().socket.exists():
                 # A list may query a running daemon but never starts one.
                 from hearth.daemon.client import catalog_once  # noqa: PLC0415
 
                 return self._listed(await catalog_once(self._tool_set))
         except (DaemonUnavailable, ServiceError, ValueError, OSError):
             pass  # Invalid daemon definitions also fall back to this build's catalog.
-        return self._listed(packaged_catalog(self._tool_set))
+        return self._listed(packaged_catalog(self._tool_set, include_optional=ready))
 
     def _listed(self, catalog: ToolCatalog) -> list[Tool]:
         tools = [Tool.model_validate(item) for item in catalog.tools]
