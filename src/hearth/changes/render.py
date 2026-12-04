@@ -14,7 +14,7 @@ from hearth.changes.models import ECOSYSTEM_NAMES, ChangesReport, Release
 from hearth.changes.notes import blocks, rendered_chars, split_downloads
 from hearth.changes.target import DEFAULT_MAX_CHARS, MAX_MAX_CHARS, check_max_chars
 from hearth.changes.versions import drop_superseded, release_kind
-from hearth.output.document import _delimiters, _line
+from hearth.output.reply_text import _delimiters, _line
 
 type Surface = Literal["cli", "mcp"]
 _LABEL = "release notes"

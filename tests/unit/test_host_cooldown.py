@@ -26,7 +26,7 @@ from hearth.engine.adapters import github, official, official_urls
 from hearth.engine.challenge.guard import NetworkGuard
 from hearth.engine.direct.client import DirectClient
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
-from hearth.output import document as document_output
+from hearth.output.document import status as document_output
 from hearth.output.render import render_batch, render_document, render_search
 from hearth.policy.gate import PolicyGate
 from hearth.tools.requests import BatchRequest

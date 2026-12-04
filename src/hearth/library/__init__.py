@@ -8,7 +8,7 @@ from pathlib import Path
 from hearth.config import LibrarySettings
 from hearth.library.index import Hit, LibraryIndex, SearchHits
 from hearth.library.layout import Mirror, current, enforce_budget, pinned, prune, write_guide
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 from hearth.tools.caller import words
 
 

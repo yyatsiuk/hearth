@@ -7,7 +7,7 @@ from hearth.offers.cars.contracts import CarQuery, Report
 from hearth.offers.cars.marketplaces.summary import source_lines
 from hearth.offers.cars.model_variants import base_note
 from hearth.offers.cars.render_text import _text
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 
 
 def summary_reply(report: Report, q: CarQuery) -> str:

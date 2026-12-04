@@ -158,7 +158,7 @@ async def run(cases: list[dict[str, Any]], pools: Path, output: Path, table: Pat
             urls = [r.url for r in reply.results]
             rank = next((i for i, url in enumerate(urls, 1) if matches(url, case["pages"])), None)
             # A fixed delimiter nonce makes the displayed text byte-comparable across replays.
-            with patch("hearth.output.document.secrets.token_hex", return_value="0" * 32):
+            with patch("hearth.output.reply_text.secrets.token_hex", return_value="0" * 32):
                 rendered = render_search(reply)
             panel[label] = {
                 "rank": rank,

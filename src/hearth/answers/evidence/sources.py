@@ -41,7 +41,8 @@ from hearth.engine.archive.wayback import snapshot_of
 from hearth.engine.content import word_count
 from hearth.engine.document.empty_app import WARNING as EMPTY_APP
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
-from hearth.output.document import _line, _source, archive_label, cache_age
+from hearth.output.document.status import _source, archive_label, cache_age
+from hearth.output.reply_text import _line
 from hearth.output.sections import fence_after_line
 from hearth.policy.host_pause import pause_receipt
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
