@@ -41,7 +41,9 @@ def cli_parity(query: CarQuery, expected: Report, *, reply_once: ReplyAdapter) -
     """Invoke the real CLI, patching only the socket adapter to a local fixture handler."""
     runner = CliRunner()
     args = cli_args(query)
-    with patch("hearth.cli.reply_once", reply_once):
+    # The command line imports `reply_once` inside its function, so the name is looked up
+    # on `hearth.daemon.one_shot` at call time; that is where the patch must go.
+    with patch("hearth.daemon.one_shot.reply_once", reply_once):
         text = runner.invoke(app, args)
         normalized = runner.invoke(app, [*args, "--json"])
     if text.exit_code or normalized.exit_code:
@@ -57,7 +59,8 @@ def cli_parity(query: CarQuery, expected: Report, *, reply_once: ReplyAdapter) -
 
 async def mcp_parity(query: CarQuery, expected: Report, *, reply_once: ReplyAdapter) -> None:
     """Invoke the real MCP server entry point with the same fixture reply adapter."""
-    with patch("hearth.mcp.server.reply_once", reply_once):
+    # Same deferred import inside `_Server._reply`.
+    with patch("hearth.daemon.one_shot.reply_once", reply_once):
         result = await server.call_tool(
             "offers", query.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
         )
