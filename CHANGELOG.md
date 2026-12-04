@@ -13,7 +13,7 @@ minor release ([what stays compatible](README.md#compatibility)).
 ### Fixed
 
 - Date-filtered search results distinguish a page read without a usable date, a page left
-  unread within the search limits, and a failed read. The warning counts each outcome.
+  unread within the search limits, and a failed read. The warning counts the shown rows in each group and the pages dropped.
 - Page dates recognize list markers and emphasis before existing date labels and preserve
   the stated precision of a year followed by a month name and optional day.
 - A read whose browser tab or session disappears tries once on a fresh tab.

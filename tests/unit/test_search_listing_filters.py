@@ -126,7 +126,7 @@ def test_related_story_datelines_do_not_date_the_article() -> None:
             update={"title": row.title, "meta": meta}
         )
         kept, outside = restrict_time((row,), "month", {url: doc}, today=date(2026, 12, 1))
-        notes = window_notes(kept, outside, "month", len(kept), today=date(2026, 12, 1))
+        notes = window_notes(kept, outside, "month", today=date(2026, 12, 1))
         # A sidebar date never dates the page: a page dated outside is dropped, any other
         # is kept after the dated ones with its date unconfirmed and never labelled.
         assert len(notes) == 1

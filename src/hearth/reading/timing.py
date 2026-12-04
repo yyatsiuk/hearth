@@ -1,7 +1,7 @@
 """Monotonic timing for the reader queue and requests made to the site."""
 
 import time
-from asyncio import CancelledError, get_running_loop
+from asyncio import CancelledError, Timeout, get_running_loop
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -73,6 +73,7 @@ class Span:
 class ReadTiming:
     def __init__(self, *, call_deadline: float | None = None) -> None:
         self.call_deadline = call_deadline
+        self.page_timeout: Timeout | None = None
         self.retained_document: Document | None = None
         self.retain_refusal: Callable[[Document], None] | None = None
         self.started_at = time.monotonic()

@@ -91,7 +91,7 @@ class Listing:
             query=query,
             results=results,
             engines=comparison.health(reports),
-            window_check=window_check,
+            window_check=(*window_check, len(warnings)) if window_check else None,
             warnings=(*warnings, *notes),
         )
 
@@ -142,7 +142,7 @@ class Listing:
             engines=health,
             requested_results=options.max_results,
             warnings=(*dropped_note, *unread, *warnings),
-            window_check=window_check,
+            window_check=(*window_check, len(dropped_note)) if window_check else None,
             topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
         )
 
@@ -180,7 +180,7 @@ class Listing:
             rows,
             options.time_range,
             reads.documents if reads is not None else None,
-            gaps=reads.gaps if reads is not None else None,
+            date_gaps=reads.date_gaps if reads is not None else None,
             today=today,
         )
         return kept, (options.time_range, today, outside)

@@ -9,7 +9,7 @@ import asyncio
 import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
@@ -17,7 +17,7 @@ from hearth.ports import ScrapeEngine
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
-from hearth.search.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined
+from hearth.search.snippet_parts import DATES, FAILED, PASSAGE_CHARS, UNREAD, SnippetParts, joined
 from hearth.temporal import document_period, permalink_day, requested_period, search_dates
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ _LOCAL_ERRORS = frozenset({"egress_unavailable"})
 class DeepReads:
     documents: Mapping[str, Document]
     gaps: Mapping[str, str]
+    date_gaps: Mapping[str, str] = field(default_factory=dict)
 
 
 async def _read_one(
@@ -70,25 +71,30 @@ async def read_pages(
         # The engine enforces the same deadline itself; the margin lets it report a timeout.
         await asyncio.wait(tasks.values(), timeout=timeout_s + 1.0)
     finally:
-        for task in tasks.values():
+        cancelled = set()
+        for url, task in tasks.items():
             if not task.done():
                 task.cancel()
+                cancelled.add(url)
         await asyncio.gather(*tasks.values(), return_exceptions=True)
-    return _collected(tasks, timings)
+    return _collected(tasks, timings, cancelled)
 
 
 def _collected(
     tasks: Mapping[str, asyncio.Task[Document]],
     timings: Mapping[str, ReadTiming],
+    cancelled: set[str],
 ) -> DeepReads:
-    documents, gaps = {}, {}
+    documents, gaps, date_gaps = {}, {}, {}
     for url, task in tasks.items():
         timing = timings[url]
+        if url in cancelled or (timing.page_timeout is not None and timing.page_timeout.expired()):
+            date_gaps[url] = UNREAD
+        elif task.cancelled() or task.exception() is not None:
+            date_gaps[url] = FAILED
         if task.cancelled():
             gaps[url] = _deadline_gap(timing)
         elif (failure := task.exception()) is not None:
-            if not isinstance(failure, TimeoutError):
-                gaps[url] = "read_failed"
             logger.warning(
                 {
                     "operation": "search",
@@ -98,14 +104,14 @@ def _collected(
             )
         else:
             document = documents[url] = task.result()
-            if timed_out(document):
+            if _timed_out(document):
                 gaps[url] = _deadline_gap(timing)
             elif document.block and document.block.kind in _PASSING_BLOCKS:
                 gaps[url] = "rate_limited"
-    return DeepReads(documents, gaps)
+    return DeepReads(documents, gaps, date_gaps)
 
 
-def timed_out(document: Document) -> bool:
+def _timed_out(document: Document) -> bool:
     error = (document.error or "").lower()
     return document.status == "error" and (
         (document.block is not None and document.block.kind == "timeout")
@@ -132,7 +138,7 @@ def page_text(document: Document) -> PageText | None:
     error = document.error or ""
     # A site API that is out of quota or slow fails the same way for every page it serves.
     if document.status == "error" and (
-        timed_out(document) or kind in _LOCAL_ERRORS or error.startswith("Adapter ")
+        _timed_out(document) or kind in _LOCAL_ERRORS or error.startswith("Adapter ")
     ):
         return None
     if document.status != "ok" or document.stats.words < READABLE_WORDS:
@@ -216,7 +222,7 @@ def annotate(
         page = pages.get(result.url)
         if page is None:
             reason = reads.gaps.get(result.url)
-            if reason and reason not in {"rate_limited", "read_failed"}:
+            if reason and reason != "rate_limited":
                 annotated.append(
                     result.model_copy(update={"page": PageRead(status="error", reason=reason)})
                 )

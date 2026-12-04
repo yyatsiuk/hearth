@@ -169,16 +169,14 @@ async def test_refused_or_errored_read_label(outcome: str) -> None:
             )
 
     reply = await search(Reader(), 1, 1, time_range="week")
-    if outcome == "timeout_exception":
-        assert reply.results[0].snippet == UNREAD
-        assert reply.warnings == ("1 page was not read within the search limits.",)
-    else:
-        assert reply.results[0].snippet == FAILED
-        assert reply.warnings == ("1 page read failed.",)
+    assert reply.results[0].snippet == FAILED
+    assert reply.warnings == ("1 page read failed.",)
 
 
 @pytest.mark.parametrize("line", [READ, UNREAD, FAILED])
-@pytest.mark.parametrize("extra", [" More text", " line.", "; unknown suffix.", "\nother words"])
+@pytest.mark.parametrize(
+    "extra", [". More text", " More text", " line.", "; unknown suffix.", "\nother words"]
+)
 def test_label_lookalike_is_ordinary_text(line: str, extra: str) -> None:
     text = "Source quote\n" + line.removesuffix(".") + extra
     assert split(text).quote == text
@@ -226,12 +224,11 @@ def test_window_warning_counts_all_five_states_once() -> None:
         SearchResult(url=url(i), title="News", snippet=text)
         for i, text in enumerate(["", READ, FAILED, FAILED, UNREAD, UNREAD])
     )
-    assert window_notes(rows, 2, "day", 8, today=date(2026, 12, 4)) == (
+    assert window_notes(rows, 2, "day", today=date(2026, 12, 4)) == (
         "1 result has a page date inside 2026-12-03 to 2026-12-04 UTC. "
         "1 result could not be dated and follows it. "
         "2 results were dropped for a page date outside 2026-12-03 to 2026-12-04 UTC. "
-        "2 pages were not read within the search limits. 2 page reads failed. "
-        "6 of 8 requested pages returned.",
+        "2 pages were not read within the search limits. 2 page reads failed.",
     )
 
 
@@ -250,11 +247,21 @@ async def test_trimmed_batch_counts_only_returned_rows(monkeypatch) -> None:
     result = await search(FakeEngine({url(0): page(url(0))}), 2, 2, time_range="week")
     too_long = result.results[1].model_copy(update={"url": url(1) + "x" * 8200})
     monkeypatch.setattr(budget, "QUERY_BUDGET_BYTES", 5000)
+    site_note = "1 result from another site was dropped for site:example.org."
     short = budget.bound_batch_response(
-        result.model_copy(update={"results": (result.results[0], too_long)})
+        result.model_copy(
+            update={
+                "results": (result.results[0], too_long),
+                "warnings": (site_note, *result.warnings),
+            }
+        )
     )
     assert [r.url for r in short.results] == [url(0)]
-    assert short.warnings[0] == "1 result could not be dated."
+    assert short.warnings == (
+        site_note,
+        "1 result could not be dated.",
+        "Search results and documents truncated or omitted to fit the batch response budget.",
+    )
 
 
 def test_site_match_reads_the_topic_before_the_verdict() -> None:

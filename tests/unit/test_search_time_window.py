@@ -12,7 +12,7 @@ from hearth.search.fusion import FusedResult
 from hearth.search.health import UNFILTERED_PREFIX, note_unfiltered
 from hearth.search.listing_filters import restrict_time, window_notes
 from hearth.search.output import render_search
-from hearth.search.snippet_parts import UNDATED, UNREAD, WINDOW, split
+from hearth.search.snippet_parts import FAILED, UNDATED, UNREAD, WINDOW, split
 from tests.support.fake_engine import FakeEngine, page
 
 TODAY = date(2026, 12, 3)
@@ -47,7 +47,7 @@ def run(
     kept, outside = restrict_time(
         tuple(rows), "month", {d.url: d for d in docs.values()}, today=TODAY
     )
-    return kept, window_notes(kept, outside, "month", len(kept), today=TODAY)
+    return kept, window_notes(kept, outside, "month", today=TODAY)
 
 
 def test_every_state_of_a_result_under_a_window() -> None:
@@ -70,7 +70,7 @@ def test_every_state_of_a_result_under_a_window() -> None:
     assert [r.title for r in results] == ["inside", "unread", "failed", "nodate", "straddle"]
     assert results[0].published == INSIDE
     assert all(r.published is None for r in results[1:])
-    labels = [UNREAD, UNREAD, UNDATED, UNDATED]
+    labels = [UNREAD, FAILED, UNDATED, UNDATED]
     for result, label in zip(results[1:], labels, strict=True):
         assert split(result.snippet).window == label + "."
         assert result.snippet.startswith("An engine quote.\n" + WINDOW)
@@ -78,7 +78,7 @@ def test_every_state_of_a_result_under_a_window() -> None:
         "1 result has a page date inside 2026-11-03 to 2026-12-03 UTC. "
         "2 results could not be dated and follow it. "
         "1 result was dropped for a page date outside 2026-11-03 to 2026-12-03 UTC. "
-        "2 pages were not read within the search limits.",
+        "1 page was not read within the search limits. 1 page read failed.",
     )
 
 

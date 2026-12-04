@@ -9,8 +9,6 @@ from locale import locale_alias
 from urllib.parse import urlsplit
 
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
-from hearth.search.deep import timed_out
-from hearth.search.health import returned_count
 from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, split
 from hearth.temporal import search_dates, stated_period
@@ -81,7 +79,7 @@ def restrict_time(
     window: TimeRange,
     documents: Mapping[str, Document] | None,
     *,
-    gaps: Mapping[str, str] | None = None,
+    date_gaps: Mapping[str, str] | None = None,
     today: date | None = None,
 ) -> tuple[tuple[SearchResult, ...], int]:
     """Keep confirmed pages first and all other surviving rows in their original order."""
@@ -97,7 +95,7 @@ def restrict_time(
         if dated and (dated.period.first > end or dated.period.last < start):
             outside += 1
         elif dated is None or dated.period.first < start or dated.period.last > end:
-            label = UNDATED if documents is None else _label(doc, (gaps or {}).get(result.url))
+            label = UNDATED if documents is None else (date_gaps or {}).get(result.url, _label(doc))
             unconfirmed.append(_unconfirmed(result, label, start, end))
         elif dated.kind == "Published":
             inside.append(result.model_copy(update={"published": dated.period.label}))
@@ -110,10 +108,8 @@ def restrict_time(
     return (*inside, *unconfirmed), outside
 
 
-def _label(doc: Document | None, gap: str | None) -> str:
-    if gap == "read_failed":
-        return FAILED
-    if doc is None or timed_out(doc):
+def _label(doc: Document | None) -> str:
+    if doc is None:
         return UNREAD
     return UNDATED if doc.ok else FAILED
 
@@ -122,7 +118,6 @@ def window_notes(
     shown: tuple[SearchResult, ...],
     outside: int,
     window: TimeRange,
-    limit: int,
     *,
     today: date | None = None,
 ) -> tuple[str, ...]:
@@ -138,8 +133,6 @@ def window_notes(
     if failed:
         noun = "page read" if failed == 1 else "page reads"
         notes.append(f"{failed} {noun} failed.")
-    if outside and len(shown) < limit:
-        notes.append(returned_count(len(shown), limit) + ".")
     return (" ".join(notes),) if notes else ()
 
 
@@ -176,13 +169,17 @@ def final_filter_notes(response: SearchResponse, options: SearchOptions) -> Sear
     if options.time_range and (
         response.window_check is not None or any(r.published for r in response.results)
     ):
-        window, day, dropped = response.window_check or (
+        window, day, dropped, position = response.window_check or (
             options.time_range,
             datetime.now(UTC).date(),
             0,
+            0,
         )
-        notes = window_notes(response.results, dropped, window, options.max_results, today=day)
-        response = response.model_copy(update={"warnings": (*notes, *response.warnings)})
+        notes = window_notes(response.results, dropped, window, today=day)
+        warnings = response.warnings
+        response = response.model_copy(
+            update={"warnings": (*warnings[:position], *notes, *warnings[position:])}
+        )
     if response.results or not any(e.ok for e in response.engines):
         return response
     site = site_filter(response.query, options.site)

@@ -112,11 +112,10 @@ def _short_listings(response: SearchResponse) -> tuple[SearchResult, ...]:
 def _budget_notes(response: SearchResponse, shown: tuple[SearchResult, ...]) -> tuple[str, ...]:
     notes = response.warnings
     if response.window_check is not None and len(shown) != len(response.results):
-        window, day, dropped = response.window_check
-        limit = response.requested_results or len(response.results)
-        old = window_notes(response.results, dropped, window, limit, today=day)
-        fresh = window_notes(shown, dropped, window, limit, today=day)
-        notes = (*fresh, *(w for w in notes if w not in old))
+        window, day, dropped, _ = response.window_check
+        old = window_notes(response.results, dropped, window, today=day)
+        fresh = window_notes(shown, dropped, window, today=day)
+        notes = tuple(line for w in notes for line in (fresh if w in old else (w,)))
     return (
         *(w[:300] for w in notes[:10]),
         "Search results and documents truncated or omitted to fit the batch response budget.",
