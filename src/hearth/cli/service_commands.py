@@ -126,11 +126,20 @@ def doctor(
 
 
 @app.command()
-def stats(days: Annotated[int, typer.Option(min=1)] = 7) -> None:
+def stats(
+    days: Annotated[int, typer.Option(min=1)] = 7,
+    hosts: Annotated[
+        int,
+        typer.Option(
+            min=0, help="Hosts with a failed or refused read to list; 0 lists every host."
+        ),
+    ] = 15,
+) -> None:
     """Summarise recent requests from the rotated daemon logs."""
-    from hearth.daemon.stats import collect_stats, render_stats  # noqa: PLC0415
+    from hearth.daemon.stats import collect_stats  # noqa: PLC0415
+    from hearth.daemon.stats_report import render_stats  # noqa: PLC0415
 
-    typer.echo(_guard(lambda: render_stats(asyncio.run(collect_stats(days=days)))))
+    typer.echo(_guard(lambda: render_stats(asyncio.run(collect_stats(days=days)), hosts=hosts)))
 
 
 @app.command()
