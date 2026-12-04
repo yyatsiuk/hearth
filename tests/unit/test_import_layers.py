@@ -19,10 +19,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # A: Root values, release contracts, configuration, ports, and tool contracts.
 # B: Output leaves, storage, policy, egress, and read bookkeeping.
-# C: Pure release, archive, table, snapshot, extraction and detection logic.
+# C: Snapshot capture over CDP, and pure release, archive, table, extraction and detection logic.
 # D: Reader implementations, adapters, and fetch orchestration.
 # E: Composed document and batch replies, search, answers, and other application services.
-# F: Daemon, optional offer registration and handlers, installation, and evaluations.
+# F: Daemon, optional offer registration and handlers, installation, and evaluations. Also
+#    `tools.errors`: it words the daemon's lifecycle errors for the front doors, and keeps the
+#    import path that sessions opened before an update load it from.
 # G: CLI and MCP entry points, including the command lines owned by feature packages.
 LAYERS = {
     "A": (

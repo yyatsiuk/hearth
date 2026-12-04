@@ -150,7 +150,7 @@ class EvidenceSparesSettings(TuningSection):
     A read that ends without a usable reading gives its place to the next result, and a page
     with nothing in hand after `after_s` and no plain reading to come gets the next result
     read beside it as a spare; the call returns once it holds `pages` readings. Only a client
-    that says it quotes every reading gets spares (`daemon/schemas.SPARES_HEADER`); a call
+    that says it quotes every reading gets spares (`tools/requests.SPARES_HEADER`); a call
     without it reads the first `pages`. Host admission and pacing apply to spares.
     """
 
@@ -178,7 +178,7 @@ class EvidenceEnoughSettings(TuningSection):
     The call returns once it holds `readings` usable readings and its first results
     (`[evidence_spares] keep_first`) have ended; the results not read by then speak through
     their search snippets. Only a client that says it renders such a reply gets this
-    (`daemon/schemas.ENOUGH_HEADER`); a call without it returns at `pages` readings.
+    (`tools/requests.ENOUGH_HEADER`); a call without it returns at `pages` readings.
     """
 
     readings: int = Field(default=3, ge=1, le=5)
