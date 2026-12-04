@@ -12,6 +12,8 @@ uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk
 uv tool upgrade --compile-bytecode hearth-reader && hearth setup   # later, to apply an update
 ```
 
+After a package-only upgrade, run `hearth doctor` to see whether `hearth setup` is needed to refresh search settings.
+
 Setup checks the reader, starts search if Docker is available, and offers to register
 hearth with the agents it finds. Use `hearth setup --dry-run` to see the files and commands
 without changing anything, and `hearth setup --quick` to check the search service without

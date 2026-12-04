@@ -98,8 +98,10 @@ run the following with the project name printed by setup in place of `PROJECT`.
 (cd "${HEARTH_HOME:-$HOME/.hearth}/search" && docker compose -p PROJECT stop)
 ```
 
-To update, run `uv tool upgrade --compile-bytecode hearth-reader && hearth setup`. Linux (Debian) works with
-limits and is not tested in CI ([Compatibility](#compatibility)). Windows is unsupported. If something fails, run `hearth doctor`, then see
+To update the package and its search service, run `uv tool upgrade --compile-bytecode hearth-reader && hearth setup`.
+After a package-only upgrade, run `hearth doctor` to see whether `hearth setup` is needed to refresh search settings.
+Linux (Debian) works with limits and is not tested in CI ([Compatibility](#compatibility)). Windows is unsupported.
+If something fails, run `hearth doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 Run `hearth reads` to see which sites agents read and the UTC time span on record.

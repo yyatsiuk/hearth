@@ -91,16 +91,27 @@ def _saved_port(path: Path) -> int | None:
     return _port(ports[0].decode("ascii", errors="replace"))
 
 
-def _asset(directory: Path, name: str, disabled: tuple[str, ...] = ()) -> Asset:
-    content = files("hearth.setup").joinpath("data", *name.split("/")).read_bytes()
-    if disabled and name == "searxng/settings.yml":
+def search_settings_content(disabled: tuple[str, ...]) -> bytes:
+    content = files("hearth.setup").joinpath("data", "searxng", "settings.yml").read_bytes()
+    if disabled:
         # keep_only limits built-ins; an explicit engine definition can add one back.
         settings = yaml.safe_load(content)
         inventory = settings["use_default_settings"]["engines"]
         inventory["keep_only"] = [e for e in inventory["keep_only"] if e not in disabled]
         settings["engines"] = [e for e in settings["engines"] if e["name"] not in disabled]
         content = yaml.safe_dump(settings, sort_keys=False, allow_unicode=True).encode()
-    path = directory / name
+    return content
+
+
+def settings_stamp(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def search_project(directory: Path) -> str:
+    return "hearth-" + hashlib.sha256(os.fsencode(directory)).hexdigest()[:12]
+
+
+def _asset(path: Path, content: bytes) -> Asset:
     _managed_file(path)
     if not path.exists():
         return Asset(path, content, "Create")
@@ -164,13 +175,15 @@ def plan_search(
             raise ValueError(f"Set search.searxng_url to {expected} in {config} and rerun setup.")
     disabled = search.disabled_engines if disabled_engines is None else disabled_engines
     assets = (
-        _asset(directory, "compose.yaml"),
-        _asset(directory, "searxng/settings.yml", disabled),
+        _asset(
+            directory / "compose.yaml",
+            files("hearth.setup").joinpath("data", "compose.yaml").read_bytes(),
+        ),
+        _asset(directory / "searxng/settings.yml", search_settings_content(disabled)),
     )
-    project = "hearth-" + hashlib.sha256(os.fsencode(directory)).hexdigest()[:12]
     return SearchPlan(
         directory,
-        project,
+        search_project(directory),
         port,
         assets,
         saved is None,
