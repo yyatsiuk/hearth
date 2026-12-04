@@ -1,4 +1,4 @@
-"""Per-scrape active time: bulk admission waits pause, network and parsing do not."""
+"""Per-scrape active time: admission waits can pause, network and parsing do not."""
 
 from __future__ import annotations
 
@@ -8,10 +8,11 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar, Token
 from types import TracebackType
 
+from hearth.models import READ_WALL_S, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.reading.timing import ReadTiming, host_wait_deadline, timing_scope
-from hearth.request_context import standing_in
+from hearth.request_context import current_job, glancing, standing_in
 
 current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
 
@@ -23,6 +24,7 @@ class RequestBudget:
         *,
         exclude_queue: bool,
         ceiling_s: float | None = None,
+        wall_deadline: float | None = None,
         probe: bool = False,
         deadline_bound: bool = False,
     ) -> None:
@@ -34,7 +36,6 @@ class RequestBudget:
         self._deadline_bound = deadline_bound
         # Set on every enclosing budget when such work ran out (lost_to_deadline).
         self.lost_optional = False
-        self._timeout = asyncio.timeout(seconds)
         self._parent = current_budget.get()
         self.timing: ReadTiming = (
             self._parent.timing if self._parent else timing_scope.get() or ReadTiming()
@@ -43,19 +44,56 @@ class RequestBudget:
         self._remaining = seconds
         self._paused = 0
         self._started = asyncio.get_running_loop().time()
+        self.wall_deadline: float | None = wall_deadline
+        if self._parent is not None and self._parent.wall_deadline is not None:
+            self.wall_deadline = (
+                self._parent._bounded(wall_deadline)
+                if wall_deadline is not None
+                else self._parent.wall_deadline
+            )
+        self._timeout = asyncio.timeout_at(self._bounded(self._started + seconds))
         self._queue_s = 0.0
         self._queue_start = 0.0
         self._ceiling_s = ceiling_s
 
+    @classmethod
+    def for_page(cls, options: ScrapeOptions) -> RequestBudget:
+        job = current_job.get()
+        ceiling = options.timeout_s or READ_WALL_S
+        if job == "scrape" and not glancing.get() and standing_in.get() is None:
+            end = asyncio.get_running_loop().time() + ceiling
+            if (timing := timing_scope.get()) and timing.call_deadline is not None:
+                end = min(timing.call_deadline, end)
+            return cls(options.budget_s, exclude_queue=True, ceiling_s=ceiling, wall_deadline=end)
+        # Batch and crawl pause while queued. Evidence retains its enclosing call's deadline.
+        bulk = job in {"crawl", "batch"} and standing_in.get() is None
+        return cls(options.budget_s, exclude_queue=bulk, ceiling_s=ceiling)
+
+    def _bounded(self, when: float) -> float:
+        return min(when, self.wall_deadline) if self.wall_deadline is not None else when
+
+    def check_wall(self) -> None:
+        # A permit and the timer can become ready on the same event-loop turn.
+        if (
+            self.wall_deadline is not None
+            and asyncio.get_running_loop().time() >= self.wall_deadline
+        ):
+            raise TimeoutError("Read timed out")
+
     @property
     def deadline(self) -> float:
-        return self._timeout.when() or asyncio.get_running_loop().time() + self._remaining
+        when = self._timeout.when()
+        if when is None or (self._paused and self.exclude_queue):
+            return self._bounded(asyncio.get_running_loop().time() + self._remaining)
+        return when
 
     @property
     def host_deadline(self) -> float:
         """How long the whole page can wait for a Retry-After, across optional readers."""
         if self._parent is not None:
             return self._parent.host_deadline
+        if self.wall_deadline is not None:
+            return self.wall_deadline
         # A batch excludes queue time from page budgets, but has a hard wall-clock end.
         if self.exclude_queue and self.timing.call_deadline is not None:
             return self.timing.call_deadline
@@ -83,6 +121,7 @@ class RequestBudget:
         return self._token is not None and not self._timeout.expired()
 
     async def __aenter__(self) -> RequestBudget:
+        self.check_wall()
         await self._timeout.__aenter__()
         self._token = current_budget.set(self)
         return self
@@ -112,7 +151,7 @@ class RequestBudget:
         if self._paused:
             self._remaining = max(self._remaining, seconds)
         elif self.deadline < now + seconds:
-            self._timeout.reschedule(now + seconds)
+            self._timeout.reschedule(self._bounded(now + seconds))
 
     @contextmanager
     def queued(self) -> Iterator[None]:
@@ -133,6 +172,7 @@ class RequestBudget:
     def reader_queue(self) -> Iterator[None]:
         with self.timing.reader.measure(), self.queued():
             yield
+            self.check_wall()
 
     def _pause(self) -> None:
         if not self._paused:
@@ -140,7 +180,7 @@ class RequestBudget:
             self._remaining = max(0, self.deadline - now)
             self._queue_start = now
             if self.exclude_queue:
-                self._timeout.reschedule(None)
+                self._timeout.reschedule(self.wall_deadline)
         self._paused += 1
 
     def _resume(self) -> None:
@@ -149,7 +189,7 @@ class RequestBudget:
             now = asyncio.get_running_loop().time()
             self._queue_s += now - self._queue_start
             if self.exclude_queue and self._running:
-                self._timeout.reschedule(now + self._remaining)
+                self._timeout.reschedule(self._bounded(now + self._remaining))
 
 
 def lost_to_deadline(budget: RequestBudget | None = None) -> None:
@@ -200,6 +240,7 @@ async def network_slot(
                 timing = budget.timing
                 with timing.host_admission(url) as waiting_since, budget.queued():
                     lease = await stack.enter_async_context(manager)
+                    budget.check_wall()
                 if lease.admission.allowed:
                     timing.record_admission(waiting_since)
         finally:

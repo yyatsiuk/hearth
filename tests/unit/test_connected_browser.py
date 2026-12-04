@@ -32,6 +32,7 @@ from hearth.origin import normalize_connected_url
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
+from hearth.reading.timing import ReadTiming, timing_scope
 from tests.support.shop_page import FORM, PROMPT, URL
 
 
@@ -82,6 +83,45 @@ async def test_connected_read_requires_grant_and_closes_on_revocation() -> None:
     assert result.status == "blocked" and not result.markdown
     assert (await browser.next_command(session))["type"] == "cancel"
     await browser.close()
+
+
+@pytest.mark.parametrize(
+    ("left", "pause", "expected"),
+    [(1.0, False, [500]), (0.0, False, []), (120.0, False, [30_000]), (1.5, True, [])],
+)
+async def test_native_capture_leaves_time_to_close_inside_single_deadline(
+    monkeypatch: pytest.MonkeyPatch, left: float, pause: bool, expected: list[int]
+) -> None:
+    loop = asyncio.get_running_loop()
+    now = loop.time()
+    monkeypatch.setattr(loop, "time", lambda: now)
+    browser = ConnectedBrowser(PolicyGate(Settings()))
+    origin = "https://example-forum.com"
+    if pause:
+        browser.gate.record_cooldown(origin + "/article", "1", http_status=429)
+    session = browser.connect(Hello(version=1, connected=True, origins=(origin,)))
+    deadlines: list[int] = []
+
+    async def native() -> None:
+        command = await browser.next_command(session)
+        deadlines.append(command["timeout_ms"])
+        await browser.event(session, Failure(id=command["id"], reason="timeout"))
+
+    peer = asyncio.create_task(native())
+    token = timing_scope.set(ReadTiming(call_deadline=now + left))
+    try:
+        result = await browser.scrape(origin + "/article", ScrapeOptions())
+        assert result.tier == "connected_browser"
+        if pause:
+            assert result.block and result.block.kind == "rate_limited"
+        else:
+            assert result.error == "Connected browser: timeout"
+        assert deadlines == expected
+    finally:
+        timing_scope.reset(token)
+        peer.cancel()
+        await asyncio.gather(peer, return_exceptions=True)
+        await browser.close()
 
 
 def test_capture_reuses_shared_extraction_and_refuses_extra_documents() -> None:

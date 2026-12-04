@@ -48,8 +48,12 @@ from hearth.origin import normalize_connected_url, normalize_origin
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.reading.journal import page_read
+from hearth.reading.timing import timing_scope
+from hearth.request_context import current_job
 
 logger = logging.getLogger(__name__)
+_CLOSE_GRACE_S = 2.0
+
 # What an automatic read follows: a login wall or a visitor check, each with its own list, or
 # a product call's store search page the public reader could not read ("offers"), only for a
 # shop in `[[connected_shops]]` that the user also listed in `[connected_offers_search]`,
@@ -103,6 +107,10 @@ def _failure(url: str, reason: str, status: Status = "error") -> Document:
         tier="connected_browser",
         fetched_at=datetime.now(UTC),
     )
+
+
+def connected_timeout(url: str) -> Document:
+    return _failure(url, "Connected browser: timeout")
 
 
 class ConnectedBrowser:
@@ -593,8 +601,8 @@ class ConnectedBrowser:
         try:
             if not automatic:
                 self._explicit_activity()
-            async with asyncio.timeout(options.budget_s + 2):
-                return await self._dispatch(read, options)
+            async with asyncio.timeout(options.budget_s + _CLOSE_GRACE_S):
+                return await self._dispatch(read)
         except TimeoutError:
             return _failure(url, "Connected browser timed out; the page was not retried")
         except (ValueError, TypeError, KeyError, IndexError, RecursionError):
@@ -610,13 +618,33 @@ class ConnectedBrowser:
                 if not automatic and self._session == session:
                     self._explicit_activity()
 
-    async def _dispatch(self, read: _Read, options: ScrapeOptions) -> Document:
+    async def _dispatch(self, read: _Read) -> Document:
+        timeout_ms = int(read.options.budget_s * 1000)
+        timing = timing_scope.get()
+        if (
+            not read.automatic
+            and current_job.get() == "scrape"
+            and timing is not None
+            and timing.call_deadline is not None
+        ):
+            # The extension closes its tab before replying. Host admission and Chrome use
+            # the same capture deadline, leaving at least half of a short call for the read.
+            now = asyncio.get_running_loop().time()
+            left = max(0.0, timing.call_deadline - now)
+            close_s = min(_CLOSE_GRACE_S, left / 2)
+            read.deadline = min(read.deadline, timing.call_deadline - close_s)
+            timeout_ms = int((read.deadline - now) * 1000)
         if pause := self.gate.cooldown_past(read.url, read.deadline):
             return pause.document(read.url).model_copy(update={"tier": "connected_browser"})
         if read.automatic and (warning := await self._limit_warning(read.url)):
             return _failure(read.url, warning, "blocked")
         if read.invalidated or not self._permitted_origin(read, read.url):
             return _failure(read.url, "Connected permission changed before dispatch", "blocked")
+        if timeout_ms < 1:
+            return connected_timeout(read.url)
+        return await self._capture(read, timeout_ms)
+
+    async def _capture(self, read: _Read, timeout_ms: int) -> Document:
         self._send(
             {
                 "type": "read",
@@ -627,7 +655,7 @@ class ConnectedBrowser:
                 "id": read.id,
                 "url": read.url,
                 **({"any_site": True} if read.any_site else {}),
-                "timeout_ms": int(options.budget_s * 1000),
+                "timeout_ms": timeout_ms,
             }
         )
         try:
@@ -637,7 +665,7 @@ class ConnectedBrowser:
             if isinstance(result, _Reviewed):
                 # Only release the reviewed document after the tab has closed.
                 return await self._capture_refusal(read, result.final_url) or result.document
-            return await self._document(read, result, options)
+            return await self._document(read, result, read.options)
         finally:
             self._send({"type": "cancel", "id": read.id})
 

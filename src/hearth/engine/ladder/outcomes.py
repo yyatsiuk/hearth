@@ -78,9 +78,13 @@ def error(
     elapsed_ms: int = 0,
     timing: ReadTiming | None = None,
     refused: bool = False,
+    single: bool = False,
 ) -> Document:
     failure = table_failure(url, error) or size_failure(error)
     kind = failure.kind if failure else network_kind(error)
+    if single and kind == "timeout" and timing and (queued := timing.queue_timeout()):
+        failure = queued
+        error = queued.evidence
     if refused and kind == "network":
         kind = "policy_refused"
     return Document(

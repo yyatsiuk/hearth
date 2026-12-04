@@ -397,16 +397,14 @@ class ChromeManager:
     async def page(self, *, proxy: ProxySettings | None = None) -> AsyncIterator[Page]:
         async with self.operation(), AsyncExitStack() as stack:
             budget = current_budget.get()
-            with budget.reader_queue() if budget else nullcontext():
-                await stack.enter_async_context(self._slots)
-                await self._lock.acquire()
-            try:
+            async with AsyncExitStack() as setup:
+                with budget.reader_queue() if budget else nullcontext():
+                    await stack.enter_async_context(self._slots)
+                    await setup.enter_async_context(self._lock)
                 context_ids = await self._context_ids()
                 context = await self._context(proxy) if proxy is not None else await self._context()
                 stack.push_async_callback(self._finish_context, context)
                 created = await self._context_ids() - context_ids
-            finally:
-                self._lock.release()
             yield await self._new_page(context, created)
 
     async def _finish_context(self, context: BrowserContext) -> None:
