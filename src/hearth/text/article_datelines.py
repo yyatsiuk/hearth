@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
-from hearth.text.dates import EARLIEST_YEAR
+from hearth.text.dates import EARLIEST_YEAR, parse_when
 
 if TYPE_CHECKING:
     from hearth.models import Document
@@ -98,6 +98,57 @@ def date_fields(title: str, markdown: str) -> Iterator[tuple[int, str, bool]]:
         elif _REPLIES.fullmatch(line):
             hidden = 7
         yield m.start(), _unmark(raw)[0].strip(" *_").replace("**", ""), not hidden
+
+
+_CONTROL_LINK = re.compile(r"^\[([^]\n]+)\]\(([^\s()]+)\)$")
+_AUDIO = re.compile(r"Listen to (?:this |the )?article \d{1,3}:\d{2}", re.I)
+_CITATION = re.compile(r"^\*\*Suggested citation for this article:\*\* ([^\n]+)$", re.M | re.I)
+
+
+def _article_control(text: str, heading_end: int, url: str) -> re.Match[str] | None:
+    """A profile or a download with the article player in the byline is not a story card."""
+    lines = list(_LINE.finditer(text, heading_end))
+    for index, match in enumerate(lines[:3]):
+        line = match[0]
+        if link := _CONTROL_LINK.fullmatch(line):
+            profile = re.fullmatch(
+                r"(?:https?://([^/]+))?/(?:authors?|profiles?)/[^/?#]+/?", link[2]
+            )
+            own_profile = profile and (
+                not profile[1]
+                or profile[1].casefold() == url.partition("://")[2].partition("/")[0].casefold()
+            )
+            player = (
+                link[1].lower().startswith("download ")
+                and index + 1 < len(lines)
+                and _AUDIO.fullmatch(lines[index + 1][0])
+            )
+            return match if own_profile or player else None
+        if line.startswith(("#", "[", "-", ">", "`", "~", "*")):
+            break
+    return None
+
+
+def page_date_text(doc: Document, opening_chars: int) -> str:
+    markdown = doc.markdown
+    opening = markdown[:opening_chars]
+    heading = re.search(r"^# ([^\n]+)$", opening, re.M)
+    title = (doc.title or "").casefold()
+    if not heading or not re.fullmatch(
+        re.escape(heading[1].casefold()) + r"(?:\s+[|\u2014\u2013-]\s+.+)?", title
+    ):
+        return article_date_text(markdown)
+    if control := _article_control(opening, heading.end(), doc.final_url):
+        markdown = markdown[: control.start()] + " " + markdown[control.end() :]
+    # A publisher's suggested citation naming this article starts its own closing material.
+    for citation in _CITATION.finditer(markdown, max(0, len(markdown) - opening_chars)):
+        if heading[1].casefold() in citation[1].replace("**", "").casefold():
+            return (
+                article_date_text(markdown[: citation.start()])
+                + "\n"
+                + article_date_text(markdown[citation.start() :])
+            )
+    return article_date_text(markdown)
 
 
 def marked_edges(
@@ -191,6 +242,44 @@ class PageDatelines:
         # Printed timetables often state the edition below the first table, before the next page.
         parts = page_break.split(doc.markdown[:pdf_chars], maxsplit=2)
         return parts[1] if len(parts) > 1 else parts[0]
+
+    def byline_revision(self, doc: Document) -> Document:
+        """Two dates in a byline can disambiguate the calendar day of a near-midnight revision."""
+        if doc.content_type != "html" or r"\|" not in (opening := self.opening(doc)):
+            return doc
+        published = parse_when(doc.meta.get("published_time", ""))
+        modified = parse_when(doc.meta.get("modified_time", ""))
+        if not published or not modified:
+            return doc
+        if len(opening) < len(doc.markdown) and doc.markdown[len(opening)] != "\n":
+            opening = opening.rpartition("\n")[0]
+        # An author profile and optional handle preceding the dates are the page's byline.
+        if author := doc.meta.get("author"):
+            profile = rf"^\[{re.escape(author)}\]\([^()\s]+\)(?: \(\[@[^\]\n]+\]\([^()\s]+\)\))?$"
+            opening = re.sub(profile, "Author", opening, flags=re.M)
+        revisions = set()
+        for _, line, own in date_fields("", opening):
+            fields = line.split(r"\|")
+            if (
+                not own
+                or len(fields) < 2
+                or self.calendar(fields[0].strip()) != self.calendar(published.day)
+            ):
+                continue
+            revision = self.labelled(fields[1].strip(), complete=True)
+            if revision and revision.kind == "Updated":
+                revisions.add(revision.period)
+        if len(revisions) == 1:
+            (day,) = revisions
+            if (
+                day.first == day.last
+                and (visible := parse_when(day.label))
+                and visible.overlaps(modified)
+                and len(modified.day) == 10
+                and published.day <= day.label != modified.day
+            ):
+                return doc.model_copy(update={"meta": {**doc.meta, "modified_time": day.label}})
+        return doc
 
     def with_marked_dates(
         self, doc: Document, dates: tuple[StatedPeriod, ...]

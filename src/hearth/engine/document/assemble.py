@@ -12,14 +12,13 @@ from hearth.engine.detect.verdict import detect, unreadable_body
 from hearth.engine.document.empty_app import WARNING as EMPTY_APP
 from hearth.engine.document.empty_app import empty_app
 from hearth.engine.document.empty_article import unrendered_article
+from hearth.engine.document.snapshot_reading import SnapshotReading, reading_warnings
 from hearth.engine.extract.content_images import content_images
 from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.extract.markdown import page_markdown
-from hearth.engine.extract.page_completeness import INCOMPLETE, missing_content
 from hearth.engine.extract.page_dates import page_dates
 from hearth.engine.extract.place.facts import place_reading
-from hearth.engine.extract.place.own import WARNING as OWN_PLACE
 from hearth.engine.extract.place.own import own_place_page, withhold_own_place
 from hearth.engine.extract.posting.board_line import WARNING as BOARD_LIST
 from hearth.engine.extract.posting.board_line import board_line
@@ -28,11 +27,9 @@ from hearth.engine.extract.posting.facts import posting_reading
 from hearth.engine.extract.product.fulfillment import location_line
 from hearth.engine.extract.product.reading import literal, product_reading
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
-from hearth.engine.table.coverage import drawing_warnings
 from hearth.models import Diagnostics, Document, ScrapeOptions
-from hearth.output.warning_text import UNFILLED_VALUES
-from hearth.output.withheld_content import access_warnings
 from hearth.registry import rewrite
+from hearth.temporal import with_main_dates
 from hearth.text.links import clean_url
 
 
@@ -92,15 +89,9 @@ def _login_evidence(snapshot: PageSnapshot, nodes: tuple[Node, ...]) -> str | No
     return None
 
 
-def from_snapshot(
-    snapshot: PageSnapshot,
-    options: ScrapeOptions,
-    settle_ms: int | None = None,
-    *,
-    product_root: Node | None = None,
-    page_hooks: bool = False,
-    include_selections: bool = True,
-) -> Document:
+def _prepare(
+    snapshot: PageSnapshot, options: ScrapeOptions, include_selections: bool
+) -> SnapshotReading:
     # Before every reader below: a shop page's own choice of the reader's store or ZIP.
     snapshot, withheld = _without_own_place(snapshot)
     nodes = tuple(walk(snapshot.root))
@@ -135,6 +126,48 @@ def from_snapshot(
         requested_url=snapshot.url,
         snapshot=snapshot,
     )
+    if (
+        verdict.status == "ok"
+        and not options.screenshots
+        and "distill_low_confidence" in result.warnings
+    ):
+        verdict = unrendered_article(snapshot, result.tree.root, read) or verdict
+    return SnapshotReading(
+        snapshot, nodes, visible, result, readable, read, prompt, withheld, verdict
+    )
+
+
+def _without_own_place(snapshot: PageSnapshot) -> tuple[PageSnapshot, int]:
+    root, withheld = withhold_own_place(snapshot.root, snapshot.final_url)
+    return (replace(snapshot, root=root) if withheld else snapshot), withheld
+
+
+def from_snapshot(
+    snapshot: PageSnapshot,
+    options: ScrapeOptions,
+    settle_ms: int | None = None,
+    *,
+    product_root: Node | None = None,
+    page_hooks: bool = False,
+    include_selections: bool = True,
+) -> Document:
+    def read(view: ScrapeOptions) -> Document:
+        page = _prepare(snapshot, view, include_selections)
+        document = _read_snapshot(page, view, settle_ms)
+        if not document.ok:
+            return document
+        return _finish_snapshot(document, page, view, product_root, page_hooks)
+
+    document = read(options)
+    if options.mode == "full" and document.ok:
+        return with_main_dates(document, read(options.model_copy(update={"mode": "main"})))
+    return document
+
+
+def _read_snapshot(
+    page: SnapshotReading, options: ScrapeOptions, settle_ms: int | None
+) -> Document:
+    snapshot, verdict, result = page.snapshot, page.verdict, page.result
     if verdict.block and verdict.block.kind in {"home_redirect", "error_redirect"}:
         return Document(
             url=snapshot.url,
@@ -146,51 +179,16 @@ def from_snapshot(
         )
     meta = metadata(snapshot)
     markdown, unfilled = page_markdown(result.tree, options, language=meta.get("lang", ""))
-    if (
-        verdict.status == "ok"
-        and not options.screenshots
-        and "distill_low_confidence" in result.warnings
-    ):
-        verdict = unrendered_article(snapshot, result.tree.root, read) or verdict
-    images = content_images(result.tree, read) if verdict.status == "ok" else None
+    images = content_images(result.tree, page.words) if verdict.status == "ok" else None
     if images:
         meta.update(images[1])
-    words = read if verdict.status == "ok" else 0
-    missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
-    warnings = tuple(
-        dict.fromkeys(
-            (drawing_warnings(snapshot.root, snapshot.final_url) if verdict.status == "ok" else ())
-            + ((INCOMPLETE + missing,) if missing else ())
-            + ((images[0],) if images else ())
-            + ((UNFILLED_VALUES,) if verdict.status == "ok" and unfilled else ())
-            + tuple(INCOMPLETE + warning for warning in snapshot.number_warnings)
-            + result.warnings
-            + verdict.warnings
-            + (access_warnings(markdown) if verdict.status == "ok" else ())
-            + (("thin_content",) if verdict.status == "ok" and words < 50 else ())
-            + ((f"{OWN_PLACE}:{withheld}",) if withheld else ())
-        )
-    )
-    if prompt and verdict.block and verdict.block.kind == "waf_generic":
-        meta["check_prompt"] = prompt
-    title = snapshot.title
-    if result.appended_pages and (own := _own_title(snapshot)):
-        # The appended pages moved the title to the last of them; the page's own stays in
-        # its Open Graph title (news-techcrunch-k8s).
-        title = own
-    if verdict.status != "ok":
-        markdown = ""
-    elif options.mode == "main" and (
-        repository := repository_reading(snapshot, result.tree, options)
-        or folder_reading(snapshot, result.tree, options)
-    ):
-        # A repository homepage: facts, README and top-level names (github_repo.py); a
-        # folder: its names and README (github_tree.py).
-        markdown, words = repository.markdown, content_units(repository.markdown)
-        meta |= repository.meta
-    if verdict.status == "login_wall" and (evidence := _login_evidence(snapshot, nodes)):
-        meta["login_evidence"] = evidence
-    document = Document(
+    words = page.words if verdict.status == "ok" else 0
+    warnings = reading_warnings(page, markdown, unfilled, images[0] if images else None)
+    if page.prompt and verdict.block and verdict.block.kind == "waf_generic":
+        meta["check_prompt"] = page.prompt
+    title, markdown, words, extra = _document_content(page, options, markdown, words)
+    meta |= extra
+    return Document(
         url=snapshot.url,
         final_url=snapshot.final_url,
         status=verdict.status,
@@ -209,8 +207,44 @@ def from_snapshot(
             warnings=warnings,
         ),
     )
-    if not document.ok:
-        return document
+
+
+def _document_content(
+    page: SnapshotReading,
+    options: ScrapeOptions,
+    markdown: str,
+    words: int,
+) -> tuple[str, str, int, dict[str, str]]:
+    snapshot, result, verdict = page.snapshot, page.result, page.verdict
+    meta: dict[str, str] = {}
+    title = snapshot.title
+    if result.appended_pages and (own := _own_title(snapshot)):
+        # The appended pages moved the title to the last of them; the page's own stays in
+        # its Open Graph title (news-techcrunch-k8s).
+        title = own
+    if verdict.status != "ok":
+        markdown = ""
+    elif options.mode == "main" and (
+        repository := repository_reading(snapshot, result.tree, options)
+        or folder_reading(snapshot, result.tree, options)
+    ):
+        # A repository homepage: facts, README and top-level names (github_repo.py); a
+        # folder: its names and README (github_tree.py).
+        markdown, words = repository.markdown, content_units(repository.markdown)
+        meta |= repository.meta
+    if verdict.status == "login_wall" and (evidence := _login_evidence(snapshot, page.nodes)):
+        meta["login_evidence"] = evidence
+    return title, markdown, words, meta
+
+
+def _finish_snapshot(
+    document: Document,
+    page: SnapshotReading,
+    options: ScrapeOptions,
+    product_root: Node | None,
+    page_hooks: bool,
+) -> Document:
+    snapshot = page.snapshot
     if page_hooks:
         # A registered page hook rewrites a page it owns (the priced-offer kinds' travel pages).
         document = rewrite(document, snapshot)
@@ -221,7 +255,9 @@ def from_snapshot(
         with_product_facts(document, product_snapshot, known_product=product_root is not None),
         snapshot,
     )
-    if not options.screenshots and (block := unreadable_body(document, visible, readable)):
+    if not options.screenshots and (
+        block := unreadable_body(document, page.visible, page.readable)
+    ):
         return document.model_copy(
             update={
                 "status": "error",
@@ -238,11 +274,6 @@ def from_snapshot(
             }
         )
     return document
-
-
-def _without_own_place(snapshot: PageSnapshot) -> tuple[PageSnapshot, int]:
-    root, withheld = withhold_own_place(snapshot.root, snapshot.final_url)
-    return (replace(snapshot, root=root) if withheld else snapshot), withheld
 
 
 def with_empty_app(document: Document, snapshot: PageSnapshot) -> Document:

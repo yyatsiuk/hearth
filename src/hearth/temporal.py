@@ -7,8 +7,10 @@ from datetime import date, datetime, timedelta
 from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
+from pydantic import TypeAdapter
+
 from hearth.models import Document, SearchResult
-from hearth.text.article_datelines import PageDatelines, article_date_text, year_first
+from hearth.text.article_datelines import PageDatelines, page_date_text, year_first
 from hearth.text.dates import month_number, parse_when, plausible
 
 _YEAR = r"(?:19|20)[0-9]{2}"
@@ -243,12 +245,25 @@ def permalink_day(url: str) -> Period | None:
     return _calendar("-".join(match.groups())) if match else None
 
 
+# A full extraction includes navigation and footers. Cache only the decisions from the
+# main view of that capture, including an empty result, alongside the full text.
+_MAIN_DATES: TypeAdapter[tuple[StatedPeriod, ...]] = TypeAdapter(tuple[StatedPeriod, ...])
+
+
+def with_main_dates(full: Document, main: Document) -> Document:
+    encoded = _MAIN_DATES.dump_json(search_dates(main)).decode()
+    return full.model_copy(update={"meta": {**full.meta, "main_datelines": encoded}})
+
+
 def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     if not doc.ok or doc.meta.get("read_instead"):
         return ()  # A cached public copy can have its own dateline.
+    if (saved := doc.meta.get("main_datelines")) is not None:
+        return _MAIN_DATES.validate_json(saved)
+    doc = _DATELINES.byline_revision(doc)
     original = doc
     if doc.content_type == "html":
-        own = article_date_text(doc.markdown)
+        own = page_date_text(doc, _OPENING_CHARS)
         if own != doc.markdown:
             doc = doc.model_copy(update={"markdown": own})
     dates = _document_dates(doc, header=True, date_headings=False)
@@ -325,17 +340,16 @@ def _heading_date(markdown: str) -> dict[str, StatedPeriod]:
 def document_dates(
     doc: Document, *, header: bool = False, date_headings: bool = True
 ) -> tuple[StatedPeriod, ...]:
-    dates = _document_dates(doc, header=header, date_headings=date_headings)
+    if header:
+        return search_dates(doc)
+    dates = _document_dates(doc, header=False, date_headings=date_headings)
     return _DATELINES.with_marked_dates(doc, dates)
 
 
 def _document_dates(doc: Document, header: bool, date_headings: bool) -> tuple[StatedPeriod, ...]:
     """The page's own labelled dates, then trusted metadata for what the page does not state.
 
-    A date the page states wins over metadata that differs from it by more than a day:
-    cdc.gov's metadata said 2026-05-12 while its footer says "Updated: August 18, 2025",
-    and the ECB's reference-rate page was labelled 2026-03-23 under a "26 November 2026"
-    heading (2026-11-26).
+    A stated date wins when metadata differs by more than a day.
     """
     pdf = doc.content_type == "pdf"
     found = _line_dates(doc.title or "", _DATELINES.opening(doc), pdf=pdf)

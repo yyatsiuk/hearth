@@ -91,8 +91,7 @@ def _page_window(document: Document) -> bool:
     )
 
 
-# Data used during extraction and shared helpers that produce a stored reading.
-# Keep this explicit: a CLI or daemon-only change should not expire every page.
+# Only inputs to stored readings belong here. A CLI-only change should not expire every page.
 _READER_FILES = (
     "output/abstract_preview.py",
     "output/withheld_content.py",
@@ -111,6 +110,8 @@ _READER_FILES = (
     "cache/freshness.py",
     "text/links.py",
     "text/dates.py",
+    "text/article_datelines.py",
+    "temporal.py",
     "egress/errors.py",
     "raw_resource.py",
     "tools/caller.py",
@@ -164,9 +165,8 @@ def source_epoch(root: Path, extra: tuple[Path, ...] = ()) -> str:
 def reader_epoch() -> str:
     """Which reader code a cached reading came from: other code does not reuse it.
 
-    After an update the cache answered for hours with pages read by the old rules: a library
-    page without its facts block and a store locator without its "search app" line, both
-    "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use: every Python file
+    After an update, cached pages missed the new facts block and store locator notice
+    (2026-11-26). Hashed once per process, on first use: every Python file
     under `engine/`, shared extraction inputs and installed travel reader hooks.
     """
     base = Path(__file__).parents[1]
