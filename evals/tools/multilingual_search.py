@@ -32,7 +32,7 @@ from urllib.parse import unquote, urlsplit
 import yaml
 
 if __package__:
-    from .search_eval import first_hit
+    from .search_eval import first_hit  # type: ignore[import-not-found]  # mypy checks this file as a top-level module, where no package exists
 else:  # python evals/tools/multilingual_search.py
     from search_eval import first_hit
 
