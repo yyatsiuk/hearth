@@ -4,7 +4,6 @@ import hashlib
 import logging
 import re
 import select
-import signal
 import subprocess
 import sys
 import tempfile
@@ -16,7 +15,6 @@ from pathlib import Path
 from pypdfium2 import PdfiumError
 
 from hearth.config import paths
-from hearth.config.child import child_context
 from hearth.config.private_files import private_directory, private_file_opener
 from hearth.engine.content import content_units
 from hearth.engine.extract.doc_stats import stats
@@ -25,6 +23,7 @@ from hearth.engine.pdf.columns import ordered as _ordered
 from hearth.engine.pdf.heading_series import HeadingSeries, cover_year_line, join_display_lines
 from hearth.engine.pdf.ocr_layout import ocr_blocks
 from hearth.engine.pdf.outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
+from hearth.engine.pdf.parser_process import diagnostic_host, exit_reason, log_font_warning, spawn
 from hearth.engine.pdf.source import PageContent, PdfSource, Rejected, opened
 from hearth.engine.pdf.structure import TextBlock as _TextBlock
 from hearth.engine.pdf.structure import body_size as _body_size
@@ -151,13 +150,30 @@ def _recognised(
     )
 
 
-def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
-    """Pages of the window in order, stopping early when the next page might miss stop_at."""
+def _read_page(
+    pdf: PdfSource, number: int, stop_at: float
+) -> tuple[PageContent | None, bool, bool, float]:
+    page = pdf.page(number)
+    needs_ocr = not page.blocks or page.scanned
+    if not needs_ocr or pdf_ocr.unavailable() is not None:
+        return page, needs_ocr, False, 0.0
+    # OCR's one-time engine load cannot predict the next page's parsing time.
+    started = time.monotonic()
+    result = _recognised(pdf, number, page, stop_at)
+    return result, True, result is not None and result is not page, time.monotonic() - started
+
+
+def _window_bookmarks(pdf: PdfSource, window: range) -> dict[int, tuple[Bookmark, ...]]:
     # Bookmarks are placed by position only on the first PDF_PAGE_CAP pages, as in a window:
     # locating them costs a page load each (pdf_source.outline). Later pages of a search
     # match bookmark titles without a position.
     located = range(window.start, min(window.stop, window.start + PDF_PAGE_CAP))
-    marks = bookmarks_by_page(pdf.outline(located), pdf.page_count)
+    return bookmarks_by_page(pdf.outline(located), pdf.page_count)
+
+
+def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
+    """Pages of the window in order, stopping early when the next page might miss stop_at."""
+    marks = _window_bookmarks(pdf, window)
     pages: list[str] = []
     table_edges: list[PageTables | None] = []
     links: list[str] = []
@@ -174,20 +190,14 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
         if pages and time.monotonic() + 2 * slowest > stop_at:
             break
         started = time.monotonic()
-        page = pdf.page(number)
-        if not page.blocks or page.scanned:
-            wanted = True
-            if pdf_ocr.unavailable() is None:
-                # OCR has its own clock. Its one-time engine load cannot predict the next page.
-                ocr_start = time.monotonic()
-                recognised = _recognised(pdf, number, page, stop_at)
-                started += time.monotonic() - ocr_start
-                if recognised is None:
-                    late = number
-                    break
-                if recognised is not page:
-                    ocr.append(number)
-                page = recognised
+        page, needs_ocr, recognised, ocr_seconds = _read_page(pdf, number, stop_at)
+        wanted = wanted or needs_ocr
+        if page is None:
+            late = number
+            break
+        if recognised:
+            ocr.append(number)
+        started += ocr_seconds
         markdown, count, floor, edges = _page_markdown(
             page,
             marks.get(number, ()),
@@ -261,6 +271,20 @@ def _parse_pdf(
     except PdfiumError as exc:
         # A document that opens can still hold pages PDFium cannot load.
         return _failure(base, "invalid_pdf", f"Invalid PDF: {exc}")
+    return _parsed_document(raw, base, read, window, total, title, searching=searching)
+
+
+def _parsed_document(
+    raw: RawResource,
+    base: Document,
+    read: _Read,
+    window: range,
+    total: int,
+    title: str | None,
+    *,
+    searching: bool,
+) -> Document:
+    first_page = window.start + 1
     last = window.start + len(read.pages)
     partial = window.start > 0 or last < total
     if not any(read.pages):
@@ -270,16 +294,6 @@ def _parse_pdf(
         f"<!-- page {number}{' (OCR)' if number - 1 in ocr else ''} -->\n\n{text}"
         for number, text in enumerate(read.pages, window.start + 1)
     )
-    warnings: tuple[str, ...] = ("pdf_pages_without_text",) if not all(read.pages) else ()
-    if ocr:
-        warnings += ("pdf_ocr",)
-    if partial:
-        warnings += ("pdf_partial",)
-    if last < window.stop:
-        warnings += ("pdf_time_limit",)
-    # Count extracted page text, excluding our synthetic page-number comments.
-    if read.words < 50:
-        warnings += ("thin_content",)
     meta = (
         {"pdf_pages": str(total), "pdf_first_page": str(first_page), "pdf_last_page": str(last)}
         if partial
@@ -299,9 +313,25 @@ def _parse_pdf(
             "stats": stats(markdown, read.links).model_copy(
                 update={"pages": len(read.pages), "words": read.words}
             ),
-            "diagnostics": Diagnostics(warnings=warnings),
+            "diagnostics": Diagnostics(
+                warnings=_warnings(read, partial=partial, timed_out=last < window.stop)
+            ),
         }
     )
+
+
+def _warnings(read: _Read, *, partial: bool, timed_out: bool) -> tuple[str, ...]:
+    warnings: tuple[str, ...] = ("pdf_pages_without_text",) if not all(read.pages) else ()
+    if read.ocr:
+        warnings += ("pdf_ocr",)
+    if partial:
+        warnings += ("pdf_partial",)
+    if timed_out:
+        warnings += ("pdf_time_limit",)
+    # Count extracted page text, excluding our synthetic page-number comments.
+    if read.words < 50:
+        warnings += ("thin_content",)
+    return warnings
 
 
 def _without_text(base: Document, raw: RawResource, read: _Read, pages: str) -> Document:
@@ -352,23 +382,6 @@ def _failure(
     )
 
 
-def _exit_reason(returncode: int, stderr: Path) -> tuple[str, str]:
-    """The block kind and one line on why the parser process ended without a document."""
-    if returncode < 0:
-        try:
-            name = signal.Signals(-returncode).name
-        except ValueError:
-            name = f"signal {-returncode}"
-        reason = f"PDF parser was killed by {name}"
-        if -returncode == signal.SIGKILL:
-            reason += " (the system may be short of memory)"
-        return "parser_killed", reason
-    lines = stderr.read_text(errors="replace").strip().splitlines() if stderr.is_file() else []
-    # The last line of a traceback names the exception and its message.
-    last = lines[-1].strip() if lines else f"exit status {returncode}"
-    return "invalid_pdf", f"PDF parser failed: {last}"
-
-
 def _wait_for_parser(process: subprocess.Popen[bytes], deadline: float) -> None:
     # On macOS, Popen.wait(timeout) sleeps up to 50 ms between exit checks.
     # Observe exit without reaping; Popen still owns the PID and its return code.
@@ -414,26 +427,7 @@ def read_pdf(
             return _failure(base, "timeout", "PDF parsing timed out")
         # The worker gets a wall-clock deadline: monotonic clocks are not shared by processes.
         stop = time.time() + remaining
-        with (
-            open(directory / "stderr.txt", "wb", opener=private_file_opener) as errors,
-            subprocess.Popen(  # noqa: S603 - fixed interpreter/module, generated local path
-                [
-                    sys.executable,
-                    "-P",
-                    "-m",
-                    "hearth.engine.pdf.reader",
-                    str(directory),
-                    str(stop),
-                    str(first_page),
-                    "search" if searching else "window",
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=errors,
-                umask=0o077,  # The parser also writes its result and optional font warning.
-                **child_context(),
-            ) as process,
-        ):
+        with spawn(directory, stop, first_page, searching=searching) as process:
             try:
                 _wait_for_parser(process, deadline - 0.05)
             except subprocess.TimeoutExpired:
@@ -441,14 +435,15 @@ def read_pdf(
                 process.wait()
                 return _failure(base, "timeout", "PDF parsing timed out")
         # A successful parse can still have fallen back to PDFium's original glyphs.
-        notice = directory / "font-warning.txt"
-        if notice.is_file():
-            logger.warning("%s", notice.read_text(encoding="utf-8").rstrip())
+        log_font_warning(directory, logger)
         output = directory / "document.json"
         if process.returncode or not output.is_file():
-            kind, reason = _exit_reason(process.returncode, directory / "stderr.txt")
+            kind, reason = exit_reason(process.returncode, directory / "stderr.txt")
             logger.warning(
-                "PDF parser failed (%s, exit %d) for %s", kind, process.returncode, raw.url
+                "PDF parser failed (%s, exit %d) for %s",
+                kind,
+                process.returncode,
+                diagnostic_host(raw.url),
             )
             return _failure(base, kind, reason)
         return Document.model_validate_json(output.read_bytes())

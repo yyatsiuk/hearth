@@ -43,7 +43,12 @@ from hearth.engine.adapters import (
 from hearth.engine.adapters import official_data as data
 from hearth.engine.adapters.cooldown import endpoint_host
 from hearth.engine.adapters.errors import AdapterEndpointError
-from hearth.engine.adapters.official_output import parse_failure, render, with_price_changes
+from hearth.engine.adapters.official_output import (
+    parse_failure,
+    render,
+    with_price_changes,
+    with_source_context,
+)
 from hearth.engine.adapters.official_text import Summary
 from hearth.engine.adapters.official_urls import NWS, Record, target
 from hearth.engine.direct.client import RawResource
@@ -98,6 +103,17 @@ _PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
     "gh_search": public_lists.repositories,
     **public_now.PARSERS,
 }
+_PARSE_ERRORS = (
+    IndexError,
+    TypeError,
+    AttributeError,
+    KeyError,
+    ParseError,
+    RecursionError,
+    InvalidOperation,
+    ValueError,
+)
+_BYTE_LIMIT = {"facts": 16 * 1024 * 1024, "filing_index": 16 * 1024 * 1024, "ep_xml": 1_000_000}
 # openFDA answers a search that matches nothing with HTTP 404 and NOT_FOUND: a record.
 _OPENFDA = {"fda_label", "fda_recalls", "fda_shortages"}
 _RESOLVE: dict[str, Callable[[Record, bytes], Record]] = {
@@ -206,7 +222,7 @@ async def read(ctx: FetchContext, record: Record) -> str | None:
     return await _read(ctx, record)
 
 
-async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR0911
+async def _read(ctx: FetchContext, record: Record) -> str | None:
     native_bls = record.kind == "bls" and urlsplit(ctx.url).hostname == "api.bls.gov"
     contact = _contact() if record.kind in _IDENTIFIED else None
     headers = {"User-Agent": f"hearth/{__version__}" + (f" ({contact})" if contact else "")}
@@ -222,6 +238,12 @@ async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR09
             return await _native_bls(ctx, record, headers) if reserved else "official_bls_quota"
         if not reserved:
             return None
+    return await _fetch_record(ctx, record, headers, contact)
+
+
+async def _fetch_record(
+    ctx: FetchContext, record: Record, headers: dict[str, str], contact: str | None
+) -> str | None:
     try:
         host = urlsplit(record.endpoint).netloc
         poll = record.kind == "alerts" and ctx.cooldown.remembered(host) is None
@@ -234,11 +256,7 @@ async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR09
                 record.endpoint,
                 headers=headers,
                 one_hop=True,
-                max_bytes={
-                    "facts": 16 * 1024 * 1024,
-                    "filing_index": 16 * 1024 * 1024,
-                    "ep_xml": 1_000_000,
-                }.get(record.kind),
+                max_bytes=_BYTE_LIMIT.get(record.kind),
             )
         related = record
         if resolve := _RESOLVE.get(record.kind):
@@ -387,32 +405,8 @@ def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) 
             summary = paired(record, resource, resources[1] if len(resources) > 1 else None)
         else:
             summary = _PARSERS[record.kind](record, resource.body)
-        if source.kind == "category":
-            summary = replace(
-                summary,
-                fields=(
-                    f"CPSC category: {source.key} · [Recall notice]({record.key})",
-                    *summary.fields,
-                ),
-            )
-        if record.kind == "forecast":
-            grid = data.obj(resources[0].body)["properties"]
-            location = grid["relativeLocation"]["properties"]
-            place = f"{location['city']}, {location['state']}"
-            office = f"NWS forecast office {grid['gridId']} · grid {grid['gridX']},{grid['gridY']}"
-            summary = Summary(
-                f"NWS forecast near {place}", (office, *summary.fields), summary.outline
-            )
-    except (
-        IndexError,
-        TypeError,
-        AttributeError,
-        KeyError,
-        ParseError,
-        RecursionError,
-        InvalidOperation,
-        ValueError,
-    ) as exc:
+        summary = with_source_context(summary, source, record, resources[0])
+    except _PARSE_ERRORS as exc:
         return parse_failure(url, record, resource, exc)
     return _dated_document(url, source, record, resource, summary, options)
 
