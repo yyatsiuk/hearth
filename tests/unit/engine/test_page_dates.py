@@ -296,3 +296,73 @@ def test_the_plain_http_reading_carries_the_dates_in_meta() -> None:
     assert document.meta["published_time"] == "2024-05-01"
     assert document.meta["http_last_modified"] == "2026-10-26T15:01:55+00:00"
     assert "modified_time" not in document.meta
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        ("og:article:published_time", "published_time"),
+        ("og:article:modified_time", "modified_time"),
+        ("ms.date", "modified_time"),
+    ],
+)
+def test_article_and_document_head_dates(name: str, key: str) -> None:
+    tag = f'<meta name="{name}" content="2024-05-01">'
+    assert found(dates(tag)) == {key: "2024-05-01"}
+
+
+@pytest.mark.parametrize(
+    "name", ["ms.date", "og:article:published_time", "og:article:modified_time"]
+)
+def test_related_card_meta_does_not_date_page(name: str) -> None:
+    assert found(dates(body=f'<article><meta name="{name}" content="2024-05-01"></article>')) == {}
+
+
+def test_disagreeing_document_meta_has_no_single_date() -> None:
+    head = "".join(f'<meta name="ms.date" content="2024-05-0{i}">' for i in (1, 2))
+    assert found(dates(head)) == {}
+
+
+@pytest.mark.parametrize("identity", [{}, {"url": URL}, {"@id": URL + "#course"}])
+def test_main_course_states_its_publication_and_revision(identity: dict[str, str]) -> None:
+    course = {"@type": "Course", "datePublished": "2024-05-01", "dateModified": "2024-05-15"}
+    assert found(dates(ld(course | identity))) == {
+        "published_time": "2024-05-01",
+        "modified_time": "2024-05-15",
+    }
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"@type": "SoftwareApplication"},
+        {"@type": "Product"},
+        {"@type": "Course", "url": URL + "/other"},
+    ],
+)
+def test_described_item_does_not_date_page(item: dict[str, str]) -> None:
+    assert found(dates(ld(item | {"datePublished": "2024-05-01"}))) == {}
+
+
+def test_catalog_course_without_page_identity_does_not_date_the_catalog() -> None:
+    course = {"@type": "Course", "datePublished": "2024-05-01"}
+    assert found(dates(ld({"@graph": [{"@type": "CollectionPage"}, course]}))) == {}
+
+
+@pytest.mark.parametrize(
+    "course",
+    [
+        {"@type": "Course", "@id": URL + "#card", "url": URL + "/course"},
+        {"@type": ["Product", "Course"], "url": URL},
+        {"@type": ["Course", "SoftwareApplication"], "url": URL},
+    ],
+)
+def test_course_card_cannot_publish_its_catalog(course: dict[str, object]) -> None:
+    graph = [{"@type": "CollectionPage", "url": URL}, course | {"datePublished": "2024-05-01"}]
+    assert not found(dates(ld({"@graph": graph})))
+
+
+def test_fragment_only_course_in_catalog_and_creation_date_are_not_publication() -> None:
+    course = {"@type": "Course", "datePublished": "2024-05-01", "@id": URL + "#course-card"}
+    assert not found(dates(ld({"@graph": [{"@type": "CollectionPage", "url": URL}, course]})))
+    assert not found(dates(ld({"@type": "Course", "dateCreated": "2024-05-01"})))

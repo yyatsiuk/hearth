@@ -64,6 +64,7 @@ _PAGES = frozenset(
 # Meta tag names in order of preference for each field.
 PUBLISHED_META = (
     "article:published_time",
+    "og:article:published_time",  # Same article property with a redundant Open Graph prefix.
     "citation_publication_date",
     "dc.date.issued",
     "dcterms.created",
@@ -79,9 +80,11 @@ MODIFIED_META = (
     "og:updated_time",
     "og:article:modified_time",  # martinfowler.com (eval: article-fowler-microservices)
     "dcterms.modified",
+    "ms.date",  # The documentation publisher's last substantive edit to this page.
     "last-modified",
     "revised",
 )
+_HEAD_DATES = {"og:article:published_time", "og:article:modified_time", "ms.date"}
 _WANTED_META = frozenset(PUBLISHED_META + MODIFIED_META)
 _MICRODATA_PUBLISHED = (frozenset({"datePublished", "pubdate"}), frozenset({"dateCreated"}))
 _MICRODATA_MODIFIED = (frozenset({"dateModified"}),)
@@ -148,9 +151,10 @@ def _text(node: Element) -> str:
 def _collect(root: Element) -> _Found:
     found = _Found()
     # (node, nearest item scope: None outside any item, True when it is the page's item)
-    pending: list[tuple[Element, bool | None]] = [(root, None)]
+    pending: list[tuple[Element, bool | None, bool]] = [(root, None, False)]
     while pending:
-        node, scope = pending.pop()
+        node, scope, head = pending.pop()
+        head = head or node.tag == "head"
         attrs = node.attrs
         if node is not root and getattr(node, "frame_url", None):
             continue  # an embedded document (an ad, a tweet) states its own dates
@@ -167,11 +171,15 @@ def _collect(root: Element) -> _Found:
             found.microdata.append(("pubdate", attrs["datetime"]))
         if node.tag == "meta":  # docs.docker.com marks one tag both ways
             key = attrs.get("property") or attrs.get("name") or attrs.get("http-equiv") or ""
-            if key.lower() in _WANTED_META and attrs.get("content"):
+            if (
+                key.lower() in _WANTED_META
+                and (head or key.lower() not in _HEAD_DATES)
+                and attrs.get("content")
+            ):
                 found.meta.append((key.lower(), attrs["content"]))
         if "itemscope" in attrs:
             scope = _page_scope(attrs.get("itemtype", ""))
-        pending.extend((child, scope) for child in reversed(node.children))
+        pending.extend((child, scope, head) for child in reversed(node.children))
     return found
 
 
@@ -227,14 +235,32 @@ def _ld_field(
     return False, None
 
 
+def _own_course(item: Mapping[str, Any], page: frozenset[str], documents: list[object]) -> bool:
+    # A course is itself published content when it names this page or is its sole root item.
+    # A course in a catalog (like a product in a review) dates a separate work.
+    types = schema_types(item.get("@type"))
+    if "Course" not in types or types & {"Product", "SoftwareApplication"}:
+        return False
+    root = len(documents) == 1 and documents[0] is item
+    owners = [key for key in ("url", "mainEntityOfPage") if key in item]
+    if not root and not owners:
+        return False  # A fragment inside a catalog can name a course card.
+    for key in owners or (["@id"] if "@id" in item else []):
+        if not _identifiers({key: item[key]}) & page:
+            return False
+    return True
+
+
 def _from_ld(
     texts: Sequence[str], page: frozenset[str], read_at: datetime
 ) -> tuple[When | None, When | None]:
+    documents = list(ld_documents(texts))
     items = [
         item
-        for document in ld_documents(texts)
+        for document in documents
         for item in ld_items(document)
         if schema_types(item.get("@type")) & (_ARTICLES | _PAGES)
+        or _own_course(item, page, documents)
     ]
     # An item that names this page is the page's item; others may be related stories.
     pool = [item for item in items if _identifiers(item) & page] or items
@@ -244,7 +270,11 @@ def _from_ld(
     )
     stated, published = _ld_field(groups, ("datePublished",), read_at)
     if not stated:
-        published = _ld_field(groups, ("dateCreated",), read_at)[1]
+        created = [
+            [item for item in group if "Course" not in schema_types(item.get("@type"))]
+            for group in groups
+        ]
+        published = _ld_field(created, ("dateCreated",), read_at)[1]
     return published, _ld_field(groups, ("dateModified",), read_at)[1]
 
 
@@ -252,9 +282,11 @@ def _from_meta(
     tags: Sequence[tuple[str, str]], names: Sequence[str], read_at: datetime
 ) -> tuple[When | None, str]:
     for name in names:
-        for key, value in tags:
-            if key == name and (when := _plausible(value, read_at)):
-                return when, f"meta {name}"
+        values = [w for key, value in tags if key == name if (w := _plausible(value, read_at))]
+        if values:
+            if name in _HEAD_DATES and len({w.day for w in values}) > 1:
+                return None, ""  # Conflicting calendar dates cannot identify one edition.
+            return values[0], f"meta {name}"
     return None, ""
 
 
