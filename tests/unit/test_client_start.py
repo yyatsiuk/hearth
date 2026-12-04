@@ -129,15 +129,48 @@ def test_listing_tools_without_a_daemon_does_not_load_the_handlers(tool_set: str
     # Run the CLI and exercise its discovery callback without a persistent stdio session.
     setup = """
 import asyncio, sys
-from hearth.mcp.server import server
+from concurrent.futures import Future
+from unittest.mock import patch
+from hearth.mcp.server import server, session_build
 names = set()
 def list_once(*, transport):
     assert transport == "stdio"
-    names.update(tool.name for tool in asyncio.run(server.list_tools()))
+    # Discovery must finish with the background load still pending.
+    with patch.object(session_build, "start", return_value=Future()) as start:
+        names.update(tool.name for tool in asyncio.run(server.list_tools()))
+        start.assert_called_once()
 server.run = list_once
 """
     check = '\nassert "scrape" in names and ("offers" in names) == (sys.argv[-1] == "all")'
     _check_client(_modules_after(setup + _CLI + check, "mcp", "--tools", tool_set), 60, "httpx")
+
+
+def test_loaded_mcp_session_fits_its_client_module_budget() -> None:
+    code = """
+import hearth.cli
+from hearth.mcp.server import session_build
+assert session_build.start().result() == "whole"
+"""
+    modules = _modules_after(code)
+    assert "hearth.daemon.batch_recovery" in modules
+    assert not {"playwright", "hearth.daemon.app", "hearth.engine.router"} & modules
+    assert sum(name == "hearth" or name.startswith("hearth.") for name in modules) <= 243
+
+
+def test_first_offline_list_uses_the_current_configuration() -> None:
+    code = r"""
+import asyncio
+from hearth.config import hearth_home
+from hearth.mcp.server import hold_catalog, server, session_build
+
+hold_catalog()
+assert session_build.start().result() == "whole"
+(hearth_home() / "config.toml").write_text("[output]\ndefault_max_chars = 17321\n")
+tools = asyncio.run(server.list_tools())
+scrape = next(tool for tool in tools if tool.name == "scrape")
+print(scrape.input_schema["properties"]["max_chars"]["default"])
+"""
+    assert _run(code) == "17321"
 
 
 async def test_unix_socket_clients_do_not_need_a_ca_bundle(

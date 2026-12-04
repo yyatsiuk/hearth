@@ -1,0 +1,99 @@
+"""A failed client import keeps an unchanged install usable and exposes its defect."""
+
+import asyncio
+import logging
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from hearth.daemon import one_shot
+from hearth.mcp import server as mcp
+from hearth.tools.reply import Reply
+
+
+async def test_failed_load_warns_once_and_keeps_lazy_requests(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from hearth.mcp import session_build as builds  # noqa: PLC0415
+
+    build = builds.SessionBuild()
+    monkeypatch.setattr(mcp, "session_build", build)
+    load = Mock(side_effect=ImportError("incomplete installation"))
+    monkeypatch.setattr(builds, "_load_client", load)
+    send = AsyncMock(return_value=Reply(text="reachable"))
+    monkeypatch.setattr(one_shot, "reply_once", send)
+    with caplog.at_level(logging.WARNING):
+        calls = await asyncio.gather(*(mcp.server.call_tool("library_list", {}) for _ in range(2)))
+    assert [call.content[0].text for call in calls] == ["reachable"] * 2
+    load.assert_called_once()
+    warnings = [record.message for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warnings) == 1 and "ImportError" in warnings[0]
+    send.side_effect = ImportError("missing in this build")
+    with pytest.raises(ImportError, match="missing in this build"):
+        await mcp.server.call_tool("library_list", {})
+
+
+@pytest.mark.parametrize("changed", [False, True])
+async def test_import_failure_at_either_door(
+    monkeypatch: pytest.MonkeyPatch, changed: bool
+) -> None:
+    from hearth.mcp import session_build as builds  # noqa: PLC0415
+
+    build = builds.SessionBuild()
+    monkeypatch.setattr(mcp, "session_build", build)
+    await asyncio.wrap_future(build.start())
+    if changed:
+        monkeypatch.setattr(builds, "build_id", lambda: "updated")
+    fault = ImportError("missing at the call site")
+    monkeypatch.setattr(one_shot, "reply_once", AsyncMock(side_effect=fault))
+    monkeypatch.setattr(mcp, "paths", Mock(side_effect=fault))
+    if changed:
+        from mcp.shared.exceptions import MCPError  # noqa: PLC0415
+
+        call = await mcp.server.call_tool("library_list", {})
+        assert "Reconnect hearth in this session" in call.content[0].text
+        with pytest.raises(MCPError, match="Reconnect hearth in this session"):
+            await mcp.server.list_tools()
+    else:
+        with pytest.raises(ImportError, match="missing at the call site"):
+            await mcp.server.call_tool("library_list", {})
+        with pytest.raises(ImportError, match="missing at the call site"):
+            await mcp.server.list_tools()
+
+
+async def test_socket_list_during_loading_uses_only_a_verified_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from threading import Event  # noqa: PLC0415
+
+    from hearth.daemon import client  # noqa: PLC0415
+    from hearth.mcp import session_build as builds  # noqa: PLC0415
+
+    build = builds.SessionBuild()
+    monkeypatch.setattr(mcp, "session_build", build)
+    catalog_once = AsyncMock(side_effect=AssertionError("used a mixed catalog transport"))
+    monkeypatch.setattr(client, "catalog_once", catalog_once)
+    socket = mcp.paths().socket
+    socket.parent.mkdir(parents=True, exist_ok=True)
+    socket.touch()
+
+    # Put the update inside discovery. The list starts while it is still loading.
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+
+    def discovery() -> None:
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=10)
+
+    monkeypatch.setattr(builds, "_load_discovery", discovery)
+    build.start()
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        monkeypatch.setattr(builds, "build_id", lambda: "updated")
+        listing = asyncio.create_task(mcp.server.list_tools())
+        loop.call_soon(release.set)
+        assert any(tool.name == "scrape" for tool in await asyncio.wait_for(listing, 10))
+        catalog_once.assert_not_awaited()
+    finally:
+        release.set()

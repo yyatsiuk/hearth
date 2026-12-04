@@ -30,6 +30,7 @@ from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity
 from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
 from hearth.egress.http import BoundedTransport
 from hearth.tools.requests import Health
+from hearth.tools.service_errors import SESSION_OUTDATED
 from hearth.tools.service_errors import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
 
 logger = logging.getLogger(__name__)
@@ -44,11 +45,7 @@ class SessionOutdated(DaemonUnavailable):
 
     def __init__(self) -> None:
         # Shown to the calling agent as it is: no path, no daemon output.
-        super().__init__(
-            "hearth was updated while this session was open, and this session's hearth "
-            "server could not follow the update. Reconnect hearth in this session, or "
-            "start a new session."
-        )
+        super().__init__(SESSION_OUTDATED)
 
 
 def lifecycle_action(

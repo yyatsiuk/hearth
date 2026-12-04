@@ -1,20 +1,41 @@
 """Stdio MCP facade. The installed daemon owns tool definitions and finished replies."""
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
+from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.shared.exceptions import MCPError
+from mcp.types import INTERNAL_ERROR, CallToolResult, TextContent, Tool
 from pydantic import ValidationError
 
 from hearth import __version__
 from hearth.config import Settings
 from hearth.config.daemon_paths import paths
 from hearth.mcp.packaged_catalog import packaged_catalog
+from hearth.mcp.session_build import SessionBuild, hold_catalog, install_changed
 from hearth.tools.reply import ReplyCall, ToolCatalog
-from hearth.tools.service_errors import DaemonUnavailable, ServiceError
+from hearth.tools.service_errors import (
+    SESSION_OUTDATED,
+    DaemonUnavailable,
+    ServiceError,
+    incomplete_request,
+)
 from hearth.tools.sets import ToolSet, instructions
+
+session_build = SessionBuild()
+_OUTDATED = incomplete_request(SESSION_OUTDATED)
+
+
+async def _after_initialized(
+    ctx: ServerRequestContext[Any, Any], call_next: CallNext
+) -> HandlerResult:
+    result = await call_next(ctx)
+    if ctx.method == "notifications/initialized" and ctx.request_id is None:
+        session_build.start()
+    return result
 
 
 class _Server(MCPServer[None]):
@@ -30,24 +51,44 @@ class _Server(MCPServer[None]):
         self._lowlevel_server.instructions = instructions(tool_set)
 
     async def list_tools(self) -> list[Tool]:
+        session_build.start()
         try:
-            # A list must not start a daemon. An absent socket needs no HTTP transport.
-            if paths().socket.exists():
+            return await self._list_tools()
+        except ImportError:
+            if install_changed():
+                raise MCPError(code=INTERNAL_ERROR, message=_OUTDATED) from None
+            raise
+
+    async def _list_tools(self) -> list[Tool]:
+        try:
+            if paths().socket.exists() and await session_build.can_list_from_daemon():
+                # A list may query a running daemon but never starts one.
                 from hearth.daemon.client import catalog_once  # noqa: PLC0415
 
-                catalog = await catalog_once(self._tool_set)
-            else:
-                catalog = packaged_catalog(self._tool_set)
-            tools = [Tool.model_validate(item) for item in catalog.tools]
+                return self._listed(await catalog_once(self._tool_set))
         except (DaemonUnavailable, ServiceError, ValueError, OSError):
-            catalog = packaged_catalog(self._tool_set)
-            tools = [Tool.model_validate(item) for item in catalog.tools]
+            pass  # Invalid daemon definitions also fall back to this build's catalog.
+        return self._listed(packaged_catalog(self._tool_set))
+
+    def _listed(self, catalog: ToolCatalog) -> list[Tool]:
+        tools = [Tool.model_validate(item) for item in catalog.tools]
         self._seen = catalog
         return tools
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[None, Any] | None = None
     ) -> CallToolResult:
+        # Cancelling one request must not cancel the load shared with the next request.
+        state = await asyncio.shield(asyncio.wrap_future(session_build.start()))
+        if state != "outdated":
+            try:
+                return await self._reply(name, arguments)
+            except ImportError:
+                if not install_changed():
+                    raise
+        return CallToolResult(content=[TextContent(type="text", text=_OUTDATED)])
+
+    async def _reply(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         try:
             from hearth.daemon.one_shot import reply_once  # noqa: PLC0415
 
@@ -86,7 +127,11 @@ class _Server(MCPServer[None]):
 
 
 server = _Server(
-    "hearth", version=__version__, instructions=instructions("all"), log_level="WARNING"
+    "hearth",
+    version=__version__,
+    instructions=instructions("all"),
+    log_level="WARNING",
+    middleware=[_after_initialized],
 )
 
 
@@ -99,6 +144,7 @@ def main(tool_set: ToolSet | None = None) -> None:
             # The set the home asks for is unknown, so none of its tools is withheld for the
             # life of the session. Calls report the config error through their reply path.
             tool_set = "all"
+    hold_catalog()
     server.use_tools(tool_set)
     server.run(transport="stdio")
 

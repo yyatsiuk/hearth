@@ -28,7 +28,7 @@ class Declarations(Frozen):
 
 
 @cache
-def _declarations() -> Declarations:
+def declarations() -> Declarations:
     return Declarations.model_validate_json(CATALOG_FILE.read_bytes())
 
 
@@ -61,7 +61,7 @@ def _configured(tool: Tool, data: Declarations, settings: Settings | None) -> To
 
 @cache
 def packaged_catalog(tool_set: ToolSet) -> ToolCatalog:
-    data = _declarations()
+    data = declarations()
     names = listed(tool_set)
     optional = tuple(
         data.optional.get(entry.name) or entry.definition()
