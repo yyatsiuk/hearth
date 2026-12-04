@@ -23,7 +23,7 @@ from hearth.offers.cars.render_offers import (
 )
 from hearth.offers.cars.render_recalls import campaigns, render_recalls
 from hearth.offers.cars.render_text import _text
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 from hearth.tools.caller import words
 
 

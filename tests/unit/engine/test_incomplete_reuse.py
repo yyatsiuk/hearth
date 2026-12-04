@@ -39,7 +39,7 @@ async def test_continuations_share_one_fetch_until_expiry_or_fresh(
         def now(cls, tz: tzinfo | None = None) -> datetime:
             return datetime.fromtimestamp(now, tz)
 
-    monkeypatch.setattr("hearth.output.document.datetime", WallClock)
+    monkeypatch.setattr("hearth.output.document.status.datetime", WallClock)
     cache = SQLiteCache(tmp_path / "cache.db", settings.cache, clock=lambda: now)
     engine = Engine(settings, cache=cache, gate=SchemeGate(), passes=None)
     site = Site(monkeypatch)

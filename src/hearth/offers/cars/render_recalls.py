@@ -4,7 +4,7 @@ from hashlib import blake2s
 
 from hearth.offers.cars.contracts import CarQuery, Report, Row
 from hearth.offers.cars.render_text import _text
-from hearth.output.document import _delimiters
+from hearth.output.reply_text import _delimiters
 from hearth.text.text_cut import sentence_cut
 from hearth.tools.caller import words
 

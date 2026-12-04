@@ -98,7 +98,7 @@ async def test_travel_reply_is_identical_through_offers_and_aliases(
         return doc
 
     installed_replies(monkeypatch, scrape=scrape)
-    monkeypatch.setattr("hearth.output.document.secrets.token_hex", lambda size: "0" * (size * 2))
+    monkeypatch.setattr("hearth.output.reply_text.secrets.token_hex", lambda size: "0" * (size * 2))
     arguments = trip.model_dump(mode="json", exclude_unset=True)
     original = await mcp_server.server.call_tool("availability", arguments)
     offers = await mcp_server.server.call_tool("offers", arguments)
