@@ -8,6 +8,7 @@ import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
+import {chromeTrace} from './connected_chrome_trace.mjs';
 
 const [extensionDir, profileDir, initialOrigin, python = 'python3'] = process.argv.slice(2);
 const extension = path.resolve(extensionDir);
@@ -16,6 +17,7 @@ const origin = new URL(initialOrigin);
 assert.equal(origin.hostname, '127.0.0.1');
 const id = 'lohdnmdblhefccmhplgieblkhpcegohe';
 const popupUrl = 'chrome-extension://' + id + '/popup.html';
+let tabSample = 0; // One sequence across this driver's Chrome restarts.
 
 // Observe Chrome's input and the native port's output in the disposable worker.
 // Keep only counts, document kinds and whether the fixture marker was present.
@@ -82,7 +84,7 @@ async function chromeApp() {
   throw Error('Set HEARTH_CONNECTED_TEST_CHROME_APP to a Chrome for Testing app.');
 }
 
-async function cdp(address) {
+async function cdp(address, disconnected) {
   const socket = new WebSocket(address);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
   let serial = 0;
@@ -95,8 +97,13 @@ async function cdp(address) {
     pending.delete(msg.id);
     if (msg.error) reject(Error(msg.error.message)); else resolve(msg.result);
   };
-  socket.onclose = () => { for (const call of pending.values()) call.reject(Error('CDP closed')); };
+  socket.onclose = event => {
+    disconnected?.(event.code);
+    for (const call of pending.values()) call.reject(Error('CDP closed'));
+    pending.clear();
+  };
   const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (socket.readyState !== WebSocket.OPEN) { reject(Error('CDP closed')); return; }
     pending.set(++serial, {resolve, reject});
     socket.send(JSON.stringify({id: serial, method, params}));
   });
@@ -127,27 +134,35 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     // Only the profile this process created and just finished closing can be relaunched.
     await fs.rm(path.join(profile, 'DevToolsActivePort'), {force:true});
   }
+  const trace = chromeTrace(relaunch, id);
   execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args',
     '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-component-update', '--use-mock-keychain']);
+    '--disable-component-update', '--use-mock-keychain', ...trace.flags]);
   const port = await waitFor(async () => {
     const contents = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     return contents.split('\n')[0];
   }, 'disposable Chrome');
   const base = 'http://127.0.0.1:' + port;
   const version = await (await fetch(base + '/json/version')).json();
-  const browser = await cdp(version.webSocketDebuggerUrl);
+  const browser = await cdp(version.webSocketDebuggerUrl,
+    code => trace.record('browser-disconnected', {code}));
+  const pid = await trace.start(browser);
   const targets = async () => (await (await fetch(base + '/json/list')).json());
-  const target = async (url, newWindow = false) => {
+  const target = async (url, role, newWindow = false) => {
     const {targetId} = await browser.send('Target.createTarget', {url, background: true, newWindow});
+    trace.record('driver-created-target', {target:targetId, role});
     const info = await waitFor(async () => (await targets()).find(t => t.id === targetId), 'fixture target');
-    return {targetId, ...await cdp(info.webSocketDebuggerUrl)};
+    return {targetId, role, ...await cdp(info.webSocketDebuggerUrl)};
   };
-  const closeTarget = async t => {t.close(); await browser.send('Target.closeTarget', {targetId: t.targetId});};
+  const closeTarget = async t => {
+    trace.record('driver-close-target', {target:t.targetId, role:t.role});
+    t.close();
+    await browser.send('Target.closeTarget', {targetId:t.targetId});
+  };
   let popup;
   async function openPopup() {
-    const bootstrap = await target(popupUrl, true);
+    const bootstrap = await target(popupUrl, 'bootstrap-popup', true);
     // A background CDP target alone may have no macOS window. Open a regular, unfocused
     // fixture window before testing, so Chrome can display its actual debugger infobar.
     await waitFor(() => bootstrap.evaluate('document.readyState === "complete"'), 'bootstrap popup');
@@ -155,24 +170,55 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     const info = await waitFor(async () => (await targets())
       .find(t => t.url === popupUrl && t.id !== bootstrap.targetId), 'regular fixture window');
     popup = {targetId: info.id, ...await cdp(info.webSocketDebuggerUrl)};
+    trace.record('popup-current', {target:popup.targetId, bootstrapTarget:bootstrap.targetId});
+    await trace.watchRemovals(popup);
     await closeTarget(bootstrap);
     await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'initialized popup');
+  }
+  let closed = false;
+  async function close(reason = 'driver-exit') {
+    if (closed) return;
+    closed = true;
+    try {
+      await trace.closing(browser, reason);
+      popup?.close();
+      await browser.send('Browser.close');
+    } finally {
+      browser.close();
+      // Browser.close acknowledges before the profile database finishes flushing to disk.
+      await waitFor(() => {
+        try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        return false;
+      }, 'Chrome process exit');
+      trace.ended();
+    }
   }
   try {
     // Keep an ordinary window across extension reloads. For startup tests nothing
     // opens or sends an extension message until the daemon has confirmed connection.
-    const userTab = await target('about:blank', true);
+    const userTab = await target('about:blank', 'ordinary-window', true);
     userTab.close();
     if (!withoutPopup) await openPopup();
   } catch (error) {
-    await browser.send('Browser.close');
+    await close('startup-failure');
     throw error;
   }
   const status = () => popup.evaluate("chrome.runtime.sendMessage({type:'status'})");
-  const tabs = () => popup.evaluate("chrome.tabs.query({}).then(tabs=>tabs.map(({id,active})=>({id,active})))");
+  async function tabs(phase = 'command') {
+    if (!trace.enabled) return popup.evaluate("chrome.tabs.query({}).then(tabs=>tabs.map(({id,active})=>({id,active})))");
+    // getTargets maps the extension's numeric tab IDs to the browser's CDP IDs without
+    // attaching to a page or sending a message to the service worker.
+    const rows = await popup.evaluate(`(async () => {
+      const [tabs, targets] = await Promise.all([chrome.tabs.query({}), chrome.debugger.getTargets()]);
+      return tabs.map(({id, active, windowId}) => ({id, active, windowId,
+        target: targets.find(t => t.type === 'page' && t.tabId === id)?.id ?? null}));
+    })()`);
+    trace.record('tabs', {sample:++tabSample, phase, popupTarget:popup.targetId, tabs:rows});
+    return rows.map(({id, active}) => ({id, active}));
+  }
   async function allowChromeHost(site) {
     assert(['127.0.0.1', '127.0.0.2', 'localhost'].includes(site.hostname));
-    const settings = await target('chrome://extensions/');
+    const settings = await target('chrome://extensions/', 'extension-settings');
     try {
       await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.addHostPermission(
         ${JSON.stringify(id)}, ${JSON.stringify(site.protocol + '//' + site.hostname + '/*')},
@@ -181,7 +227,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   }
 
   async function lostPopup() {
-    const transient = await target(popupUrl);
+    const transient = await target(popupUrl, 'transient-popup');
     try {
       await waitFor(() => transient.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'popup initialization');
       // The order of the owner's first grant: the popup asks, Chrome's prompt takes focus,
@@ -212,7 +258,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   async function lostBatchPopup() {
     const sites = ['http://127.0.0.2:18081', 'http://localhost:18082'];
     const patterns = sites.map(site => new URL(site).protocol + '//' + new URL(site).hostname + '/*');
-    const transient = await target(popupUrl);
+    const transient = await target(popupUrl, 'transient-popup');
     try {
       await waitFor(() => transient.evaluate("document.querySelectorAll('#suggestions li').length === 2"), 'two configured sites');
       const calls = await transient.evaluate(`
@@ -246,11 +292,12 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     return status();
   }
   async function restart(interruptedGrant, waitForAlarm = false) {
-    const before = await tabs();
+    const before = await tabs('worker-restart-before');
     const leftover = await popup.evaluate(`(async()=>{
       const tab=await chrome.tabs.create({url:'about:blank',active:false});
       await chrome.storage.session.set({ownedTabId:tab.id});return tab.id;
     })()`);
+    trace.record('driver-created-tab', {tab: leftover, role:'interrupted-read'});
     const workerUrl = await popup.evaluate("chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker)");
     let workerVersion;
     const track = msg => {
@@ -272,12 +319,13 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         assert(await popup.evaluate("chrome.alarms.get('hearth-keepalive')"));
         await popup.evaluate("chrome.alarms.create('hearth-keepalive', {when:Date.now()+2000})");
       }
+      trace.record('driver-stop-worker', {reason:'fixture-restart', version:workerVersion.versionId});
       await popup.send('ServiceWorker.stopWorker', {versionId: workerVersion.versionId});
       await waitFor(() => workerVersion?.runningStatus === 'stopped', 'worker to stop');
       if (waitForAlarm) return true;
       const afterRestart = await status(); // wakes a new worker that reads storage.session
       assert.equal(afterRestart.connected, false);
-      assert.deepEqual(await tabs(), before);
+      assert.deepEqual(await tabs('worker-restart-after'), before);
       return {closed: leftover, tabs: before};
     } finally {
       popup.listeners.delete(track);
@@ -328,7 +376,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       case 'seed': {
         const url = new URL(request.url);
         assert.equal(url.origin, origin.origin);
-        const seed = await target(url.href);
+        const seed = await target(url.href, 'seed');
         try {
           await waitFor(() => seed.evaluate(`location.href === ${JSON.stringify(url.href)} && document.readyState === 'complete'`), 'fixture session cookie');
         } finally { await closeTarget(seed); }
@@ -373,7 +421,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       case 'registration': {
         // A stale worker may never answer a message. Read Chrome's manifest, the
         // registration and the saved exact grant independently of worker startup.
-        const page = await target(popupUrl);
+        const page = await target(popupUrl, 'registration');
         try {
           await waitFor(() => page.evaluate("document.readyState === 'complete'"), 'extension page');
           return await page.evaluate(`(async () => {
@@ -390,7 +438,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       }
       case 'build': {
         // An extension reload invalidates every old popup context. Observe from a new one.
-        const fresh = await target(popupUrl);
+        const fresh = await target(popupUrl, 'build');
         try {
           await waitFor(() => fresh.evaluate("document.readyState === 'complete'"), 'fresh popup');
           // The popup draws its notice after an asynchronous message from the worker.
@@ -410,8 +458,9 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         } finally { await closeTarget(fresh); }
       }
       case 'reloadCard': {
-        const settings = await target('chrome://extensions/');
+        const settings = await target('chrome://extensions/', 'extension-settings');
         try {
+          trace.record('driver-reload-card', {reason:'fixture-extension-settings'});
           await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.reload(
             ${JSON.stringify(id)}, {}, ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
         } finally { await closeTarget(settings); }
@@ -431,30 +480,21 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       default: throw Error('Unknown fixture command');
     }
   };
-  const {processInfo} = await browser.send('SystemInfo.getProcessInfo');
-  const pid = processInfo.find(p => p.type === 'browser').id;
-  return {handle, version: version.Browser, close: async () => {
-    popup?.close();
-    try { await browser.send('Browser.close'); } finally { browser.close(); }
-    // Browser.close acknowledges before the profile database finishes flushing to disk.
-    await waitFor(() => {
-      try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') return true; throw error; }
-      return false;
-    }, 'Chrome process exit');
-  }};
+  return {handle, version: version.Browser, close};
 
 }
 
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
 let driver = await start();
 const input = createInterface({input: process.stdin});
+let exitReason = 'input-end';
 try {
   emit({ready: true, version: driver.version});
   for await (const line of input) {
     try {
       const request = JSON.parse(line);
       if (request.cmd === 'restartBrowser') {
-        await driver.close();
+        await driver.close('restart');
         driver = await start({relaunch:true, withoutPopup:request.withoutPopup});
         if (request.expectConnected) {
           await waitFor(async () => (await driver.handle({cmd:'state'})).connected, 'startup connection');
@@ -463,11 +503,11 @@ try {
       } else {
         emit({ok: true, value: await driver.handle(request)});
       }
-      if (request.cmd === 'close') break;
+      if (request.cmd === 'close') { exitReason = 'close-command'; break; }
     } catch (error) { emit({ok: false, error: error.message}); }
   }
 } finally {
   input.close();
   process.stdin.destroy();
-  await driver.close();
+  await driver.close(exitReason);
 }
