@@ -49,6 +49,10 @@ search engine; `hearth doctor --quick` skips the live search queries.
 
 ## Daemon
 
+- **“hearth was updated while this session was open.”** Reconnect hearth in this agent
+  session, or start a new session. The client saw an update while loading its own code,
+  or the installed code could not bring up a compatible daemon.
+
 - **Config changes do nothing.** A running daemon rereads `config.toml` when the file
   changes, but settings it uses at startup (for example `[browser]`) and its environment
   variables keep their old values. Run `hearth daemon stop`; the next call starts a fresh

@@ -10,6 +10,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 First version. hearth is alpha: the CLI, the MCP tools and `config.toml` may change in a
 minor release ([what stays compatible](README.md#compatibility)).
 
+### Fixed
+
+- Open MCP sessions keep their client code and packaged tool declarations through an
+  in-place update. If an update interrupts loading, tool calls ask for a reconnect.
+
 ### Added
 
 - A local daemon that owns the browser, the cache and request pacing, behind a CLI and an

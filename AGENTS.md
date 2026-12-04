@@ -94,6 +94,7 @@ Production modules may import their own layer and lower layers.
 | `text/markdown_cells.py` | Splits Markdown table rows for readers and replies |
 | `output/` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
+| `mcp/session_build.py` | Pins the stdio client build and loads its call, recovery and catalog paths after initialization |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
 | `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
 | `engine/browser/passes.py`, `engine/browser/pass_use.py` | Store passes and apply them to a driven browser context |
@@ -199,7 +200,9 @@ prohibited packages and imports, and personal paths in tracked files.
 - **A running session keeps the code it started with.** An MCP server lives as long as its
   session. List new fields of fingerprinted sections in `config._LATER_FIELDS` so clients
   that omit the new defaults still recognize the daemon. Keep the health response's field
-  list stable. After an update, test a call from an open session and a fresh command.
+  list stable. Keep every client path and its packaged data in the post-handshake load;
+  the fresh-interpreter drift test exercises even interrupted batch replies. After an
+  update, test a session before and after its first call, and a fresh command.
 
 ## Code
 
