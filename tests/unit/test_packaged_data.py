@@ -11,7 +11,8 @@ from hearth.config import Settings
 from hearth.daemon.app import create_app
 from hearth.engine import Engine
 from hearth.engine.browser import ad_hosts
-from hearth.search import SearxngClient, ranker
+from hearth.search import ranker
+from hearth.search.client import SearxngClient
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.unit.test_search_ranker import model, stump
 

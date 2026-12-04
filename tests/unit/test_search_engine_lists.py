@@ -12,7 +12,7 @@ import hearth.search.backend as backend_module
 from hearth.cache.store import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE
 
 ENGINES = f"yahoo,{PLAIN_WORDS_ENGINE},yandex"

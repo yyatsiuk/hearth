@@ -75,7 +75,7 @@ Production modules may import their own layer and lower layers.
 | `raw_resource.py` | The stored HTTP response shared by direct readers, replay and the cache |
 | `text/links.py` | Cleans links and recognizes when a detail URL lands on the home page |
 | `cache/` | SQLite cache, stored inputs and cache maintenance |
-| `search/`, `searxng/settings.yml` | Search client, SearXNG inventory and paced requests in `backend.py`, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
+| `search/`, `searxng/settings.yml` | The search client in `client.py`, SearXNG inventory and paced requests in `backend.py`, result ordering and page reads in `listing.py`; the engine list with the measurements behind it |
 | `answers/evidence/` | Question-relevant passages and search snippets packed under one whole-reply limit; one daemon call reads the search and the first pages |
 | `answers/evidence/compose.py` | The whole-reply driver `render` and the shortcut paths (named pages shown whole, records, a focused page) |
 | `answers/evidence/pack.py` | The stateful first-fit packer that fills the room left in an evidence reply |

@@ -35,8 +35,8 @@ from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import table_url
-from hearth.search import SearxngClient
 from hearth.search.agreement import agreed
+from hearth.search.client import SearxngClient
 from hearth.search.comparison import comparison_queries
 from hearth.search.fusion import EngineList
 from hearth.search.health import status as search_status

@@ -5,7 +5,7 @@ import pytest
 
 from hearth.config import SearchSettings
 from hearth.models import EngineHealth, SearchOptions, SearchResponse, SearchResult, TimeRange
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.listing_filters import (
     final_filter_notes,
     restrict_time,
@@ -77,6 +77,31 @@ async def test_window_uses_page_dates_and_counts_undated_and_old_pages(deep: boo
         assert sorted(engine.visited) == sorted(r["url"] for r in rows)
     finally:
         await client.close()
+
+
+async def test_scrape_top_reads_the_first_page_inside_the_time_window() -> None:
+    old, recent = "https://example.org/old", "https://example.org/recent"
+    today = datetime.now(UTC).date().isoformat()
+    engine = FakeEngine(
+        {
+            old: page(old, text="Published: 2010-01-01"),
+            recent: page(recent, text="Published: " + today),
+        }
+    )
+    rows = [{"url": old}, {"url": recent}]
+    client = SearxngClient(
+        engine=engine,
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"results": rows})),
+    )
+    try:
+        response = await client.search(
+            "news", SearchOptions(engines="one", time_range="week", scrape_top=1, max_results=1)
+        )
+    finally:
+        await client.close()
+    assert [row.url for row in response.results] == [recent]
+    # Both pages are glanced at for dates. Only the surviving result gets a full read.
+    assert engine.visited == [old, recent, recent]
 
 
 def test_related_story_datelines_do_not_date_the_article() -> None:

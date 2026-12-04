@@ -5,7 +5,7 @@ import httpx
 
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.comparison import comparison_queries
 from hearth.search.health import degraded
 from tests.support.fake_engine import FakeEngine, page

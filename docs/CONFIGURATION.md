@@ -561,7 +561,7 @@ Sitemap indexes are limited to 50 files and 50,000 URLs, with bounded compressed
 decompressed sizes. Robots redirects may cross hosts (up to five), with policy checked at
 every hop. A robots 4xx response permits crawling; 5xx or a transport failure prevents it
 and appears as an error entry. Wildcards, `$` anchors, longest match and allow-on-tie are
-supported. `Crawl-delay` sets a pacing floor for crawl and batch jobs.
+supported. A crawl records the host's `Crawl-delay` as a pacing floor for crawl and batch jobs.
 
 During a map, robots.txt and sitemap requests to hosts without a rule skip the built-in
 interval and jitter. They share at most two slots. Setting `default_min_interval_s` or
@@ -621,7 +621,7 @@ report a timeout. Rendered batch output is capped at 60,000 characters.
 `scrape_top` (`--scrape` in the CLI) reads the first results with the normal reader.
 
 Which engines answer depends on the network: an engine that serves one connection can
-show a CAPTCHA to another. `hearth doctor` probes each enabled engine. SearXNG bans a
+show a CAPTCHA to another. `hearth doctor --verbose` probes each enabled engine. SearXNG bans a
 failing engine for 30 s per consecutive failure, up to 15 minutes, and suspends one that
 refuses outright (HTTP 403 or 429) for 3 minutes, or an hour after a CAPTCHA, so a blocked
 engine stops costing time on every query. A suspended engine is still listed as failed in

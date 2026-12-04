@@ -223,6 +223,11 @@ def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., Non
 
 
 _OFFER_HELP = {
+    "flight": "Find flights between two airports.",
+    "calendar": "Find the cheapest day to fly within up to 31 consecutive days.",
+    "hotel": "Find hotel rooms for a stay.",
+    "rental": "Find vacation homes for a stay.",
+    "train": "Find direct one way trains between London and Paris.",
     "car_rental": "Find airport rental cars.",
     "car_sale": "Find US cars for sale.",
     "car_check": (

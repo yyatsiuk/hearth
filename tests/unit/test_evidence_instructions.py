@@ -10,7 +10,7 @@ from hearth.answers.evidence.wording import wording
 from hearth.config import EvidenceEarlySettings, SearchSettings, Settings
 from hearth.daemon.evidence_answer import _answer, _records
 from hearth.models import SearchOptions, SearchResult
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.tools.requests import EvidenceRequest
 from tests.unit.test_evidence_answer import TimedEngine
 

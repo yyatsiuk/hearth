@@ -190,7 +190,7 @@ sources to trust and writing the answer stay with the agent.
 | Official public records | Public forecasts, alerts, drug labels, recalls, studies, filings, statistical series and Federal Register documents have keyless readers. Give `scrape` or `evidence` the record page, a supported publisher search form, or its native API address. For SEC, NWS and Open Library requests you can supply your email in `[official_sources] contact` in the config file. [Supported pages and fields](../src/hearth/engine/adapters/README.md#official-public-records) |
 | arXiv papers | Full text from arXiv's HTML edition with TeX math and figure captions, plus who cites the paper (OpenAlex). |
 | Hacker News, Stack Exchange, Hugging Face | The site's API instead of its HTML: whole comment threads, questions with answers by score, model and dataset cards with their metadata. |
-| Reddit | Whole threads through Reddit's API, with your own app credentials in config. Without them a Reddit page comes back `blocked`. |
+| Reddit | Whole threads through Reddit's API, with your own app credentials in config. Without them the page is read like any other, and Reddit usually answers `blocked`. |
 | Videos (YouTube, Vimeo, TED, Loom, Dailymotion, Twitch VODs) | Metadata, chapters and the transcript, with timestamps that link to the moment. A video without captions has no transcript. |
 
 ## Read
@@ -281,7 +281,7 @@ hearth offers rental 'South Lake Tahoe' --start 2027-01-29 --end 2027-02-01 --ad
 | Kind | What you can decide |
 |---|---|
 | `flight` | KAYAK and Google Flights quote for one adult. An airport code selects that airport. A metro code such as TYO admits its member airports. If KAYAK cannot provide a verified fare, the tool tries Google. `compare` requests both sources and shows each source’s lowest readable fare. The same one-way schedule and price can earn a two-source label. A Google round-trip quote identifies the selected outbound and says when the return leg is unselected. A stop cap must hold on **each** leg. |
-| `calendar` | For “which day is cheapest?”, pass both dates in **one call** for up to 31 consecutive days. For a seven-day week, KAYAK’s flexible-date grid adds prices across airlines. The tool also reads Alaska’s one-way calendar and tries Ryanair when Alaska misses a date. Other intervals use the carrier calendars. Each reply names the sources that supplied dates. It lists all ties within their observed fares. Missing days are marked `?` and withhold the overall minimum. Daily lows carry no itinerary or stop guarantee. |
+| `calendar` | For “which day is cheapest?”, pass both dates in **one call** for up to 31 consecutive days. For a seven-day week, KAYAK’s flexible-date grid adds prices across airlines. The tool also reads Alaska’s one-way calendar and tries Ryanair when Alaska misses a date. Other intervals use the carrier calendars. Each reply names the sources that supplied dates. It lists all ties within their observed fares. Missing days are marked `?` and withhold the overall minimum. Daily lows carry no itinerary or stop guarantee. Takes no `--limit`, `--sort`, `--compare`, `--max-stops` or `--max-price`. |
 | `hotel` | One room, explicit adult count, current stay price, calculated nightly average and available terms. `max_price` caps the nightly average after adding separately priced taxes and fees. Each offer shows the price basis and any explicit tax or fee statement. Shared terms appear once above the affected rows. Individual nights can vary, and a property can leave charges unspecified. `distance_m` uses Booking.com’s displayed distance and its source filter. A distance from a landmark does not establish walking time. |
 | `rental` | Airbnb entire-home search for the requested party. Each listing link must repeat the dates and adults and the card must identify the place. The cap applies to the quoted stay total divided by nights. Open the listing for the final breakdown. |
 | `train` | Direct Eurostar, one adult, one way between London and Paris in either direction. Each row gives local times, duration, train number, class and GBP price. `max_price` is in GBP. |
@@ -457,8 +457,9 @@ documents and searches. `hearth reads` summarises the local read journal: `--by`
 `--since` and `--until` bound the UTC dates (`YYYY-MM-DD`, inclusive), `--json` prints groups
 as JSON lines and `--raw` prints individual records.
 
-`--json` on `scrape`, `search`, `batch-search`, `map`, `changes`, `reads` and every
-`hearth offers KIND` command returns structured output.
+`--json` on `scrape`, `search`, `batch-search`, `map`, `changes`, `reads` and these
+`hearth offers` kinds returns structured output: `home_*`, `car_sale`, `car_check`,
+`car_compare`, `car_model`, `product` and `job`. The travel kinds print text only.
 
 ## Pages behind a check
 

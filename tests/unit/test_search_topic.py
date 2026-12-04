@@ -12,7 +12,7 @@ from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import evidence_answer
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.search.fusion import EngineList
 from hearth.search.health import degraded
 from hearth.search.output import render_batch_search, render_search

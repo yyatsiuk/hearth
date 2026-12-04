@@ -20,7 +20,7 @@ from hearth.models import (
     SearchResult,
 )
 from hearth.reading.timing import HOST_QUEUE
-from hearth.search import SearxngClient
+from hearth.search.client import SearxngClient
 from hearth.tools.requests import EvidenceRequest
 from tests.support.fake_engine import FakeEngine, page
 from tests.support.paced_read import PacedReader
