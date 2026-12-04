@@ -46,6 +46,16 @@ search engine; `hearth doctor --quick` skips the live search queries.
   [Copies of blocked and gone pages](CONFIGURATION.md#copies-of-blocked-and-gone-pages)
 - **A Reddit page is `blocked`.** Reddit refuses anonymous clients; add your own app
   credentials under `[adapters.reddit]`. [Settings](CONFIGURATION.md#settings)
+- **A scanned PDF says text recognition "did not finish before the time limit".** hearth
+  reads scanned pages with macOS text recognition, which normally takes well under a second
+  a page. On macOS 27 the first recognition of a process can stall while the system prepares
+  its model: half a minute in our measurements, and once for much longer while many
+  processes were asking at the same time. Other projects report the same on macOS 27
+  ([sw33tLie/macshot#439](https://github.com/sw33tLie/macshot/issues/439)). After a
+  timed-out read hearth warms the recogniser in the background, so retry the read a minute
+  later, from the page the reply names, with a longer `--timeout` if needed. `hearth doctor`
+  shows whether text recognition answers (the `PDF OCR` line). The reply also gives the path
+  of the saved PDF.
 
 ## Daemon
 
