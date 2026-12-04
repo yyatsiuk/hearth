@@ -8,7 +8,6 @@ from itertools import groupby, pairwise, zip_longest
 
 from hearth.answers.passages.blocks import Block, Heading, assemble, without_captions
 from hearth.answers.passages.budget import Budget, opening
-from hearth.answers.passages.ranking import competing_passages
 from hearth.answers.passages.table_notes import with_table_notes
 from hearth.engine.content import word_count
 from hearth.engine.extract.product.text_price import amounts
@@ -21,6 +20,7 @@ _WORD = re.compile(r"[^\W_]+")
 _STRONG = re.compile(r"\*\*([^*\n]+)\*\*")
 _LIST_PREFIX = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 type Entry = tuple[str, int, int]
+type Records = tuple[tuple[str, tuple[Block, ...]], ...]
 type Family = tuple[list[Entry], list[Entry]]
 
 
@@ -186,23 +186,30 @@ def _named_family(page: tuple[Block, ...], families: list[Family], query: str) -
     return best[0] if len(best) == 1 else None
 
 
-def _named_entries(
-    page: tuple[Block, ...],
-    query: str,
-    bounds: dict[Heading, tuple[int, int]],
-    limit: int,
-) -> tuple[Block, ...]:
-    spell = _entry_name if _OPTION.search(query) else _name
+def record_spelling(query: str) -> Callable[[str], str]:
+    return _entry_name if _OPTION.search(query) else _name
+
+
+def named_ranges(
+    page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]]
+) -> list[Entry]:
+    spell = record_spelling(query)
     families = list(_candidate_families(page, f" {spell(query)} ", bounds, spell))
     family = _named_family(page, families, query)
     if family is None:
-        return ()
+        return []
     peers, named = family
     if len(named) == len(peers):
-        return ()
+        return []
     # Overlapping model names ("Pico", "Pico 2") need the model-specific resolver.
     titles = {_name(e[0]) for e in named}
     if any(a != b and f" {a} " in f" {b} " for a in titles for b in titles):
+        return []
+    return named
+
+
+def entry_answer(page: tuple[Block, ...], named: list[Entry], limit: int) -> tuple[Block, ...]:
+    if not named:
         return ()
     found = tuple(block for _, start, end in named for block in page[start:end])
     if len(named) == 1 or len(assemble(found)[0]) <= limit:
@@ -215,6 +222,39 @@ def _named_entries(
             if index is not None:
                 budget.add(index)
     return tuple(page[i] for i in budget.chosen)
+
+
+def _own_span(name: str, group: tuple[Block, ...]) -> range:
+    # A broad heading can own a directory of individually labelled records.
+    for block in group:
+        if (label := _STRONG.fullmatch(block.text)) and label[1] != name:
+            return range(group[0].start, block.start)
+    return range(group[0].start, group[-1].start + len(group[-1].text))
+
+
+def record_subject(
+    page: tuple[Block, ...], records: Records, query: str
+) -> Callable[[Block, str], bool]:
+    spell = record_spelling(query)
+    names = {spell(name) for name, _ in records}
+    bounds = [_own_span(name, group) for name, group in records]
+    starts = {group[0].start for _, group in records}
+    other_owners = [
+        range(page[i].start, page[j - 1].start + len(page[j - 1].text))
+        for peers in _families(page, headed_ranges(page))
+        for name, i, j in peers
+        if spell(name) in names and page[i].start not in starts
+    ]
+
+    def matches(block: Block, text: str) -> bool:
+        if any(block.start in span for span in bounds):
+            return True
+        if any(block.start in span for span in other_owners):
+            return False
+        plain = f" {spell(strip_links(text))} "
+        return any(f" {name} " in plain for name in names)
+
+    return matches
 
 
 def _terms(text: str) -> set[str]:
@@ -317,14 +357,16 @@ def _named_prices(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
     return tuple(result)
 
 
-def entry_answer(
-    page: tuple[Block, ...], query: str, limit: int, *, ranked_page: tuple[Block, ...]
+def _named_entries(
+    page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
 ) -> tuple[Block, ...]:
-    bounds = headed_ranges(page)
-    named = _named_entries(page, query, bounds, limit)
-    # A glossary entry can name the subject while a different passage answers the question.
-    if named and not competing_passages(ranked_page, opening(named, limit), query, limit):
-        return named
+    """Look up a named record and its fitting blocks in one step."""
+    return entry_answer(page, named_ranges(page, query, bounds), limit)
+
+
+def linked_or_priced_entries(
+    page: tuple[Block, ...], query: str, bounds: dict[Heading, tuple[int, int]], limit: int
+) -> tuple[Block, ...]:
     return _document_links(page, query, bounds, limit) or with_table_notes(
         page, _named_prices(page, query), limit
     )
