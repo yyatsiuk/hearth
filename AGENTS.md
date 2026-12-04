@@ -52,6 +52,8 @@ Production modules may import their own layer and lower layers.
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |
 | `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
 | `engine/browser/` | Drives Hearth’s Chrome and captures a rendered page |
+| `engine/browser/reader.py` | Owns browser reads, the host queue and HTTP-first comparisons |
+| `engine/browser/page_read.py` | Navigates, settles and captures one open page within its deadline |
 | `engine/impersonate/` | Optional HTTP client for a blocked typed document |
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |

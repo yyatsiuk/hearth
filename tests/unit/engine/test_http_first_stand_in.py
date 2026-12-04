@@ -13,6 +13,7 @@ from hearth.answers.evidence.sources import _method
 from hearth.config import Settings
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
+from hearth.engine.browser.reader import BrowserReader
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.request_budget import current_budget
@@ -212,7 +213,7 @@ async def test_time_queued_for_chrome_or_the_host_counts_against_the_calls_deadl
 ) -> None:
     # A batch read leaves queued time out of its limit; an evidence call's read does not.
     async def queued_then_rendered(
-        engine: Engine, url: str, options: ScrapeOptions, deadline: float, **_: object
+        reader: BrowserReader, url: str, options: ScrapeOptions, deadline: float, **_: object
     ) -> ScrapeResult:
         budget = current_budget.get()
         assert budget is not None
@@ -222,7 +223,7 @@ async def test_time_queued_for_chrome_or_the_host_counts_against_the_calls_deadl
         return ScrapeResult(browser_document(url))
 
     Site(monkeypatch, lambda _: httpx.Response(403, html=ARTICLE))
-    monkeypatch.setattr(Engine, "_browser_scrape", queued_then_rendered)
+    monkeypatch.setattr(BrowserReader, "read", queued_then_rendered)
     async with Engine(SETTINGS, gate=SchemeGate(), passes=None) as engine:
         slot = Slot(asyncio.get_running_loop().time() + 0.6)
         document, took = await read(engine, slot, "/queued")

@@ -22,7 +22,8 @@ async def test_a_running_reader_uses_the_current_ad_hosts(
     monkeypatch.setattr(ad_hosts, "files", lambda package: tmp_path)
     path = tmp_path / "ad_hosts.txt"
     path.write_text("ads-a.example\n")
-    async with Engine(Settings(), cache=NullCache(), gate=SchemeGate()) as reader:
+    async with Engine(Settings(), cache=NullCache(), gate=SchemeGate()) as engine:
+        reader = engine.browser_reader
         assert reader.ad_hosts == {"ads-a.example"}
         path.write_text("ads-b.example\n")
         assert reader.ad_hosts == {"ads-b.example"}

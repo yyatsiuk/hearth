@@ -10,6 +10,7 @@ from hearth.engine.direct.resources import from_raw
 from hearth.engine.result import ScrapeResult
 from hearth.engine.router import Engine
 from hearth.models import ScrapeOptions
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 
@@ -64,7 +65,7 @@ async def test_missing_extra_preserves_warning_on_browser_result(monkeypatch):
 
     async with Engine(Settings(), gate=SchemeGate(), cache=NullCache(), passes=None) as engine:
         monkeypatch.setattr(engine.direct, "fetch", direct)
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         result = await engine._page_tiers(
             url, ScrapeOptions(browser_http=True), time.monotonic() + 10, True
         )

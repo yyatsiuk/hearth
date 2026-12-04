@@ -11,6 +11,7 @@ from hearth.engine import Engine
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
 
 
@@ -113,7 +114,7 @@ async def test_cache_does_not_replace_repository_page_with_readme_view(
                 )
             )
 
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         readme = await engine.scrape(url + "#readme")
         assert readme.status == "ok" and "fixture readme" in readme.markdown
         # The key of an ordinary read: browser recovery is on by default.

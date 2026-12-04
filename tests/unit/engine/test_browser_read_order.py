@@ -8,7 +8,8 @@ import pytest
 from playwright.async_api import Error, Page
 
 from hearth import registry
-from hearth.engine import Engine, router
+from hearth.engine import Engine
+from hearth.engine.browser import page_read
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.settle import SettleResult
 from hearth.engine.snapshot.page import Node, PageSnapshot
@@ -42,17 +43,19 @@ async def test_capture_retries_the_whole_observation_once(
             raise Error("Execution context was destroyed")
         return snapshot
 
-    monkeypatch.setattr(router, "navigate", AsyncMock(return_value=None))
-    monkeypatch.setattr(router, "settle", settle)
-    monkeypatch.setattr(router, "capture", capture)
-    monkeypatch.setattr(router, "BrowserFetch", lambda *a, **kw: nullcontext(reader))
+    monkeypatch.setattr(page_read, "navigate", AsyncMock(return_value=None))
+    monkeypatch.setattr(page_read, "settle", settle)
+    monkeypatch.setattr(page_read, "capture", capture)
+    monkeypatch.setattr(
+        "hearth.engine.browser.reader.BrowserFetch", lambda *a, **kw: nullcontext(reader)
+    )
     monkeypatch.setattr(registry, "loaded", lambda: registry.EMPTY)
     async with Engine(gate=gate, cache=NullCache(), passes=None) as engine:
-        monkeypatch.setattr(engine, "_browser_page", lambda: nullcontext((page, None)))
+        monkeypatch.setattr(engine.browser_reader, "page", lambda: nullcontext((page, None)))
         # The engine already exists when an offer supplies its hook.
         hooks = registry.PageHooks(before_snapshot=(hook,))
         monkeypatch.setattr(registry, "loaded", lambda: registry.Registry(hooks=hooks))
-        read = engine._browser_scrape(URL, ScrapeOptions(), time.monotonic() + 5)
+        read = engine.browser_reader.read(URL, ScrapeOptions(), time.monotonic() + 5)
         if destroyed == 2:
             with pytest.raises(Error, match="Execution context was destroyed"):
                 await read

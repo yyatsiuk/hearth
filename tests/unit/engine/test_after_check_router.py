@@ -28,6 +28,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.reading import steps as read_steps
 from hearth.request_context import glance, live_only, request_scope
 from hearth.tools.caller import Surface, replying
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
 from tests.support.shop_page import reading
 from tests.unit.engine.test_recovery_router import (
@@ -115,14 +116,17 @@ async def scrape(
         browser_recovery={"enabled": order is not None},
     )
     async with Engine(
-        settings, cache=cache or StoreCache(), gate=gate or PublicGate(), passes=None
+        settings,
+        cache=cache or StoreCache(),
+        gate=gate or PublicGate(),
+        passes=None,
+        unlock_available=unlock_available,
     ) as engine:
-        engine.unlock_available = unlock_available
         await engine.direct.close()
         engine.direct = DirectClient(
             engine.gate, transport=httpx.MockTransport(services or Services())
         )
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         if order is not None:
 
             async def recovery(

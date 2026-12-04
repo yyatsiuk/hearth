@@ -15,6 +15,7 @@ from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.engine.result import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 QUESTIONS = (
@@ -92,7 +93,7 @@ async def _engine(
     await engine.direct.close()
     engine.direct = DirectClient(engine.gate, transport=api.transport())
     engine.endpoints = EndpointCooldown(clock=lambda: clock.now, wall=lambda: clock.wall)
-    monkeypatch.setattr(engine, "_browser_scrape", browser)
+    install_browser_read(monkeypatch, engine, browser)
     return engine
 
 

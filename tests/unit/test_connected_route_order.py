@@ -15,6 +15,7 @@ from hearth.engine.direct.client import DirectClient
 from hearth.models import Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
+from tests.support.browser_read import install_browser_read
 from tests.unit.engine.test_after_check_router import blocked
 from tests.unit.engine.test_pr_direct_security import Peer
 from tests.unit.engine.test_recovery_router import (
@@ -72,7 +73,7 @@ async def readers(
     async with Engine(settings, gate=gate, cache=cache, passes=None) as engine:
         await engine.direct.close()
         engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(archive))
-        monkeypatch.setattr(engine, "_browser_scrape", public)
+        install_browser_read(monkeypatch, engine, public)
         async with tool(monkeypatch, engine) as (http, connected):
 
             async def chrome(

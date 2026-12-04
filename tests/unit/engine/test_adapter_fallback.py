@@ -12,6 +12,7 @@ from hearth.engine.direct.client import DirectClient
 from hearth.engine.result import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.render import render_document
+from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 ISSUE = "https://github.com/owner/project/issues/7"
@@ -71,7 +72,7 @@ async def _scrape(
     async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
         await engine.direct.close()
         engine.direct = DirectClient(engine.gate, transport=transport)
-        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        install_browser_read(monkeypatch, engine, browser)
         return await engine.scrape(url)
 
 
@@ -133,7 +134,7 @@ async def test_browser_machinery_failure_reports_the_adapter_failure(
     async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
         await engine.direct.close()
         engine.direct = DirectClient(engine.gate, transport=transport)
-        monkeypatch.setattr(engine, "_browser_scrape", broken)
+        install_browser_read(monkeypatch, engine, broken)
         result = await engine.scrape(ISSUE)
     assert result.status == "blocked" and result.tier == "adapter"
     assert result.block and result.block.kind == "rate_limited"

@@ -182,8 +182,10 @@ async def _engine_reading(
     cache = SQLiteCache(tmp_path / "cache.db")
     # Where an earlier ordinary read stored it: browser recovery is on by default.
     await cache.put(URL, ScrapeOptions(browser_recovery=True), cached)
-    engine = Engine(gate=PolicyGate(retry_on_block), cache=cache, passes=store)
-    engine.unlock_available = True  # the hint is for macOS hosts; this test runs anywhere
+    # The hint is for macOS hosts; this test runs anywhere.
+    engine = Engine(
+        gate=PolicyGate(retry_on_block), cache=cache, passes=store, unlock_available=True
+    )
     calls: list[str] = []
 
     async def ladder(url: str, *args: object) -> ScrapeResult:
