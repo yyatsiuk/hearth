@@ -61,7 +61,9 @@ def _checked_load(load: Callable[[], None]) -> LoadState:
         if install_changed():
             return "outdated"
         logger.warning(
-            "Could not load the whole Hearth client (%s); using lazy imports.", type(exc).__name__
+            "Could not load the whole Hearth client (%s: %s); using lazy imports.",
+            type(exc).__name__,
+            exc,
         )
         return "not loaded"
     return "outdated" if install_changed() else "whole"

@@ -18,7 +18,7 @@ async def test_failed_load_warns_once_and_keeps_lazy_requests(
 
     build = builds.SessionBuild()
     monkeypatch.setattr(mcp, "session_build", build)
-    load = Mock(side_effect=ImportError("incomplete installation"))
+    load = Mock(side_effect=ModuleNotFoundError("No module named 'hearth.missing_client'"))
     monkeypatch.setattr(builds, "_load_client", load)
     send = AsyncMock(return_value=Reply(text="reachable"))
     monkeypatch.setattr(one_shot, "reply_once", send)
@@ -27,7 +27,8 @@ async def test_failed_load_warns_once_and_keeps_lazy_requests(
     assert [call.content[0].text for call in calls] == ["reachable"] * 2
     load.assert_called_once()
     warnings = [record.message for record in caplog.records if record.levelno == logging.WARNING]
-    assert len(warnings) == 1 and "ImportError" in warnings[0]
+    assert len(warnings) == 1
+    assert "hearth.missing_client" in warnings[0]
     send.side_effect = ImportError("missing in this build")
     with pytest.raises(ImportError, match="missing in this build"):
         await mcp.server.call_tool("library_list", {})
