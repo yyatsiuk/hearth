@@ -19,11 +19,7 @@ async def test_pool_replay_filters_before_taking_ten_and_uses_plain_words() -> N
             }
         },
     }
-    client = replay.offline_client()
-    try:
-        assert await replay.replay(client, row) == ["https://example.org/guide"]
-    finally:
-        await client.close()
+    assert await replay.replay(row) == ["https://example.org/guide"]
 
 
 def test_paired_score_reports_incomplete_pool_changes_without_printing_text(
