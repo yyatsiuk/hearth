@@ -75,9 +75,9 @@ def test_headless_uses_installed_playwright_binary(tmp_path: Path) -> None:
 def test_browser_install_errors_have_their_own_next_step(
     message: str, kind: str, remedy: str
 ) -> None:
-    from hearth.engine.router import Engine  # noqa: PLC0415
+    from hearth.engine.ladder import outcomes  # noqa: PLC0415
 
-    doc = Engine._error("https://example.org", message)
+    doc = outcomes.error("https://example.org", message)
     assert doc.block and doc.block.kind == kind and remedy in doc.block.suggestion
 
 

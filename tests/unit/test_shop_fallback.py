@@ -5,7 +5,7 @@ import pytest
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.engine import Engine
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
 from hearth.models import ScrapeOptions

@@ -22,7 +22,7 @@ from hearth.engine.adapters.official_data import bls
 from hearth.engine.adapters.official_text import label, pubmed
 from hearth.engine.adapters.official_urls import Record, target
 from hearth.engine.direct.client import DirectClient, RawResource
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.request_context import original_public
 from tests.support.engine_defaults import NullCache, SchemeGate

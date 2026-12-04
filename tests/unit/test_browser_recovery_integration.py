@@ -10,7 +10,8 @@ import pytest
 
 from hearth.config import Settings, paths
 from hearth.engine.challenge import controller
-from hearth.engine.router import Engine, ScrapeResult
+from hearth.engine.result import ScrapeResult
+from hearth.engine.router import Engine
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget

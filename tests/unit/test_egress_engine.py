@@ -7,7 +7,7 @@ import pytest
 
 from hearth.config import Settings
 from hearth.engine import Engine
-from hearth.engine.router import ScrapeResult
+from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
