@@ -103,6 +103,7 @@ Production modules may import their own layer and lower layers.
 | `reading/peer.py` | Local peer identity supplied by the daemon transport |
 | `output/paths.py` | Output path validation shared by wire requests and file writers |
 | `tools/registration.py` | Decorators and managers that register MCP and CLI handlers |
+| `tools/error_text.py` | Shared reconnect and request failure text held before the stdio handshake |
 | `tools/errors.py` | Formats daemon startup and wire errors for MCP callers |
 | `tools/service_errors.py` | Startup, transport and request errors shared by the daemon clients |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |

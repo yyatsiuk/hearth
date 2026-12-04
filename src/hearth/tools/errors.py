@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from hearth.config import PolicyError
 from hearth.daemon.lifecycle import DaemonBusy, DaemonUnavailable, SessionOutdated
-from hearth.tools.service_errors import incomplete_request
+from hearth.tools.error_text import incomplete_request
 
 
 def reason(exc: Exception) -> str:

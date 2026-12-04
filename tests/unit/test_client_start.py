@@ -154,7 +154,7 @@ assert session_build.start().result() == "whole"
     modules = _modules_after(code)
     assert "hearth.daemon.batch_recovery" in modules
     assert not {"playwright", "hearth.daemon.app", "hearth.engine.router"} & modules
-    assert sum(name == "hearth" or name.startswith("hearth.") for name in modules) <= 243
+    assert sum(name == "hearth" or name.startswith("hearth.") for name in modules) <= 244
 
 
 def test_first_offline_list_uses_the_current_configuration() -> None:

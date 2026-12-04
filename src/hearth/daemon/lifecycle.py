@@ -29,8 +29,8 @@ from hearth.daemon.build import LOADED_BUILD, build_id
 from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity, unlink_owned
 from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
 from hearth.egress.http import BoundedTransport
+from hearth.tools.error_text import SESSION_OUTDATED
 from hearth.tools.requests import Health
-from hearth.tools.service_errors import SESSION_OUTDATED
 from hearth.tools.service_errors import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
 
 logger = logging.getLogger(__name__)

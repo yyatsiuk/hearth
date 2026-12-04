@@ -16,13 +16,9 @@ from hearth.config import Settings
 from hearth.config.daemon_paths import paths
 from hearth.mcp.packaged_catalog import packaged_catalog
 from hearth.mcp.session_build import SessionBuild, hold_catalog, install_changed
+from hearth.tools.error_text import SESSION_OUTDATED, incomplete_request
 from hearth.tools.reply import ReplyCall, ToolCatalog
-from hearth.tools.service_errors import (
-    SESSION_OUTDATED,
-    DaemonUnavailable,
-    ServiceError,
-    incomplete_request,
-)
+from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 from hearth.tools.sets import ToolSet, instructions
 
 session_build = SessionBuild()
