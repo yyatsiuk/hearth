@@ -1,5 +1,6 @@
 """Unix listener ownership. Call bind/unlink only while holding the startup lock."""
 
+import errno
 import fcntl
 import os
 import socket
@@ -24,8 +25,10 @@ type Identity = tuple[int, int]
 def socket_identity(path: Path) -> Identity | None:
     try:
         stat = path.stat()
-    except FileNotFoundError:
-        return None
+    except OSError as exc:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            return None  # No listener can be reached through this path.
+        raise
     return stat.st_dev, stat.st_ino
 
 
@@ -108,19 +111,7 @@ def _legacy_slots() -> Iterator[tuple[Path, Path]]:
 
 
 def owner_active() -> bool:
-    try:
-        fd = os.open(
-            paths().lock.with_suffix(".owner"), os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
-        )
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        finally:
-            os.close(fd)
-    except FileNotFoundError:
-        return False
-    except BlockingIOError:
-        return True
-    return False
+    return paths().owner_active()
 
 
 def legacy_slots() -> tuple[tuple[Path, Path], ...]:
@@ -148,7 +139,7 @@ def _addresses(slots: tuple[tuple[Path, Path], ...]) -> tuple[tuple[Path, Path],
     return tuple(addresses)
 
 
-def _listening(address: Path) -> bool:
+def _listening(address: Path) -> bool | None:
     if not address.is_socket():
         return False
     with socket.socket(socket.AF_UNIX) as probe:
@@ -158,7 +149,7 @@ def _listening(address: Path) -> bool:
         except (ConnectionRefusedError, FileNotFoundError):
             return False
         except TimeoutError:
-            pass  # A full backlog belongs to a live listener too.
+            return None  # A full backlog can time out. Ownership is still unknown.
         return True
 
 
@@ -190,8 +181,8 @@ def legacy_start_locks() -> Iterator[tuple[int, ...]]:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise HomeOccupied("Another client is starting the daemon") from None
-            if _listening(address):
-                raise HomeOccupied("A daemon already accepts connections in this home")
+            if _listening(address) is not False:
+                raise HomeOccupied("Another daemon may still be listening in this home")
             if lock != layout.install_lock:
                 foreign.append(fd)
         # Older launchers at known foreign slots cannot start over the new owner.

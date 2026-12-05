@@ -1,6 +1,7 @@
 """A home keeps one browser owner across installs, socket loss and slow shutdown."""
 
 import asyncio
+import errno
 import fcntl
 import os
 import shutil
@@ -10,6 +11,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
+import psutil
 import pytest
 from fastapi import FastAPI
 
@@ -97,6 +99,67 @@ async def test_listener_loss_drains_and_keeps_other_listener(monkeypatch, replac
         assert layout.socket.exists() == replace
 
 
+@pytest.mark.parametrize("invalid", ["symlink-loop", "non-directory"])
+def test_unresolvable_shared_address_retires_only_its_own_socket(invalid) -> None:
+    layout = daemon_paths.paths()
+    layout.lock.parent.mkdir()
+    binding = lifecycle.sockets.bind_listener()
+    try:
+        layout.socket.unlink()
+        target = layout.socket if invalid == "symlink-loop" else layout.lock / "missing"
+        layout.lock.touch()
+        layout.socket.symlink_to(target)
+        assert not lifecycle.sockets.still_serving(layout.socket, binding.identity)
+        lifecycle.sockets.release_listener(binding.identity)
+        assert layout.socket.is_symlink()
+        assert not layout.install_socket.exists()
+    finally:
+        binding.listener.close()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError(errno.EMFILE, "too many files"), psutil.AccessDenied(), psutil.TimeoutExpired(1)],
+)
+async def test_uncertain_listener_probe_retries_until_confirmed_loss(monkeypatch, error) -> None:
+    layout = daemon_paths.paths()
+    layout.lock.parent.mkdir()
+    other = layout.model_copy(update={"install_id": "11111111"})
+    other.install_lock.touch()
+    ticks = []
+    server = Mock(should_exit=False)
+    stat = Path.stat
+    shared = layout.socket
+
+    def probe_stat(path, *args, **kwargs):
+        if path == shared and not ticks and isinstance(error, OSError):
+            raise error
+        return stat(path, *args, **kwargs)
+
+    def homes(home):
+        if not ticks and isinstance(error, psutil.Error):
+            raise error
+        return ()
+
+    async def tick(delay):
+        assert not server.should_exit
+        ticks.append(delay)
+        if len(ticks) == 2:
+            layout.socket.unlink()
+        assert len(ticks) <= 2
+
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(layout.socket))
+        identity = socket_identity(layout.socket)
+        assert identity
+        monkeypatch.setattr(Path, "stat", probe_stat)
+        monkeypatch.setattr(processes, "marked_daemon_homes", homes)
+        monkeypatch.setattr(daemon_main.asyncio, "sleep", tick)
+        await daemon_main._watch_listener(daemon_main.Binding(listener, identity), server)
+    assert len(ticks) == 2
+    assert server.should_exit
+
+
 async def test_pre_update_launcher_cannot_serve_without_home_ownership(monkeypatch) -> None:
     with socket.socket(socket.AF_UNIX) as listener:
         monkeypatch.setattr(
@@ -182,6 +245,15 @@ def test_legacy_launch_cannot_lose_a_bound_listener_or_a_start_lock() -> None:
         assert layout.install_socket.is_socket()
 
 
+def test_legacy_slots_skip_the_install_address_while_home_owner_drains() -> None:
+    layout = daemon_paths.paths()
+    layout.lock.parent.mkdir()
+    layout.install_lock.touch()
+    with lifecycle.sockets.claim_home():
+        assert lifecycle.sockets.legacy_slots() == ()
+    assert lifecycle.sockets.legacy_slots() == ((layout.install_socket, layout.install_lock),)
+
+
 def test_legacy_profile_marker_survives_socket_loss_without_matching_reused_pid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -230,6 +302,39 @@ def test_unseen_legacy_install_with_a_live_listener_retires_the_owner() -> None:
         assert not lifecycle.sockets.still_serving(layout.socket, identity)
         legacy.close()
         assert lifecycle.sockets.still_serving(layout.socket, identity)
+
+
+async def test_foreign_probe_timeout_waits_for_a_confirmed_listener(monkeypatch) -> None:
+    layout = daemon_paths.paths()
+    other = layout.model_copy(update={"install_id": "11111111"})
+    layout.lock.parent.mkdir()
+    other.install_lock.touch()
+    with socket.socket(socket.AF_UNIX) as mine, socket.socket(socket.AF_UNIX) as legacy:
+        mine.bind(str(layout.socket))
+        identity = socket_identity(layout.socket)
+        assert identity
+        legacy.bind(str(other.install_socket))
+        legacy.listen()
+        connect = socket.socket.connect
+        with monkeypatch.context() as patch:
+            patch.setattr(socket.socket, "connect", Mock(side_effect=TimeoutError))
+            # Starting another daemon needs proof the address is free.
+            with (
+                pytest.raises(lifecycle.sockets.HomeOccupied),
+                lifecycle.sockets.legacy_start_locks(),
+            ):
+                pytest.fail("started with an inconclusive foreign probe")
+
+            async def next_tick(delay):
+                assert not server.should_exit
+                patch.setattr(socket.socket, "connect", connect)
+
+            server = Mock(should_exit=False)
+            tick = AsyncMock(side_effect=next_tick)
+            patch.setattr(daemon_main.asyncio, "sleep", tick)
+            await daemon_main._watch_listener(daemon_main.Binding(mine, identity), server)
+            tick.assert_awaited_once()
+            assert server.should_exit
 
 
 def test_legacy_lookup_uses_the_path_spelling_recorded_by_the_daemon(

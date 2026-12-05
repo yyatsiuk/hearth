@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from contextlib import ExitStack
 from pathlib import Path
 
+import psutil
 import uvicorn
 
 from hearth.config import Settings
@@ -65,10 +66,11 @@ async def _watch_listener(binding: Binding, server: uvicorn.Server) -> None:
     path = paths().socket
     while not server.should_exit:
         try:
-            serving = await asyncio.to_thread(sockets.still_serving, path, binding.identity)
-        except OSError:
-            serving = False  # The home or its socket directory is no longer accessible.
-        if not serving:
+            lost = not await asyncio.to_thread(sockets.still_serving, path, binding.identity)
+        except (OSError, psutil.Error) as exc:
+            logging.getLogger(__name__).debug("Listener ownership unknown: %s", type(exc).__name__)
+            lost = False
+        if lost:
             logging.getLogger(__name__).warning({"operation": "shutdown", "reason": "socket lost"})
             server.should_exit = True
             return
