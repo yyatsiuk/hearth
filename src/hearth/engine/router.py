@@ -376,7 +376,9 @@ class Engine:
         # A read that ran out of time before it reached the site says nothing about it.
         if document.block and document.block.kind == "timeout" and not timing.site.started:
             return
-        self._failures.remember(url, document, options, partition)
+        self._failures.remember(
+            url, document, options, partition, at_page_limit=timing.reached_page_limit
+        )
 
     async def _read_admitted(
         self,
@@ -391,7 +393,9 @@ class Engine:
             with reader_phase("ordinary"):
                 result = await self.public.original(url, options, budget.deadline)
             return replace(result, document=outcomes.stamped(trace, result.document, started))
-        if (remembered := self._failures.answer(url, options, trace.partition)) is not None:
+        if (
+            remembered := self._failures.answer(url, options, trace.partition, timing=budget.timing)
+        ) is not None:
             # This address timed out or reset moments ago: do not pay again.
             return ScrapeResult(outcomes.stamped(trace, remembered, started))
         try:
