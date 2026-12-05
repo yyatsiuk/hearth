@@ -35,7 +35,7 @@ ENDPOINTS = (
 
 class CheckingEngine(FakeEngine):
     """A public engine whose pages meet a visitor check; it asks the connected step the
-    way the router does (engine/router.py `_signed_in`) whenever a read carries one."""
+    way PageRecovery._signed_in does whenever a read carries one."""
 
     def __init__(self, pages: dict[str, Document]) -> None:
         super().__init__(pages)

@@ -72,9 +72,9 @@ async def test_optional_recovery_error_keeps_the_wall_and_logs_without_url(
     url = "https://example-forum.com/secret-path?signature=private"
     with caplog.at_level(logging.WARNING):
         async with Engine(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
-            monkeypatch.setattr(engine, "_ladder", ordinary)
+            monkeypatch.setattr(engine.public, "read", ordinary)
             monkeypatch.setattr(engine._recovery, "recover", fail)
-            monkeypatch.setattr(engine, "_recover", should_not_continue)
+            monkeypatch.setattr(engine.page_recovery.copies, "read", should_not_continue)
             monkeypatch.setattr(engine._fallback, "recover", should_not_continue)
             doc = await engine.scrape(url, ScrapeOptions(fresh=True, browser_recovery=True))
     assert doc.status == "blocked" and doc.http_status == 403

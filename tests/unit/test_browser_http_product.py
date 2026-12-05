@@ -154,7 +154,7 @@ async def test_native_401_keeps_existing_browser_with_passes_path(monkeypatch):
     async with Engine(Settings(), gate=SchemeGate(), passes=None) as engine:
         monkeypatch.setattr(engine.direct, "fetch", direct)
         install_browser_read(monkeypatch, engine, browser)
-        result = await engine._page_tiers(
+        result = await engine.public.tiers(
             source.url, ScrapeOptions(browser_http=True), time.monotonic() + 10, True
         )
     assert result.document.ok and result.document.tier == "browser"

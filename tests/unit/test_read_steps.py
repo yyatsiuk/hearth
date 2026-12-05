@@ -111,7 +111,7 @@ class Timed(Engine):
         await asyncio.sleep(0.2)
         return ScrapeResult(wall(url))
 
-    async def _recover(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
+    async def read_copy(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
         await asyncio.sleep(0.3)
         return failed
 
@@ -119,6 +119,7 @@ class Timed(Engine):
 async def test_a_read_carries_its_steps_and_a_slow_failure_states_them() -> None:
     settings = Settings(http_first={"enabled": False}, browser_recovery={"enabled": False})
     async with Timed(settings, cache=NullCache(), gate=SchemeGate(), passes=None) as engine:
+        engine.page_recovery.copies.read = engine.read_copy  # type: ignore[method-assign]
         engine.browser_reader.read = engine.render  # type: ignore[method-assign]
         doc = await engine.scrape(URL, ScrapeOptions(fresh=True))
     steps = read_steps.decoded(doc.meta)

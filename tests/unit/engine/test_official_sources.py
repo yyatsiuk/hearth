@@ -276,9 +276,11 @@ async def test_empty_api_answer_continues_to_the_original_page(
             )
         )
 
-    async with Engine(cache=NullCache(), gate=gate) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(missing))
+    async with Engine(
+        cache=NullCache(),
+        gate=gate,
+        direct=DirectClient(gate, transport=httpx.MockTransport(missing)),
+    ) as engine:
         install_browser_read(monkeypatch, engine, page)
         result = await engine.scrape(url)
     assert result.ok and result.markdown == "Ordinary vehicle page"
@@ -306,9 +308,11 @@ async def test_original_public_recalls_accepts_a_valid_empty_answer(
         return httpx.Response(200, json=body)
 
     gate = SchemeGate()
-    async with Engine(cache=NullCache(), gate=gate) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+    async with Engine(
+        cache=NullCache(),
+        gate=gate,
+        direct=DirectClient(gate, transport=httpx.MockTransport(respond)),
+    ) as engine:
         with original_public(lambda _: False):
             doc = await engine.scrape(url)
     assert calls == [endpoint]

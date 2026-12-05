@@ -133,9 +133,10 @@ async def test_batch_query_reads_registry_manifest_fresh_and_from_cache(
         options=ScrapeOptions(fallback=False),
     )
     cache = SQLiteCache(tmp_path / "cache.db")
-    async with Engine(cache=cache, gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(transport))
+    gate = SchemeGate()
+    async with Engine(
+        cache=cache, gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(transport))
+    ) as engine:
         for cached in (False, True):
             (doc,) = await batch_scrape(engine, request, settings)
             assert doc.ok and doc.cached is cached
@@ -186,9 +187,10 @@ async def test_project_query_reads_arbitrary_fields_from_the_current_release(
         options=ScrapeOptions(fallback=False),
     )
     cache = SQLiteCache(tmp_path / "cache.db")
-    async with Engine(cache=cache, gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(transport))
+    gate = SchemeGate()
+    async with Engine(
+        cache=cache, gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(transport))
+    ) as engine:
         for cached, query, required in (
             (False, "summary", "Current release summary."),
             (True, "requires_dist", "widget>=2"),

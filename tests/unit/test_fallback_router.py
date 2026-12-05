@@ -9,10 +9,10 @@ import pytest
 
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
-from hearth.engine import Engine
 from hearth.engine.result import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
+from tests.support.public_ladder import ScriptedPublicEngine
 from tests.unit.test_fallback_policy import public_dns
 
 
@@ -45,12 +45,12 @@ class Provider:
         pass
 
 
-class Reader(Engine):
+class Reader(ScriptedPublicEngine):
     status = "blocked"
     final = "https://example-forum.com/article"
     reads = 0
 
-    async def _ladder(
+    async def read_public(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         self.reads += 1

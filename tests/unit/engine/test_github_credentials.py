@@ -31,9 +31,13 @@ async def github_engine(
     config: dict[str, str], handler: Callable[[httpx.Request], httpx.Response]
 ) -> AsyncIterator[Engine]:
     settings = Settings(adapters={"github": config})
-    async with Engine(settings, cache=NullCache(), gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(handler))
+    gate = SchemeGate()
+    async with Engine(
+        settings,
+        cache=NullCache(),
+        gate=gate,
+        direct=DirectClient(gate, transport=httpx.MockTransport(handler)),
+    ) as engine:
         yield engine
 
 
@@ -56,7 +60,7 @@ async def test_shared_token_resolved_once_and_refreshed_after_api_401(
     async with github_engine(config, handle) as engine:
         resolve.assert_not_awaited()
         await engine.changes(REPO, TODAY)
-        result = await engine._adapter(ISSUE, ScrapeOptions(), time.monotonic() + 10)
+        result = await engine.public.adapt(ISSUE, ScrapeOptions(), time.monotonic() + 10)
     assert result and result.result.document.ok
     assert sent == [f"Bearer {INVENTED}"] * 2 + [f"Bearer {CHANGED}"] * 2
     assert [call.args for call in resolve.await_args_list] == [(reference,), (reference,)]
@@ -117,7 +121,7 @@ async def test_environment_wins_and_redirect_and_raw_blob_are_anonymous(
         {"credentials": "gh-cli", "token_env": "INVENTED_GITHUB_ENV"}, handle
     ) as engine:
         await engine.changes(REPO, TODAY)
-        blob = await engine._adapter(
+        blob = await engine.public.adapt(
             "https://github.com/demo/repo/blob/main/demo.txt",
             ScrapeOptions(),
             time.monotonic() + 10,
@@ -152,7 +156,7 @@ async def test_neither_paginator_follows_links_off_the_https_api_origin(
 
     async with github_engine({"token_env": "INVENTED_PAGING_ENV"}, handle) as engine:
         report = await engine.changes(REPO, TODAY)
-        adapter = await engine._adapter(ISSUE, ScrapeOptions(), time.monotonic() + 10)
+        adapter = await engine.public.adapt(ISSUE, ScrapeOptions(), time.monotonic() + 10)
     assert report.error and "pagination" in report.error
     assert adapter and "pagination" in (adapter.result.document.error or "")
     assert len(seen) == 3 and link not in seen
@@ -170,7 +174,7 @@ async def test_missing_reference_explains_anonymous_quota_on_both_paths(
 
     async with github_engine({"credentials": "keychain:invented-missing"}, handle) as engine:
         report = await engine.changes(REPO, TODAY)
-        adapter = await engine._adapter(ISSUE, ScrapeOptions(), time.monotonic() + 10)
+        adapter = await engine.public.adapt(ISSUE, ScrapeOptions(), time.monotonic() + 10)
     assert adapter and adapter.result.document.block and report.error
     for message in (report.error, adapter.result.document.block.suggestion):
         assert "[adapters.github] credentials" in message and "could not be resolved" in message

@@ -6,9 +6,11 @@ counts requests; nothing reaches the network or opens a real page.
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from urllib.parse import quote
 
 import httpx
@@ -18,6 +20,8 @@ from playwright.async_api import Error
 from hearth.config import RecoverySettings, Settings
 from hearth.engine import Engine
 from hearth.engine.direct.client import DirectClient
+from hearth.engine.ladder.sibling_refusals import SiblingRefused
+from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.engine.result import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.render import render_document
@@ -185,15 +189,15 @@ async def _scrape(
     )
     # These tests are about copies. Without this, a blocked result would also carry the
     # unlock step on macOS and not on Linux; that step has its own tests (test_pass_use).
+    gate = gate or PublicGate()
     async with Engine(
         settings,
         cache=cache or NullCache(),
-        gate=gate or PublicGate(),
+        gate=gate,
         passes=None,
         unlock_available=unlock_available,
+        direct=DirectClient(gate, transport=httpx.MockTransport(services)),
     ) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(services))
         install_browser_read(monkeypatch, engine, browser)
         return await engine.scrape(url, ScrapeOptions(timeout_s=timeout_s))
 
@@ -406,6 +410,37 @@ async def test_a_host_that_does_not_resolve_is_answered_from_the_archive(
     result = await _scrape(monkeypatch, PAGE, Services(captures={PAGE: RECENT}), browser)
     assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
     assert result.meta["original_state"] == "is gone (the host name does not resolve)"
+
+
+async def test_dns_failure_propagates_when_no_copy_is_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failure = Error("net::ERR_NAME_NOT_RESOLVED")
+    services = Services()
+    gate = PublicGate()
+    options = ScrapeOptions()
+    async with Engine(
+        Settings(recovery=RecoverySettings(archive=True, open_copy=False)),
+        gate=gate,
+        direct=DirectClient(gate, transport=httpx.MockTransport(services)),
+    ) as engine:
+        install_browser_read(monkeypatch, engine, FakeBrowser({PAGE: failure}))
+        with pytest.raises(Error) as raised:
+            await engine.page_recovery.live(PAGE, options, time.monotonic() + 30, True, options)
+    assert raised.value is failure
+    assert services.requests == [_availability(PAGE)]
+
+
+async def test_sibling_refusal_propagates_without_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    failure = SiblingRefused(_doc(PAGE, "blocked", CHALLENGE))
+    owner = AsyncMock(return_value=None)
+    options = ScrapeOptions()
+    async with Engine(cache=NullCache(), gate=SchemeGate(), passes=None) as engine:
+        monkeypatch.setattr(engine.public, "read", AsyncMock(side_effect=failure))
+        with signed_in_scope(owner), pytest.raises(SiblingRefused) as raised:
+            await engine.page_recovery.live(PAGE, options, time.monotonic() + 30, True, options)
+    assert raised.value is failure
+    owner.assert_not_awaited()
 
 
 async def test_a_cached_block_is_still_answered_without_reading_the_page_again(

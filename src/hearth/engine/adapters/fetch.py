@@ -68,6 +68,10 @@ def _without_key(url: str) -> str:
     return urlunsplit(parts._replace(query=query))
 
 
+async def no_browser(url: str) -> RawResource:
+    raise ValueError("Copy lookups are JSON APIs read directly, never through the browser")
+
+
 class FetchContext:
     def __init__(
         self,

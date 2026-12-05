@@ -20,7 +20,7 @@ from hearth.engine.browser.ad_notice import ad_block_notice
 from hearth.engine.browser.attachments import PendingAttachments
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.fetch import BrowserFetch
-from hearth.engine.browser.page_read import SnapshotHook, read_page
+from hearth.engine.browser.page_read import OpenPage, SnapshotHook, read_page
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.queue import BrowserQueue
 from hearth.engine.result import ScrapeResult
@@ -143,12 +143,10 @@ class BrowserReader:
                 if not used and original_redirect.get() is None
                 else None
             )
+            if budget:
+                budget.check_browser_start()
             result = await read_page(
-                page,
-                reader,
-                url,
-                options,
-                deadline,
+                OpenPage(page, reader, url, options, deadline),
                 settle_settings=self._settings.settle,
                 before_snapshot=self._before_snapshot,
                 public=not used,

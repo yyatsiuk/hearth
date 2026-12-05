@@ -207,9 +207,12 @@ async def test_batch_observes_engine_retry_after_without_counting_cached_results
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     gate = PolicyGate(settings, clock=lambda: clock[0], sleep=sleep, random=lambda: 0)
     cache = SQLiteCache(tmp_path / "cache.db")
-    async with Engine(settings, cache=cache, gate=gate) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+    async with Engine(
+        settings,
+        cache=cache,
+        gate=gate,
+        direct=DirectClient(gate, transport=httpx.MockTransport(respond)),
+    ) as engine:
         for path in ("first.txt", "second.txt", "second.txt"):
             documents = await batch_scrape(
                 engine,
@@ -248,10 +251,10 @@ async def test_timeout_feedback_slows_next_batch_start(
 
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     gate = PolicyGate(settings, clock=lambda: clock[0], sleep=sleep, random=lambda: 0)
-    async with Engine(settings, gate=gate) as engine:
+    async with Engine(
+        settings, gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    ) as engine:
         no_browser(engine, monkeypatch)
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
         for _ in range(2):
             # fresh: a timed-out address is otherwise answered from memory for two minutes
             # (engine/ladder/recent_failures.py); this test is about the host's pacing.
@@ -269,14 +272,16 @@ async def test_timeout_feedback_slows_next_batch_start(
 async def test_bulk_queue_wait_does_not_exhaust_page_timeout(tmp_path: Path) -> None:
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     gate = PolicyGate(settings, random=lambda: 0)
-    async with Engine(settings, gate=gate) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(
+    async with Engine(
+        settings,
+        gate=gate,
+        direct=DirectClient(
             gate,
             transport=httpx.MockTransport(
                 lambda _: httpx.Response(200, text="queued page content")
             ),
-        )
+        ),
+    ) as engine:
         # The second URL waits 0.5 s for its turn on the host (the bulk interval), longer
         # than the page timeout: it must still be read. 0.4 s and not less, because the
         # timeout runs on the real clock and 0.1 s was missed on loaded machines and once
@@ -410,10 +415,12 @@ async def test_adapter_aliases_share_endpoint_retry_after(
 
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     gate = PolicyGate(settings, clock=lambda: clock[0], sleep=sleep, random=lambda: 0)
-    async with Engine(settings, gate=gate) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
-        engine.endpoints = EndpointCooldown(clock=lambda: clock[0])
+    async with Engine(
+        settings,
+        gate=gate,
+        direct=DirectClient(gate, transport=httpx.MockTransport(respond)),
+        endpoints=EndpointCooldown(clock=lambda: clock[0]),
+    ) as engine:
         no_browser(engine, monkeypatch)
 
         async def read(host: str, package: str = "synthetic") -> None:
@@ -460,7 +467,7 @@ async def test_api_probe_limit_is_not_a_site_timeout(
         engine._api_data.client = DirectClient(
             gate, transport=httpx.MockTransport(large_json), public_html=True, data_only=True
         )
-        monkeypatch.setattr(engine, "_page_tiers", page)
+        monkeypatch.setattr(engine.public, "tiers", page)
         urls = tuple(f"https://api.example.test/v1/items?year={y}" for y in (2009, 2010, 2011))
         docs = await batch_scrape(engine, BatchRequest(urls=urls, cwd=str(tmp_path)), settings)
     assert [doc.status for doc in docs] == ["ok", "ok", "ok"]

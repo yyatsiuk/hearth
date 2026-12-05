@@ -219,7 +219,7 @@ async def test_personal_browser_returns_one_page_including_login_recovery(
     if mode == "in_ladder":
 
         class LoginReader(Reader):
-            async def _ladder(
+            async def read_public(
                 self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
             ) -> ScrapeResult:
                 return ScrapeResult(public)

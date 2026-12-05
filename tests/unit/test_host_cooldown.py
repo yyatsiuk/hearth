@@ -68,9 +68,12 @@ async def reader(tmp_path: Path) -> AsyncIterator[Reader]:
 
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     gate = PolicyGate(settings, clock=lambda: clock.now, sleep=clock.sleep, random=lambda: 0)
-    async with Engine(settings, gate=gate, cache=SQLiteCache(tmp_path / "cache.db")) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+    async with Engine(
+        settings,
+        gate=gate,
+        cache=SQLiteCache(tmp_path / "cache.db"),
+        direct=DirectClient(gate, transport=httpx.MockTransport(respond)),
+    ) as engine:
         yield Reader(engine, gate, clock, visits)
 
 

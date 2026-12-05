@@ -8,9 +8,9 @@ import pytest
 from hearth.config import Settings, paths
 from hearth.engine.challenge import controller
 from hearth.engine.result import ScrapeResult
-from hearth.engine.router import Engine
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
+from tests.support.public_ladder import ScriptedPublicEngine
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/article"
@@ -26,10 +26,10 @@ class WaitingCapacity(asyncio.Semaphore):
         return await super().acquire()
 
 
-class BlockedReader(Engine):
+class BlockedReader(ScriptedPublicEngine):
     reads = 0
 
-    async def _ladder(self, url, options, deadline, retry_on_block):
+    async def read_public(self, url, options, deadline, retry_on_block):
         self.reads += 1
         return ScrapeResult(
             Document(

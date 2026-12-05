@@ -83,6 +83,7 @@ class ReadTiming:
         self.host = Span(self.queue)
         self.site = Span()
         self.admitted = False
+        self.no_time_to_navigate = False
         self.plain_rescue: ReadTiming | None = None
         self.queue_host: str | None = None
         # What the page showed when the read ran out of time (engine/ladder/still_loading.py).
@@ -124,13 +125,13 @@ class ReadTiming:
         return any(start <= cutoff for start in self._wait_starts)
 
     def unrequested(self) -> str | None:
-        """An unfinished admission wait before any transport reached a host slot."""
+        """Which queue to report when the read ran out of time before site contact."""
         # Some transports (for example a subprocess) have no measured site span.
         if self.admitted or self.site.started or (self.plain_rescue and self.plain_rescue.admitted):
             return None
         if self.host.pending_at_deadline:
             return HOST_QUEUE
-        return READER_QUEUE if self.reader.pending_at_deadline else None
+        return READER_QUEUE if self.reader.pending_at_deadline or self.no_time_to_navigate else None
 
     def queue_timeout(self) -> BlockInfo | None:
         if (waiting := self.unrequested()) is None:

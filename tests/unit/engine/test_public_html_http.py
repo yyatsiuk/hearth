@@ -9,8 +9,8 @@ from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.browser.reader import BrowserReader
 from hearth.engine.direct.client import RawResource
+from hearth.engine.ladder.public import _Adapted
 from hearth.engine.result import ScrapeResult
-from hearth.engine.router import _Adapted
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
@@ -99,10 +99,11 @@ async def test_independent_config_defaults_use_the_matching_explicit_cache_parti
 ) -> None:
     def serve(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith(".txt"):
-            return httpx.Response(200, text="Public text file")
+            # Each live read gets a distinct revision, so a hit identifies its source row.
+            return httpx.Response(200, text=f"Public text file, revision {len(requests)}")
         return httpx.Response(200, html=ARTICLE)
 
-    routes(monkeypatch, serve)
+    requests, _ = routes(monkeypatch, serve)
     async with Engine(Settings(browser_http=configured), gate=SchemeGate(), passes=None) as engine:
         for url, expected in ((URL, html_on), (URL + ".txt", file_on)):
             initial = await engine.scrape(url)
@@ -112,7 +113,9 @@ async def test_independent_config_defaults_use_the_matching_explicit_cache_parti
             same = await engine.scrape(url, ScrapeOptions(browser_http=expected))
             different = await engine.scrape(url, ScrapeOptions(browser_http=not expected))
             assert same.cached and not different.cached
-            assert (await engine.scrape(url)).cached
+            assert different.ok and different.markdown != initial.markdown
+            repeated = await engine.scrape(url)
+            assert repeated.cached and repeated.markdown == initial.markdown
             if url == URL:
                 assert (different.meta.get("html_source") == "http") != html_on
         assert engine._browser_http.enabled(ScrapeOptions()) == file_on
@@ -473,7 +476,7 @@ async def test_adapter_failure_never_masks_explicit_http_refusal(
                 endpoint_failed=True,
             )
 
-        monkeypatch.setattr(engine, "_adapter", adapter)
+        monkeypatch.setattr(engine.public, "adapt", adapter)
         doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
     assert doc.status == "blocked" and doc.http_status == 403 and len(requests) == 1 and not renders
 

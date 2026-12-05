@@ -66,7 +66,7 @@ async def test_missing_extra_preserves_warning_on_browser_result(monkeypatch):
     async with Engine(Settings(), gate=SchemeGate(), cache=NullCache(), passes=None) as engine:
         monkeypatch.setattr(engine.direct, "fetch", direct)
         install_browser_read(monkeypatch, engine, browser)
-        result = await engine._page_tiers(
+        result = await engine.public.tiers(
             url, ScrapeOptions(browser_http=True), time.monotonic() + 10, True
         )
     assert result.document.status == "blocked"

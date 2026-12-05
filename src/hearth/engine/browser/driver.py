@@ -401,6 +401,8 @@ class ChromeManager:
                 with budget.reader_queue() if budget else nullcontext():
                     await stack.enter_async_context(self._slots)
                     await setup.enter_async_context(self._lock)
+                    if budget:
+                        budget.check_browser_start()
                 context_ids = await self._context_ids()
                 context = await self._context(proxy) if proxy is not None else await self._context()
                 stack.push_async_callback(self._finish_context, context)

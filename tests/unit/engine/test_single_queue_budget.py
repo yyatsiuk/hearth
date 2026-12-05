@@ -191,9 +191,12 @@ async def test_host_turn_granted_at_deadline_never_sends_the_request(
         sent.append(str(request.url))
         return httpx.Response(200, text="too late")
 
-    async with Engine(cache=NullCache(), gate=LateGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+    gate = LateGate()
+    async with Engine(
+        cache=NullCache(),
+        gate=gate,
+        direct=DirectClient(gate, transport=httpx.MockTransport(respond)),
+    ) as engine:
         doc = await engine.scrape(URL + ".txt", ScrapeOptions(timeout_s=7))
     assert not sent
     assert doc.block and doc.block.kind == "timeout"

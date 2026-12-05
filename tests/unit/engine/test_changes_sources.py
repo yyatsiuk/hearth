@@ -143,9 +143,10 @@ def _json(body: bytes, headers: dict[str, str] | None = None) -> Callable[[], ht
 
 
 async def _engine(api: Api) -> Engine:
-    engine = Engine(cache=NullCache(), gate=SchemeGate())
-    await engine.direct.close()
-    engine.direct = DirectClient(engine.gate, transport=api.transport())
+    gate = SchemeGate()
+    engine = Engine(
+        cache=NullCache(), gate=gate, direct=DirectClient(gate, transport=api.transport())
+    )
     return engine
 
 
