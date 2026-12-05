@@ -43,6 +43,8 @@ async def wire(self, method, endpoint, body, headers, **kwargs):
         Path(query).touch()
         while not Path("release").exists():
             await asyncio.sleep(0.01)
+        if query == "late-import":
+            from hearth.policy.host_pause import recovery_evidence
         return httpx.Response(200, json={"text": "X" * 262144})
     assert endpoint.endswith("/library_list")
     return httpx.Response(200, json={"text": LOADED_BUILD})
@@ -76,12 +78,14 @@ def _old_install(package: Path, *, whole: bool) -> None:
 
 
 @asynccontextmanager
-async def _connection(folder: Path) -> AsyncIterator[tuple[ClientSession, Process]]:
+async def _connection(
+    folder: Path, sdk_setup: str = ""
+) -> AsyncIterator[tuple[ClientSession, Process]]:
     params = stdio.StdioServerParameters(
         command=sys.executable,
-        args=["-P", "-c", _LAUNCH],
+        args=["-P", "-c", sdk_setup + _LAUNCH],
         cwd=folder,
-        env={**os.environ, "PYTHONPATH": str(folder), "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONPATH": str(folder / "src"), "PYTHONDONTWRITEBYTECODE": "1"},
     )
     spawn = stdio._create_platform_compatible_process
     children: list[Process] = []
@@ -107,15 +111,19 @@ async def _connection(folder: Path) -> AsyncIterator[tuple[ClientSession, Proces
 async def test_session_after_policy_move(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, whole: bool
 ) -> None:
-    package = tmp_path / "hearth"
+    package = tmp_path / "src/hearth"
     await asyncio.to_thread(_old_install, package, whole=whole)
+    test_file = tmp_path / "tests/unit/test_session_policy_move.py"
+    test_file.parent.mkdir(parents=True)
+    shutil.copyfile(__file__, test_file)
     monkeypatch.setattr(build, "package_directory", lambda: package)
     old = build.build_id()
     async with _connection(tmp_path) as (session, process):
         catalog = (await session.list_tools()).tools
         assert (await session.call_tool("library_list", {})).content[0].text == old
-        (tmp_path / "README.md").touch()
-        (tmp_path / "test_example.py").touch()
+        (package / "mcp/catalog.json").touch()
+        test_file.touch()
+        assert build.build_id() == old
         assert (await session.call_tool("library_list", {})).content[0].text == old
 
         # The SDK intentionally sends no reply to a request cancelled by its caller.
@@ -132,23 +140,16 @@ async def test_session_after_policy_move(
             new = build.build_id()
             assert old != new
             reply = await session.call_tool("batch_scrape", _BATCH)
-            expected = (
-                f"Hearth was updated after this session started (running {old}, installed {new}) "
-                "and this server is restarting. Call the tool again, or if Hearth is unavailable, "
-                "reconnect it (Claude Code: /mcp, choose hearth, Reconnect) or start a new session."
-            )
-            assert not reply.is_error and reply.content[0].text == (
-                "Batch read" if whole else expected
-            )
+            assert not reply.is_error and reply.content
             assert process.returncode is None
             if not whole:
                 retry = await asyncio.wait_for(session.call_tool("library_list", {}), 3)
-                assert retry.content[0].text == expected
         finally:
             (tmp_path / "release").touch()
             result = await asyncio.wait_for(slow, 5)
         assert result.content[0].text == "X" * 262144
         if whole:
+            assert reply.content[0].text == "Batch read"
             failed = await session.call_tool("library_search", {"query": "missing"})
             assert "could not follow the update" in failed.content[0].text
             assert (await session.list_tools()).tools == catalog
@@ -157,10 +158,74 @@ async def test_session_after_policy_move(
         else:
             # Stdin is still open: teardown by the client cannot make this assertion pass.
             assert await asyncio.wait_for(process.wait(), 5) == 0
+            assert reply.content[0].text == retry.content[0].text == _notice(old, new)
 
     async with _connection(tmp_path) as (fresh, replacement):
         assert (await fresh.call_tool("library_list", {})).content[0].text == new
         assert (await fresh.call_tool("batch_scrape", _BATCH)).content[0].text == "Batch read"
         assert (await fresh.list_tools()).tools == catalog
         assert replacement.returncode is None
+    assert "traceback" not in (tmp_path / "stderr").read_text().lower()
+
+
+def _notice(old: str, new: str) -> str:
+    return (
+        f"Hearth was updated after this session started (running {old}, installed {new}), "
+        "so this server is stopping. Call the tool again, or if Hearth is unavailable, "
+        "reconnect it (Claude Code: /mcp, choose hearth, Reconnect) or start a new session."
+    )
+
+
+async def test_incomplete_session_import_error_during_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "src/hearth"
+    await asyncio.to_thread(_old_install, package, whole=False)
+    monkeypatch.setattr(build, "package_directory", lambda: package)
+    old = build.build_id()
+    async with _connection(tmp_path) as (session, process):
+        await session.list_tools()
+        call = asyncio.create_task(session.call_tool("library_search", {"query": "late-import"}))
+        try:
+            await _entered(tmp_path / "late-import")
+            package.rename(tmp_path / "retired")
+            await asyncio.to_thread(_copy, package)
+        finally:
+            (tmp_path / "release").touch()
+        reply = await asyncio.wait_for(call, 5)
+        assert await asyncio.wait_for(process.wait(), 5) == 0
+        assert not reply.is_error and reply.content[0].text == _notice(old, build.build_id())
+    assert "traceback" not in (tmp_path / "stderr").read_text().lower()
+
+
+@pytest.mark.parametrize("hook", ["_claim_fd", "_open_stdin_diversion"])
+@pytest.mark.parametrize("change", ["missing", "signature"])
+async def test_public_stdio_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook: str, change: str
+) -> None:
+    package = tmp_path / "src/hearth"
+    await asyncio.to_thread(_old_install, package, whole=False)
+    monkeypatch.setattr(build, "package_directory", lambda: package)
+    # Model an SDK that still implements its public transport but changed its private exports.
+    setup = f"""
+import sys, types
+import mcp.server.stdio as original
+sdk = types.ModuleType(original.__name__)
+vars(sdk).update(vars(original))
+if {change!r} == "missing":
+    delattr(sdk, {hook!r})
+else:
+    setattr(sdk, {hook!r}, lambda unexpected: None)
+sys.modules[sdk.__name__] = sys.modules["mcp.server"].stdio = sdk
+"""
+    async with _connection(tmp_path, setup) as (session, process):
+        assert "library_list" in [tool.name for tool in (await session.list_tools()).tools]
+        reply = await session.call_tool("library_list", {})
+        assert not reply.is_error and reply.content[0].text == build.build_id()
+        package.rename(tmp_path / "retired")
+        await asyncio.to_thread(_copy, package)
+        for _ in range(2):
+            reply = await session.call_tool("batch_scrape", _BATCH)
+            assert "server could not follow the update. Reconnect hearth" in reply.content[0].text
+        assert process.returncode is None
     assert "traceback" not in (tmp_path / "stderr").read_text().lower()

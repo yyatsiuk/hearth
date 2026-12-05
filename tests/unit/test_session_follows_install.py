@@ -260,7 +260,7 @@ async def test_update_between_initialize_and_initialized(
             (part,) = frame["result"]["content"]
             messages.add(part["text"])
         assert not ids and len(messages) == 1
-        assert "this server is restarting" in messages.pop()
+        assert "this server is stopping" in messages.pop()
         run_dir = Path(env["HEARTH_HOME"]) / "run"
         assert not await asyncio.to_thread(lambda: list(run_dir.glob("*.sock")))
 

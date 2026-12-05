@@ -7,19 +7,19 @@ import io
 import os
 import select
 import sys
-from collections.abc import AsyncIterator, Buffer, Iterator
+from collections.abc import AsyncIterator, Buffer, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from functools import partial
+from inspect import Parameter, Signature, signature
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, TextIO
 
 import anyio
 from anyio.abc import ObjectSendStream
+from mcp.server import stdio
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.server.stdio import _claim_fd, _open_stdin_diversion, stdio_server
-from mcp.shared._stream_protocols import ReadStream, WriteStream
 from mcp.shared.exceptions import MCPError
 from mcp.shared.message import ServerMessageMetadata, SessionMessage
 from mcp.types import (
@@ -44,6 +44,8 @@ from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 from hearth.tools.sets import ToolSet, instructions
 
 if TYPE_CHECKING:
+    from mcp.shared._stream_protocols import ReadStream, WriteStream
+
     from hearth.tools.reply import ToolCatalog
 
 session_build = SessionBuild()
@@ -128,10 +130,32 @@ class _Drain(ObjectSendStream[SessionMessage]):
         await self.output.aclose()
 
 
+def _supports_stdin_diversion() -> bool:
+    # Only take ownership of stdin with the SDK contract our drain was written for.
+    try:
+        claim = signature(stdio._claim_fd)
+        diversion = signature(stdio._open_stdin_diversion)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    parameters = [
+        Parameter(name, Parameter.POSITIONAL_OR_KEYWORD, annotation=annotation)
+        for name, annotation in (
+            ("fd", int),
+            ("stream", TextIO),
+            ("mode", Literal["rb", "wb"]),
+            ("open_diversion", Callable[[], int]),
+        )
+    ]
+    claimed = tuple[BinaryIO, Callable[[], None] | None]
+    return claim == Signature(parameters, return_annotation=claimed) and diversion == Signature(
+        return_annotation=int
+    )
+
+
 @contextmanager
 def _stdin() -> Iterator[tuple[io.TextIOWrapper, int]]:
     # Retain the SDK's diversion of fd 0 away from the protocol pipe for child processes.
-    wire, restore = _claim_fd(0, sys.stdin, "rb", _open_stdin_diversion)
+    wire, restore = stdio._claim_fd(0, sys.stdin, "rb", stdio._open_stdin_diversion)
     try:
         read, write = os.pipe()
         try:
@@ -150,7 +174,7 @@ def _stdin() -> Iterator[tuple[io.TextIOWrapper, int]]:
 @asynccontextmanager
 async def _draining_stdio() -> AsyncIterator[tuple[ReadStream[SessionMessage | Exception], _Drain]]:
     with _stdin() as (lines, wake):
-        async with stdio_server(stdin=anyio.wrap_file(lines)) as (source, output):
+        async with stdio.stdio_server(stdin=anyio.wrap_file(lines)) as (source, output):
             drain = _Drain(output, wake)
             send, receive = anyio.create_memory_object_stream[SessionMessage | Exception](0)
             async with anyio.create_task_group() as tasks:
@@ -168,6 +192,9 @@ class _Server(MCPServer[None]):
     _drain: _Drain | None = None
 
     async def run_stdio_async(self) -> None:
+        if not _supports_stdin_diversion():
+            await super().run_stdio_async()
+            return
         async with _draining_stdio() as (requests, output):
             self._drain = output
             try:

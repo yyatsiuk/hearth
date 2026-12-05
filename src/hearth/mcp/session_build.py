@@ -32,7 +32,7 @@ def restart_notice() -> str | None:
         return None
     return (
         f"Hearth was updated after this session started (running {LOADED_BUILD}, installed "
-        f"{installed}) and this server is restarting. Call the tool again, or if Hearth is "
+        f"{installed}), so this server is stopping. Call the tool again, or if Hearth is "
         "unavailable, reconnect it (Claude Code: /mcp, choose hearth, Reconnect) or start "
         "a new session."
     )
