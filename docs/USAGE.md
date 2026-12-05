@@ -24,11 +24,13 @@ session using daemon-rendered replies picks up rendering changes on its next cal
 the upgrade. If hearth reports updated tool definitions, refresh the host's
 tool list or reconnect.
 
-If the session could only load part of its client before an update, a tool call reports
-the running and installed builds. Hearth finishes its outstanding replies and exits.
-Call the tool again. Hosts that restart stdio servers on demand launch the installed
-version. If the host leaves Hearth unavailable, reconnect it (in Claude Code, open
-`/mcp`, choose **hearth**, then **Reconnect**) or start a new session.
+If a session could only load part of its client before an update, the next tool call
+reports the running and installed builds and says the server is stopping. Hearth flushes
+outstanding replies and exits. Call the tool again. A call made as the server stops can
+fail once, so retry it to start a fresh server on hosts that restart Hearth on demand.
+If Hearth stays unavailable, reconnect it (in Claude Code, open `/mcp`, choose **hearth**,
+then **Reconnect**) or start a new session. If the MCP SDK’s stdin helpers have changed,
+Hearth uses the standard transport and asks you to reconnect or start a new session.
 
 ## Connect an agent
 

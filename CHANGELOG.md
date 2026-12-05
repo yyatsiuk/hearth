@@ -22,8 +22,9 @@ minor release ([what stays compatible](README.md#compatibility)).
 - `hearth doctor` now warns when the search container still uses older settings after an upgrade.
 - Open MCP sessions keep their client code and packaged tool declarations through an
   in-place update. If the client could only partly load, its next call after an update
-  asks the agent to call again. The server flushes outstanding replies and exits so the
-  host can start the installed version.
+  reports that the server is stopping. Hearth flushes outstanding replies and exits.
+  Call again on hosts that restart Hearth, or reconnect or start a new session. With
+  an incompatible SDK stdin helper, Hearth keeps serving the reconnect message.
 
 ### Added
 
