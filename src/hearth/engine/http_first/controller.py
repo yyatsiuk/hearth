@@ -66,12 +66,14 @@ from hearth.reading.steps import stop_task_steps, timed
 from hearth.reading.timing import ReadTiming, timing_scope
 from hearth.request_context import (
     StandIn,
+    checking_page_date,
     copies_allowed,
     current_job,
     glancing,
     standing_in,
     urgent,
 )
+from hearth.temporal import has_page_dateline
 
 log = logging.getLogger(__name__)
 # Agreement is the smaller of recall and precision of four-word runs (agreement.py).
@@ -141,6 +143,7 @@ class HTTPFirst:
         self.control, self.passes, self._browser = control, passes, browser
         self.store = store if store is not None else HostRecords()
         self.refusals = PlainRefusals()
+        self._date_refusals = PlainRefusals()
         self._client: DirectClient | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Cancelled work still ending: browser reads given up for a rescue (closing their
@@ -185,10 +188,11 @@ class HTTPFirst:
             or self.control.enabled(options, public_html=True)
             or looks_direct(url)
             or render_required(url, options)
-            # A deep search's glances stay in the browser; an evidence call's are asked
-            # over plain HTTP beside the render (stand_in.py).
-            or (glancing.get() and standing_in.get() is None)
-            or not copies_allowed.get()
+            # A ranker needs rendered text. A window-only check needs the page's dateline.
+            or (
+                not checking_page_date.get()
+                and ((glancing.get() and standing_in.get() is None) or not copies_allowed.get())
+            )
             or current_job.get() in {"crawl", "eval"}
         ):
             return False
@@ -233,19 +237,11 @@ class HTTPFirst:
         if self.refusals.recent(url) or not await self.eligible(url, options):
             _declined()
             return await browser()
+        if checking_page_date.get():
+            document = await self._dated_page(url, options, deadline)
+            return served(stood_in(document), None) if document is not None else await browser()
         if (await self.store.get(url)).trusted:
-            plain = await timed("plain", self._plain(url, options, deadline))
-            if plain.document is not None:
-                await self._served(url, options, plain.document)
-                return served(plain.document, plain.raw)
-            _declined()
-            result = await browser()
-            # The browser read what HTTP could not: this host's pages are not reliably plain.
-            # Running out of the request's own time says nothing about the host.
-            if plain.reason != "no_time" and comparable(result.document, url):
-                await self.store.compared(url, False, self.config.agreements)
-                log.info("HTTP-first: %s untrusted (%s)", host_of(url), plain.reason)
-            return result
+            return await self._trusted_read(url, options, deadline, browser, served)
         if (slot := standing_in.get()) is not None:
             return await self._standing_in(url, options, deadline, browser, served, slot)
         if self.rescue_after_s > 0:
@@ -253,6 +249,46 @@ class HTTPFirst:
         result = await browser()
         self._follow(url, options, result.document, None)
         return result
+
+    async def _trusted_read[R: Read](
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        browser: Callable[[], Awaitable[R]],
+        served: Callable[[Document, RawResource | None], R],
+    ) -> R:
+        plain = await timed("plain", self._plain(url, options, deadline))
+        if plain.document is not None:
+            await self._served(url, options, plain.document)
+            return served(plain.document, plain.raw)
+        _declined()
+        result = await browser()
+        # The browser read what HTTP could not: this host's pages are not reliably plain.
+        # Running out of the request's own time says nothing about the host.
+        if plain.reason != "no_time" and comparable(result.document, url):
+            await self.store.compared(url, False, self.config.agreements)
+            log.info("HTTP-first: %s untrusted (%s)", host_of(url), plain.reason)
+        return result
+
+    async def _dated_page(
+        self, url: str, options: ScrapeOptions, deadline: float
+    ) -> Document | None:
+        # Reserve three quarters of the remaining allowance for a render if the HTML
+        # lacks a date. Bound extraction as well as the paced request.
+        if self._date_refusals.recent(url):
+            return None
+        seconds = (request_deadline(deadline) - time.monotonic()) / 4
+        try:
+            async with asyncio.timeout(seconds):
+                plain = await timed("plain", self._plain(url, options, deadline, share=1.0))
+                if plain.document is not None and await asyncio.to_thread(
+                    has_page_dateline, plain.document
+                ):
+                    return plain.document
+        except TimeoutError:
+            pass  # The browser has the remainder of the original deadline.
+        return None
 
     async def _rescuing[R: Read](
         self,
@@ -537,7 +573,10 @@ class HTTPFirst:
             "other_host" if host_of(fetched.final_url) != host_of(url) else None
         ):
             if refusal(reason):
-                self.refusals.refused(url)
+                if checking_page_date.get():
+                    self._date_refusals.refused(url)
+                else:
+                    self.refusals.refused(url)
             return PlainRead(fetched, None, reason)
         extracting = time.monotonic()
         try:
@@ -545,7 +584,7 @@ class HTTPFirst:
         except (ValueError, RecursionError) as exc:
             return PlainRead(fetched, None, f"extract_{type(exc).__name__}")
         if reason := document_verdict(document):
-            if reason == SHELL:
+            if reason == SHELL and not checking_page_date.get():
                 await self._distrust(url)
             return PlainRead(fetched, None, reason)
         timed = document.diagnostics.model_copy(

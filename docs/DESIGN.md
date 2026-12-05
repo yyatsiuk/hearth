@@ -387,9 +387,9 @@ Other encodings are refused: zstandard's streaming decoder is unbounded, brotli 
 earned it (`engine/http_first/`). A browser read takes seconds and a plain response a fraction
 of one, but nothing in one response separates a whole page from a shell; a host's record does.
 
-**Which reads.** Ordinary single HTML reads: no file, adapter, copy, glance, crawl or eval
-read, no option that needs rendering, no pass, a host that permits retries, and `browser_http`
-omitted (`false` forces Chrome).
+**Which reads.** Ordinary HTML reads exclude files, adapters, copies, glances, crawls and evals. A window-only glance may try plain HTML for a quarter of the remaining time.
+It uses a publication or update day that agrees with publisher markup and otherwise renders. Both paths require a host that permits retries,
+no option that needs rendering, no pass, and `browser_http` omitted (`false` forces Chrome).
 
 **Trust.** On an untrusted host the browser reading is the reply, and a background request
 compares the plain reading with it. An agreement of 0.95 (`controller.EARN`) adds one to the

@@ -86,6 +86,9 @@ def original_public(redirect_allowed: Callable[[str], bool]) -> Iterator[None]:
 # challenge, and is not written to the page cache (engine/browser/settle.py, engine/router.py).
 glancing: ContextVar[bool] = ContextVar("hearth_glancing", default=False)
 
+# Only the non-deep time filter needs dates without the rest of the rendered page.
+checking_page_date: ContextVar[bool] = ContextVar("hearth_checking_page_date", default=False)
+
 
 @contextmanager
 def glance() -> Iterator[None]:

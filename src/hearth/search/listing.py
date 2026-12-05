@@ -14,6 +14,7 @@ from hearth.models import (
 )
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import TABLE_RESULT_LIMIT, focused, table_url
+from hearth.request_context import checking_page_date
 from hearth.search import comparison
 from hearth.search.deep import DeepReads, annotate, page_evidence, read_pages
 from hearth.search.forms import (
@@ -195,7 +196,11 @@ class Listing:
         assert options.time_range is not None
         if reads is None and self._engine is not None:
             first = [r.url for r in rows[: self._settings.deep_results]]
-            reads = await self._deep_reads(first, options)
+            token = checking_page_date.set(True)
+            try:
+                reads = await self._deep_reads(first, options)
+            finally:
+                checking_page_date.reset(token)
         today = datetime.now(UTC).date()
         kept, outside = restrict_time(
             rows,
