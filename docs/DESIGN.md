@@ -505,7 +505,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Drop other controls.
-2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name the tabs still missing.
+2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread tabs and include their addresses when the controls supply them.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
 4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`); everywhere,
    side lists of same-site titles (`engine/extract/side_lists.py`).
