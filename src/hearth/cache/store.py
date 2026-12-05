@@ -24,6 +24,8 @@ from pydantic import BaseModel, ValidationError
 from hearth.cache import inputs as cache_inputs
 from hearth.cache import maintenance as cache_maintenance
 from hearth.cache.freshness import RECORD_TTL, STOCK_TTL_S, stock_bearing
+from hearth.cache.reader_inputs import OPTIONAL_READER_INPUTS as _OPTIONAL_READER_INPUTS
+from hearth.cache.reader_inputs import READER_FILES as _READER_FILES
 from hearth.config import CacheSettings, paths
 from hearth.config.private_database import private_database
 from hearth.egress.context import cache_partition
@@ -91,62 +93,6 @@ def _page_window(document: Document) -> bool:
     )
 
 
-# Only inputs to stored readings belong here. A CLI-only change should not expire every page.
-_READER_FILES = (
-    "output/abstract_preview.py",
-    "output/withheld_content.py",
-    "text/urls.py",
-    "unlock/plain_window.py",
-    "reading/request_feedback.py",
-    "output/abstract_access_phrases.txt",
-    "engine/browser/ad_hosts.txt",
-    "engine/extract/footer_phrases.txt",
-    "engine/detect/verification_phrases.txt",
-    "config/connected_browser/catalog.py",
-    "config/connected_browser/identity_markers.py",
-    "config/connected_browser/identity.toml",
-    "config/connected_browser/shops.toml",
-    "cache/inputs.py",
-    "cache/freshness.py",
-    "text/links.py",
-    "text/dates.py",
-    "text/article_datelines.py",
-    "temporal.py",
-    "egress/errors.py",
-    "raw_resource.py",
-    "tools/caller.py",
-    "structured/dates.py",
-    "structured/fields.py",
-    "structured/shape.py",
-    "structured/tree.py",
-    "structured/json_terms.py",
-    "engine/table/keyed_rows.py",
-    "text/match_text.py",
-    "text/ordinals.py",
-    "output/paging.py",
-    "answers/passages/table_headers.py",
-    "text/markdown_cells.py",
-    "text/markdown_table.py",
-    "text/period_text.py",
-    "reading/focus.py",
-    "text/reference_names.py",
-    "registry.py",
-    "text/words.py",
-    "output/sections.py",
-    "shopping.py",
-    "text/statute.py",
-    "text/text_cut.py",
-    "output/warning_text.py",
-)
-# When installed, the travel hooks enrich ordinary page reads with extracted fares and rooms.
-_OPTIONAL_READER_INPUTS = (
-    "offers/__init__.py",
-    "offers/availability/*.py",
-    "offers/availability/airport_names.tsv",
-    "offers/availability/countries.tab",
-)
-
-
 def source_epoch(root: Path, extra: tuple[Path, ...] = ()) -> str:
     """A short hash of the Python source under `root` and the `extra` files; "unknown" when
     `root` holds none."""
@@ -165,8 +111,9 @@ def source_epoch(root: Path, extra: tuple[Path, ...] = ()) -> str:
 def reader_epoch() -> str:
     """Which reader code a cached reading came from: other code does not reuse it.
 
-    After an update, cached pages missed the new facts block and store locator notice
-    (2026-11-26). Hashed once per process, on first use: every Python file
+    After an update the cache answered for hours with pages read by the old rules: a library
+    page without its facts block and a store locator without its "search app" line, both
+    "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use: every Python file
     under `engine/`, shared extraction inputs and installed travel reader hooks.
     """
     base = Path(__file__).parents[1]

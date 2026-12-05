@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
+from hearth.text.dateline_context import credited_description, owned_edge_lines, record_opening
 from hearth.text.dates import EARLIEST_YEAR, parse_when
 
 if TYPE_CHECKING:
     from hearth.models import Document
-    from hearth.temporal import Period, StatedPeriod, _YearFirst
+    from hearth.temporal_periods import Period, StatedPeriod, _YearFirst
 
 _RELATED = (
     r"(?:(?:related|recommended|latest|more|suggested) (?:articles|stories|posts|reading|news)"
@@ -75,7 +76,9 @@ def _unmark(raw: str) -> tuple[str, bool]:
     return value, value != line
 
 
-def date_fields(title: str, markdown: str) -> Iterator[tuple[int, str, bool]]:
+def date_fields(
+    title: str, markdown: str, *, standalone_links: bool = True
+) -> Iterator[tuple[int, str, bool]]:
     """Examples and quotations cannot date the article; other stories can only contradict it."""
     yield -1, _unmark(title)[0], True
     fence = ""
@@ -94,7 +97,8 @@ def date_fields(title: str, markdown: str) -> Iterator[tuple[int, str, bool]]:
             continue
         line = raw.lstrip()
         if boundary := _BOUNDARY.fullmatch(line):
-            hidden = _section(boundary, hidden, replies=True)
+            if standalone_links or not boundary["link"]:
+                hidden = _section(boundary, hidden, replies=True)
         elif _REPLIES.fullmatch(line):
             hidden = 7
         yield m.start(), _unmark(raw)[0].strip(" *_").replace("**", ""), not hidden
@@ -105,40 +109,34 @@ _AUDIO = re.compile(r"Listen to (?:this |the )?article \d{1,3}:\d{2}", re.I)
 _CITATION = re.compile(r"^\*\*Suggested citation for this article:\*\* ([^\n]+)$", re.M | re.I)
 
 
-def _article_control(text: str, heading_end: int, url: str) -> re.Match[str] | None:
-    """A profile or a download with the article player in the byline is not a story card."""
+def _article_control(text: str, heading_end: int, doc: Document) -> re.Match[str] | None:
+    """Only a corroborated writer credit or the article player identifies a byline link."""
     lines = list(_LINE.finditer(text, heading_end))
     for index, match in enumerate(lines[:3]):
         line = match[0]
         if link := _CONTROL_LINK.fullmatch(line):
-            profile = re.fullmatch(
-                r"(?:https?://([^/]+))?/(?:authors?|profiles?)/[^/?#]+/?", link[2]
-            )
-            own_profile = profile and (
-                not profile[1]
-                or profile[1].casefold() == url.partition("://")[2].partition("/")[0].casefold()
-            )
             player = (
                 link[1].lower().startswith("download ")
                 and index + 1 < len(lines)
                 and _AUDIO.fullmatch(lines[index + 1][0])
             )
-            return match if own_profile or player else None
+            credited = index == 1 and credited_description(doc, lines[0][0], link[1])
+            return match if credited or player else None
         if line.startswith(("#", "[", "-", ">", "`", "~", "*")):
             break
     return None
 
 
 def page_date_text(doc: Document, opening_chars: int) -> str:
-    markdown = doc.markdown
-    opening = markdown[:opening_chars]
+    opening = record_opening(doc, doc.markdown[:opening_chars])
+    markdown = opening + doc.markdown[opening_chars:]
     heading = re.search(r"^# ([^\n]+)$", opening, re.M)
     title = (doc.title or "").casefold()
     if not heading or not re.fullmatch(
         re.escape(heading[1].casefold()) + r"(?:\s+[|\u2014\u2013-]\s+.+)?", title
     ):
         return article_date_text(markdown)
-    if control := _article_control(opening, heading.end(), doc.final_url):
+    if control := _article_control(opening, heading.end(), doc):
         markdown = markdown[: control.start()] + " " + markdown[control.end() :]
     # A publisher's suggested citation naming this article starts its own closing material.
     for citation in _CITATION.finditer(markdown, max(0, len(markdown) - opening_chars)):
@@ -242,6 +240,24 @@ class PageDatelines:
         # Printed timetables often state the edition below the first table, before the next page.
         parts = page_break.split(doc.markdown[:pdf_chars], maxsplit=2)
         return parts[1] if len(parts) > 1 else parts[0]
+
+    def owned_fields(self, doc: Document) -> tuple[StatedPeriod, ...]:
+        def corroborates(line: str, kind: str, key: str) -> bool:
+            if not line or not (meta := parse_when(doc.meta.get(key, ""))):
+                return False
+            stated = self.labelled(line, complete=True)
+            return bool(stated and stated.kind == kind and stated.period.label == meta.day)
+
+        fields = owned_edge_lines(doc, self.limits[0], corroborates)
+        if not fields:
+            return ()
+        # A history link can follow a containing book's link, but a quoted example
+        # or code sample cannot supply the current record's publication date.
+        return tuple(
+            stated
+            for pos, _, own in date_fields("", doc.markdown, standalone_links=False)
+            if own and pos in fields and (stated := self.labelled(fields[pos], complete=True))
+        )
 
     def byline_revision(self, doc: Document) -> Document:
         """Two dates in a byline can disambiguate the calendar day of a near-midnight revision."""

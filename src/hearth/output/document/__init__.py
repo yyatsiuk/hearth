@@ -26,7 +26,7 @@ from hearth.output.untrusted_line import untrusted_line
 from hearth.output.warning_text import UNFILLED_VALUES, explanation
 from hearth.reading.continuation import next_read
 from hearth.shopping import remote_shop_note
-from hearth.temporal import document_period, requested_period, search_dates
+from hearth.temporal import document_dates, document_period, requested_period
 from hearth.tools.caller import arg, command, sizing, words
 
 
@@ -95,7 +95,7 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
     label = "INCOMPLETE" if UNFILLED_VALUES in doc.diagnostics.warnings else "ok"
     status = f"Status: {label} · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
     lines.append(status + _status_routes(doc))
-    dates = search_dates(doc)
+    dates = document_dates(doc)
     if dates:
         parts = [value.label for value in dates]
         if (

@@ -2,14 +2,15 @@
 
 import re
 from calendar import monthrange
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
-from pydantic import TypeAdapter
-
 from hearth.models import Document, SearchResult
+from hearth.temporal_periods import Period as Period  # noqa: PLC0414 - public temporal type
+from hearth.temporal_periods import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
+from hearth.temporal_periods import StatedPeriod as StatedPeriod  # noqa: PLC0414 - public temporal type
+from hearth.temporal_periods import _YearFirst, encode_dates, saved_dates
 from hearth.text.article_datelines import PageDatelines, page_date_text, year_first
 from hearth.text.dates import month_number, parse_when, plausible
 
@@ -49,59 +50,8 @@ _LABEL = re.compile(
 _RELATIVE = re.compile(r"\b(?:today|this week|current(?:ly)?|latest)\b", re.I)
 _OPENING_CHARS = 1800
 _CLOSING_LINES = 16
-_HEADING_LINES = 16
-_DATE_HEADING = re.compile(
-    rf"#{{1,6}}\s+(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,?\s+)?({_NAMED}|{_ISO})", re.I
-)
 _PDF_OPENING_CHARS = 24_000
 _PDF_PAGE = re.compile(r"^<!-- page \d+(?: \(OCR\))? -->$", re.M)
-
-
-@dataclass(frozen=True, slots=True)
-class Period:
-    first: date
-    last: date
-    label: str
-
-    def relation(self, other: "Period") -> int:
-        if self.last < other.first:
-            return -1
-        return int(self.first > other.last)
-
-
-@dataclass(frozen=True, slots=True)
-class RequestPeriod:
-    period: Period
-    latest: bool = False
-
-    def note(self, stated: "StatedPeriod") -> str:
-        if stated.period.relation(self.period) >= 0 or (self.latest and not stated.bounded):
-            return ""
-        if stated.bounded:
-            if not stated.explicit:
-                return f"Listing period before {self.period.label}"
-            return f"Period ended before {self.period.label}"
-        if stated.kind in {"Published", "Updated", "Date"}:
-            return f"Date before {self.period.label}"
-        return ""
-
-
-@dataclass(frozen=True, slots=True)
-class StatedPeriod:
-    kind: str
-    period: Period
-    bounded: bool = True
-    explicit: bool = True
-
-    @property
-    def label(self) -> str:
-        return f"{self.kind}: {self.period.label}"
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _YearFirst(StatedPeriod):
-    # Resolve the established year against competing page fields and metadata before refining it.
-    precise: Period
 
 
 def _named_date(value: str) -> str:
@@ -247,26 +197,31 @@ def permalink_day(url: str) -> Period | None:
 
 # A full extraction includes navigation and footers. Cache only the decisions from the
 # main view of that capture, including an empty result, alongside the full text.
-_MAIN_DATES: TypeAdapter[tuple[StatedPeriod, ...]] = TypeAdapter(tuple[StatedPeriod, ...])
-
-
 def with_main_dates(full: Document, main: Document) -> Document:
-    encoded = _MAIN_DATES.dump_json(search_dates(main)).decode()
+    encoded = encode_dates(document_dates(main))
     return full.model_copy(update={"meta": {**full.meta, "main_datelines": encoded}})
 
 
 def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
-    if not doc.ok or doc.meta.get("read_instead"):
+    if doc.meta.get("read_instead"):
         return ()  # A cached public copy can have its own dateline.
-    if (saved := doc.meta.get("main_datelines")) is not None:
-        return _MAIN_DATES.validate_json(saved)
+    return document_dates(doc)
+
+
+def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
+    if not doc.ok:
+        return ()
+    if (saved := doc.meta.get("main_datelines")) is not None and (
+        dates := saved_dates(saved)
+    ) is not None:
+        return dates
     doc = _DATELINES.byline_revision(doc)
     original = doc
     if doc.content_type == "html":
         own = page_date_text(doc, _OPENING_CHARS)
         if own != doc.markdown:
             doc = doc.model_copy(update={"markdown": own})
-    dates = _document_dates(doc, header=True, date_headings=False)
+    dates = _document_dates(doc, original)
     if any(d.kind == "Published" for d in dates) or not (day := permalink_day(doc.final_url)):
         return _DATELINES.with_marked_dates(original, dates)
     # Some articles put the byline just outside the main text. Require the article
@@ -329,39 +284,24 @@ def _closing_dates(markdown: str) -> dict[str, StatedPeriod]:
     return found
 
 
-def _heading_date(markdown: str) -> dict[str, StatedPeriod]:
-    """A heading in the opening lines that is a date and nothing else ("26 November 2026")."""
-    for line in markdown[:_OPENING_CHARS].splitlines()[:_HEADING_LINES]:
-        if (match := _DATE_HEADING.fullmatch(line.strip())) and (period := _calendar(match[1])):
-            return {"Updated": StatedPeriod("Updated", period, bounded=False)}
-    return {}
-
-
-def document_dates(
-    doc: Document, *, header: bool = False, date_headings: bool = True
-) -> tuple[StatedPeriod, ...]:
-    if header:
-        return search_dates(doc)
-    dates = _document_dates(doc, header=False, date_headings=date_headings)
-    return _DATELINES.with_marked_dates(doc, dates)
-
-
-def _document_dates(doc: Document, header: bool, date_headings: bool) -> tuple[StatedPeriod, ...]:
+def _document_dates(doc: Document, original: Document) -> tuple[StatedPeriod, ...]:
     """The page's own labelled dates, then trusted metadata for what the page does not state.
 
-    A stated date wins when metadata differs by more than a day.
+    A date the page states wins over metadata that differs from it by more than a day:
+    cdc.gov's metadata said 2026-05-12 while its footer says "Updated: August 18, 2025",
+    and the ECB's reference-rate page was labelled 2026-03-23 under a "26 November 2026"
+    heading (2026-11-26).
     """
     pdf = doc.content_type == "pdf"
     found = _line_dates(doc.title or "", _DATELINES.opening(doc), pdf=pdf)
     if not pdf:
         # An unlabelled date heading can date the subject (a hearing, a rate table).
         # Search publication windows need a label or publisher metadata.
-        headings = _heading_date(doc.markdown) if date_headings else {}
-        for kind, stated in (
-            *headings.items(),
-            *_closing_dates(doc.markdown).items(),
-        ):
+        for kind, stated in _closing_dates(doc.markdown).items():
             found.setdefault(kind, stated)
+    if doc.content_type == "html":
+        for stated in _DATELINES.owned_fields(original):
+            found.setdefault(stated.kind, stated)
     stated_kinds = set(found)
     for key, kind in (("published_time", "Published"), ("modified_time", "Updated")):
         if (when := parse_when(doc.meta.get(key, ""))) and plausible(when, doc.fetched_at):
@@ -370,8 +310,7 @@ def _document_dates(doc: Document, header: bool, date_headings: bool) -> tuple[S
             # A release already past at fetch time can contradict metadata (Kubernetes).
             # A future conference or support deadline says nothing about the page's age.
             if (
-                header
-                and kind == "Updated"
+                kind == "Updated"
                 and kind not in stated_kinds
                 and period
                 and _later_text_date(doc.markdown, period.last, doc.fetched_at.date())

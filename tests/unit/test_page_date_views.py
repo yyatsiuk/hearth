@@ -124,7 +124,6 @@ def test_pipe_row_must_be_complete_and_uncontested() -> None:
 @pytest.mark.parametrize(
     "controls",
     [
-        "[Field team](https://example.org/profiles/team)",
         "[Download the data](https://example.net/data)\n\nListen to article 08:12",
     ],
 )

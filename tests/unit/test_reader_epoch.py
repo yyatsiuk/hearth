@@ -14,6 +14,10 @@ def test_installed_reader_inputs_produce_an_epoch() -> None:
 @pytest.mark.parametrize(
     "reader_input",
     [
+        "temporal.py",
+        "temporal_periods.py",
+        "text/article_datelines.py",
+        "text/dateline_context.py",
         "engine/browser/ad_hosts.txt",
         "output/abstract_access_phrases.txt",
         "output/sections.py",
