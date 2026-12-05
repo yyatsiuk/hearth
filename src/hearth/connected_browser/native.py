@@ -14,6 +14,7 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from hearth.config import Settings
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser import presence
 from hearth.connected_browser.protocol import (
     EXTENSION_ID,
@@ -216,7 +217,10 @@ def main() -> None:
         parser.error("Unexpected extension or socket")
     try:
         # Chrome never starts a daemon. Normal connections use only the bound socket.
-        asyncio.run(relay(args.socket))
+        layout = paths()
+        # Launchers staged before home-scoped IPC still pass their installation address.
+        address = layout.socket if args.socket == layout.install_socket else args.socket
+        asyncio.run(relay(address))
     except (OSError, ValueError, KeyError, httpx.HTTPError, asyncio.IncompleteReadError):
         logger.warning("Hearth native connection ended; start the daemon and reconnect")
 

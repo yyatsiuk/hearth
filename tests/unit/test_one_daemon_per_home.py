@@ -247,3 +247,17 @@ def test_legacy_lookup_uses_the_path_spelling_recorded_by_the_daemon(
     original = layout.model_copy(update={"home": alias})
     assert original.install_socket != layout.install_socket
     assert (original.install_socket, layout.install_lock) in lifecycle.sockets.legacy_slots()
+
+
+def test_new_listener_cannot_acknowledge_stop_with_previous_receipt() -> None:
+    layout = daemon_paths.paths()
+    os.close(lifecycle._prepare_lock())
+    receipt = layout.lock.with_suffix(".shutdown")
+    with shutdown_receipt.publish(receipt, (1, 2)):
+        pass
+    binding = lifecycle.sockets.bind_listener()
+    try:
+        assert not receipt.exists()
+    finally:
+        binding.listener.close()
+        lifecycle.sockets.release_listener(binding.identity)

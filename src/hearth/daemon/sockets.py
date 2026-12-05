@@ -54,6 +54,9 @@ def bind_listener() -> Binding:
         try:
             path.chmod(0o600)
             listener.listen(128)
+            # Existing stop waiters retain their file descriptor. A waiter arriving
+            # before the child publishes must never read its predecessor's acknowledgement.
+            layout.lock.with_suffix(".shutdown").unlink(missing_ok=True)
             layout.socket.symlink_to(path)
         except BaseException:
             unlink_owned(path, identity)

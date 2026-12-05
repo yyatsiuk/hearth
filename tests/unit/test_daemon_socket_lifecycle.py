@@ -263,7 +263,9 @@ async def test_failed_start_kills_reaps_and_cleans_socket_without_masking_error(
 
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     monkeypatch.setattr(lifecycle, "probe_health", unhealthy)
-    monkeypatch.setattr(lifecycle.sockets, "release_listener", lambda *args: events.append("unlink"))
+    monkeypatch.setattr(
+        lifecycle.sockets, "release_listener", lambda *args: events.append("unlink")
+    )
     with (
         socket.socket(socket.AF_UNIX) as listener,
         pytest.raises(lifecycle.DaemonUnavailable, match="original startup failure"),

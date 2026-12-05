@@ -52,12 +52,16 @@ def forget() -> None:
 
 
 def cli_paused() -> bool:
-    return paths().install_lock.with_suffix(".browser-paused").exists()
+    path = paths().lock.with_suffix(".browser-paused")
+    return path.exists() or any(path.parent.glob("hearthd-????????.browser-paused"))
 
 
 def set_cli_pause(paused: bool) -> None:
-    path = paths().install_lock.with_suffix(".browser-paused")
+    path = paths().lock.with_suffix(".browser-paused")
     if paused:
         path.touch(mode=0o600)
     else:
+        # Only an explicit resume clears a disconnect saved by an earlier installation.
+        for older in path.parent.glob("hearthd-????????.browser-paused"):
+            older.unlink(missing_ok=True)
         path.unlink(missing_ok=True)

@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from hearth.config.daemon_paths import DaemonPaths
+from hearth.config.daemon_paths import DaemonPaths, paths
 from hearth.connected_browser import install as staging
+from hearth.connected_browser import lease, native
 from hearth.connected_browser.install import install, uninstall
 from hearth.connected_browser.native import read_frame
 
@@ -167,3 +168,32 @@ def test_retiring_an_asset_checks_ownership_and_survives_interruption(
     install(layout)
     assert str(old) not in json.loads((extension.parent / "installation.json").read_bytes())
     assert other.read_text() == "keep"
+
+
+def test_staged_native_launcher_follows_the_home_socket(monkeypatch) -> None:
+    layout = paths()
+    reached = []
+
+    async def relay(address: Path) -> None:
+        reached.append(address)
+
+    origin = f"chrome-extension://{native.EXTENSION_ID}/"
+    monkeypatch.setattr(native, "relay", relay)
+    monkeypatch.setattr("sys.argv", ["native-host", "--socket", str(layout.install_socket), origin])
+    native.main()
+    assert reached == [layout.socket]
+
+
+def test_explicit_browser_pause_follows_the_home_across_installations(monkeypatch) -> None:
+    layout = paths()
+    layout.lock.parent.mkdir()
+    previous = layout.model_copy(update={"install_id": "1234abcd"}).install_lock
+    previous.with_suffix(".browser-paused").touch()
+    assert lease.cli_paused()
+    lease.set_cli_pause(False)
+    assert not lease.cli_paused()
+    lease.set_cli_pause(True)
+    monkeypatch.setattr(
+        lease, "paths", lambda: layout.model_copy(update={"install_id": "abababab"})
+    )
+    assert lease.cli_paused()
