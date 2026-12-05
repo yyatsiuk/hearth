@@ -99,10 +99,11 @@ async def test_independent_config_defaults_use_the_matching_explicit_cache_parti
 ) -> None:
     def serve(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith(".txt"):
-            return httpx.Response(200, text="Public text file")
+            # Each live read gets a distinct revision, so a hit identifies its source row.
+            return httpx.Response(200, text=f"Public text file, revision {len(requests)}")
         return httpx.Response(200, html=ARTICLE)
 
-    routes(monkeypatch, serve)
+    requests, _ = routes(monkeypatch, serve)
     async with Engine(Settings(browser_http=configured), gate=SchemeGate(), passes=None) as engine:
         for url, expected in ((URL, html_on), (URL + ".txt", file_on)):
             initial = await engine.scrape(url)
@@ -112,7 +113,9 @@ async def test_independent_config_defaults_use_the_matching_explicit_cache_parti
             same = await engine.scrape(url, ScrapeOptions(browser_http=expected))
             different = await engine.scrape(url, ScrapeOptions(browser_http=not expected))
             assert same.cached and not different.cached
-            assert (await engine.scrape(url)).cached
+            assert different.ok and different.markdown != initial.markdown
+            repeated = await engine.scrape(url)
+            assert repeated.cached and repeated.markdown == initial.markdown
             if url == URL:
                 assert (different.meta.get("html_source") == "http") != html_on
         assert engine._browser_http.enabled(ScrapeOptions()) == file_on
