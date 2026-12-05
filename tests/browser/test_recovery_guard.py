@@ -42,7 +42,13 @@ PASSAGE = "The observatory measured the depth of the snow at every station."
 ARTICLE = f"<title>Field report</title><main><h1>Field report</h1><p>{PASSAGE}</p></main>"
 
 
-@pytest.fixture(autouse=True, params=[False, True], ids=["identified", "experimental-flags"])
+# Both launches must enforce redirects and subresource policy at the network boundary.
+both_launches = pytest.mark.parametrize(
+    "isolated_browser", [False, True], ids=["identified", "experimental-flags"], indirect=True
+)
+
+
+@pytest.fixture(autouse=True)
 def isolated_browser(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     async def resolve(host: str) -> tuple[str, ...]:
         if host not in {"fixture.test", TARGET}:
@@ -50,11 +56,11 @@ def isolated_browser(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureReq
             raise OSError("Only this test's loopback hosts resolve")
         return ("127.0.0.1",)
 
-    # Verify the same network/content guarantees for control and experimental launches.
+    # The other cases exercise the same reader and teardown after launch.
     def identified_browser(
         proxy: dict[str, str], **_options: object
     ) -> AbstractAsyncContextManager[RecoveryBrowser]:
-        return open_recovery_browser(proxy, conceal_automation=request.param)
+        return open_recovery_browser(proxy, conceal_automation=getattr(request, "param", False))
 
     monkeypatch.setattr(sys.modules[__name__], "PolicyGate", partial(PolicyGate, resolver=resolve))
     monkeypatch.setattr(probe, "open_recovery_browser", identified_browser)
@@ -180,6 +186,7 @@ async def test_settle_does_not_retry_other_script_errors(
     assert calls == 1
 
 
+@both_launches
 async def test_cross_host_redirect_obeys_policy_and_paces_destination() -> None:
     with serve() as origin, serve() as target:
         origin.redirects["/start"] = target.url("/hop", host=TARGET)
@@ -212,6 +219,7 @@ async def test_cross_host_redirect_obeys_policy_and_paces_destination() -> None:
 
 
 @pytest.mark.parametrize("transport", ["worker", "wss"])
+@both_launches
 async def test_denied_transports_never_reach_listener(
     transport: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

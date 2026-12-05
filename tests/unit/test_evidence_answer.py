@@ -148,16 +148,18 @@ class TimedEngine:
 
 @asynccontextmanager
 async def daemon(
-    monkeypatch: pytest.MonkeyPatch, engine: TimedEngine, early: EvidenceEarlySettings
+    monkeypatch: pytest.MonkeyPatch,
+    engine: TimedEngine,
+    early: EvidenceEarlySettings,
+    backend: ListBackend,
 ) -> AsyncIterator[Path]:
-    backend = httpx.MockTransport(ListBackend(LISTS, snippet="A reader's question and its answer."))
     monkeypatch.setattr(app_module, "create_engine", lambda *args, **kwargs: engine)
     monkeypatch.setattr(app_module, "configure_logging", lambda *args: logging.getLogger("test"))
     monkeypatch.setattr(
         app_module,
         "SearxngClient",
         lambda settings, **kwargs: SearxngClient(
-            SearchSettings(min_interval_s=0), transport=backend, **kwargs
+            SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend), **kwargs
         ),
     )
     settings = Settings(
@@ -184,6 +186,7 @@ async def ask(
     pages: int = 3,
     slow: tuple[str, ...] = (site("c"),),
     within: str | None = None,
+    delayed_search: bool = False,
 ) -> tuple[EvidenceAnswer, dict[str, float], float]:
     engine = TimedEngine(slow=slow)
     body = EvidenceRequest(
@@ -193,7 +196,10 @@ async def ask(
         pages=pages,
         wait_s=3,
     )
-    async with daemon(monkeypatch, engine, early) as socket, client(socket) as http:
+    # Only the two search-overlap tests measure when the engines answered.
+    lists = LISTS if delayed_search else {key: (0.0, names) for key, (_, names) in LISTS.items()}
+    backend = ListBackend(lists, snippet="A reader's question and its answer.")
+    async with daemon(monkeypatch, engine, early, backend) as socket, client(socket) as http:
         sent = asyncio.get_running_loop().time()
         response = await http.post("/v1/evidence", json=body.model_dump(mode="json"))
         assert response.status_code == 200, response.text
@@ -204,7 +210,9 @@ async def ask(
 async def test_pages_the_first_engines_agree_on_are_read_while_the_search_runs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    reply, started, _ = await ask(monkeypatch, tmp_path, EvidenceEarlySettings())
+    reply, started, _ = await ask(
+        monkeypatch, tmp_path, EvidenceEarlySettings(), delayed_search=True
+    )
     # a and c begin once one and two have answered, long before slow answers at 0.6 s.
     assert started[site("a")] < 0.4 and started[site("c")] < 0.4, started
     assert started[site("e")] >= 0.55 and site("b") not in started, started
@@ -219,7 +227,9 @@ async def test_pages_the_first_engines_agree_on_are_read_while_the_search_runs(
 async def test_with_early_reads_off_nothing_is_read_before_the_search_ends(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    reply, started, _ = await ask(monkeypatch, tmp_path, EvidenceEarlySettings(enabled=False))
+    reply, started, _ = await ask(
+        monkeypatch, tmp_path, EvidenceEarlySettings(enabled=False), delayed_search=True
+    )
     assert min(started.values()) >= 0.55, started
     assert sum(p.document is not None and p.document.ok for p in reply.pages) == 3
 

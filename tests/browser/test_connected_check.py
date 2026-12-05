@@ -37,7 +37,7 @@ from hearth.daemon.lifecycle import ensure_running
 from hearth.engine.ladder.signed_in import MET_CHECK
 from hearth.mcp import server as mcp_server
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.connected]
 
 COOKIE = "hearth_fixture=synthetic"
 PRODUCT = (

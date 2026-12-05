@@ -58,8 +58,10 @@ async def ask(engine: PacedReader, results: int, *, wait_s: float = 6) -> tuple[
 
 @pytest.mark.parametrize("results", (5, 8))
 async def test_site_evidence_reads_the_requested_pages_with_default_pacing(results: int) -> None:
-    engine = PacedReader(2.35)
-    read, reply, elapsed = await ask(engine, results)
+    # Real 0.5 s host spacing still overlaps two reads. The fifth cannot even start
+    # by the ordinary 1.75 s cutoff and needs the site queue allowance.
+    engine = PacedReader(0.8)
+    read, reply, elapsed = await ask(engine, results, wait_s=2)
     print(f"site {results}, idle: {read} read in {elapsed:.3f} s · {reply.splitlines()[-2]}")
     assert read == 5 and len(engine.starts) == 5 and engine.peak == 2
     assert all(

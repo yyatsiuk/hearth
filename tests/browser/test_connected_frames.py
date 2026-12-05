@@ -12,7 +12,7 @@ from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import install
 from hearth.daemon.lifecycle import ensure_running
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.connected]
 
 ARTICLE = """<title>Parent note</title><main><h1>Parent note</h1>
 <p>The parent article keeps its text and <a href="/notes">link to the notes</a>.</p></main>"""

@@ -299,7 +299,8 @@ async def test_crawls_evals_glances_and_rendering_options_never_rescue(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     site = Site(monkeypatch)
-    site.delay, site.fail = 0.3, _timeout()
+    # Keep a render pending past the configured rescue start on each excluded path.
+    site.delay, site.fail = 0.08, _timeout()
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         documents = []
         with request_scope("crawl"):
@@ -324,16 +325,18 @@ async def test_a_rescued_page_is_cached_and_fresh_tries_chrome_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     site = Site(monkeypatch)
-    site.delay, site.fail = 0.3, _timeout()
+    site.fail = _timeout()
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         for path in ("/a", "/b", "/c"):
+            site.asked.clear()
+            site.hold = site.asked  # Chrome times out after this page's plain request starts.
             assert_rescued(await engine.scrape(HOST + path, ScrapeOptions(timeout_s=10)))
         # Reading on with an offset (applied by the caller) must not pay the timeout again.
         cached = await engine.scrape(HOST + "/a", ScrapeOptions())
         assert cached.cached and cached.meta["html_source"] == "http_rescue"
         assert NOTE in render_header(cached) and render_header(cached).startswith("Cached · ")
         assert site.renders == [HOST + "/a", HOST + "/b", HOST + "/c"]
-        site.fail = None
+        site.hold = site.fail = None
         fresh = await engine.scrape(HOST + "/a", ScrapeOptions(fresh=True))
         forced = await engine.scrape(HOST + "/b", ScrapeOptions(browser_http=False))
     async with Engine(NO_RESCUE, gate=SchemeGate(), passes=None) as engine:

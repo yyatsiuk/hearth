@@ -77,6 +77,25 @@ class ReadingEngine:
         return None
 
 
+class DeadlineEngine(ReadingEngine):
+    """Move the loop past the collector's deadline once its reads have started."""
+
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, pages: dict[str, Document], slow: frozenset[str]
+    ) -> None:
+        super().__init__(pages, slow)
+        self.offset = 0.0
+        loop = asyncio.get_running_loop()
+        real_time = loop.time
+        monkeypatch.setattr(loop, "time", lambda: real_time() + self.offset)
+
+    async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+        if url in self.slow:
+            # All ready reads get their turn before asyncio processes due timers.
+            self.offset += 2
+        return await super().scrape(url, options)
+
+
 def test_a_read_says_readable_unreadable_or_nothing() -> None:
     readable = page_text(document(A, words=300, text="x" * 70_000))
     assert readable is not None and readable.readable and readable.words == 300
@@ -129,8 +148,10 @@ def test_many_errors_at_once_are_this_machine_and_few_reads_are_said_out_loud() 
     assert len(texts) == 4 and "read 4 of 10 pages" in warnings[0]
 
 
-async def test_reads_share_one_deadline_and_never_use_the_paid_fallback() -> None:
-    engine = ReadingEngine({A: document(A), C: document(C)}, slow=frozenset({B}))
+async def test_reads_share_one_deadline_and_never_use_the_paid_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = DeadlineEngine(monkeypatch, {A: document(A), C: document(C)}, slow=frozenset({B}))
 
     reads = await read_pages(engine, [A, B, C, D], timeout_s=0.05)
 
@@ -224,8 +245,10 @@ async def test_a_plain_search_reads_nothing_and_deep_needs_an_engine() -> None:
     assert unread.warnings == ("deep requires a configured scrape engine.",)
 
 
-async def test_a_deep_search_that_read_too_little_warns_and_is_not_cached(tmp_path: Path) -> None:
-    engine = ReadingEngine({C: document(C)}, slow=frozenset({A, B}))
+async def test_a_deep_search_that_read_too_little_warns_and_is_not_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = DeadlineEngine(monkeypatch, {C: document(C)}, slow=frozenset({A, B}))
     cache = SQLiteCache(tmp_path / "cache.db")
     searcher = client(engine, deep_results=3, deep_timeout_s=0.05, cache=cache)
     try:

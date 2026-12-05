@@ -68,6 +68,7 @@ async def test_public_wall_does_not_try_connected(
         assert result.status_code == 200 and result.json()["status"] == "blocked"
 
 
+@pytest.mark.connected
 async def test_stale_extension_gets_named_update_before_daemon_connection(tmp_path: Path) -> None:
     (tmp_path / "json.py").write_text("raise RuntimeError('Untrusted working directory import')")
     process = await asyncio.create_subprocess_exec(
