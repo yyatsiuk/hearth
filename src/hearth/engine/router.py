@@ -146,6 +146,29 @@ class _Adapted:
     endpoint_failed: bool
 
 
+async def _adapter_endpoint_error(
+    url: str, options: ScrapeOptions, deadline: float, exc: AdapterEndpointError
+) -> _Adapted:
+    failed_document = await asyncio.to_thread(
+        from_raw,
+        exc.resource,
+        deadline=request_deadline(deadline),
+        first_page=options.first_page,
+    )
+    if failed_document is None or failed_document.status == "ok":
+        failed_document = outcomes.error(url, str(exc))
+    if exc.quota and failed_document.block:
+        block = failed_document.block.model_copy(update={"suggestion": exc.quota})
+        failed_document = failed_document.model_copy(update={"block": block})
+    result = ScrapeResult(
+        failed_document.model_copy(update={"url": url, "final_url": url, "tier": "adapter"}),
+        raw=exc.resource,
+    )
+    # 404/410 is the site's answer about the page (detect.py: not_found); any other
+    # status is about the endpoint (quota, outage, refusal), so the page is still read.
+    return _Adapted(result, endpoint_failed=exc.resource.status not in {404, 410})
+
+
 class Engine:
     def __init__(
         self,
@@ -1143,26 +1166,7 @@ class Engine:
                 document, captured = await captured.read(context, options)
                 return _Adapted(ScrapeResult(document, adapter=captured), endpoint_failed=False)
         except AdapterEndpointError as exc:
-            failed_document = await asyncio.to_thread(
-                from_raw,
-                exc.resource,
-                deadline=request_deadline(deadline),
-                first_page=options.first_page,
-            )
-            if failed_document is None or failed_document.status == "ok":
-                failed_document = outcomes.error(url, str(exc))
-            if exc.quota and failed_document.block:
-                block = failed_document.block.model_copy(update={"suggestion": exc.quota})
-                failed_document = failed_document.model_copy(update={"block": block})
-            result = ScrapeResult(
-                failed_document.model_copy(
-                    update={"url": url, "final_url": url, "tier": "adapter"}
-                ),
-                raw=exc.resource,
-            )
-            # 404/410 is the site's answer about the page (detect.py: not_found); any other
-            # status is about the endpoint (quota, outage, refusal), so the page is still read.
-            return _Adapted(result, endpoint_failed=exc.resource.status not in {404, 410})
+            return await _adapter_endpoint_error(url, options, deadline, exc)
         except (HostCooldown, EgressUnavailable):
             raise
         except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
