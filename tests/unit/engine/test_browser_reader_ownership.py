@@ -1,0 +1,107 @@
+"""Browser reads share capacity and retain Chrome across gaps between pages."""
+
+import asyncio
+import time
+from contextlib import nullcontext
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from playwright.async_api import BrowserContext, Page
+
+from hearth.config import BrowserSettings, Settings
+from hearth.engine import Engine
+from hearth.engine.browser import reader as reader_module
+from hearth.engine.challenge import controller
+from hearth.engine.result import ScrapeResult
+from hearth.models import ScrapeOptions
+from tests.support.engine_defaults import NullCache, SchemeGate
+from tests.support.fake_engine import page
+from tests.unit.engine.test_browser_operation_cleanup import _kept_browser
+from tests.unit.test_one_budget import wall
+
+URL = "https://example.test/article"
+
+
+async def test_tab_capacity_is_shared_by_reads_and_background_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(browser=BrowserSettings(max_tabs=1))
+    options = ScrapeOptions(browser_recovery=True)
+    deadline = time.monotonic() + 30
+    recovering, release = asyncio.Event(), asyncio.Event()
+    opened: list[str] = []
+    active = peak = 0
+
+    def open_tab() -> Page:
+        nonlocal active, peak
+        active += 1
+        peak = max(active, peak)
+        return Mock(spec=Page)
+
+    def close_tab() -> None:
+        nonlocal active
+        active -= 1
+
+    async def recovery(url: str, **kwargs: object) -> controller.RecoveryRead:
+        open_tab()
+        opened.append(url)
+        recovering.set()
+        try:
+            await release.wait()
+            return controller.RecoveryRead(page(url))
+        finally:
+            close_tab()
+
+    async def read(tab: Page, fetch: object, url: str, *args: object, **kw: object) -> ScrapeResult:
+        opened.append(url)
+        return ScrapeResult(page(url))
+
+    # Replace the transports only. The real page manager and HTTP-first callback own admission.
+    proxy = dict.fromkeys(("server", "username", "password", "bypass"), "fixture")
+    monkeypatch.setattr(
+        reader_module, "ProxyBridge", lambda *a, **kw: nullcontext(Mock(proxy=proxy))
+    )
+    monkeypatch.setattr(reader_module, "BrowserFetch", lambda *a, **kw: nullcontext(Mock()))
+    monkeypatch.setattr(reader_module, "read_page", read)
+    monkeypatch.setattr(controller, "read_with_artifact", recovery)
+    async with Engine(settings, cache=NullCache(), gate=SchemeGate()) as engine:
+        context = AsyncMock(spec=BrowserContext)
+        context.new_page.side_effect = open_tab
+        context.close.side_effect = close_tab
+        monkeypatch.setattr(engine.browser, "_context", AsyncMock(return_value=context))
+        async with asyncio.TaskGroup() as group:
+            group.create_task(engine._recovery.recover(wall(URL), options, deadline))
+            await asyncio.wait_for(recovering.wait(), 1)
+            group.create_task(engine.browser_reader.read(URL + "/read", options, deadline))
+            group.create_task(engine.browser_reader.compare(URL + "/compare", options))
+            url = URL + "/background"
+            assert engine.http_first._spawn(
+                url, engine.http_first._spot_check(url, options, page(url))
+            )
+            # Each runnable read reaches its first suspension before the slot is released.
+            await asyncio.sleep(0)
+            release.set()
+            await engine.http_first.drain()
+    assert sorted(opened) == sorted([URL, URL + "/read", URL + "/compare", url])
+    assert peak == settings.browser.max_tabs
+
+
+async def test_compare_keeps_chrome_alive_between_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = Settings(browser=BrowserSettings(idle_close_s=0))
+    waiting, finish = asyncio.Event(), asyncio.Event()
+
+    async def read(*args: object, **kwargs: object) -> ScrapeResult:
+        waiting.set()
+        await finish.wait()
+        return ScrapeResult(page(URL))
+
+    async with Engine(settings, cache=NullCache(), gate=SchemeGate()) as engine:
+        closed = _kept_browser(engine.browser)
+        monkeypatch.setattr(engine.browser_reader, "read", read)
+        async with asyncio.TaskGroup() as group:
+            async with engine.operation():
+                comparison = group.create_task(engine.browser_reader.compare(URL, ScrapeOptions()))
+                await waiting.wait()
+            assert not closed.is_set()
+            finish.set()
+        assert comparison.result().ok and closed.is_set()
