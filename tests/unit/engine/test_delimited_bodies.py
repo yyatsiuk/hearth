@@ -98,9 +98,10 @@ async def test_query_selects_rows_from_a_csv_at_an_address_without_a_csv_name() 
         calls += 1
         return httpx.Response(200, text=_SDMX_CSV, headers={"content-type": _SDMX_TYPE})
 
-    async with Engine(Settings(), gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+    gate = SchemeGate()
+    async with Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    ) as engine:
         options = ScrapeOptions(fallback=False)
         with focused("Korea Mexico Germany 2023 hours", 2400):
             rows = await engine.scrape(url, options)

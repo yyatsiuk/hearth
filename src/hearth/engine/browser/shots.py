@@ -17,6 +17,7 @@ from pathlib import Path
 from playwright.async_api import Error, Page
 
 from hearth.config.private_files import private_directory
+from hearth.egress.browser_errors import browser_error_label
 
 log = logging.getLogger(__name__)
 
@@ -111,11 +112,13 @@ async def capture_shots(page: Page, url: str, home: Path, budget_s: float) -> li
             try:
                 await locator.screenshot(path=str(path), timeout=_left(deadline))
             except Error as exc:
-                log.debug("Visual screenshot skipped (%s)", type(exc).__name__)
+                label = browser_error_label(exc)
+                log.debug("Visual screenshot skipped (%s)", label)
                 continue
             shots.append(Shot(path, item["label"], item["tag"], item["width"], item["height"]))
     except Error as exc:
-        log.debug("Screenshots stopped (%s)", type(exc).__name__)
+        label = browser_error_label(exc)
+        log.debug("Screenshots stopped (%s)", label)
     return shots
 
 

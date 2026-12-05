@@ -1,12 +1,14 @@
 """Unformatted diagnostic fields at input boundaries."""
 
 import logging
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import httpx
 import pytest
 
-from hearth.config import PolicySettings, SearchSettings, Settings
+from hearth.config import HostPolicy, PolicySettings, SearchSettings, Settings
+from hearth.crawl.run import _robots
 from hearth.crawl.site_reader import SiteReader
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
@@ -83,3 +85,63 @@ async def test_backend_rows_keep_only_known_engine_names(caplog: pytest.LogCaptu
         ("search_engine_late", "other"),
         ("search_backend_failed", "duckduckgo web"),
     ]
+
+
+async def test_unavailable_robots_logs_only_host(caplog: pytest.LogCaptureFixture) -> None:
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    reader = SiteReader(
+        gate=gate, transport=httpx.MockTransport(lambda request: httpx.Response(503))
+    )
+    try:
+        await _robots(reader, ROOT + "private-folder?lookup")
+    finally:
+        await reader.close()
+    assert caplog.records[-1].msg == {
+        "operation": "diagnostic",
+        "event": "robots_unavailable",
+        "host": "127.0.0.1",
+        "http_status": 503,
+    }
+
+
+async def test_refused_discovery_logs_only_host(caplog: pytest.LogCaptureFixture) -> None:
+    root = "https://example-forum.com/"
+    gate = PolicyGate(Settings(policy=(HostPolicy(host="example-forum.com", deny=True),)))
+    reader = SiteReader(
+        gate=gate, transport=httpx.MockTransport(lambda request: pytest.fail("dispatched"))
+    )
+    try:
+        await reader.fetch(root + "private-folder?lookup", root)
+    finally:
+        await reader.close()
+    assert caplog.records[-1].msg == {
+        "operation": "diagnostic",
+        "event": "discovery_refused",
+        "host": "example-forum.com",
+    }
+
+
+async def test_sitemap_cut_reason_omits_network_error_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class BrokenStream(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b"<urlset><url><loc>http://127.0.0.1/page</loc></url>"
+            raise httpx.ReadError("private network detail")
+
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    reader = SiteReader(
+        gate=gate,
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, stream=BrokenStream())),
+    )
+    try:
+        await reader.read_sitemap(ROOT + "private.xml?lookup", ROOT, seconds=1)
+    finally:
+        await reader.close()
+    assert caplog.records[-1].msg == {
+        "operation": "diagnostic",
+        "event": "sitemap_cut",
+        "host": "127.0.0.1",
+        "reason": "a network error (ReadError)",
+        "urls": 1,
+    }

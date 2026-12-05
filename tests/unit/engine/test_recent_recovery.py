@@ -109,7 +109,7 @@ def reader(monkeypatch: pytest.MonkeyPatch, site: Site) -> Engine:
     settings = Settings(recovery=RecoverySettings(archive=False, open_copy=False))
     gate = PolicyGate(settings, resolver=public_dns, clock=asyncio.get_running_loop().time)
     engine = Engine(settings, gate=gate, passes=None)
-    monkeypatch.setattr(engine, "_ladder", site.page)
+    monkeypatch.setattr(engine.public, "read", site.page)
     return engine
 
 
@@ -214,7 +214,7 @@ async def test_a_sibling_can_issue_a_new_pause(
                 )
             )
 
-        monkeypatch.setattr(engine, "_ladder", limited)
+        monkeypatch.setattr(engine.public, "read", limited)
         live = await engine.scrape(REFUSED)
         assert not live.cached and live.http_status == status and live.fetched_at == observed
         assert live.meta["host_pause_host"] == "example-forum.com"

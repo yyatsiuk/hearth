@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import BrowserContext, Error
 
+from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.passes import Pass, PassStore
 from hearth.engine.detect.checks import passable, stale_pass
 from hearth.models import Document
@@ -42,10 +43,9 @@ class PassUse:
             # StoredCookie.to_browser builds Playwright's SetCookieParam shape.
             await context.add_cookies(cast(Any, cookies))
         except Error as exc:
-            # The type only: Playwright's message can quote the cookie it refused.
-            log.warning(
-                {"operation": "passes", "event": "apply_failed", "reason": type(exc).__name__}
-            )
+            # Playwright's message can quote the cookie it refused.
+            label = browser_error_label(exc)
+            log.warning({"operation": "passes", "event": "apply_failed", "reason": label})
             return ()
         return used
 
@@ -60,9 +60,8 @@ class PassUse:
             try:
                 cookies = await context.cookies()
             except Error as exc:
-                log.warning(
-                    {"operation": "passes", "event": "refresh_failed", "reason": type(exc).__name__}
-                )
+                label = browser_error_label(exc)
+                log.warning({"operation": "passes", "event": "refresh_failed", "reason": label})
                 return document
             for item in used:
                 await asyncio.to_thread(store.refresh, item, cookies)

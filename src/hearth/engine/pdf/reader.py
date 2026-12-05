@@ -446,7 +446,11 @@ def read_pdf(
                 diagnostic_host(raw.url),
             )
             return _failure(base, kind, reason)
-        return Document.model_validate_json(output.read_bytes())
+        document = Document.model_validate_json(output.read_bytes())
+        count = document.meta.get("pdf_ocr_pages", "")
+        if re.fullmatch(r"[0-9]{1,10}", count):
+            logger.info("PDF OCR returned text for %d pages", int(count))
+        return document
 
 
 def _worker(directory: Path, stop: float, first_page: int, *, searching: bool) -> None:

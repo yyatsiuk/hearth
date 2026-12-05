@@ -34,9 +34,9 @@ def settings(*rules: HostPolicy) -> Settings:
 
 @asynccontextmanager
 async def engine_for(gate: PolicyGate, handler: httpx.MockTransport) -> AsyncIterator[Engine]:
-    async with Engine(gate.settings, gate=gate, cache=NullCache()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=handler)
+    async with Engine(
+        gate.settings, gate=gate, cache=NullCache(), direct=DirectClient(gate, transport=handler)
+    ) as engine:
         yield engine
 
 

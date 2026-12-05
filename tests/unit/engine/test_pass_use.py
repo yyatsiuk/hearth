@@ -192,7 +192,7 @@ async def _engine_reading(
         calls.append(url)
         return ScrapeResult(doc("ok"))
 
-    engine._ladder = ladder  # type: ignore[method-assign]
+    engine.public.read = ladder  # type: ignore[method-assign]
     return engine, calls
 
 

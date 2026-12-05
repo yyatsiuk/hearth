@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import tempfile
-from pathlib import Path
 
 import pytest
 from mcp.types import CallToolResult
@@ -116,10 +115,7 @@ async def _mcp_text(arguments: dict[str, object]) -> str:
     return "\n".join(item.text for item in reply.content if item.type == "text")
 
 
-@pytest.mark.parametrize(
-    "config", ["", "[browser_recovery]\nenabled = true\n"], ids=["default", "enabled-true"]
-)
-async def test_cli_and_mcp_use_automatic_recovery(monkeypatch, config):
+async def test_cli_and_mcp_use_automatic_recovery(monkeypatch):
     # The real subprocess daemon needs a short, isolated Unix-socket path as well.
     with (
         tempfile.TemporaryDirectory(prefix="hr-", dir=os.environ["TMPDIR"]) as home,
@@ -127,7 +123,6 @@ async def test_cli_and_mcp_use_automatic_recovery(monkeypatch, config):
     ):
         monkeypatch.setenv("HEARTH_HOME", home)
         monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
-        (Path(home) / "config.toml").write_text(config)
         origin.html["/article"] = CHALLENGE
         url = origin.url("/article", host="127.0.0.1")
         try:

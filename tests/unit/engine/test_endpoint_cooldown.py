@@ -89,10 +89,13 @@ def _page(status: str = "ok", block: BlockInfo | None = None) -> Document:
 async def _engine(
     monkeypatch: pytest.MonkeyPatch, api: Api, browser: FakeBrowser, clock: Clock
 ) -> Engine:
-    engine = Engine(cache=NullCache(), gate=SchemeGate())
-    await engine.direct.close()
-    engine.direct = DirectClient(engine.gate, transport=api.transport())
-    engine.endpoints = EndpointCooldown(clock=lambda: clock.now, wall=lambda: clock.wall)
+    gate = SchemeGate()
+    engine = Engine(
+        cache=NullCache(),
+        gate=gate,
+        direct=DirectClient(gate, transport=api.transport()),
+        endpoints=EndpointCooldown(clock=lambda: clock.now, wall=lambda: clock.wall),
+    )
     install_browser_read(monkeypatch, engine, browser)
     return engine
 

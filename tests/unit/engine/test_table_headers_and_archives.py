@@ -266,9 +266,7 @@ async def test_a_shown_whole_read_of_a_large_file_lists_columns_and_how_to_query
         content=_titled_workbook(tmp_path / "book.xlsx").read_bytes(),
         headers={"content-type": "application/octet-stream"},
     )
-    engine = Engine(Settings(), gate=SchemeGate())
-    await engine.direct.close()
-    engine.direct = _client(serve)
+    engine = Engine(Settings(), gate=SchemeGate(), direct=_client(serve))
 
     async def scrape(body: ScrapeRequest) -> Document:
         return await engine.scrape(body.url, body.options)

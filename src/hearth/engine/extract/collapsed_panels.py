@@ -6,11 +6,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from hearth.engine.content import HIDDEN_STYLE
-from hearth.engine.extract.page_completeness import INCOMPLETE
+from hearth.engine.extract.page_completeness import INCOMPLETE, promises_text
 from hearth.engine.extract.product.disclosures import collapsed_product_table, visible_tab_section
 from hearth.engine.extract.product.options import explicit_option_group
 from hearth.engine.extract.selection.controls import visible
 from hearth.engine.extract.served_tabs import served_tabs
+from hearth.engine.extract.unread_tabs import tab_promises_text, tab_warnings
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, walk
 
@@ -48,11 +49,6 @@ _ROLES = {
 _TAB = re.compile(r"(?:^|[\s_-])tab(?!le)", re.I)
 _SR_ONLY = {"sr-only", "visually-hidden", "screen-reader-only", "screen-reader-text"}
 _SKIPPED = {"input", "button", "select", "textarea", "option"}
-_COUNT = re.compile(r"\(\s*(\d[\d,]*)\s*\)(?=\s|$)")
-_EMPTY_COLLECTION = re.compile(
-    r"(?:(?:no|zero) |0 (?:[\w-]+ )?)(?:reviews|comments|answers|questions|items|results|entries)",
-    re.I,
-)
 
 
 _FURNITURE = re.compile(
@@ -127,15 +123,7 @@ def _leading_heading(node: Node) -> Node | None:
 
 
 def _missing_names(names: tuple[str, ...]) -> tuple[str, ...]:
-    # Check the whole heading before clipping it for the warning. A mixed count such
-    # as "Reviews (12) and comments (0)" still promises text.
-    def missing(name: str) -> bool:
-        counts = _COUNT.findall(name)
-        if counts:
-            return any(count.strip("0") for count in counts)
-        return _EMPTY_COLLECTION.fullmatch(name) is None
-
-    return tuple(name[:80] for name in names if missing(name))
+    return tuple(name[:80] for name in names if promises_text(name))
 
 
 @dataclass(frozen=True)
@@ -143,6 +131,7 @@ class Panels:
     # A replacement enters the visibility pass at the original node's position.
     bodies: Mapping[int, Node | None]
     missing: tuple[str, ...]
+    tab_warnings: tuple[str, ...] = ()
 
     def warning(self, empty_sections: tuple[str, ...] = ()) -> str | None:
         empty_sections = _missing_names(empty_sections)
@@ -304,6 +293,19 @@ class _Control:
         return _label(self.caption, limit=None) or _label(self.node, limit=None)
 
 
+def _gallery_tab(tab: Node, target: Node) -> bool:
+    # An illustration or video already occupies the panel. The tab can be a slide
+    # number with only an accessible name, with no textual caption to move.
+    return (
+        tab.attrs.get("role") == "tab"
+        and not any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(tab))
+        and any(
+            n.tag in {"img", "video", "picture"} or n.attrs.get("role") == "img"
+            for n in walk(target)
+        )
+    )
+
+
 def _body(
     target: Node,
     control: _Control,
@@ -319,17 +321,7 @@ def _body(
         target.attrs.get("role") == "tabpanel"
         or "accordion" in target.attrs.get("class", "").lower()
     )
-    # Image-gallery selectors often have only a slide number as their accessible name.
-    # A video or illustration already occupies that panel and has no textual caption to move.
-    if (
-        existing
-        and control.node.attrs.get("role") == "tab"
-        and not any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(control.node))
-        and any(
-            n.tag in {"img", "video", "picture"} or n.attrs.get("role") == "img"
-            for n in walk(target)
-        )
-    ):
+    if existing and _gallery_tab(control.node, target):
         return
     panel = _clean(
         target, root=True, existing=existing, caption=label, include_images=include_images
@@ -452,13 +444,62 @@ def _caption_selected(
                 bodies[id(panel)] = replace(panel, children=(heading, *panel.children))
 
 
-def reading_panels(root: Node, *, include_images: bool = False, product: bool = False) -> Panels:
+def _bound_bodies(
+    controls: Mapping[str, _Control],
+    targets: Mapping[str, tuple[Node, int] | None],
+    bodies: dict[int, Node | None],
+    missing: dict[int | str, str],
+    empty: list[_Control],
+    *,
+    include_images: bool,
+) -> None:
+    pairs = [(ctl, match) for ident, ctl in controls.items() if (match := targets.get(ident))]
+    events = sorted({pos for ctl, (_, pos) in pairs} | {ctl.order for ctl in controls.values()})
+    for ctl, (target, pos) in pairs:
+        if not target.rect:
+            adjacent = bisect_left(events, pos) == bisect_left(events, ctl.order) + 1
+            _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
+
+
+def _reported_missing(
+    missing: Mapping[int | str, str],
+    recovered: Mapping[int, Node],
+    controls: Mapping[str, _Control],
+    targets: Mapping[str, tuple[Node, int] | None],
+) -> dict[int | str, str]:
+    # Empty target IDs also drive served-panel recovery. Suppress only the final notice.
+    remaining = {key: name for key, name in missing.items() if key not in recovered}
+    if remaining:
+        for ident, control in controls.items():
+            target = targets.get(ident)
+            key = id(target[0]) if target else ident
+            if (
+                key in remaining
+                and control.node.attrs.get("role") == "tab"
+                and (
+                    control.node.attrs.get("aria-disabled") == "true"
+                    or not tab_promises_text(control.node, remaining[key])
+                )
+            ):
+                del remaining[key]
+    return remaining
+
+
+def reading_panels(
+    root: Node,
+    *,
+    base: str = "",
+    page: str = "",
+    include_images: bool = False,
+    product: bool = False,
+) -> Panels:
     bodies: dict[int, Node | None] = {}
     controls: dict[str, _Control] = {}
     empty: list[_Control] = []
     parents: dict[int, Node] = {}
     targets: dict[str, tuple[Node, int] | None] = {}
     missing: dict[int | str, str] = {}
+    tablists: list[Node] = []
     selected_tabs: list[Node] = []
     tab_groups: list[Node] = []
     scripts: set[str] = set()
@@ -479,6 +520,8 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
                     if n.tag == "script" and n.attrs.get("src")
                 )
             continue
+        if node.attrs.get("role") == "tablist" and visible(node):
+            tablists.append(node)
         if ident := node.attrs.get("id"):
             targets[ident] = None if ident in targets else (node, order)
         if (
@@ -516,17 +559,14 @@ def reading_panels(root: Node, *, include_images: bool = False, product: bool = 
     for group in tab_groups:
         _tab_group(group, bodies, missing, scripts)
     _missing_targets(root, controls, targets, parents, missing, empty, product)
-    pairs = [(ctl, match) for ident, ctl in controls.items() if (match := targets.get(ident))]
-    events = sorted({pos for ctl, (_, pos) in pairs} | {ctl.order for ctl in controls.values()})
-    for ctl, (target, pos) in pairs:
-        if not target.rect:
-            adjacent = bisect_left(events, pos) == bisect_left(events, ctl.order) + 1
-            _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
+    _bound_bodies(controls, targets, bodies, missing, empty, include_images=include_images)
     recovered = served_tabs(root, parents, {k for k in missing if isinstance(k, int)})
     bodies.update(recovered)
     _caption_selected(selected_tabs, targets, bodies)
     _drop_empty_controls(empty, parents, bodies, missing)
-    return Panels(bodies, tuple(name for key, name in missing.items() if key not in recovered))
+    remaining = _reported_missing(missing, recovered, controls, targets)
+    names, warnings = tab_warnings(tablists, parents, targets, remaining, base, page)
+    return Panels(bodies, names, warnings)
 
 
 def _missing_targets(

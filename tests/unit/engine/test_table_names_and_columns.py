@@ -155,8 +155,12 @@ async def test_a_gzipped_csv_is_read_like_a_zipped_one(monkeypatch: pytest.Monke
     rows += [f"566,Nigeria,Medium,{y},{y}.494" for y in (1999, 2000, 2010, 2020)]
     body = gzip.compress("\n".join(rows).encode())
     response = httpx.Response(200, content=body, headers={"content-type": "application/x-gzip"})
-    engine = Engine(Settings(), gate=SchemeGate())
-    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(lambda r: response))
+    gate = SchemeGate()
+    engine = Engine(
+        Settings(),
+        gate=gate,
+        direct=DirectClient(gate, transport=httpx.MockTransport(lambda r: response)),
+    )
     try:
         with focused("Nigeria 2000 2010 2020 PopTotal", 2400):
             doc = await engine.scrape(url, ScrapeOptions(fallback=False))

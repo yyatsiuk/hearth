@@ -10,6 +10,8 @@ from typing import Any
 
 from playwright.async_api import CDPSession, Error
 
+from hearth.egress.browser_errors import browser_error_label
+
 log = logging.getLogger(__name__)
 
 
@@ -100,7 +102,8 @@ class TargetGuard:
             self.closed_child_targets += 1
             log.debug("Closed unguarded browser target type=%s", kind)
         except Error as error:
-            log.debug("Child target already closed type=%s (%s)", kind, type(error).__name__)
+            label = browser_error_label(error)
+            log.debug("Child target already closed type=%s (%s)", kind, label)
 
     async def install(self, parent: Session) -> None:
         parent.on("Target.attachedToTarget", lambda event: self._attached(parent, event))
@@ -148,10 +151,11 @@ class TargetGuard:
             await self.install(child)
             await child.send("Runtime.runIfWaitingForDebugger")
         except (Error, ValueError) as exc:
+            label = browser_error_label(exc)
             log.debug(
                 "Cannot guard child browser target type=%s (%s); closing it",
                 kind,
-                type(exc).__name__,
+                label,
             )
             await self._close_target(child.parent, target, kind)
 

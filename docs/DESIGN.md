@@ -505,7 +505,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Drop other controls.
-2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name the tabs still missing.
+2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread content tabs with their supplied addresses; omit disabled steps and switches between views of the same result.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
 4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`); everywhere,
    side lists of same-site titles (`engine/extract/side_lists.py`).
@@ -558,7 +558,7 @@ jobs than were read says so (`board_list_not_read`).
 
 `published_time` and `modified_time` come from JSON-LD, then meta tags, then microdata
 (`engine/extract/page_dates.py`). Zoneless times are never assumed UTC. `Last-Modified` stays apart
-(`http_last_modified`): site rebuilds send it for every page.
+(`http_last_modified`): site rebuilds send it for every page. Headers, evidence and search use the main reading’s datelines in both extraction modes. A copy can state a date in the reply. Search excludes copies when checking a date window.
 
 ### Block detection
 
@@ -1091,7 +1091,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   It retries the data even if registration fails, warning once on failure. Once optional tools resolve, it loads the daemon client
   (lifecycle, wire models and HTTP transport). The CLI registers its commands earlier. All lists wait for discovery.
   Calls wait for the full load, including batch recovery, only if discovery succeeds. On an unchanged build, a code failure warns and calls import on demand.
-  A whole client follows updates. An update during loading makes calls return reconnect text while lists serve the available held definitions.
+  A whole client follows updates. An incomplete client with a changed build drains its stdio replies and exits on a call. Lists can use held definitions.
 - The daemon build ID covers Python files. Browser reads use the current ad-host list,
   and search checks the ranker file's version before ranking.
 - Health answers outside the browser lease. Leases are counted on the event loop apart from
@@ -1115,7 +1115,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - On shutdown the daemon records its browser identities before closing the engine and
   verifies executable, profile and process identity before signalling anything. Orphaned
   Chrome instances of a dead daemon are found by their profile marker and reaped.
-- `logs/hearthd.jsonl` records request metadata, read steps and Hearth diagnostic messages (10 MB, three backups, mode 0600). Messages keep up to 128 characters of exception classes, internal labels, counts and URL origins. Tracebacks give classes and up to 16 frame locations. Each request row includes `in_flight` at arrival. The middleware records `http_status` for error responses and `ended` when a handler raises or is cancelled. Batches count returned unread pages by cause in `page_kinds`.
+- `logs/hearthd.jsonl` records request metadata, read steps and Hearth diagnostic messages (10 MB, three backups, mode 0600). Messages keep up to 128 characters of exception classes, Chromium network error codes, internal labels, counts and URL origins. Tracebacks give classes and up to 16 frame locations. Each request row includes `in_flight` at arrival. The middleware records `http_status` for error responses and `ended` when a handler raises or is cancelled. Batches count returned unread pages by cause in `page_kinds`.
 - `logs/reads/reads-YYYY-MM-DD.jsonl` records each page's hosts, UTC start, duration, tier, status, block, cache hit, words and egress. Searches record their result count and status.
   Each row includes the surface, command and socket peer's process chain. `hearth reads` groups the records. The daemon retains 90 UTC dates with mode 0600 (see SECURITY.md).
 - `hearth stats` reads the log: page reads split into read, refused by the site and failed (by status), scrapes that ended before a read, batch pages, searches and evidence calls, by tier and by the hosts with a failed or refused read.

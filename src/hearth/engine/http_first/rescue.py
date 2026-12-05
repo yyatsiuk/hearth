@@ -13,6 +13,7 @@ import logging
 from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
+from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.errors import network_kind
 from hearth.models import Document
 
@@ -116,4 +117,5 @@ async def cancel_and_join(tasks: Iterable[asyncio.Future[Any] | None]) -> None:
 def abandoned(task: asyncio.Future[Any]) -> None:
     """Done callback of work given up mid-way (a browser read, a rescue no longer needed)."""
     if not task.cancelled() and (exc := task.exception()) is not None:
-        log.warning("HTTP-first rescue: abandoned work failed (%s)", type(exc).__name__)
+        label = browser_error_label(exc)
+        log.warning("HTTP-first rescue: abandoned work failed (%s)", label)

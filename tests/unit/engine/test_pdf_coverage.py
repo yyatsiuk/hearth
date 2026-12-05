@@ -1,5 +1,6 @@
 """PDFs that used to come back with nothing: astral characters, long files, parser crashes."""
 
+import logging
 import subprocess
 import sys
 from dataclasses import replace
@@ -201,3 +202,29 @@ def test_parser_failure_with_malformed_authority_omits_host(
     doc = read_pdf(replace(resource(b"%PDF-1.7"), url=url))
     assert doc.status == "error"
     assert caplog.records[-1].args == ("invalid_pdf", 1, "")
+
+
+@pytest.mark.parametrize(
+    ("count", "messages"),
+    [
+        ("2", ["PDF OCR returned text for 2 pages"]),
+        ("0", ["PDF OCR returned text for 0 pages"]),
+        ("private lookup", []),
+    ],
+)
+def test_parent_logs_only_numeric_ocr_page_count(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    count: str,
+    messages: list[str],
+) -> None:
+    raw = resource(b"%PDF")
+    doc = pdf_module._base(raw).model_copy(update={"meta": {"pdf_ocr_pages": count}})
+    _fake_parser(
+        monkeypatch,
+        "import pathlib, sys; "
+        f"(pathlib.Path(sys.argv[1])/'document.json').write_text({doc.model_dump_json()!r})",
+    )
+    with caplog.at_level(logging.INFO, logger=pdf_module.__name__):
+        assert read_pdf(raw) == doc
+    assert [r.getMessage() for r in caplog.records if r.name == pdf_module.__name__] == messages

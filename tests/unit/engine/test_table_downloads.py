@@ -56,12 +56,14 @@ def _zip(members: dict[str, bytes]) -> bytes:
 
 
 def _engine(responses: dict[str, httpx.Response]) -> Engine:
-    engine = Engine(Settings(), gate=SchemeGate())
 
     def respond(request: httpx.Request) -> httpx.Response:
         return responses[str(request.url)]
 
-    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+    gate = SchemeGate()
+    engine = Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    )
     return engine
 
 

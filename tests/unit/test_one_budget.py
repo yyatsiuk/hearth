@@ -16,11 +16,11 @@ from hearth.config import Settings
 from hearth.engine.challenge import controller
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.result import ScrapeResult
-from hearth.engine.router import Engine
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget
+from tests.support.public_ladder import ScriptedPublicEngine
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/article"
@@ -89,10 +89,10 @@ async def test_recovery_that_cannot_finish_is_not_started(
     assert "browser_recovery_skipped_deadline" in result.document.diagnostics.warnings
 
 
-class Walled(Engine):
+class Walled(ScriptedPublicEngine):
     """The public reader meets a check at once; the copy routes would ask an archive."""
 
-    async def _ladder(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
+    async def read_public(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
         return ScrapeResult(wall(url))
 
 
@@ -141,10 +141,11 @@ async def test_a_certain_refusal_keeps_the_time_a_copy_needs(
         browser_recovery={"timeout_s": 5}, recovery={"min_time_s": 2.0, "archive": True}
     )
     async with Walled(
-        settings, gate=PolicyGate(settings, resolver=public_dns), unlock_available=False
+        settings,
+        gate=PolicyGate(settings, resolver=public_dns),
+        unlock_available=False,
+        direct=archive(captures),
     ) as engine:
-        await engine.direct.close()
-        engine.direct = archive(captures)
         started = time.monotonic()
         document = await engine.scrape(URL, ScrapeOptions(fresh=True))
         took = time.monotonic() - started

@@ -139,7 +139,12 @@ def recognise(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
         return None
     result = outcome[0]
     if isinstance(result, OcrFailed):
-        logger.warning("OCR refused a page: %s", type(result).__name__)
+        logger.warning(
+            "OCR refused a %d x %d pixel page: %s",
+            raster.width,
+            raster.height,
+            type(result).__name__,
+        )
         return ()
     if isinstance(result, BaseException):
         raise result
@@ -195,6 +200,8 @@ def sample_check(timeout_s: float) -> tuple[str | None, float]:
             check=False,
             **child_context(),
         )
+        if run.returncode:
+            logger.warning("OCR sample worker exited with status %d", run.returncode)
         result = json.loads(run.stdout.strip().splitlines()[-1])
     except (subprocess.TimeoutExpired, OSError, ValueError, IndexError) as exc:
         logger.warning("OCR sample check failed: %s", type(exc).__name__)
