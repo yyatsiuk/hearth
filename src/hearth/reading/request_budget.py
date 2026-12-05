@@ -17,6 +17,11 @@ from hearth.request_context import current_job, glancing, standing_in
 current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
 
 
+# In the Dec 4 single-read load test the quickest complete page took 0.326 s
+# from its Chrome GET to its reply, even after excluding the wait for a tab.
+_MIN_PAGE_START_S = 0.3
+
+
 class RequestBudget:
     def __init__(
         self,
@@ -83,6 +88,15 @@ class RequestBudget:
             self.wall_deadline is not None
             and asyncio.get_running_loop().time() >= self.wall_deadline
         ):
+            raise TimeoutError("Read timed out")
+
+    def check_browser_start(self) -> None:
+        """Check the wall at tab admission and again once Chrome setup has finished."""
+        if (
+            self.wall_deadline is not None
+            and self.wall_deadline - asyncio.get_running_loop().time() < _MIN_PAGE_START_S
+        ):
+            self.timing.no_time_to_navigate = True
             raise TimeoutError("Read timed out")
 
     @property

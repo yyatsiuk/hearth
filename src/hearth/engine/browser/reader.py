@@ -143,6 +143,8 @@ class BrowserReader:
                 if not used and original_redirect.get() is None
                 else None
             )
+            if budget:
+                budget.check_browser_start()
             result = await read_page(
                 OpenPage(page, reader, url, options, deadline),
                 settle_settings=self._settings.settle,
