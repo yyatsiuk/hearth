@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from functools import cache
 from unittest.mock import AsyncMock, Mock
 
@@ -171,3 +172,36 @@ async def test_packaged_data_retry_keeps_code_whole(
         assert len(warnings) == 1
         assert f"{filename} (ValueError: invalid declaration at line 3, column 7)" in warnings[0]
         assert len(warnings[0].splitlines()) == 1
+
+
+async def test_already_buffered_request_delays_restart_eof() -> None:
+    # A complete frame can be in the SDK's input buffer when the last write wakes stdin.
+    import anyio  # noqa: PLC0415
+    from mcp.shared.message import SessionMessage  # noqa: PLC0415
+    from mcp.types import JSONRPCRequest, JSONRPCResponse  # noqa: PLC0415
+
+    from hearth.mcp.server import _Drain  # noqa: PLC0415
+
+    wire, sent = anyio.create_memory_object_stream[SessionMessage](1)
+    feed, buffered = anyio.create_memory_object_stream[SessionMessage | Exception](1)
+    requests, received = anyio.create_memory_object_stream[SessionMessage | Exception](1)
+    request = SessionMessage(JSONRPCRequest(jsonrpc="2.0", method="ping", id=7))
+    reply = SessionMessage(JSONRPCResponse(jsonrpc="2.0", result={}, id=7))
+    read, wake = os.pipe()
+    try:
+        drain = _Drain(wire, wake)
+        drain.notice = "restarting"
+        async with feed:
+            await feed.send(request)
+        relay = asyncio.create_task(drain.accept(buffered, requests))
+        assert await received.receive() is request
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(relay), 0.05)
+        await drain.send(reply)
+        assert await sent.receive() is reply
+        await asyncio.wait_for(relay, 1)
+        with pytest.raises(anyio.EndOfStream):
+            await received.receive()
+    finally:
+        os.close(read)
+        os.close(wake)
