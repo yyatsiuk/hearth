@@ -15,7 +15,7 @@ from mcp.types import CallToolResult
 
 from hearth.cache.store import document_key
 from hearth.config import Settings, paths
-from hearth.daemon.lifecycle import stop_daemon
+from hearth.daemon.lifecycle import ensure_running
 from hearth.engine.direct.client import RawResource
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.impersonate.client import BrowserHTTPClient
@@ -26,6 +26,7 @@ from hearth.mcp import server as mcp_server
 from hearth.models import ScrapeOptions
 from tests.support.browser_http_site import ARTICLE, resource_site
 from tests.support.browser_read import install_browser_read
+from tests.support.connected_update import stop_fixture_daemon
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_browser_http_native import local_settings
 
@@ -54,13 +55,15 @@ async def test_normal_engine_uses_native_recovery_and_separates_cache():
     assert document_key(root, on) != document_key(root, off)
 
 
-async def test_cli_and_mcp_read_native_recovery(monkeypatch):
+async def test_cli_and_mcp_read_native_recovery() -> None:
     (paths().home / "config.toml").write_text(
         "[policy_defaults]\nallow_private_hosts=true\ndefault_min_interval_s=0\n"
         "default_jitter_s=0\n"
     )
     async with resource_site() as (root, requests, _, _):
         url = root + "/file.txt"
+        # A timed-out CLI could leave its detached daemon too early in startup to stop.
+        await ensure_running()
         try:
             cli = await asyncio.create_subprocess_exec(
                 str(Path(sys.executable).with_name("hearth")),
@@ -72,7 +75,12 @@ async def test_cli_and_mcp_read_native_recovery(monkeypatch):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout, stderr = await asyncio.wait_for(cli.communicate(), 15)
+            try:
+                stdout, stderr = await asyncio.wait_for(cli.communicate(), 15)
+            finally:
+                if cli.returncode is None:
+                    cli.kill()
+                    await cli.wait()
             assert cli.returncode == 0, stderr.decode() + stdout.decode()
             result = json.loads(stdout)
             assert result["tier"] == "browser_http" and result["markdown"] == ARTICLE
@@ -86,7 +94,7 @@ async def test_cli_and_mcp_read_native_recovery(monkeypatch):
             assert len(requests) == 4
             assert "Chrome/152" in requests[3][1]["user-agent"]
         finally:
-            await stop_daemon()
+            await stop_fixture_daemon()
 
 
 def raw(status=403, headers=None):
