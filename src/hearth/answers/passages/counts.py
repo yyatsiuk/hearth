@@ -31,8 +31,12 @@ def _visible(node: html.HtmlElement) -> Iterator[str]:
         yield " "
 
 
-def visible_words(markdown: str) -> int:
+def visible_text(markdown: str) -> str:
     """Discard markup and link destinations, preserving labels, code and cell boundaries."""
     rendered = _MARKDOWN.render(markdown)
     root = html.document_fromstring(f"<html><body>{rendered}</body></html>")
-    return content_units("".join(_visible(root)))
+    return "".join(_visible(root))
+
+
+def visible_words(markdown: str) -> int:
+    return content_units(visible_text(markdown))
