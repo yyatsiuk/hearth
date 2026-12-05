@@ -42,6 +42,7 @@ from hearth.reading.journal import page_read
 from hearth.reading.steps import decoded, finish_read, read_steps, step, timed
 from hearth.search.budget import bound_batch_response
 from hearth.search.health import status as search_status
+from hearth.text.urls import log_url_host
 from hearth.tools.requests import (
     BatchRequest,
     BatchSearchRequest,
@@ -200,19 +201,19 @@ class Reads:
         return report
 
     async def site_map(self, body: MapRequest, request: Request) -> tuple[str, ...]:
-        request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
+        request.state.log_fields = {"host": log_url_host(body.url), "tier": "map"}
         return await map_site(
             self.service.engine, body.url, body.search, body.limit, reader=self.service.reader
         )
 
     async def site_map_report(self, body: MapRequest, request: Request) -> MapReport:
-        request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
+        request.state.log_fields = {"host": log_url_host(body.url), "tier": "map"}
         return await map_report(
             self.service.engine, body.url, body.search, body.limit, reader=self.service.reader
         )
 
     async def crawl(self, body: CrawlRequest, request: Request) -> CrawlResult:
-        fields: dict[str, object] = {"host": urlsplit(body.url).hostname or "", "tier": "crawl"}
+        fields: dict[str, object] = {"host": log_url_host(body.url), "tier": "crawl"}
         request.state.log_fields = fields
         result = await self.service.jobs.wait(self.service.jobs.start(body))
         outcome = (
@@ -303,7 +304,7 @@ class Reads:
 
 def _document_fields(doc: Document) -> dict[str, object]:
     fields: dict[str, object] = {
-        "host": urlsplit(doc.url).hostname or "",
+        "host": log_url_host(doc.url),
         "tier": doc.tier,
         "status": doc.status,
         "block_kind": doc.block.kind if doc.block else None,

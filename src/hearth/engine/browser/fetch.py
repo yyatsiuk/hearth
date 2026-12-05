@@ -57,7 +57,7 @@ async def _detach_session(session: CDPSession) -> None:
     try:
         await _bounded_close(session.detach(), "browser session")
     except Error as error:
-        log.debug("Fetch session already detached: %s", error)
+        log.debug("Fetch session already detached: %s", type(error).__name__)
 
 
 class _Request(BaseModel):
@@ -217,7 +217,7 @@ class BrowserFetch:
         try:
             closed = await _bounded_close(self.page.context.close(), "fetch context")
         except Error as error:
-            log.debug("Fetch context close failed: %s", error)
+            log.debug("Fetch context close failed: %s", type(error).__name__)
             closed = False
         if not closed:
             closed = self._abort is not None and await self._abort()
@@ -711,7 +711,7 @@ class BrowserFetch:
                     return
             await session.send("Fetch.continueRequest", {"requestId": paused.requestId})
         except (Error, OSError, ValueError) as exc:
-            log.debug("Chrome request failed: %s", exc)
+            log.debug("Chrome request failed: %s", type(exc).__name__)
             # A denied subresource is withheld; only a document failure stops extraction.
             if paused.resourceType == "Document" and paused.frameId == self._main_frame:
                 self.failure = exc
@@ -721,7 +721,7 @@ class BrowserFetch:
                     {"requestId": paused.requestId, "errorReason": "BlockedByClient"},
                 )
             except Error as error:
-                log.debug("Request already ended: %s", error)
+                log.debug("Request already ended: %s", type(error).__name__)
 
     async def _download(self, event: _Paused, headers: dict[str, str]) -> None:
         assert self.session is not None

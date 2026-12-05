@@ -1,5 +1,8 @@
 import json
+import logging
 import socket
+from datetime import UTC, datetime
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -86,3 +89,83 @@ async def test_pinned_connections_keep_host_tls_identity_and_separate_pools(
     for (_, request), host in zip(seen, ("one.example", "two.example"), strict=True):
         assert request.url.host == "93.184.216.34"
         assert request.headers["Host"] == host and request.extensions["sni_hostname"] == host
+
+
+def test_plain_diagnostic_keeps_message_and_only_url_origins() -> None:
+    record = logging.LogRecord(
+        "hearth.test",
+        logging.WARNING,
+        __file__,
+        1,
+        "Read %s failed (%s)",
+        ("https://user:secret@example.test:8443/private/page?q=secret#fragment", "ReadTimeout"),
+        None,
+    )
+    assert json.loads(JsonFormatter().format(record))["message"] == (
+        "Read https://example.test:8443/[redacted] failed (ReadTimeout)"
+    )
+
+
+def test_bad_format_uses_redacted_template() -> None:
+    record = logging.LogRecord(
+        "hearth.test",
+        logging.WARNING,
+        __file__,
+        1,
+        "%s %s https://example.test/private",
+        ("a",),
+        None,
+    )
+    assert (
+        json.loads(JsonFormatter().format(record))["message"]
+        == "%s %s https://example.test/[redacted]"
+    )
+
+
+def test_dict_formatter_bytes_match_main() -> None:
+    record = logging.LogRecord(
+        "hearth.test",
+        logging.WARNING,
+        __file__,
+        1,
+        {"operation": "diagnostic", "event": "sample", "count": 2},
+        (),
+        None,
+    )
+    with patch("hearth.daemon.logging.datetime") as clock:
+        clock.now.return_value = datetime(2026, 1, 2, tzinfo=UTC)
+        # Captured with the same record and clock on main.
+        assert JsonFormatter().format(record) == (
+            '{"time": "2026-01-02T00:00:00+00:00", "operation": "diagnostic", '
+            '"event": "sample", "count": 2}'
+        )
+
+
+def test_vendor_lifespan_message_stays_metadata_only() -> None:
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, __file__, 3, "private %s", ("data",), None
+    )
+    fields = json.loads(JsonFormatter().format(record))
+    assert fields["logger"] == "uvicorn.error" and fields["status"] == "error"
+    assert "message" not in fields
+
+
+def test_traceback_keeps_classes_and_frames_without_exception_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def read() -> None:
+        raise ValueError("PRIVATE_INPUT")
+
+    try:
+        try:
+            read()
+        except ValueError as error:
+            raise RuntimeError("PRIVATE_WRAPPER") from error
+    except RuntimeError:
+        logging.getLogger("hearth.test").exception("Reader failed")
+
+    fields = json.loads(JsonFormatter().format(caplog.records[-1]))
+    trace = fields["traceback"]
+    assert "RuntimeError" in trace and "ValueError" in trace
+    assert f"{__name__}.read:" in trace
+    assert "PRIVATE" not in trace and __file__ not in trace

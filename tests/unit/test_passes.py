@@ -249,3 +249,21 @@ def test_site_cookies_keep_first_party_and_skip_expired() -> None:
     ]
     kept = site_cookies(cookies, ["www.example.com"], NOW)
     assert sorted(c.name for c in kept) == ["cf_clearance", "chip", "host_only"]
+
+
+def test_pass_log_rows_do_not_trust_stored_site_text(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = store_at(tmp_path)
+    site = "/private/owner/pass"
+    with caplog.at_level(logging.INFO, logger="hearth.engine.browser.passes"):
+        item = store.save(site, ["example.test"], [stored()])
+        assert store.refresh(item, []) is None
+        item = store.save(site, ["example.test"], [stored()])
+        assert store.remove(item.site)
+    assert [(r.msg["event"], r.msg["site"]) for r in caplog.records] == [
+        ("saved", ""),
+        ("emptied", ""),
+        ("saved", ""),
+        ("removed", ""),
+    ]

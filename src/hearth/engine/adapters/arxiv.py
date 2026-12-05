@@ -325,7 +325,7 @@ def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) ->
                 raise ValueError("Older latest-version record")
             latest = candidate
         except (ValueError, ET.ParseError):
-            log.info("arXiv latest-version record unavailable for %s", item.identifier)
+            log.info("arXiv latest-version record unavailable")
     work, citing = _index_data(resources, item)
     title, lines = _header(item, entry, latest, work, has_html=item.html_url in by_url)
     # A PDF link reads the PDF even when an HTML edition exists (pdf-arxiv-attention).
