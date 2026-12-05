@@ -34,7 +34,6 @@ _QUERY = "Which East Bay 2012 weekly_rate was recorded?"
 @pytest.fixture
 async def doors(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
-    engine = Engine(settings, gate=SchemeGate())
     files = {
         _CSV: (_readings("csv"), "text/csv"),
         _BOOK: (_readings("xlsx"), "application/octet-stream"),
@@ -54,8 +53,10 @@ async def doors(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
         assert request.url.path == "/search" and request.url.params["engines"] == "local"
         return httpx.Response(200, json={"results": [{"title": "Records", "url": _BOOK}]})
 
-    await engine.direct.close()
-    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(download))
+    gate = SchemeGate()
+    engine = Engine(
+        settings, gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(download))
+    )
     monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 512)
     monkeypatch.setattr(daemon, "create_engine", lambda *a, **kw: engine)
     monkeypatch.setattr(

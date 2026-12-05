@@ -138,9 +138,12 @@ class Publisher:
 async def reader(
     gate: RecordGate, publisher: Publisher, cache: SQLiteCache | None = None
 ) -> AsyncIterator[Engine]:
-    async with Engine(settings=Settings(), gate=gate, cache=cache or NullCache()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(publisher.respond))
+    async with Engine(
+        settings=Settings(),
+        gate=gate,
+        cache=cache or NullCache(),
+        direct=DirectClient(gate, transport=httpx.MockTransport(publisher.respond)),
+    ) as engine:
         yield engine
 
 

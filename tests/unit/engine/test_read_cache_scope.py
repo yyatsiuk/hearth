@@ -119,9 +119,9 @@ async def test_changes_reloads_file_policy_before_reusing_a_report(
         }
     )
     gate = PolicyGate(settings, resolver=public_dns)
-    async with Engine(settings, gate=gate, cache=NullCache()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=api.transport())
+    async with Engine(
+        settings, gate=gate, cache=NullCache(), direct=DirectClient(gate, transport=api.transport())
+    ) as engine:
         first = await engine.changes(target, SINCE, changelogs=False)
         assert first.releases and not first.cached
         assert (await engine.changes(target, SINCE, changelogs=False)).cached
@@ -237,7 +237,7 @@ async def test_deadline_limited_connection_reset_is_not_a_recent_failure(
     ) -> ScrapeResult:
         return ScrapeResult(failed("connection_reset", "blocked"))
 
-    monkeypatch.setattr(Reader, "_ladder", reset)
+    monkeypatch.setattr(Reader, "read_public", reset)
     settings = Settings()
     provider = Provider()
     async with Reader(

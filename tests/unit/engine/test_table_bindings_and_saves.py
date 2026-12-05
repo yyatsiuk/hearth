@@ -124,14 +124,15 @@ async def daemon_with(
     """The real daemon's tools over files served by URL, with a small inline cap."""
     files: dict[str, tuple[bytes, str]] = {}
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
-    engine = Engine(settings, gate=SchemeGate())
 
     def download(request: httpx.Request) -> httpx.Response:
         data, mime = files[str(request.url)]
         return httpx.Response(200, content=data, headers={"Content-Type": mime})
 
-    await engine.direct.close()
-    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(download))
+    gate = SchemeGate()
+    engine = Engine(
+        settings, gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(download))
+    )
     monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 2048)
     monkeypatch.setattr(daemon, "create_engine", lambda *a, **kw: engine)
     app = daemon.create_app(settings, lambda: None)

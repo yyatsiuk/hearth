@@ -14,16 +14,17 @@ from hearth.engine.router import Engine
 from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
+from tests.support.public_ladder import ScriptedPublicEngine
 from tests.support.shop_page import reading
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/article"
 
 
-class Reader(Engine):
+class Reader(ScriptedPublicEngine):
     calls = 0
 
-    async def _ladder(self, url, options, deadline, retry_on_block):
+    async def read_public(self, url, options, deadline, retry_on_block):
         return ScrapeResult(
             Document(
                 url=url,

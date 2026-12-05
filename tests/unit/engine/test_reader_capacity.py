@@ -173,9 +173,10 @@ async def test_timeout_reports_reader_and_site_times() -> None:
         await asyncio.sleep(2)
         return httpx.Response(200, text="too late")
 
-    async with Engine(gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(slow))
+    gate = SchemeGate()
+    async with Engine(
+        gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(slow))
+    ) as engine:
         result = await engine.scrape(
             "https://fixture.test/slow.txt",
             ScrapeOptions(fresh=True, fallback=False, timeout_s=0.2),

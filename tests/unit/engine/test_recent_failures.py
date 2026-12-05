@@ -14,6 +14,7 @@ from hearth.output.render import render_document
 from hearth.reading.request_budget import current_budget
 from hearth.request_context import request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate
+from tests.support.public_ladder import ScriptedPublicEngine
 
 URL = "https://slow.example.org/live/flight"
 
@@ -80,13 +81,13 @@ def test_deadline_skipped_block_clears_older_timeout() -> None:
     assert memory.answer(URL, short) is None
 
 
-class Slow(Engine):
+class Slow(ScriptedPublicEngine):
     """A page that runs out of time once it has reached the site, counting its reads."""
 
     reads = 0
     reaches_site = True
 
-    async def _ladder(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
+    async def read_public(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
         assert url == URL
         self.reads += 1
         budget = current_budget.get()

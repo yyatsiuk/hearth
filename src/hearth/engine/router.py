@@ -8,12 +8,11 @@ import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import date
 from urllib.parse import urlsplit
 
 import httpx
-from playwright.async_api import Error
 
 from hearth.cache.store import SQLiteCache, deadline_limited_block
 from hearth.changes.models import ChangesReport, Target
@@ -24,9 +23,7 @@ from hearth.egress.context import (
     route_scope,
 )
 from hearth.egress.errors import (
-    BROWSER_CLOSED,
     EgressUnavailable,
-    browser_target_gone,
     network_kind,
     origin_refusal,
     reader_phase,
@@ -35,11 +32,8 @@ from hearth.egress.selection import selected_route_name
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import native_view
 from hearth.engine.adapters.cooldown import EndpointCooldown
-from hearth.engine.adapters.errors import AdapterEndpointError
 from hearth.engine.adapters.fetch import FetchContext
-from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_register import stale_cached_read
-from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.archive import routes as recovery
 from hearth.engine.browser.attachments import PendingAttachments
@@ -58,27 +52,23 @@ from hearth.engine.changes.read import ChangesReader
 from hearth.engine.detect.checks import archived_check, passable
 from hearth.engine.detect.verdict import stale_page_verdict
 from hearth.engine.direct import api_data
-from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
+from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
-from hearth.engine.direct.resources import from_raw
-from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder import outcomes
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.ladder.public import PublicLadder
 from hearth.engine.ladder.recent_checks import RecentChecks, recent_checks
 from hearth.engine.ladder.recent_failures import RecentFailures
 from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.ladder.signed_in import MET_CHECK, BulkAfterCheck, after_check, noted
 from hearth.engine.result import ScrapeResult
 from hearth.engine.table.read import (
-    fetch_table,
     needs_source,
-    refused_download,
 )
 from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
-from hearth.engine.video import reader as video
 from hearth.models import Document, ScrapeOptions
 from hearth.output.warning_text import marked_incomplete
 from hearth.policy.gate import PolicyGate
@@ -87,10 +77,9 @@ from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.reading.focus import PDF_SEARCH, current_focus, table_export, table_url
 from hearth.reading.request_budget import (
     RequestBudget,
-    current_budget,
     request_deadline,
 )
-from hearth.reading.steps import finish_read, note_pacing, read_steps, step, timed
+from hearth.reading.steps import finish_read, note_pacing, read_steps, timed
 from hearth.reading.timing import ReadTiming
 from hearth.registry import before_snapshot, observe_session
 from hearth.request_context import (
@@ -139,38 +128,8 @@ def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
     return None
 
 
-@dataclass(frozen=True, slots=True)
-class _Adapted:
-    result: ScrapeResult
-    # True when the endpoint failed for its own reasons; the page itself may still be readable.
-    endpoint_failed: bool
-
-
-async def _adapter_endpoint_error(
-    url: str, options: ScrapeOptions, deadline: float, exc: AdapterEndpointError
-) -> _Adapted:
-    failed_document = await asyncio.to_thread(
-        from_raw,
-        exc.resource,
-        deadline=request_deadline(deadline),
-        first_page=options.first_page,
-    )
-    if failed_document is None or failed_document.status == "ok":
-        failed_document = outcomes.error(url, str(exc))
-    if exc.quota and failed_document.block:
-        block = failed_document.block.model_copy(update={"suggestion": exc.quota})
-        failed_document = failed_document.model_copy(update={"block": block})
-    result = ScrapeResult(
-        failed_document.model_copy(update={"url": url, "final_url": url, "tier": "adapter"}),
-        raw=exc.resource,
-    )
-    # 404/410 is the site's answer about the page (detect.py: not_found); any other
-    # status is about the endpoint (quota, outage, refusal), so the page is still read.
-    return _Adapted(result, endpoint_failed=exc.resource.status not in {404, 410})
-
-
 class Engine:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - injectable resources owned by the engine
         self,
         settings: Settings | None = None,
         *,
@@ -180,6 +139,8 @@ class Engine:
         passes: PassStore | None = HOME_PASSES,
         unlock_available: bool | None = None,
         browser: ChromeManager | None = None,
+        direct: DirectClient | None = None,
+        endpoints: EndpointCooldown | None = None,
     ) -> None:
         self.settings = settings or Settings()
         # Cookies a person's passed check left behind (`hearth unlock`); None disables them.
@@ -205,12 +166,12 @@ class Engine:
             if browser is not None
             else ChromeManager(self.settings.browser, slots=slots, proxied=True)
         )
-        self.direct = DirectClient(self.gate)
+        self.direct = direct if direct is not None else DirectClient(self.gate)
         # Each table worker may use 256 MiB. A batch can name a hundred files.
         self._table_slots = asyncio.Semaphore(2)
         self._api_data = api_data.APIData(self.gate, self.passes)
         # One per daemon: an API that said it is out of quota is skipped for every page.
-        self.endpoints = EndpointCooldown()
+        self.endpoints = endpoints if endpoints is not None else EndpointCooldown()
         self.changes_reader = ChangesReader()
         self._fallback = FallbackRouter(self.settings, self.gate, self.cache, fallback)
         self._recovery = BrowserRecovery(self.settings, self.gate, slots)
@@ -229,6 +190,19 @@ class Engine:
         # Plain HTTP for hosts whose pages read the same as in the browser ([http_first]).
         self.http_first = HTTPFirst(
             self.settings, self.gate, self._browser_http, self.passes, self.browser_reader.compare
+        )
+
+        self.public = PublicLadder(
+            settings=self.settings,
+            gate=self.gate,
+            direct=self.direct,
+            endpoints=self.endpoints,
+            browser_reader=self.browser_reader,
+            http_first=self.http_first,
+            api=self._api_data,
+            public_html=self._public_html,
+            browser_http=self._browser_http,
+            table_slots=self._table_slots,
         )
 
     async def __aenter__(self) -> Engine:
@@ -415,7 +389,7 @@ class Engine:
     ) -> ScrapeResult:
         if original_redirect.get() is not None:
             with reader_phase("ordinary"):
-                result = await self._original_page(url, options, budget.deadline)
+                result = await self.public.original(url, options, budget.deadline)
             return replace(result, document=outcomes.stamped(trace, result.document, started))
         if (remembered := self._failures.answer(url, options, trace.partition)) is not None:
             # This address timed out or reset moments ago: do not pay again.
@@ -675,21 +649,6 @@ class Engine:
         else:
             await self.cache.put(url, stored_options, doc)
 
-    async def _original_page(
-        self, url: str, options: ScrapeOptions, deadline: float
-    ) -> ScrapeResult:
-        # The tested vehicle recall adapter makes a single anonymous direct API GET.
-        # Generic adapters can make several requests and some use credentials.
-        record = official_target(url)
-        if record is not None and record.kind == "vehicle":
-            if await selected_route_name(self.gate, record.endpoint) != "direct":
-                raise PermissionError("Original-public reads require a direct route")
-            adapted = await self._adapter(url, options, deadline)
-            if adapted is not None:
-                return adapted.result
-            raise ValueError("The public recall adapter returned no response")
-        return await self.browser_reader.read(url, options, deadline)
-
     async def _page_or_copy(
         self,
         url: str,
@@ -704,7 +663,7 @@ class Engine:
         try:
             async with watching(url, options):
                 with reader_phase("ordinary"):
-                    result = await self._ladder(url, options, deadline, retry_on_block)
+                    result = await self.public.read(url, options, deadline, retry_on_block)
         except (HostCooldown, EgressUnavailable, SiblingRefused, asyncio.CancelledError):
             raise
         except Exception as exc:
@@ -916,7 +875,7 @@ class Engine:
             verdict = await self.gate.allows(copy_url)
             if not verdict.allowed:
                 raise PermissionError(verdict.reason or "Denied by policy")
-            return (await self._ladder(copy_url, options, ends, False)).document
+            return (await self.public.read(copy_url, options, ends, False)).document
 
         refused_urls = (
             (url, failed.document.final_url) if refused_public_http(failed.document) else ()
@@ -962,220 +921,3 @@ class Engine:
             return False
         verdict: Admission = await judge(url)
         return verdict.allowed
-
-    async def _ladder(
-        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
-    ) -> ScrapeResult:
-        if video.handles(url):
-            return ScrapeResult(await timed("video", video.read(url, self.gate, deadline)))
-        adapted = await timed("adapter", self._adapter(url, options, deadline))
-        if adapted is None and retry_on_block and api_data.eligible(url, options):
-            data = await timed("plain", self._api_data.read(url, options, deadline))
-            if data is not None and data.document is not None:
-                if (slot := standing_in.get()) is not None:
-                    slot.declined()
-                return ScrapeResult(data.document, raw=data.raw)
-        if adapted is None and retry_on_block:
-            # The page itself: a copy is read with retry_on_block=False (`_recover`), an
-            # adapter URL never gets here, and a host rule against second attempts keeps
-            # the page on the browser alone.
-            return await self.http_first.read(
-                url,
-                options,
-                deadline,
-                lambda: self._page_tiers(url, options, deadline, retry_on_block),
-                lambda document, raw: ScrapeResult(document, raw=raw),
-            )
-        if adapted is None:
-            return await self._page_tiers(url, options, deadline, retry_on_block)
-        if not adapted.endpoint_failed:
-            return adapted.result
-        return await self._after_endpoint_failure(
-            url, options, deadline, retry_on_block, adapted.result
-        )
-
-    async def _after_endpoint_failure(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        retry_on_block: bool,
-        failed: ScrapeResult,
-    ) -> ScrapeResult:
-        """Read the page itself; keep the endpoint's failure unless that read is ok."""
-        try:
-            result = await self._page_tiers(url, options, deadline, retry_on_block)
-        except (HostCooldown, EgressUnavailable, asyncio.CancelledError):
-            raise
-        except Exception as exc:
-            # The endpoint's reason (quota, outage) is the more accurate report than ours.
-            log.info("Page read after an adapter endpoint failure failed (%s)", type(exc).__name__)
-        else:
-            # An endpoint outage says nothing about the content of a successful independent read.
-            if result.document.ok:
-                meta = {**result.document.meta, "adapter_endpoint_failed": "true"}
-                return replace(result, document=result.document.model_copy(update={"meta": meta}))
-            if refused_public_http(result.document):
-                return result
-        diagnostics = failed.document.diagnostics
-        diagnostics = diagnostics.model_copy(
-            update={"warnings": (*diagnostics.warnings, "site_api_unavailable")}
-        )
-        return replace(
-            failed, document=failed.document.model_copy(update={"diagnostics": diagnostics})
-        )
-
-    async def _page_tiers(
-        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
-    ) -> ScrapeResult:
-        warnings: tuple[str, ...] = ()
-        prefetched: RawResource | None = None
-        refused: int | None = None  # the status of a plain request the site refused
-        if looks_direct(url):
-            with step("direct"):
-                download = await fetch_table(
-                    self.direct,
-                    url,
-                    current_focus.get(),
-                    options,
-                    request_deadline(deadline),
-                    self.settings.cache,
-                    slots=self._table_slots,
-                )
-                if isinstance(download, Document):
-                    return ScrapeResult(download)
-                raw = download
-                document = await asyncio.to_thread(
-                    from_raw,
-                    raw,
-                    deadline=request_deadline(deadline),
-                    first_page=options.first_page,
-                )
-            if retry_on_block:
-                recovered = await self._browser_http.recover(document, raw, options, deadline)
-                if recovered is not None:
-                    raw, document = recovered.raw, recovered.document
-                    warnings = tuple(
-                        warning
-                        for warning in document.diagnostics.warnings
-                        if warning.startswith("browser_http")
-                    )
-            limited = (
-                document is not None and document.block and document.block.kind == "rate_limited"
-            )
-            retry = (
-                raw.status in {401, 403, 406}
-                and retry_on_block
-                and not limited
-                and "retry-after" not in raw.headers
-            )
-            if document is not None and not retry:
-                return ScrapeResult(document, raw=raw)
-            refused = raw.status if retry else None
-        elif retry_on_block:
-            public = await timed("plain", self._public_html.read(url, options, deadline))
-            if public is not None:
-                if public.document is not None and not unfilled_plain_read(public.document):
-                    return ScrapeResult(public.document, raw=public.raw)
-                if public.raw.render_reusable:
-                    prefetched = public.raw
-        try:
-            return await self._rendered(
-                url, options, deadline, retry_on_block, prefetched, warnings
-            )
-        except BodyTooLarge as exc:
-            if (named := refused_download(url, refused, exc)) is exc:
-                raise
-            raise named from exc
-
-    async def _rendered(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        retry_on_block: bool,
-        prefetched: RawResource | None,
-        warnings: tuple[str, ...],
-    ) -> ScrapeResult:
-        for attempt in range(2):
-            try:
-                result = await timed(
-                    "render",
-                    self.browser_reader.read(
-                        url,
-                        options,
-                        deadline,
-                        use_passes=retry_on_block and prefetched is None,
-                        **({"prefetched": prefetched} if prefetched is not None else {}),
-                    ),
-                )
-                if warnings:
-                    result = replace(
-                        result,
-                        document=result.document.model_copy(
-                            update={
-                                "diagnostics": result.document.diagnostics.model_copy(
-                                    update={
-                                        "warnings": (
-                                            *result.document.diagnostics.warnings,
-                                            *warnings,
-                                        )
-                                    }
-                                )
-                            }
-                        ),
-                    )
-                return result
-            except Error as exc:
-                if not browser_target_gone(str(exc)):
-                    raise
-                if attempt:
-                    raise RuntimeError(BROWSER_CLOSED) from exc
-                log.warning("Browser tab closed during scrape; retrying once on a fresh tab")
-        raise RuntimeError("Unreachable browser retry state")
-
-    async def _adapter(self, url: str, options: ScrapeOptions, deadline: float) -> _Adapted | None:
-        # An adapter must finish within the caller's deadline, including CPU parsing.
-        seconds = min(request_deadline(deadline) - time.monotonic(), options.budget_s * 0.6)
-        adapter_deadline = time.monotonic() + seconds
-
-        async def browser_bytes(endpoint: str) -> RawResource:
-            result = await self.browser_reader.read(endpoint, options, adapter_deadline)
-            if result.raw is None:
-                raise ValueError("Adapter JSON endpoint returned HTML or a block")
-            return result.raw
-
-        context = FetchContext(
-            url,
-            self.direct,
-            self.gate,
-            browser_bytes,
-            self.settings,
-            adapter_deadline,
-            self.endpoints,
-        )
-        try:
-            async with RequestBudget(
-                seconds,
-                exclude_queue=current_job.get() in {"crawl", "batch"}
-                or bool((parent := current_budget.get()) and parent.exclude_queue),
-            ):
-                captured = await fetch_adapter(context, options)
-                if captured is None:
-                    return None
-                document, captured = await captured.read(context, options)
-                return _Adapted(ScrapeResult(document, adapter=captured), endpoint_failed=False)
-        except AdapterEndpointError as exc:
-            return await _adapter_endpoint_error(url, options, deadline, exc)
-        except (HostCooldown, EgressUnavailable):
-            raise
-        except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
-            log.info("Public adapter failed (%s)", type(exc).__name__)
-            document = outcomes.error(
-                url, str(exc).splitlines()[0] if str(exc) else "Adapter timeout"
-            )
-            # Timeouts, network errors and invalid payloads say nothing about the page itself.
-            return _Adapted(
-                ScrapeResult(document.model_copy(update={"tier": "adapter"})),
-                endpoint_failed=True,
-            )

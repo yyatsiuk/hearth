@@ -4,7 +4,6 @@ import pytest
 
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
-from hearth.engine import Engine
 from hearth.engine.result import ScrapeResult
 from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
@@ -21,6 +20,7 @@ from tests.support.fake_firecrawl import (
 from tests.support.fake_firecrawl import (
     settings as provider_settings,
 )
+from tests.support.public_ladder import ScriptedPublicEngine
 from tests.support.shop_page import FORM, PROMPT, URL, reading
 
 
@@ -35,8 +35,8 @@ async def test_button_check_reaches_only_the_enabled_paid_reader(
     monkeypatch.setattr("hearth.fallback.credits._START_INTERVAL_S", 0.0)
     monkeypatch.setattr("hearth.fallback.dispatch_gate._INTERVAL_S", 0.0)
 
-    class Shop(Engine):
-        async def _ladder(
+    class Shop(ScriptedPublicEngine):
+        async def read_public(
             self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
         ) -> ScrapeResult:
             assert url == URL

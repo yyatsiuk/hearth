@@ -46,7 +46,16 @@ async def test_adapter_endpoint_failure_is_kept_when_the_page_read_fails(
 ) -> None:
     launched = False
 
-    async with Engine(gate=SchemeGate()) as engine:
+    gate = SchemeGate()
+    async with Engine(
+        gate=gate,
+        direct=DirectClient(
+            gate,
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(429, headers={"retry-after": "60"})
+            ),
+        ),
+    ) as engine:
 
         async def launch() -> None:
             nonlocal launched
@@ -54,13 +63,6 @@ async def test_adapter_endpoint_failure_is_kept_when_the_page_read_fails(
             raise RuntimeError("Browser failure must not hide the adapter failure")
 
         monkeypatch.setattr(engine.browser, "_launch", launch)
-        await engine.direct.close()
-        engine.direct = DirectClient(
-            engine.gate,
-            transport=httpx.MockTransport(
-                lambda _: httpx.Response(429, headers={"retry-after": "60"})
-            ),
-        )
         result = await engine.scrape("https://www.npmjs.com/package/example")
     assert launched
     assert result.status == "blocked" and result.tier == "adapter"
@@ -95,11 +97,14 @@ async def test_cache_does_not_replace_repository_page_with_readme_view(
         ).decode(),
     }
     cache = SQLiteCache(tmp_path / "cache.db")
-    async with Engine(cache=cache, gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(
-            engine.gate, transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
-        )
+    gate = SchemeGate()
+    async with Engine(
+        cache=cache,
+        gate=gate,
+        direct=DirectClient(
+            gate, transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+        ),
+    ) as engine:
 
         async def browser(
             requested: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False

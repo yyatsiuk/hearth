@@ -9,8 +9,8 @@ from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.browser.reader import BrowserReader
 from hearth.engine.direct.client import RawResource
+from hearth.engine.ladder.public import _Adapted
 from hearth.engine.result import ScrapeResult
-from hearth.engine.router import _Adapted
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
@@ -473,7 +473,7 @@ async def test_adapter_failure_never_masks_explicit_http_refusal(
                 endpoint_failed=True,
             )
 
-        monkeypatch.setattr(engine, "_adapter", adapter)
+        monkeypatch.setattr(engine.public, "adapt", adapter)
         doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
     assert doc.status == "blocked" and doc.http_status == 403 and len(requests) == 1 and not renders
 
