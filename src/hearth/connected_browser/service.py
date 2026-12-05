@@ -52,6 +52,7 @@ from hearth.reading.timing import timing_scope
 from hearth.request_context import current_job
 
 logger = logging.getLogger(__name__)
+COMMAND_POLL_S = 15.0
 _CLOSE_GRACE_S = 2.0
 
 # What an automatic read follows: a login wall or a visitor check, each with its own list, or
@@ -174,7 +175,10 @@ class ConnectedBrowser:
     def _idle_s(self) -> float:
         # Read on each use: the user can change `[connected_session] idle_minutes` while
         # a profile is connected, and the gate reloads config.toml when the file changes.
-        return self.gate.settings.connected_session.idle_minutes * 60
+        settings = self.gate.settings
+        if settings.connected_idle_seconds is not None:
+            return settings.connected_idle_seconds
+        return settings.connected_session.idle_minutes * 60
 
     def connect(
         self, hello: Hello, *, resumable: bool = False, keepalive_profile: bool | None = None
@@ -257,7 +261,7 @@ class ConnectedBrowser:
                 self._suggested_sites = sites
                 return {"type": "configured_sites", "origins": sites}
         try:
-            return await asyncio.wait_for(self._commands.get(), timeout=15)
+            return await asyncio.wait_for(self._commands.get(), timeout=COMMAND_POLL_S)
         except TimeoutError:
             return {"type": "idle"}
 

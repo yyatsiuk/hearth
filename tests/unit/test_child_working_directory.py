@@ -150,6 +150,7 @@ async def test_optional_workers_set_safe_path_before_launch(
         _definitions()
 
 
+@pytest.mark.connected
 def test_native_launcher_imports_from_its_installed_environment(
     caller: Path, tmp_path: Path
 ) -> None:

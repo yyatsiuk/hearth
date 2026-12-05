@@ -20,18 +20,23 @@ from tests.support.connected_update import stage_variant, stop_fixture_daemon
 
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import install as staging
+from hearth.connected_browser.service import COMMAND_POLL_S
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, probe_health, stop_daemon
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.connected]
 
 
-def configure(enabled: bool, *, startup: bool = True) -> None:
+IDLE_S = 5
+
+
+def configure(enabled: bool, *, startup: bool = True, idle_seconds: int | None = None) -> None:
     def flag(value: bool) -> str:
         return str(value).lower()
 
+    idle = f"connected_idle_seconds = {idle_seconds}\n" if idle_seconds is not None else ""
     (paths().home / "config.toml").write_text(
-        f"[connected_keepalive]\nenabled = {flag(enabled)}\n"
+        f"{idle}[connected_keepalive]\nenabled = {flag(enabled)}\n"
         f"[connected_startup]\nenabled = {flag(startup)}\n"
         "[connected_session]\nidle_minutes = 1\n"
     )
@@ -55,6 +60,7 @@ async def profile(
     startup: bool = True,
     count_starts: bool = False,
     any_site: bool = False,
+    idle_seconds: int | None = None,
 ) -> AsyncIterator[tuple[Driver, Path]]:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Requires macOS Chrome for Testing and Node 22+")
@@ -64,7 +70,7 @@ async def profile(
         paths().home.mkdir(mode=0o700)
         chrome = root / f"chrome-{root.name}"
         chrome.mkdir(mode=0o700)
-        configure(enabled, startup=startup)
+        configure(enabled, startup=startup, idle_seconds=idle_seconds)
         if any_site:
             with (paths().home / "config.toml").open("a") as config:
                 config.write(
@@ -92,11 +98,14 @@ async def profile(
 async def test_no_idle_expiry_and_grant_removal(
     signed_in_site: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with profile(monkeypatch, signed_in_site, count_starts=True) as (driver, root):
+    async with profile(monkeypatch, signed_in_site, count_starts=True, idle_seconds=IDLE_S) as (
+        driver,
+        root,
+    ):
         await wait_state(connected=True, kept=True)
         await driver.command("grant")
         starts = (root / "starts").read_text()
-        await asyncio.sleep(76)  # One full idle minute plus a daemon long poll.
+        await asyncio.sleep(IDLE_S + COMMAND_POLL_S + 1)  # At least one poll after expiry.
         assert (root / "starts").read_text() == starts
         state = await wait_state(connected=True, kept=True)
         assert state["idle_expires_at"] is None
@@ -110,16 +119,21 @@ async def test_no_idle_expiry_and_grant_removal(
 async def test_idle_with_option_off_then_enabled_without_a_click(
     signed_in_site: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with profile(monkeypatch, signed_in_site, enabled=False) as (driver, _):
+    async with profile(monkeypatch, signed_in_site, enabled=False, idle_seconds=IDLE_S) as (
+        driver,
+        _,
+    ):
         state = await wait_state(connected=True, kept=False)
         assert state["idle_expires_at"]
-        await asyncio.sleep(76)
         await wait_state(connected=False)
-        assert not (await driver.command("state"))["connected"]
+        # Status expires at the deadline; Chrome hears about it on its next native poll.
+        async with asyncio.timeout(COMMAND_POLL_S + 5):
+            while (await driver.command("state"))["connected"]:  # noqa: ASYNC110 - external worker
+                await asyncio.sleep(0.15)
         await driver.command("alarm", fire=True)
         await asyncio.sleep(2)
         await wait_state(connected=False)
-        configure(True)
+        configure(True, idle_seconds=IDLE_S)
         assert await driver.command("alarm", fire=True) is not None
         await wait_state(connected=True, kept=True)
 

@@ -45,6 +45,7 @@ else, so you can set them in `config.toml` only. Setting one through the environ
 startup with a validation error, because the environment supplies a string. The keys are
 `fallback.firecrawl.enabled`, `fallback.firecrawl.monthly_credit_cap`,
 `connected_startup.enabled`, `connected_keepalive.enabled`, `connected_session.idle_minutes`,
+`connected_idle_seconds`,
 `connected_any_site.enabled`, `connected_any_site.protect_builtin`,
 `connected_any_site.per_origin_per_hour` and `connected_any_site.total_per_hour`. The booleans
 in `[[policy]]` and the `automatic_reads_per_hour` values are strict as well, and sit in
@@ -71,6 +72,8 @@ defaults to `$HEARTH_HOME/evals`. `SEARXNG_SECRET` is the managed search service
 value in your shell. `HEARTH_SEARXNG_PORT` is that service's port ([Search](#search)).
 
 ```toml
+# connected_idle_seconds = 30  # optional, overrides connected_session.idle_minutes (1 to 86400 seconds)
+
 [browser]
 mode = "auto"                 # auto | hidden | headless (auto: hidden on macOS, else headless)
 # chrome_app = "/Applications/Google Chrome.app"  # optional explicit location

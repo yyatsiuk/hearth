@@ -243,7 +243,8 @@ the cache.
 A product rule grants no automatic reads by itself. The existing fallback lists and
 hourly allowance apply independently. By default the connection lapses after
 `[connected_session] idle_minutes` without an explicit connected read: 15 by default, up
-to 1440. Automatic attempts do not renew it. With the default an automatic fallback works
+to 1440. For a limit in seconds, set `connected_idle_seconds` before the first table in config.toml.
+It takes precedence over `idle_minutes`. Automatic attempts do not renew it. With the default an automatic fallback works
 for a quarter of an hour after connecting. A longer limit, for example
 `idle_minutes = 480`, means that for that long after you click **Connect**, while Chrome
 runs, agents can read the listed sites as you, within the path rule and the hourly
