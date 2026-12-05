@@ -51,7 +51,7 @@ def _nearby(group: Node, parents: Mapping[int, Node]) -> Iterator[list[Node]]:
     while (parent := parents.get(id(branch))) is not None:
         i = next(i for i, child in enumerate(parent.children) if child is branch)
         pending = list(reversed(parent.children[i + 1 :]))
-        nodes = []
+        nodes: list[Node] = []
         while pending:
             node = pending.pop()
             if role(node) == "tablist":
