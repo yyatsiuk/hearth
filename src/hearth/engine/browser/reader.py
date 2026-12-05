@@ -221,8 +221,9 @@ class BrowserReader:
             async with self.page() as (page, proxy):
                 if prepare and handoff:
                     handoff()
-                    handoff = None
-                yield page, proxy, handoff
+                    yield page, proxy, None
+                else:
+                    yield page, proxy, handoff
 
     async def compare(self, url: str, options: ScrapeOptions) -> Document:
         """A browser read outside any request: an HTTP-first spot check."""
