@@ -12,6 +12,8 @@ from hearth.engine.browser import page_read, reader
 from hearth.engine.browser.navigation_check import PendingCheck
 from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import ScrapeOptions
+from hearth.reading.request_budget import RequestBudget
+from hearth.request_context import glance
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import page
 from tests.unit.engine.test_single_queue_budget import URL, Clock
@@ -68,3 +70,24 @@ async def test_time_left_when_a_tab_is_granted(
     else:
         tab.goto.assert_awaited_once()
         assert result.ok
+
+
+async def test_glance_still_in_host_queue_at_capture_reserve_skips_tab_setup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = Clock(monkeypatch)
+    options = ScrapeOptions(timeout_s=10)
+    async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
+        browser = engine.browser_reader
+        opened = Mock(side_effect=AssertionError("no navigation time left"))
+        monkeypatch.setattr(browser, "page", opened)
+        with glance():
+            async with RequestBudget.for_page(options) as budget:
+                async with browser._queue.turn("example.test"):
+                    task = asyncio.create_task(browser.read(URL, options, budget.deadline))
+                    await asyncio.sleep(0)
+                    clock.now += 8
+                with pytest.raises(TimeoutError):
+                    await task
+                assert budget.timing.no_time_to_navigate
+        opened.assert_not_called()

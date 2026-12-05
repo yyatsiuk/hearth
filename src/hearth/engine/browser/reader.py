@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, nullcontext
@@ -23,6 +24,7 @@ from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.page_read import OpenPage, SnapshotHook, read_page
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.queue import BrowserQueue
+from hearth.engine.ladder.still_loading import reserve_s
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Gatekeeper
@@ -33,7 +35,7 @@ from hearth.reading.request_budget import (
     current_budget,
     request_deadline,
 )
-from hearth.request_context import original_redirect
+from hearth.request_context import current_job, glancing, host_place, original_redirect
 
 if TYPE_CHECKING:
     from hearth.registry import PageReadings
@@ -115,10 +117,12 @@ class BrowserReader:
     ) -> ScrapeResult:
         budget = current_budget.get()
         host = (urlsplit(url).hostname or "").rstrip(".")
-        paced = bool(host and prefetched is None)
         async with (
-            self._queue.turn(host) if paced else nullcontext() as release_turn,
-            self.page() as (page, proxy),
+            self._navigation_tab(host if prefetched is None else "", options) as (
+                page,
+                proxy,
+                release_turn,
+            ),
             BrowserFetch(
                 page,
                 self._gate,
@@ -187,6 +191,38 @@ class BrowserReader:
                 settled = await self._passes.settle(page.context, used, url, result.document)
                 result = replace(result, document=settled)
             return result
+
+    @asynccontextmanager
+    async def _navigation_tab(
+        self, host: str, options: ScrapeOptions
+    ) -> AsyncIterator[tuple[Page, ProxyBridge, Callable[[], None] | None]]:
+        batch = current_job.get() == "batch"
+        search = glancing.get() and original_redirect.get() is None
+        queued = bool(host and (batch or search))
+        # A search's pages share a fixed deadline. Let them wait for the gate in
+        # prepared tabs, keeping one tab free for a different host. Batch and ranked
+        # reads keep their ordered handoff at network admission.
+        prepare = queued and search and not batch and host_place.get() is None
+        async with (
+            self._queue.tab_room(host, self._chrome.settings.max_tabs)
+            if prepare
+            else nullcontext(),
+            self._queue.turn(host) if queued else nullcontext() as handoff,
+        ):
+            budget = current_budget.get()
+            if (
+                prepare
+                and budget
+                and asyncio.get_running_loop().time()
+                >= budget.deadline - reserve_s(options.budget_s)
+            ):
+                budget.timing.no_time_to_navigate = True
+                raise TimeoutError("Read timed out")
+            async with self.page() as (page, proxy):
+                if prepare and handoff:
+                    handoff()
+                    handoff = None
+                yield page, proxy, handoff
 
     async def compare(self, url: str, options: ScrapeOptions) -> Document:
         """A browser read outside any request: an HTTP-first spot check."""
