@@ -26,6 +26,7 @@ from hearth.engine.extract.posting.facts import WARNING as POSTING_EXPIRED
 from hearth.engine.extract.posting.facts import posting_reading
 from hearth.engine.extract.product.fulfillment import location_line
 from hearth.engine.extract.product.reading import literal, product_reading
+from hearth.engine.extract.visible_dates import visible_dates
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.registry import rewrite
@@ -55,7 +56,7 @@ def metadata(snapshot: PageSnapshot) -> dict[str, str]:
                 meta["canonical"] = url
     urls = (snapshot.url, snapshot.final_url, meta.get("canonical", ""))
     dates = page_dates(snapshot.root, snapshot.headers, snapshot.captured_at, urls)
-    return meta | dates.meta()
+    return meta | dates.meta() | visible_dates(snapshot)
 
 
 def _own_title(snapshot: PageSnapshot) -> str:

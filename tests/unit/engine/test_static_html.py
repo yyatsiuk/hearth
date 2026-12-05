@@ -229,3 +229,14 @@ def test_static_product_read_uses_the_same_offer_as_the_browser() -> None:
     assert (
         "CAD 12.75" in document.markdown and "*Product facts from Open Graph.*" in document.markdown
     )
+
+
+def test_direct_article_has_the_same_visible_title_date_as_rendered_html() -> None:
+    html = (
+        "<html><head><title>Delivery guarantees</title></head><body><article>"
+        '<h1>Delivery guarantees</h1><div class="post-header">'
+        '<span itemprop="datePublished">June 6, 2025</span></div>'
+        f"<p>{_PROSE}</p></article></body></html>"
+    )
+    doc = read_html(raw(html), ScrapeOptions())
+    assert doc and doc.meta.get("visible_published") == "2025-06-06"

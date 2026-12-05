@@ -19,9 +19,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any
 from urllib.parse import urlsplit
 
+from hearth.engine.extract.article_time import Element, clock_label, event_clock
 from hearth.engine.extract.structured_data import ld_documents, ld_items, schema_types
 from hearth.text.dates import When, parse_when, plausible
 
@@ -89,19 +90,6 @@ _MICRODATA_MODIFIED = (frozenset({"dateModified"}),)
 LAST_MODIFIED_AGE = timedelta(days=1)
 
 
-class Element(Protocol):
-    """A parsed DOM node: a snapshot `Node` or a static reader's `ContentNode`."""
-
-    @property
-    def tag(self) -> str: ...
-    @property
-    def attrs(self) -> Mapping[str, str]: ...
-    @property
-    def text(self) -> str: ...
-    @property
-    def children(self) -> Sequence[Element]: ...
-
-
 @dataclass(frozen=True, slots=True)
 class PageDates:
     published: When | None = None
@@ -145,12 +133,33 @@ def _text(node: Element) -> str:
     return "".join(parts)
 
 
+def _microdate(
+    node: Element, parent: Element | None, index: int, scope: bool | None
+) -> tuple[str, str] | None:
+    attrs = node.attrs
+    prop = attrs.get("itemprop", "")
+    if prop in {"datePublished", "dateCreated", "dateModified"} and "itemscope" not in attrs:
+        if scope is False:
+            return None
+    elif node.tag == "time" and "pubdate" in attrs:
+        prop = "pubdate"
+    else:
+        return None
+    value = attrs.get("datetime") if node.tag == "time" else attrs.get("content")
+    if not value or (
+        node.tag == "time"
+        and event_clock(node, parent, clock_label(node, parent, index) + " " + _text(node))
+    ):
+        return None
+    return prop, value
+
+
 def _collect(root: Element) -> _Found:
     found = _Found()
-    # (node, nearest item scope: None outside any item, True when it is the page's item)
-    pending: list[tuple[Element, bool | None]] = [(root, None)]
+    # The nearest item scope is None outside any item, True for the page itself.
+    pending: list[tuple[Element, bool | None, Element | None, int]] = [(root, None, None, 0)]
     while pending:
-        node, scope = pending.pop()
+        node, scope, parent, index = pending.pop()
         attrs = node.attrs
         if node is not root and getattr(node, "frame_url", None):
             continue  # an embedded document (an ad, a tweet) states its own dates
@@ -158,20 +167,19 @@ def _collect(root: Element) -> _Found:
             if attrs.get("type", "").split(";")[0].strip().lower() == "application/ld+json":
                 found.ld_json.append(_text(node))
             continue
-        prop = attrs.get("itemprop", "")
-        if prop in {"datePublished", "dateCreated", "dateModified"} and "itemscope" not in attrs:
-            value = attrs.get("datetime") if node.tag == "time" else attrs.get("content")
-            if value and scope is not False:
-                found.microdata.append((prop, value))
-        elif node.tag == "time" and "pubdate" in attrs and attrs.get("datetime"):
-            found.microdata.append(("pubdate", attrs["datetime"]))
+        if ("itemprop" in attrs or "pubdate" in attrs) and (
+            field := _microdate(node, parent, index, scope)
+        ):
+            found.microdata.append(field)
         if node.tag == "meta":  # docs.docker.com marks one tag both ways
             key = attrs.get("property") or attrs.get("name") or attrs.get("http-equiv") or ""
             if key.lower() in _WANTED_META and attrs.get("content"):
                 found.meta.append((key.lower(), attrs["content"]))
         if "itemscope" in attrs:
             scope = _page_scope(attrs.get("itemtype", ""))
-        pending.extend((child, scope) for child in reversed(node.children))
+        pending.extend(
+            (node.children[i], scope, node, i) for i in reversed(range(len(node.children)))
+        )
     return found
 
 

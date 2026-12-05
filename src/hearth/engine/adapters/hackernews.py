@@ -50,4 +50,4 @@ def parse(url: str, payload: object, options: ScrapeOptions) -> Document:
         sections.append(f"[Story link]({item.url})")
     sections.append(html_markdown(item.text or "", url))
     sections.extend(_comments(item, url))
-    return document(url, title, "\n\n".join(sections), options)
+    return document(url, title, "\n\n".join(sections), options, created=item.created_at)

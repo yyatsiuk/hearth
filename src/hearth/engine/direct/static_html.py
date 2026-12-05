@@ -13,6 +13,7 @@ from hearth.engine.extract.markdown import page_markdown
 from hearth.engine.extract.markdown_headings import document_page, heading_fragment
 from hearth.engine.extract.page_dates import page_dates
 from hearth.engine.extract.place.own import own_place_page
+from hearth.engine.extract.visible_dates import visible_dates
 from hearth.engine.html import _Fragment
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import Diagnostics, Document, ScrapeOptions
@@ -343,6 +344,7 @@ def _document(
         # Like the other preview warnings above, leave this page to the rendered reader.
         if subscription_preview(snapshot, content_units(plain(body))):
             return None
+        meta.update(visible_dates(snapshot))
         meta.update(
             page_dates(snapshot.root, raw.headers, raw.fetched_at, (raw.url, raw.final_url)).meta()
         )
