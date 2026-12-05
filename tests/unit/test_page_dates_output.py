@@ -114,14 +114,14 @@ def test_the_page_own_updated_and_reviewed_lines_win_over_metadata() -> None:
     assert dates_lines(header) == ["Published: 2024-07-17 · Updated: 2025-08-18"]
 
 
-def test_a_date_heading_wins_over_a_distant_metadata_date() -> None:
+def test_a_rates_heading_dates_the_table_only() -> None:
     # ecb.europa.eu reference rates, 2026-11-26: an evidence line said 2026-03-23 from
     # metadata while the page's heading said "26 November 2026".
     body = "# Euro foreign exchange reference rates\n\n## 26 November 2026\n\n| USD | 1.0975 |"
     fetched = datetime(2026, 11, 26, 18, 0, tzinfo=UTC)
     doc = document(published_time="2026-03-23")
     doc = doc.model_copy(update={"markdown": body, "fetched_at": fetched})
-    assert dates_lines(render_header(doc)) == ["Published: 2026-03-23 · Updated: 2026-11-26"]
+    assert dates_lines(render_header(doc)) == ["Published: 2026-03-23"]
 
 
 def test_a_cached_reading_says_its_age_where_the_reply_says_what_it_shows() -> None:
