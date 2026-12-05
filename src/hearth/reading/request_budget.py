@@ -18,7 +18,9 @@ current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", d
 
 
 # In the Dec 4 single-read load test the quickest complete page took 0.326 s
-# from its Chrome GET to its reply, even after excluding the wait for a tab.
+# from its Chrome GET to its reply. Below 0.3 s, skip setup and report never-started.
+# Navigation already stops at the default 2.5 s reserve. This floor additionally
+# prevents navigation only for timeout_s < 1.5, where the 20% reserve is below 0.3 s.
 _MIN_PAGE_START_S = 0.3
 
 
@@ -91,7 +93,7 @@ class RequestBudget:
             raise TimeoutError("Read timed out")
 
     def check_browser_start(self) -> None:
-        """Check the wall at tab admission and again once Chrome setup has finished."""
+        """Decline setup or report never-started below the wall floor (see _MIN_PAGE_START_S)."""
         if (
             self.wall_deadline is not None
             and self.wall_deadline - asyncio.get_running_loop().time() < _MIN_PAGE_START_S

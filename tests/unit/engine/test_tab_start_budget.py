@@ -1,4 +1,4 @@
-"""At the tab handoff, reserve enough wall time to start a browser read."""
+"""A one-second read has a 0.2 s reserve and a 0.3 s minimum to start."""
 
 import asyncio
 from contextlib import nullcontext
@@ -36,7 +36,8 @@ async def test_time_left_when_a_tab_is_granted(
     fetch = Mock(raw=None, failure=None)
     monkeypatch.setattr(reader, "BrowserFetch", lambda *a, **kw: nullcontext(fetch))
     async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
-        monkeypatch.setattr(engine.browser, "_context", AsyncMock(return_value=context))
+        make_context = AsyncMock(return_value=context)
+        monkeypatch.setattr(engine.browser, "_context", make_context)
         lock = engine.browser._lock
         acquire = lock.acquire
         queued = asyncio.Event()
@@ -53,6 +54,9 @@ async def test_time_left_when_a_tab_is_granted(
             await queued.wait()
             clock.now += 1 - remaining
         result = await task
+    if remaining < 0.3:
+        make_context.assert_not_awaited()
+        context.new_page.assert_not_awaited()
     if remaining - setup < 0.3:
         tab.goto.assert_not_awaited()
         assert result.block and result.block.kind == "timeout"
