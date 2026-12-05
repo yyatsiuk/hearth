@@ -24,6 +24,12 @@ session using daemon-rendered replies picks up rendering changes on its next cal
 the upgrade. If hearth reports updated tool definitions, refresh the host's
 tool list or reconnect.
 
+If the session could only load part of its client before an update, a tool call reports
+the running and installed builds. Hearth finishes its outstanding replies and exits.
+Call the tool again. Hosts that restart stdio servers on demand launch the installed
+version. If the host leaves Hearth unavailable, reconnect it (in Claude Code, open
+`/mcp`, choose **hearth**, then **Reconnect**) or start a new session.
+
 ## Connect an agent
 
 `hearth setup` and `hearth setup --register` find Claude Code, Codex, Cursor and Claude
