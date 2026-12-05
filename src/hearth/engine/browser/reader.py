@@ -33,7 +33,7 @@ from hearth.reading.request_budget import (
     current_budget,
     request_deadline,
 )
-from hearth.request_context import current_job, original_redirect
+from hearth.request_context import original_redirect
 
 if TYPE_CHECKING:
     from hearth.registry import PageReadings
@@ -115,7 +115,7 @@ class BrowserReader:
     ) -> ScrapeResult:
         budget = current_budget.get()
         host = (urlsplit(url).hostname or "").rstrip(".")
-        paced = bool(host and current_job.get() == "batch" and prefetched is None)
+        paced = bool(host and prefetched is None)
         async with (
             self._queue.turn(host) if paced else nullcontext() as release_turn,
             self.page() as (page, proxy),

@@ -1,4 +1,4 @@
-"""Keep batch navigations queued for one host outside the shared Chrome pool."""
+"""Keep navigations queued for one host outside the shared Chrome pool."""
 
 import asyncio
 from collections.abc import AsyncIterator, Callable

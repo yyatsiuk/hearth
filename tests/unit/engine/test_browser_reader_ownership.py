@@ -2,7 +2,8 @@
 
 import asyncio
 import time
-from contextlib import nullcontext
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, nullcontext
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -15,6 +16,7 @@ from hearth.engine.browser.page_read import OpenPage
 from hearth.engine.challenge import controller
 from hearth.engine.result import ScrapeResult
 from hearth.models import ScrapeOptions
+from hearth.request_context import glance
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import page
 from tests.unit.engine.test_browser_operation_cleanup import _kept_browser
@@ -116,3 +118,42 @@ async def test_reader_shares_the_engines_constructor_dependencies() -> None:
         assert reader._passes is engine.passes
         assert reader._gate is engine.gate
         assert reader._settings is engine.settings
+
+
+async def test_crowded_search_host_leaves_a_tab_for_another_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slots = asyncio.Semaphore(2)
+    first, release = asyncio.Event(), asyncio.Event()
+    opened: list[str] = []
+    other = "https://other.example.test/article"
+
+    @asynccontextmanager
+    async def tab() -> AsyncIterator[tuple[Page, None]]:
+        async with slots:
+            yield Mock(spec=Page), None
+
+    async def read(tab: OpenPage, **kw: object) -> ScrapeResult:
+        opened.append(tab.url)
+        if tab.url != other:
+            first.set()
+            await release.wait()  # This tab still waits for its first host admission.
+        return ScrapeResult(page(tab.url))
+
+    monkeypatch.setattr(reader_module, "BrowserFetch", lambda *a, **kw: nullcontext(Mock()))
+    monkeypatch.setattr(reader_module, "read_page", read)
+    async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
+        reader = engine.browser_reader
+        monkeypatch.setattr(reader, "page", tab)
+        deadline = time.monotonic() + 10
+        with glance():
+            async with asyncio.TaskGroup() as group:
+                group.create_task(reader.read(URL, ScrapeOptions(), deadline))
+                await first.wait()
+                group.create_task(reader.read(URL + "/second", ScrapeOptions(), deadline))
+                peer = group.create_task(reader.read(other, ScrapeOptions(), deadline))
+                try:
+                    await asyncio.wait({peer}, timeout=0.3)
+                    assert opened == [URL, other]
+                finally:
+                    release.set()
