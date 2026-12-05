@@ -8,10 +8,11 @@ import httpx
 import pytest
 
 from hearth.config import SearchSettings
-from hearth.models import Document, ScrapeOptions, SearchOptions
+from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.reading.request_budget import RequestBudget
 from hearth.search import listing
 from hearth.search.client import SearxngClient
+from hearth.search.listing_filters import final_filter_notes
 from hearth.search.snippet_parts import split
 from tests.support.fake_engine import FakeEngine, page
 
@@ -158,3 +159,17 @@ async def test_quoted_match_precedes_a_dated_partial_without_a_false_order_note(
     assert any("1 result could not be dated." in note for note in result.warnings)
     limited = await reply(engine, rows, query='"solar panel"', time_range="week", max_results=1)
     assert [r.url for r in limited.results] == [exact]
+
+
+def test_unquoted_date_note_retains_the_main_wording() -> None:
+    today = datetime.now(UTC).date()
+    result = SearchResponse(
+        query="solar panels",
+        window_check=("week", today, 0, 0),
+        results=(
+            SearchResult(title="Guide", url=URL, snippet=UNDATED),
+            SearchResult(title="Record", url=URL + "/dated", published=str(today)),
+        ),
+    )
+    rendered = final_filter_notes(result, SearchOptions(time_range="week"))
+    assert "1 result could not be dated and follows it." in rendered.warnings[0]

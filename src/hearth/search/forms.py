@@ -40,8 +40,15 @@ class EngineOutcome:
         )
 
 
-def engine_lists(outcomes: Sequence[EngineOutcome]) -> list[EngineList]:
-    return [EngineList(o.engine, o.payload.results if o.payload else ()) for o in outcomes]
+def engine_lists(
+    outcomes: Sequence[EngineOutcome], *, include_failed: bool = False
+) -> list[EngineList]:
+    # Missing replies matter for coverage. Only actual replies establish engine order in fusion.
+    return [
+        EngineList(o.engine, o.payload.results if o.payload else ())
+        for o in outcomes
+        if include_failed or o.payload is not None
+    ]
 
 
 def has_site_results(lists: Sequence[EngineList], site: SiteFilter) -> bool:

@@ -7,7 +7,7 @@ from hearth.answers.evidence.query import words
 from hearth.engine.adapters.official_urls import target
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.search.parsing import site_content_words, site_filter, site_word_match
-from hearth.search.ranker import order_quoted_listings
+from hearth.search.phrases import prefer_phrases
 from hearth.search.result_copies import page_key
 
 _FILING = re.compile(
@@ -189,9 +189,7 @@ def with_primary(
     others = tuple(r for r in response.results if page_key(r.url) != key)
     position = min(slot, options.max_results - 1)
     candidates = (*others[:position], result, *others[position:])
-    results = order_quoted_listings(
-        response.query, candidates, qualifiers=not options.deep and not options.time_range
-    )[: options.max_results]
+    results = prefer_phrases(response.query, candidates)[: options.max_results]
     # The reader receives URLs from the search. Preserve the generated mark without changing
     # the URL, the listing text, or the daemon reply schema.
     if (listings := _PRIMARY_LISTINGS.get()) is not None and result in results:
@@ -215,9 +213,7 @@ def with_companion(
     if primary:
         return with_primary(response, options, extra, slot=1)
     candidates = (*response.results[:1], extra, *response.results[1:])
-    results = order_quoted_listings(
-        response.query, candidates, qualifiers=not options.deep and not options.time_range
-    )[: options.max_results]
+    results = prefer_phrases(response.query, candidates)[: options.max_results]
     return response.model_copy(update={"results": results})
 
 

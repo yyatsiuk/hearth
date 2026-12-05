@@ -1202,11 +1202,11 @@ alternates the lists (`search/comparison.py`).
   script; scripts written without spaces give overlapping character pairs; Latin, Greek and
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.
-- **Off-topic engines** (`search/topic.py`). One listing must match two distinct query stems, or one if the query offers only one.
-  Matching every quoted phrase also qualifies when those phrases supply enough distinct words. Stems use the first five letters of
-  topic words (four NFD base letters or a character pair in unspaced scripts). Transliterated URL words count toward the same threshold.
-  Pages unique to an unsupported list are omitted when another list qualifies. If the other engines are empty, a multiword search labels the unconfirmed listings.
-  Listings showing every quoted phrase in the title, snippet or URL precede partial matches even under a date filter; remaining query words and title evidence order full matches.
+- **Off-topic engines** (`search/topic.py`). An ASCII query keeps a list with one shared topic word. For queries with non-ASCII letters,
+  a listing needs two distinct stems when available, or all quoted phrases with enough distinct words. This can leave out a thin list.
+  Stems use up to five letters of a topic word (at least four NFD base letters or a character pair). Transliterated URL words count.
+  Pages unique to an unsupported list are omitted when another list qualifies. An empty engine beside unconfirmed multilingual listings triggers a warning.
+  Complete quoted phrases, folded across punctuation in the title, snippet or URL, precede partial matches. Both tiers keep their existing order.
 
 ### Deep search
 

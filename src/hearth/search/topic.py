@@ -85,20 +85,20 @@ def skeleton(word: str) -> str:
     return "".join(c for i, c in enumerate(kept) if not i or kept[i - 1] != c)
 
 
-def _address_words(url: str) -> list[str]:
+def _address_words(url: str, *, split_slugs: bool) -> list[str]:
     parts = urlsplit(url)
     host = parts.hostname or ""
     with suppress(UnicodeError):
         host = host.encode("ascii").decode("idna")  # xn-- labels in their own script
     text = f"{host} {unquote(parts.path)} {unquote(parts.query)}".replace("_", " ")
-    return tokens(text.replace("-", " "))
+    return tokens(text.replace("-", " ") if split_slugs else text)
 
 
 class _Words:
     """One result's words: its title, snippet and address."""
 
-    def __init__(self, title: str, snippet: str, url: str) -> None:
-        address = _address_words(url)
+    def __init__(self, title: str, snippet: str, url: str, *, split_slugs: bool) -> None:
+        address = _address_words(url, split_slugs=split_slugs)
         self.words = frozenset(tokens(f"{title} {snippet}")) | frozenset(address)
         self.skeletons = frozenset(s for s in map(skeleton, address) if len(s) >= 3)
 
@@ -117,24 +117,34 @@ def _agree(one: str, other: str) -> bool:
     return size >= 3 and one[:size] == other[:size]
 
 
-def topic_phrases(query: str, terms: Sequence[str]) -> tuple[re.Pattern[str], ...]:
-    return patterns(query, min_words=2 if len(terms) > 1 else 1)
+@dataclass(frozen=True)
+class TopicQuery:
+    terms: tuple[str, ...]
+    strict: bool
+    phrases: tuple[re.Pattern[str], ...]
+
+    @classmethod
+    def from_query(cls, query: str) -> "TopicQuery":
+        terms = content_terms(query)
+        strict = any(c.isalpha() and not c.isascii() for c in query)
+        phrases = patterns(query, min_words=2 if len(terms) > 1 else 1) if strict else ()
+        return cls(terms, strict, phrases)
+
+    def matches(self, title: str, snippet: str, url: str) -> bool:
+        if not self.strict:
+            return shares_topic_word(self.terms, title, snippet, url)
+        if self.phrases and not missing(self.phrases, title, snippet, url):
+            return True
+        # Several inflections of one generic word do not establish a multilingual listing's topic.
+        words = _Words(title, snippet, url, split_slugs=True)
+        stems = {t[:_STEM] for t in self.terms}
+        matched = {t[:_STEM] for t in self.terms if words.share(t)}
+        return bool(matched) and len(matched) >= min(2, len(stems))
 
 
-def matches_topic(
-    terms: Sequence[str], phrases: Sequence[re.Pattern[str]], title: str, snippet: str, url: str
-) -> bool:
-    if phrases and not missing(phrases, title, snippet, url):
-        return True
-    # One generic stem ("Facebook", or the shared stem of реклама / рекламний) kept an
-    # unrelated list. Require two distinct stems in one listing when the query offers two.
-    stems = {t[:_STEM] for t in terms}
-    return bool(stems) and matching_stems(terms, title, snippet, url) >= min(2, len(stems))
-
-
-def matching_stems(terms: Sequence[str], title: str, snippet: str, url: str) -> int:
-    words = _Words(title, snippet, url)
-    return len({t[:_STEM] for t in terms if words.share(t)})
+def shares_topic_word(terms: Sequence[str], title: str, snippet: str, url: str) -> bool:
+    words = _Words(title, snippet, url, split_slugs=False)
+    return any(words.share(term) for term in terms)
 
 
 def _own(item: EngineList) -> Iterable[RawResult]:
@@ -149,14 +159,11 @@ class TopicCheck:
 
 
 def check_topic(query: str, lists: Sequence[EngineList]) -> TopicCheck:
-    terms = content_terms(query)
-    phrases = topic_phrases(query, terms)
-    if not terms and not phrases:
+    topic = TopicQuery.from_query(query)
+    if not topic.terms and not topic.phrases:
         return TopicCheck()
     topical = {
-        item.engine: any(
-            matches_topic(terms, phrases, raw.title, raw.content, raw.url) for raw in results
-        )
+        item.engine: any(topic.matches(raw.title, raw.content, raw.url) for raw in results)
         for item in lists
         if (results := tuple(_own(item)))
     }
@@ -166,7 +173,12 @@ def check_topic(query: str, lists: Sequence[EngineList]) -> TopicCheck:
     # listings, but make that uncertainty visible even if another engine answered empty.
     # A single-word miss already has a precise keyword notice. Make the mixed case
     # explicit when the remaining listings look plausible but another engine gave no rows.
-    if topical and len(topical) < len(lists) and (len(terms) > 1 or phrases):
+    if (
+        topic.strict
+        and topical
+        and len(topical) < len(lists)
+        and (len(topic.terms) > 1 or topic.phrases)
+    ):
         return TopicCheck(warnings=(UNCONFIRMED_TOPIC,))
     return TopicCheck()
 

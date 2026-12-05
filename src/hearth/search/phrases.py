@@ -1,18 +1,37 @@
 """Keep listings that show every requested phrase ahead of partial matches."""
 
 import re
+import unicodedata
 from collections.abc import Sequence
+from itertools import groupby
 from urllib.parse import unquote
 
 from hearth.models import SearchResult
 from hearth.text.words import fold, script_words, unspaced
 
 # Pair the delimiters so a dangling or empty quote cannot consume the next phrase.
-_QUOTED = re.compile(r'"([^"]*)"|“([^”]*)”|«([^»]*)»')
+_PAIRS = ('""', "«»", "„“", "“”", "‘’", "「」", "『』")  # noqa: RUF001 - literal quote pairs
+_QUOTED = re.compile("|".join(f"{left}([^{right}]*){right}" for left, right in _PAIRS))
 
 
-def outside_quotes(query: str) -> str:
-    return re.sub(r"(?<!\S)-\S+", " ", _QUOTED.sub(" ", query))
+def has_quoted_pair(text: str) -> bool:
+    return _QUOTED.search(text) is not None
+
+
+def _separator(char: str) -> bool:
+    return char.isspace() or unicodedata.category(char).startswith("P")
+
+
+def _fold_phrase(text: str) -> str:
+    text = fold(text)
+    parts = []
+    end = 0
+    for separator, chars in groupby(text, _separator):
+        part = "".join(chars)
+        start, end = end, end + len(part)
+        # Keep leading/trailing punctuation literal, including the # in a quoted "C#".
+        parts.append(" " if separator and start and end < len(text) else part)
+    return " ".join("".join(parts).split())
 
 
 def patterns(query: str, *, min_words: int = 1) -> tuple[re.Pattern[str], ...]:
@@ -20,7 +39,7 @@ def patterns(query: str, *, min_words: int = 1) -> tuple[re.Pattern[str], ...]:
     for match in _QUOTED.finditer(query):
         if match.start() and query[match.start() - 1] == "-":
             continue
-        text = " ".join(fold("".join(match.groups(default=""))).split())
+        text = _fold_phrase("".join(match.groups(default="")))
         if text:
             texts.append(text)
     if (
@@ -38,10 +57,9 @@ def patterns(query: str, *, min_words: int = 1) -> tuple[re.Pattern[str], ...]:
 
 
 def missing(phrases: Sequence[re.Pattern[str]], title: str, snippet: str, url: str) -> bool:
-    url = unquote(url)
-    # Slugs regularly spell spaces with hyphens or underscores. Keep the literal URL too.
-    fields = (title, snippet, url, re.sub("[-_]", " ", url))
-    folded = tuple(" ".join(fold(field).split()) for field in fields)
+    fields = (title, snippet, unquote(url))
+    # Keep literal field matches too, e.g. a query ending in "#" inside a longer title.
+    folded = tuple(_fold_phrase(field) for field in fields) + tuple(fold(field) for field in fields)
     return any(not any(p.search(field) for field in folded) for p in phrases)
 
 

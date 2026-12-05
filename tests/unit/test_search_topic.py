@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import httpx
+import pytest
 from starlette.requests import Request
 
 from hearth.answers.evidence.compose import render as render_evidence
@@ -151,7 +152,7 @@ async def test_only_off_topic_pages_are_left_out_and_shared_pages_stay_in_place(
     ]
     assert response.results[0].engines == ("naver", "yahoo")
     assert response.warnings == (
-        "7 results from yahoo were left out: too little topic evidence in their listings.",
+        "7 results from yahoo were left out: none shared a topic word with the query.",
         "Only 2 results remained. Try a lang value, or fewer or different words.",
     )
     assert "Try a different lang value," in with_lang.warnings[1]
@@ -161,7 +162,7 @@ async def test_only_off_topic_pages_are_left_out_and_shared_pages_stay_in_place(
     with replying("mcp", "search"):
         mcp_text = render_search(response, 1000)
     assert (
-        "Warning: 7 results from yahoo were left out: too little topic evidence in their listings."
+        "Warning: 7 results from yahoo were left out: none shared a topic word with the query."
         in cli_text
     )
     assert (
@@ -244,7 +245,7 @@ async def test_degraded_warning_agrees_with_engine_health() -> None:
         rendered = render_search(response)
     assert rendered.startswith("WARNING:")
     assert (
-        "Warning: 7 results from yahoo were left out: too little topic evidence in their listings."
+        "Warning: 7 results from yahoo were left out: none shared a topic word with the query."
         in rendered
     )
     assert (
@@ -524,3 +525,66 @@ def test_one_transliterated_generic_word_is_still_one_stem() -> None:
     weak = engine_list("weak", [{"title": "Agency", "url": "https://ads.example/reklama"}])
     strong = engine_list("strong", [{"title": "Кабінет для реклами", "url": "https://s.example/"}])
     assert off_topic_engines(query, [weak, strong]) == {"weak"}
+
+
+@pytest.mark.parametrize("quotes", ['""', "«»", "„“", "“”", "‘’", "「」", "『』"])  # noqa: RUF001
+async def test_punctuation_and_quote_pairs(quotes: str) -> None:
+    client = _mock_client(
+        {
+            "a": [
+                {"title": "Solar panels and machine tools", "url": "https://a.example/miss"},
+                {
+                    "title": "Solar-power plants",
+                    "content": "machine … learning",
+                    "url": "https://a.example/hit",
+                },
+            ]
+        }
+    )
+    try:
+        q = f"{quotes[0]}solar power{quotes[1]} {quotes[0]}machine learning{quotes[1]}"
+        result = await client.search(q, SearchOptions(engines="a", max_results=1))
+    finally:
+        await client.close()
+    assert result.results[0].url.endswith("/hit")
+
+
+def test_ascii_keeps_the_single_word_check_and_original_url_tokens() -> None:
+    lists = [
+        engine_list("guide", [{"title": "Battery", "url": "https://guide.example/"}]),
+        engine_list("alias", [{"title": "Photos", "url": "https://news.example/city-battery"}]),
+        engine_list("full", [{"title": "Battery capacity", "url": "https://full.example/"}]),
+    ]
+    assert off_topic_engines("battery capacity", lists) == {"alias"}
+
+
+async def test_transport_timeout_and_unconfirmed_list_warn_together() -> None:
+    def backend(request: httpx.Request) -> httpx.Response:
+        if request.url.params["engines"] == "a":
+            raise httpx.ReadTimeout("engine timed out", request=request)
+        return httpx.Response(
+            200, json={"results": [{"title": "Facebook", "url": "https://social.example/"}]}
+        )
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    try:
+        response = await client.search("кабінет реклами Facebook", SearchOptions(engines="a,b"))
+    finally:
+        await client.close()
+    assert "No engine returned a listing that confirms the topic" in render_search(response)
+
+
+async def test_phrase_separator_next_to_a_combining_mark() -> None:
+    client = _mock_client(
+        {
+            "a": [
+                {"title": "सूची", "url": "https://a.example/miss"},
+                {"title": "बैटरी, क्षमता", "url": "https://a.example/hit"},
+            ]
+        }
+    )
+    try:
+        result = await client.search('"बैटरी क्षमता"', SearchOptions(engines="a", max_results=1))
+    finally:
+        await client.close()
+    assert result.results[0].url.endswith("/hit")

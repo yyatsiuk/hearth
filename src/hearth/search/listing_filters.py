@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
 from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
+from hearth.search.phrases import patterns
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, split
 from hearth.temporal import search_dates, stated_period
 
@@ -120,6 +121,7 @@ def window_notes(
     window: TimeRange,
     *,
     today: date | None = None,
+    query: str = "",
 ) -> tuple[str, ...]:
     """Count the final reply, including any dated publisher record added after search."""
     end = today or datetime.now(UTC).date()
@@ -127,7 +129,7 @@ def window_notes(
     undated, unread, failed = (labels.count(label) for label in (UNDATED, UNREAD, FAILED))
     inside = len(shown) - undated - unread - failed
     # A quoted match can precede a dated partial match. Only describe the actual order.
-    follows = not undated or "" not in labels[labels.index(UNDATED) :]
+    follows = not undated or not patterns(query) or "" not in labels[labels.index(UNDATED) :]
     notes = _window_notes(inside, undated, outside, window_start(window, end), end, follows=follows)
     if unread:
         noun = "page was" if unread == 1 else "pages were"
@@ -179,7 +181,7 @@ def final_filter_notes(response: SearchResponse, options: SearchOptions) -> Sear
             0,
             0,
         )
-        notes = window_notes(response.results, dropped, window, today=day)
+        notes = window_notes(response.results, dropped, window, today=day, query=response.query)
         warnings = response.warnings
         response = response.model_copy(
             update={"warnings": (*warnings[:position], *notes, *warnings[position:])}

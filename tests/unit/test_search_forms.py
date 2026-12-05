@@ -109,3 +109,24 @@ async def test_two_distinct_pages_survive_a_locale_shaped_department_path() -> N
     finally:
         await client.close()
     assert [r.url for r in reply.results] == [row["url"] for row in rows]
+
+
+async def test_failed_first_form_does_not_promote_its_engine_in_a_tie() -> None:
+    def backend(req: httpx.Request) -> httpx.Response:
+        engine = req.url.params["engines"]
+        scoped = req.url.params["q"] != QUERY
+        if scoped and engine == "one":
+            return httpx.Response(503)
+        rows = (
+            [{"url": f"https://{HOST}/{engine}", "title": QUERY}]
+            if scoped == (engine == "two")
+            else []
+        )
+        return httpx.Response(200, json={"results": rows})
+
+    client = SearxngClient(transport=httpx.MockTransport(backend))
+    try:
+        reply = await client.search(QUERY, SearchOptions(engines="one,two", site=HOST))
+    finally:
+        await client.close()
+    assert [r.url for r in reply.results] == [f"https://{HOST}/two", f"https://{HOST}/one"]

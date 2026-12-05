@@ -7,19 +7,17 @@ order. Pure functions of their input.
 """
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from hearth.models import SearchResult
 from hearth.search.features import PageText, listing_features, page_features, query_terms
 from hearth.search.freshness import prefer_period
 from hearth.search.fusion import FusedResult
-from hearth.search.phrases import missing, outside_quotes, patterns
-from hearth.search.topic import content_terms, matching_stems
+from hearth.search.phrases import missing, patterns
 from hearth.search.trees import ModelPayload, TreeModel
 
 logger = logging.getLogger(__name__)
@@ -101,41 +99,14 @@ def rank(
     read = pages or {}
     ordered = _base_rank(query, fused, requested, failed, read, model)
     ordered = prefer_period(query, ordered, read)
-    # Once pages were read, preserve their evidence within each mandatory phrase tier.
-    key = _phrase_key(query, qualifiers=not read)
-    return tuple(sorted(ordered, key=lambda row: key(row.result))) if key else ordered
-
-
-def order_quoted_listings(
-    query: str, rows: tuple[SearchResult, ...], *, qualifiers: bool
-) -> tuple[SearchResult, ...]:
-    key = _phrase_key(query, qualifiers=qualifiers)
-    return tuple(sorted(rows, key=key)) if key else rows
-
-
-def _phrase_key(
-    query: str, *, qualifiers: bool
-) -> Callable[[SearchResult], tuple[bool, int, int, bool]] | None:
     phrases = patterns(query)
     if not phrases:
-        return None
-    terms = content_terms(outside_quotes(query)) if qualifiers else ()
-
-    def priority(row: SearchResult) -> tuple[bool, int, int, bool]:
-        fields = (row.title, row.snippet, row.url)
-        partial = missing(phrases, *fields)
-        if partial or not terms:
-            return partial, 0, 0, False
-        # "Lithium batteries" alone gives no evidence of the requested recycling process.
-        # Break equal coverage by the subject named in the title before incidental mentions.
-        return (
-            False,
-            -matching_stems(terms, *fields),
-            -matching_stems(terms, row.title, "", ""),
-            missing(phrases, row.title, "", ""),
+        return ordered
+    return tuple(
+        sorted(
+            ordered, key=lambda f: missing(phrases, f.result.title, f.result.snippet, f.result.url)
         )
-
-    return priority
+    )
 
 
 def _base_rank(

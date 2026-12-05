@@ -35,9 +35,7 @@ RU_METER = {"title": "Аккумуляторы для ноутбука", "url": 
             QUERY,
             {
                 "a": [GUIDE],
-                "b": [
-                    {"title": "Battery capacity manual", "url": GUIDE["url"] + "?ref=another.test"}
-                ],
+                "b": [{"title": "Battery manual", "url": GUIDE["url"] + "?ref=another.test"}],
                 "yandex": [],
             },
             {"yandex": "timeout"},
@@ -50,9 +48,7 @@ RU_METER = {"title": "Аккумуляторы для ноутбука", "url": 
             QUERY,
             {
                 "a": [GUIDE],
-                "b": [
-                    {"title": "Battery capacity manual", "url": "https://manual.example:8000/guide"}
-                ],
+                "b": [{"title": "Battery manual", "url": "https://manual.example:8000/guide"}],
                 "yandex": [],
             },
             {"yandex": "timeout"},

@@ -113,8 +113,8 @@ def _budget_notes(response: SearchResponse, shown: tuple[SearchResult, ...]) -> 
     notes = response.warnings
     if response.window_check is not None and len(shown) != len(response.results):
         window, day, dropped, _ = response.window_check
-        old = window_notes(response.results, dropped, window, today=day)
-        fresh = window_notes(shown, dropped, window, today=day)
+        old = window_notes(response.results, dropped, window, today=day, query=response.query)
+        fresh = window_notes(shown, dropped, window, today=day, query=response.query)
         notes = tuple(line for w in notes for line in (fresh if w in old else (w,)))
     return (
         *(w[:300] for w in notes[:10]),

@@ -224,7 +224,7 @@ def test_a_publisher_record_cannot_displace_the_only_complete_phrase_match() -> 
         query='"drive motor" recall',
         results=(SearchResult(url="https://example.org/recall", title="Drive motor recall"),),
     )
-    for title in ("Recall campaigns", "Drive motor"):
+    for title, leads in (("Recall campaigns", False), ("Drive motor", True)):
         extra = SearchResult(url="https://agency.example/campaign", title=title)
         response = with_primary(original, SearchOptions(max_results=1), extra)
-        assert response.results == original.results
+        assert response.results[0].url == (extra.url if leads else original.results[0].url)

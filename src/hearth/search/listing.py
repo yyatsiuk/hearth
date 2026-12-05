@@ -30,7 +30,7 @@ from hearth.search.parsing import SiteFilter, has_search_syntax, site_content_wo
 from hearth.search.phrases import prefer_phrases
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
-from hearth.search.topic import UNCONFIRMED_TOPIC, keep_on_topic
+from hearth.search.topic import UNCONFIRMED_TOPIC, content_terms, keep_on_topic, shares_topic_word
 from hearth.search.trees import TreeModel
 
 
@@ -115,8 +115,11 @@ class Listing:
         additional: tuple[EngineOutcome, ...] = (),
         disabled: tuple[str, ...] = (),
     ) -> SearchResponse:
-        lists, extra = engine_lists(outcomes), engine_lists(additional)
-        topic = topicality(query, lists, extra)
+        topic = topicality(
+            query,
+            engine_lists(outcomes, include_failed=True),
+            engine_lists(additional, include_failed=True),
+        )
         off_topic = topic.off_topic
         health, failed = form_health(
             outcomes,
@@ -128,7 +131,13 @@ class Listing:
         active_site = site_filter(query, options.site)
         terms = site_content_words(query) if options.site else frozenset()
         all_fused, model = self._fused(
-            lists, extra, active_site, requested, failed, disabled, terms
+            engine_lists(outcomes),
+            engine_lists(additional),
+            active_site,
+            requested,
+            failed,
+            disabled,
+            terms,
         )
         fused, dropped = _on_site(all_fused, active_site)
         ordered, omitted, unread, reads = await self._ordered(
@@ -159,7 +168,7 @@ class Listing:
             window_check=(*window_check, len(dropped_note) + len(topic.warnings))
             if window_check
             else None,
-            topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
+            topic_notes=_off_topic_notes(query, omitted, requested, len(ordered), options),
         )
 
     def _fused(
@@ -354,6 +363,7 @@ def _join_names(names: Sequence[str]) -> str:
 
 
 def _off_topic_notes(
+    query: str,
     omitted: Sequence[FusedResult],
     requested: Sequence[str],
     remaining: int,
@@ -368,7 +378,16 @@ def _off_topic_notes(
     noun = "1 result" if count == 1 else f"{count} results"
     verb = "was" if count == 1 else "were"
     source = f" from {_join_names(engines)}" if engines else ""
-    notes = [f"{noun}{source} {verb} left out: too little topic evidence in their listings."]
+    terms = content_terms(query)
+    weak_match = any(
+        shares_topic_word(terms, f.result.title, f.result.snippet, f.result.url) for f in omitted
+    )
+    reason = (
+        "too little topic evidence in their listings"
+        if weak_match
+        else "none shared a topic word with the query"
+    )
+    notes = [f"{noun}{source} {verb} left out: {reason}."]
     if remaining < 3:
         step = (
             "Try a different lang value, or fewer or different words."
