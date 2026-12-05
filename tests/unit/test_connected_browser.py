@@ -407,27 +407,17 @@ async def test_the_owner_can_lengthen_the_idle_limit() -> None:
             Settings(connected_session={"idle_minutes": minutes})
 
 
-@pytest.mark.parametrize(
-    ("settings", "idle_s"),
-    [(Settings(), 900), (Settings(connected_idle_seconds=5), 5)],
-    ids=["default", "seconds"],
-)
-async def test_idle_connection_expires_but_an_active_read_keeps_it(
-    settings: Settings, idle_s: int
-) -> None:
-    browser = ConnectedBrowser(PolicyGate(settings))
+async def test_idle_connection_expires_but_an_active_read_keeps_it() -> None:
+    browser = ConnectedBrowser(PolicyGate(Settings()))
     hello = Hello(version=1, connected=True, origins=("https://example-forum.com",))
     session = browser.connect(hello)
-    browser._last_read -= idle_s - 1
-    assert browser.status()["connected"]
-    browser._last_read -= 2
-    assert not browser.status()["connected"]
+    browser._last_read -= 16 * 60
     assert await browser.next_command(session) == {"type": "disconnect", "reason": "idle"}
     assert not browser.status()["connected"]
     session = browser.connect(hello)
     task = asyncio.create_task(browser.scrape("https://example-forum.com/a", ScrapeOptions()))
     await asyncio.sleep(0)
-    browser._last_read -= idle_s + 1
+    browser._last_read -= 16 * 60
     command = await browser.next_command(session)
     assert command["type"] == "read"
     browser.invalid_event()

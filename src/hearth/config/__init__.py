@@ -503,8 +503,6 @@ class Settings(BaseSettings):
     connected_any_site: AnySiteSettings = AnySiteSettings()
     connected_keepalive: ConnectedKeepaliveSettings = ConnectedKeepaliveSettings()
     connected_session: ConnectedSessionSettings = ConnectedSessionSettings()
-    # Older clients reject unknown keys inside connected_session but ignore top-level keys.
-    connected_idle_seconds: int | None = Field(default=None, ge=1, le=86400, strict=True)
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
     crawl: CrawlSettings = CrawlSettings()
