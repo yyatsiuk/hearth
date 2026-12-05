@@ -83,6 +83,7 @@ class Refusing(Engine):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self.browser_reader.read = self.render  # type: ignore[method-assign]
+        self.page_recovery.copies.read = self.read_copy  # type: ignore[method-assign]
         self.copies: list[str] = []
 
     async def render(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
@@ -91,7 +92,7 @@ class Refusing(Engine):
         await asyncio.sleep(0.05 if url == FIRST else 0.4)
         return ScrapeResult(refused(url))
 
-    async def _recover(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
+    async def read_copy(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
         if failed.document.status == "blocked":  # the copy routes run for a refusal only
             self.copies.append(url)
             await asyncio.sleep(0.2 if url == FIRST else 2.0)
@@ -182,7 +183,7 @@ async def test_queued_batch_row_ends_when_another_address_is_refused(
             assert not cached
             await wait_for_host()
 
-        async def _recover(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
+        async def read_copy(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
             if url == SECOND:
                 assert cached
                 await wait_for_host()
@@ -210,7 +211,7 @@ async def test_blocked_batch_page_keeps_its_refusal_at_the_single_read_limit(
     monkeypatch.setattr("hearth.daemon.batch.BATCH_LIMIT_S", batch_limit)
 
     class SlowCopy(Refusing):
-        async def _recover(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
+        async def read_copy(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
             await asyncio.sleep(1)
             return failed
 

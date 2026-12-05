@@ -188,7 +188,7 @@ async def test_browser_recovery_precedes_copy_and_thin_can_fall_through(
             calls.append("ordinary")
             return ScrapeResult(wall())
 
-        async def _recover(self, url, options, deadline, failed):
+        async def read_copy(self, url, options, deadline, failed):
             calls.append("copy")
             assert failed.document.status == "blocked"
             return failed
@@ -209,6 +209,7 @@ async def test_browser_recovery_precedes_copy_and_thin_can_fall_through(
     monkeypatch.setattr(controller, "read_with_artifact", read)
     settings = Settings()
     async with Reader(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
+        monkeypatch.setattr(engine.page_recovery.copies, "read", engine.read_copy)
         result = await engine.scrape(URL, ScrapeOptions(fresh=True, browser_recovery=True))
     assert result.status == "blocked"
     assert calls == ["ordinary", "browser recovery", "copy"]

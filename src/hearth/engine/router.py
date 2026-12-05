@@ -32,42 +32,36 @@ from hearth.egress.selection import selected_route_name
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import native_view
 from hearth.engine.adapters.cooldown import EndpointCooldown
-from hearth.engine.adapters.fetch import FetchContext
+from hearth.engine.adapters.fetch import FetchContext, no_browser
 from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
-from hearth.engine.archive import routes as recovery
+from hearth.engine.archive.reader import CopyReader
 from hearth.engine.browser.attachments import PendingAttachments
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.passes import HOME_PASSES, PassStore
 from hearth.engine.browser.reader import BrowserReader
-from hearth.engine.challenge.controller import (
-    BrowserRecovery,
-    failed_recovery,
-    same_with_recovery,
-    with_failed_recovery,
-)
+from hearth.engine.challenge.controller import BrowserRecovery, failed_recovery, same_with_recovery
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.detect.checks import archived_check, passable
 from hearth.engine.detect.verdict import stale_page_verdict
 from hearth.engine.direct import api_data
-from hearth.engine.direct.client import DirectClient, RawResource
+from hearth.engine.direct.client import DirectClient
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder import outcomes
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.ladder.page_recovery import PageRecovery
 from hearth.engine.ladder.public import PublicLadder
 from hearth.engine.ladder.recent_checks import RecentChecks, recent_checks
 from hearth.engine.ladder.recent_failures import RecentFailures
 from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
-from hearth.engine.ladder.signed_in import MET_CHECK, BulkAfterCheck, after_check, noted
+from hearth.engine.ladder.signed_in import BulkAfterCheck, after_check, noted
 from hearth.engine.result import ScrapeResult
-from hearth.engine.table.read import (
-    needs_source,
-)
+from hearth.engine.table.read import needs_source
 from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
 from hearth.models import Document, ScrapeOptions
 from hearth.output.warning_text import marked_incomplete
@@ -75,31 +69,20 @@ from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.reading.focus import PDF_SEARCH, current_focus, table_export, table_url
-from hearth.reading.request_budget import (
-    RequestBudget,
-    request_deadline,
-)
+from hearth.reading.request_budget import RequestBudget
 from hearth.reading.steps import finish_read, note_pacing, read_steps, timed
 from hearth.reading.timing import ReadTiming
 from hearth.registry import before_snapshot, observe_session
 from hearth.request_context import (
     copies_allowed,
-    copy_host_scope,
     current_job,
     glancing,
     original_redirect,
-    standing_in,
 )
 from hearth.shopping import mark_remote_shopping
 from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
-# Time kept back from a copy route so the original result can still be returned.
-RECOVERY_MARGIN_S = 0.5
-
-
-async def _no_browser(url: str) -> RawResource:
-    raise ValueError("Copy lookups are JSON APIs read directly, never through the browser")
 
 
 def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
@@ -205,6 +188,23 @@ class Engine:
             table_slots=self._table_slots,
         )
 
+        copies = CopyReader(
+            settings=self.settings,
+            gate=self.gate,
+            direct=self.direct,
+            endpoints=self.endpoints,
+            public=self.public,
+        )
+        self.page_recovery = PageRecovery(
+            public=self.public,
+            copies=copies,
+            challenge=self._recovery,
+            checks=self._checks,
+            gate=self.gate,
+            passes=self.passes,
+            unlock_available=self.unlock_available,
+        )
+
     async def __aenter__(self) -> Engine:
         return self
 
@@ -240,7 +240,7 @@ class Engine:
             target.label,
             self.direct,
             self.gate,
-            _no_browser,
+            no_browser,
             self.settings,
             time.monotonic() + CHANGES_BUDGET_S,
             self.endpoints,
@@ -505,7 +505,7 @@ class Engine:
                     reused
                     if cached.tier == "fallback"
                     or (cached.block and cached.block.kind == "verification_widget")
-                    else await self._signed_in_or_copy(
+                    else await self.page_recovery.cached(
                         url, options, budget.deadline, reused, retry_on_block
                     )
                 )
@@ -518,7 +518,7 @@ class Engine:
                 return replace(reused, document=noted(document, recovered.note))
             result = recovered
         else:
-            result = recent_answer or await self._page_or_copy(
+            result = recent_answer or await self.page_recovery.live(
                 url, options, budget.deadline, retry_on_block, cache_options
             )
             if recent_answer is not None or result.remembered_recovery:
@@ -611,22 +611,6 @@ class Engine:
                 cached = None
         return cache_options, cached
 
-    async def _recent_recovery(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        retry_on_block: bool,
-        *,
-        refused: Document | None = None,
-    ) -> Document | None:
-        if not retry_on_block or not options.browser_recovery or options.screenshots:
-            return None
-        match = self._checks.failed_recovery(url, options, self.gate, refused=refused)
-        if match is None:
-            return None
-        answer, checked_at = match
-        return None if await self.passes.newer_than(url, checked_at) else answer
-
     async def _cached_native(
         self, url: str, options: ScrapeOptions, doc: Document | None
     ) -> bytes | None:
@@ -648,276 +632,3 @@ class Engine:
             await self.cache.put(url, stored_options, doc, source=_view_input(result, doc))
         else:
             await self.cache.put(url, stored_options, doc)
-
-    async def _page_or_copy(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        retry_on_block: bool,
-        cache_options: ScrapeOptions,
-    ) -> ScrapeResult:
-        """The ladder, then an open or archived copy when the page is blocked or gone."""
-        if (failure := await self._recent_recovery(url, cache_options, retry_on_block)) is not None:
-            return ScrapeResult(failure, remembered_recovery=True)
-        try:
-            async with watching(url, options):
-                with reader_phase("ordinary"):
-                    result = await self.public.read(url, options, deadline, retry_on_block)
-        except (HostCooldown, EgressUnavailable, SiblingRefused, asyncio.CancelledError):
-            raise
-        except Exception as exc:
-            # A host that no longer resolves is a gone page; other failures stay errors.
-            message = str(exc).splitlines()[0] if str(exc) else "timeout"
-            failed = ScrapeResult(outcomes.error(url, message))
-            if network_kind(message) != "dns":
-                # The person's own browser may answer where the site ended this reader's
-                # connection; connected_browser/after_check.py decides which failures.
-                answered = await timed(
-                    "owner", self._signed_in(url, options, deadline, failed, retry_on_block)
-                )
-                if answered.replaced is not None:
-                    return answered
-                raise
-            recovered = await timed("copy", self._recover(url, options, deadline, failed))
-            if recovered is failed:
-                raise
-            return recovered
-        outcomes.retain_batch_refusal(result.document, url, retry_on_block, self.unlock_available)
-        if result.document.status == "blocked" and result.document.block:
-            public = outcomes.hint(
-                reddit.explain_block(result.document), url, retry_on_block, self.unlock_available
-            )
-            failure = await self._recent_recovery(
-                url, cache_options, retry_on_block, refused=public
-            )
-            if failure is not None:
-                return replace(result, document=failure, remembered_recovery=True)
-            # An interactive puzzle is a terminal observation. Leave every control untouched.
-            if result.document.block.kind == "verification_widget":
-                return replace(result, stop_recovery=True)
-        async with watching(url, options) if not result.document.ok else nullcontext():
-            return await self._after_public(url, options, deadline, result, retry_on_block)
-
-    async def _after_public(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        result: ScrapeResult,
-        retry_on_block: bool,
-    ) -> ScrapeResult:
-        # A site the person listed for his own browser goes there first. Recovery needs no
-        # person, but he listed the site because the public readers fail on it, and trying
-        # recovery first cost about 7 s of each Amazon read before the connected read began
-        # (2026-11-20). An unlisted site, or a profile that is not connected, goes on as before.
-        result = await timed(
-            "owner", self._signed_in(url, options, deadline, result, retry_on_block)
-        )
-        if result.replaced is not None or result.document.ok:
-            return result
-        # A public HTTP refusal ends the public reader's reads of the origin. An independent
-        # copy can still answer.
-        if not refused_public_http(result.document):
-            result = await timed("recovery", self._recover_browser(result, options, deadline))
-            if result.stop_recovery or result.document.ok:
-                return result
-        copied = await timed("copy", self._recover(url, options, deadline, result))
-        return result if copied is result else replace(copied, note=result.note)
-
-    async def _signed_in_or_copy(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        failed: ScrapeResult,
-        retry_on_block: bool,
-    ) -> ScrapeResult:
-        """For a remembered block: the person's own browser for a site he listed; then (or
-        when it does not answer) an open or archived copy. The site is not asked again, so
-        browser recovery has no part here."""
-        checked = await timed(
-            "owner", self._signed_in(url, options, deadline, failed, retry_on_block)
-        )
-        if checked.replaced is not None:
-            return checked
-        copied = await timed("copy", self._recover(url, options, deadline, failed))
-        # Only a copy answers here; anything else leaves the remembered result as it was.
-        return replace(copied, note=checked.note) if copied.document.ok else checked
-
-    async def _signed_in(
-        self,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
-        failed: ScrapeResult,
-        retry_on_block: bool,
-    ) -> ScrapeResult:
-        read = after_check.get()
-        # Only the caller's single scrape or an opted-in bulk page may use the profile.
-        bulk = isinstance(read, BulkAfterCheck)
-        if (
-            read is None
-            or not retry_on_block
-            or current_job.get() != ("batch" if bulk else "scrape")
-            or (glancing.get() and (not bulk or standing_in.get() is None))
-            or (not bulk and standing_in.get() is not None)
-            or not copies_allowed.get()
-        ):
-            return failed
-        outcome = await read(url, options, failed.document, deadline)
-        if outcome is None:
-            return failed
-        if outcome.warning == MET_CHECK:
-            self._checks.remember(url, failed.document)
-            record_refusal(failed.document)
-        if outcome.document is None:
-            return replace(failed, note=outcome)
-        attempts = failed.document.diagnostics.attempts + outcome.document.diagnostics.attempts
-        answered = outcome.document.model_copy(
-            update={
-                "diagnostics": outcome.document.diagnostics.model_copy(
-                    update={"attempts": attempts}
-                )
-            }
-        )
-        # Its snapshot is the person's page and is not replayed or cached.
-        return ScrapeResult(answered, replaced=failed.document)
-
-    async def _recover_browser(
-        self, result: ScrapeResult, options: ScrapeOptions, deadline: float
-    ) -> ScrapeResult:
-        document = result.document
-        original_block = document.block.kind if document.block else None
-        try:
-            with reader_phase("browser_recovery", original_block):
-                recovered = await self._recovery.recover(
-                    document, options, deadline, keep_s=self._copy_time(document)
-                )
-        except Exception as error:
-            egress = error if isinstance(error, EgressUnavailable) else None
-            details = egress.diagnostics if egress else {}
-            log.warning(
-                {
-                    "operation": "diagnostic",
-                    "event": "egress_unavailable" if egress else "browser_recovery_failed",
-                    "reader_phase": "browser_recovery",
-                    "host": urlsplit(document.url).hostname,
-                    "route": egress.route if egress else None,
-                    "cause": type(error).__name__,
-                    "original_block": original_block,
-                    "retained_original": True,
-                    **details,
-                }
-            )
-            preserved = with_failed_recovery(
-                document,
-                {
-                    "recovery_failure_phase": str(details.get("inspection_phase", "attempt")),
-                    "recovery_inspection_error_class": type(error).__name__,
-                },
-            )
-            return replace(result, document=preserved, stop_recovery=True)
-        if recovered is None:
-            return result
-        if recovered.retained_original:
-            return replace(result, document=recovered.document)
-        return ScrapeResult(recovered.document, snapshot=recovered.snapshot)
-
-    def _copy_time(self, failed: Document) -> float:
-        """The time a copy route needs after the recovery browser, when one can follow.
-
-        A refusal is certain and a copy is cheap: a Broadway Direct read spent its recovery's
-        whole limit on a check that never cleared and had no time left for one (2026-11-26).
-        """
-        settings = self.settings.recovery
-        if (
-            current_job.get() in {"crawl", "eval"}
-            or not copies_allowed.get()
-            or not recovery.eligible(failed, settings)
-            or not recovery.secret_free(failed.url)
-        ):
-            return 0.0
-        return settings.min_time_s + RECOVERY_MARGIN_S
-
-    async def _recover(
-        self, url: str, options: ScrapeOptions, deadline: float, failed: ScrapeResult
-    ) -> ScrapeResult:
-        """Read an open or archived copy instead; any failure of the route keeps `failed`."""
-        settings = self.settings.recovery
-        # A crawl mirrors the live site and an eval measures the reader: copies mislead both.
-        # A deep search reads pages only to order them, within seconds, and marks them.
-        if (
-            current_job.get() in {"crawl", "eval"}
-            or not copies_allowed.get()
-            or not recovery.eligible(failed.document, settings)
-        ):
-            return failed
-        admission = await self.gate.allows(url)
-        # A host rule against second attempts or fallbacks covers copies from elsewhere too.
-        if not (admission.allowed and admission.retry_on_block and admission.fallback):
-            return failed
-        if not await self._may_disclose(url, failed.document):
-            return failed
-        # One budget: a copy is read inside the read's own deadline, and not started when
-        # too little of it is left (docs/DESIGN.md section 5, One budget).
-        ends = request_deadline(deadline) - RECOVERY_MARGIN_S
-        if ends - time.monotonic() < settings.min_time_s:
-            return replace(failed, document=recovery.skipped(failed.document))
-        context = FetchContext(
-            url, self.direct, self.gate, _no_browser, self.settings, ends, self.endpoints
-        )
-
-        async def lookup(endpoint: str) -> bytes:
-            return (await context.fetch(endpoint)).body
-
-        async def read(copy_url: str) -> Document:
-            verdict = await self.gate.allows(copy_url)
-            if not verdict.allowed:
-                raise PermissionError(verdict.reason or "Denied by policy")
-            return (await self.public.read(copy_url, options, ends, False)).document
-
-        refused_urls = (
-            (url, failed.document.final_url) if refused_public_http(failed.document) else ()
-        )
-        excluded_hosts = frozenset(
-            host.rstrip(".").removeprefix("www.")
-            for origin in refused_urls
-            if (host := urlsplit(origin).hostname)
-        )
-        try:
-            with copy_host_scope(excluded_hosts):
-                async with asyncio.timeout_at(ends):
-                    found = await recovery.recover(url, failed.document, lookup, read, settings)
-        except TimeoutError:
-            log.info("No copy was read before the deadline")
-            return failed
-        # The copy's snapshot cannot replay as the original page, so no artifacts travel.
-        return failed if found is None else ScrapeResult(found)
-
-    async def _may_disclose(self, url: str, failed: Document) -> bool:
-        """Whether `url` may be sent to OpenAlex or the Internet Archive.
-
-        The same rule as the paid fallback: only public addresses, judged by the production
-        gate (a test double without that judgement never discloses). A host that no longer
-        resolves cannot be shown public, so its name must be one the public web could hold.
-        """
-        if not recovery.secret_free(url):
-            return False
-        judge = getattr(self.gate, "allows_fallback", None)
-        if judge is None:
-            return False
-        if recovery.gone_by_dns(failed):
-            return recovery.public_name(urlsplit(url).hostname or "")
-        # A redirect target can impose a stricter disclosure policy than the requested URL.
-        if (
-            refused_public_http(failed)
-            and failed.final_url != url
-            and (
-                not recovery.secret_free(failed.final_url)
-                or not (await judge(failed.final_url)).allowed
-            )
-        ):
-            return False
-        verdict: Admission = await judge(url)
-        return verdict.allowed

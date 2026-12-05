@@ -47,7 +47,7 @@ Production modules may import their own layer and lower layers.
 | `config/egress.py`, `config/fallback.py`, `config/credentials.py` | Route and fallback settings and shared provider credential lookup |
 | `config/private_database.py` | Owner-only creation of SQLite databases and their sidecars |
 | `config/connected_browser/` | Per-site read limits, protected-host rules and the reviewed shop catalog, including `protected.toml` and `shops.toml` |
-| `src/hearth/engine/router.py` | Engine composition, cache and recovery workflow |
+| `src/hearth/engine/router.py` | Engine composition and the cached-or-live read workflow |
 | `engine/result.py` | A scrape’s document, captured inputs and recovery state |
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |
 | `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
@@ -57,6 +57,7 @@ Production modules may import their own layer and lower layers.
 | `engine/impersonate/` | Optional HTTP client for a blocked typed document |
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |
+| `engine/archive/reader.py` | Admits copy lookups and reads an eligible copy within the original deadline |
 | `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
 | `engine/snapshot/cdp_reply.py`, `engine/snapshot/numbers.py` | CDP reply transport and numeric node readings shared by capture and settle |
 | `engine/snapshot/dom.py` | Pure operations on snapshot nodes, including text extraction, flattening and revealable content |
@@ -94,6 +95,7 @@ Production modules may import their own layer and lower layers.
 | `text/dates.py`, `text/words.py` | Date parsing and word tokenization shared by readers and answers |
 | `structured/fields.py`, `shape.py`, `dates.py`, `json_terms.py` | Select named values, fields, dates and records from typed data |
 | `egress/errors.py` | Route errors and classification of failures reported by the network and browser |
+| `engine/ladder/page_recovery.py` | Chooses owner, challenge and copy reads for live or cached pages and reuses recent recovery results |
 | `engine/ladder/public.py` | Public fetch ladder for video, adapters, direct HTTP and rendered pages |
 | `engine/ladder/outcomes.py` | Error and refusal documents, route timing, unlock advice and batch retention |
 | `engine/ladder/recent_checks.py`, `signed_in.py` | Remembered checks and the contract for a connected read after a public check |

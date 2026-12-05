@@ -37,7 +37,7 @@ class Reader(ScriptedPublicEngine):
             )
         )
 
-    async def _recover_browser(self, result, options, deadline):
+    async def recover_page(self, result, options, deadline):
         self.calls += 1
         return ScrapeResult(
             result.document.model_copy(
@@ -51,9 +51,10 @@ class Reader(ScriptedPublicEngine):
         )
 
 
-async def test_normal_scrape_invokes_browser_recovery():
+async def test_normal_scrape_invokes_browser_recovery(monkeypatch):
     settings = Settings()
     async with Reader(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
+        monkeypatch.setattr(engine.page_recovery, "_recover_browser", engine.recover_page)
         document = await engine.scrape(URL, ScrapeOptions(fresh=True))
     assert document.ok and document.markdown == "# Requested article"
     assert document.tier == "browser_recovery"
@@ -201,7 +202,7 @@ async def test_skipped_recovery_keeps_original_snapshot():
     )
     snapshot = PageSnapshot(URL, URL, Node("html"), http_status=403)
     async with Engine(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
-        result = await engine._recover_browser(
+        result = await engine.page_recovery._recover_browser(
             ScrapeResult(blocked, snapshot),
             ScrapeOptions(browser_recovery=True),
             time.monotonic() + 1,

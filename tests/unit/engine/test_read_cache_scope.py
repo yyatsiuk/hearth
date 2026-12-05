@@ -202,7 +202,6 @@ async def test_unfinished_final_tier_is_not_remembered_as_a_completed_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def no_copy(
-        self: Engine,
         url: str,
         options: ScrapeOptions,
         deadline: float,
@@ -213,7 +212,6 @@ async def test_unfinished_final_tier_is_not_remembered_as_a_completed_failure(
         diagnostics = Diagnostics(warnings=("browser_recovery_failed",))
         return ScrapeResult(result.document.model_copy(update={"diagnostics": diagnostics}))
 
-    monkeypatch.setattr(Reader, "_after_public", no_copy)
     settings = Settings()
     provider = Provider()
     async with Reader(
@@ -222,6 +220,7 @@ async def test_unfinished_final_tier_is_not_remembered_as_a_completed_failure(
         fallback=provider,
         cache=NullCache(),
     ) as engine:
+        monkeypatch.setattr(engine.page_recovery, "_after_public", no_copy)
         options = ScrapeOptions(browser_recovery=True, fallback=True)
         first = await engine.scrape(engine.final, options.model_copy(update={"timeout_s": 5}))
         assert "fallback_skipped_deadline" in first.diagnostics.warnings

@@ -87,6 +87,10 @@ class Slow(ScriptedPublicEngine):
     reads = 0
     reaches_site = True
 
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self.page_recovery._signed_in = self.signed_in  # type: ignore[method-assign]
+
     async def read_public(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
         assert url == URL
         self.reads += 1
@@ -97,7 +101,7 @@ class Slow(ScriptedPublicEngine):
             budget.timing.site.stop()
         raise TimeoutError
 
-    async def _signed_in(self, url, options, deadline, failed, retry_on_block):  # type: ignore[no-untyped-def]
+    async def signed_in(self, url, options, deadline, failed, retry_on_block):  # type: ignore[no-untyped-def]
         return failed
 
 
