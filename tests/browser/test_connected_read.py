@@ -40,7 +40,7 @@ from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.tools.requests import ScrapeRequest
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.connected]
 
 ARTICLE = b"""<!doctype html><title>Signed-in engineering note</title>
 <nav>Unrelated navigation</nav><main><h1>Engineering note</h1><div id="article">Loading</div>

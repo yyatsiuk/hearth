@@ -315,9 +315,10 @@ async def test_a_route_that_runs_out_of_time_returns_the_original_result(
         PAGE,
         Services(captures={PAGE: RECENT}),
         browser,
-        timeout_s=2.0,
-        recovery=RecoverySettings(min_time_s=1.0),
+        timeout_s=0.75,
+        recovery=RecoverySettings(min_time_s=0.05),
     )
+    assert browser.calls == [PAGE, _snapshot()]  # The copy actually started before expiring.
     # Not a timeout error: the blocked page is still the answer.
     assert result.status == "blocked" and result.block == CHALLENGE
 
@@ -329,10 +330,11 @@ async def test_a_copy_that_cannot_fit_in_the_deadline_is_not_started(
 ) -> None:
     # One budget (docs/DESIGN.md section 5): the routes run inside the read's own deadline,
     # with or without a caller's limit. Shrink the ordinary default to keep this short.
-    monkeypatch.setattr(ScrapeOptions, "budget_s", property(lambda self: 2.0))
+    if not explicit:
+        monkeypatch.setattr(ScrapeOptions, "budget_s", property(lambda self: 0.85))
     browser = FakeBrowser(
         {PAGE: _doc(PAGE, "blocked", CHALLENGE), _snapshot(): _doc(_snapshot(), markdown=BODY)},
-        delay={PAGE: 1.8, _snapshot(): 1.0},
+        delay={PAGE: 0.2, _snapshot(): 1.0},
     )
     services = Services(captures={PAGE: RECENT})
     started = asyncio.get_running_loop().time()
@@ -341,10 +343,10 @@ async def test_a_copy_that_cannot_fit_in_the_deadline_is_not_started(
         PAGE,
         services,
         browser,
-        timeout_s=2.0 if explicit else None,
-        recovery=RecoverySettings(min_time_s=1.0),
+        timeout_s=0.85 if explicit else None,
+        recovery=RecoverySettings(min_time_s=0.25),
     )
-    assert asyncio.get_running_loop().time() - started < 2.2
+    assert asyncio.get_running_loop().time() - started < 1.05
     assert result.status == "blocked" and browser.calls == [PAGE] and not services.requests
     assert "copy_skipped_deadline" in result.diagnostics.warnings
     assert "Not tried in the time left: an open or archived copy." in render_document(result)

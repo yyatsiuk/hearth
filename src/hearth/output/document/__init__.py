@@ -45,7 +45,7 @@ def _read_instead(doc: Document) -> str | None:
     return None
 
 
-def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> list[str]:
+def _source_lines(doc: Document, query: str | None) -> list[str]:
     lines = [_cached_line(doc, query)] if doc.ok and doc.cached else []
     lines.append(f"URL: {_line(doc.url)}")
     instead = _read_instead(doc)
@@ -74,7 +74,11 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
     route = "Network route: " + _line(doc.diagnostics.egress)
     if routes:
         route += "; also " + ", ".join(_line(name) for name in routes)
-    lines.append(route)
+    return [*lines, route]
+
+
+def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> list[str]:
+    lines = _source_lines(doc, query)
     if not doc.ok:
         lines.extend(_failure(doc, outline=outline))
         if doc.block and doc.block.kind == "not_rendered":
@@ -91,7 +95,7 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
     label = "INCOMPLETE" if UNFILLED_VALUES in doc.diagnostics.warnings else "ok"
     status = f"Status: {label} · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
     lines.append(status + _status_routes(doc))
-    dates = document_dates(doc, header=not sizing())
+    dates = document_dates(doc)
     if dates:
         parts = [value.label for value in dates]
         if (

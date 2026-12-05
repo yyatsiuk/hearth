@@ -8,7 +8,14 @@ from hearth.engine.detect.verdict import LOADING_TEXT
 from hearth.engine.snapshot.page import Node
 from hearth.output.warning_text import INCOMPLETE
 
-__all__ = ["EMPTY_RESULT", "INCOMPLETE", "PENDING_MAIN", "missing_content", "visible"]
+__all__ = [
+    "EMPTY_RESULT",
+    "INCOMPLETE",
+    "PENDING_MAIN",
+    "missing_content",
+    "promises_text",
+    "visible",
+]
 
 # A standalone empty result is provisional while the main frame is receiving its data.
 EMPTY_RESULT = (
@@ -44,6 +51,24 @@ _SCOPE = {
 }
 _CHROME = {"navigation", "banner", "contentinfo", "dialog", "complementary", "alertdialog"}
 _SLOT_ATTRS = ("id", "class", "data-test", "data-testid", "data-module-type")
+
+
+_COUNT = re.compile(r"(?:\(|\[)\s*(\d[\d,]*)\s*(?:\)|\])(?=\s|$)")
+_COLLECTION = r"(?:reviews|comments|answers|questions|items|results|entries)"
+_AFTER_COLLECTION = re.compile(
+    rf"\b{_COLLECTION}\s*[:\u2013\u2014-]?\s*(\d[\d,]*|zero|none)\b", re.I
+)
+_BEFORE_COLLECTION = re.compile(rf"\b(\d[\d,]*|no|zero)\s+(?:[\w-]+\s+)?{_COLLECTION}\b", re.I)
+
+
+def promises_text(name: str) -> bool:
+    # A section marked empty promises no body; mixed counts may still include content.
+    counts = (
+        _COUNT.findall(name) + _AFTER_COLLECTION.findall(name) + _BEFORE_COLLECTION.findall(name)
+    )
+    return not counts or any(
+        value.casefold().strip("0,") not in {"", "zero", "no", "none"} for value in counts
+    )
 
 
 def visible(root: Node) -> Iterator[Node]:

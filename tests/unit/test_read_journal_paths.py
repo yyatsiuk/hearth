@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -62,6 +62,13 @@ def rows() -> list[dict[str, Any]]:
     return [json.loads(line) for line in lines]
 
 
+@pytest.fixture(scope="module")
+def site() -> Iterator[str]:
+    # Share only the loopback listener. Cache, journal and daemon belong to each case.
+    with fixture_site() as origin:
+        yield origin
+
+
 @pytest.mark.parametrize(
     ("case", "count", "searches"),
     [
@@ -77,56 +84,65 @@ def rows() -> list[dict[str, Any]]:
     ],
 )
 async def test_page_count_and_initiating_tool(
-    case: str, count: int, searches: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    case: str, count: int, searches: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site: str
 ) -> None:
     tool = "evidence" if case == "named_evidence" else case
     monkeypatch.setenv("HEARTH_ENGINE", "tests.support.http_engine:HttpEngine")
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
-    with fixture_site() as site:
-        urls = [site, site + "guide", site + "api"]
+    now = asyncio.get_running_loop().time()
 
-        async def listing(
-            self: SearxngClient, query: str, *args: Any, **kwargs: Any
-        ) -> SearchResponse:
-            # Only replace the engine listing. SearxngClient attaches the pages itself.
-            return SearchResponse(
-                query=query, results=tuple(SearchResult(url=u, title=MARKER) for u in urls)
-            )
+    async def advance(delay: float) -> None:
+        nonlocal now
+        now += delay
+        await asyncio.sleep(0)
 
-        async def plans(folder: Path, settings: Settings) -> list[sync.Plan]:
-            return [sync.Plan(Dependency("pypi", "fixture", "1"), ((site + "guide", False),))]
+    monkeypatch.setattr(
+        daemon,
+        "PolicyGate",
+        lambda settings: PolicyGate(settings, clock=lambda: now, sleep=advance),
+    )
+    urls = [site, site + "guide", site + "api"]
 
-        monkeypatch.setattr(SearxngClient, "_search", listing)
-        monkeypatch.setattr(sync, "plan", plans)
-        arguments = {
-            "scrape": {"url": site},
-            "batch_scrape": {"urls": urls},
-            "named_evidence": {"question": MARKER, "urls": urls[:2], "pages": 2},
-            "evidence": {"question": MARKER, "pages": 2},
-            "search": {"query": MARKER, "scrape_top": 2},
-            "batch_search": {"queries": [MARKER, MARKER + " second"], "scrape_top": 1},
-            "map": {"url": site},
-            "crawl": {"url": site, "out_dir": "crawl", "limit": 3, "max_depth": 1},
-            "library_sync": {"project": str(tmp_path), "pages_each": 2},
-        }
-        headers = {"Accept": BATCH_REPLY_MEDIA} if tool == "batch_scrape" else {}
-        async with client(settings) as http:
-            response = await http.post(
-                f"/v1/reply/tools/{tool}",
-                json={"cwd": str(tmp_path), "source": "mcp", "arguments": arguments[case]},
-                headers=headers,
-            )
-            response.raise_for_status()
-            reply = json.loads(response.text.splitlines()[-1]) if headers else response.json()
-            assert not reply["failed"] and not reply["tool_error"], reply
-        journal = rows()
-        assert [(r["host"], r["status"]) for r in journal if "host" in r] == [
-            ("127.0.0.1", "ok")
-        ] * count
-        assert [(r["results"], r["status"]) for r in journal if "results" in r] == (
-            [(3, "ok")] * searches
+    async def listing(self: SearxngClient, query: str, *args: Any, **kwargs: Any) -> SearchResponse:
+        # Only replace the engine listing. SearxngClient attaches the pages itself.
+        return SearchResponse(
+            query=query, results=tuple(SearchResult(url=u, title=MARKER) for u in urls)
         )
-        assert all((r["tool"], r["surface"]) == (tool, "mcp") for r in journal)
+
+    async def plans(folder: Path, settings: Settings) -> list[sync.Plan]:
+        return [sync.Plan(Dependency("pypi", "fixture", "1"), ((site + "guide", False),))]
+
+    monkeypatch.setattr(SearxngClient, "_search", listing)
+    monkeypatch.setattr(sync, "plan", plans)
+    arguments = {
+        "scrape": {"url": site},
+        "batch_scrape": {"urls": urls},
+        "named_evidence": {"question": MARKER, "urls": urls[:2], "pages": 2},
+        "evidence": {"question": MARKER, "pages": 2},
+        "search": {"query": MARKER, "scrape_top": 2},
+        "batch_search": {"queries": [MARKER, MARKER + " second"], "scrape_top": 1},
+        "map": {"url": site},
+        "crawl": {"url": site, "out_dir": "crawl", "limit": 3, "max_depth": 1},
+        "library_sync": {"project": str(tmp_path), "pages_each": 2},
+    }
+    headers = {"Accept": BATCH_REPLY_MEDIA} if tool == "batch_scrape" else {}
+    async with client(settings) as http:
+        response = await http.post(
+            f"/v1/reply/tools/{tool}",
+            json={"cwd": str(tmp_path), "source": "mcp", "arguments": arguments[case]},
+            headers=headers,
+        )
+        response.raise_for_status()
+        reply = json.loads(response.text.splitlines()[-1]) if headers else response.json()
+        assert not reply["failed"] and not reply["tool_error"], reply
+    journal = rows()
+    assert [(r["host"], r["status"]) for r in journal if "host" in r] == [
+        ("127.0.0.1", "ok")
+    ] * count
+    assert [(r["results"], r["status"]) for r in journal if "results" in r] == (
+        [(3, "ok")] * searches
+    )
+    assert all((r["tool"], r["surface"]) == (tool, "mcp") for r in journal)
 
 
 async def test_raw_legacy_scrape_records_only_hosts_even_on_a_redirect(
