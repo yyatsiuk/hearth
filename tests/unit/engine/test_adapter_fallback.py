@@ -1,8 +1,11 @@
 """An adapter endpoint that fails for its own reasons must not hide a page the browser reads."""
 
+import asyncio
 import base64
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -12,6 +15,7 @@ from hearth.engine.direct.client import DirectClient
 from hearth.engine.result import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.render import render_document
+from hearth.policy.host_pause import HostCooldown
 from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import NullCache, SchemeGate
 
@@ -140,6 +144,25 @@ async def test_browser_machinery_failure_reports_the_adapter_failure(
         result = await engine.scrape(ISSUE)
     assert result.status == "blocked" and result.tier == "adapter"
     assert result.block and result.block.kind == "rate_limited"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [asyncio.CancelledError(), HostCooldown("github.com", 60)],
+    ids=["cancel", "cooldown"],
+)
+async def test_page_read_after_endpoint_failure_propagates_interruptions(
+    monkeypatch: pytest.MonkeyPatch, failure: BaseException
+) -> None:
+    gate = SchemeGate()
+    transport = _api(lambda _: httpx.Response(503))
+    async with Engine(
+        cache=NullCache(), gate=gate, direct=DirectClient(gate, transport=transport)
+    ) as engine:
+        install_browser_read(monkeypatch, engine, AsyncMock(side_effect=failure))
+        with pytest.raises(type(failure)) as raised:
+            await engine.public.read(ISSUE, ScrapeOptions(), time.monotonic() + 10, True)
+    assert raised.value is failure
 
 
 @pytest.mark.parametrize("status", [404, 410])
