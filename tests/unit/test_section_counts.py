@@ -156,14 +156,27 @@ def test_query_matching_table_cells_returns_the_whole_page() -> None:
     assert "Nothing matched the query." in render_document(doc, query="garnet tulip orchard")
 
 
+def test_whole_page_does_not_confirm_an_answer_to_a_contact_question() -> None:
+    text = "This page contains a short example for use in manuals."
+    doc = page(URL, text=text).model_copy(update={"stats": DocStats(words=10)})
+    query = "Who wrote this page and how can a reader contact the author?"
+    reply = render_document(doc, query=query)
+    assert (
+        "Showing the whole document (10 words). "
+        "No passage stood out, and the page fits the passage budget."
+    ) in reply
+    body = BODY.search(reply)
+    assert body and body[2] == text
+
+
 def test_whole_posting_can_answer_with_different_words_or_exceed_the_budget() -> None:
     text = "**Job posting**\n- **Pay** 42 coins\n\n*Posting facts from this page's own record.*"
     doc = page(URL, text=text)
-    assert "The page matches the query and fits the passage budget." in render_document(
+    reply = render_document(doc, len(text) - 1, query="pay")
+    assert text in reply and "No single passage stood out." in reply
+    assert "No passage stood out, and the page fits the passage budget." in render_document(
         doc, len(text), query="salary"
     )
-    reply = render_document(doc, len(text) - 1, query="pay")
-    assert text in reply and "The query matched this text." in reply
 
 
 def test_whole_match_can_lack_a_literal_query_word() -> None:
@@ -172,7 +185,7 @@ def test_whole_match_can_lack_a_literal_query_word() -> None:
         ("charcoal <svg><metadata>satellite</metadata></svg>", "charcoal satellite"),
     ):
         reply = render_document(page(URL, text=text), query=query)
-        assert "The page matches the query and fits the passage budget." in reply
+        assert "No passage stood out, and the page fits the passage budget." in reply
 
 
 def test_legacy_spreadsheet_preview_is_not_called_a_whole_workbook() -> None:
