@@ -74,6 +74,7 @@ class ReadTiming:
     def __init__(self, *, call_deadline: float | None = None) -> None:
         self.call_deadline = call_deadline
         self.page_timeout: Timeout | None = None
+        self.remembered_page_limit = False
         self.retained_document: Document | None = None
         self.retain_refusal: Callable[[Document], None] | None = None
         self.started_at = time.monotonic()
@@ -90,6 +91,14 @@ class ReadTiming:
         self.seen: str | None = None
         self._host_admission: tuple[float, float] | None = None
         self._wait_starts: list[float] = []
+
+    @property
+    def reached_page_limit(self) -> bool:
+        return (
+            self.remembered_page_limit
+            or self.seen is not None
+            or (self.page_timeout is not None and self.page_timeout.expired())
+        )
 
     @contextmanager
     def host_admission(self, url: str) -> Iterator[float | None]:

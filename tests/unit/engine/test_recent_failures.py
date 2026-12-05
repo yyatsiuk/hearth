@@ -13,6 +13,8 @@ from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.reading.request_budget import current_budget
 from hearth.request_context import request_scope
+from hearth.search.deep import read_pages
+from hearth.search.snippet_parts import UNREAD
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.public_ladder import ScriptedPublicEngine
 
@@ -150,3 +152,18 @@ def test_the_age_of_a_remembered_failure_is_in_seconds() -> None:
         }
     )
     assert "(remembered, 40 s old; fresh=true or a longer timeout" in render_document(document)
+
+
+async def test_window_reuse_remembers_why_a_read_timed_out() -> None:
+    class Exhausted(Slow):
+        async def read_public(self, url, options, deadline, retry_on_block):
+            budget = current_budget.get()
+            assert budget is not None
+            budget.timing.seen = "no_response"
+            return await super().read_public(url, options, deadline, retry_on_block)
+
+    async with Exhausted(Settings(), cache=NullCache(), gate=SchemeGate(), passes=None) as engine:
+        first = await read_pages(engine, [URL], 10, verify_dates=True)
+        again = await read_pages(engine, [URL], 10, verify_dates=True)
+        assert engine.reads == 1 and again.documents[URL].cached
+        assert first.date_gaps == again.date_gaps == {URL: UNREAD}

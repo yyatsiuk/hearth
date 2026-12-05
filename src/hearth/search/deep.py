@@ -107,7 +107,7 @@ def _collected(
             if _timed_out(document):
                 # Navigation stops early to reserve capture time; the page timer can still
                 # be live when the browser reports what it saw at that cutoff.
-                if timing.seen is not None or timing.unrequested() is not None:
+                if timing.reached_page_limit or timing.unrequested() is not None:
                     date_gaps[url] = UNREAD
                 gaps[url] = _deadline_gap(timing)
             elif document.block and document.block.kind in _PASSING_BLOCKS:
