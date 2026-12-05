@@ -89,3 +89,7 @@ def test_an_incomplete_field_is_not_a_release_date() -> None:
         reading("/release/3.4", "Widget 3.4", "\n" * (1800 - len(text)) + text + " (other build)")
         == []
     )
+
+
+def test_identical_heading_and_title_still_need_the_permalink_version() -> None:
+    assert reading("/release/v3.5", "Widget 3.4", "# Widget 3.4\nRelease date: 2025-02-03") == []

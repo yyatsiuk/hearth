@@ -208,6 +208,28 @@ def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     return document_dates(doc)
 
 
+def _without_event_datelines(doc: Document) -> Document:
+    # Stripping markup can turn an event clock into a plain "Published: <date>" line.
+    # Exclude its occurrences only from the date reader; keep independently stated dates.
+    if not (fields := doc.meta.get("event_datelines")):
+        return doc
+    remaining = fields.splitlines()
+    lines = []
+    for line in doc.markdown.splitlines(keepends=True):
+        plain = " ".join(line.replace("**", "").strip().split())
+        if plain in remaining:
+            remaining.remove(plain)
+            lines.append("\n")
+        else:
+            lines.append(line)
+    return doc.model_copy(
+        update={
+            "markdown": "".join(lines),
+            "meta": {k: v for k, v in doc.meta.items() if k != "event_datelines"},
+        }
+    )
+
+
 def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     if not doc.ok:
         return ()
@@ -215,6 +237,7 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
         dates := saved_dates(saved)
     ) is not None:
         return dates
+    doc = _without_event_datelines(doc)
     footer = None
     if doc.content_type == "html":
         text, footer = date_context(
@@ -292,6 +315,7 @@ def page_timestamp(doc: Document, key: str) -> When | None:
         root = False
     update = key == "modified_time"
     read_day = on_read_day(when, doc.fetched_at)
+    doc = _without_event_datelines(doc)
     if update and read_day and _DATELINES.body_confirms_revision(doc, when.day):
         return when
     if root and navigation_sections(doc.markdown):

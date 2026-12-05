@@ -209,7 +209,7 @@ def test_unnamed_related_region_and_document_footer_do_not_share_an_owner() -> N
 
 
 def test_article_header_time_has_a_visible_local_day() -> None:
-    clock = '<time datetime="2025-06-06T23:00:00Z">June 6, 2025</time>'
+    clock = '<time class="published" datetime="2025-06-06T23:00:00Z">June 6, 2025</time>'
     assert labels(
         page("<article><header>" + TITLE + clock + "</header>" + BODY + "</article>")
     ) == ["Published: 2025-06-06"]
@@ -267,10 +267,10 @@ def test_nested_card_clock_in_a_metadata_panel_is_not_a_page_revision() -> None:
 
 
 def test_linked_record_binds_its_sibling_date_fields() -> None:
-    def record(identifier: str, prefix: str = "Index") -> list[str]:
-        url = "https://records.example/notices/ab-2025-123"
+    def record(identifier: str, prefix: str = "Index", key: str = "AB-2025-123") -> list[str]:
+        url = "https://records.example/notices/" + key.lower()
         html = (
-            "<title>Index - AB-2025-123</title><h1>Notice</h1>"
+            f"<title>Index - {key}</title><h1>Notice</h1>"
             + BODY
             + f'<div><strong>Registry entry:</strong><br><a href="/id">{identifier}</a><br>'
             + f"<strong>{prefix} Published Date:</strong><br><span>June 6, 2025</span><br>"
@@ -282,6 +282,7 @@ def test_linked_record_binds_its_sibling_date_fields() -> None:
     assert record("AB-2025-123") == ["Published: 2025-06-06", "Updated: 2025-07-07"]
     assert record("AB-2025-12") == []
     assert record("AB-2025-123", "Another registry") == []
+    assert record("123", key="123") == []
 
 
 @pytest.mark.parametrize(
@@ -323,4 +324,39 @@ def test_a_lone_card_heading_must_name_the_document() -> None:
 def test_foreign_day_in_a_writer_block_cannot_date_the_story(credit: str) -> None:
     assert not labels(
         page("<article>" + TITLE + '<div class="author">' + credit + "</div>" + BODY + "</article>")
+    )
+
+
+@pytest.mark.parametrize("day", ["June 6, 2035", "June 6, 1985"])
+def test_implausible_visible_days_do_not_enter_the_page_metadata(day: str) -> None:
+    doc = page(
+        "<article>" + TITLE + BYLINE.replace("Sunday, July 12, 2026", day) + BODY + "</article>"
+    )
+    assert "visible_published" not in doc.meta
+
+
+def test_unlabelled_day_in_post_metadata_has_no_writer_credit() -> None:
+    assert not labels(
+        page(
+            "<article>"
+            + TITLE
+            + '<div class="post-meta">Annual Conference<br>March 12, 2024</div>'
+            + BODY
+            + "</article>"
+        )
+    )
+
+
+def test_duplicate_matching_headings_make_the_byline_ambiguous() -> None:
+    assert not labels(
+        page(
+            "<main><article>"
+            + TITLE
+            + BYLINE
+            + BODY
+            + "</article><article>"
+            + TITLE
+            + BODY
+            + "</article></main>"
+        )
     )

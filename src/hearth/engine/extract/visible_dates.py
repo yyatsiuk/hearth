@@ -8,6 +8,14 @@ from datetime import date
 from itertools import pairwise
 from urllib.parse import urlsplit
 
+from hearth.engine.extract.article_time import (
+    INLINE_LABEL_TAGS,
+    clock_kind,
+    clock_label,
+    event_clock,
+    label_kind,
+    split_clock_text,
+)
 from hearth.engine.snapshot.dom import text_content
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.temporal import stated_period
@@ -82,7 +90,7 @@ def _day(text: str, lang: str = "") -> str:
     return period.label if period and len(period.label) >= 7 else ""
 
 
-def _near_heading(heading: Node, parents: tuple[Node, ...]) -> Iterator[Node]:
+def _near_heading(heading: Node, parents: tuple[Node, ...]) -> Iterator[tuple[Node, Node]]:
     # Cross a wrapper only while its last/first rendered child is still the title.
     for offset in (-1, 1):
         item = heading
@@ -96,16 +104,24 @@ def _near_heading(heading: Node, parents: tuple[Node, ...]) -> Iterator[Node]:
             adjacent = index + offset
             if 0 <= adjacent < len(siblings):
                 block = siblings[adjacent]
+                article_header = parent.tag == "header" and any(a.tag == "article" for a in parents)
+                if article_header and offset == 1:
+                    # Inline label fragments can stand between the heading and its clock.
+                    for sibling in siblings[adjacent:]:
+                        if sibling.tag == "time":
+                            if label_kind(clock_label(sibling, parent)):
+                                block = sibling
+                            break
+                        if sibling.tag not in INLINE_LABEL_TAGS or any(
+                            n.tag == "time" for n, _ in _elements(sibling)
+                        ):
+                            break
                 if not _skip(block) and (
                     _BYLINE.search(_names(block))
                     or parent.tag == "hgroup"
-                    or (
-                        block.tag == "time"
-                        and parent.tag == "header"
-                        and any(a.tag == "article" for a in parents)
-                    )
+                    or (article_header and any(n.tag == "time" for n, _ in _elements(block)))
                 ):
-                    yield block
+                    yield block, parent
                 break
             if parent.tag in {"article", "section", "main", "body"}:
                 break
@@ -123,7 +139,22 @@ def _writer_credit(text: str) -> bool:
     )
 
 
-def _byline(block: Node, lang: str) -> Iterator[tuple[str, str]]:
+def _time_field(node: Node, parent: Node, lang: str) -> Iterator[tuple[str, str]]:
+    text = " ".join(_shown_parts(node))
+    inside, value = split_clock_text(text)
+    before = clock_label(node, parent)
+    label = inside or before
+    if not (day := _clock_day(node, lang, value)):
+        return
+    if event_clock(node, parent, before + " " + text):
+        # Markdown loses the event marker. Remember just the conflicting labelled line.
+        if label_kind(label):
+            yield "event_datelines", " ".join(filter(None, (before, text)))
+    elif kind := clock_kind(node, parent, label):
+        yield kind, day
+
+
+def _byline(block: Node, parent: Node, lang: str) -> Iterator[tuple[str, str]]:
     parts = list(_shown_parts(block))
     if sum(map(len, parts)) > 300:
         return
@@ -131,25 +162,26 @@ def _byline(block: Node, lang: str) -> Iterator[tuple[str, str]]:
     if any(n.tag in _HEADINGS | {"article", "section"} for n, _ in _elements(block)):
         return
     typed = {"datePublished": "published", "dateModified": "updated"}
-    if block.tag == "time" and block.attrs.get("datetime"):
-        kind = typed.get(block.attrs.get("itemprop", "datePublished"))
-        if kind and (day := _clock_day(block, _language((block,), lang))):
-            yield kind, day
-        return
     for node, parents in _elements(block):
         if any(n.tag == "a" or "itemscope" in n.attrs for n in (*parents, node)):
             continue
-        prop = node.attrs.get("itemprop")
-        if prop or node.tag == "time":
-            classes = node.attrs.get("class", "").split()
-            kind = typed.get(prop or "") or ("updated" if "dt-updated" in classes else "")
-            if kind and (day := _clock_day(node, _language((*parents, node), lang))):
-                yield kind, day
+        if node.tag == "time":
+            container = parents[-1] if parents else parent
+            yield from _time_field(node, container, _language((*parents, node), lang))
+            continue
+        kind = typed.get(node.attrs.get("itemprop", ""), "")
+        if kind and any(child.tag == "time" for child, _ in _elements(node)):
+            continue  # The enclosed clock's own event markers must be checked first.
+        if kind and (day := _clock_day(node, _language((*parents, node), lang))):
+            yield kind, day
     # An unlabelled day belongs to the article only in the writer credit, not in
     # a generic post header that might give the dates of the subject or an event.
     if not re.search(r"(?:^|[ _-])(?:byline|author)(?:$|[ _-])", _names(block), re.I):
         return
-    if any(n.attrs.get("itemprop") or "itemscope" in n.attrs for n, _ in _elements(block)):
+    if any(
+        n.tag == "time" or n.attrs.get("itemprop") or "itemscope" in n.attrs
+        for n, _ in _elements(block)
+    ):
         return
     if (
         len(parts) == 2
@@ -164,8 +196,8 @@ def _byline(block: Node, lang: str) -> Iterator[tuple[str, str]]:
                 yield "published", day
 
 
-def _clock_day(node: Node, lang: str) -> str:
-    day = _day(" ".join(_shown_parts(node)), lang)
+def _clock_day(node: Node, lang: str, text: str | None = None) -> str:
+    day = _day(" ".join(_shown_parts(node)) if text is None else text, lang)
     # Timestamps in UTC and visible local days may straddle midnight. A larger
     # difference is evidence against the numeric interpretation.
     if (
@@ -338,8 +370,8 @@ def visible_dates(snapshot: PageSnapshot) -> dict[str, str]:
             found.extend(_document_fields(node, title))
     if len(headings) == 1:
         heading, ancestors = headings[0]
-        for neighbor in _near_heading(heading, ancestors):
-            found.extend(_byline(neighbor, lang))
+        for neighbor, parent in _near_heading(heading, ancestors):
+            found.extend(_byline(neighbor, parent, lang))
         for panel, parents in panels:
             # A field on another section, card or article belongs to that record.
             scopes = [n for n in parents if n.tag in {"article", "main", "section"}]
@@ -356,4 +388,6 @@ def visible_dates(snapshot: PageSnapshot) -> dict[str, str]:
             day = values.pop()
             if (stamp := parse_when(day)) and plausible(stamp, snapshot.captured_at):
                 result["visible_" + kind] = day
+    if events := [line for key, line in found if key == "event_datelines"]:
+        result["event_datelines"] = "\n".join(events)
     return result
