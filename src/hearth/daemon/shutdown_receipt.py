@@ -18,7 +18,7 @@ def _header(identity: Identity) -> bytes:
 @contextmanager
 def publish(path: Path, identity: Identity) -> Iterator[None]:
     # Each daemon publishes a different inode at the same path. A waiter keeps its
-    # descriptor across replacement. Like the lock, one small file remains per install.
+    # descriptor across replacement. Like the lock, one small file remains per home.
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
@@ -38,8 +38,6 @@ def publish(path: Path, identity: Identity) -> Iterator[None]:
 
 
 def follow(stack: ExitStack, path: Path, identity: Identity | None) -> BinaryIO | None:
-    if identity is None:
-        return None
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         stream = stack.enter_context(os.fdopen(fd, "rb"))
@@ -48,4 +46,5 @@ def follow(stack: ExitStack, path: Path, identity: Identity | None) -> BinaryIO 
             raise OSError("Invalid daemon shutdown receipt")
     except FileNotFoundError:
         return None  # A daemon from before the receipt still speaks the same protocol.
-    return stream if stream.readline(100) == _header(identity) else None
+    header = stream.readline(100)
+    return stream if identity is None or header == _header(identity) else None

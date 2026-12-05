@@ -44,7 +44,7 @@ def _write(path: Path, body: bytes, mode: int = 0o600) -> None:
 
 
 def stage_path(paths: DaemonPaths) -> Path:
-    return paths.home / "browser" / _digest(str(paths.socket).encode())[:12]
+    return paths.home / "browser" / _digest(str(paths.install_socket).encode())[:12]
 
 
 def installation_state(paths: DaemonPaths) -> str:
