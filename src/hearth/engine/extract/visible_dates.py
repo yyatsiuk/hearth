@@ -61,12 +61,12 @@ def _text(node: Node) -> str:
     return " ".join(text_content(node).split())
 
 
-def _shown_parts(node: Node) -> Iterator[str]:
-    if not _skip(node):
+def _shown_parts(node: Node, *, skip_links: bool = False) -> Iterator[str]:
+    if not _skip(node) and not (skip_links and node.tag == "a"):
         if node.rect and node.text.strip():
             yield " ".join(node.text.split())
         for child in node.children:
-            yield from _shown_parts(child)
+            yield from _shown_parts(child, skip_links=skip_links)
 
 
 def _day(text: str, lang: str = "") -> str:
@@ -112,6 +112,17 @@ def _near_heading(heading: Node, parents: tuple[Node, ...]) -> Iterator[Node]:
             item = parent
 
 
+def _writer_credit(text: str) -> bool:
+    name = text.partition(",")[0].split()
+    if not 1 <= len(name) <= 6:
+        return False
+    return (
+        (name[0].casefold() == "by" and len(name) > 1)
+        or name[-1].casefold() in {"team", "staff", "editors"}
+        or all(word[0].isupper() for word in name)
+    )
+
+
 def _byline(block: Node, lang: str) -> Iterator[tuple[str, str]]:
     parts = list(_shown_parts(block))
     if sum(map(len, parts)) > 300:
@@ -140,10 +151,15 @@ def _byline(block: Node, lang: str) -> Iterator[tuple[str, str]]:
         return
     if any(n.attrs.get("itemprop") or "itemscope" in n.attrs for n, _ in _elements(block)):
         return
-    if len(parts) == 2 and (day := _day(parts[-1], lang)) and not _day(parts[0], lang):
+    if (
+        len(parts) == 2
+        and _writer_credit(parts[0])
+        and not any(n.tag == "a" for n, _ in _elements(block))
+        and (day := _day(parts[-1], lang))
+    ):
         yield "published", day
     elif parts and parts[0].casefold() == "written by":
-        for part in parts:
+        for part in _shown_parts(block, skip_links=True):
             if (match := _CLOCK.fullmatch(part)) and (day := _day(match[1], lang)):
                 yield "published", day
 

@@ -310,3 +310,17 @@ def test_numeric_revision_needs_the_language_of_the_clock() -> None:
 
 def test_a_lone_card_heading_must_name_the_document() -> None:
     assert not labels(page("<article><h2>Another article</h2>" + BYLINE + BODY + "</article>"))
+
+
+@pytest.mark.parametrize(
+    "credit",
+    [
+        "Member since<br>June 6, 2025",
+        '<a href="/other">Another Story</a><a href="/other">June 6, 2025</a>',
+        'Written by <a href="/other">on 6 June 2025 at 05:22 PM EST.</a>',
+    ],
+)
+def test_foreign_day_in_a_writer_block_cannot_date_the_story(credit: str) -> None:
+    assert not labels(
+        page("<article>" + TITLE + '<div class="author">' + credit + "</div>" + BODY + "</article>")
+    )
