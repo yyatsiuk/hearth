@@ -1192,8 +1192,8 @@ alternates the lists (`search/comparison.py`).
 
 - **Language.** An explicit `lang` goes to every engine. Otherwise ASCII uses the engine default and non-ASCII uses `all`,
   except that DuckDuckGo Web receives a locale through Accept-Language when the letters support one.
-  Ukrainian requires ї, є or ґ, or both і and и. Russian requires ы, э or ё. Conflicting letters, Belarusian ў and lone ъ or і leave the locale undecided.
-  Greek, Hebrew, Hangul, Kana (including words with ー) and the Arabic alphabet also supply a locale. Han alone and Urdu- or Persian-specific letters do not.
+  Ukrainian requires ї, є or ґ, or both і and и. Russian requires two distinct letters from ы, э, ё and ъ. Conflicting letters, Belarusian ў and lone ъ or і leave the locale undecided.
+  Greek, Hebrew, Hangul, Kana (including words with ー) and Arabic text containing ة also supply a locale. Han alone and Urdu- or Persian-specific letters do not.
   An empty general engine suggests setting `lang` only when these rules recognize a locale and the caller left it unset.
   Yahoo uses a recognized language to filter results and a region to select a regional host. Under the English default
   it returned pages about one word of a multilingual query. Its `all` setting leaves the language unfiltered.
@@ -1206,7 +1206,7 @@ alternates the lists (`search/comparison.py`).
   a listing needs two distinct stems when available, or all quoted phrases with enough distinct words. This can leave out a thin list.
   Stems use up to five letters of a topic word (at least four NFD base letters or a character pair). Transliterated URL words count.
   Pages unique to an unsupported list are omitted when another list qualifies. An empty engine beside unconfirmed multilingual listings triggers a warning.
-  Complete quoted phrases, folded across punctuation in the title, snippet or URL, precede partial matches. Both tiers keep their existing order.
+  Complete quoted phrases, folded across punctuation in the title, snippet or URL, precede partial matches. Curly single quotes require a multiword phrase bounded by whole words. Both tiers keep their existing order.
 
 ### Deep search
 

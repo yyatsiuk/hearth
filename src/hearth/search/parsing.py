@@ -3,7 +3,7 @@
 import logging
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from itertools import groupby
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from hearth.models import SearchOptions, SearchResult
 from hearth.search.snippet_parts import topic_snippet
-from hearth.text.words import STOP, ascii_words, fold, script_words, unspaced
+from hearth.text.words import STOP, WORD_OR_MARK, ascii_words, fold, script_words, unspaced
 
 logger = logging.getLogger(__name__)
 # SearXNG's duckduckgo web fails on quotes and word: forms (2026-11-17: 0 of 75 answered).
@@ -251,13 +251,15 @@ def letter_language(query: str) -> str | None:
 
     scripts = set(by_script)
     if scripts == {"CYRILLIC"} and by_script["CYRILLIC"] <= _CYRILLIC:
+        # Kazakh with і and и but no other identifying letter can select Ukrainian.  # noqa: RUF003
         uk = not letters.isdisjoint("їєґ") or set("іи") <= letters
-        ru = not letters.isdisjoint("ыэё")
+        ru = len(letters.intersection("ыэёъ")) >= 2
         if uk and letters.isdisjoint("ыэъё"):
             return "uk"
         if ru and letters.isdisjoint("іїєґ"):
             return "ru"
-    if scripts == {"ARABIC"} and by_script["ARABIC"] <= _ARABIC:
+    # Require the Arabic feminine ending ة because Persian and Urdu also use hamza spellings.
+    if scripts == {"ARABIC"} and "ة" in letters and by_script["ARABIC"] <= _ARABIC:
         return "ar"
     # Han alone is shared. Kana or Hangul identifies the accompanying script.
     if scripts - {"CJK", "IDEOGRAPHIC"} == {"HANGUL"}:
@@ -304,12 +306,27 @@ def engine_queries(query: str, engines: tuple[str, ...]) -> dict[str, str]:
 
 
 # Pair the delimiters so a dangling or empty quote cannot consume the next phrase.
-_PAIRS = ('""', "«»", "„“", "“”", "‘’", "「」", "『』")  # noqa: RUF001 - literal quote pairs
-_PHRASE_QUOTES = re.compile("|".join(f"{pair[0]}([^{pair[1]}]*){pair[1]}" for pair in _PAIRS))
+_PAIRS = ('""', "«»", "„“", "“”", "「」", "『』")
+# An apostrophe inside a word belongs to that word, including inside a quoted phrase.
+_SINGLE_QUOTE = (
+    rf"(?<!{WORD_OR_MARK})‘(?=\w)"  # noqa: RUF001
+    rf"(?P<single>(?:[^‘’]|(?<={WORD_OR_MARK})’(?=\w))+)"  # noqa: RUF001
+    rf"(?<={WORD_OR_MARK})’(?!{WORD_OR_MARK})"  # noqa: RUF001
+)
+_PHRASE_QUOTES = re.compile(
+    "|".join(f"{p[0]}([^{p[1]}]*){p[1]}" for p in _PAIRS) + "|" + _SINGLE_QUOTE
+)
+
+
+def _quoted_pairs(text: str) -> Iterator[re.Match[str]]:
+    for match in _PHRASE_QUOTES.finditer(text):
+        single = match["single"]
+        if single is None or len(script_words(single.replace("’", "").replace("'", ""))) >= 2:  # noqa: RUF001
+            yield match
 
 
 def has_quoted_pair(text: str) -> bool:
-    return _PHRASE_QUOTES.search(text) is not None
+    return next(_quoted_pairs(text), None) is not None
 
 
 def _separator(char: str) -> bool:
@@ -323,14 +340,14 @@ def _fold_phrase(text: str) -> str:
     for separator, chars in groupby(text, _separator):
         part = "".join(chars)
         start, end = end, end + len(part)
-        # Keep leading/trailing punctuation literal, including the # in a quoted "C#".
+        # Punctuation between quoted words folds to a space, so "new york" matches "New. York".
         parts.append(" " if separator and start and end < len(text) else part)
     return " ".join("".join(parts).split())
 
 
 def phrase_patterns(query: str, *, min_words: int = 1) -> tuple[re.Pattern[str], ...]:
     texts = []
-    for match in _PHRASE_QUOTES.finditer(query):
+    for match in _quoted_pairs(query):
         if match.start() and query[match.start() - 1] == "-":
             continue
         text = _fold_phrase("".join(match.groups(default="")))

@@ -126,7 +126,20 @@ async def test_the_language_goes_to_every_engine_request() -> None:
         ("بڑا", "all"),
         ("єдність", "uk"),
         ("съёмные окна", "ru"),
-        ("электрика", "ru"),
+        ("электрика", "all"),
+        ("ёлка", "all"),
+        ("ауа райы", "all"),  # noqa: RUF001 - Kazakh
+        ("хэл шинжлэл", "all"),
+        ("мэдээ", "all"),
+        ("Киргизия кыргыз тили", "all"),
+        ("ёлочные игрушки", "ru"),
+        ("қызыл экран", "all"),
+        ("тіл экраны", "all"),
+        ("өңү экраны", "all"),
+        ("اردو زبان", "all"),
+        ("سلام", "all"),
+        ("مسائل", "all"),
+        ("طاقة الرياح", "ar"),
         ("νερό", "el"),
         ("מים", "he"),
         ("빗물 정원", "ko"),
@@ -208,4 +221,4 @@ async def test_empty_general_engine_suggests_language_only_for_an_implicit_non_a
 
 def test_each_distinctive_urdu_letter_rules_out_arabic() -> None:
     for letter in "ٹڈڑںےھ":
-        assert letter_language("درخت " + letter) is None
+        assert letter_language("طاقة " + letter) is None

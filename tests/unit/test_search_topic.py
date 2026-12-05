@@ -17,7 +17,7 @@ from hearth.search.client import SearxngClient
 from hearth.search.fusion import EngineList
 from hearth.search.health import degraded
 from hearth.search.output import render_batch_search, render_search
-from hearth.search.parsing import RawResult
+from hearth.search.parsing import RawResult, has_quoted_pair, phrase_patterns
 from hearth.search.topic import content_terms, off_topic_engines
 from hearth.tools.caller import replying
 from hearth.tools.requests import EvidenceRequest
@@ -588,3 +588,25 @@ async def test_phrase_separator_next_to_a_combining_mark() -> None:
     finally:
         await client.close()
     assert result.results[0].url.endswith("/hit")
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Rock ‘n’ roll", False),  # noqa: RUF001
+        ("‘tis the season don’t", False),  # noqa: RUF001
+        ("pre‘two words’", False),  # noqa: RUF001
+        ("‘two words’suffix", False),  # noqa: RUF001
+        ("‘ two words’", False),  # noqa: RUF001
+        ("‘two words ’", False),  # noqa: RUF001
+        ("‘don’t’", False),  # noqa: RUF001
+        ("find ‘don’t panic’ today", True),  # noqa: RUF001
+        ("«one»", True),
+    ],
+)
+def test_curly_single_quotes_need_word_boundaries_and_two_words(query: str, expected: bool) -> None:
+    assert has_quoted_pair(query) is expected
+    patterns = phrase_patterns(query)
+    assert bool(patterns) is expected
+    if "panic" in query:
+        assert patterns[0].search("don t panic") and not patterns[0].search("don")
