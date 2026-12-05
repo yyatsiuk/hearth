@@ -558,7 +558,7 @@ jobs than were read says so (`board_list_not_read`).
 
 `published_time` and `modified_time` come from JSON-LD, then meta tags, then microdata
 (`engine/extract/page_dates.py`). Zoneless times are never assumed UTC. `Last-Modified` stays apart
-(`http_last_modified`): site rebuilds send it for every page. Headers, evidence and search use the main reading’s datelines in both extraction modes. A copy can state a date in the reply. Search excludes copies when checking a date window.
+(`http_last_modified`): site rebuilds send it for every page. Headers, evidence and search use the same dates in both modes, including the rendered title’s byline, the document’s own labelled fields and version-matched release notes. A copy can state a date in the reply. Search excludes copies when checking a date window.
 
 ### Block detection
 

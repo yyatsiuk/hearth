@@ -7,7 +7,7 @@ from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import Document, SearchResult
-from hearth.text.article_datelines import PageDatelines, page_date_text
+from hearth.text.article_datelines import PageDatelines, page_date_text, release_dateline
 from hearth.text.dates import When, month_number, on_read_day, parse_when, plausible
 from hearth.text.period_text import Period as Period  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
@@ -350,6 +350,16 @@ def _document_dates(
     if doc.content_type == "html":
         for stated in _DATELINES.owned_fields(original, footer):
             found.setdefault(stated.kind, stated)
+        release = release_dateline(
+            original.final_url, original.title or "", original.markdown, _OPENING_CHARS
+        )
+        if (period := _calendar(release)) and period.first <= doc.fetched_at.date() + timedelta(
+            days=1
+        ):
+            found.setdefault("Published", StatedPeriod("Published", period, bounded=False))
+        for kind in ("Published", "Updated"):
+            if period := _calendar(doc.meta.get("visible_" + kind.lower(), "")):
+                found.setdefault(kind, StatedPeriod(kind, period, bounded=False))
     stated_kinds = set(found)
     for key, kind in (("published_time", "Published"), ("modified_time", "Updated")):
         byline = _DATELINES.byline_revision(original) if kind == "Updated" else None
