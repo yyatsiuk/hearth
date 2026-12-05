@@ -97,7 +97,7 @@ def test_visible_current_article_date_confirms(text: str, start: date) -> None:
         "# Other story\nApril 10, 2026",
         "# Dispatch\n[Read next](/next)\nApril 10, 2026",
         "# Dispatch\nSource last checked: April 10, 2026",
-        "# Dispatch\nApril 9, 2026",
+        "# Dispatch\nApril 8, 2026",
         "# Dispatch\nApril 10, 2026 · Conference Hall",
     ],
 )
@@ -187,7 +187,7 @@ def test_an_article_can_state_its_revision_beside_the_authors_name() -> None:
 
 def test_zoneless_clock_may_still_be_the_read_instant_across_midnight() -> None:
     assert not document_dates(reading("Dispatch", modified_time="2026-04-09T17:02:00"))
-    assert document_dates(reading("Dispatch", modified_time="2026-04-09T01:00:00"))
+    assert not document_dates(reading("Dispatch", modified_time="2026-04-09T01:00:00"))
 
 
 def test_home_menu_can_use_bulleted_links() -> None:
@@ -231,3 +231,140 @@ def test_a_fenced_navigation_example_does_not_make_an_article_a_directory() -> N
 def test_first_archive_entry_cannot_date_the_page() -> None:
     body = "# Dispatch\nApril 10, 2026\n[First item](/first)\nApril 8, 2026\n[Second item](/second)"
     assert not document_dates(reading(body, modified_time="2026-04-10"))
+
+
+@pytest.mark.parametrize(
+    "stamp", ["2026-04-09", "2026-04-09T19:30:00", "2026-04-11", "2026-04-11T23:30:00"]
+)
+def test_unknown_zone_neighbours_use_the_original_fetch_day(stamp: str) -> None:
+    fetched = datetime(2026, 4, 10, 3, tzinfo=UTC)
+    doc = reading("Release archive", modified_time=stamp).model_copy(update={"fetched_at": fetched})
+    assert not document_dates(doc)
+    assert page_window(doc, date(2026, 4, 6), date(2026, 4, 13)) == (UNDATED, None)
+
+
+@pytest.mark.parametrize("stamp", ["2026-04-08T23:59:59", "2026-04-09T22:00:00Z", "2026-04"])
+def test_distant_known_zone_and_imprecise_stamps_remain_evidence(stamp: str) -> None:
+    assert document_dates(reading("Article text", modified_time=stamp))
+
+
+@pytest.mark.parametrize(
+    "byline",
+    [
+        "Updated 10:32 GMT",
+        "Last updated 09:15",
+        "2 hours ago",
+        "35 minutes ago",
+        "By Elm Fox\n2 hours ago",
+        "By Elm Fox · Updated 10:32 GMT",
+        "35 minutes ago · By Elm Fox",
+        "April 9, 2026",
+        "April 11, 2026",
+        "April 9",
+    ],
+)
+def test_article_update_label_backs_the_read_day(byline: str) -> None:
+    doc = reading("# Dispatch\n" + byline + "\nArticle text.", modified_time="2026-04-10T00:01:00Z")
+    assert [d.label for d in document_dates(doc)] == ["Updated: 2026-04-10"]
+    assert page_window(doc, DAY, DAY)[0] == "inside"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "# Dispatch\n## Related\nUpdated 10:32 GMT",
+        "# Dispatch\n## Comments\n2 hours ago",
+        "Last updated 09:15\n# Dispatch\nBody",
+        "# Dispatch\nWeather widget · 35 minutes ago",
+        "# Dispatch\nText\n---\nUpdated 10:32 GMT",
+        "# Dispatch\n```\nUpdated 10:32 GMT\n```",
+        "# Dispatch\n    35 minutes ago",
+        "# Dispatch\nBy Staff\n    35 minutes ago",
+        "# Dispatch\n35 minutes ago · Weather widget",
+        "# Dispatch\nUpdated 24:70 GMT",
+        "# Dispatch\n120 hours ago",
+        "# Dispatch\nUpdated 10:32 GMT from the sample",
+        "# Dispatch\n2 hours ago\n[First](/one)\n35 minutes ago\n[Second](/two)",
+        "# Dispatch\nApril 2026",
+        "# Dispatch\nApril 8",
+    ],
+)
+def test_other_clocks_and_imprecise_bylines_do_not_date_an_article(body: str) -> None:
+    doc = reading(body, modified_time="2026-04-01").model_copy(
+        update={"fetched_at": datetime(2026, 4, 1, 12, tzinfo=UTC)}
+    )
+    assert not document_dates(doc)
+
+
+def test_an_update_clock_cannot_establish_site_publication() -> None:
+    assert not document_dates(reading("# Dispatch\n2 hours ago", HOME, published_time="2026-04-10"))
+
+
+def test_implausible_revision_cannot_contradict_a_confirmed_publication() -> None:
+    doc = reading("Published: 2026-04-10", modified_time="2030-01-01")
+    assert page_window(doc, DAY, DAY)[0] == "inside"
+
+
+def test_historical_site_revision_does_not_keep_a_landing_page_in_the_window() -> None:
+    doc = reading(f"Published: {OLD}\n" + MENU, HOME, modified_time="2026-03-03")
+    assert page_window(doc, date(2026, 3, 1), date(2026, 3, 7)) == ("outside", None)
+
+
+def test_a_month_precision_stamp_cannot_back_a_specific_day_in_a_paired_byline() -> None:
+    doc = reading(
+        r"April 7, 2026\|Updated April 10, 2026",
+        published_time="2026-04-07",
+        modified_time="2026-04",
+    )
+    assert "Updated: 2026-04-10" not in render_header(doc)
+
+
+def test_adjacent_day_byline_can_be_later_than_the_stamp() -> None:
+    doc = reading("# Dispatch\nApril 10, 2026", modified_time="2026-04-09")
+    assert [d.label for d in document_dates(doc)] == ["Updated: 2026-04-09"]
+    assert page_window(doc, date(2026, 4, 9), DAY)[0] == "inside"
+
+
+@pytest.mark.parametrize("line", ["## Comments by Staff", "> Weather team", "    By Staff"])
+def test_a_section_or_example_cannot_supply_the_author_line(line: str) -> None:
+    doc = reading("# Dispatch\n" + line + "\n35 minutes ago", modified_time="2026-04-10")
+    assert not document_dates(doc)
+
+
+@pytest.mark.parametrize("credit", ["By Elm Fox\n", "Elm Fox · ", ""])
+def test_live_dateline_can_follow_the_articles_author_without_a_heading(credit: str) -> None:
+    doc = reading(
+        credit + "2 hours ago\nArticle text.", author="Elm Fox", modified_time="2026-04-10"
+    )
+    assert bool(document_dates(doc)) == bool(credit)
+
+
+def test_prose_that_mentions_a_team_is_not_an_author_credit() -> None:
+    body = "# Dispatch\nA forecast from the weather team\n35 minutes ago"
+    assert not document_dates(reading(body, modified_time="2026-04-10"))
+
+
+def test_banner_prose_is_not_an_author_credit() -> None:
+    doc = reading("By continuing you accept cookies\n35 minutes ago", modified_time="2026-04-10")
+    assert not document_dates(doc)
+
+
+def test_yearless_dateline_can_cross_new_year_but_a_month_alone_cannot() -> None:
+    for byline, expected in [("December 31", True), ("January", False)]:
+        doc = reading("# Dispatch\n" + byline, modified_time="2027-01-01").model_copy(
+            update={"fetched_at": datetime(2027, 1, 1, 3, tzinfo=UTC)}
+        )
+        assert bool(document_dates(doc)) == expected
+
+
+def test_yearless_dates_in_an_archive_cannot_date_the_page() -> None:
+    body = "# Dispatch\nApril 9\n[First](/first)\nApril 8\n[Second](/second)"
+    assert not document_dates(reading(body, modified_time="2026-04-10"))
+
+
+def test_a_read_clock_outside_the_window_can_conflict_with_a_visible_update() -> None:
+    doc = reading("Updated: 2026-04-07", modified_time="2026-04-10")
+    assert page_window(doc, date(2026, 4, 3), date(2026, 4, 9)) == (
+        "updated 2026-04-07, modified 2026-04-10",
+        None,
+    )

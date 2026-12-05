@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
 from hearth.text.dates import EARLIEST_YEAR, When, month_number, parse_when
-from hearth.text.period_text import HISTORY_LINK, LabelledPeriods, chronological, prose_lines
+from hearth.text.page_date_context import HISTORY_LINK, prose_lines
+from hearth.text.period_text import LabelledPeriods, chronological
 
 if TYPE_CHECKING:
     from hearth.models import Document

@@ -9,16 +9,17 @@ from urllib.parse import unquote, urlsplit
 from hearth.models import Document, SearchResult
 from hearth.text.article_datelines import PageDatelines, page_date_text
 from hearth.text.dates import When, month_number, on_read_day, parse_when, plausible
+from hearth.text.page_date_context import (
+    article_heading,
+    byline_author,
+    byline_matches_day,
+    date_context,
+    navigation_sections,
+)
 from hearth.text.period_text import Period as Period  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import StatedPeriod as StatedPeriod  # noqa: PLC0414 - public temporal type
-from hearth.text.period_text import (
-    date_context,
-    navigation_sections,
-    saved_dates,
-    starts_dated_entries,
-    year_first,
-)
+from hearth.text.period_text import saved_dates, year_first
 
 _YEAR = r"(?:19|20)[0-9]{2}"
 _MONTH = (
@@ -205,21 +206,6 @@ def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     return document_dates(doc)
 
 
-def _article_heading(heading: str, doc: Document) -> bool:
-    title = (doc.title or "").casefold()
-    return bool(
-        re.fullmatch(re.escape(heading.casefold()) + r"(?:\s+[|\u2014\u2013-]\s+.+)?", title)
-    )
-
-
-def _byline_author(author: str, doc: Document) -> bool:
-    return bool(
-        re.match(r"by\s+\S", author, re.I)
-        or re.search(r"\b(?:team|staff|editors?)$", author, re.I)
-        or author == doc.meta.get("author")
-    )
-
-
 def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     if not doc.ok:
         return ()
@@ -247,10 +233,10 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     lines = [line.strip() for line in doc.markdown[:_OPENING_CHARS].splitlines() if line.strip()]
     for line, following in pairwise(lines):
         heading = re.fullmatch(r"#{1,3} (.+)", line)
-        if not heading or not _article_heading(heading[1], doc):
+        if not heading or not article_heading(heading[1], doc):
             continue
         raw, separator, author = following.partition(" · ")
-        if separator and _byline_author(author, doc) and _calendar(raw) == day:
+        if separator and byline_author(author, doc) and _calendar(raw) == day:
             dates = (StatedPeriod("Published", day, bounded=False), *dates)
             break
     return _DATELINES.with_marked_dates(original, dates)
@@ -306,27 +292,12 @@ def page_timestamp(doc: Document, key: str) -> When | None:
         return None
     if (key != "modified_time" and not root) or not on_read_day(when, doc.fetched_at):
         return when
-    return when if _byline_matches_day(doc, when.day) else None
-
-
-def _byline_matches_day(doc: Document, day: str) -> bool:
-    # Labelled fields already date the page independently. A bare day can corroborate
-    # the stamp only in the dateline immediately under the article's own heading.
-    opening = doc.markdown[:_OPENING_CHARS]
-    if len(opening) < len(doc.markdown) and doc.markdown[len(opening)] != "\n":
-        opening = opening.rpartition("\n")[0]
-    lines = [line for line in opening.splitlines() if line.strip()]
-    if len(lines) < 2 or not lines[0].startswith("# ") or not _article_heading(lines[0][2:], doc):
-        return False
-    raw, separator, author = lines[1].partition(" · ")
-    if raw.startswith(("    ", "\t")) or (separator and not _byline_author(author, doc)):
-        return False
-    period = _calendar(raw)
-    return bool(
-        period
-        and period.label == day
-        and period.first == period.last
-        and (separator or not starts_dated_entries(lines[1:]))
+    return (
+        when
+        if byline_matches_day(
+            doc, when.day, _OPENING_CHARS, _calendar, update=key == "modified_time"
+        )
+        else None
     )
 
 
@@ -362,6 +333,8 @@ def _document_dates(
                 kind == "Updated"
                 and kind not in stated_kinds
                 and period
+                # A read-day HTML revision already has an independent article byline.
+                and not (doc.content_type == "html" and on_read_day(when, doc.fetched_at))
                 and _later_text_date(doc.markdown, period.last, doc.fetched_at.date())
             ):
                 continue
