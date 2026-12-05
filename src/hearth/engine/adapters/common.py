@@ -39,6 +39,7 @@ def document(
     warnings: tuple[str, ...] = (),
     *,
     base_url: str | None = None,
+    created: float | str | None = None,
 ) -> Document:
     markdown, links = clean_markdown(close_fences(markdown), base_url or url, options)
     return Document(
@@ -49,6 +50,7 @@ def document(
         content_type="adapter",
         tier="adapter",
         markdown=markdown.strip(),
+        meta={"published_time": timestamp(created)} if created is not None else {},
         links=links,
         stats=stats(markdown, links),
         diagnostics=Diagnostics(warnings=warnings),

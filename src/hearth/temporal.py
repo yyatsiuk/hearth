@@ -16,6 +16,7 @@ from hearth.text.page_date_context import (
     byline_matches_day,
     date_context,
     navigation_sections,
+    release_dateline,
 )
 from hearth.text.period_text import Period as Period  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
@@ -207,6 +208,28 @@ def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     return document_dates(doc)
 
 
+def _without_event_datelines(doc: Document) -> Document:
+    # Stripping markup can turn an event clock into a plain "Published: <date>" line.
+    # Exclude its occurrences only from the date reader; keep independently stated dates.
+    if not (fields := doc.meta.get("event_datelines")):
+        return doc
+    remaining = fields.splitlines()
+    lines = []
+    for line in doc.markdown.splitlines(keepends=True):
+        plain = " ".join(line.replace("**", "").strip().split())
+        if plain in remaining:
+            remaining.remove(plain)
+            lines.append("\n")
+        else:
+            lines.append(line)
+    return doc.model_copy(
+        update={
+            "markdown": "".join(lines),
+            "meta": {k: v for k, v in doc.meta.items() if k != "event_datelines"},
+        }
+    )
+
+
 def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     if not doc.ok:
         return ()
@@ -214,6 +237,7 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
         dates := saved_dates(saved)
     ) is not None:
         return dates
+    doc = _without_event_datelines(doc)
     footer = None
     if doc.content_type == "html":
         text, footer = date_context(
@@ -291,6 +315,7 @@ def page_timestamp(doc: Document, key: str) -> When | None:
         root = False
     update = key == "modified_time"
     read_day = on_read_day(when, doc.fetched_at)
+    doc = _without_event_datelines(doc)
     if update and read_day and _DATELINES.body_confirms_revision(doc, when.day):
         return when
     if root and navigation_sections(doc.markdown):
@@ -324,6 +349,16 @@ def _document_dates(
     if doc.content_type == "html":
         for stated in _DATELINES.owned_fields(original, footer):
             found.setdefault(stated.kind, stated)
+        release = release_dateline(
+            original.final_url, original.title or "", original.markdown, _OPENING_CHARS
+        )
+        if (period := _calendar(release)) and period.first <= doc.fetched_at.date() + timedelta(
+            days=1
+        ):
+            found.setdefault("Published", StatedPeriod("Published", period, bounded=False))
+        for kind in ("Published", "Updated"):
+            if period := _calendar(doc.meta.get("visible_" + kind.lower(), "")):
+                found.setdefault(kind, StatedPeriod(kind, period, bounded=False))
     stated_kinds = set(found)
     for key, kind in (("published_time", "Published"), ("modified_time", "Updated")):
         byline = _DATELINES.byline_revision(original) if kind == "Updated" else None
