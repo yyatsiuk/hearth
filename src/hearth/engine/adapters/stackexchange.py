@@ -112,4 +112,4 @@ def parse(url: str, payloads: object, options: ScrapeOptions) -> Document:
                 *_comments(answer, comments, url),
             ]
         )
-    return document(url, title, "\n\n".join(sections), options)
+    return document(url, title, "\n\n".join(sections), options, created=item.creation_date)

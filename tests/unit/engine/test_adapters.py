@@ -7,8 +7,9 @@ from hearth.engine.adapters import github, hackernews, reddit, stackexchange
 from hearth.engine.adapters.common import document
 from hearth.engine.adapters.source import split_front_matter
 from hearth.engine.html import html_markdown
-from hearth.models import ScrapeOptions
+from hearth.models import Document, ScrapeOptions
 from hearth.output.sections import sections
+from hearth.temporal import document_dates
 
 DATA = json.loads(Path("tests/fixtures/adapters.json").read_text())
 
@@ -189,3 +190,35 @@ def test_front_matter_is_only_a_leading_yaml_block(
     source: str, metadata: str, body: str | None
 ) -> None:
     assert split_front_matter(source) == (metadata, source if body is None else body)
+
+
+@pytest.mark.parametrize("source", ["story", "question"])
+def test_adapter_sets_only_the_root_creation_time(source: str) -> None:
+    url = "https://forum.example/records/1"
+
+    def read(root_stamp: bool) -> Document:
+        if source == "story":
+            story = {
+                "id": 1,
+                "title": "Discussion",
+                "children": [{"id": 2, "created_at": "2026-01-04"}],
+            }
+            return hackernews.parse(
+                url, story | ({"created_at": "2025-01-01"} if root_stamp else {}), ScrapeOptions()
+            )
+        post = {"question_id": 1, "title": "Discussion", "body": "Question."}
+        answer = {"answer_id": 2, "body": "Answer.", "creation_date": 1767484800}
+        return stackexchange.parse(
+            url,
+            [
+                {
+                    "has_more": False,
+                    "items": [post | ({"creation_date": 1735689600} if root_stamp else {})],
+                },
+                {"has_more": False, "items": [answer]},
+            ],
+            ScrapeOptions(),
+        )
+
+    assert [d.label for d in document_dates(read(True))] == ["Published: 2025-01-01"]
+    assert not document_dates(read(False))
