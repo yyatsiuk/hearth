@@ -1206,7 +1206,7 @@ alternates the lists (`search/comparison.py`).
   If no engine qualifies, all lists stay.
   Stems use up to five letters of a topic word (at least four NFD base letters or a character pair). Transliterated URL words count.
   Pages unique to an unsupported list are omitted when another list qualifies.
-  Complete quoted phrases, folded across punctuation in the title, snippet or URL, precede partial matches. Curly single quotes require a multiword phrase bounded by whole words. Both tiers keep their existing order.
+  Complete quoted phrases, folded across punctuation in the title, snippet or URL, precede partial matches. Curly single quotes require a multiword phrase bounded by whole words. Both tiers keep their existing order. A reply with no complete match names the quoted phrases in a warning.
 
 ### Deep search
 

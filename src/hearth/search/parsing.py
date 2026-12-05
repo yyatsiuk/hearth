@@ -345,19 +345,22 @@ def _fold_phrase(text: str) -> str:
     return " ".join("".join(parts).split())
 
 
-def phrase_patterns(query: str) -> tuple[re.Pattern[str], ...]:
-    phrases = []
+def _phrases(query: str) -> Iterator[tuple[str, re.Pattern[str]]]:
     for match in _quoted_pairs(query):
         if match.start() and query[match.start() - 1] == "-":
             continue
-        phrase = _fold_phrase("".join(match.groups(default="")))
+        text = "".join(match.groups(default=""))
+        phrase = _fold_phrase(text)
         if not phrase:
             continue
         # A continuous Japanese title can contain the exact phrase inside a longer run.
         left = r"(?<!\w)" if phrase[0].isalnum() and not unspaced(phrase[0]) else ""
         right = r"(?!\w)" if phrase[-1].isalnum() and not unspaced(phrase[-1]) else ""
-        phrases.append(re.compile(left + re.escape(phrase) + right))
-    return tuple(phrases)
+        yield text, re.compile(left + re.escape(phrase) + right)
+
+
+def phrase_patterns(query: str) -> tuple[re.Pattern[str], ...]:
+    return tuple(pattern for _, pattern in _phrases(query))
 
 
 def missing_phrase(phrases: Sequence[re.Pattern[str]], title: str, snippet: str, url: str) -> bool:
@@ -372,3 +375,16 @@ def prefer_phrases(query: str, rows: tuple[SearchResult, ...]) -> tuple[SearchRe
     if not phrases:
         return rows
     return tuple(sorted(rows, key=lambda r: missing_phrase(phrases, r.title, r.snippet, r.url)))
+
+
+def phrase_warning(query: str, rows: Sequence[SearchResult]) -> str:
+    phrases = tuple(_phrases(query))
+    if not phrases:
+        return ""
+    patterns = tuple(pattern for _, pattern in phrases)
+    if any(not missing_phrase(patterns, r.title, r.snippet, r.url) for r in rows):
+        return ""
+    names = ", ".join("«" + " ".join(text.split()) + "»" for text, _ in phrases)
+    if len(phrases) == 1:
+        return f"No result contains the quoted phrase {names}."
+    return f"No result contains all quoted phrases ({names})."

@@ -288,3 +288,30 @@ async def test_cached_listing_from_before_phrase_ranking(tmp_path: Path) -> None
     finally:
         await client.close()
         await cache.close()
+
+
+async def test_cached_reply_checks_its_own_rows_for_quoted_phrases(tmp_path: Path) -> None:
+    query = '"Solar Power"'
+    options = SearchOptions(engines="one")
+    cache = SQLiteCache(tmp_path / "cache.db")
+    client = SearxngClient(
+        cache=cache, transport=httpx.MockTransport(lambda req: pytest.fail("cache miss"))
+    )
+    try:
+        for title in ("Solar panels", "Solar-power plants"):
+            await cache.put_search(
+                query,
+                options,
+                SearchResponse(query=query, results=(SearchResult(title=title, url=URL),)),
+                status_of=search_status,
+            )
+            hit = await client.search(query, options)
+            assert hit.cached
+            assert hit.warnings == (
+                ("No result contains the quoted phrase «Solar Power».",)
+                if title == "Solar panels"
+                else ()
+            )
+    finally:
+        await client.close()
+        await cache.close()

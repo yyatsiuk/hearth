@@ -247,3 +247,11 @@ def test_search_wire_budget_preserves_query_health_and_document_excerpt() -> Non
     assert document.meta == {"provider": "firecrawl", "credits_used": "1"}
     assert "offset=" in " ".join(document.diagnostics.warnings)
     assert "truncated" in " ".join(limited.warnings).lower()
+
+
+def test_bounded_batch_warns_when_it_omits_the_only_phrase_match() -> None:
+    query = '"wind power"'
+    hit = SearchResult(title="wind power", url="https://example.com/" + "a" * 1_000_000)
+    limited = bound_batch_response(SearchResponse(query=query, results=(hit,)))
+    assert not limited.results
+    assert "No result contains the quoted phrase «wind power»." in limited.warnings

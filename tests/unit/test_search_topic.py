@@ -1,6 +1,7 @@
 """Pages returned only by off-topic engines are left out, with honest notices and health."""
 
 import asyncio
+import json
 import re
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.search.client import SearxngClient
 from hearth.search.fusion import EngineList
 from hearth.search.health import degraded
-from hearth.search.output import render_batch_search, render_search
+from hearth.search.output import render_batch_search, render_search, render_search_json
 from hearth.search.parsing import RawResult, has_quoted_pair, phrase_patterns
 from hearth.search.topic import content_terms, off_topic_engines
 from hearth.tools.caller import replying
@@ -583,3 +584,46 @@ def test_short_quoted_words_alone_cannot_qualify_an_engine_list() -> None:
         engine_list("b", [{"title": "До нас", "url": "https://other.example/"}]),
     ]
     assert off_topic_engines("«до нас» прогулянка", lists) == {"b"}
+
+
+@pytest.mark.parametrize("second", ["реклама для малого бізнесу", "Small Business"])
+async def test_warning_names_phrases_missing_from_the_same_result(second: str) -> None:
+    query = f'"Meta Ads" "{second}"'
+    rows = [
+        {"title": "Meta Ads guide", "url": "https://guide.example/"},
+        {"title": second, "url": "https://agency.example/"},
+    ]
+    note = f"No result contains all quoted phrases («Meta Ads», «{second}»)."
+    options = SearchOptions(engines="one")
+    client = _mock_client({"one": rows})
+    try:
+        miss = await client.search(query, options)
+        plain = await client.search(f"Meta Ads {second}", options)
+    finally:
+        await client.close()
+    assert miss.warnings.count(note) == 1
+    assert render_search(miss).splitlines().count("Warning: " + note) == 1
+    assert json.loads(render_search_json(miss))["warnings"].count(note) == 1
+    assert not plain.warnings
+
+    rows[1]["content"] = "Meta-Ads"
+    client = _mock_client({"one": rows})
+    try:
+        hit = await client.search(query, options)
+    finally:
+        await client.close()
+    assert not hit.warnings
+
+
+@pytest.mark.parametrize("error", [None, "timeout"])
+async def test_empty_quoted_reply_names_the_phrase_in_text_and_json(error: str | None) -> None:
+    client = _mock_client({"one": []}, unresponsive={"one": error} if error else None)
+    try:
+        reply = await client.search('"Solar Power"', SearchOptions(engines="one"))
+    finally:
+        await client.close()
+    note = "No result contains the quoted phrase «Solar Power»."
+    assert not reply.results
+    assert note in json.loads(render_search_json(reply))["warnings"]
+    assert "Warning: " + note in render_search(reply).splitlines()
+    assert "Warning: " + note in render_batch_search((reply,)).splitlines()

@@ -24,7 +24,13 @@ from hearth.search.health import degraded, note_unfiltered
 from hearth.search.health import status as search_status
 from hearth.search.listing import Listing
 from hearth.search.listing_filters import final_filter_notes
-from hearth.search.parsing import EngineChoiceMismatch, engine_query, prefer_phrases, routed_options
+from hearth.search.parsing import (
+    EngineChoiceMismatch,
+    engine_query,
+    phrase_warning,
+    prefer_phrases,
+    routed_options,
+)
 from hearth.search.ranker import packaged_model
 from hearth.search.topic import listing_word_warning
 from hearth.search.trees import TreeModel
@@ -113,6 +119,8 @@ class SearxngClient:
             response = response.model_copy(
                 update={"warnings": (*response.topic_notes, *response.warnings)}
             )
+        if warning := phrase_warning(query, response.results):
+            response = response.model_copy(update={"warnings": (*response.warnings, warning)})
         return await self._listing.attach(response, options, query)
 
     async def _search(
@@ -273,12 +281,7 @@ class SearxngClient:
             return tuple(
                 task.result()
                 if task in done
-                else SearchResponse(
-                    query=query,
-                    error="Batch search timed out.",
-                    disabled_engines=self._backend.disabled(),
-                    warnings=("Batch search timed out.",),
-                ).for_limit((options or SearchOptions()).max_results)
+                else self._batch_error(query, "Batch search timed out.", options)
                 for query, task in zip(queries, tasks, strict=True)
             )
         finally:
@@ -303,9 +306,13 @@ class SearxngClient:
                 }
             )
             detail = f"Search query failed ({type(exc).__name__}); check daemon logs."
-            return SearchResponse(
-                query=query,
-                error=detail,
-                disabled_engines=self._backend.disabled(),
-                warnings=(detail,),
-            ).for_limit((options or SearchOptions()).max_results)
+            return self._batch_error(query, detail, options)
+
+    def _batch_error(self, query: str, error: str, options: SearchOptions | None) -> SearchResponse:
+        note = phrase_warning(query, ())
+        return SearchResponse(
+            query=query,
+            error=error,
+            disabled_engines=self._backend.disabled(),
+            warnings=(error, note) if note else (error,),
+        ).for_limit((options or SearchOptions()).max_results)
