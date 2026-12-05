@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from playwright.async_api import CDPSession, Error, Frame, Page
 
+from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.snapshot.dom import flatten_dom, with_children
 from hearth.engine.snapshot.frame_visibility import readable_frame_owners
 
@@ -60,7 +61,8 @@ async def _detach(session: CDPSession) -> None:
     try:
         await session.detach()
     except Error as exc:
-        log.debug("Frame snapshot session closed (%s)", type(exc).__name__)
+        label = browser_error_label(exc)
+        log.debug("Frame snapshot session closed (%s)", label)
 
 
 async def attach_frames(
@@ -105,7 +107,8 @@ async def attach_frames(
                 owners[frame] = (parent, owner["backendNodeId"])
             except Error as exc:
                 # Same-process frames are already included by the parent's DOMSnapshot.
-                log.debug("Frame has no separate snapshot target (%s)", type(exc).__name__)
+                label = browser_error_label(exc)
+                log.debug("Frame has no separate snapshot target (%s)", label)
 
     try:
         # Slow sibling targets need not serialize capture (forum-blind-sd-tips trace).

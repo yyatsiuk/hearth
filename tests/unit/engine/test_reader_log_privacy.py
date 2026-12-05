@@ -1,13 +1,18 @@
 """Exercise the log inputs whose provenance an AST check cannot determine."""
 
 import logging
+import subprocess
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from playwright.async_api import Error
 
-from hearth.engine.adapters import arxiv, package_stats
-from hearth.engine.browser import chrome
+from hearth.engine.adapters import arxiv, package_stats, rxiv
+from hearth.engine.browser import chrome, diagrams
+from hearth.engine.pdf import ocr
+from hearth.engine.pdf.source import Raster
 from hearth.engine.video import reader as video
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import SchemeGate
@@ -66,5 +71,108 @@ def test_downloader_console_keeps_levels_and_counts(caplog: pytest.LogCaptureFix
         ("DEBUG", "yt-dlp debug output (2 lines)", (2,)),
         ("DEBUG", "yt-dlp info output (2 lines)", (2,)),
         ("INFO", "yt-dlp warning output (2 lines)", (2,)),
-        ("INFO", "yt-dlp error output (2 lines)", (2,)),
+        ("INFO", "yt-dlp error output (2 lines, login_required)", (2, "login_required")),
     ]
+
+
+async def test_npm_download_period_omits_package_identifier(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ctx = MagicMock(fetch=AsyncMock(side_effect=ValueError("private failure")))
+    ctx.companion_budget.return_value = nullcontext()
+    with caplog.at_level(logging.INFO, logger=package_stats.__name__):
+        await package_stats.npm_downloads(ctx, "https://registry.example/owner-lookup")
+    assert caplog.records[-1].getMessage() == "npm download period unavailable: ValueError"
+
+
+def test_rxiv_publication_omits_record_identifier(caplog: pytest.LogCaptureFixture) -> None:
+    item = rxiv.Record("medrxiv", "10.1101/fixture-lookup", "v1")
+    with caplog.at_level(logging.INFO, logger=rxiv.__name__):
+        rxiv._publication(item, b"{}", ScrapeOptions())
+    assert caplog.records[-1].getMessage() == "No usable publication record for medrxiv"
+
+
+@pytest.mark.parametrize(
+    ("detail", "label"),
+    [
+        (
+            "net::ERR_NAME_NOT_RESOLVED at https://docs.example/private",
+            "Error net::ERR_NAME_NOT_RESOLVED",
+        ),
+        ("failed: net::ERR_CONNECTION_RESET\nprivate data", "Error net::ERR_CONNECTION_RESET"),
+        ("cookie net::ERR_PRIVATE_LOOKUP at /private", "Error"),
+        ("net::ERR_CONNECTION_RESETprivate", "Error"),
+        ("no token /private/file", "Error"),
+    ],
+)
+async def test_playwright_diagnostic_keeps_only_network_code(
+    caplog: pytest.LogCaptureFixture, detail: str, label: str
+) -> None:
+    page = MagicMock(evaluate=AsyncMock(side_effect=Error(detail)))
+    with caplog.at_level(logging.DEBUG, logger=diagrams.__name__):
+        await diagrams.svg_labels(page, "https://docs.example/", 5)
+    assert caplog.records[-1].getMessage() == f"Diagram labels unavailable ({label})"
+
+
+@pytest.mark.parametrize(("exit_status", "kind"), [(0, "rate_limited"), (17, ""), (124, "")])
+async def test_video_worker_reports_classified_failure_or_exit(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, exit_status: int, kind: str
+) -> None:
+    url = "https://video.example/private-id"
+    doc = video.failure(url, "ERROR: 429 at private address")
+    monkeypatch.setattr(
+        video,
+        "worker_output",
+        AsyncMock(return_value=(exit_status, doc.model_dump_json().encode())),
+    )
+    with caplog.at_level(logging.INFO, logger=video.__name__):
+        if exit_status:
+            with pytest.raises(TimeoutError if exit_status == 124 else ValueError):
+                await video._extract_document(url, 1)
+        else:
+            assert await video._extract_document(url, 1) == doc
+    assert [r.getMessage() for r in caplog.records] == [
+        f"yt-dlp worker exited with status {exit_status}"
+        if exit_status
+        else f"yt-dlp read failed: {kind}"
+    ]
+
+
+def test_refused_ocr_page_reports_dimensions_only(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refuse(raster: Raster) -> None:
+        raise ocr.OcrFailed("private recognised text")
+
+    monkeypatch.setattr(ocr, "_vision", refuse)
+    assert ocr.recognise(Raster(bytes(12), 4, 3, 4, 1.0), 1) == ()
+    assert caplog.records[-1].getMessage() == "OCR refused a 4 x 3 pixel page: OcrFailed"
+
+
+def test_ocr_sample_reports_worker_exit_without_output(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    run = subprocess.CompletedProcess(
+        ["ocr"], 19, stdout="private recognised text", stderr="private file"
+    )
+    monkeypatch.setattr(ocr.subprocess, "run", lambda *a, **kw: run)
+    assert ocr.sample_check(1)[0] is None
+    assert [r.getMessage() for r in caplog.records if "19" in r.getMessage()] == [
+        "OCR sample worker exited with status 19"
+    ]
+    assert "private" not in caplog.text
+
+
+async def test_video_worker_rejects_an_unknown_failure_label(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    url = "https://video.example/private-id"
+    doc = video.failure(url, "provider message")
+    assert doc.block is not None
+    doc = doc.model_copy(update={"block": doc.block.model_copy(update={"kind": "private lookup"})})
+    monkeypatch.setattr(
+        video, "worker_output", AsyncMock(return_value=(0, doc.model_dump_json().encode()))
+    )
+    with caplog.at_level(logging.INFO, logger=video.__name__):
+        assert await video._extract_document(url, 1) == doc
+    assert caplog.records[-1].getMessage() == "yt-dlp read failed: video_error"

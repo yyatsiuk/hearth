@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from playwright.async_api import CDPSession, Error
 
+from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.snapshot.dom import revealable
 
 if TYPE_CHECKING:
@@ -116,7 +117,8 @@ async def readable_frame_owners(
         hidden = await _computed_hidden(session, candidates)
     except Error as exc:
         # Detached/dynamically replaced nodes are unknown, not evidence for dropping content.
-        log.debug("Frame owner visibility unavailable (%s)", type(exc).__name__)
+        label = browser_error_label(exc)
+        log.debug("Frame owner visibility unavailable (%s)", label)
         return FrameOwners(frozenset(paths), protected)
     readable = frozenset(
         owner

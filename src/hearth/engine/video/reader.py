@@ -121,7 +121,7 @@ def parse_captions(body: str, ext: str) -> tuple[Cue, ...]:
 
 
 class _Log:
-    """Count console lines by level. The final document carries the classified failure."""
+    """Count console lines by level and keep only our classification of an error."""
 
     def debug(self, message: str) -> None:
         log.debug("yt-dlp debug output (%d lines)", len(message.splitlines()))
@@ -133,7 +133,8 @@ class _Log:
         log.info("yt-dlp warning output (%d lines)", len(message.splitlines()))
 
     def error(self, message: str) -> None:
-        log.info("yt-dlp error output (%d lines)", len(message.splitlines()))
+        _, kind, _ = _classify_failure(message)
+        log.info("yt-dlp error output (%d lines, %s)", len(message.splitlines()), kind)
 
 
 def _params(timeout: float) -> dict[str, Any]:
@@ -219,16 +220,19 @@ _FAILURES: tuple[tuple[re.Pattern[str], Status, str, str], ...] = (
         "Check the video URL.",
     ),
 )
+_FAILURE_KINDS = frozenset(kind for _, _, kind, _ in _FAILURES)
+
+
+def _classify_failure(message: str) -> tuple[Status, str, str]:
+    for pattern, status, kind, suggestion in _FAILURES:
+        if pattern.search(message):
+            return status, kind, suggestion
+    return "error", "video_error", "Retry later or open the video yourself."
 
 
 def failure(url: str, message: str) -> Document:
     text = message.removeprefix("ERROR: ").strip()
-    status: Status = "error"
-    kind, suggestion = "video_error", "Retry later or open the video yourself."
-    for pattern, matched_status, matched_kind, matched_suggestion in _FAILURES:
-        if pattern.search(text):
-            status, kind, suggestion = matched_status, matched_kind, matched_suggestion
-            break
+    status, kind, suggestion = _classify_failure(text)
     return Document(
         url=url,
         final_url=url,
@@ -285,11 +289,17 @@ async def _extract_document(url: str, socket_timeout: float) -> Document:
         payload=json.dumps([url, socket_timeout]).encode(),
         own_group=True,
     )
-    if status == _WORKER_TIMED_OUT:
-        raise TimeoutError
     if status:
+        log.info("yt-dlp worker exited with status %d", status)
+        if status == _WORKER_TIMED_OUT:
+            raise TimeoutError
         raise ValueError(f"Video reader exited with status {status}")
-    return Document.model_validate_json(output)
+    result = Document.model_validate_json(output)
+    if not result.ok:
+        # Only our fixed classifications may cross from the worker into the daemon log.
+        kind = result.block.kind if result.block else ""
+        log.info("yt-dlp read failed: %s", kind if kind in _FAILURE_KINDS else "video_error")
+    return result
 
 
 async def read(url: str, gate: Gatekeeper, deadline: float) -> Document:

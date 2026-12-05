@@ -15,6 +15,7 @@ from websockets.exceptions import WebSocketException
 
 from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
+from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import resolve_route
 from hearth.engine.browser.ad_hosts import listed_hosts
@@ -314,7 +315,8 @@ async def read_with_artifact(
                 attempt_ms=int((time.monotonic() - started) * 1000),
             )
             raise failure from None
-        log.debug("Browser recovery failed (%s)", type(failure).__name__)
+        label = browser_error_label(failure)
+        log.debug("Browser recovery failed (%s)", label)
         message = str(failure)
         for secret in (guard.proxy["username"], guard.proxy["password"]) if guard else ():
             message = message.replace(secret, "<redacted>")
