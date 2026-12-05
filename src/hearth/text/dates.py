@@ -165,3 +165,17 @@ def parse_when(value: str) -> When | None:
 def plausible(when: When, read_at: datetime) -> bool:
     """Not a placeholder from before 1990 and not more than a day after the read."""
     return int(when.text[:4]) >= EARLIEST_YEAR and when.earliest <= read_at + FUTURE_SLACK
+
+
+def on_read_day(when: When, read: datetime) -> bool:
+    """Could the stamp be the fetch day or a clock within five minutes of the read?"""
+    if len(when.day) != 10:
+        return False
+    if when.earliest != when.latest:
+        # Without a zone the publisher's local calendar can lead or trail UTC by a day.
+        return abs((date.fromisoformat(when.day) - read.astimezone(UTC).date()).days) <= 1
+    zone = datetime.fromisoformat(when.text).tzinfo
+    return (
+        abs(read - when.earliest) <= timedelta(minutes=5)
+        or when.day == read.astimezone(zone).date().isoformat()
+    )

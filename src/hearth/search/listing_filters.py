@@ -17,8 +17,8 @@ from hearth.search.parsing import (
     site_word_match,
 )
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, mixed_dates, split
-from hearth.temporal import StatedPeriod, search_dates, stated_period
-from hearth.text.dates import parse_when, plausible
+from hearth.temporal import StatedPeriod, page_timestamp, search_dates, stated_period
+from hearth.text.dates import When, on_read_day, parse_when
 
 
 def window_start(window: TimeRange, today: date) -> date:
@@ -81,6 +81,18 @@ def _locale_preference(locale: str, preferred: str) -> tuple[bool, bool, bool]:
     return locale != preferred, not locale or locale != preferred.partition("-")[0], bool(locale)
 
 
+def _window_revision(doc: Document) -> tuple[When | None, bool]:
+    """Use the main view's witness, and identify a read-day stamp lacking page backing."""
+    projected = doc.meta.get("main_window_modified")
+    when = parse_when(projected) if projected is not None else page_timestamp(doc, "modified_time")
+    if when:
+        return when, False
+    stamp = parse_when(doc.meta.get("modified_time", ""))
+    if stamp and on_read_day(stamp, doc.fetched_at):
+        return stamp, True
+    return None, False
+
+
 def page_window(doc: Document | None, start: date, end: date) -> tuple[str, StatedPeriod | None]:
     """Only agreeing page dates decide. A modified timestamp may veto either decision."""
     if doc is None or not doc.ok:
@@ -90,21 +102,21 @@ def page_window(doc: Document | None, start: date, end: date) -> tuple[str, Stat
         return UNDATED, None
     # The reader can omit a revision when later dates occur in the body. The timestamp
     # cannot date a page by itself here, but it still contradicts an old publication.
-    when = parse_when(doc.meta.get("modified_time", ""))
-    if (
-        when
-        and plausible(when, doc.fetched_at)
-        and (period := stated_period(when.day))
-        and all(d.period != period for d in dates)
-    ):
-        dates += (StatedPeriod("Modified", period),)
+    when, weak = _window_revision(doc)
+    weak_inside = False
+    if when and (period := stated_period(when.day)) and all(d.period != period for d in dates):
+        kind = "Updated" if weak and all(d.kind != "Updated" for d in dates) else "Modified"
+        dates += (StatedPeriod(kind, period),)
+        weak_inside = weak and start <= period.first and period.last <= end
     inside = [v for v in dates if start <= v.period.first and v.period.last <= end]
     outside = [v for v in dates if v.period.last < start or v.period.first > end]
     if len(outside) == len(dates):
         return "outside", None
     if len(inside) == len(dates):
         return "inside", dates[0]
-    if inside and outside:
+    # The weak clock can prevent exclusion. Only a supported inside date warrants
+    # printing the conflicting dates or confirming the window on its own.
+    if inside and outside and not (weak_inside and len(inside) == 1):
         witnesses = (inside[0], outside[0])
         return ", ".join(
             f"{d.kind.lower()} {d.period.label}" for d in dates if d in witnesses

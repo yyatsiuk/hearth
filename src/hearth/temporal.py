@@ -8,11 +8,19 @@ from urllib.parse import unquote, urlsplit
 
 from hearth.models import Document, SearchResult
 from hearth.text.article_datelines import PageDatelines, page_date_text
-from hearth.text.dates import month_number, parse_when, plausible
+from hearth.text.dates import When, month_number, on_read_day, parse_when, plausible
+from hearth.text.page_date_context import (
+    UPDATE_LABEL,
+    article_heading,
+    byline_author,
+    byline_matches_day,
+    date_context,
+    navigation_sections,
+)
 from hearth.text.period_text import Period as Period  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import StatedPeriod as StatedPeriod  # noqa: PLC0414 - public temporal type
-from hearth.text.period_text import date_context, saved_dates, year_first
+from hearth.text.period_text import saved_dates, year_first
 
 _YEAR = r"(?:19|20)[0-9]{2}"
 _MONTH = (
@@ -43,7 +51,7 @@ _YEAR_ENDED = re.compile(rf"\b(?:fiscal )?year ended\s+({_NAMED}|{_ISO})\b", re.
 _LABEL = re.compile(
     r"^(?:(?P<effective>effective(?:\s+(?:date|from|on))?|valid\s+(?:from|for))"
     r"|(?P<published>(?:first )?published(?: on)?|publication date)"
-    r"|(?P<updated>(?:(?:page )?last )?(?:updated|revised|modified|reviewed)(?: on)?))"
+    rf"|(?P<updated>{UPDATE_LABEL}(?: on)?))"
     r"(?:\s*[:·-]\s*|\s+)",
     re.I,
 )
@@ -213,7 +221,6 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
         )
         if text != doc.markdown:
             doc = doc.model_copy(update={"markdown": text})
-    doc = _DATELINES.byline_revision(doc)
     original = doc
     if doc.content_type == "html":
         own = page_date_text(doc, _OPENING_CHARS)
@@ -225,23 +232,12 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     # Some articles put the byline just outside the main text. Require the article
     # heading, a byline immediately beneath it, and the same day in the landed URL.
     lines = [line.strip() for line in doc.markdown[:_OPENING_CHARS].splitlines() if line.strip()]
-    title = (doc.title or "").casefold()
     for line, following in pairwise(lines):
         heading = re.fullmatch(r"#{1,3} (.+)", line)
-        if not heading or not re.fullmatch(
-            re.escape(heading[1].casefold()) + r"(?:\s+[|\u2014\u2013-]\s+.+)?", title
-        ):
+        if not heading or not article_heading(heading[1], doc):
             continue
         raw, separator, author = following.partition(" · ")
-        if (
-            separator
-            and (
-                re.match(r"by\s+\S", author, re.I)
-                or re.search(r"\b(?:team|staff|editors?)$", author, re.I)
-                or author == doc.meta.get("author")
-            )
-            and _calendar(raw) == day
-        ):
+        if separator and byline_author(author, doc) and _calendar(raw) == day:
             dates = (StatedPeriod("Published", day, bounded=False), *dates)
             break
     return _DATELINES.with_marked_dates(original, dates)
@@ -282,6 +278,32 @@ def _closing_dates(markdown: str) -> dict[str, StatedPeriod]:
     return found
 
 
+def page_timestamp(doc: Document, key: str) -> When | None:
+    when = parse_when(doc.meta.get(key, ""))
+    if not when or not plausible(when, doc.fetched_at):
+        return None
+    if doc.content_type != "html":
+        return when
+    try:
+        address = urlsplit(doc.final_url)
+        root = address.path in ("", "/") and not (address.query or address.fragment)
+    except ValueError:
+        root = False
+    update = key == "modified_time"
+    read_day = on_read_day(when, doc.fetched_at)
+    if update and read_day and _DATELINES.body_confirms_revision(doc, when.day):
+        return when
+    if root and navigation_sections(doc.markdown):
+        return None
+    if (not update and not root) or not read_day:
+        return when
+    return (
+        when
+        if byline_matches_day(doc, when.day, _OPENING_CHARS, _calendar, update=update)
+        else None
+    )
+
+
 def _document_dates(
     doc: Document, original: Document, footer: tuple[int, str] | None
 ) -> tuple[StatedPeriod, ...]:
@@ -304,7 +326,8 @@ def _document_dates(
             found.setdefault(stated.kind, stated)
     stated_kinds = set(found)
     for key, kind in (("published_time", "Published"), ("modified_time", "Updated")):
-        if (when := parse_when(doc.meta.get(key, ""))) and plausible(when, doc.fetched_at):
+        byline = _DATELINES.byline_revision(original) if kind == "Updated" else None
+        if (when := byline or page_timestamp(original, key)) and plausible(when, doc.fetched_at):
             period = _calendar(when.day)
             page = found.get(kind)
             # A release already past at fetch time can contradict metadata (Kubernetes).
@@ -313,6 +336,8 @@ def _document_dates(
                 kind == "Updated"
                 and kind not in stated_kinds
                 and period
+                # A read-day HTML revision already has independent backing in the article.
+                and not (doc.content_type == "html" and on_read_day(when, doc.fetched_at))
                 and _later_text_date(doc.markdown, period.last, doc.fetched_at.date())
             ):
                 continue

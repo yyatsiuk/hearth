@@ -10,16 +10,21 @@ model sees as missing values.
 model is always scored on features computed exactly as they were at training time.
 """
 
+from __future__ import annotations
+
 import math
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
-from hearth.search.fusion import FusedResult
-from hearth.temporal import StatedPeriod
 from hearth.text.words import ascii_tokens, ascii_words, tokens
+
+if TYPE_CHECKING:
+    from hearth.search.fusion import FusedResult
+    from hearth.temporal import StatedPeriod
 
 MISSING = float("nan")
 PAGE_CHARS = 60_000  # page text beyond this is not looked at
@@ -104,7 +109,7 @@ def _covered(terms: Sequence[str], found: set[str]) -> float:
     return len(found.intersection(terms)) / max(len(terms), 1)
 
 
-def _bm25(terms: Sequence[str], counts: Counter[str], length: int, stats: "_Corpus") -> float:
+def _bm25(terms: Sequence[str], counts: Counter[str], length: int, stats: _Corpus) -> float:
     # Okapi BM25 with k1 = 1.2 and b = 0.75, over the results of this one search.
     total = 0.0
     for term in terms:

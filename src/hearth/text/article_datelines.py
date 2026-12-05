@@ -10,8 +10,9 @@ from itertools import islice
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
-from hearth.text.dates import EARLIEST_YEAR, month_number, parse_when
-from hearth.text.period_text import HISTORY_LINK, LabelledPeriods, chronological
+from hearth.text.dates import EARLIEST_YEAR, When, month_number, parse_when
+from hearth.text.page_date_context import HISTORY_LINK, body_update_fields, prose_lines
+from hearth.text.period_text import LabelledPeriods, chronological
 
 if TYPE_CHECKING:
     from hearth.models import Document
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
 _RELATED = (
     r"(?:(?:related|recommended|latest|more|suggested) (?:articles|stories|posts|reading|news)"
-    r"|read (?:also|next)|see also)"
+    r"|related|read (?:also|next)|see also)"
 )
 _ABOUT = r"about this (?:page|article)"
 _LINK = r"(?:[-*] )?\[[^\]\n]+\]\([^\n]+\)"
@@ -66,10 +67,12 @@ def article_date_text(markdown: str) -> str:
 _BULLET = re.compile(r"^[-+*•][ \t]+")
 _EMPHASIS = re.compile(r"^([*_]{1,3})([^*_]+?)\1")
 _LINE = re.compile(r"^[^\n]*\S[^\n]*$", re.M)
-_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 _REPLIES = re.compile(
     r"(?:(?:(?:reader|user|\d+) )?comments?(?: \(\d+\))?|replies|reply (?:from|by|to) .+)", re.I
 )
+
+
+_OTHER_SECTION = re.compile(rf"{_RELATED}|{_REPLIES.pattern}", re.I)
 
 
 def _unmark(raw: str) -> tuple[str, bool]:
@@ -83,20 +86,9 @@ def date_fields(
 ) -> Iterator[tuple[int, str, bool]]:
     """Examples and quotations cannot date the article; other stories can only contradict it."""
     yield -1, _unmark(title)[0], True
-    fence = ""
     hidden = 0
-    for m in _LINE.finditer(markdown):
+    for m in prose_lines(markdown):
         raw = m[0].rstrip()
-        mark = _FENCE.fullmatch(raw)
-        if fence:
-            if mark and mark[1].startswith(fence) and not mark[2].strip():
-                fence = ""
-            continue
-        if mark:
-            fence = mark[1]
-            continue
-        if raw.startswith(("    ", "\t")) or raw.lstrip().startswith(">"):
-            continue
         line = raw.lstrip()
         if boundary := _BOUNDARY.fullmatch(line):
             section = (boundary["heading"] or boundary["plain"] or "").strip(" *:")
@@ -305,14 +297,20 @@ class PageDatelines(LabelledPeriods):
         # records still cannot supply its date.
         return (*read(opening), *read({footer[0]: footer[1]} if footer else {}, footer=True))
 
-    def byline_revision(self, doc: Document) -> Document:
+    def body_confirms_revision(self, doc: Document, day: str) -> bool:
+        return any(
+            (field := self.labelled(text)) and field.kind == "Updated" and field.period.label == day
+            for text in body_update_fields(doc.markdown, _OTHER_SECTION)
+        )
+
+    def byline_revision(self, doc: Document) -> When | None:
         """Two dates in a byline can disambiguate the calendar day of a near-midnight revision."""
         if doc.content_type != "html" or r"\|" not in (opening := self.opening(doc)):
-            return doc
+            return None
         published = parse_when(doc.meta.get("published_time", ""))
         modified = parse_when(doc.meta.get("modified_time", ""))
         if not published or not modified:
-            return doc
+            return None
         if len(opening) < len(doc.markdown) and doc.markdown[len(opening)] != "\n":
             opening = opening.rpartition("\n")[0]
         # An author profile and optional handle preceding the dates are the page's byline.
@@ -338,10 +336,10 @@ class PageDatelines(LabelledPeriods):
                 and (visible := parse_when(day.label))
                 and visible.overlaps(modified)
                 and len(modified.day) == 10
-                and published.day <= day.label != modified.day
+                and published.day <= day.label
             ):
-                return doc.model_copy(update={"meta": {**doc.meta, "modified_time": day.label}})
-        return doc
+                return visible
+        return None
 
     def with_marked_dates(
         self, doc: Document, dates: tuple[StatedPeriod, ...]
