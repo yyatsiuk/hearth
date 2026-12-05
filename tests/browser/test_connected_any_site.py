@@ -21,7 +21,7 @@ from hearth.engine.ladder.signed_in import MET_CHECK
 from hearth.models import ScrapeOptions
 from hearth.tools.requests import BatchRequest
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.connected]
 MODE = '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n'
 
 
