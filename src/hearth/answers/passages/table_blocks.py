@@ -1,7 +1,7 @@
 """Recover row boundaries, table headings and original context from Markdown."""
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 
 from hearth.answers.passages.blocks import Block, Heading
@@ -152,7 +152,9 @@ def _missing_note(block: Block) -> str:
     return ""
 
 
-def parse_tables(page: Sequence[Block]) -> Iterator[Table]:
+def parse_tables(
+    page: Sequence[Block], *, include: Callable[[Block], bool] | None = None
+) -> Iterator[Table]:
     pdf_labels: tuple[str, ...] = ()
     pdf_page = ""
     prior_headings: dict[tuple[Heading, ...], Heading] = {}
@@ -163,7 +165,7 @@ def parse_tables(page: Sequence[Block]) -> Iterator[Table]:
             pdf_page, pdf_labels = block.text, ()
         elif pdf_page and (labels := filing_header(block.text)):
             pdf_labels = labels
-        if block.kind != "table":
+        if block.kind != "table" or (include is not None and not include(block)):
             continue
         lines = block.text.splitlines()
         if len(lines) < 3:

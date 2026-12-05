@@ -8,11 +8,17 @@ as of; ...") was answered with prose and calendar-year tables while the page's o
 """
 
 import re
-from collections.abc import Sequence
-from dataclasses import replace
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, replace
 
-from hearth.answers.passages.blocks import Block, Heading
+from hearth.answers.passages.blocks import Block, Heading, assemble
+from hearth.answers.passages.excerpt import Selection
+from hearth.answers.passages.table_blocks import Row, Table, parse_tables
 from hearth.answers.passages.table_headers import explicit_caption, table_caption
+from hearth.answers.passages.tables import Question, _phrase
+from hearth.answers.passages.tables import _words as _row_words
+from hearth.output.sections import strip_links
+from hearth.text.markdown_cells import cells
 from hearth.text.match_text import compatible
 
 _WORD = re.compile(r"[^\W_]+")
@@ -117,3 +123,115 @@ def subject_tables(
             groups.append(group)
             room -= size
     return tuple(blocks), tuple(groups)
+
+
+_ANNOTATION = re.compile(r"\(|\\?\[")
+_BREAK = re.compile(r"<br\s*/?>", re.I)
+
+
+def _columns(table: Table, question: Question) -> dict[int, tuple[str, ...]]:
+    fields: dict[int, tuple[str, ...]] = {}
+    for line in (table.headers[0], *table.headers[2:]):
+        for i, cell in enumerate(cells(line)):
+            if i == table.label_column or not cell:
+                continue
+            plain = strip_links(cell)
+            # The measurement's name precedes its units, reference marks or a qualifier.
+            for label in (plain, _ANNOTATION.split(plain, maxsplit=1)[0]):
+                terms = _row_words(label)
+                if _phrase(terms, question.phrase) and len(terms) > len(fields.get(i, ())):
+                    fields[i] = terms
+    return fields
+
+
+@dataclass(frozen=True, slots=True)
+class _CellAnswer:
+    table: Table
+    row: Row
+    key: tuple[str, ...]
+    fields: frozenset[tuple[str, ...]]
+    values: tuple[str, ...]
+
+
+def _matches(table: Table, question: Question) -> Iterator[_CellAnswer]:
+    fields = _columns(table, question)
+    if not fields:
+        return
+    for row in table.rows:
+        parts = cells(row.lines[0])
+        found = {i for i in fields if i < len(parts) and parts[i].strip()}
+        if not found:
+            continue
+        for i, cell in enumerate(parts):
+            if i in fields or not cell:
+                continue
+            # A separate alias or designation can follow the actual label on a second line.
+            key = _row_words(_BREAK.split(strip_links(cell), maxsplit=1)[0])
+            if not _phrase(key, question.phrase) or all(w.isdecimal() for w in key):
+                continue
+            labels = frozenset(fields[j] for j in found)
+            named = question.names.issuperset(key)
+            if named or (i == table.label_column and question.words <= set(key).union(*labels)):
+                yield _CellAnswer(
+                    table, row, key, labels, tuple(strip_links(parts[j]) for j in sorted(found))
+                )
+                break
+
+
+def _already_answered(answer: _CellAnswer, chosen: Selection, question: Question) -> bool:
+    if all(line in chosen.excerpt.text for line in (*answer.table.headers, *answer.row.lines)):
+        return True
+    # A passage explicitly about the requested field can give its value in prose or
+    # answer a more specific question (for example why this measurement changed).
+    other = question.words.difference(answer.key, *answer.fields)
+    for block in chosen.visible:
+        if block.kind != "prose":
+            continue
+        body = strip_links(block.text)
+        text = " ".join([*(h.title for h in block.path), body])
+        tokens = _row_words(text)
+        phrase = " " + " ".join(tokens) + " "
+        if not _phrase(answer.key, phrase):
+            continue
+        if (
+            other.intersection(tokens) and any(set(f).intersection(tokens) for f in answer.fields)
+        ) or (other and any(set(f) <= set(tokens) for f in answer.fields)):
+            return True
+        if any(_phrase(f, phrase) for f in answer.fields) and all(
+            re.search(rf"(?<!\w){re.escape(v)}(?!\w)", body) for v in answer.values
+        ):
+            return True
+    return False
+
+
+def missed_field(
+    page: tuple[Block, ...], query: str, limit: int, chosen: Selection
+) -> tuple[Block, ...]:
+    """Replace a missed lookup only when one row best identifies the requested field(s)."""
+    if not any(b.kind == "table" for b in page):
+        return ()
+    question = Question.parse(query)
+    if len(question.words) < 2:
+        return ()
+    best = 0
+    winner: _CellAnswer | None = None
+
+    def possible(block: Block) -> bool:
+        # The key is a printed name, or the whole question is accounted for by the
+        # key and column. Skip decoding unrelated tables while retaining their source context.
+        text = block.text.casefold()
+        return any(name in text for name in question.names) or all(
+            w in text for w in question.words
+        )
+
+    for table in parse_tables(page, include=possible):
+        for answer in _matches(table, question):
+            score = len(frozenset().union(*answer.fields))
+            if score > best:
+                best, winner = score, answer
+            elif score == best:
+                winner = None
+    if winner is None or _already_answered(winner, chosen, question):
+        return ()
+    focused = (winner.table.render((winner.row,), None),)
+    return focused if len(assemble(focused)[0]) <= limit else ()
