@@ -649,8 +649,8 @@ def _search_key(
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
     # also changes both ends of the window, so previously future pages can enter it.
     stamp = (day or datetime.now(UTC).date()).isoformat() if options.time_range else None
-    # Earlier caches can contain publisher promotions or results from an inferred site query.
-    parts: list[object] = ["listings-v6", query, dumped, stamp]
+    version = "window-v7" if options.time_range else "listings-v6"
+    parts: list[object] = [version, query, dumped, stamp]
     if disabled:
         parts.append(disabled)
     route = cache_partition() if partition is None else partition

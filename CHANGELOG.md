@@ -12,6 +12,7 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- Date filters keep a page when its publication and revision dates disagree about the window.
 - DuckDuckGo Web receives the language indicated by a query’s letters. An empty general search engine suggests setting `lang` when the query’s letters identify a language.
 - Reads name the other tabs whose content was unavailable and include addresses supplied by
   their controls.
