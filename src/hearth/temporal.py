@@ -12,7 +12,13 @@ from hearth.text.dates import When, month_number, on_read_day, parse_when, plaus
 from hearth.text.period_text import Period as Period  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import StatedPeriod as StatedPeriod  # noqa: PLC0414 - public temporal type
-from hearth.text.period_text import date_context, navigation_sections, saved_dates, year_first
+from hearth.text.period_text import (
+    date_context,
+    navigation_sections,
+    saved_dates,
+    starts_dated_entries,
+    year_first,
+)
 
 _YEAR = r"(?:19|20)[0-9]{2}"
 _MONTH = (
@@ -316,7 +322,12 @@ def _byline_matches_day(doc: Document, day: str) -> bool:
     if raw.startswith(("    ", "\t")) or (separator and not _byline_author(author, doc)):
         return False
     period = _calendar(raw)
-    return bool(period and period.first == period.last and period.label == day)
+    return bool(
+        period
+        and period.label == day
+        and period.first == period.last
+        and (separator or not starts_dated_entries(lines[1:]))
+    )
 
 
 def _document_dates(

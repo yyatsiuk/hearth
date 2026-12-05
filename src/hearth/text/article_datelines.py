@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
 from hearth.text.dates import EARLIEST_YEAR, When, month_number, parse_when
-from hearth.text.period_text import HISTORY_LINK, LabelledPeriods, chronological
+from hearth.text.period_text import HISTORY_LINK, LabelledPeriods, chronological, prose_lines
 
 if TYPE_CHECKING:
     from hearth.models import Document
@@ -66,7 +66,6 @@ def article_date_text(markdown: str) -> str:
 _BULLET = re.compile(r"^[-+*•][ \t]+")
 _EMPHASIS = re.compile(r"^([*_]{1,3})([^*_]+?)\1")
 _LINE = re.compile(r"^[^\n]*\S[^\n]*$", re.M)
-_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 _REPLIES = re.compile(
     r"(?:(?:(?:reader|user|\d+) )?comments?(?: \(\d+\))?|replies|reply (?:from|by|to) .+)", re.I
 )
@@ -83,20 +82,9 @@ def date_fields(
 ) -> Iterator[tuple[int, str, bool]]:
     """Examples and quotations cannot date the article; other stories can only contradict it."""
     yield -1, _unmark(title)[0], True
-    fence = ""
     hidden = 0
-    for m in _LINE.finditer(markdown):
+    for m in prose_lines(markdown):
         raw = m[0].rstrip()
-        mark = _FENCE.fullmatch(raw)
-        if fence:
-            if mark and mark[1].startswith(fence) and not mark[2].strip():
-                fence = ""
-            continue
-        if mark:
-            fence = mark[1]
-            continue
-        if raw.startswith(("    ", "\t")) or raw.lstrip().startswith(">"):
-            continue
         line = raw.lstrip()
         if boundary := _BOUNDARY.fullmatch(line):
             section = (boundary["heading"] or boundary["plain"] or "").strip(" *:")

@@ -214,3 +214,13 @@ def test_full_window_uses_the_main_views_modification_witness() -> None:
     full = main.model_copy(update={"markdown": "# Dispatch\nApril 10, 2026\n" + main.markdown})
     assert page_window(main, DAY, DAY) == ("outside", None)
     assert page_window(with_main_dates(full, main), DAY, DAY) == ("outside", None)
+
+
+def test_a_fenced_navigation_example_does_not_make_an_article_a_directory() -> None:
+    doc = reading("# Dispatch\nA sample menu:\n```md\n" + MENU + "\n```", HOME, modified_time=OLD)
+    assert document_dates(doc)
+
+
+def test_first_archive_entry_cannot_date_the_page() -> None:
+    body = "# Dispatch\nApril 10, 2026\n[First item](/first)\nApril 8, 2026\n[Second item](/second)"
+    assert not document_dates(reading(body, modified_time="2026-04-10"))

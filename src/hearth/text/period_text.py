@@ -1,9 +1,10 @@
 """Calendar periods and the printed wording that identifies them in a page or passage."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
+from itertools import pairwise
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -345,6 +346,38 @@ def date_context(
     return text, footer
 
 
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+
+
+def prose_lines(markdown: str) -> Iterator[re.Match[str]]:
+    """Page prose outside code samples and quotations, with offsets into the original text."""
+    fence = ""
+    for m in _NONEMPTY.finditer(markdown):
+        raw = m[0].rstrip()
+        mark = _FENCE.fullmatch(raw)
+        if fence:
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
+                fence = ""
+            continue
+        if mark:
+            fence = mark[1]
+            continue
+        if raw.startswith(("    ", "\t")) or raw.lstrip().startswith(">"):
+            continue
+        yield m
+
+
+def starts_dated_entries(lines: list[str]) -> bool:
+    """A day introducing a linked item is not a byline when the next items repeat that layout."""
+    return (
+        len(lines) >= 4
+        and bool(_BARE_LINK.match(lines[1]))
+        and any(
+            _ITEM_DAY.fullmatch(day) and _BARE_LINK.match(link) for day, link in pairwise(lines[2:])
+        )
+    )
+
+
 _SECTION = re.compile(r"^ {0,3}#{1,6} (.+)$")
 _DESTINATION = re.compile(r"(?:[-*+] |\d+[.)] )?\[([^\]\n]+)\]\(([^#)\s][^)\s]*)\)")
 
@@ -354,9 +387,8 @@ def navigation_sections(markdown: str) -> bool:
     section = 0
     lead = False
     first: tuple[int, str] | None = None
-    for raw in markdown.splitlines():
-        if not raw.strip():
-            continue
+    for match in prose_lines(markdown):
+        raw = match[0].rstrip()
         heading = _SECTION.fullmatch(raw)
         if heading:
             section += 1
