@@ -23,10 +23,12 @@ from hearth.models import (
 )
 from hearth.output.render import render_batch_search, render_search
 from hearth.policy.gate import PolicyGate
+from hearth.reading.timing import timing_scope
 from hearth.request_context import copies_allowed, current_job, glancing
 from hearth.search import listing
 from hearth.search.client import SearxngClient
 from hearth.search.deep import page_evidence, page_text, read_pages
+from hearth.search.snippet_parts import UNREAD
 from hearth.search.trees import ModelPayload, TreeModel
 from tests.support.paced_read import PacedReader
 
@@ -573,3 +575,21 @@ async def test_deadline_after_admission_is_not_a_host_queue_gap_without_site_tim
     _, warnings = page_evidence(reads.documents, 1, gaps=reads.gaps)
     assert "unfinished at the deadline (phase unknown)" in warnings[0]
     assert "host admission" not in warnings[0]
+
+
+async def test_window_distinguishes_the_navigation_budget_from_a_transport_failure() -> None:
+    class TimedReader(ReadingEngine):
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            timing = timing_scope.get()
+            assert timing is not None
+            if url == A:
+                # The browser reserved the last part of the page budget to capture the page.
+                timing.seen = "no_response"
+            if url == B:
+                with pytest.raises(TimeoutError), timing.reader.measure():
+                    raise TimeoutError
+            return document(url, "error", kind="timeout", error="Timed out")
+
+    reads = await read_pages(TimedReader({}), [A, B, C], 10, verify_dates=True)
+    assert reads.date_gaps == {A: UNREAD, B: UNREAD}
+    assert reads.documents[C].status == "error"  # Independent upstream timeout.
