@@ -139,3 +139,29 @@ def owner_alive(pid: int, browser: psutil.Process) -> bool:
         )
     except psutil.NoSuchProcess:
         return False
+
+
+def marked_daemon_homes(home: Path) -> tuple[Path, ...]:
+    # A pre-lock foreground daemon may omit --home or use a symlinked path. Its
+    # private profile directory still records the PID before it binds a listener.
+    homes = []
+    for marker in (home / "chrome").glob("hearthd-*/hearth-owner.json"):
+        pid = profile_owner(marker.parent)
+        if pid is None or pid == os.getpid():
+            continue
+        try:
+            process = psutil.Process(pid)
+            if (
+                process.create_time() <= marker.stat().st_mtime
+                and process.status() != psutil.STATUS_ZOMBIE
+            ):
+                args = process.cmdline()
+                if "hearth.daemon" in args:
+                    spelled = Path(args[-1]) if args[-2:-1] == ["--home"] else home
+                    if not spelled.is_absolute():
+                        spelled = Path(process.cwd()) / spelled
+                    if spelled.resolve() == home.resolve():
+                        homes.append(spelled)
+        except (psutil.NoSuchProcess, FileNotFoundError):
+            continue
+    return tuple(homes)

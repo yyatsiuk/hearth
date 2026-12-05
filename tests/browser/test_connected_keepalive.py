@@ -163,11 +163,14 @@ def _native_host(pid: int, socket: Path, *, connected: bool = False) -> psutil.P
         if proc.cmdline()[-5:-1] != native:
             return None
         # The startup probe uses the same command line but never connects to the daemon.
-        if connected and not any(str(c.raddr) == socket_name for c in proc.net_connections("unix")):
+        # The kernel reports the bound address even when the launcher used a symlink.
+        if connected and not any(
+            c.raddr and socket.samefile(str(c.raddr)) for c in proc.net_connections("unix")
+        ):
             return None
         return proc
-    except psutil.NoSuchProcess:
-        return None  # A recorded launch can exit between any two process lookups.
+    except (psutil.NoSuchProcess, FileNotFoundError):
+        return None  # The host or its socket can disappear during the lookup.
 
 
 async def _kept_host(driver: Driver, starts: Path, *, after: int = 0) -> psutil.Process:
@@ -250,7 +253,8 @@ async def test_reconnect_after_native_host_kill_with_profile_checkbox_only(
         async with asyncio.timeout(12):
             replacement = await _kept_host(driver, starts, after=before)
         assert replacement != proc
-        assert (await cli_read(signed_in_site + "/frames", connected=True)).ok
+        page = await cli_read(signed_in_site + "/frames", connected=True)
+        assert page.ok and "Session-only sentence" in page.markdown
 
 
 async def test_owner_pause_survives_reload_and_restart_of_daemon(

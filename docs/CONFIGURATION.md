@@ -792,12 +792,15 @@ A saved section also carries the shopping source in its front matter.
 
 ## Daemon and logs
 
-CLI and MCP clients talk to one daemon over `$HEARTH_HOME/run/hearthd-<hash8>.sock`
-(mode 0600, in a 0700 directory). The hash identifies the installed package, so two
-checkouts run separate daemons. When `HEARTH_HOME` is too deep for a Unix socket path
+CLI and MCP clients talk to one daemon over `$HEARTH_HOME/run/hearthd.sock`
+(mode 0600, in a 0700 directory). Checkouts share the home lock. A daemon whose install
+is current refuses replacement by a different build. Use separate homes to run both.
+A checkout from before the home lock can start at a previously unseen install address;
+the updated daemon then drains its requests and exits.
+When `HEARTH_HOME` is too deep for a Unix socket path
 (104 bytes on macOS), only the socket moves to `/tmp/hearth-<uid>/`, a directory hearth
 refuses to use unless the current user owns it. Clients coordinate startup with `flock`,
-and a package or version change restarts the daemon on the next call. The daemon exits
+and wait for the previous owner to finish shutdown before a new build starts. The daemon exits
 after `idle_exit_s` without requests, once active requests and crawl jobs finish.
 
 Logs rotate at `$HEARTH_HOME/logs/hearthd.jsonl`. Request rows hold operation, host, tier,

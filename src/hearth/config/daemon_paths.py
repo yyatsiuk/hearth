@@ -1,5 +1,6 @@
-"""Install-scoped IPC paths; shared cache/output paths stay under HEARTH_HOME."""
+"""One daemon address per home, with the installation address for pre-update clients."""
 
+import fcntl
 import hashlib
 import os
 import sys
@@ -26,6 +27,16 @@ class DaemonPaths(Paths):
 
     @property
     def socket(self) -> Path:
+        # Aliases of one home must agree even when only one spelling fits sun_path.
+        physical = self.home.resolve()
+        preferred = physical / "run" / "hearthd.sock"
+        if len(os.fsencode(preferred)) <= SOCKET_PATH_LIMIT:
+            spelled = self.home / "run" / "hearthd.sock"
+            return spelled if len(os.fsencode(spelled)) <= SOCKET_PATH_LIMIT else preferred
+        return SHORT_ROOT / f"hearth-{os.getuid()}" / f"hearthd-{_digest(str(physical))}.sock"
+
+    @property
+    def install_socket(self) -> Path:
         preferred = self.home / "run" / f"hearthd-{self.install_id}.sock"
         if len(os.fsencode(preferred)) <= SOCKET_PATH_LIMIT:
             return preferred
@@ -36,6 +47,25 @@ class DaemonPaths(Paths):
 
     @property
     def lock(self) -> Path:
+        return self.home / "run" / "hearthd.lock"
+
+    def owner_active(self) -> bool:
+        try:
+            fd = os.open(
+                self.lock.with_suffix(".owner"), os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+            )
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            finally:
+                os.close(fd)
+        except FileNotFoundError:
+            return False
+        except BlockingIOError:
+            return True
+        return False
+
+    @property
+    def install_lock(self) -> Path:
         return self.home / "run" / f"hearthd-{self.install_id}.lock"
 
     @property

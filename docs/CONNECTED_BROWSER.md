@@ -257,7 +257,7 @@ manual extension reload. Both default to off.
 enabled = true
 ```
 
-If Chrome starts first, one opted-in native host waits for the installation's socket.
+If Chrome starts first, one opted-in native host waits for the home’s daemon socket.
 It checks at intervals up to 15 seconds. The next use of Hearth starts the daemon.
 With keepalive off, the extension makes at most five startup attempts once the socket appears.
 **Disconnect** in the popup cancels the wait. An already connected profile resumes after a Hearth

@@ -1,4 +1,4 @@
-"""Chrome native-messaging framing to an existing install-scoped Unix socket."""
+"""Chrome native-messaging framing to the home's existing daemon."""
 
 import argparse
 import asyncio
@@ -8,12 +8,14 @@ import json
 import logging
 import struct
 import sys
+from functools import cache
 from pathlib import Path
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from hearth.config import Settings
+from hearth.config.daemon_paths import paths
 from hearth.connected_browser import presence
 from hearth.connected_browser.protocol import (
     EXTENSION_ID,
@@ -63,15 +65,30 @@ async def _outgoing(client: httpx.AsyncClient) -> None:
             await asyncio.to_thread(_write_frame, response.content)
 
 
+def _listener_address(staged: Path) -> Path:
+    layout = paths()
+    shared = layout.socket
+    if staged not in (shared, layout.install_socket):
+        return staged
+    # A pre-update daemon only published its install address. A modern owner
+    # whose shared address disappeared is draining and must receive no new calls.
+    if not shared.exists() and layout.install_socket.is_socket() and not layout.owner_active():
+        return layout.install_socket
+    return shared
+
+
 async def _wait_for_socket(reader: asyncio.StreamReader, socket: Path) -> bool:
     # One native process waits for Hearth use. Closing the Chrome port cancels it.
-    if await asyncio.to_thread(socket.is_socket):
+    def available() -> bool:
+        return _listener_address(socket).is_socket()
+
+    if await asyncio.to_thread(available):
         return True
     await asyncio.to_thread(_write_frame, b'{"type":"startup_waiting"}')
     closed = asyncio.create_task(reader.read(1))
     delay = 0.5
     try:
-        while not await asyncio.to_thread(socket.is_socket):
+        while not await asyncio.to_thread(available):
             done, _ = await asyncio.wait({closed}, timeout=delay)
             if done:
                 return False
@@ -105,9 +122,33 @@ def _no_listener(error: httpx.ConnectError) -> bool:
     return False
 
 
-async def _connect_kept(
-    reader: asyncio.StreamReader, client: httpx.AsyncClient, hello: bytes, headers: dict[str, str]
-) -> httpx.Response | None:
+async def _connect(
+    reader: asyncio.StreamReader,
+    socket: Path,
+    route: str,
+    hello: bytes,
+    headers: dict[str, str],
+    clients: contextlib.AsyncExitStack,
+) -> tuple[httpx.AsyncClient, httpx.Response] | None:
+    @cache
+    def client_for(address: Path) -> httpx.AsyncClient:
+        client = httpx.AsyncClient(
+            transport=httpx.AsyncHTTPTransport(uds=str(address)),
+            base_url="http://hearth",
+            trust_env=False,
+            timeout=125,
+        )
+        clients.push_async_callback(client.aclose)
+        return client
+
+    async def post() -> tuple[httpx.AsyncClient, httpx.Response]:
+        # Recheck the address on retry. After the handshake, keep that daemon's client.
+        address = await asyncio.to_thread(_listener_address, socket)
+        client = client_for(address)
+        return client, await client.post(route, content=hello, headers=headers)
+
+    if not route.endswith("/keepalive"):
+        return await post()
     # A stopped daemon can leave a socket node behind. Wait in this one host for an
     # actual listener, so Chrome never has to launch a new process for each retry.
     closed = asyncio.create_task(reader.read(1))
@@ -115,7 +156,7 @@ async def _connect_kept(
     try:
         while not closed.done():
             try:
-                return await client.post("/v1/browser/keepalive", content=hello, headers=headers)
+                return await post()
             except httpx.ConnectError as exc:
                 if not _no_listener(exc):
                     raise
@@ -165,19 +206,11 @@ async def relay(socket: Path) -> None:
             headers["X-Hearth-Profile-Startup"] = "1" if greeting.profile else "0"
             greeting = greeting.hello
             hello = greeting.model_dump_json(exclude_none=True).encode()
-        async with httpx.AsyncClient(
-            transport=httpx.AsyncHTTPTransport(uds=str(socket)),
-            base_url="http://hearth",
-            trust_env=False,
-            timeout=125,
-        ) as client:
-            response = (
-                await _connect_kept(reader, client, hello, headers)
-                if route.endswith("/keepalive")
-                else await client.post(route, content=hello, headers=headers)
-            )
-            if response is None:
+        async with contextlib.AsyncExitStack() as clients:
+            connected = await _connect(reader, socket, route, hello, headers, clients)
+            if connected is None:
                 return
+            client, response = connected
             if route.endswith("/keepalive") and response.status_code in {403, 404, 410}:
                 reason = "owner" if response.status_code == 410 else "keepalive_off"
                 await asyncio.to_thread(
@@ -215,7 +248,6 @@ def main() -> None:
     if args.origin != f"chrome-extension://{EXTENSION_ID}/" or not args.socket.is_absolute():
         parser.error("Unexpected extension or socket")
     try:
-        # Chrome never starts a daemon. Normal connections use only the bound socket.
         asyncio.run(relay(args.socket))
     except (OSError, ValueError, KeyError, httpx.HTTPError, asyncio.IncompleteReadError):
         logger.warning("Hearth native connection ended; start the daemon and reconnect")
