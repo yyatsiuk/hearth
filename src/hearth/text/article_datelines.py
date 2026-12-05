@@ -5,15 +5,17 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import timedelta
+from itertools import islice
 from typing import TYPE_CHECKING
+from urllib.parse import urljoin
 
-from hearth.text.dateline_context import credited_description, owned_edge_lines, record_opening
-from hearth.text.dates import EARLIEST_YEAR, parse_when
+from hearth.text.dates import EARLIEST_YEAR, month_number, parse_when
+from hearth.text.period_text import LabelledPeriods, chronological
 
 if TYPE_CHECKING:
     from hearth.models import Document
-    from hearth.temporal_periods import Period, StatedPeriod, _YearFirst
+    from hearth.text.period_text import Period, StatedPeriod
 
 _RELATED = (
     r"(?:(?:related|recommended|latest|more|suggested) (?:articles|stories|posts|reading|news)"
@@ -104,6 +106,129 @@ def date_fields(
         yield m.start(), _unmark(raw)[0].strip(" *_").replace("**", ""), not hidden
 
 
+_CREDIT_LINK = r"\[[^\]\n]+\]\([^()\s]+\)"
+_BOOK = re.compile(
+    rf"^(?:- )?\*{{0,2}}Authors?:\*{{0,2}}[ \t]*\n"
+    rf"(?P<credits>(?:\s*[-*] {_CREDIT_LINK},?[ \t]*\n)+)"
+    r"\s*\*{0,2}Publisher:\*{0,2}[ \t]*\n(?:[^\n]*\n){1,8}?\s*ISBN:\s*[\d-]{10,}",
+    re.M,
+)
+_PAPER = re.compile(
+    rf"^#{{1,2}} (?P<title>[^\n]+)\n\s*(?P<credits>### {_CREDIT_LINK}(?:, {_CREDIT_LINK})+)"
+    r"\n\s*Published:",
+    re.M,
+)
+_HISTORY = re.compile(r"\[(?:publication|revision|version) history\]\(([^\s()]+)\)", re.I)
+_REVIEW = re.compile(r"^Last updated \d{4}-\d{2}-\d{2} UTC\.$", re.I)
+_LICENSE = re.compile(r"\bcontent of this (?:page|article) is licensed\b", re.I)
+
+
+def _self_link(target: str, doc: Document) -> bool:
+    address, _, fragment = target.partition("#")
+    return bool(fragment) and address in {"", doc.final_url, doc.url}
+
+
+def credited_description(doc: Document, summary: str, name: str) -> bool:
+    # The publisher explicitly attributes the same lead paragraph to the linked writer.
+    description = doc.meta.get("description", "")
+    return bool(
+        summary
+        and re.match(
+            re.escape(summary)
+            + r"\s+(?:made|written|prepared) by "
+            + re.escape(name)
+            + r"(?:[.,]|\s+using\b|$)",
+            description,
+            re.I,
+        )
+    )
+
+
+def record_opening(doc: Document, opening: str) -> str:
+    def book(match: re.Match[str]) -> str:
+        # Catalogue entries carry the same fields. The heading must name this book;
+        # a printed edition month can run directly into its title in extracted text.
+        headings = re.findall(r"^#{1,6} ([^\n]+)$", opening[: match.start()], re.M)
+        title = (doc.title or "").partition(" | ")[0].rstrip(" :").casefold()
+        if not headings or not title or not headings[-1].casefold().startswith(title):
+            return match[0]
+        suffix = headings[-1].casefold()[len(title) :].strip()
+        if suffix and not (
+            re.fullmatch(r"[a-z]+ \d{4}", suffix) and month_number(suffix.split()[0])
+        ):
+            return match[0]
+        return match[0].replace(match["credits"], "\n")
+
+    def paper(match: re.Match[str]) -> str:
+        title = match["title"].casefold()
+        if (doc.title or "").casefold().split(" | ")[0] != title:
+            return match[0]
+        return match[0].replace(match["credits"], "Authors")
+
+    # Remove only author links in bibliographic fields so preceding cards retain their dates.
+    opening = _BOOK.sub(book, opening)
+    opening = _PAPER.sub(paper, opening)
+    return _HISTORY.sub(
+        lambda m: (
+            "History"
+            if _self_link(m[1], doc) and m.start() == opening.rfind("\n", 0, m.start()) + 1
+            else m[0]
+        ),
+        opening,
+    )
+
+
+def _own_download(line: str, doc: Document) -> bool:
+    link = re.fullmatch(r"\[Download[^\]]*\]\(([^\s()]+)\)", line, re.I)
+    if not link:
+        return False
+    page = doc.final_url.partition("#")[0].partition("?")[0]
+    try:
+        target: str = urljoin(doc.final_url, link.group(1))
+        return target == page + ".pdf"
+    except ValueError:
+        return False
+
+
+def owned_edge_lines(
+    doc: Document, edge: int, corroborates: Callable[[str, str, str], bool]
+) -> dict[int, str]:
+    """Only complete fields in the original opening or closing budget can gain ownership."""
+    text = doc.markdown
+    lines = re.compile(r"^[^\n]*\S[^\n]*$", re.M)
+    head = list(islice(lines.finditer(text, 0, edge), 15))
+    found: dict[int, str] = {}
+    for index, item in enumerate(head):
+        if item.end() < len(text) and text[item.end()] != "\n":
+            break
+        line = item[0]
+        link = _HISTORY.search(line)
+        if (
+            line.startswith("Published:")
+            and link
+            and link.end() == len(line)
+            and _self_link(link[1], doc)
+        ):
+            found[item.start()] = line[: link.start()].rstrip()
+        # A later date in advisory prose cannot overrule a pair of labelled fields
+        # agreeing independently with both publication and modification metadata.
+        if (
+            index >= 2
+            and _own_download(head[index - 2][0], doc)
+            and corroborates(line, "Updated", "modified_time")
+            and corroborates(head[index - 1][0], "Published", "published_time")
+        ):
+            found[item.start()] = line
+    tail = list(lines.finditer(text, max(0, len(text) - edge)))
+    if (
+        len(tail) >= 2
+        and _REVIEW.fullmatch(tail[-1][0])
+        and (_LICENSE.search(tail[-2][0]) or tail[-2][0].casefold() == "was this page helpful?")
+    ):
+        found[tail[-1].start()] = tail[-1][0]
+    return found
+
+
 _CONTROL_LINK = re.compile(r"^\[([^]\n]+)\]\(([^\s()]+)\)$")
 _AUDIO = re.compile(r"Listen to (?:this |the )?article \d{1,3}:\d{2}", re.I)
 _CITATION = re.compile(r"^\*\*Suggested citation for this article:\*\* ([^\n]+)$", re.M | re.I)
@@ -165,71 +290,9 @@ def marked_edges(
                 yield match.start(), text, opening_edge
 
 
-# A list item can explain somebody else's date. Only a clock, zone and closing punctuation
-# may follow a complete dateline on this route.
-_DATELINE_END = re.compile(
-    r"(?:[, \t]+(?:at )?(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: ?[AP]M)?)?"
-    r"(?:\s*(?:UTC|GMT|Z|[ECMP][DS]T|CEST|CET|BST|JST|AEST|AEDT)(?:[+-]\d{2}:?\d{2})?|\s*[+-]\d{2}:?\d{2})?"
-    r"[\s.)\]]*",
-    re.I,
-)
-
-
-def year_first(year: str, month: str, day: str) -> re.Pattern[str]:
-    # A year followed by a named month states a more precise date than the bare year.
-    return re.compile(rf"{year}\s+{month}\.?(?:\s+{day}(?![:\d]))?(?!\w|[./-]\d)", re.I)
-
-
-def _chronological(dates: dict[str, StatedPeriod]) -> bool:
-    pub, rev = dates.get("Published"), dates.get("Updated")
-    return not pub or not rev or (rev.period != pub.period and rev.period.last >= pub.period.first)
-
-
 @dataclass(frozen=True, slots=True)
-class PageDatelines:
-    label: re.Pattern[str]
-    ranges: tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]
-    dates: tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]
+class PageDatelines(LabelledPeriods):
     limits: tuple[int, int, re.Pattern[str]]
-    calendar: Callable[[str], Period | None]
-    span: Callable[[str, str], Period | None]
-    stated: type[StatedPeriod]
-    refined: type[_YearFirst]
-
-    def labelled(
-        self, line: str, *, complete: bool = False, established: bool = False
-    ) -> StatedPeriod | None:
-        if not (label := self.label.match(line)) or not label.lastgroup:
-            return None
-        kind = label.lastgroup.title()
-        text = line[label.end() :]
-        day_range, full_range, year_range = self.ranges
-        year_first, date_token, year_token = self.dates
-        match = (
-            day_range.match(text)
-            or full_range.match(text)
-            or year_range.match(text)
-            or year_first.match(text)
-            or date_token.match(text)
-            or year_token.match(text)
-        )
-        if not match or (complete and not _DATELINE_END.fullmatch(text[match.end() :])):
-            return None
-        if match.re is day_range:
-            month, first, last, end_month, end_day, year = match.groups()
-            period = self.span(
-                f"{month} {first} {year}", f"{end_month or month} {end_day or last} {year}"
-            )
-        elif match.re in (full_range, year_range):
-            period = self.span(match[1], match[2])
-        else:
-            period = self.calendar(match[0])
-            if established and match.re is year_first and (year_period := self.calendar(text[:4])):
-                if period:
-                    return self.refined(kind, year_period, bounded=False, precise=period)
-                period = year_period
-            return self.stated(kind, period, bounded=False) if period else None
-        return self.stated(kind, period, bounded=kind == "Effective") if period else None
 
     def opening(self, doc: Document) -> str:
         edge_chars, pdf_chars, page_break = self.limits
@@ -251,8 +314,7 @@ class PageDatelines:
         fields = owned_edge_lines(doc, self.limits[0], corroborates)
         if not fields:
             return ()
-        # A history link can follow a containing book's link, but a quoted example
-        # or code sample cannot supply the current record's publication date.
+        # Quoted examples in the surrounding record cannot supply its publication date.
         return tuple(
             stated
             for pos, _, own in date_fields("", doc.markdown, standalone_links=False)
@@ -329,28 +391,10 @@ class PageDatelines:
             ):
                 continue
             # Supplemental publication and revision dates cannot displace an established reading.
-            if _chronological(found | {kind: added}):
+            if chronological(found | {kind: added}):
                 found[kind] = added
         return tuple(
             found[k]
             for k in ("Published", "Updated", "Effective", "Period", "Year ended")
             if k in found
-        )
-
-    def resolve(self, found: dict[str, StatedPeriod], today: date) -> tuple[StatedPeriod, ...]:
-        precise = {
-            key: self.stated(stated.kind, stated.precise, bounded=False)
-            if isinstance(stated, self.refined)
-            and (key == "Effective" or stated.precise.first <= today + timedelta(days=1))
-            else stated
-            for key, stated in found.items()
-        }
-        if not _chronological(precise):
-            if _chronological(found):
-                # Keep the established revision when refining publication would erase it.
-                precise.update({key: found[key] for key in ("Published", "Updated")})
-            else:
-                del precise["Updated"]
-        return tuple(
-            precise[k] for k in ("Published", "Updated", "Effective", "Period") if k in precise
         )

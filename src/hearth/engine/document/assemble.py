@@ -29,7 +29,7 @@ from hearth.engine.extract.product.reading import literal, product_reading
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.registry import rewrite
-from hearth.temporal import with_main_dates
+from hearth.temporal_projection import with_main_dates
 from hearth.text.links import clean_url
 
 

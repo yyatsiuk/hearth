@@ -7,12 +7,12 @@ from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import Document, SearchResult
-from hearth.temporal_periods import Period as Period  # noqa: PLC0414 - public temporal type
-from hearth.temporal_periods import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
-from hearth.temporal_periods import StatedPeriod as StatedPeriod  # noqa: PLC0414 - public temporal type
-from hearth.temporal_periods import _YearFirst, encode_dates, saved_dates
-from hearth.text.article_datelines import PageDatelines, page_date_text, year_first
+from hearth.text.article_datelines import PageDatelines, page_date_text
 from hearth.text.dates import month_number, parse_when, plausible
+from hearth.text.period_text import Period as Period  # noqa: PLC0414 - public temporal type
+from hearth.text.period_text import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
+from hearth.text.period_text import StatedPeriod as StatedPeriod  # noqa: PLC0414 - public temporal type
+from hearth.text.period_text import saved_dates, year_first
 
 _YEAR = r"(?:19|20)[0-9]{2}"
 _MONTH = (
@@ -100,11 +100,9 @@ _DATELINES = PageDatelines(
     _LABEL,
     (_DAY_RANGE, _FULL_RANGE, _YEAR_RANGE),
     (year_first(_YEAR, _MONTH, _DAY), _DATE_TOKEN, _YEAR_TOKEN),
-    (_OPENING_CHARS, _PDF_OPENING_CHARS, _PDF_PAGE),
     _calendar,
     _span,
-    StatedPeriod,
-    _YearFirst,
+    (_OPENING_CHARS, _PDF_OPENING_CHARS, _PDF_PAGE),
 )
 
 
@@ -193,13 +191,6 @@ def permalink_day(url: str) -> Period | None:
         return None
     match = re.search(rf"/({_YEAR})/([01]\d)/([0-3]\d)/[^/]", path)
     return _calendar("-".join(match.groups())) if match else None
-
-
-# A full extraction includes navigation and footers. Cache only the decisions from the
-# main view of that capture, including an empty result, alongside the full text.
-def with_main_dates(full: Document, main: Document) -> Document:
-    encoded = encode_dates(document_dates(main))
-    return full.model_copy(update={"meta": {**full.meta, "main_datelines": encoded}})
 
 
 def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:

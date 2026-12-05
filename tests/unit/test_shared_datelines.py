@@ -155,8 +155,9 @@ def test_an_advisory_date_pair_corroborates_its_publisher_metadata() -> None:
         update={"markdown": doc.markdown.replace("Updated: 2026-11-05", "Updated: 2026-11-04")}
     )
     assert labels(other) == ["Published: 2026-10-05"]
-    foreign = doc.model_copy(update={"markdown": doc.markdown.replace("/guide.pdf", "/other.pdf")})
-    assert labels(foreign) == ["Published: 2026-10-05"]
+    for link in ("/other.pdf", "https://["):
+        foreign = doc.model_copy(update={"markdown": doc.markdown.replace("/guide.pdf", link)})
+        assert labels(foreign) == ["Published: 2026-10-05"]
 
 
 def test_page_feedback_marks_a_documentation_footer() -> None:

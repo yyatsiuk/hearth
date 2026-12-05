@@ -15,9 +15,9 @@ def test_installed_reader_inputs_produce_an_epoch() -> None:
     "reader_input",
     [
         "temporal.py",
-        "temporal_periods.py",
+        "temporal_projection.py",
         "text/article_datelines.py",
-        "text/dateline_context.py",
+        "text/period_text.py",
         "engine/browser/ad_hosts.txt",
         "output/abstract_access_phrases.txt",
         "output/sections.py",
