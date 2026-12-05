@@ -11,7 +11,7 @@ from hearth.text.words import fold, script_words, unspaced
 
 # Pair the delimiters so a dangling or empty quote cannot consume the next phrase.
 _PAIRS = ('""', "«»", "„“", "“”", "‘’", "「」", "『』")  # noqa: RUF001 - literal quote pairs
-_QUOTED = re.compile("|".join(f"{left}([^{right}]*){right}" for left, right in _PAIRS))
+_QUOTED = re.compile("|".join(f"{pair[0]}([^{pair[1]}]*){pair[1]}" for pair in _PAIRS))
 
 
 def has_quoted_pair(text: str) -> bool:
