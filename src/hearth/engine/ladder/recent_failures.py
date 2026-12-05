@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from hearth.cache.store import deadline_limited_block
 from hearth.models import Document, ScrapeOptions
+from hearth.reading.timing import ReadTiming
 
 TTL_S = 120.0
 _MAX_ADDRESSES = 512
@@ -31,6 +32,7 @@ class _Failure:
     when: float
     # The time the failed read had; a read given more is asked again.
     allowed_s: float
+    at_page_limit: bool
 
 
 class RecentFailures:
@@ -39,7 +41,13 @@ class RecentFailures:
         self._failures: OrderedDict[tuple[str, str | None, str], _Failure] = OrderedDict()
 
     def remember(
-        self, url: str, document: Document, options: ScrapeOptions, partition: str = ""
+        self,
+        url: str,
+        document: Document,
+        options: ScrapeOptions,
+        partition: str = "",
+        *,
+        at_page_limit: bool = False,
     ) -> None:
         """Keep a timeout or reset for this address, selector and egress partition."""
         if document.cached or document.meta.get(REMEMBERED):
@@ -53,12 +61,19 @@ class RecentFailures:
         ):
             self._failures.pop(key, None)
             return
-        self._failures[key] = _Failure(document, _now(), options.budget_s)
+        self._failures[key] = _Failure(document, _now(), options.budget_s, at_page_limit)
         self._failures.move_to_end(key)
         while len(self._failures) > _MAX_ADDRESSES:
             self._failures.popitem(last=False)
 
-    def answer(self, url: str, options: ScrapeOptions, partition: str = "") -> Document | None:
+    def answer(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        partition: str = "",
+        *,
+        timing: ReadTiming | None = None,
+    ) -> Document | None:
         """The remembered outcome of `url`, or None to read it."""
         key = (url, options.wait_for, partition)
         failure = self._failures.get(key)
@@ -69,6 +84,8 @@ class RecentFailures:
             return None
         if options.fresh or options.budget_s > failure.allowed_s:
             return None
+        if timing is not None:
+            timing.remembered_page_limit = failure.at_page_limit
         document = failure.document
         return document.model_copy(
             update={"cached": True, "meta": {**document.meta, REMEMBERED: "true"}}
