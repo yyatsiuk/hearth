@@ -7,10 +7,10 @@ not try another host by itself; the reply says which one is worth one try.
 import pytest
 
 from hearth.config import Settings
-from hearth.engine.router import Engine
 from hearth.models import ScrapeOptions
 from hearth.output.render import render_document
 from tests.support.engine_defaults import NullCache, SchemeGate
+from tests.support.public_ladder import ScriptedPublicEngine
 
 
 @pytest.mark.parametrize(
@@ -27,8 +27,8 @@ from tests.support.engine_defaults import NullCache, SchemeGate
 async def test_the_next_step_names_the_address_with_or_without_www(url: str, sibling: str) -> None:
     calls: list[str] = []
 
-    class Unresolved(Engine):
-        async def _ladder(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
+    class Unresolved(ScriptedPublicEngine):
+        async def read_public(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
             calls.append(url)
             raise RuntimeError(f"Page.goto: net::ERR_NAME_NOT_RESOLVED at {url}")
 
@@ -43,8 +43,8 @@ async def test_the_next_step_names_the_address_with_or_without_www(url: str, sib
 
 @pytest.mark.parametrize("url", ["https://intranet/page", "https://192.0.2.10/page"])
 async def test_no_sibling_for_a_bare_name_or_an_address(url: str) -> None:
-    class Unresolved(Engine):
-        async def _ladder(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
+    class Unresolved(ScriptedPublicEngine):
+        async def read_public(self, url, options, deadline, retry_on_block):  # type: ignore[no-untyped-def]
             raise RuntimeError(f"net::ERR_NAME_NOT_RESOLVED at {url}")
 
     async with Unresolved(Settings(), cache=NullCache(), gate=SchemeGate(), passes=None) as engine:

@@ -70,9 +70,13 @@ async def readers(
         response.extensions["network_stream"] = Peer("93.184.216.34")
         return response
 
-    async with Engine(settings, gate=gate, cache=cache, passes=None) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(archive))
+    async with Engine(
+        settings,
+        gate=gate,
+        cache=cache,
+        passes=None,
+        direct=DirectClient(gate, transport=httpx.MockTransport(archive)),
+    ) as engine:
         install_browser_read(monkeypatch, engine, public)
         async with tool(monkeypatch, engine) as (http, connected):
 

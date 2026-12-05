@@ -11,11 +11,11 @@ import pytest
 from hearth.config import Settings, paths
 from hearth.engine.challenge import controller
 from hearth.engine.result import ScrapeResult
-from hearth.engine.router import Engine
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget
 from hearth.request_context import glance, live_only, request_scope
+from tests.support.public_ladder import ScriptedPublicEngine
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/article"
@@ -118,8 +118,8 @@ def test_config_does_not_enable_automatic_bulk_retries(
         assert recovery.options(ScrapeOptions()).browser_recovery is False
 
 
-class _Walled(Engine):
-    async def _ladder(self, *args, **kwargs):
+class _Walled(ScriptedPublicEngine):
+    async def read_public(self, *args, **kwargs):
         return ScrapeResult(wall())
 
 
@@ -183,12 +183,12 @@ async def test_browser_recovery_precedes_copy_and_thin_can_fall_through(
 ) -> None:
     calls: list[str] = []
 
-    class Reader(Engine):
-        async def _ladder(self, *args, **kwargs):
+    class Reader(ScriptedPublicEngine):
+        async def read_public(self, *args, **kwargs):
             calls.append("ordinary")
             return ScrapeResult(wall())
 
-        async def _recover(self, url, options, deadline, failed):
+        async def read_copy(self, url, options, deadline, failed):
             calls.append("copy")
             assert failed.document.status == "blocked"
             return failed
@@ -209,6 +209,7 @@ async def test_browser_recovery_precedes_copy_and_thin_can_fall_through(
     monkeypatch.setattr(controller, "read_with_artifact", read)
     settings = Settings()
     async with Reader(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
+        monkeypatch.setattr(engine.page_recovery.copies, "read", engine.read_copy)
         result = await engine.scrape(URL, ScrapeOptions(fresh=True, browser_recovery=True))
     assert result.status == "blocked"
     assert calls == ["ordinary", "browser recovery", "copy"]

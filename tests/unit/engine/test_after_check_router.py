@@ -115,17 +115,15 @@ async def scrape(
         recovery=RecoverySettings(archive=True, open_copy=False),
         browser_recovery={"enabled": order is not None},
     )
+    gate = gate or PublicGate()
     async with Engine(
         settings,
         cache=cache or StoreCache(),
-        gate=gate or PublicGate(),
+        gate=gate,
         passes=None,
         unlock_available=unlock_available,
+        direct=DirectClient(gate, transport=httpx.MockTransport(services or Services())),
     ) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(
-            engine.gate, transport=httpx.MockTransport(services or Services())
-        )
         install_browser_read(monkeypatch, engine, browser)
         if order is not None:
 

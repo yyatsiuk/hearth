@@ -17,6 +17,13 @@ from hearth.request_context import current_job, glancing, standing_in
 current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
 
 
+# In the Dec 4 single-read load test the quickest complete page took 0.326 s
+# from its Chrome GET to its reply. Below 0.3 s, skip setup and report never-started.
+# Navigation already stops at the default 2.5 s reserve. This floor additionally
+# prevents navigation only for timeout_s < 1.5, where the 20% reserve is below 0.3 s.
+_MIN_PAGE_START_S = 0.3
+
+
 class RequestBudget:
     def __init__(
         self,
@@ -83,6 +90,15 @@ class RequestBudget:
             self.wall_deadline is not None
             and asyncio.get_running_loop().time() >= self.wall_deadline
         ):
+            raise TimeoutError("Read timed out")
+
+    def check_browser_start(self) -> None:
+        """Decline setup or report never-started below the wall floor (see _MIN_PAGE_START_S)."""
+        if (
+            self.wall_deadline is not None
+            and self.wall_deadline - asyncio.get_running_loop().time() < _MIN_PAGE_START_S
+        ):
+            self.timing.no_time_to_navigate = True
             raise TimeoutError("Read timed out")
 
     @property

@@ -53,16 +53,17 @@ async def test_lookup_at_either_size(
     if not small:
         monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 512)
     body = _readings(extension)
-    engine = Engine(Settings(), gate=SchemeGate())
     url = "https://data.example/export." + extension
-    await engine.direct.close()
 
     def response(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == url
         mime = "text/csv" if extension == "csv" else "application/octet-stream"
         return httpx.Response(200, content=body, headers={"Content-Type": mime})
 
-    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(response))
+    gate = SchemeGate()
+    engine = Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(response))
+    )
     try:
 
         async def scrape(body: ScrapeRequest) -> Document:
@@ -214,9 +215,10 @@ async def test_overlapping_questions_share_download_and_fresh_refetches(
         await asyncio.sleep(0.05)
         return httpx.Response(200, content=b"label,period,amount\nFirst,2010,10\nSecond,2011,20\n")
 
-    engine = Engine(Settings(), gate=SchemeGate())
-    await engine.direct.close()
-    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+    gate = SchemeGate()
+    engine = Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    )
 
     async def read(query: str, fresh: bool = False) -> Document:
         with focused(query, 400):
@@ -259,9 +261,10 @@ async def test_fresh_table_replaces_both_ordinary_and_focused_views() -> None:
             200, text=f"site,rate\nElm,{value}\n", headers={"Content-Type": "text/csv"}
         )
 
-    async with Engine(Settings(), gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+    gate = SchemeGate()
+    async with Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    ) as engine:
         with focused("Elm rate", 300):
             first = await engine.scrape(url)
             assert not first.cached and "| Elm | 13 |" in first.markdown
@@ -284,9 +287,10 @@ async def test_new_table_download_supersedes_cached_not_found() -> None:
             status, text="site,rate\nElm,27\n", headers={"Content-Type": "text/csv"}
         )
 
-    async with Engine(Settings(), gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+    gate = SchemeGate()
+    async with Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    ) as engine:
         assert (await engine.scrape(url)).status == "not_found"
         status = 200
         with focused("Elm rate", 300):
@@ -315,9 +319,9 @@ async def test_whole_and_focused_cache_hits_check_intermediate_redirects() -> No
         return httpx.Response(302, headers={"Location": {url: hop, hop: final}[str(request.url)]})
 
     gate = Gate()
-    async with Engine(Settings(), gate=gate) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+    async with Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    ) as engine:
         assert (await engine.scrape(url)).ok
         gate.deny_hop = True
         for query in (None, "Elm rate"):
@@ -343,9 +347,10 @@ async def test_non_workbook_at_a_table_url_keeps_its_reader_and_cache(mime: str)
         calls += 1
         return httpx.Response(200, content=deck, headers={"Content-Type": mime})
 
-    async with Engine(Settings(), gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+    gate = SchemeGate()
+    async with Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    ) as engine:
         for query in (None, None, "Quarterly plan"):
             with focused(query, 300):
                 assert "## Slide 1: Quarterly plan" in (await engine.scrape(url)).markdown
@@ -372,9 +377,9 @@ async def test_cache_rechecks_redirects_for_a_workbook_discovered_by_content() -
         return httpx.Response(302, headers={"Location": {url: hop, hop: final}[str(request.url)]})
 
     gate = Gate()
-    async with Engine(Settings(), gate=gate) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+    async with Engine(
+        Settings(), gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(respond))
+    ) as engine:
         assert (await engine.scrape(url)).ok
         gate.deny_hop = True
         with focused("East Bay weekly_rate", 350):

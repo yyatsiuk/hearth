@@ -44,9 +44,10 @@ async def test_window_and_extended_query_share_the_download(
             fetched_at=datetime.now(UTC) - timedelta(seconds=1),
         )
         await cache.put(url, ScrapeOptions(), gone)
-    async with Engine(cache=cache, gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(download))
+    gate = SchemeGate()
+    async with Engine(
+        cache=cache, gate=gate, direct=DirectClient(gate, transport=httpx.MockTransport(download))
+    ) as engine:
         for i, query in enumerate((query_first, not query_first, query_first)):
             with focused("sentence" if query else None, 1000):
                 result = await engine.scrape(url, ScrapeOptions(fresh=query_first and i == 0))

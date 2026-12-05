@@ -69,9 +69,10 @@ async def _scrape(
     browser: FakeBrowser,
     url: str = ISSUE,
 ) -> Document:
-    async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=transport)
+    gate = SchemeGate()
+    async with Engine(
+        cache=NullCache(), gate=gate, direct=DirectClient(gate, transport=transport)
+    ) as engine:
         install_browser_read(monkeypatch, engine, browser)
         return await engine.scrape(url)
 
@@ -131,9 +132,10 @@ async def test_browser_machinery_failure_reports_the_adapter_failure(
     ) -> ScrapeResult:
         raise RuntimeError("Chrome launch failed")
 
-    async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
-        await engine.direct.close()
-        engine.direct = DirectClient(engine.gate, transport=transport)
+    gate = SchemeGate()
+    async with Engine(
+        cache=NullCache(), gate=gate, direct=DirectClient(gate, transport=transport)
+    ) as engine:
         install_browser_read(monkeypatch, engine, broken)
         result = await engine.scrape(ISSUE)
     assert result.status == "blocked" and result.tier == "adapter"

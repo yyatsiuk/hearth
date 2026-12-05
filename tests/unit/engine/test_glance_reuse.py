@@ -13,8 +13,8 @@ import pytest
 
 from hearth.config import Settings
 from hearth.engine import Engine
-from hearth.engine import router as router_module
 from hearth.engine.adapters.fetch import FetchContext
+from hearth.engine.ladder import public as public_module
 from hearth.models import DocStats, Document, ScrapeOptions
 from hearth.request_context import glance, live_only
 from tests.support.engine_defaults import SchemeGate
@@ -121,7 +121,7 @@ async def test_a_site_api_read_is_reused_unless_the_glances_deadline_cut_its_ext
             pass  # the record is read without it
         return _Record(ctx.url)
 
-    monkeypatch.setattr(router_module, "fetch_adapter", adapter)
+    monkeypatch.setattr(public_module, "fetch_adapter", adapter)
     url = "https://registry.example-forum.com/relay-kit"
     async with Engine(SETTINGS, gate=SchemeGate(), passes=None) as engine:
         # A 2 s glance leaves the adapter about 1.2 s, so a 1.5 s extra request is cut.

@@ -3,6 +3,7 @@
 import pytest
 from playwright.async_api import Error
 
+from hearth.egress.errors import browser_target_gone
 from hearth.engine import Engine
 from hearth.engine.result import ScrapeResult
 from hearth.models import ScrapeOptions
@@ -55,3 +56,7 @@ async def test_navigation_errors_are_not_retried(
         install_browser_read(monkeypatch, engine, read)
         doc = await engine.scrape(URL, ScrapeOptions(browser_http=False, fallback=False))
     assert attempts == 1 and not doc.ok
+
+
+def test_network_error_in_a_close_reason_is_not_a_stale_tab() -> None:
+    assert not browser_target_gone("Page.goto: Page has been closed: net::ERR_ABORTED")

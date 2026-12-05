@@ -6,21 +6,21 @@ from pathlib import Path
 import pytest
 
 from hearth.config import Settings
-from hearth.engine import Engine
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
+from tests.support.public_ladder import ScriptedPublicEngine
 
 
 async def public_dns(host: str) -> tuple[str, ...]:
     return ("93.184.216.34",)
 
 
-class Reader(Engine):
+class Reader(ScriptedPublicEngine):
     calls = 0
 
-    async def _ladder(
+    async def read_public(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         self.calls += 1
