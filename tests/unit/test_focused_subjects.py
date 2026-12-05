@@ -43,5 +43,5 @@ def test_the_latest_year_table_under_a_named_subject_is_kept() -> None:
         f"# Open Market Operations\n\n{prose}\n\n#### FOMC's target federal funds rate or "
         f"range, change (basis points) and level\n\n{tables}\n\n#### Notes\n\n{prose}"
     )
-    text = select(page, "[private text removed]", 1500).text
+    text = select(page, "December 8-9 2026; target range for the federal funds rate", 1500).text
     assert "FOMC's target federal funds rate or range" in text and "3.75-4.00" in text

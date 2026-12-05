@@ -31,7 +31,7 @@ def test_column_labels_and_their_values_written_as_lines_are_read_as_a_table() -
 
 
 def test_a_question_naming_columns_of_a_small_table_gets_that_table() -> None:
-    query = "[private text removed]"
+    query = "section low price high price fees price tickets from"
     text = select(_schedule(), query, 30_000).text
     assert "| Sat, Dec 5, 2026 | 1:00pm | Orchestra | $544.00 | $844.00 |" in text
     assert len(text) < 1500
@@ -54,7 +54,7 @@ def _event() -> str:
 
 def test_an_event_page_keeps_each_item_with_its_time_place_and_free() -> None:
     # The calendar URL repeats the query words. The activity lines carry the actual times.
-    text = select(_event(), "[private text removed]", 30_000).text
+    text = select(_event(), "time location free November 28 November 29", 30_000).text
     assert "Saturday, November 28, 2026 11:00am - 6:00pm" in text
     assert "**11am - 4pm \\| Under the sign**" in text and "**8am - 9pm \\| Hall 8**" in text
     assert "long description" not in text and "calendar.example.com" not in text

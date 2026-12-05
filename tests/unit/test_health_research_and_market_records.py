@@ -206,7 +206,7 @@ def test_titles_joined_by_versus_are_papers_and_names_are_authors() -> None:
 @pytest.mark.parametrize(
     ("question", "address"),
     [
-        ("[private text removed]", "https://pypi.org/pypi/fastapi/json"),
+        ("What is the latest version of the fastapi package on PyPI?", "https://pypi.org/pypi/fastapi/json"),
         ("latest stable release of the npm package @playwright/test",
          "https://registry.npmjs.org/@playwright%2Ftest/latest"),
         ("current release of kubernetes-sigs/gateway-api on GitHub",

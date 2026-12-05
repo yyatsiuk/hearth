@@ -22,7 +22,7 @@ def _calendar() -> str:
 
 def test_list_items_keep_their_date_and_time_with_their_names() -> None:
     # The filters share the query words, but only the concert entries give a date and time.
-    text = select(_calendar(), "[private text removed]", 3000).text
+    text = select(_calendar(), "concerts December 2026 date time tickets from price", 3000).text
     assert "Tue · 3 · Dec '26 · [Zella Quist](https://example.com/e/Dec3) · 4:00PM ET" in text
     assert "Show Nov" not in text
     # A named item comes first, with its own lines.

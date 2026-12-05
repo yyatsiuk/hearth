@@ -78,7 +78,7 @@ def test_plain_paper_questions_name_openalex_records(
         "How many randomized trials did the 2024 Xu et al. meta-analysis of creatine and "
         "adult cognition include?",
         "Sources cited in the EU AI Act",
-        "[private text removed]",
+        "In 17 USC §107, what does the third fair-use factor ask a court to consider?",
     ],
 )
 def test_other_questions_name_no_paper_record(question: str) -> None:

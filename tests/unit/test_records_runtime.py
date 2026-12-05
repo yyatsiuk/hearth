@@ -61,9 +61,9 @@ SILENT = [
     "node of Ranvier",
     "latest news on Kubernetes security",
     "is sort stable python",
-    "[private text removed]",
+    "On what date was Python 3.15.0 beta 1 released, according to PEP 790?",
     "What new I/O subsystem does the PostgreSQL 18 release announcement credit?",
-    "[private text removed]",
+    "Which PostgreSQL 18 built-in function generates UUIDs of version 7?",
     "kubernetes node version skew policy",
     "Go 1.23 release notes",
     "python version manager",
@@ -73,7 +73,7 @@ SILENT = [
     "Which Python versions Django supports",
     "node version mismatch error",
     "latest Python features",
-    "[private text removed]",
+    "When did the PostgreSQL project announce version 18's general release?",
     "official postgres:17-bookworm image size",
 ]
 

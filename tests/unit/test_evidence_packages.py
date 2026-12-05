@@ -44,7 +44,7 @@ def test_only_a_name_that_extends_the_asked_one_is_a_lookalike() -> None:
         "https://www.npmjs.com/package/@types/torch",
         "https://example.com/torch-news",
     )
-    assert standings(urls, "[private text removed]") == (
+    assert standings(urls, "On PyPI, what is the latest version of torch?") == (
         1.0,
         1.0,
         LOOKALIKE,
@@ -57,7 +57,7 @@ def test_only_a_name_that_extends_the_asked_one_is_a_lookalike() -> None:
     assert standings(urls, asked) == (1.0, 1.0)
     # A project's own repository often extends the package name; GitHub is left alone.
     urls = ("https://pypi.org/project/redis/", "https://github.com/redis/redis-py/releases")
-    assert standings(urls, "[private text removed]") == (1.0, 1.0)
+    assert standings(urls, "On PyPI, what is the latest version of redis?") == (1.0, 1.0)
     # Without a page of the asked package, nothing is demoted.
     lone = ("https://pypi.org/project/stable_northstar/",)
     assert standings(lone, "latest northstar version") == (1.0,)
