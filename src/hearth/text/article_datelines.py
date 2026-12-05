@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from itertools import islice
 from typing import TYPE_CHECKING
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 from hearth.text.dates import EARLIEST_YEAR, When, month_number, parse_when
-from hearth.text.period_text import DATE, HISTORY_LINK, LabelledPeriods, chronological, prose_lines
+from hearth.text.page_date_context import HISTORY_LINK, prose_lines
+from hearth.text.period_text import LabelledPeriods, chronological
 
 if TYPE_CHECKING:
     from hearth.models import Document
@@ -370,62 +371,3 @@ class PageDatelines(LabelledPeriods):
             for k in ("Published", "Updated", "Effective", "Period", "Year ended")
             if k in found
         )
-
-
-_VERSION = re.compile(r"(?<![\w.])\d+(?:\.\d+){1,3}(?![\w.])")
-_FIELD = re.compile(rf"Release date:\s*({DATE.pattern}|\d{{4}}-\d{{2}}-\d{{2}})", re.I)
-
-
-def _named_release(slug: str, version: str, heading: str, title: str) -> bool:
-    if heading.casefold() not in title.casefold() and "release notes" not in title.casefold():
-        return False
-    if slug.removeprefix("v") == version:
-        return True
-    compact = re.fullmatch(r"([a-z][a-z0-9-]*)-(\d+)", slug)
-    return bool(
-        compact
-        and compact[2] == version.replace(".", "")
-        and f"{compact[1]} {version}" in heading.casefold()
-    )
-
-
-def release_dateline(url: str, title: str, markdown: str, limit: int) -> str:
-    try:
-        path = urlsplit(url).path.rstrip("/").split("/")
-    except ValueError:
-        return ""
-    if len(path) < 2 or path[-2].lower() not in {"release", "releases"}:
-        return ""
-    opening = markdown[:limit]
-    if len(markdown) > limit and markdown[limit] != "\n":
-        opening = opening.rpartition("\n")[0]
-    slug = path[-1].lower()
-    credit = False
-    version = ""
-    for m in prose_lines(opening):
-        line = m[0].strip()
-        if heading := re.fullmatch(r"#{1,2} ([^\[\]]+)", line):
-            text = heading[1]
-            if version and (
-                dated := re.fullmatch(r"(\d{4}-\d{2}-\d{2}), Version (\S+)(?: .*)?", text, re.I)
-            ):
-                return dated[1] if dated[2].rstrip(",") == version else ""
-            if version:
-                break
-            match = _VERSION.search(text)
-            if match is None:
-                continue
-            version = match[0]
-            if not _named_release(slug, version, text, title):
-                break
-        elif version:
-            if not credit and (field := _FIELD.fullmatch(line.replace("**", ""))):
-                return field[1]
-            # A release may credit its author or link to its successor before the date.
-            if line.startswith("Note:") and version in line and "superseded by" in line:
-                continue
-            if re.fullmatch(r"[\w .,'\u2019()-]{1,80}", line):
-                credit = True
-                continue
-            break
-    return ""

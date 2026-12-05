@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
 # Earlier than this, a "publication date" is a placeholder (0001-01-01, the 1970 epoch).
@@ -171,11 +171,11 @@ def on_read_day(when: When, read: datetime) -> bool:
     """Could the stamp be the fetch day or a clock within five minutes of the read?"""
     if len(when.day) != 10:
         return False
-    zone: tzinfo = UTC
-    # Across midnight even a clock with no zone can represent the request instant.
-    slack = timedelta(minutes=5)
-    if len(when.text) > 10 and when.earliest - slack <= read <= when.latest + slack:
-        return True
-    if when.earliest == when.latest:
-        zone = datetime.fromisoformat(when.text).tzinfo or UTC
-    return when.day == read.astimezone(zone).date().isoformat()
+    if when.earliest != when.latest:
+        # Without a zone the publisher's local calendar can lead or trail UTC by a day.
+        return abs((date.fromisoformat(when.day) - read.astimezone(UTC).date()).days) <= 1
+    zone = datetime.fromisoformat(when.text).tzinfo
+    return (
+        abs(read - when.earliest) <= timedelta(minutes=5)
+        or when.day == read.astimezone(zone).date().isoformat()
+    )
