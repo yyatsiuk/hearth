@@ -1,0 +1,85 @@
+"""Unformatted diagnostic fields at input boundaries."""
+
+import logging
+from pathlib import Path
+
+import httpx
+import pytest
+
+from hearth.config import PolicySettings, SearchSettings, Settings
+from hearth.crawl.site_reader import SiteReader
+from hearth.models import SearchOptions
+from hearth.policy.gate import PolicyGate
+from hearth.search.backend import SearxngBackend, failure_outcome, late_outcome
+
+ROOT = "http://127.0.0.1/"
+
+
+async def test_sitemap_pause_keeps_the_address_only_in_the_returned_cut(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    url = ROOT + "private/sitemap.xml?token=secret"
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    gate.record_cooldown(url, "3600", http_status=503)
+    io = SiteReader(gate=gate, transport=httpx.MockTransport(lambda r: pytest.fail("dispatched")))
+    try:
+        read = await io.read_sitemap(url, ROOT, seconds=1)
+    finally:
+        await io.close()
+    assert read and read.cut and f"Address {ROOT}private/sitemap.xml asked to wait" in read.cut
+    assert caplog.records[-1].msg == {
+        "operation": "diagnostic",
+        "event": "sitemap_unavailable",
+        "host": "127.0.0.1",
+        "reason": "paused",
+    }
+
+
+@pytest.mark.parametrize("status,kind", [(503, "http_503"), (0, "no_answer")])
+async def test_sitemap_failure_kinds(
+    caplog: pytest.LogCaptureFixture, status: int, kind: str
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if not status:
+            raise httpx.ReadError("private failure")
+        return httpx.Response(status)
+
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    io = SiteReader(gate=gate, transport=httpx.MockTransport(answer))
+    try:
+        read = await io.read_sitemap(ROOT + "index.xml", ROOT, seconds=1)
+    finally:
+        await io.close()
+    assert read and read.cut == ("HTTP 503" if status else "no answer (refused or failed)")
+    assert caplog.records[-1].msg["reason"] == kind
+
+
+def test_tuning_log_omits_the_unknown_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('[settle]\n"/private/owner/input" = 3\n')
+    assert "/private/owner/input" in Settings().tuning_warnings()[0]
+    assert caplog.records[-1].msg["detail"] == "Unknown tuning option"
+
+
+async def test_backend_rows_keep_only_known_engine_names(caplog: pytest.LogCaptureFixture) -> None:
+    backend = SearxngBackend(
+        SearchSettings(disabled_engines=("yandex",)),
+        transport=httpx.MockTransport(lambda r: httpx.Response(503)),
+    )
+    name = "private provider text /secret/item"
+    with caplog.at_level(logging.INFO, logger="hearth.search"):
+        try:
+            await backend._ask_engine("guide", None, SearchOptions(), name, ("yandex",))
+        finally:
+            await backend.close()
+        late_outcome(name, 1)
+        failure_outcome("duckduckgo web", ValueError())
+    rows = [r.msg for r in caplog.records if isinstance(r.msg, dict)]
+    assert [(r["event"], r["engine"]) for r in rows] == [
+        ("search_engine_request", "other"),
+        ("search_backend_failed", "other"),
+        ("search_engine_late", "other"),
+        ("search_backend_failed", "duckduckgo web"),
+    ]

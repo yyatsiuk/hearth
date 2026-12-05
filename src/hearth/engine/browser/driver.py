@@ -173,7 +173,7 @@ async def reap_orphans() -> None:
             process.terminate()
             log.info("Reaped orphaned hearth Chrome pid=%s", process.pid)
         except (ValueError, OSError, KeyError, psutil.Error) as exc:
-            log.debug("Could not inspect orphan candidate: %s", exc)
+            log.debug("Could not inspect orphan candidate: %s", type(exc).__name__)
 
 
 class ChromeManager:
@@ -411,7 +411,7 @@ class ChromeManager:
         try:
             await finish_cleanup(self._close_context(context))
         except Error as exc:
-            log.debug("Context already closed: %s", exc)
+            log.debug("Context already closed: %s", type(exc).__name__)
 
     async def _context_ids(self) -> frozenset[str]:
         """Browser context IDs, used to address the context created under the manager lock."""
@@ -481,12 +481,12 @@ class ChromeManager:
                 if self._browser.is_connected():
                     closed = await _bounded_close(self._close_over_cdp(), "Chrome")
             except Error as exc:
-                log.debug("Chrome already closed: %s", exc)
+                log.debug("Chrome already closed: %s", type(exc).__name__)
             if not closed and self._profile is None:
                 try:
                     stopped = await _bounded_close(self._browser.close(), "headless Chrome")
                 except Error as exc:
-                    log.debug("Headless Chrome already closed: %s", exc)
+                    log.debug("Headless Chrome already closed: %s", type(exc).__name__)
                 finally:
                     stopped = await self._stop_playwright() or stopped
             elif closed:
@@ -504,7 +504,7 @@ class ChromeManager:
                     break
                 except OSError as exc:
                     if exc.errno != errno.ENOTEMPTY or attempt == 29:
-                        log.warning("Chrome profile cleanup failed for %s: %s", self._profile, exc)
+                        log.warning("Chrome profile cleanup failed: %s", type(exc).__name__)
                         break
                     await asyncio.sleep(0.1)
         if stopped:

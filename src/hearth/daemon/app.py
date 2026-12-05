@@ -12,6 +12,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import RequestResponseEndpoint
+from starlette.routing import Route
 
 from hearth import __version__, registry
 from hearth.cache.store import SQLiteCache
@@ -50,6 +51,7 @@ from hearth.search.client import SearxngClient as SearchClient
 from hearth.search.fusion import EngineList
 from hearth.search.health import status as search_status
 from hearth.search.parsing import EngineChoiceMismatch
+from hearth.tools.registration import cli_manager, tool_manager
 from hearth.tools.requests import (
     BatchRequest,
     BatchSearchRequest,
@@ -67,6 +69,27 @@ _READ_LOG_NAMES = {
     "library_add": "crawl",
     "cli_library_add": "crawl",
 }
+
+
+def _log_operation(request: Request) -> str:
+    path = request.url.path
+    if path.startswith("/v1/reply/tools/"):
+        name = path.removeprefix("/v1/reply/tools/")
+        if name in _READ_LOG_NAMES:
+            return _READ_LOG_NAMES[name]
+        if entry := registry.tool(name):
+            return entry.calls[name].stats or name.replace("_", "-")
+        if tool_manager.get_tool(name) or cli_manager.get_tool(name):
+            return name.replace("_", "-")
+        return "unknown"
+    name = path.removeprefix("/v1/").partition("/")[0]
+    route = request.scope.get("route")
+    # A policy refusal may finish before routing. Match its prefix to a registered path too.
+    routes = (route,) if isinstance(route, Route) else request.app.routes
+    for registered in routes:
+        if isinstance(registered, Route) and registered.path.split("/")[1:3] == ["v1", name]:
+            return name
+    return "unknown"
 
 
 class SearxngClient(SearchClient):
@@ -262,18 +285,9 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         finally:
             service.active_requests -= 1
             service.last_used = time.monotonic()
-            operation = (
-                request.url.path.split("/")[2] if request.url.path.startswith("/v1/") else "unknown"
-            )
-            if request.url.path.startswith("/v1/reply/tools/"):
-                name = request.url.path.rsplit("/", 1)[-1]
-                operation = (
-                    _READ_LOG_NAMES.get(name)
-                    or registry.facts(name).stats
-                    or name.replace("_", "-")
-                )
             if not native and not getattr(request.state, "batch_stream", False):
                 fields.update(getattr(request.state, "log_fields", {}))
+                operation = _log_operation(request)
                 log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
 
     @app.exception_handler(EngineChoiceMismatch)

@@ -36,6 +36,29 @@ def with_https(value: str) -> str:
     return "https://" + value
 
 
+def log_host(host: str) -> str:
+    """A bare DNS or IP literal suitable for a diagnostic, including from a stored record."""
+    if "%" in host:
+        return ""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            ascii_host = host.rstrip(".").encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            return ""
+        if not re.fullmatch(rf"{_LABEL}(?:\.{_LABEL})*", ascii_host):
+            return ""
+    return host
+
+
+def log_url_host(url: str) -> str:
+    try:
+        return log_host(urlsplit(normalize_url(url)).hostname or "")
+    except ValueError:
+        return ""
+
+
 def normalize_url(url: str, *, keep_query: bool = False) -> str:
     """Canonicalise HTTP URLs without reordering or re-encoding meaningful queries."""
     if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:

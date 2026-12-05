@@ -56,7 +56,7 @@ def npm_week(resources: tuple[RawResource, ...], name: str) -> str | None:
                     f"([{result.start} to {result.end}]({raw.url}))"
                 )
         except ValueError:
-            log.info("Invalid weekly download count for %s", name)
+            log.info("Invalid npm weekly download count")
     return None
 
 
@@ -73,7 +73,7 @@ async def npm_downloads(ctx: FetchContext, endpoint: str) -> None:
         async with ctx.companion_budget(2.5, reserve_s=0.25):
             await ctx.fetch(url, one_hop=True, max_bytes=4096)
     except (httpx.HTTPError, ValueError, OSError) as exc:
-        log.info("npm download period unavailable for %s: %s", name, type(exc).__name__)
+        log.info("npm download period unavailable: %s", type(exc).__name__)
 
 
 def _daily(url: str, body: bytes | None = None) -> tuple[float, bytes] | None:
@@ -133,4 +133,4 @@ async def companion(ctx: FetchContext, ecosystem: str, endpoint: str) -> None:
         else:
             PackageSearch.model_validate_json(raw.body)
     except (httpx.HTTPError, ValueError, OSError, sqlite3.Error) as exc:
-        log.info("Package statistics unavailable for %s: %s", name, type(exc).__name__)
+        log.info("Package statistics unavailable for %s: %s", ecosystem, type(exc).__name__)

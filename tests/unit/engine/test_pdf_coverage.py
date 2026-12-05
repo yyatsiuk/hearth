@@ -2,7 +2,10 @@
 
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
+
+import pytest
 
 from hearth.engine.direct.client import RawResource
 from hearth.engine.direct.resources import from_raw
@@ -45,18 +48,21 @@ def _fake_parser(monkeypatch, code: str) -> None:
     real_popen = subprocess.Popen
 
     def parser(*args, **kwargs):
-        return real_popen([sys.executable, "-c", code], **kwargs)
+        return real_popen([sys.executable, "-c", code, args[0][4]], **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", parser)
 
 
-def test_parser_crash_reports_its_exception(monkeypatch) -> None:
+def test_parser_crash_reports_its_exception(monkeypatch, caplog) -> None:
     # "exited without a result" hid 30 encoding crashes behind one message; say what died.
     _fake_parser(monkeypatch, "raise MemoryError('page 3 needs more memory')")
     doc = read_pdf(resource(b"%PDF-1.7\n"))
     assert doc.status == "error" and doc.block is not None
     assert doc.block.kind == "invalid_pdf"
     assert doc.error == "PDF parser failed: MemoryError: page 3 needs more memory"
+    assert caplog.records[-1].args == ("invalid_pdf", 1, "example.com")
+    assert "invalid_pdf, exit 1" in caplog.text
+    assert "page 3 needs more memory" not in caplog.text
 
 
 def test_parser_killed_by_a_signal_says_so(monkeypatch) -> None:
@@ -156,3 +162,42 @@ def test_a_query_that_finishes_inside_one_window_produces_the_ordinary_copy() ->
     window = from_raw(raw)
     assert searched and window and searched.ok and window.ok
     assert searched.markdown == window.markdown and searched.meta == window.meta
+
+
+@pytest.mark.parametrize(
+    ("notice", "expected_args"),
+    [
+        (
+            b"PDF font inspection disabled on page 3 (PdfReadError); using PDFium glyphs\n",
+            (3, "PdfReadError"),
+        ),
+        (b"private provider output\xff", ()),
+        (b"PDF font inspection disabled on page 3 (Bad/path); using PDFium glyphs\n", ()),
+        (b"PDF font inspection disabled on page 3 (PdfReadError); using PDFium glyphs\nextra", ()),
+    ],
+)
+def test_worker_font_notice_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    notice: bytes,
+    expected_args: tuple[object, ...],
+) -> None:
+    _fake_parser(
+        monkeypatch,
+        "import sys,pathlib; "
+        f"(pathlib.Path(sys.argv[1])/'font-warning.txt').write_bytes({notice!r})",
+    )
+    read_pdf(resource(b"%PDF-1.7\n"))
+    record = caplog.records[0]
+    expected = notice.decode().rstrip() if expected_args else "Unrecognized PDF worker font warning"
+    assert (record.getMessage(), record.args) == (expected, expected_args)
+
+
+@pytest.mark.parametrize("url", [r"https://host.test\private\p", "https://user:pa/ss@host.test/p"])
+def test_parser_failure_with_malformed_authority_omits_host(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, url: str
+) -> None:
+    _fake_parser(monkeypatch, "raise MemoryError('private')")
+    doc = read_pdf(replace(resource(b"%PDF-1.7"), url=url))
+    assert doc.status == "error"
+    assert caplog.records[-1].args == ("invalid_pdf", 1, "")

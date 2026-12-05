@@ -163,3 +163,24 @@ def test_batch_kinds_count_only_unread_pages_in_order() -> None:
     assert list(kinds.items()) == [("timeout", 2), ("login", 1), ("not_found", 1)]
     assert "page_kinds" not in batch_fields([read])
     assert "page_kinds" not in batch_fields([])
+
+
+@pytest.mark.parametrize("path", ["/v1/private-lookup", "/v1/reply/tools/private-lookup"])
+async def test_unknown_request_names_are_not_log_operations(
+    http: httpx.AsyncClient, caplog: pytest.LogCaptureFixture, path: str
+) -> None:
+    await http.post(path, json={})
+    record = next(r for r in caplog.records if r.name == LOGGER)
+    assert record.msg["operation"] == "unknown"
+
+
+@pytest.mark.parametrize("operation", ["scrape", "map", "map/report", "crawl"])
+async def test_invalid_authority_cannot_enter_request_host(
+    http: httpx.AsyncClient, caplog: pytest.LogCaptureFixture, tmp_path: Path, operation: str
+) -> None:
+    body = {"url": r"https://host.test\private\p/index", "cwd": str(tmp_path)}
+    if operation == "crawl":
+        body["out_dir"] = str(tmp_path / "out")
+    await http.post("/v1/" + operation, json=body)
+    record = next(r for r in caplog.records if r.name == LOGGER)
+    assert record.msg["host"] == ""

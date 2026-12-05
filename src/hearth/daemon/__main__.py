@@ -84,7 +84,7 @@ def main(argv: Sequence[str] = ()) -> None:
             asyncio.run(serve())
     except (RuntimeError, OSError, ValueError) as exc:
         logging.getLogger(__name__).error(
-            {"operation": "startup", "status": "error", "reason": str(exc)}
+            {"operation": "startup", "status": "error", "reason": type(exc).__name__}
         )
         sys.stderr.write(f"Daemon startup failed: {exc}\n")
         raise SystemExit(1) from None
