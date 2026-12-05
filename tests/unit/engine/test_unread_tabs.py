@@ -2,6 +2,7 @@
 
 import pytest
 
+from hearth.models import Mode
 from tests.unit.engine.test_collapsed_panels import read
 
 
@@ -89,9 +90,10 @@ _PANELS = '<div role="tabpanel">West instructions.</div><div role="tabpanel" hid
         pytest.param('<div role="grid">' + _LINKS + "</div><p>Featured.</p>", id="card-grid"),
         pytest.param('<ol aria-label="Breadcrumb"><li>' + _LINKS + "</li></ol>", id="breadcrumbs"),
         pytest.param(group(_PAIR, _PANELS), id="present-unbound-panels"),
-        pytest.param(group(tab("Left", "true") + tab("Right", "true")), id="two-selected"),
+        pytest.param(group(_PAIR + tab("Center", "true")), id="two-selected"),
         pytest.param(group(tab("Left", "false") + tab("Right", "false")), id="none-selected"),
         pytest.param(group(_PAIR, ""), id="no-reading-body"),
+        pytest.param(group(_PAIR, attrs='aria-hidden="true"'), id="hidden-tablist"),
         pytest.param("<div hidden>" + group(_PAIR) + "</div>", id="hidden-widget"),
         pytest.param(
             group(
@@ -125,7 +127,7 @@ def test_a_fragment_and_non_web_addresses_are_never_offered_as_another_read() ->
     assert warning == "incomplete: tab content was not read for “Wall”, “Desk”, “Shelf”."
 
 
-def test_link_wrapped_in_a_tab_survives_a_selected_table_and_stays_in_the_notice() -> None:
+def test_nested_link_is_available_in_the_notice_when_selection_removes_the_tablist() -> None:
     tabs = tab("Standard", "true", 'aria-controls="price"', "button") + tab(
         '<a href="?size=tall">Tall</a>', "false"
     )
@@ -141,7 +143,7 @@ def test_link_wrapped_in_a_tab_survives_a_selected_table_and_stays_in_the_notice
     assert any(
         "“Tall” (https://example.org/report?size=tall)" in w for w in doc.diagnostics.warnings
     )
-    assert "[Tall](https://example.org/report?size=tall)" in doc.markdown
+    assert "https://example.org/report?size=tall" not in doc.markdown
 
 
 def test_a_bound_empty_panel_keeps_its_address_without_a_second_warning() -> None:
@@ -218,3 +220,157 @@ def test_long_destinations_leave_the_labels_and_short_addresses_readable() -> No
     (warning,) = notices(group(tabs))
     assert "“Tall”" in warning and "“Wide” (https://example.org/report?fit=wide)" in warning
     assert "longlong" not in warning and "address" in warning
+
+
+@pytest.mark.parametrize("mode", ["main", "full"])
+@pytest.mark.parametrize("links_on_tabs", [True, False], ids=["fragment-links", "help-link"])
+def test_complete_tablist_keeps_mains_markdown(mode: Mode, links_on_tabs: bool) -> None:
+    rows = "<table><tr><th>Port</th><th>Cost</th></tr><tr><td>Rim</td><td>{}</td></tr></table>"
+    panels = (
+        '<div id="price" role="tabpanel">' + rows.format(25) + "</div>"
+        '<div id="p2" role="tabpanel" hidden>' + rows.format(40) + "</div>"
+    )
+    if links_on_tabs:
+        tabs = tab("Standard", "true", 'aria-controls="price" href="#price"', "a") + tab(
+            "Tall", "false", 'aria-controls="p2" href="#p2"', "a"
+        )
+    else:
+        tabs = (
+            tab("Standard", "true", 'aria-controls="price"', "button")
+            + tab("Tall", "false", 'aria-controls="p2"', "button")
+            + '<a href="/help">Help</a>'
+        )
+    doc = read(
+        "<main><h1>Port costs</h1>"
+        + group(tabs, panels, 'id="mount" aria-label="Mount"')
+        + "</main>",
+        mode,
+    )
+    # Main's complete reply body for both shapes, including the hidden panel's table.
+    assert doc.markdown == (
+        "# Port costs\n\n### Standard\n\nCurrent selections: Mount: Standard\n\n"
+        "| Port | Cost |\n| --- | --- |\n| Rim | 25 |\n\n"
+        "### Tall\n\n| Port | Cost |\n| --- | --- |\n| Rim | 40 |"
+    )
+    assert not any(w.startswith("incomplete:") for w in doc.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("heading", ["h1", "h2", "h3", "h4", "h5", "h6"])
+def test_heading_matches_folded_tab_label_at_every_level(heading: str) -> None:
+    tabs = tab("Overview", "true") + tab("dETails", "false")
+    assert (
+        notices(group(tabs, f"<p>Desk fittings.</p><{heading}>Details</{heading}><p>Brass.</p>"))
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("names", "body"),
+    [
+        (["Grid", "List"], "<ul><li>First item</li><li>Second item</li></ul>"),
+        (["1D", "1W", "1M"], "<p>Last updated today.</p>"),
+        (["Metric", "Imperial"], "<p>Length is 5 cm.</p>"),
+    ],
+)
+def test_display_options_for_the_same_content_stay_quiet(names: list[str], body: str) -> None:
+    tabs = tab(names[0], "true") + "".join(tab(name, "false") for name in names[1:])
+    assert notices(group(tabs, body)) == []
+
+
+@pytest.mark.parametrize("selected", ["Description", "Grid"])
+def test_unmounted_reviews_are_still_a_content_section(selected: str) -> None:
+    assert notices(
+        group(tab(selected, "true") + tab("Reviews", "false"), "<p>A steel fitting.</p>")
+    ) == ["incomplete: tab content was not read for “Reviews”."]
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Reviews <span>0</span>",
+        "Reviews<span>0</span>",
+        "Reviews [0]",
+        "Reviews: 0",
+        "Reviews 0",
+        "Reviews (0)",
+        "0 reviews",
+        "No reviews",
+    ],
+)
+def test_zero_review_count_suppresses_the_notice(label: str) -> None:
+    tabs = tab("Description", "true") + tab(label, "false", 'aria-controls="absent"')
+    assert notices(group(tabs)) == []
+    assert notices(group(tabs.replace(' aria-controls="absent"', ""))) == []
+
+
+def test_wizard_warns_only_for_steps_that_can_be_selected() -> None:
+    def wizard(attr: str) -> str:
+        return group(
+            tab("Account", "true") + tab("Billing", "false", attr) + tab("Review", "false", attr)
+        )
+
+    assert notices(wizard('aria-disabled="true"')) == []
+    assert notices(wizard("")) == ["incomplete: tab content was not read for “Billing”, “Review”."]
+
+
+def test_unknown_selection_among_explicitly_active_and_inactive_tabs() -> None:
+    tabs = tab("Desk", "true") + tab("Shelf", "false") + '<button role="tab">Floor</button>'
+    assert notices(group(tabs)) == []
+
+
+@pytest.mark.parametrize("boundary", ["article", "section"])
+def test_no_body_beyond_end_of_reading_section(boundary: str) -> None:
+    markup = f'<{boundary}><div role="tablist">{_PAIR}</div></{boundary}><p>Next story.</p>'
+    assert notices(markup) == []
+
+
+def test_notice_names_first_eight_and_counts_the_rest() -> None:
+    tabs = tab("Index", "true") + "".join(tab(f"Part {i}", "false") for i in range(1, 12))
+    assert notices(group(tabs)) == [
+        "incomplete: tab content was not read for “Part 1”, “Part 2”, “Part 3”, “Part 4”, "
+        "“Part 5”, “Part 6”, “Part 7”, “Part 8”, and 3 more."
+    ]
+
+
+def test_bound_unavailable_wizard_steps_make_no_promise_of_a_body() -> None:
+    tabs = (
+        tab("Account", "true")
+        + tab("Billing", "false", 'aria-disabled="true" aria-controls="billing"')
+        + tab("Review", "false", 'aria-disabled="true" aria-controls="review"')
+    )
+    assert notices(group(tabs, '<p>Enter your name.</p><div id="billing" hidden></div>')) == []
+
+
+def test_zero_badge_can_name_any_collection_but_a_number_in_a_title_is_not_a_count() -> None:
+    tabs = (
+        tab("Guide", "true")
+        + tab("Diagrams<span>0</span>", "false", 'aria-controls="figures"')
+        + tab("Chapter 0", "false")
+        + tab("Reviews <span>2</span>", "false")
+    )
+    assert notices(group(tabs)) == [
+        "incomplete: tab content was not read for “Chapter 0”, “Reviews 2”."
+    ]
+
+
+def test_distinct_published_versions_keep_their_tab_addresses() -> None:
+    tabs = tab("Metric", "true") + tab("Imperial", "false", 'href="?edition=imperial"', "a")
+    assert notices(group(tabs)) == [
+        "incomplete: tab content was not read for “Imperial” (https://example.org/report?edition=imperial)."
+    ]
+
+
+def test_plain_positive_and_zero_counts_still_promise_some_text() -> None:
+    tabs = tab("Index", "true") + tab("Reviews 12 and comments 0", "false")
+    assert notices(group(tabs)) == [
+        "incomplete: tab content was not read for “Reviews 12 and comments 0”."
+    ]
+
+
+def test_unaddressed_bound_missing_panel_keeps_its_existing_notice() -> None:
+    tabs = tab("Desk", "true", 'aria-controls="desk"') + tab(
+        "Wall", "false", 'aria-controls="wall"'
+    )
+    assert notices(
+        group(tabs, '<div id="desk" role="tabpanel"><p>Tighten the bolt.</p></div>')
+    ) == ["incomplete: 1 collapsed section had no text in the captured page (“Wall”)."]

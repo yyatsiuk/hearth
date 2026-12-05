@@ -286,9 +286,7 @@ def _tabs(node: Node, labels: Labels) -> Choice | None:
     picked = _choice(labels.name(node), labels.name(tab, fallback=_text(tab)))
     if not picked:
         return None
-    # A linked tab is also a way to read that version of the page.
-    remove = () if any(n.tag == "a" and n.attrs.get("href") for n in walk(node)) else (node,)
-    return replace(picked, target=target, remove=remove, needs_target=True)
+    return replace(picked, target=target, remove=(node,), needs_target=True)
 
 
 def _listbox(position: Position, labels: Labels) -> tuple[Choice, Position] | None:

@@ -1,5 +1,6 @@
 """Report choices in a single-select reading tablist whose panel was not captured."""
 
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from urllib.parse import unquote, urldefrag
@@ -92,9 +93,9 @@ def _body(group: Node, parents: Mapping[int, Node], tabs: list[Node]) -> _Body |
         ]
         return _Body(
             frozenset(
-                short_text(text_content(n))
+                short_text(text_content(n)).casefold()
                 for n in nodes
-                if n.tag in {"h2", "h3", "h4", "h5", "h6"}
+                if n.tag in {"h1", "h2", "h3", "h4", "h5", "h6"}
             ),
             # A lone visible unnamed pane can be the selected one. More panes without
             # bindings leave no way to tell which of the other choices they contain.
@@ -113,6 +114,30 @@ def _destination(tab: Node, base: str) -> str:
     if not url or not url.startswith(("https://", "http://")) or not url.isprintable():
         return ""
     return url
+
+
+_LAYOUTS = {"grid", "list", "table", "map", "cards"}
+_UNIT_SYSTEMS = {"metric", "imperial", "us customary"}
+_PERIOD = re.compile(r"[1-9]\d*\s*(?:h|d|w|m|mo|y)")
+
+
+def _view_switch(choices: list[tuple[Node, str]], base: str) -> bool:
+    # Layouts, unit systems and chart periods can each describe one view of the same
+    # result. A mixed group or separate panel/address still identifies different content.
+    labels = {label.casefold() for _, label in choices}
+    if not (
+        labels <= _LAYOUTS or labels <= _UNIT_SYSTEMS or all(_PERIOD.fullmatch(s) for s in labels)
+    ):
+        return False
+    return len({(n.attrs.get("aria-controls"), _destination(n, base)) for n, _ in choices}) == 1
+
+
+def tab_promises_text(tab: Node, label: str) -> bool:
+    if not promises_text(label):
+        return False
+    # A separately marked count can be adjacent to the name without any whitespace.
+    badges = [n.text.strip() for n in walk(tab) if n.tag == "#text" and n.text.strip().isdecimal()]
+    return not badges or any(count.strip("0") for count in badges) or label.isdecimal()
 
 
 def _choices(group: Node, parents: Mapping[int, Node]) -> list[tuple[Node, str]]:
@@ -167,7 +192,7 @@ def _notice(
     labelled_by: set[str],
 ) -> tuple[str, set[int | str]] | None:
     choices = _choices(group, parents)
-    if not choices:
+    if not choices or _view_switch(choices, base):
         return None
     tabs = [tab for tab, _ in choices]
     body = _body(group, parents, tabs)
@@ -179,7 +204,11 @@ def _notice(
     covered: set[int | str] = set()
     new = False
     for tab, label in choices:
-        if tab is selected or tab.attrs.get("id") in labelled_by or not promises_text(label):
+        if (
+            tab is selected
+            or tab.attrs.get("id") in labelled_by
+            or not tab_promises_text(tab, label)
+        ):
             continue
         ident = tab.attrs.get("aria-controls", "")
         address = _destination(tab, base)
@@ -188,7 +217,7 @@ def _notice(
             if unquote(fragment) in targets:
                 continue
             address = ""
-        if not ident and (body.ambiguous_panels or label in body.headings):
+        if not ident and (body.ambiguous_panels or label.casefold() in body.headings):
             continue
         target = targets.get(ident)
         key = id(target[0]) if target else ident

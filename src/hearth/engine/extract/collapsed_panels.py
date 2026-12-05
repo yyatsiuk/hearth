@@ -11,7 +11,7 @@ from hearth.engine.extract.product.disclosures import collapsed_product_table, v
 from hearth.engine.extract.product.options import explicit_option_group
 from hearth.engine.extract.selection.controls import visible
 from hearth.engine.extract.served_tabs import served_tabs
-from hearth.engine.extract.unread_tabs import tab_warnings
+from hearth.engine.extract.unread_tabs import tab_promises_text, tab_warnings
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, walk
 
@@ -293,6 +293,19 @@ class _Control:
         return _label(self.caption, limit=None) or _label(self.node, limit=None)
 
 
+def _gallery_tab(tab: Node, target: Node) -> bool:
+    # An illustration or video already occupies the panel. The tab can be a slide
+    # number with only an accessible name, with no textual caption to move.
+    return (
+        tab.attrs.get("role") == "tab"
+        and not any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(tab))
+        and any(
+            n.tag in {"img", "video", "picture"} or n.attrs.get("role") == "img"
+            for n in walk(target)
+        )
+    )
+
+
 def _body(
     target: Node,
     control: _Control,
@@ -308,17 +321,7 @@ def _body(
         target.attrs.get("role") == "tabpanel"
         or "accordion" in target.attrs.get("class", "").lower()
     )
-    # Image-gallery selectors often have only a slide number as their accessible name.
-    # A video or illustration already occupies that panel and has no textual caption to move.
-    if (
-        existing
-        and control.node.attrs.get("role") == "tab"
-        and not any(n.tag == "#text" and n.rect and n.text.strip() for n in walk(control.node))
-        and any(
-            n.tag in {"img", "video", "picture"} or n.attrs.get("role") == "img"
-            for n in walk(target)
-        )
-    ):
+    if existing and _gallery_tab(control.node, target):
         return
     panel = _clean(
         target, root=True, existing=existing, caption=label, include_images=include_images
@@ -458,6 +461,30 @@ def _bound_bodies(
             _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
 
 
+def _reported_missing(
+    missing: Mapping[int | str, str],
+    recovered: Mapping[int, Node],
+    controls: Mapping[str, _Control],
+    targets: Mapping[str, tuple[Node, int] | None],
+) -> dict[int | str, str]:
+    # Empty target IDs also drive served-panel recovery. Suppress only the final notice.
+    remaining = {key: name for key, name in missing.items() if key not in recovered}
+    if remaining:
+        for ident, control in controls.items():
+            target = targets.get(ident)
+            key = id(target[0]) if target else ident
+            if (
+                key in remaining
+                and control.node.attrs.get("role") == "tab"
+                and (
+                    control.node.attrs.get("aria-disabled") == "true"
+                    or not tab_promises_text(control.node, remaining[key])
+                )
+            ):
+                del remaining[key]
+    return remaining
+
+
 def reading_panels(
     root: Node,
     *,
@@ -537,7 +564,7 @@ def reading_panels(
     bodies.update(recovered)
     _caption_selected(selected_tabs, targets, bodies)
     _drop_empty_controls(empty, parents, bodies, missing)
-    remaining = {key: name for key, name in missing.items() if key not in recovered}
+    remaining = _reported_missing(missing, recovered, controls, targets)
     names, warnings = tab_warnings(tablists, parents, targets, remaining, base, page)
     return Panels(bodies, names, warnings)
 

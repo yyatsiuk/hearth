@@ -179,3 +179,12 @@ def test_visible_and_hidden_dom_panels_keep_their_tab_names_without_a_stream() -
     doc = read("<main><h1>Gate manual</h1>" + tabs + "</main>")
     for label, command in (("Lift", "raise gate"), ("Lower", "lower gate")):
         assert f"### {label}\n\n```\n{command}\n```" in doc.markdown
+
+
+def test_disabled_step_still_reads_its_served_panel() -> None:
+    widget = markup("p", "raise sail").replace(
+        'aria-selected="false"', 'aria-selected="false" aria-disabled="true"'
+    )
+    data = reply({"a": group("raise sail", element("pre", "lower sail"))})
+    doc = read("<main><h1>Instructions</h1>" + widget + "</main>" + data)
+    assert "lower sail" in doc.markdown
