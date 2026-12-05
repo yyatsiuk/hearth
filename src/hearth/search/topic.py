@@ -8,8 +8,8 @@ first word, "как" and "jak"), and 4 of 15 English questions too, while duckdu
 answered all of them on topic. Asked for every language, it still answered Chinese,
 Japanese, Korean and Ukrainian queries with ten unrelated pages each (measured 2026-12-01).
 
-An engine is off-topic when none of its listings shows enough evidence for the query
-while another engine's does; pages returned only by off-topic engines are left
+An engine is off-topic for a query when none of its results shares a topic word with the
+query while another engine's results do; pages returned only by off-topic engines are left
 out, while any page an on-topic engine also returned stays where it is. When no engine is
 on topic nothing is left out: the words may stand only inside the pages. Only words that
 can name a topic count: four or more letters (counting NFD base letters, so a
@@ -26,27 +26,16 @@ import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import SearchResult
 from hearth.search.fusion import EngineList, FusedResult
-from hearth.search.parsing import (
-    RawResult,
-    missing_phrase,
-    phrase_patterns,
-    site_content_words,
-    site_word_match,
-)
+from hearth.search.parsing import RawResult, site_content_words, site_word_match
 from hearth.search.same_page import merge_same_pages
 from hearth.search.snippet_parts import topic_snippet
 from hearth.text.words import fold, script_words, tokens, unspaced
 
 OFF_TOPIC = "off-topic for this query"
-UNCONFIRMED_TOPIC = (
-    "No engine returned a listing that confirms the topic. "
-    "The linked pages may still contain a match."
-)
 _OPERATOR = re.compile(r"(?i)(?<!\S)(?:site|inurl|intitle|filetype|ext):\S*")
 _STEM = 5
 # The sounds of Cyrillic and Greek consonants in Latin letters; a vowel gives nothing.
@@ -90,20 +79,19 @@ def skeleton(word: str) -> str:
     return "".join(c for i, c in enumerate(kept) if not i or kept[i - 1] != c)
 
 
-def _address_words(url: str, *, split_slugs: bool) -> list[str]:
+def _address_words(url: str) -> list[str]:
     parts = urlsplit(url)
     host = parts.hostname or ""
     with suppress(UnicodeError):
         host = host.encode("ascii").decode("idna")  # xn-- labels in their own script
-    text = f"{host} {unquote(parts.path)} {unquote(parts.query)}".replace("_", " ")
-    return tokens(text.replace("-", " ") if split_slugs else text)
+    return tokens(f"{host} {unquote(parts.path)} {unquote(parts.query)}".replace("_", " "))
 
 
 class _Words:
     """One result's words: its title, snippet and address."""
 
-    def __init__(self, title: str, snippet: str, url: str, *, split_slugs: bool) -> None:
-        address = _address_words(url, split_slugs=split_slugs)
+    def __init__(self, title: str, snippet: str, url: str) -> None:
+        address = _address_words(url)
         self.words = frozenset(tokens(f"{title} {snippet}")) | frozenset(address)
         self.skeletons = frozenset(s for s in map(skeleton, address) if len(s) >= 3)
 
@@ -122,33 +110,12 @@ def _agree(one: str, other: str) -> bool:
     return size >= 3 and one[:size] == other[:size]
 
 
-@dataclass(frozen=True)
-class TopicQuery:
-    terms: tuple[str, ...]
-    strict: bool
-    phrases: tuple[re.Pattern[str], ...]
-
-    @classmethod
-    def from_query(cls, query: str) -> "TopicQuery":
-        terms = content_terms(query)
-        strict = any(c.isalpha() and not c.isascii() for c in query)
-        phrases = phrase_patterns(query, min_words=2 if len(terms) > 1 else 1) if strict else ()
-        return cls(terms, strict, phrases)
-
-    def matches(self, title: str, snippet: str, url: str) -> bool:
-        if not self.strict:
-            return shares_topic_word(self.terms, title, snippet, url)
-        if self.phrases and not missing_phrase(self.phrases, title, snippet, url):
-            return True
-        # Several inflections of one generic word do not establish a multilingual listing's topic.
-        words = _Words(title, snippet, url, split_slugs=True)
-        stems = {t[:_STEM] for t in self.terms}
-        matched = {t[:_STEM] for t in self.terms if words.share(t)}
-        return bool(matched) and len(matched) >= min(2, len(stems))
+def on_topic(terms: Sequence[str], raw: RawResult) -> bool:
+    return matches_topic(terms, raw.title, raw.content, raw.url)
 
 
-def shares_topic_word(terms: Sequence[str], title: str, snippet: str, url: str) -> bool:
-    words = _Words(title, snippet, url, split_slugs=False)
+def matches_topic(terms: Sequence[str], title: str, snippet: str, url: str) -> bool:
+    words = _Words(title, snippet, url)
     return any(words.share(term) for term in terms)
 
 
@@ -157,39 +124,21 @@ def _own(item: EngineList) -> Iterable[RawResult]:
     return (raw for raw in item.results if not raw.engines or item.engine in raw.engines)
 
 
-@dataclass(frozen=True)
-class TopicCheck:
-    off_topic: frozenset[str] = frozenset()
-    warnings: tuple[str, ...] = ()
-
-
-def check_topic(query: str, lists: Sequence[EngineList]) -> TopicCheck:
-    topic = TopicQuery.from_query(query)
-    if not topic.terms and not topic.phrases:
-        return TopicCheck()
+def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]:
+    """Engines whose every result shares nothing with the query, when another's results do."""
+    terms = content_terms(query)
+    if not terms:
+        return frozenset()
     topical = {
-        item.engine: any(topic.matches(raw.title, raw.content, raw.url) for raw in results)
+        item.engine: any(on_topic(terms, raw) for raw in results)
         for item in lists
         if (results := tuple(_own(item)))
     }
-    if any(topical.values()):
-        return TopicCheck(frozenset(name for name, matches in topical.items() if not matches))
-    # Without a positive comparison the words may occur only inside the pages. Keep the
-    # listings, but make that uncertainty visible even if another engine answered empty.
-    # A single-word miss already has a precise keyword notice. Make the mixed case
-    # explicit when the remaining listings look plausible but another engine gave no rows.
-    if (
-        topic.strict
-        and topical
-        and len(topical) < len(lists)
-        and (len(topic.terms) > 1 or topic.phrases)
-    ):
-        return TopicCheck(warnings=(UNCONFIRMED_TOPIC,))
-    return TopicCheck()
-
-
-def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]:
-    return check_topic(query, lists).off_topic
+    # Without an on-topic engine to compare with, a miss proves nothing: the query's words
+    # can stand only inside the pages (a data file's rows, a page in another language).
+    if not any(topical.values()):
+        return frozenset()
+    return frozenset(engine for engine, shares in topical.items() if not shares)
 
 
 def only_off_topic(item: FusedResult, off_topic: frozenset[str]) -> bool:

@@ -2,6 +2,8 @@ import httpx
 
 from hearth.models import SearchOptions
 from hearth.search.client import SearxngClient
+from hearth.search.forms import EngineOutcome, engine_lists
+from hearth.search.parsing import SearchPayload
 
 QUERY = "rebuild checkpoint"
 HOST = "atlas.example"
@@ -130,3 +132,16 @@ async def test_failed_first_form_does_not_promote_its_engine_in_a_tie() -> None:
     finally:
         await client.close()
     assert [r.url for r in reply.results] == [f"https://{HOST}/two", f"https://{HOST}/one"]
+
+
+def test_coverage_counts_failed_and_timed_out_engines_as_empty() -> None:
+    outcomes = (
+        EngineOutcome("empty", payload=SearchPayload(results=())),
+        EngineOutcome("failed", reason="HTTP 503"),
+        EngineOutcome("slow", stopped_after_s=1),
+    )
+    assert [(e.engine, e.results) for e in engine_lists(outcomes, include_failed=True)] == [
+        ("empty", ()),
+        ("failed", ()),
+        ("slow", ()),
+    ]

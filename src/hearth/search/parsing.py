@@ -345,21 +345,14 @@ def _fold_phrase(text: str) -> str:
     return " ".join("".join(parts).split())
 
 
-def phrase_patterns(query: str, *, min_words: int = 1) -> tuple[re.Pattern[str], ...]:
-    texts = []
+def phrase_patterns(query: str) -> tuple[re.Pattern[str], ...]:
+    phrases = []
     for match in _quoted_pairs(query):
         if match.start() and query[match.start() - 1] == "-":
             continue
-        text = _fold_phrase("".join(match.groups(default="")))
-        if text:
-            texts.append(text)
-    if (
-        min_words > 1
-        and len({w for text in texts for w in script_words(text, pairs=True)}) < min_words
-    ):
-        return ()
-    phrases = []
-    for phrase in texts:
+        phrase = _fold_phrase("".join(match.groups(default="")))
+        if not phrase:
+            continue
         # A continuous Japanese title can contain the exact phrase inside a longer run.
         left = r"(?<!\w)" if phrase[0].isalnum() and not unspaced(phrase[0]) else ""
         right = r"(?!\w)" if phrase[-1].isalnum() and not unspaced(phrase[-1]) else ""

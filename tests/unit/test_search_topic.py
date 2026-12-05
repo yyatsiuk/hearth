@@ -77,7 +77,7 @@ def test_a_title_in_another_language_or_script_is_not_off_topic() -> None:
         assert (
             off_topic_engines(QUERY, [engine_list("a", ON_TOPIC), engine_list("c", rows)]) == set()
         )
-    greek = [{"title": "Traditional recipe", "url": "https://food.example/syntagi/mousakas"}]
+    greek = [{"title": "Traditional recipe", "url": "https://food.example/recipe/mousakas"}]
     lists = [
         engine_list("a", [{"title": "Μουσακάς, συνταγή", "url": "https://gr.example/1"}]),
         engine_list("c", greek),
@@ -437,33 +437,6 @@ async def test_search_reports_no_query_words_in_titles_or_snippets_above_results
         await client.close()
 
 
-def test_one_generic_stem_cannot_qualify_an_engine_list() -> None:
-    query = '"рекламний кабінет" реклама Facebook'
-    strong = engine_list("strong", [{"title": "Кабінет для реклами", "url": "https://s.example/"}])
-    weak = engine_list(
-        "weak",
-        [
-            {"title": "Facebook", "url": "https://social.example/"},
-            {"title": "Реклама", "url": "https://ads.example/"},
-            {"title": "Art catalog", "url": "https://art.example/"},
-        ],
-    )
-    assert off_topic_engines(query, [weak, strong]) == {"weak"}
-
-
-async def test_empty_engines_and_one_generic_listing_warn_before_the_results() -> None:
-    client = _mock_client({"a": [], "b": [{"title": "Facebook", "url": "https://social.example/"}]})
-    try:
-        response = await client.search('"кабінет реклами" Facebook', SearchOptions(engines="a,b"))
-    finally:
-        await client.close()
-    assert (
-        "No engine returned a listing that confirms the topic"
-        in render_search(response).split("--- search results")[0]
-    )
-    assert len(response.results) == 1  # The page itself may contain the words.
-
-
 async def test_all_quoted_phrases_win_before_the_cut_in_each_listing_field() -> None:
     rows = [
         {"title": "Solar paneling", "content": "Meta Ads", "url": "https://a.example/partial"},
@@ -499,13 +472,6 @@ async def test_short_quoted_text_inside_a_japanese_word_counts() -> None:
     assert result.results[0].url.endswith("/sun")
 
 
-def test_one_generic_quoted_word_cannot_vouch_for_an_engine() -> None:
-    query = '"Facebook" рекламний кабінет'
-    social = engine_list("weak", [{"title": "Facebook", "url": "https://a.example/"}])
-    guide = engine_list("strong", [{"title": "Рекламний кабінет", "url": "https://b.example/"}])
-    assert off_topic_engines(query, [social, guide]) == {"weak"}
-
-
 async def test_negative_and_unfinished_quotes_leave_the_ranking_alone() -> None:
     rows = [
         {"title": "Solar panel repairs", "url": "https://a.example/repairs"},
@@ -518,13 +484,6 @@ async def test_negative_and_unfinished_quotes_leave_the_ranking_alone() -> None:
             assert result.results[0].url.endswith("/repairs")
     finally:
         await client.close()
-
-
-def test_one_transliterated_generic_word_is_still_one_stem() -> None:
-    query = '"рекламний кабінет" реклама Facebook'
-    weak = engine_list("weak", [{"title": "Agency", "url": "https://ads.example/reklama"}])
-    strong = engine_list("strong", [{"title": "Кабінет для реклами", "url": "https://s.example/"}])
-    assert off_topic_engines(query, [weak, strong]) == {"weak"}
 
 
 @pytest.mark.parametrize("quotes", ['""', "«»", "„“", "“”", "‘’", "「」", "『』"])  # noqa: RUF001
@@ -556,22 +515,6 @@ def test_ascii_keeps_the_single_word_check_and_original_url_tokens() -> None:
         engine_list("full", [{"title": "Battery capacity", "url": "https://full.example/"}]),
     ]
     assert off_topic_engines("battery capacity", lists) == {"alias"}
-
-
-async def test_transport_timeout_and_unconfirmed_list_warn_together() -> None:
-    def backend(request: httpx.Request) -> httpx.Response:
-        if request.url.params["engines"] == "a":
-            raise httpx.ReadTimeout("engine timed out", request=request)
-        return httpx.Response(
-            200, json={"results": [{"title": "Facebook", "url": "https://social.example/"}]}
-        )
-
-    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
-    try:
-        response = await client.search("кабінет реклами Facebook", SearchOptions(engines="a,b"))
-    finally:
-        await client.close()
-    assert "No engine returned a listing that confirms the topic" in render_search(response)
 
 
 async def test_phrase_separator_next_to_a_combining_mark() -> None:
@@ -610,3 +553,33 @@ def test_curly_single_quotes_need_word_boundaries_and_two_words(query: str, expe
     assert bool(patterns) is expected
     if "panic" in query:
         assert patterns[0].search("don t panic") and not patterns[0].search("don")
+
+
+@pytest.mark.parametrize("query", ["сонячні панелі взимку", "«сонячні панелі» взимку"])
+async def test_one_shared_word_keeps_the_engines_other_pages(query: str) -> None:
+    client = _mock_client(
+        {
+            "a": [{"title": "Сонячні панелі", "url": "https://guide.example/"}],
+            "b": [
+                {"title": "Панелі", "url": "https://parts.example/"},
+                {"title": "Монтаж", "url": "https://fitting.example/"},
+            ],
+        }
+    )
+    try:
+        response = await client.search(query, SearchOptions(engines="a,b"))
+    finally:
+        await client.close()
+    assert {row.url for row in response.results} == {
+        "https://guide.example/",
+        "https://parts.example/",
+        "https://fitting.example/",
+    }
+
+
+def test_short_quoted_words_alone_cannot_qualify_an_engine_list() -> None:
+    lists = [
+        engine_list("a", [{"title": "Прогулянка", "url": "https://guide.example/"}]),
+        engine_list("b", [{"title": "До нас", "url": "https://other.example/"}]),
+    ]
+    assert off_topic_engines("«до нас» прогулянка", lists) == {"b"}

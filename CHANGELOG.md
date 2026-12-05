@@ -31,7 +31,7 @@ minor release ([what stays compatible](README.md#compatibility)).
   Call again on hosts that restart Hearth, or reconnect or start a new session. With
   an incompatible SDK stdin helper, Hearth keeps serving the reconnect message.
 
-- Search puts pages showing all quoted phrases first and flags lists whose visible text gives too little evidence for the topic.
+- Search puts pages showing all quoted phrases first.
 
 ### Added
 

@@ -7,7 +7,7 @@ from hearth.models import EngineHealth
 from hearth.search.fusion import EngineList
 from hearth.search.health import EMPTY_LANGUAGE, FORM_PARTIAL_PREFIX, GENERAL_ENGINES, SLOW_PREFIX
 from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPayload, SiteFilter
-from hearth.search.topic import OFF_TOPIC, TopicCheck, check_topic
+from hearth.search.topic import OFF_TOPIC, off_topic_engines
 
 
 @dataclass(frozen=True)
@@ -62,13 +62,13 @@ def has_site_results(lists: Sequence[EngineList], site: SiteFilter) -> bool:
 
 def topicality(
     query: str, primary: Sequence[EngineList], additional: Sequence[EngineList]
-) -> TopicCheck:
+) -> frozenset[str]:
     if not additional:
-        return check_topic(query, primary)
+        return off_topic_engines(query, primary)
     all_rows = {e.engine: e.results for e in primary}
     for extra in additional:
         all_rows[extra.engine] = all_rows.get(extra.engine, ()) + extra.results
-    return check_topic(query, [EngineList(name, rows) for name, rows in all_rows.items()])
+    return off_topic_engines(query, [EngineList(name, rows) for name, rows in all_rows.items()])
 
 
 def form_health(
