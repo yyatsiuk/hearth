@@ -6,7 +6,7 @@ import shlex
 from collections import Counter
 
 from hearth.answers.passages.blocks import context_copies
-from hearth.answers.passages.counts import visible_words
+from hearth.answers.passages.counts import visible_text, visible_words
 from hearth.answers.passages.excerpt import Excerpt, Selection
 from hearth.answers.passages.history import History, remember
 from hearth.answers.passages.select import selection
@@ -88,8 +88,25 @@ _PARTIAL_READ = frozenset(
 )
 
 
-def _whole_read_line(doc: Document, section: str | None, total: int, copy: str, why: str) -> str:
+def _matched_reason(markdown: str, query: str, limit: int, subject: str) -> str:
+    # A posting's pay block can answer "salary" even when the block exceeds the budget.
+    if len(markdown) > limit:
+        return "The query matched this text."
+    # Raw HTML can hide text. Keep query punctuation literal (C# is different from C).
+    if "<" not in markdown:
+        words = query.lower().split()
+        printed = {word.rstrip(".,;:!?") for word in visible_text(markdown).lower().split()}
+        if words and printed.issuperset(words):
+            where = "on" if subject == "page" else "in"
+            return f"The query's words appear {where} the {subject}, which fits the passage budget."
+    return f"The {subject} matches the query and fits the passage budget."
+
+
+def _whole_read_line(
+    doc: Document, section: str | None, total: int, copy: str, why: str, query: str, limit: int
+) -> str:
     target = "the whole section" if section else "the whole document"
+    subject = "section" if section else "page"
     if doc.content_type == "office" and doc.markdown.startswith("## Sheet: "):
         if not section and "the rest of the sheet is not included." in doc.markdown:
             target = "the whole spreadsheet preview"
@@ -97,11 +114,12 @@ def _whole_read_line(doc: Document, section: str | None, total: int, copy: str, 
             why = "This format has no passages."
     elif marked_incomplete(doc) or _PARTIAL_READ.intersection(doc.diagnostics.warnings):
         target = "all the text read in this section" if section else "all the text read"
+        subject = "text read"
     if not why:
         why = (
             "The full view was requested."
             if full_requested()
-            else "No passage matched the query better than the rest."
+            else _matched_reason(doc.markdown, query, limit, subject)
         )
     return f"Showing {target} ({total:,} words){copy}. {why}"
 
@@ -185,7 +203,7 @@ def _passage_lines(
             why = (
                 f"Nothing matched the query: {absence}" if absence else "Nothing matched the query."
             )
-        lines = [_whole_read_line(doc, section, total, copy, why)]
+        lines = [_whole_read_line(doc, section, total, copy, why, query, limit)]
     else:
         counted = _excerpt_count(quoted, chosen, total)
         budget = f" Passage budget {limit:,} characters." if excerpt.budget_limited else ""

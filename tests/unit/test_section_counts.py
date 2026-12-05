@@ -35,7 +35,10 @@ def test_a_whole_section_is_counted_by_its_own_words() -> None:
     doc = page(URL, text=guide(3000, 120))
     doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 6300})})
     reply = render_document(doc, query="flash size", section="Usage")
-    assert "Showing the whole section (125 words)" in reply
+    assert (
+        "Showing the whole section (125 words). "
+        "The query's words appear in the section, which fits the passage budget."
+    ) in reply
     assert "setup119" in reply and "intro0" not in reply
 
 
@@ -131,13 +134,45 @@ def test_record_header_counts_the_assembled_citation_once() -> None:
     assert "showing about 10 of 12 words." in reply
 
 
-def test_whole_query_reply_explains_why_no_passage_was_selected() -> None:
+def test_whole_query_reply_reports_the_match_in_preformatted_text() -> None:
     text = "# Price index\n\n```\nAll items rose in the last twelve months.\n```"
     reply = render_document(page(URL, text=text), query="all items last twelve months")
     assert text in reply
     assert "Showing the whole document" in reply
-    assert "No passage matched the query better than the rest." in reply
+    assert "The query's words appear on the page, which fits the passage budget." in reply
     assert "Passages for" not in reply
+
+
+def test_query_matching_table_cells_returns_the_whole_page() -> None:
+    text = (
+        "# Runtime support\n\n| Runtime | Stage |\n| --- | --- |\n"
+        "| Python versions 1.x | end-of-life |\n| Python versions 2.x | development |"
+    )
+    doc = page(URL, text=text)
+    reply = render_document(doc, len(text), query="end-of-life Python versions")
+    body = BODY.search(reply)
+    assert body and body[2] == text
+    assert "The query's words appear on the page, which fits the passage budget." in reply
+    assert "Nothing matched the query." in render_document(doc, query="garnet tulip orchard")
+
+
+def test_whole_posting_can_answer_with_different_words_or_exceed_the_budget() -> None:
+    text = "**Job posting**\n- **Pay** 42 coins\n\n*Posting facts from this page's own record.*"
+    doc = page(URL, text=text)
+    assert "The page matches the query and fits the passage budget." in render_document(
+        doc, len(text), query="salary"
+    )
+    reply = render_document(doc, len(text) - 1, query="pay")
+    assert text in reply and "The query matched this text." in reply
+
+
+def test_whole_match_can_lack_a_literal_query_word() -> None:
+    for text, query in (
+        ("C is an interesting language.", "C#"),
+        ("charcoal <svg><metadata>satellite</metadata></svg>", "charcoal satellite"),
+    ):
+        reply = render_document(page(URL, text=text), query=query)
+        assert "The page matches the query and fits the passage budget." in reply
 
 
 def test_legacy_spreadsheet_preview_is_not_called_a_whole_workbook() -> None:
@@ -161,6 +196,7 @@ def test_whole_extracted_text_does_not_claim_missing_comments_were_read() -> Non
     )
     reply = render_document(doc, query="permits")
     assert "Showing all the text read" in reply and "whole document" not in reply
+    assert "The query's words appear in the text read, which fits the passage budget." in reply
 
 
 def test_full_view_explains_why_it_keeps_weaker_sections() -> None:
