@@ -11,7 +11,7 @@ from playwright.async_api import Page
 from hearth.config import SettleSettings
 from hearth.engine.browser.numeric_settle import WATCH_NUMBERS, finish_numbers
 from hearth.engine.browser.reader_world import ReaderWorld, reader_world
-from hearth.engine.browser.scroll_activity import ScrollActivity
+from hearth.engine.browser.scroll_activity import GROWTH_QUIET_S, ScrollActivity
 from hearth.engine.browser.scroll_items import OBSERVE_ITEMS, ScrollGrowth
 from hearth.engine.browser.visibility import RevealTracker
 from hearth.engine.detect.facts import SECURITY_TITLE
@@ -78,6 +78,8 @@ def advance(state: SettleState, sample: Sample, settings: SettleSettings) -> Set
 
 
 _SAMPLE = """(mode) => {
+    // The first sample after scrolling separates later timer callbacks from the last step.
+    globalThis.endScrollSteps?.();
     const numbers = globalThis.hearthNumbers ??= (__WATCH_NUMBERS__)(mode);
     const text = document.body?.innerText || '';
     const isDisplayed = element => {
@@ -280,7 +282,7 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
 
 _STEP = """timeout => new Promise(resolve => {
     // Smooth CSS scrolling can keep the pass from reaching later viewports.
-    window.scrollBy({top: innerHeight, behavior: 'instant'});
+    globalThis.scrollOneViewport();
     const atBottom = () => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0);
     const before = atBottom();
     // Loading another page of a thread can move the bottom after the scroll event.
@@ -412,7 +414,7 @@ async def _scroll(
             continue
         bottom = await world.evaluate("""() => {
             // Smooth CSS scrolling can keep the pass from reaching later viewports.
-            window.scrollBy({top: innerHeight, behavior: 'instant'});
+            globalThis.scrollOneViewport();
             return scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0);
         }""")
         if await tracker.needs_grace(scroll_deadline):
@@ -441,7 +443,13 @@ async def _scroll(
     bottom = bottom and await world.evaluate(
         "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
     )
-    growth = ScrollGrowth(*await world.evaluate("() => globalThis.finishScrollCount()"))
+    pending_data = activity.pending_data
+    items, added_text, grew_last_step, loading_items = await world.evaluate(
+        "(ms, pending) => globalThis.finishScrollCount(ms, pending)",
+        GROWTH_QUIET_S * 1000,
+        pending_data,
+    )
+    growth = ScrollGrowth(items, added_text, grew_last_step, loading_items, pending_data)
     numbers = await finish_numbers(world, scroll=True)
     scroll_ms = int((time.monotonic() - scroll_start) * 1000)
     return SettleResult(

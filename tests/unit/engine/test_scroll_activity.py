@@ -122,21 +122,58 @@ def test_response_grace_only_follows_responses_that_carry_data(
 
 
 @pytest.mark.parametrize(
-    ("initial", "end", "viewport", "count", "text", "expected"),
+    ("count", "added", "last_step", "loading", "pending", "expected"),
     [
-        (1200, 2500, 1400, 6, True, "6 items observed"),
-        (1200, 2500, 1400, 0, True, "90 words read"),
-        (1200, 2500, 1400, 0, False, None),  # an image moved the end
-        (1200, 2500, 2500, 6, True, None),  # reached the new end
-        (8000, 8000, 1400, 6, True, None),  # within a long, fixed layout
+        (8, True, True, 0, False, "8 items observed"),
+        (0, True, True, 0, False, "90 words read"),
+        (8, True, False, 0, True, "8 items observed"),
+        (0, False, False, 10, False, "10 items observed"),  # timer, first batch still pending
+        (8, True, False, 0, False, None),  # extra batch finished before the final step
+        (0, False, False, 0, True, None),  # a request on a static article
+        (0, False, True, 0, False, None),  # height alone (lazy image or page furniture)
+        (0, False, False, 0, False, None),  # an ordinary read without scrolling
     ],
 )
-def test_scroll_warning_uses_observed_growth_and_the_new_page_end(
-    initial: int, end: int, viewport: int, count: int, text: bool, expected: str | None
+def test_scroll_limit_needs_readable_growth_or_a_list_still_loading(
+    count: int, added: bool, last_step: bool, loading: int, pending: bool, expected: str | None
 ) -> None:
-    sample = ScrollGrowth(initial, end, viewport, count, text)
-    warnings = sample.warnings(90)
+    growth = ScrollGrowth(
+        items=count,
+        added_text=added,
+        grew_last_step=last_step,
+        loading_items=loading,
+        pending_data=pending,
+    )
+    warnings = growth.warnings(90)
     if expected:
-        assert len(warnings) == 1 and expected in warnings[0]
+        assert len(warnings) == 1 and warnings[0].startswith("incomplete: ")
+        assert expected in warnings[0] and "scroll limit" in warnings[0]
+        assert "more may load" in warnings[0].lower()
     else:
         assert not warnings
+    assert not growth.warnings(0)
+
+
+@pytest.mark.parametrize(
+    ("kind", "method", "status", "expected"),
+    [
+        ("fetch", "GET", None, True),
+        ("xhr", "GET", 200, True),
+        ("script", "GET", None, False),
+        ("fetch", "HEAD", None, False),
+        ("fetch", "GET", 204, False),
+    ],
+)
+def test_only_an_outstanding_data_load_supports_a_scroll_warning(
+    kind: str, method: str, status: int | None, expected: bool
+) -> None:
+    page = Mock()
+    with ScrollActivity(page, 1000, 6000) as activity:
+        listeners = dict(call.args for call in page.on.call_args_list)
+        request = Mock(resource_type=kind, method=method, headers={})
+        listeners["request"](request)
+        if status is not None:
+            listeners["response"](Mock(request=request, status=status, headers={}))
+        assert activity.pending_data is expected
+        listeners["requestfinished"](request)
+        assert not activity.pending_data

@@ -7,9 +7,13 @@ from hearth.engine import Engine
 pytestmark = pytest.mark.browser
 
 
-@pytest.mark.parametrize("growing", [False, True])
+@pytest.mark.parametrize(
+    ("growing", "steps", "warns"),
+    [(False, 2, False), (True, 2, False), (True, 1, True)],
+    ids=["static", "quiet-last-step", "appended-on-last-step"],
+)
 async def test_bounded_scroll_reports_only_the_list_that_kept_growing(
-    fixture_server: str, monkeypatch: pytest.MonkeyPatch, growing: bool
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch, growing: bool, steps: int, warns: bool
 ) -> None:
     body = """<main><h1>Field samples</h1><ol></ol></main><script>
         function append() {
@@ -18,7 +22,7 @@ async def test_bounded_scroll_reports_only_the_list_that_kept_growing(
                 const li = document.createElement('li');
                 li.textContent = 'Sample number ' + (list.children.length + 1);
                 li.className = list.children.length % 2 ? 'odd' : 'even';
-                li.style.height='340px'; list.append(li);
+                li.style.height='40vh'; list.append(li);
             }
         }
         append();
@@ -27,13 +31,14 @@ async def test_bounded_scroll_reports_only_the_list_that_kept_growing(
         });
         </script>""".replace("GROW", str(growing).lower())
     monkeypatch.setitem(PAGES, "/field-samples", body)
-    async with Engine(Settings(settle=SettleSettings(scroll_max_steps=2))) as engine:
+    async with Engine(Settings(settle=SettleSettings(scroll_max_steps=steps))) as engine:
         doc = await engine.scrape(fixture_server + "/field-samples")
     count = doc.markdown.count("Sample number")
     assert doc.ok and count >= 3
     notices = [w for w in doc.diagnostics.warnings if "while scrolling" in w]
-    if growing:
-        assert count > 3 and len(notices) == 1
+    assert (count > 3) is growing
+    if warns:
+        assert len(notices) == 1
         assert f"{count} items observed" in notices[0]
     else:
         assert not notices
