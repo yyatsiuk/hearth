@@ -11,6 +11,7 @@ from playwright.async_api import BrowserContext, Page
 from hearth.config import BrowserSettings, Settings
 from hearth.engine import Engine
 from hearth.engine.browser import reader as reader_module
+from hearth.engine.browser.page_read import OpenPage
 from hearth.engine.challenge import controller
 from hearth.engine.result import ScrapeResult
 from hearth.models import ScrapeOptions
@@ -52,9 +53,9 @@ async def test_tab_capacity_is_shared_by_reads_and_background_checks(
         finally:
             close_tab()
 
-    async def read(tab: Page, fetch: object, url: str, *args: object, **kw: object) -> ScrapeResult:
-        opened.append(url)
-        return ScrapeResult(page(url))
+    async def read(tab: OpenPage, **kw: object) -> ScrapeResult:
+        opened.append(tab.url)
+        return ScrapeResult(page(tab.url))
 
     # Replace the transports only. The real page manager and HTTP-first callback own admission.
     proxy = dict.fromkeys(("server", "username", "password", "bypass"), "fixture")

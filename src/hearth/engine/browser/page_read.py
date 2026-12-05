@@ -5,16 +5,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
-from playwright.async_api import Error, Page
+from playwright.async_api import Error, Page, Response
 
 from hearth.config import SettleSettings, paths
 from hearth.engine.browser.diagrams import svg_labels
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.navigation_check import PendingCheck, navigate
-from hearth.engine.browser.settle import settle
+from hearth.engine.browser.settle import SettleResult, settle
 from hearth.engine.browser.shots import capture_shots, render_shots
 from hearth.engine.browser.tables import capture_table_rows
 from hearth.engine.direct.resources import from_raw
@@ -23,8 +24,8 @@ from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.ladder.refusal_exit import read_at_once
 from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.result import ScrapeResult
-from hearth.engine.snapshot.page import capture
-from hearth.models import ScrapeOptions
+from hearth.engine.snapshot.page import PageSnapshot, capture
+from hearth.models import Document, ScrapeOptions
 from hearth.reading.request_budget import current_budget, request_deadline
 from hearth.reading.steps import timed
 from hearth.request_context import glancing, original_redirect
@@ -48,18 +49,46 @@ class SnapshotHook(Protocol):
     ) -> None: ...
 
 
-async def read_page(  # noqa: PLR0912, PLR0913, PLR0915 - ordered navigation, capture, checks
-    page: Page,
-    reader: BrowserFetch,
-    url: str,
-    options: ScrapeOptions,
-    deadline: float,
+@dataclass(frozen=True, slots=True)
+class OpenPage:
+    """The tab, its network observer and the request they serve."""
+
+    page: Page
+    reader: BrowserFetch
+    url: str
+    options: ScrapeOptions
+    deadline: float
+
+
+async def read_page(
+    opened: OpenPage,
     *,
     settle_settings: SettleSettings,
     before_snapshot: SnapshotHook,
     public: bool,
     observed: PageReadings | None,
 ) -> ScrapeResult:
+    navigation = await _navigate_with_reserve(opened)
+    if isinstance(navigation, ScrapeResult):
+        return navigation
+    response, navigation_ms, reserve = navigation
+    ordinary = await _early_result(opened, response, navigation_ms, public)
+    if isinstance(ordinary, ScrapeResult):
+        return ordinary
+    settled, snapshot, snapshot_ms = await _capture_settled_page(
+        opened, ordinary, reserve, settle_settings, before_snapshot, public, observed
+    )
+    document, snapshot = await _extract_observed_page(
+        opened, settled, snapshot, navigation_ms, snapshot_ms, public
+    )
+    return await _finish_page(opened, ordinary, snapshot, document)
+
+
+async def _navigate_with_reserve(
+    opened: OpenPage,
+) -> ScrapeResult | tuple[Response | PendingCheck | None, int, float]:
+    page, reader, url = opened.page, opened.reader, opened.url
+    options, deadline = opened.options, opened.deadline
     budget = current_budget.get()
     navigation_start = budget.active_s if budget else time.monotonic()
     response = None
@@ -89,13 +118,20 @@ async def read_page(  # noqa: PLR0912, PLR0913, PLR0915 - ordered navigation, ca
     navigation_ms = int(
         ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
     )
+    return response, navigation_ms, reserve
+
+
+async def _early_result(
+    opened: OpenPage, response: Response | PendingCheck | None, navigation_ms: int, public: bool
+) -> ScrapeResult | Response | None:
+    reader, options = opened.reader, opened.options
     if isinstance(response, PendingCheck):
         return ScrapeResult(response.observed(reader, navigation_ms), response.snapshot)
     if reader.raw:
         document = reader.original_refusal() or await asyncio.to_thread(
             from_raw,
             reader.raw,
-            deadline=request_deadline(deadline),
+            deadline=request_deadline(opened.deadline),
             first_page=options.first_page,
         )
         if document is not None:
@@ -107,58 +143,100 @@ async def read_page(  # noqa: PLR0912, PLR0913, PLR0915 - ordered navigation, ca
                 )
             return ScrapeResult(document.model_copy(update={"tier": "browser"}), raw=reader.raw)
         raise ValueError("HTML attachment cannot be rendered without a page navigation")
-    if (refusal := await read_at_once(page, reader, url, response, options)) is not None:
+    if (
+        refusal := await read_at_once(opened.page, reader, opened.url, response, options)
+    ) is not None:
         # The response is itself the refusal: nothing to wait out (refusal_exit.py).
         return ScrapeResult(refusal.observed(reader, navigation_ms), refusal.snapshot)
-    for attempt in range(2):
-        try:
-            settled = await timed(
-                "settling",
-                settle(
-                    page,
-                    settle_settings,
-                    # Leave time to capture the observed shell if it stays pending.
-                    deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
-                    wait_for=options.wait_for,
-                    mode=options.mode,
-                    glance=glancing.get(),
-                    data_pending=reader.data_pending,
-                ),
-            )
-            if original_redirect.get() is None:
-                await before_snapshot(
-                    page, url, request_deadline(deadline), public=public, observed=observed
-                )
-            snapshot_start = time.monotonic()
-            remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
-            diagrams = await svg_labels(page, page.url, remaining_ms / 4)
-            snapshot = await capture(
-                page,
-                url,
-                response,
-                seen_visible=settled.visible_nodes,
-                observed_articles=settled.articles,
-                numbers=settled.numbers,
-                diagrams=diagrams,
-            )
-            snapshot = await capture_table_rows(
-                page,
-                snapshot,
-                settle_settings,
-                request_deadline(deadline),
-                enabled=public and not glancing.get(),
-            )
-            snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
-            break
-        except Error as exc:
-            # A client-side navigation can replace the DOM during settling (CSDN eval).
-            if attempt or "Execution context was destroyed" not in str(exc):
-                raise
-            log.debug("Document navigated while settling; observing the replacement")
-            await page.wait_for_load_state(
-                "domcontentloaded",
-                timeout=max(1, (request_deadline(deadline) - time.monotonic()) * 1000),
-            )
+    return response
+
+
+async def _capture_settled_page(
+    opened: OpenPage,
+    response: Response | None,
+    reserve: float,
+    settle_settings: SettleSettings,
+    before_snapshot: SnapshotHook,
+    public: bool,
+    observed: PageReadings | None,
+) -> tuple[SettleResult, PageSnapshot, int]:
+    observe = partial(
+        _observe_once, opened, response, reserve, settle_settings, before_snapshot, public, observed
+    )
+    try:
+        return await observe()
+    except Error as exc:
+        # A client-side navigation can replace the DOM during settling (CSDN eval).
+        if "Execution context was destroyed" not in str(exc):
+            raise
+        log.debug("Document navigated while settling; observing the replacement")
+        await opened.page.wait_for_load_state(
+            "domcontentloaded",
+            timeout=max(1, (request_deadline(opened.deadline) - time.monotonic()) * 1000),
+        )
+    return await observe()
+
+
+async def _observe_once(
+    opened: OpenPage,
+    response: Response | None,
+    reserve: float,
+    settle_settings: SettleSettings,
+    before_snapshot: SnapshotHook,
+    public: bool,
+    observed: PageReadings | None,
+) -> tuple[SettleResult, PageSnapshot, int]:
+    page, reader, url = opened.page, opened.reader, opened.url
+    options, deadline = opened.options, opened.deadline
+    settled = await timed(
+        "settling",
+        settle(
+            page,
+            settle_settings,
+            # Leave time to capture the observed shell if it stays pending.
+            deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
+            wait_for=options.wait_for,
+            mode=options.mode,
+            glance=glancing.get(),
+            data_pending=reader.data_pending,
+        ),
+    )
+    if original_redirect.get() is None:
+        await before_snapshot(
+            page, url, request_deadline(deadline), public=public, observed=observed
+        )
+    snapshot_start = time.monotonic()
+    remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
+    diagrams = await svg_labels(page, page.url, remaining_ms / 4)
+    snapshot = await capture(
+        page,
+        url,
+        response,
+        seen_visible=settled.visible_nodes,
+        observed_articles=settled.articles,
+        numbers=settled.numbers,
+        diagrams=diagrams,
+    )
+    snapshot = await capture_table_rows(
+        page,
+        snapshot,
+        settle_settings,
+        request_deadline(deadline),
+        enabled=public and not glancing.get(),
+    )
+    snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
+    return settled, snapshot, snapshot_ms
+
+
+async def _extract_observed_page(
+    opened: OpenPage,
+    settled: SettleResult,
+    snapshot: PageSnapshot,
+    navigation_ms: int,
+    snapshot_ms: int,
+    public: bool,
+) -> tuple[Document, PageSnapshot]:
+    reader, options = opened.reader, opened.options
     if reader.failure:
         raise reader.failure
     if reader.response:
@@ -192,6 +270,14 @@ async def read_page(  # noqa: PLR0912, PLR0913, PLR0915 - ordered navigation, ca
             ),
         }
     )
+    return document, snapshot
+
+
+async def _finish_page(
+    opened: OpenPage, response: Response | None, snapshot: PageSnapshot, document: Document
+) -> ScrapeResult:
+    page, reader, url = opened.page, opened.reader, opened.url
+    options, deadline = opened.options, opened.deadline
     # The page's scripts drew an error screen over a response that held the page
     # (article-medium-airbnb): read that response (served_html.py).
     # Chrome already holds the body; 3 s bounds a renderer that does not answer.

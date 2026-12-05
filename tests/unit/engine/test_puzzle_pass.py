@@ -11,6 +11,7 @@ from playwright.async_api import BrowserContext, Page
 from hearth.cache.store import SQLiteCache
 from hearth.config import Settings
 from hearth.engine import Engine
+from hearth.engine.browser.page_read import OpenPage
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.passes import Pass, PassStore, StoredCookie
 from hearth.engine.result import ScrapeResult
@@ -63,18 +64,14 @@ async def test_read_with_a_pass_after_a_cached_puzzle(
     calls: list[str] = []
 
     async def read_page(
-        page: Page,
-        reader: object,
-        url: str,
-        options: ScrapeOptions,
-        deadline: float,
+        opened: OpenPage,
         *,
         public: bool,
         observed: object | None,
         settle_settings: object,
         before_snapshot: object,
     ) -> ScrapeResult:
-        calls.append(url)
+        calls.append(opened.url)
         assert not public
         assert observed is None
         context.add_cookies.assert_awaited_once_with([cookie.to_browser()])
