@@ -7,6 +7,7 @@ from hearth.answers.passages.blocks import Block
 from hearth.answers.passages.literal import Asked
 from hearth.answers.passages.ranking import Candidate, Evidence, rank
 from hearth.answers.passages.repeats import repeated
+from hearth.answers.passages.spelling import separate_scripts
 from hearth.text.match_text import compatible
 
 type _Groups = tuple[tuple[int, ...], ...]
@@ -20,7 +21,7 @@ def _phrase_plurals(query: str, markdown: str) -> str:
     pairs = re.findall(r"(?=\b([a-z]{3,})\s+([a-z]{3,})\b)", query.lower())
     if not pairs:
         return query
-    page = compatible(markdown).lower()
+    page = separate_scripts(compatible(markdown).lower())
     plurals: dict[str, None] = {}
     for lead, noun in pairs:
         phrase = f"{lead} {noun}s"

@@ -9,16 +9,19 @@ such a word was on the page: a film title on a 201,848-character listing came ba
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from hearth.answers.passages.blocks import Block
 from hearth.answers.passages.product_facts import product_facts
 from hearth.answers.passages.spelling import (
     NUMBER_GROUPS,
+    bounded,
     german_form,
     grouped_digits,
+    has_attached_number,
     number_pattern,
+    separate_scripts,
     substring_word,
 )
 from hearth.answers.passages.table_headers import NUMBER_CELL
@@ -136,7 +139,7 @@ def named_words(query: str) -> frozenset[str]:
 def _words(text: str) -> str:
     # Punctuation is not part of a phrase: "type 'datetime' is" prints "type datetime is".
     # "&" is "and" ("R&B", "R and B"); a number's separators are not words ("1,726").
-    plain = grouped_digits(text.casefold().replace("&", " and "))
+    plain = grouped_digits(separate_scripts(text.casefold().replace("&", " and ")))
     return " " + " ".join(_WORDS.findall(plain)) + " "
 
 
@@ -180,7 +183,7 @@ def _word_forms(word: str) -> tuple[str, ...]:
 def _technical_pattern(term: str) -> re.Pattern[str] | None:
     if version := _VERSION.fullmatch(term):
         # A release family starts at the first component: 1.20 includes v1.20.3-rc.1.
-        return re.compile(r"(?<![\w.])v?" + re.escape(version[1]) + r"(?!\w)", re.I)
+        return re.compile(bounded("v?" + re.escape(version[1]), left=r"[\w.]"), re.I)
     if not _IDENTIFIER.fullmatch(term) or re.fullmatch(r"(?:[A-Za-z]\.)+[A-Za-z]", term):
         return None  # Ordinary initialisms such as U.S. keep their punctuation-free forms.
     # Signs belong to an identifier: "--flag-name" and "C+++" are different names.
@@ -191,15 +194,15 @@ def _technical_pattern(term: str) -> re.Pattern[str] | None:
         boundary = r"[\w+]"
     elif "." in term:
         # Adjacent dotted components name another identifier; sentence-ending dots do not.
-        return re.compile(r"(?<![\w.])" + re.escape(term) + r"(?!\w|\.\w)", re.I)
-    return re.compile(rf"(?<!{boundary}){re.escape(term)}(?!{boundary})", re.I)
+        return re.compile(bounded(re.escape(term), left=r"[\w.]", right=r"\w|\.\w"), re.I)
+    return re.compile(bounded(re.escape(term), left=boundary, right=boundary), re.I)
 
 
 def _found_form(read: str, text: str, term: str) -> str | None:
     """Use printed punctuation for code; ordinary words can have short and plural forms."""
     term = compatible(term)
     if literal := _literal_pattern(term):
-        source = grouped_digits(read) if number_pattern(term) else read
+        source = grouped_digits(separate_scripts(read)) if number_pattern(term) else read
         return term if literal.search(source) else None
     words = _words(term).split()
     if not words:
@@ -218,7 +221,7 @@ def _literal_pattern(term: str) -> re.Pattern[str] | None:
     if substring_word(term):
         return re.compile(re.escape(term), re.I)
     if any(unicodedata.category(c).startswith("M") for c in term):
-        return re.compile(rf"(?<!{WORD_OR_MARK}){re.escape(term)}(?!{WORD_OR_MARK})", re.I)
+        return re.compile(bounded(re.escape(term), left=WORD_OR_MARK, right=WORD_OR_MARK), re.I)
     number = number_pattern(term)
     technical = _technical_pattern(term)
     if technical and number:
@@ -232,12 +235,36 @@ def _pattern(term: str) -> re.Pattern[str]:
     if literal := _literal_pattern(term):
         return literal
     parts = (re.escape(p) for p in _WORDS.findall(term))
-    return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(parts) + r"(?![^\W_])", re.I)
+    return re.compile(bounded(r"[\W_]+".join(parts), left=r"[^\W_]", right=r"[^\W_]"), re.I)
 
 
 def terms_pattern(terms: Sequence[str]) -> re.Pattern[str] | None:
     """Any of the terms, as `absent_terms` and `literal_blocks` match them."""
     return re.compile("|".join(_pattern(t).pattern for t in terms), re.I) if terms else None
+
+
+def terms_matcher(
+    terms: Sequence[str], *, group_numbers: bool = False
+) -> Callable[[str], bool] | None:
+    pattern = terms_pattern(terms)
+    if pattern is None:
+        return None
+    numeric = tuple(t for t in terms if number_pattern(t))
+    numbers = pattern if numeric == tuple(terms) else terms_pattern(numeric)
+    other = terms_pattern(tuple(t for t in terms if t not in numeric)) if numeric else pattern
+
+    def holds(read: str) -> bool:
+        if numbers and has_attached_number(read):
+            # Group the complete amount, while keeping the original spelling of mixed literals.
+            return bool(
+                numbers.search(grouped_digits(separate_scripts(read)))
+                or (other and other.search(read))
+            )
+        return (
+            pattern.search(grouped_digits(read) if group_numbers or numeric else read) is not None
+        )
+
+    return holds
 
 
 def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
@@ -406,8 +433,7 @@ def absent_line(
 ) -> str:
     """One plain line naming what the text read does not contain."""
     if absent:
-        # A passage match needs boundaries; a claim that the text lacks "1,280" is
-        # already false if the reading prints "1,280円".
+        # A longer identifier can contain the typed string without matching the term.
         read = asked.page_text(markdown).read.casefold()
         absent = [term for term in absent if compatible(term).casefold() not in read]
     if not absent and not values:
@@ -428,24 +454,19 @@ def literal_blocks(page: Sequence[Block], terms: Sequence[str]) -> tuple[int, ..
     A term only in headings is left to the page map, which lists them; a heading is not
     a reason to show the furniture below it.
     """
-    pattern = terms_pattern(terms)
-    if pattern is None:
+    matches = terms_matcher(terms)
+    if matches is None:
         return ()
-    numeric = any(number_pattern(t) for t in terms)
-
-    def holds(source: str) -> bool:
-        read = text_read(source)
-        return pattern.search(grouped_digits(read) if numeric else read) is not None
 
     found = (
         i
         for i, block in enumerate(page)
-        if holds(block.text)
+        if matches(text_read(block.text))
         or (
             not block.text
             and block.path
             and _LEADER_VALUE.search(block.path[-1].title)
-            and holds(block.path[-1].title)
+            and matches(text_read(block.path[-1].title))
         )
     )
     return tuple(found)[:_LITERAL_BLOCKS]

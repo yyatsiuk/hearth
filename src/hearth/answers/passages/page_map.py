@@ -1,10 +1,9 @@
 """What a focused reply shows when nothing matched, and what it leaves out when something did."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from hearth.answers.passages.blocks import Block, Heading, without_captions
-from hearth.answers.passages.spelling import grouped_digits
 from hearth.engine.content import word_count
 from hearth.output.sections import fence_after_line
 from hearth.text.match_text import LINK_TARGET, compatible
@@ -92,7 +91,7 @@ def _image_only(line: str) -> bool:
     return not _LIST_MARK.sub("", rest).strip(" []()")
 
 
-def without_image_lines(text: str, keep: re.Pattern[str] | None = None) -> tuple[str, int]:
+def without_image_lines(text: str, keep: Callable[[str], bool] | None = None) -> tuple[str, int]:
     """The text without lines that hold only images, and the number of words removed.
 
     A line matching `keep` stays: a caption that holds the word a short question names is
@@ -111,7 +110,7 @@ def without_image_lines(text: str, keep: re.Pattern[str] | None = None) -> tuple
             opened is None
             and fence is None
             and _image_only(line)
-            and not (keep and keep.search(grouped_digits(compatible(line))))
+            and not (keep and keep(compatible(line)))
         ):
             removed += word_count(line)
             dropped = True

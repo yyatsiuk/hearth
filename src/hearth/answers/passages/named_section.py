@@ -11,6 +11,12 @@ from hearth.answers.passages.definitions import definitions
 from hearth.answers.passages.entries import headed_ranges
 from hearth.answers.passages.literal import text_read
 from hearth.answers.passages.ranking import competing_passages
+from hearth.answers.passages.spelling import (
+    grouped_digits,
+    has_attached_number,
+    separate_scripts,
+    substring_word,
+)
 from hearth.text.match_text import compatible
 from hearth.text.reference_names import signature_names
 from hearth.text.words import STOP
@@ -44,8 +50,15 @@ class _Section:
     item: bool = False
 
 
-def _words(text: str) -> set[str]:
-    return set(_WORD.findall(text_read(text).replace(r"\_", "_").casefold())) - _STOP
+def _words(text: str, asked: set[str] | None = None) -> set[str]:
+    plain = text_read(text).replace(r"\_", "_").casefold()
+    words = set(_WORD.findall(plain)) - _STOP
+    if asked and (spaced := separate_scripts(plain)) != plain:
+        # Keep complete mixed names; a Latin word in a heading can also name this section.
+        words.update(
+            w for w in _WORD.findall(grouped_digits(spaced)) if w in asked and not substring_word(w)
+        )
+    return words
 
 
 def _sections(page: tuple[Block, ...]) -> Iterator[_Section]:
@@ -81,12 +94,12 @@ def _distinctive(
         # An introduction before the first local heading can hold the requested fact.
         # A word found only there also distinguishes its subject from the headings.
         words = scopes[stack[-1]] if stack else outside
-        words.update(asked & _words(b.text))
+        words.update(asked & _words(b.text, asked))
     counts = Counter(w for terms in scopes.values() for w in terms)
     rarest = min(counts.values(), default=0)
     # A word in the title over the entire page cannot distinguish a subsection.
     shared = set(page[0].path).intersection(page[-1].path)
-    general = {w for h in shared for w in _words(h.title)}
+    general = {w for h in shared for w in _words(h.title, asked)}
     local = {w for w, n in counts.items() if n * 2 <= len(sections) and n <= 2 * rarest}
     return (local | outside.difference(counts)) - general
 
@@ -259,8 +272,10 @@ def named_section(
     procedure = _procedure_query(query, names)
     procedural = procedure != query
     query = procedure
-    asked = _words(query)
-    titles = [_words(name) for name in names]
+    # Compare the complete figure in a heading such as "手数料1,280円".
+    digits = grouped_digits(query)
+    asked = _words(digits if digits != query and any(map(has_attached_number, names)) else query)
+    titles = [_words(name, asked) for name in names]
     hits = [t & asked for t in titles]
     if (
         not any(hits)
@@ -289,7 +304,7 @@ def named_section(
         return ()
     section = winners[0]
     group = page[section.start : section.end]
-    title = _words(_NUMBERING.sub("", section.title))
+    title = _words(_NUMBERING.sub("", section.title), asked)
     if title == asked or (best[0] and asked - title <= _API_FIELDS):
         # A signature request names fields of this item. An index can echo all of them.
         return _procedure_blocks(group, section.title, limit) if procedural else group

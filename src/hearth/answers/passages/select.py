@@ -24,7 +24,7 @@ from hearth.answers.passages.literal import (
     absent_values,
     asked_terms,
     other_forms,
-    terms_pattern,
+    terms_matcher,
 )
 from hearth.answers.passages.more import other_named_matches, remaining_selectors, supplement
 from hearth.answers.passages.named_section import named_section
@@ -114,7 +114,7 @@ def selection(
     # Photo captions and image links answer nothing a focused read asks for.
     excerpt = chosen.excerpt
     text, removed = without_image_lines(
-        excerpt.text, terms_pattern(asked.terms) if asked.whole else None
+        excerpt.text, terms_matcher(asked.terms, group_numbers=True) if asked.whole else None
     )
     if not removed:
         return chosen

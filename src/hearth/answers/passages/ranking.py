@@ -20,7 +20,14 @@ from hearth.answers.passages.blocks import (
 )
 from hearth.answers.passages.field_values import stated
 from hearth.answers.passages.literal import asked_words
-from hearth.answers.passages.spelling import grouped_digits, substring_word
+from hearth.answers.passages.spelling import (
+    bounded,
+    grouped_digits,
+    has_attached_number,
+    matches_phrase,
+    printed_numbers,
+    substring_word,
+)
 from hearth.answers.passages.units import Unit, passages, units
 from hearth.answers.passages.value_runs import value_runs
 from hearth.search.features import quoted_phrases
@@ -103,10 +110,10 @@ def _pattern(query: str) -> re.Pattern[str]:
     # of a Hindi word: "कर" is not a word of "करें".
     # Match each printed run as a contiguous substring, never as scattered bigrams.
     bare = [re.escape(w) for w in sorted(set(runs), key=lambda w: (-len(w), w))]
-    bounded = [re.escape(w) for w in ordered if not substring_word(w)]
+    spaced = [re.escape(w) for w in ordered if not substring_word(w)]
     edge = WORD_OR_MARK if not plain.isascii() else r"\w"
-    around = f"(?<!{edge})(?:" + "|".join(bounded) + f")(?!{edge})"
-    return re.compile("|".join(([around] if bounded else []) + bare))
+    around = bounded("|".join(spaced), left=edge, right=edge)
+    return re.compile("|".join(([around] if spaced else []) + bare))
 
 
 type Terms = frozenset[str]
@@ -131,23 +138,20 @@ def lexical_matcher(
     for phrase in printed:
         words = words.replace(phrase, " ")
     pattern = _pattern(words)
+    amounts = frozenset(w for w in asked_words(words) if w.isdecimal()) if numbers else frozenset()
     # "Figure 9" names one figure; its number alone is too short a word to be matched.
     named = (m[0] for m in _REFERENCE.finditer(_plain(query)))
-    phrases = {
-        f'"{p}"': re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, p.split())) + r"(?!\w)")
-        for p in (*quoted_phrases(_plain(query)), *named)
-        if p.strip()
-    }
+    phrases = tuple(dict.fromkeys(p for p in (*quoted_phrases(_plain(query)), *named) if p.strip()))
 
     query_pairs = set(pairwise(pattern.findall(_plain(words))))
     # "401(k)" names a plan; "$401" in a table is an amount. A number the question does
     # not write as money does not match money (irs.gov Publication 15-T, 2026-11-26).
     money = {m[1] for m in _MONEY.finditer(grouped_digits(_plain(query)))}
 
-    def counted(text: str, m: re.Match[str]) -> bool:
+    def counted(text: str, m: re.Match[str], word: str) -> bool:
         return not (
-            m[0].isdecimal()
-            and m[0] not in money
+            word.isdecimal()
+            and word not in money
             and _CURRENCY.search(text, max(0, m.start() - 2), m.start())
         )
 
@@ -161,16 +165,24 @@ def lexical_matcher(
         # A photo caption repeats the product name once per photo. It is never the answer,
         # and it outranked a listing's own price lines (cars.com results, 2026-11-25).
         plain = _plain(without_captions(text))
-        if numbers:
+        attached = numbers and has_attached_number(plain)
+        if numbers and not attached:
+            # Keep the punctuation inside a literal such as "1.20元". Read its numeric
+            # spelling separately when the question also names an amount.
             plain = grouped_digits(plain)
-        found = [m for m in pattern.finditer(plain) if counted(plain, m)]
-        quoted = tuple(p for p, regex in phrases.items() if regex.search(plain))
+        found = [(m, m[0]) for m in pattern.finditer(plain)]
+        if amounts and attached:
+            found = [(m, word) for m, word in found if word not in amounts]
+            found.extend(printed_numbers(plain, amounts))
+            found.sort(key=lambda hit: hit[0].start())
+        found = [(m, w) for m, w in found if counted(plain, m, w)]
+        quoted = tuple(f'"{p}"' for p in phrases if matches_phrase(plain, p, amounts=attached))
         if not found and not references and not quoted:
             return _EMPTY
-        occurrences = tuple(m[0] for m in found) + quoted + references
+        occurrences = tuple(w for _, w in found) + quoted + references
         # Nearby terms in the caller's order distinguish an explanation of a concept
         # from unrelated mentions scattered down a long list of links.
-        pairs = {(a[0], b[0]) for a, b in pairwise(found) if b.start() - a.end() <= 24}
+        pairs = {(a, b) for (m, a), (n, b) in pairwise(found) if n.start() - m.end() <= 24}
         proximity = 1 + 0.15 * min(4, len(query_pairs & pairs))
         visible = min(1, 0.2 + len(plain) / max(1, len(text)))
         # Bare labels can name a topic with very little information about it.
@@ -501,9 +513,9 @@ def _printed_phrases(page: tuple[Block, ...], query: str) -> tuple[str, ...]:
     text = _plain(" ".join(block.text for block in page))
     found = []
     for match in _QUOTED_PHRASE.finditer(query):
-        words = _plain(match[0].strip('"')).split()
-        if len(words) > 1 and re.search(
-            r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)", text
+        phrase = _plain(match[0].strip('"'))
+        if len(phrase.split()) > 1 and matches_phrase(
+            text, phrase, amounts=has_attached_number(text)
         ):
             found.append(match[0])
     return tuple(found)
