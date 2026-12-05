@@ -488,7 +488,7 @@ Sample text length every 100 ms by default (250 ms during a check). Once loaded 
 three samples within 1% suffice for quiet text, or two around a scroll. A rewriting number keeps the read pending. If the counter remains unresolved, the reader marks it and names it in a warning.
 Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. An interstitial is
 waited for up to 15 s unless it is a certain refusal. Then one scroll pass: at most 12 steps
-and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. If the last step added readable content or a list is still loading, the reply warns that more may load and counts the items it observed when possible. A glance (deep search, `evidence`)
+and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. The reply warns when the last step added readable content, the step or time cap stopped the pass short of a growing page’s end, or a list is still loading. It counts observed items when possible. A glance (deep search, `evidence`)
 cuts the waits to 2 s, skips the scroll and is not cached. Skipping the scroll on static-looking
 pages was measured and not built: it lost content.
 

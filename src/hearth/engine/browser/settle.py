@@ -11,8 +11,8 @@ from playwright.async_api import Page
 from hearth.config import SettleSettings
 from hearth.engine.browser.numeric_settle import WATCH_NUMBERS, finish_numbers
 from hearth.engine.browser.reader_world import ReaderWorld, reader_world
-from hearth.engine.browser.scroll_activity import GROWTH_QUIET_S, ScrollActivity
-from hearth.engine.browser.scroll_items import OBSERVE_ITEMS, ScrollGrowth
+from hearth.engine.browser.scroll_activity import ScrollActivity
+from hearth.engine.browser.scroll_items import OBSERVE_ITEMS, ScrollGrowth, finish_scroll_count
 from hearth.engine.browser.visibility import RevealTracker
 from hearth.engine.detect.facts import SECURITY_TITLE
 from hearth.engine.detect.verdict import LOADING_TEXT
@@ -430,6 +430,8 @@ async def _scroll(
         )
         if bottom:
             break
+    # Remember why the loop ended: a final batch can move the bottom during quiescence.
+    capped = not bottom
     await _quiesce(
         world,
         settings,
@@ -443,13 +445,7 @@ async def _scroll(
     bottom = bottom and await world.evaluate(
         "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"
     )
-    pending_data = activity.pending_data
-    items, added_text, grew_last_step, loading_items = await world.evaluate(
-        "(ms, pending) => globalThis.finishScrollCount(ms, pending)",
-        GROWTH_QUIET_S * 1000,
-        pending_data,
-    )
-    growth = ScrollGrowth(items, added_text, grew_last_step, loading_items, pending_data)
+    growth = await finish_scroll_count(world, capped=capped, pending_data=activity.pending_data)
     numbers = await finish_numbers(world, scroll=True)
     scroll_ms = int((time.monotonic() - scroll_start) * 1000)
     return SettleResult(

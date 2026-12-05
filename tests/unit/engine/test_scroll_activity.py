@@ -177,3 +177,14 @@ def test_only_an_outstanding_data_load_supports_a_scroll_warning(
         assert activity.pending_data is expected
         listeners["requestfinished"](request)
         assert not activity.pending_data
+
+
+@pytest.mark.parametrize("added_text", [True, False])
+def test_cap_before_the_new_end_needs_readable_growth(added_text: bool) -> None:
+    sample = ScrollGrowth(
+        added_text=added_text, items=12 if added_text else 0, capped_before_end=True
+    )
+    if added_text:
+        assert "12 items observed" in sample.warnings(90)[0]
+    else:
+        assert not sample.warnings(90)

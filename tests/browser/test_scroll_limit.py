@@ -53,19 +53,24 @@ async def test_timer_with_a_trailing_list_marker(
         assert doc.diagnostics.scroll_ms == 0 and not scroll_warnings
 
 
+@pytest.mark.parametrize("follow", [False, True], ids=["bottom-before-append", "bottom-after-cap"])
 async def test_a_final_batch_delivered_during_the_quiet_wait_is_complete(
-    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch, follow: bool
 ) -> None:
     doc = await read(
         fixture_server,
         monkeypatch,
-        """<main><h1>Complete results</h1><ol style="line-height:65vh">
+        """<main><h1>Complete results</h1><ol style="line-height:120vh">
         <li>First sample</li><li>Second sample</li></ol><div id="tail">Loading...</div></main>
         <script>addEventListener('scroll', async () => {
             await fetch('/lazy-data?delay=300');
             document.querySelector('ol').insertAdjacentHTML('beforeend', '<li>Final sample</li>');
             document.querySelector('#tail').remove();
-        }, {once:true});</script>""",
+            FOLLOW
+        }, {once:true});</script>""".replace(
+            "FOLLOW", "scrollTo(0, document.documentElement.scrollHeight);" if follow else ""
+        ),
+        steps=1 if follow else 3,
     )
     assert "Final sample" in doc.markdown
     assert not notices(doc)
@@ -95,7 +100,18 @@ async def test_pending_data_at_the_list_end(
     assert any(f"{count} items observed" in w for w in notices(doc))
 
 
-@pytest.mark.parametrize("region", ["header", "nav", "footer", "dialog open", 'div role="dialog"'])
+@pytest.mark.parametrize(
+    "region",
+    [
+        "header",
+        "nav",
+        "footer",
+        "aside",
+        'div role="complementary"',
+        "dialog open",
+        'div role="dialog"',
+    ],
+)
 async def test_growth_in_page_furniture_never_counts(
     fixture_server: str, monkeypatch: pytest.MonkeyPatch, region: str
 ) -> None:
@@ -219,3 +235,21 @@ async def test_replacing_a_list_counts_only_extra_rows(
         assert any("3 items observed" in w for w in notices(doc))
     else:
         assert not notices(doc)
+
+
+async def test_time_cap_with_growth_before_the_last_step(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = await read(
+        fixture_server,
+        monkeypatch,
+        """<main><h1>Field log</h1><ol><li style="height:2000px">Initial row</li></ol></main>
+        <script>addEventListener('scroll', () => {
+            document.querySelector('ol').insertAdjacentHTML('beforeend',
+                '<li style="height:100000px">New row</li>');
+        }, {once:true});</script>""",
+        steps=1000,
+        seconds=0.5,
+    )
+    assert "New row" in doc.markdown
+    assert any("2 items observed" in w for w in notices(doc))
