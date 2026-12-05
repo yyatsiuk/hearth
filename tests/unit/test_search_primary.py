@@ -6,6 +6,7 @@ import httpx
 import pytest
 from mcp.types import CallToolResult
 
+from hearth.answers.evidence.official import with_primary
 from hearth.config import SearchSettings, Settings
 from hearth.daemon import search_sources
 from hearth.daemon.search_sources import SearchSources
@@ -216,3 +217,14 @@ class _ReadingEngine:
 
     async def close(self) -> None:
         pass
+
+
+def test_a_publisher_record_cannot_displace_the_only_complete_phrase_match() -> None:
+    original = SearchResponse(
+        query='"drive motor" recall',
+        results=(SearchResult(url="https://example.org/recall", title="Drive motor recall"),),
+    )
+    for title in ("Recall campaigns", "Drive motor"):
+        extra = SearchResult(url="https://agency.example/campaign", title=title)
+        response = with_primary(original, SearchOptions(max_results=1), extra)
+        assert response.results == original.results

@@ -21,7 +21,7 @@ from tests.unit.test_search_topic import _mock_client
 
 QUERY = "inspect battery capacity"
 GUIDE = {"title": "Battery capacity guide", "url": "https://manual.example/guide"}
-METER = {"title": "Battery meter", "url": "https://meter.example/battery"}
+METER = {"title": "Battery capacity meter", "url": "https://meter.example/battery"}
 RUSSIAN = "замена аккумулятора ноутбука"
 RU_GUIDE = {"title": "Замена аккумулятора", "url": "https://guide.example/battery"}
 RU_METER = {"title": "Аккумуляторы для ноутбука", "url": "https://meter.example/battery"}
@@ -35,7 +35,9 @@ RU_METER = {"title": "Аккумуляторы для ноутбука", "url": 
             QUERY,
             {
                 "a": [GUIDE],
-                "b": [{"title": "Battery manual", "url": GUIDE["url"] + "?ref=another.test"}],
+                "b": [
+                    {"title": "Battery capacity manual", "url": GUIDE["url"] + "?ref=another.test"}
+                ],
                 "yandex": [],
             },
             {"yandex": "timeout"},
@@ -48,7 +50,9 @@ RU_METER = {"title": "Аккумуляторы для ноутбука", "url": 
             QUERY,
             {
                 "a": [GUIDE],
-                "b": [{"title": "Battery manual", "url": "https://manual.example:8000/guide"}],
+                "b": [
+                    {"title": "Battery capacity manual", "url": "https://manual.example:8000/guide"}
+                ],
                 "yandex": [],
             },
             {"yandex": "timeout"},
@@ -177,3 +181,21 @@ async def test_one_contributor_fills_request_after_hearth_stops_waiting() -> Non
     wait = re.search(r"hearth stopped waiting for naver after (\d+(?:\.\d+)? s)", headline, re.I)
     assert wait and wait[1] in render_search(response).splitlines()[-1]
     assert backend.abandoned == ["naver"]
+
+
+async def test_complete_quoted_phrase_counts_as_evidence_in_engine_health() -> None:
+    client = _mock_client(
+        {
+            "a": [{"title": "Meta Ads", "url": "https://a.example/guide"}],
+            "b": [{"title": "Budget for Meta Ads", "url": "https://b.example/guide"}],
+            "c": [],
+        },
+        unresponsive={"c": "timeout"},
+    )
+    try:
+        result = await client.search(
+            '"Meta Ads" budget', SearchOptions(engines="a,b,c", max_results=2)
+        )
+    finally:
+        await client.close()
+    assert not render_search(result).startswith("WARNING:")

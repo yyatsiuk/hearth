@@ -26,9 +26,10 @@ from hearth.search.forms import (
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.listing_filters import restrict_time, site_listings
 from hearth.search.parsing import SiteFilter, has_search_syntax, site_content_words, site_filter
+from hearth.search.phrases import prefer_phrases
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
-from hearth.search.topic import keep_on_topic
+from hearth.search.topic import UNCONFIRMED_TOPIC, keep_on_topic
 from hearth.search.trees import TreeModel
 
 
@@ -51,7 +52,13 @@ class Listing:
         self, query: str, options: SearchOptions, reports: list[SearchResponse]
     ) -> SearchResponse:
         groups = [comparison.listings(r) for r in reports]
-        warnings = list(dict.fromkeys(w for r in reports for w in r.warnings))
+        warnings = list(
+            dict.fromkeys(
+                f"Unconfirmed comparison results: {r.query}" if w == UNCONFIRMED_TOPIC else w
+                for r in reports
+                for w in r.warnings
+            )
+        )
         warnings += [
             f"Comparison query returned no results: {r.query}" for r in reports if not r.results
         ]
@@ -108,7 +115,8 @@ class Listing:
         disabled: tuple[str, ...] = (),
     ) -> SearchResponse:
         lists, extra = engine_lists(outcomes), engine_lists(additional)
-        off_topic = topicality(query, lists, extra)
+        topic = topicality(query, lists, extra)
+        off_topic = topic.off_topic
         health, failed = form_health(
             outcomes,
             additional,
@@ -134,6 +142,7 @@ class Listing:
             ordered = _with_engine_dates(ordered, all_fused)
             if not comparison_candidates:
                 ordered, window_check = await self._time_window(ordered, options, reads)
+        ordered = prefer_phrases(query, ordered)
         shown = ordered if comparison_candidates else ordered[: options.max_results]
         dropped_note = (
             _dropped_site_note(dropped, active_site) if len(shown) < options.max_results else ()
@@ -146,8 +155,10 @@ class Listing:
             results=results,
             engines=health,
             requested_results=options.max_results,
-            warnings=(*dropped_note, *unread, *warnings),
-            window_check=(*window_check, len(dropped_note)) if window_check else None,
+            warnings=(*dropped_note, *topic.warnings, *unread, *warnings),
+            window_check=(*window_check, len(dropped_note) + len(topic.warnings))
+            if window_check
+            else None,
             topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
         )
 
@@ -357,7 +368,7 @@ def _off_topic_notes(
     noun = "1 result" if count == 1 else f"{count} results"
     verb = "was" if count == 1 else "were"
     source = f" from {_join_names(engines)}" if engines else ""
-    notes = [f"{noun}{source} {verb} left out: none shared a topic word with the query."]
+    notes = [f"{noun}{source} {verb} left out: too little topic evidence in their listings."]
     if remaining < 3:
         step = (
             "Try a different lang value, or fewer or different words."

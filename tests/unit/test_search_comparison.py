@@ -101,7 +101,7 @@ async def test_comparison_credits_topical_engines_per_row_and_reports_final_shor
         def backend(request: httpx.Request) -> httpx.Response:
             params = request.url.params
             fruit = params["q"].split()[-1]
-            rows = [{"title": fruit, "url": f"https://example.org/{fruit}"}]
+            rows = [{"title": f"{fruit} prices", "url": f"https://example.org/{fruit}"}]
             if params["engines"] == "b" and not corroborated:
                 rows = (
                     [{**rows[0], "title": "Roses", "url": "https://example.org/1"}]
@@ -140,4 +140,7 @@ async def test_comparison_credits_topical_engines_per_row_and_reports_final_shor
     assert await compare(corroborated=False, failed_engine="d") == (True, ())
     assert await compare(corroborated=True, failed_engine="d") == (False, ())
     # The only topical source filled both requested slots despite missing one fruit.
-    assert await compare(corroborated=False, failed_engine="a", limit=2) == (False, ())
+    assert await compare(corroborated=False, failed_engine="a", limit=2) == (
+        False,
+        ("Unconfirmed comparison results: prices of oranges",),
+    )

@@ -146,3 +146,15 @@ async def test_reader_timeout_or_search_deadline(monkeypatch, outcome) -> None:
 
     result = await reply(Reader(), [{"title": "News", "url": URL}], time_range="week")
     assert result.results[0].snippet == (UNREAD if outcome == "deadline" else FAILED)
+
+
+async def test_quoted_match_precedes_a_dated_partial_without_a_false_order_note() -> None:
+    recent, exact = URL + "/1", URL + "/2"
+    today = datetime.now(UTC).date()
+    engine = FakeEngine({recent: page(recent, text=f"Published: {today}"), exact: page(exact)})
+    rows = [{"url": recent, "title": "Panel repairs"}, {"url": exact, "title": "Solar panel"}]
+    result = await reply(engine, rows, query='"solar panel"', time_range="week", max_results=2)
+    assert [r.url for r in result.results] == [exact, recent]
+    assert any("1 result could not be dated." in note for note in result.warnings)
+    limited = await reply(engine, rows, query='"solar panel"', time_range="week", max_results=1)
+    assert [r.url for r in limited.results] == [exact]

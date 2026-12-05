@@ -7,7 +7,7 @@ from hearth.models import EngineHealth
 from hearth.search.fusion import EngineList
 from hearth.search.health import EMPTY_LANGUAGE, FORM_PARTIAL_PREFIX, GENERAL_ENGINES, SLOW_PREFIX
 from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPayload, SiteFilter
-from hearth.search.topic import OFF_TOPIC, off_topic_engines
+from hearth.search.topic import OFF_TOPIC, TopicCheck, check_topic
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ class EngineOutcome:
 
 
 def engine_lists(outcomes: Sequence[EngineOutcome]) -> list[EngineList]:
-    return [EngineList(o.engine, o.payload.results) for o in outcomes if o.payload is not None]
+    return [EngineList(o.engine, o.payload.results if o.payload else ()) for o in outcomes]
 
 
 def has_site_results(lists: Sequence[EngineList], site: SiteFilter) -> bool:
@@ -55,13 +55,13 @@ def has_site_results(lists: Sequence[EngineList], site: SiteFilter) -> bool:
 
 def topicality(
     query: str, primary: Sequence[EngineList], additional: Sequence[EngineList]
-) -> frozenset[str]:
+) -> TopicCheck:
     if not additional:
-        return off_topic_engines(query, primary)
+        return check_topic(query, primary)
     all_rows = {e.engine: e.results for e in primary}
     for extra in additional:
         all_rows[extra.engine] = all_rows.get(extra.engine, ()) + extra.results
-    return off_topic_engines(query, [EngineList(name, rows) for name, rows in all_rows.items()])
+    return check_topic(query, [EngineList(name, rows) for name, rows in all_rows.items()])
 
 
 def form_health(

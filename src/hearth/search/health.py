@@ -5,7 +5,7 @@ import unicodedata
 from hearth.models import EngineHealth, SearchResponse, SearchStatus
 from hearth.search.result_copies import page_key
 from hearth.search.snippet_parts import topic_snippet
-from hearth.search.topic import OFF_TOPIC, content_terms, matches_topic
+from hearth.search.topic import OFF_TOPIC, content_terms, matches_topic, topic_phrases
 
 # In evals/search/scripts-r1.csv both engines supplied CJK pages. Yandex carried the
 # other scripts below. No script-specific verdict for scripts without such evidence.
@@ -81,12 +81,15 @@ def retry_fact(engine: EngineHealth) -> str:
 def _contributors(response: SearchResponse) -> set[str]:
     healthy = {e.name for e in response.engines if e.ok}
     terms = content_terms(response.query)
+    phrases = topic_phrases(response.query, terms)
     contributors: set[str] = set()
     for result in response.results:
         sources = healthy.intersection(result.engines)
         if sources - contributors and (
-            not terms
-            or matches_topic(terms, result.title, topic_snippet(result.snippet), result.url)
+            (not terms and not phrases)
+            or matches_topic(
+                terms, phrases, result.title, topic_snippet(result.snippet), result.url
+            )
         ):
             contributors.update(sources)
             if len(contributors) >= 2:

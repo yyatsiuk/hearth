@@ -25,6 +25,8 @@ minor release ([what stays compatible](README.md#compatibility)).
 - Open MCP sessions keep their client code and packaged tool declarations through an
   in-place update. If an update interrupts loading, tool calls ask for a reconnect.
 
+- Search puts pages showing all quoted phrases first and flags lists whose visible text gives too little evidence for the topic.
+
 ### Added
 
 - A local daemon that owns the browser, the cache and request pacing, behind a CLI and an

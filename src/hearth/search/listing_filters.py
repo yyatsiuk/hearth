@@ -126,7 +126,9 @@ def window_notes(
     labels = [split(r.snippet).window.partition(";")[0].removesuffix(".") for r in shown]
     undated, unread, failed = (labels.count(label) for label in (UNDATED, UNREAD, FAILED))
     inside = len(shown) - undated - unread - failed
-    notes = _window_notes(inside, undated, outside, window_start(window, end), end)
+    # A quoted match can precede a dated partial match. Only describe the actual order.
+    follows = not undated or "" not in labels[labels.index(UNDATED) :]
+    notes = _window_notes(inside, undated, outside, window_start(window, end), end, follows=follows)
     if unread:
         noun = "page was" if unread == 1 else "pages were"
         notes.append(f"{unread} {noun} not read within the search limits.")
@@ -146,7 +148,9 @@ def _unconfirmed(result: SearchResult, label: str, start: date, end: date) -> Se
     return result.model_copy(update={"snippet": snippet, "engine_date": None})
 
 
-def _window_notes(inside: int, unconfirmed: int, outside: int, start: date, end: date) -> list[str]:
+def _window_notes(
+    inside: int, unconfirmed: int, outside: int, start: date, end: date, *, follows: bool
+) -> list[str]:
     span = f"{start} to {end} UTC"
     notes = []
     if inside:
@@ -155,7 +159,7 @@ def _window_notes(inside: int, unconfirmed: int, outside: int, start: date, end:
     if unconfirmed:
         one = unconfirmed == 1
         text = "1 result could not be dated" if one else f"{unconfirmed} results could not be dated"
-        if inside:
+        if inside and follows:
             text += f" and {'follows' if one else 'follow'} {'it' if inside == 1 else 'them'}"
         notes.append(text + ".")
     if outside:

@@ -208,3 +208,61 @@ def test_the_shipped_search_still_asks_every_engine_the_model_knows() -> None:
 
     # An engine taken off the list counts as failed; the model still orders the search.
     assert model_applies(shipped, asked, NONE)
+
+
+def test_a_complete_quote_precedes_a_partial_even_when_the_page_model_prefers_it() -> None:
+    partial = fused("partial", {"yahoo": 1}, title="Wind power")
+    complete = fused("complete", {"naver": 2}, title="Solar power")
+    read = {partial.result.url: PageText(readable=True)}
+    assert rank(
+        '"solar power"', [partial, complete], ENGINES, NONE, pages=read, model=PAGE_MODEL
+    ) == (
+        complete,
+        partial,
+    )
+
+
+def test_a_full_phrase_with_the_unquoted_qualifier_precedes_a_generic_full_match() -> None:
+    generic = fused("sale", {"naver": 1}, title="Portable cells for sale")
+    guide = fused("guide", {"naver": 2}, title="How to recycle portable cells")
+    partial = fused("partial", {"naver": 3}, title="Recycling cells")
+    assert rank('"portable cells" recycling', [generic, partial, guide], ("naver",), NONE) == (
+        guide,
+        generic,
+        partial,
+    )
+
+
+def test_among_equal_phrase_matches_prefer_evidence_in_the_title() -> None:
+    def listing(name: str, title: str, snippet: str) -> FusedResult:
+        row = fused(name, {"naver": 1}, title)
+        return FusedResult(row.result.model_copy(update={"snippet": snippet}), row.ranks)
+
+    mention = listing("mention", "Garden catalog", "Portable cells")
+    subject = listing("subject", "Portable cells", "A field guide")
+    detail = listing("detail", "Portable cells", "A guide to recycling")
+    purpose = listing("purpose", "Recycling portable cells", "")
+    assert rank(
+        '"portable cells" recycling', [mention, subject, detail, purpose], ("naver",), NONE
+    ) == (
+        purpose,
+        detail,
+        subject,
+        mention,
+    )
+
+
+def test_an_excluded_word_cannot_promote_a_full_phrase_match() -> None:
+    guide = fused("guide", {"naver": 1}, title="Portable cells handbook")
+    sale = fused("sale", {"naver": 2}, title="Portable cells discount")
+    assert rank('"portable cells" -discount', [guide, sale], ("naver",), NONE) == (guide, sale)
+
+
+def test_a_qualifier_in_a_dead_pages_title_cannot_displace_a_readable_full_match() -> None:
+    guide = fused("guide", {"naver": 1}, title="Portable cells")
+    dead = fused("dead", {"naver": 2}, title="Portable cells recycling")
+    pages = {guide.result.url: PageText(readable=True), dead.result.url: PageText(readable=False)}
+    assert rank('"portable cells" recycling', [dead, guide], ("naver",), NONE, pages=pages) == (
+        guide,
+        dead,
+    )

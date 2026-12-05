@@ -76,7 +76,7 @@ def test_a_title_in_another_language_or_script_is_not_off_topic() -> None:
         assert (
             off_topic_engines(QUERY, [engine_list("a", ON_TOPIC), engine_list("c", rows)]) == set()
         )
-    greek = [{"title": "Traditional recipe", "url": "https://food.example/recipe/mousakas"}]
+    greek = [{"title": "Traditional recipe", "url": "https://food.example/syntagi/mousakas"}]
     lists = [
         engine_list("a", [{"title": "Μουσακάς, συνταγή", "url": "https://gr.example/1"}]),
         engine_list("c", greek),
@@ -151,7 +151,7 @@ async def test_only_off_topic_pages_are_left_out_and_shared_pages_stay_in_place(
     ]
     assert response.results[0].engines == ("naver", "yahoo")
     assert response.warnings == (
-        "7 results from yahoo were left out: none shared a topic word with the query.",
+        "7 results from yahoo were left out: too little topic evidence in their listings.",
         "Only 2 results remained. Try a lang value, or fewer or different words.",
     )
     assert "Try a different lang value," in with_lang.warnings[1]
@@ -161,7 +161,7 @@ async def test_only_off_topic_pages_are_left_out_and_shared_pages_stay_in_place(
     with replying("mcp", "search"):
         mcp_text = render_search(response, 1000)
     assert (
-        "Warning: 7 results from yahoo were left out: none shared a topic word with the query."
+        "Warning: 7 results from yahoo were left out: too little topic evidence in their listings."
         in cli_text
     )
     assert (
@@ -244,7 +244,7 @@ async def test_degraded_warning_agrees_with_engine_health() -> None:
         rendered = render_search(response)
     assert rendered.startswith("WARNING:")
     assert (
-        "Warning: 7 results from yahoo were left out: none shared a topic word with the query."
+        "Warning: 7 results from yahoo were left out: too little topic evidence in their listings."
         in rendered
     )
     assert (
@@ -434,3 +434,93 @@ async def test_search_reports_no_query_words_in_titles_or_snippets_above_results
         ) and "returned titles or snippets" not in render_search(empty)
     finally:
         await client.close()
+
+
+def test_one_generic_stem_cannot_qualify_an_engine_list() -> None:
+    query = '"рекламний кабінет" реклама Facebook'
+    strong = engine_list("strong", [{"title": "Кабінет для реклами", "url": "https://s.example/"}])
+    weak = engine_list(
+        "weak",
+        [
+            {"title": "Facebook", "url": "https://social.example/"},
+            {"title": "Реклама", "url": "https://ads.example/"},
+            {"title": "Art catalog", "url": "https://art.example/"},
+        ],
+    )
+    assert off_topic_engines(query, [weak, strong]) == {"weak"}
+
+
+async def test_empty_engines_and_one_generic_listing_warn_before_the_results() -> None:
+    client = _mock_client({"a": [], "b": [{"title": "Facebook", "url": "https://social.example/"}]})
+    try:
+        response = await client.search('"кабінет реклами" Facebook', SearchOptions(engines="a,b"))
+    finally:
+        await client.close()
+    assert (
+        "No engine returned a listing that confirms the topic"
+        in render_search(response).split("--- search results")[0]
+    )
+    assert len(response.results) == 1  # The page itself may contain the words.
+
+
+async def test_all_quoted_phrases_win_before_the_cut_in_each_listing_field() -> None:
+    rows = [
+        {"title": "Solar paneling", "content": "Meta Ads", "url": "https://a.example/partial"},
+        {"title": "Solar", "content": "panel, Meta Ads", "url": "https://a.example/split"},
+        {"title": "META ADS", "url": "https://a.example/%73olar-panel"},
+        {"title": "Solar panel", "content": "Méta   Ads", "url": "https://a.example/guide"},
+        {"title": "Solar panel", "url": "https://a.example/partial-meta"},
+    ]
+    client = _mock_client({"a": rows})
+    options = SearchOptions(engines="a", max_results=2)
+    try:
+        result = await client.search('"solar panel" "meta ads"', options)
+        unquoted = await client.search("solar panel meta ads", options)
+    finally:
+        await client.close()
+    assert [r.title for r in result.results] == ["META ADS", "Solar panel"]
+    assert [r.title for r in unquoted.results] == ["Solar paneling", "Solar"]
+
+
+async def test_short_quoted_text_inside_a_japanese_word_counts() -> None:
+    client = _mock_client(
+        {
+            "a": [
+                {"title": "電力の仕組み", "url": "https://a.example/other"},
+                {"title": "住宅用太陽光発電", "url": "https://a.example/sun"},
+            ]
+        }
+    )
+    try:
+        result = await client.search("発電 «太陽»", SearchOptions(engines="a", max_results=1))
+    finally:
+        await client.close()
+    assert result.results[0].url.endswith("/sun")
+
+
+def test_one_generic_quoted_word_cannot_vouch_for_an_engine() -> None:
+    query = '"Facebook" рекламний кабінет'
+    social = engine_list("weak", [{"title": "Facebook", "url": "https://a.example/"}])
+    guide = engine_list("strong", [{"title": "Рекламний кабінет", "url": "https://b.example/"}])
+    assert off_topic_engines(query, [social, guide]) == {"weak"}
+
+
+async def test_negative_and_unfinished_quotes_leave_the_ranking_alone() -> None:
+    rows = [
+        {"title": "Solar panel repairs", "url": "https://a.example/repairs"},
+        {"title": "Solar panel price list", "url": "https://a.example/prices"},
+    ]
+    client = _mock_client({"a": rows})
+    try:
+        for query in ('solar -"price list"', 'solar "price list', 'solar ""'):
+            result = await client.search(query, SearchOptions(engines="a"))
+            assert result.results[0].url.endswith("/repairs")
+    finally:
+        await client.close()
+
+
+def test_one_transliterated_generic_word_is_still_one_stem() -> None:
+    query = '"рекламний кабінет" реклама Facebook'
+    weak = engine_list("weak", [{"title": "Agency", "url": "https://ads.example/reklama"}])
+    strong = engine_list("strong", [{"title": "Кабінет для реклами", "url": "https://s.example/"}])
+    assert off_topic_engines(query, [weak, strong]) == {"weak"}

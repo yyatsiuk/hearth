@@ -25,6 +25,7 @@ from hearth.search.health import status as search_status
 from hearth.search.listing import Listing
 from hearth.search.listing_filters import final_filter_notes
 from hearth.search.parsing import EngineChoiceMismatch, engine_query, routed_options
+from hearth.search.phrases import prefer_phrases
 from hearth.search.ranker import packaged_model
 from hearth.search.topic import listing_word_warning
 from hearth.search.trees import TreeModel
@@ -102,6 +103,10 @@ class SearxngClient:
             response = SearchResponse(query=query, error=str(exc), warnings=(str(exc),))
         if disabled:
             response = response.model_copy(update={"disabled_engines": disabled})
+        # Cached replies and publisher records can reach this point without the listing ranker.
+        ordered = prefer_phrases(query, response.results)
+        if ordered is not response.results:
+            response = response.model_copy(update={"results": ordered})
         response = final_filter_notes(response.for_limit(options.max_results), options)
         if warning := listing_word_warning(query, response.results):
             response = response.model_copy(update={"warnings": (*response.warnings, warning)})

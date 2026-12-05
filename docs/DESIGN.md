@@ -1202,11 +1202,11 @@ alternates the lists (`search/comparison.py`).
   script; scripts written without spaces give overlapping character pairs; Latin, Greek and
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.
-- **Off-topic engines** (`search/topic.py`). An engine none of whose results shares a topic word
-  with the query, while another engine's do, is `off-topic for this query`; pages only such engines listed are left out
-  (shared pages stay), with a count and a next step when under three remain. Topic words are four
-  NFD base letters or more, or a character pair; a five-letter prefix or a transliterated address
-  counts. No list of sites or languages; `evals/tools/multilingual_search.py` measures it.
+- **Off-topic engines** (`search/topic.py`). One listing must match two distinct query stems, or one if the query offers only one.
+  Matching every quoted phrase also qualifies when those phrases supply enough distinct words. Stems use the first five letters of
+  topic words (four NFD base letters or a character pair in unspaced scripts). Transliterated URL words count toward the same threshold.
+  Pages unique to an unsupported list are omitted when another list qualifies. If the other engines are empty, a multiword search labels the unconfirmed listings.
+  Listings showing every quoted phrase in the title, snippet or URL precede partial matches even under a date filter; remaining query words and title evidence order full matches.
 
 ### Deep search
 
