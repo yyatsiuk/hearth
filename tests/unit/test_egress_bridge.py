@@ -95,6 +95,7 @@ async def test_rejected_upstream_auth_cannot_fall_back_direct(
                 bridge.check()
             assert bridge.failure is not None
             detail = bridge.failure.diagnostics
+            assert detail["hop_host"] == "127.0.0.1"
             assert detail["bridge_phase"] == "open_tunnel"
             assert detail["cause"] == "ValueError"
             assert 0 <= detail["bridge_ms"] < 10_000

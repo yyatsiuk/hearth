@@ -94,3 +94,14 @@ def test_an_address_with_a_path_is_read_over_https() -> None:
 
     assert with_https("example-forum.com/a?b=1") == "https://example-forum.com/a?b=1"
     assert with_https("example-forum.com/") == "https://example-forum.com/"
+
+
+def test_diagnostic_host_accepts_dns_underscores_without_relaxing_url_inference() -> None:
+    from hearth.text.urls import log_url_host, with_https  # noqa: PLC0415
+
+    assert (
+        log_url_host("https://_svc.my_host.example.com/private?q=lookup")
+        == "_svc.my_host.example.com"
+    )
+    assert log_url_host("https://my_host!.example.com/private") == ""
+    assert with_https("my_host.example.com/file") == "my_host.example.com/file"

@@ -8,6 +8,8 @@ from typing import Any
 
 from playwright.async_api import CDPSession, Error, Page
 
+from hearth.egress.browser_errors import browser_error_label
+
 log = logging.getLogger(__name__)
 
 
@@ -56,4 +58,5 @@ async def reader_world(page: Page) -> AsyncIterator[ReaderWorld]:
         try:
             await session.detach()
         except Error as exc:
-            log.debug("Reader session already closed (%s)", type(exc).__name__)
+            label = browser_error_label(exc)
+            log.debug("Reader session already closed (%s)", label)

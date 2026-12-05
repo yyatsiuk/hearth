@@ -12,6 +12,7 @@ import httpx
 from playwright.async_api import Error
 
 from hearth.config import Settings
+from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.errors import BROWSER_CLOSED, EgressUnavailable, browser_target_gone
 from hearth.egress.selection import selected_route_name
 from hearth.engine.adapters.cooldown import EndpointCooldown
@@ -170,7 +171,8 @@ class PublicLadder:
             raise
         except Exception as exc:
             # The endpoint's reason (quota, outage) is the more accurate report than ours.
-            log.info("Page read after an adapter endpoint failure failed (%s)", type(exc).__name__)
+            label = browser_error_label(exc)
+            log.info("Page read after an adapter endpoint failure failed (%s)", label)
         else:
             # An endpoint outage says nothing about the content of a successful independent read.
             if result.document.ok:
@@ -331,7 +333,8 @@ class PublicLadder:
         except (HostCooldown, EgressUnavailable):
             raise
         except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
-            log.info("Public adapter failed (%s)", type(exc).__name__)
+            label = browser_error_label(exc)
+            log.info("Public adapter failed (%s)", label)
             document = outcomes.error(
                 url, str(exc).splitlines()[0] if str(exc) else "Adapter timeout"
             )

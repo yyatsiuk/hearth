@@ -23,6 +23,7 @@ import logging
 
 from playwright.async_api import Error, Response
 
+from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.direct.client import RawResource
 from hearth.engine.http_first.checks import document_verdict, plain_verdict
 from hearth.engine.http_first.client import HTML_CAP
@@ -91,7 +92,8 @@ async def read_served(
     try:
         body = await asyncio.wait_for(response.body(), timeout=seconds)
     except (Error, TimeoutError) as error:
-        log.info("Main document body unavailable after an error screen (%s)", type(error).__name__)
+        label = browser_error_label(error)
+        log.info("Main document body unavailable after an error screen (%s)", label)
         return None
     if len(body) > HTML_CAP:
         return None

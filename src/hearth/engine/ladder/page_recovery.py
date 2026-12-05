@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from urllib.parse import urlsplit
 
+from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.errors import EgressUnavailable, network_kind, reader_phase
 from hearth.engine.adapters import reddit
 from hearth.engine.archive.reader import CopyReader
@@ -211,6 +212,7 @@ class PageRecovery:
         except Exception as error:
             egress = error if isinstance(error, EgressUnavailable) else None
             details = egress.diagnostics if egress else {}
+            label = browser_error_label(error)
             log.warning(
                 {
                     "operation": "diagnostic",
@@ -218,7 +220,7 @@ class PageRecovery:
                     "reader_phase": "browser_recovery",
                     "host": urlsplit(document.url).hostname,
                     "route": egress.route if egress else None,
-                    "cause": type(error).__name__,
+                    "cause": label,
                     "original_block": original_block,
                     "retained_original": True,
                     **details,

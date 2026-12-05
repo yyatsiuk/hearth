@@ -47,7 +47,8 @@ def log_host(host: str) -> str:
             ascii_host = host.rstrip(".").encode("idna").decode("ascii").lower()
         except UnicodeError:
             return ""
-        if not re.fullmatch(rf"{_LABEL}(?:\.{_LABEL})*", ascii_host):
+        # DNS service labels may contain underscores; bare-address inference stays stricter.
+        if not re.fullmatch(rf"{_LABEL}(?:\.{_LABEL})*", ascii_host.replace("_", "a")):
             return ""
     return host
 

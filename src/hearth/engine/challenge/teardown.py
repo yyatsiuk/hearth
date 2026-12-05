@@ -12,6 +12,8 @@ import asyncio
 import logging
 from contextlib import AsyncExitStack
 
+from hearth.egress.browser_errors import browser_error_label
+
 log = logging.getLogger(__name__)
 # Kept back from the read's deadline for closing the recovery Chrome; a kept profile also
 # needs Chrome's graceful cookie flush. Measured closes took 0.1-0.4 s.
@@ -44,10 +46,11 @@ def _keep(closing: asyncio.Task[None]) -> None:
 def _finished(closing: asyncio.Task[None]) -> None:
     _closing.discard(closing)
     if not closing.cancelled() and (error := closing.exception()) is not None:
+        label = browser_error_label(error)
         log.warning(
             {
                 "operation": "diagnostic",
                 "event": "recovery_close_failed",
-                "cause": type(error).__name__,
+                "cause": label,
             }
         )
