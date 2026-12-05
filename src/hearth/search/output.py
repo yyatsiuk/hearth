@@ -14,6 +14,7 @@ from hearth.output.document import aggregate_document
 from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE
 from hearth.search.health import (
+    EMPTY_LANGUAGE,
     FORM_PARTIAL_PREFIX,
     PARTIAL_PREFIX,
     SLOW_PREFIX,
@@ -28,6 +29,8 @@ from hearth.tools.caller import arg, notice_budget, words
 
 
 def _health(engine: EngineHealth) -> str:
+    if engine.reason and engine.reason.startswith(EMPTY_LANGUAGE):
+        return ": " + _line(engine.reason.replace("try lang", "try " + arg("lang"), 1))
     if engine.reason == OFF_TOPIC:
         # It answered, with pages about something else (search/topic.py).
         return f": {OFF_TOPIC}"

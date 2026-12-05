@@ -15,7 +15,10 @@ from hearth.daemon.tool_registry import catalog
 from hearth.mcp import server as mcp_server
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search.client import SearxngClient
+from hearth.search.health import retry_fact
+from hearth.search.output import render_search
 from hearth.search.parsing import engine_language
+from hearth.tools.caller import replying
 from hearth.tools.reply import Reply, ReplyCall
 from hearth.tools.requests import SearchRequest
 from tests.support.reply_service import installed_replies
@@ -100,3 +103,89 @@ async def test_the_language_goes_to_every_engine_request() -> None:
     finally:
         await client.close()
     assert [r.url.params.get("language") for r in seen] == ["all", "all", None, None, "de", "de"]
+
+
+@pytest.mark.parametrize(
+    ("text", "inferred"),
+    [
+        ('"ПАНЕЛІ" USB', "uk"),
+        ("джерело енергії", "uk"),
+        ("Ґрунт", "uk"),
+        ("єдність", "uk"),
+        ("съёмные окна", "ru"),
+        ("электрика", "ru"),
+        ("νερό", "el"),
+        ("מים", "he"),
+        ("빗물 정원", "ko"),
+        ("水を集める", "ja"),
+        ("حديقة الأمطار", "ar"),
+        ("панель", "all"),
+        ("теплі тёплые", "all"),
+        ("ўрокі", "all"),
+        ("солнечные πάνελ", "all"),
+        ("水力發電", "all"),
+        ("Wärmepumpe", "all"),
+        ("قیمت پنل", "all"),
+    ],
+)
+async def test_only_duckduckgo_gets_an_identifiable_language(text: str, inferred: str) -> None:
+    sent = {}
+
+    def record(req: httpx.Request) -> httpx.Response:
+        sent[req.url.params["engines"]] = req.url.params["language"]
+        return httpx.Response(200, json={"results": []})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(record))
+    try:
+        for lang in (None, "de"):
+            await client.search(text, SearchOptions(engines="duckduckgo web,yahoo", lang=lang))
+            assert sent == {"duckduckgo web": lang or inferred, "yahoo": lang or "all"}
+    finally:
+        await client.close()
+
+
+async def test_ascii_engine_requests_keep_their_exact_bytes() -> None:
+    paths = []
+
+    def record(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.raw_path)
+        return httpx.Response(200, json={"results": []})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(record))
+    try:
+        await client.search('"solar power" cost', SearchOptions(engines="duckduckgo web,yahoo"))
+    finally:
+        await client.close()
+    assert sorted(paths) == [
+        b"/search?format=json&q=%22solar+power%22+cost&pageno=1&engines=yahoo",
+        b"/search?format=json&q=solar+power+cost&pageno=1&engines=duckduckgo+web",
+    ]
+
+
+async def test_empty_general_engine_suggests_language_only_for_an_implicit_non_ascii_search() -> (
+    None
+):
+    def empty(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"results": []})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(empty))
+    try:
+        for query, lang, hint in (
+            ('"плівка"', None, True),
+            ("film", None, False),
+            ("плівка", "uk", False),
+        ):
+            response = await client.search(
+                query, SearchOptions(engines="duckduckgo web,custom", lang=lang)
+            )
+            ddg, custom = response.engines
+            assert ddg.ok is (not hint)
+            assert ("try lang" in (ddg.reason or "")) is hint
+            assert custom.ok and custom.reason == "no results"
+            if hint:
+                assert "plain words" in (ddg.reason or "")
+                assert retry_fact(ddg) == "duckduckgo web returned no results"
+                with replying("cli", "search"):
+                    assert "try --lang" in render_search(response)
+    finally:
+        await client.close()

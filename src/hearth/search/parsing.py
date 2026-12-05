@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from hearth.models import SearchOptions, SearchResult
+from hearth.search.language import letter_language
 from hearth.search.snippet_parts import topic_snippet
 from hearth.text.words import STOP, ascii_words, fold, script_words, unspaced
 
@@ -233,23 +234,20 @@ def site_word_match(result: SearchResult, terms: frozenset[str]) -> bool:
     )
 
 
-def engine_language(query: str, options: SearchOptions) -> str | None:
-    """The `language` SearXNG is asked for: the caller's `lang`, else none for a query
-    written in ASCII and every language ("all") for one with other letters.
+def engine_language(query: str, options: SearchOptions, engine: str = "") -> str | None:
+    """Use the caller's locale, keeping the English default on ASCII and Yahoo unfiltered.
 
-    Without a language SearXNG applies its `default_lang` (`en` in hearth's settings), and
-    its yahoo engine then asks Yahoo for English pages only (`vl=lang_en`). Measured
-    2026-11-30: so asked, Yahoo answered questions in Ukrainian, Russian, Greek, Japanese,
-    Korean, Arabic, Hebrew, German and Polish with ten unrelated pages each. With "all"
-    (`vl=lang_any`) it answered the Korean, Greek, Hebrew and German ones, two Ukrainian,
-    the Russian and the Japanese one on topic; one Ukrainian query stayed unrelated
-    (search/topic.py handles that). An ASCII query keeps the default, so English searches
-    do not change. On 2026-12-01 with the same "all" setting, Yahoo's on-topic counts were
-    0/117 Korean results, 0/60 Greek and 0/58 Hebrew. That panel omitted German.
+    On 2026-12-04 DDG returned HTTP 202 without its first-page link on four Ukrainian
+    searches under "all" (SearXNG sends an English Accept-Language), then supplied pages
+    under "uk". The 2026-11-30 measurement supporting "all" was on Yahoo.
     """
     if options.lang:
         return options.lang
-    return None if ascii_words(query) else "all"
+    if ascii_words(query):
+        return None
+    if engine == PLAIN_WORDS_ENGINE:
+        return letter_language(query) or "all"
+    return "all"
 
 
 def engine_query(query: str, options: SearchOptions) -> str:

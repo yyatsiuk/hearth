@@ -1192,12 +1192,12 @@ alternates the lists (`search/comparison.py`).
 
 - **Language.** hearth sends SearXNG a `language` with every engine request: the caller's
   `lang` when given (validated, since SearXNG answers a malformed one with HTTP 400 on every
-  engine), none for an all-ASCII query, and `all` for any other (`search/parsing.py`). Without
+  engine), none for ASCII, and otherwise `all` except that DuckDuckGo Web gets a locale when the query letters identify one. Without
   one, SearXNG's `default_lang: "en"` made Yahoo filter to English pages, and a question in
   another language came back with pages about one of its words. What each engine does with it
   (SearXNG's engine code): Yahoo filters by the code for the 31 languages it knows (any other,
   `all` included, is no filter) and a region picks a regional host; Yandex sends `lang` for ten
-  codes; Swisscows maps it to a locale; DuckDuckGo and Naver send none.
+  codes; Swisscows maps it to a locale; DuckDuckGo Web receives the locale through Accept-Language. An empty general engine on a non-ASCII query without `lang` suggests setting it.
 - **Words in every script** (`text/words.py`). A word is letters, digits and marks in any
   script; scripts written without spaces give overlapping character pairs; Latin, Greek and
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and

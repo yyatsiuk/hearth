@@ -252,7 +252,7 @@ async def test_degraded_warning_agrees_with_engine_health() -> None:
         in rendered
     )
     assert rendered.endswith(
-        "Engine health: duckduckgo web: ok (no results); yandex: unresponsive (timeout); "
+        "Engine health: duckduckgo web: no results; try --lang; yandex: unresponsive (timeout); "
         "yahoo: off-topic for this query; naver: ok"
     )
 

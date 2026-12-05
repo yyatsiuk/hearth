@@ -110,7 +110,12 @@ class Listing:
         lists, extra = engine_lists(outcomes), engine_lists(additional)
         off_topic = topicality(query, lists, extra)
         health, failed = form_health(
-            outcomes, additional, off_topic, uses_syntax=has_search_syntax(sent)
+            outcomes,
+            additional,
+            off_topic,
+            uses_syntax=has_search_syntax(sent),
+            suggest_language=not options.lang
+            and any(not c.isascii() and c.isalpha() for c in query),
         )
         active_site = site_filter(query, options.site)
         terms = site_content_words(query) if options.site else frozenset()

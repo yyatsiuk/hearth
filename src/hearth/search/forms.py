@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from hearth.models import EngineHealth
 from hearth.search.fusion import EngineList
-from hearth.search.health import FORM_PARTIAL_PREFIX, SLOW_PREFIX
+from hearth.search.health import EMPTY_LANGUAGE, FORM_PARTIAL_PREFIX, GENERAL_ENGINES, SLOW_PREFIX
 from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPayload, SiteFilter
 from hearth.search.topic import OFF_TOPIC, off_topic_engines
 
@@ -70,6 +70,7 @@ def form_health(
     off_topic: frozenset[str],
     *,
     uses_syntax: bool,
+    suggest_language: bool,
 ) -> tuple[tuple[EngineHealth, ...], frozenset[str]]:
     more = {o.engine: o for o in additional}
     failed = set()
@@ -89,11 +90,15 @@ def form_health(
             note = PLAIN_WORDS_NOTE if first.engine == PLAIN_WORDS_ENGINE and uses_syntax else None
             reason = note
             if all(o.payload and not o.payload.results for o in successes):
-                reason = f"no results ({note})" if note else "no results"
+                empty = "no results"
+                if suggest_language and first.engine in GENERAL_ENGINES:
+                    ok, empty = False, EMPTY_LANGUAGE
+                reason = f"{empty} ({note})" if note else empty
             if len(successes) < len(group):
                 other = next(o for o in group if o not in successes)
                 detail = other.error or "stopped waiting"
-                reason = FORM_PARTIAL_PREFIX + detail
+                partial = FORM_PARTIAL_PREFIX + detail
+                reason = partial if ok else f"{reason}; {partial}"
         elif answered.stopped_after_s is not None:
             ok, reason = True, f"{SLOW_PREFIX}{answered.stopped_after_s:.3g} s"
         health.append(EngineHealth(name=first.engine, ok=ok, reason=reason))

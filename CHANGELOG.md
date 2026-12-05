@@ -12,6 +12,8 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- DuckDuckGo Web receives the language indicated by a query’s letters. An empty general search engine suggests setting `lang` on a non-ASCII search.
+
 - Date-filtered search results distinguish a page read without a usable date, a page left
   unread within the search limits, and a failed read. The warning counts the shown rows in each group and the pages dropped.
 - Page dates recognize list markers and emphasis before existing date labels and preserve
