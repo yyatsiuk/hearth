@@ -343,3 +343,32 @@ def date_context(
         start = footer[0]
         return text[:start] + _hide_fields(text[start:]), None
     return text, footer
+
+
+_SECTION = re.compile(r"^ {0,3}#{1,6} (.+)$")
+_DESTINATION = re.compile(r"(?:[-*+] |\d+[.)] )?\[([^\]\n]+)\]\(([^#)\s][^)\s]*)\)")
+
+
+def navigation_sections(markdown: str) -> bool:
+    """Different sections sending readers to different destinations identify a landing page."""
+    section = 0
+    lead = False
+    first: tuple[int, str] | None = None
+    for raw in markdown.splitlines():
+        if not raw.strip():
+            continue
+        heading = _SECTION.fullmatch(raw)
+        if heading:
+            section += 1
+            lead = True
+        link = _DESTINATION.fullmatch(heading[1] if heading else raw)
+        # A reference after article prose is not a menu. Landing pages also put an
+        # action after the description of each product or installation option.
+        if section and link and (lead or link[1].casefold() in {"get started", "learn more"}):
+            if first and first[0] != section and first[1] != link[2]:
+                return True
+            if first is None:
+                first = section, link[2]
+        if not heading:
+            lead = False
+    return False

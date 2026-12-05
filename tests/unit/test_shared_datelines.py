@@ -124,7 +124,7 @@ def test_visible_revision_cannot_precede_publication() -> None:
     # The rejected correction must leave the publisher timestamp intact before resolution.
     from hearth.temporal import _DATELINES  # noqa: PLC0415
 
-    assert _DATELINES.byline_revision(doc).meta == doc.meta
+    assert _DATELINES.byline_revision(doc) is None
 
 
 def test_documentation_footer_after_links_is_distinct_from_card_date() -> None:

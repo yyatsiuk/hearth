@@ -17,8 +17,8 @@ from hearth.search.parsing import (
     site_word_match,
 )
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, mixed_dates, split
-from hearth.temporal import StatedPeriod, search_dates, stated_period
-from hearth.text.dates import parse_when, plausible
+from hearth.temporal import StatedPeriod, page_timestamp, search_dates, stated_period
+from hearth.text.dates import parse_when
 
 
 def window_start(window: TimeRange, today: date) -> date:
@@ -90,13 +90,9 @@ def page_window(doc: Document | None, start: date, end: date) -> tuple[str, Stat
         return UNDATED, None
     # The reader can omit a revision when later dates occur in the body. The timestamp
     # cannot date a page by itself here, but it still contradicts an old publication.
-    when = parse_when(doc.meta.get("modified_time", ""))
-    if (
-        when
-        and plausible(when, doc.fetched_at)
-        and (period := stated_period(when.day))
-        and all(d.period != period for d in dates)
-    ):
+    projected = doc.meta.get("main_window_modified")
+    when = parse_when(projected) if projected is not None else page_timestamp(doc, "modified_time")
+    if when and (period := stated_period(when.day)) and all(d.period != period for d in dates):
         dates += (StatedPeriod("Modified", period),)
     inside = [v for v in dates if start <= v.period.first and v.period.last <= end]
     outside = [v for v in dates if v.period.last < start or v.period.first > end]

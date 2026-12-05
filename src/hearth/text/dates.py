@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
 from email.utils import parsedate_to_datetime
 
 # Earlier than this, a "publication date" is a placeholder (0001-01-01, the 1970 epoch).
@@ -165,3 +165,17 @@ def parse_when(value: str) -> When | None:
 def plausible(when: When, read_at: datetime) -> bool:
     """Not a placeholder from before 1990 and not more than a day after the read."""
     return int(when.text[:4]) >= EARLIEST_YEAR and when.earliest <= read_at + FUTURE_SLACK
+
+
+def on_read_day(when: When, read: datetime) -> bool:
+    """Could the stamp be the fetch day or a clock within five minutes of the read?"""
+    if len(when.day) != 10:
+        return False
+    zone: tzinfo = UTC
+    # Across midnight even a clock with no zone can represent the request instant.
+    slack = timedelta(minutes=5)
+    if len(when.text) > 10 and when.earliest - slack <= read <= when.latest + slack:
+        return True
+    if when.earliest == when.latest:
+        zone = datetime.fromisoformat(when.text).tzinfo or UTC
+    return when.day == read.astimezone(zone).date().isoformat()

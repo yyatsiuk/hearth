@@ -10,7 +10,7 @@ from itertools import islice
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
-from hearth.text.dates import EARLIEST_YEAR, month_number, parse_when
+from hearth.text.dates import EARLIEST_YEAR, When, month_number, parse_when
 from hearth.text.period_text import HISTORY_LINK, LabelledPeriods, chronological
 
 if TYPE_CHECKING:
@@ -305,14 +305,14 @@ class PageDatelines(LabelledPeriods):
         # records still cannot supply its date.
         return (*read(opening), *read({footer[0]: footer[1]} if footer else {}, footer=True))
 
-    def byline_revision(self, doc: Document) -> Document:
+    def byline_revision(self, doc: Document) -> When | None:
         """Two dates in a byline can disambiguate the calendar day of a near-midnight revision."""
         if doc.content_type != "html" or r"\|" not in (opening := self.opening(doc)):
-            return doc
+            return None
         published = parse_when(doc.meta.get("published_time", ""))
         modified = parse_when(doc.meta.get("modified_time", ""))
         if not published or not modified:
-            return doc
+            return None
         if len(opening) < len(doc.markdown) and doc.markdown[len(opening)] != "\n":
             opening = opening.rpartition("\n")[0]
         # An author profile and optional handle preceding the dates are the page's byline.
@@ -338,10 +338,10 @@ class PageDatelines(LabelledPeriods):
                 and (visible := parse_when(day.label))
                 and visible.overlaps(modified)
                 and len(modified.day) == 10
-                and published.day <= day.label != modified.day
+                and published.day <= day.label
             ):
-                return doc.model_copy(update={"meta": {**doc.meta, "modified_time": day.label}})
-        return doc
+                return visible
+        return None
 
     def with_marked_dates(
         self, doc: Document, dates: tuple[StatedPeriod, ...]
