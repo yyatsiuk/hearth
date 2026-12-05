@@ -1,7 +1,12 @@
 import asyncio
+import fcntl
 import json
+import shlex
 import shutil
+import socket
 import struct
+import sys
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -11,6 +16,11 @@ from hearth.connected_browser import install as staging
 from hearth.connected_browser import lease, native
 from hearth.connected_browser.install import install, uninstall
 from hearth.connected_browser.native import read_frame
+
+
+def test_stage_directory_matches_the_pre_update_install() -> None:
+    layout = DaemonPaths(home=Path("/hearth-fixture"), install_id="12345678")
+    assert staging.stage_path(layout) == layout.home / "browser/a2501fce4963"
 
 
 def test_install_upgrades_owned_launcher_and_removes_partial_stage(
@@ -24,6 +34,8 @@ def test_install_upgrades_owned_launcher_and_removes_partial_stage(
     launcher = extension.parent / "native-host"
     previous = launcher.read_text()
     assert " -P -m hearth.connected_browser.native " in previous
+    command = shlex.split(previous.splitlines()[-1])
+    assert command[command.index("--socket") + 1] == str(layout.socket)
     monkeypatch.setattr("hearth.connected_browser.install.sys.executable", "/synthetic/python")
     assert install(layout, chrome) == extension
     assert launcher.read_text() != previous and "/synthetic/python" in launcher.read_text()
@@ -170,18 +182,129 @@ def test_retiring_an_asset_checks_ownership_and_survives_interruption(
     assert other.read_text() == "keep"
 
 
-def test_staged_native_launcher_follows_the_home_socket(monkeypatch) -> None:
+@pytest.mark.parametrize("managed", [True, False], ids=["staged", "explicit"])
+def test_staged_native_launcher_follows_the_home_socket(managed) -> None:
     layout = paths()
-    reached = []
+    staged = layout.install_socket if managed else layout.home / "explicit.sock"
+    assert native._listener_address(staged) == (layout.socket if managed else staged)
 
-    async def relay(address: Path) -> None:
-        reached.append(address)
 
-    origin = f"chrome-extension://{native.EXTENSION_ID}/"
-    monkeypatch.setattr(native, "relay", relay)
-    monkeypatch.setattr("sys.argv", ["native-host", "--socket", str(layout.install_socket), origin])
-    native.main()
-    assert reached == [layout.socket]
+@asynccontextmanager
+async def _native_host(address, greeting):
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-P",
+        "-m",
+        "hearth.connected_browser.native",
+        "--socket",
+        str(address),
+        f"chrome-extension://{native.EXTENSION_ID}/",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    try:
+        body = json.dumps(greeting).encode()
+        process.stdin.write(struct.pack("=I", len(body)) + body)
+        await process.stdin.drain()
+        async with asyncio.timeout(5):
+            yield process.stdout
+    finally:
+        process.stdin.close()
+        await asyncio.wait_for(process.wait(), 5)
+
+
+async def _ended_session(reader, writer):
+    try:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n")
+        await writer.drain()
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
+@pytest.mark.parametrize("launcher", ["install_socket", "socket"])
+async def test_native_host_reaches_the_daemon_before_and_after_upgrade(launcher) -> None:
+    layout = paths()
+    layout.lock.parent.mkdir()
+    greeting = {"type": "hello", "version": 1, "connected": True, "resume": "0" * 32}
+    staged = getattr(layout, launcher)
+
+    async with _native_host(staged, greeting) as output:
+        # A manual connection reports a missing daemon immediately.
+        assert await output.read() == b""
+    async with (
+        await asyncio.start_unix_server(_ended_session, path=layout.install_socket),
+        _native_host(staged, greeting) as output,
+    ):
+        assert json.loads(await read_frame(output))["reason"] == "ended"
+    # Leave the old address present but refusing. Only the new daemon can answer.
+    with socket.socket(socket.AF_UNIX) as stale:
+        layout.install_socket.unlink(missing_ok=True)
+        stale.bind(str(layout.install_socket))
+    async with (
+        await asyncio.start_unix_server(_ended_session, path=layout.socket),
+        _native_host(staged, greeting) as output,
+    ):
+        assert json.loads(await read_frame(output))["reason"] == "ended"
+
+
+async def test_startup_probe_finds_legacy_listener_after_host_starts() -> None:
+    layout = paths()
+    layout.lock.parent.mkdir()
+    async with _native_host(layout.socket, {"type": "startup", "profile": True}) as output:
+        assert json.loads(await read_frame(output))["type"] == "startup_waiting"
+        with socket.socket(socket.AF_UNIX) as old:
+            old.bind(str(layout.install_socket))
+            old.listen()
+            assert json.loads(await read_frame(output))["type"] == "startup_ready"
+
+
+async def test_native_probe_waits_while_modern_owner_drains() -> None:
+    layout = paths()
+    layout.lock.parent.mkdir()
+    with layout.lock.with_suffix(".owner").open("w") as owner, socket.socket(socket.AF_UNIX) as old:
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        old.bind(str(layout.install_socket))
+        old.listen()
+        async with _native_host(layout.socket, {"type": "startup", "profile": True}) as output:
+            assert json.loads(await read_frame(output))["type"] == "startup_waiting"
+
+
+async def test_waiting_keepalive_finds_shared_daemon_after_stale_install_socket(
+    monkeypatch,
+) -> None:
+    layout = paths()
+    layout.lock.parent.mkdir()
+    with socket.socket(socket.AF_UNIX) as stale:
+        stale.bind(str(layout.install_socket))
+    # A different installation publishes its shared address after the first refusal.
+    other = layout.model_copy(update={"install_id": "11111111"}).install_socket
+    post = native.httpx.AsyncClient.post
+
+    async def post_then_publish(client, *args, **kwargs):
+        try:
+            return await post(client, *args, **kwargs)
+        except native.httpx.ConnectError:
+            if not layout.socket.exists():
+                layout.socket.symlink_to(other)
+            raise
+
+    monkeypatch.setattr(native.httpx.AsyncClient, "post", post_then_publish)
+    async with (
+        await asyncio.start_unix_server(_ended_session, path=other),
+        AsyncExitStack() as clients,
+        asyncio.timeout(3),
+    ):
+        connection = await native._connect(
+            asyncio.StreamReader(),
+            layout.install_socket,
+            "/v1/browser/keepalive",
+            b"{}",
+            {},
+            clients,
+        )
+        assert connection is not None and connection[1].status_code == 410
 
 
 def test_explicit_browser_pause_follows_the_home_across_installations(monkeypatch) -> None:
