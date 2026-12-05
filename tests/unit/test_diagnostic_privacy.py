@@ -65,7 +65,7 @@ def test_exact_home_prefix_in_all_fields(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     assert row({"event": f"home {home}!"})["event"] == "home ~!"
     sibling = str(home) + "-two"
-    assert row("%s %s", (home / "private", sibling))["message"] == f"~/private {sibling}"
+    assert row("%s %s", (str(home / "private"), sibling))["message"] == f"~/private {sibling}"
     assert row({"event": "sample", "values": [str(home), str(home / "file")]})["values"] == [
         "~",
         "~/file",
@@ -181,3 +181,64 @@ def test_structured_home_is_abbreviated_before_the_length_cap(
 ) -> None:
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/fixture/owner")))
     assert row({"detail": "/fixture/owner/" + "x" * 123})["detail"] == "~/" + "x" * 123
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_non_string_arguments_are_cleaned_before_interpolation(named: bool) -> None:
+    class Address:
+        def __str__(self) -> str:
+            return "https://docs.example/private file?query=lookup"
+
+    args = (ValueError("private failure"), Path("/private/file"), Address(), 13)
+    if named:
+        message = row(
+            "%(err)s %(path)s %(url)s %(count)04d",
+            (dict(zip(("err", "path", "url", "count"), args, strict=True)),),
+        )
+    else:
+        message = row("%s %s %s %04d", args)
+    assert message["message"] == "ValueError [path] https://docs.example/[redacted] 0013"
+
+
+def test_container_arguments_hide_their_members_before_rendering() -> None:
+    values = [
+        ValueError("private failure"),
+        Path("private file"),
+        "https://docs.example/a b?private",
+    ]
+    message = row("read %s", (values,))["message"]
+    assert "private" not in message
+    assert all(label in message for label in ("ValueError", "[path]", "https://docs.example/"))
+
+
+def test_structured_keys_are_cleaned_at_every_depth() -> None:
+    source = {"https://docs.example/private path?lookup": [{"token " + "x" * 150: 4}]}
+    result = row(source)
+    result.pop("time")
+    assert result == {"https://docs.example/[redacted]": [{"token " + "x" * 121 + "…": 4}]}
+    assert "https://docs.example/private path?lookup" in source
+    compound = (Path("/private/file"), ValueError("private failure"))
+    key_row = row({"nested": {compound: 4}})
+    assert "private" not in str(key_row["nested"])
+    assert "[path]" in str(key_row["nested"]) and "ValueError" in str(key_row["nested"])
+
+
+def test_json_line_escapes_display_controls_and_preserves_unicode() -> None:
+    controls = "".join(
+        map(chr, [*range(0x80, 0xA0), *range(0x2028, 0x202F), *range(0x2066, 0x206A)])
+    )
+    message = "café\t" + controls
+    record = logging.LogRecord("hearth.reader", logging.WARNING, "", 0, message, (), None)
+    encoded = JsonFormatter().format(record)
+    assert all(c not in encoded for c in controls) and "café" in encoded
+    assert json.loads(encoded)["message"] == message
+
+
+def test_home_is_abbreviated_in_formatter_generated_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    home = Path('/fixture/quote"home')
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    assert row("skipped", name=f"dependency.{home}/reader")["logger"] == "dependency.~/reader"
+
+
+def test_cleaning_keeps_json_scalar_key_spelling() -> None:
+    assert row({"counts": {None: 4, True: 2, 3: 1}})["counts"] == {"null": 4, "true": 2, "3": 1}

@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from hearth.config import HTTPFirstSettings, Settings
+from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.context import current_trace, route_scope
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.direct.client import DirectClient, RawResource, looks_direct
@@ -475,7 +476,8 @@ class HTTPFirst:
             raise
         except Exception as exc:
             # Background work never affects a reply; it only fails to add evidence.
-            log.warning("HTTP-first background check failed (%s)", type(exc).__name__)
+            label = browser_error_label(exc)
+            log.warning("HTTP-first background check failed (%s)", label)
 
     async def _admitted(self, url: str) -> bool:
         # Policy may have changed since the reply; a rule against second attempts holds.

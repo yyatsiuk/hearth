@@ -29,6 +29,7 @@ from playwright.async_api import (
 
 from hearth.cleanup import finish_cleanup
 from hearth.config import BrowserSettings, paths
+from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.reading.request_budget import current_budget
 
@@ -413,7 +414,8 @@ class ChromeManager:
         try:
             await finish_cleanup(self._close_context(context))
         except Error as exc:
-            log.debug("Context already closed: %s", type(exc).__name__)
+            label = browser_error_label(exc)
+            log.debug("Context already closed: %s", label)
 
     async def _context_ids(self) -> frozenset[str]:
         """Browser context IDs, used to address the context created under the manager lock."""
@@ -483,12 +485,14 @@ class ChromeManager:
                 if self._browser.is_connected():
                     closed = await _bounded_close(self._close_over_cdp(), "Chrome")
             except Error as exc:
-                log.debug("Chrome already closed: %s", type(exc).__name__)
+                label = browser_error_label(exc)
+                log.debug("Chrome already closed: %s", label)
             if not closed and self._profile is None:
                 try:
                     stopped = await _bounded_close(self._browser.close(), "headless Chrome")
                 except Error as exc:
-                    log.debug("Headless Chrome already closed: %s", type(exc).__name__)
+                    label = browser_error_label(exc)
+                    log.debug("Headless Chrome already closed: %s", label)
                 finally:
                     stopped = await self._stop_playwright() or stopped
             elif closed:

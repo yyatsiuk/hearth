@@ -10,6 +10,7 @@ from typing import Any
 
 from playwright.async_api import Error
 
+from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.reader_world import ReaderWorld
 from hearth.engine.snapshot.articles import ArticleHistory, remember_articles
 from hearth.engine.snapshot.cdp_reply import send_unwrapped
@@ -186,7 +187,8 @@ class RevealTracker:
                 if result.get("result", {}).get("value") is True:
                     self.visible |= {identifier}
             except Error as exc:
-                log.debug("Scroll observation target disappeared (%s)", type(exc).__name__)
+                label = browser_error_label(exc)
+                log.debug("Scroll observation target disappeared (%s)", label)
 
     async def needs_grace(self, deadline: float) -> bool:
         if self.articles.articles:
@@ -206,7 +208,8 @@ class RevealTracker:
                 if result.get("result", {}).get("value") is True:
                     return True
             except Error as exc:
-                log.debug("Reveal candidate disappeared (%s)", type(exc).__name__)
+                label = browser_error_label(exc)
+                log.debug("Reveal candidate disappeared (%s)", label)
         return False
 
     async def _remember(self, raw: Mapping[str, Any]) -> None:

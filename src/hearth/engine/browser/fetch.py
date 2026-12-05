@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from hearth.cleanup import finish_cleanup
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.browser import BrowserRouting
+from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.errors import EgressUnavailable, OriginRefused
 from hearth.engine.browser.ad_hosts import AdBlock
 from hearth.engine.browser.attachments import PendingAttachments
@@ -57,7 +58,8 @@ async def _detach_session(session: CDPSession) -> None:
     try:
         await _bounded_close(session.detach(), "browser session")
     except Error as error:
-        log.debug("Fetch session already detached: %s", type(error).__name__)
+        label = browser_error_label(error)
+        log.debug("Fetch session already detached: %s", label)
 
 
 class _Request(BaseModel):
@@ -217,7 +219,8 @@ class BrowserFetch:
         try:
             closed = await _bounded_close(self.page.context.close(), "fetch context")
         except Error as error:
-            log.debug("Fetch context close failed: %s", type(error).__name__)
+            label = browser_error_label(error)
+            log.debug("Fetch context close failed: %s", label)
             closed = False
         if not closed:
             closed = self._abort is not None and await self._abort()
@@ -411,7 +414,8 @@ class BrowserFetch:
             self.failure = exc
             await route.abort("blockedbyclient")
         except (Error, OSError, ValueError) as exc:
-            log.debug("Browser context request failed (%s)", type(exc).__name__)
+            label = browser_error_label(exc)
+            log.debug("Browser context request failed (%s)", label)
             await route.abort("blockedbyclient")
 
     def _schedule(self, event: dict[str, Any], session: Session | None = None) -> None:
@@ -711,7 +715,8 @@ class BrowserFetch:
                     return
             await session.send("Fetch.continueRequest", {"requestId": paused.requestId})
         except (Error, OSError, ValueError) as exc:
-            log.debug("Chrome request failed: %s", type(exc).__name__)
+            label = browser_error_label(exc)
+            log.debug("Chrome request failed: %s", label)
             # A denied subresource is withheld; only a document failure stops extraction.
             if paused.resourceType == "Document" and paused.frameId == self._main_frame:
                 self.failure = exc
@@ -721,7 +726,8 @@ class BrowserFetch:
                     {"requestId": paused.requestId, "errorReason": "BlockedByClient"},
                 )
             except Error as error:
-                log.debug("Request already ended: %s", type(error).__name__)
+                label = browser_error_label(error)
+                log.debug("Request already ended: %s", label)
 
     async def _download(self, event: _Paused, headers: dict[str, str]) -> None:
         assert self.session is not None

@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from io import TextIOWrapper
 from logging.handlers import RotatingFileHandler
-from pathlib import Path
+from pathlib import Path, PurePath
 from types import TracebackType
 
 from hearth.config import DaemonSettings
@@ -21,6 +21,11 @@ from hearth.daemon.log_privacy import abbreviate_home, address_argument, redact_
 _MESSAGE_LIMIT = 128
 _TRACE_LIMIT = 16
 _CUT = "…"
+# JSON already escapes C0. Keep C1, line separators and bidi controls off the physical log line.
+_DISPLAY_ESCAPES = {
+    code: f"\\u{code:04x}"
+    for code in (*range(0x80, 0xA0), *range(0x2028, 0x202F), *range(0x2066, 0x206A))
+}
 
 
 class PrivateRotatingFileHandler(RotatingFileHandler):
@@ -68,20 +73,14 @@ def _traceback(error: BaseException | None, tb: TracebackType | None) -> str:
     return "\n".join(lines)
 
 
-def _message(record: logging.LogRecord) -> str:
+def _message(record: logging.LogRecord, home: str) -> str:
     template = str(record.msg)
     if not record.args:
         return template
     try:
         if isinstance(record.args, Mapping):
-            values = {
-                key: address_argument(value) if isinstance(value, str) else value
-                for key, value in record.args.items()
-            }
-            return template % values
-        return template % tuple(
-            address_argument(value) if isinstance(value, str) else value for value in record.args
-        )
+            return template % _clean_fields(record.args, home)
+        return template % tuple(_clean_value(value, home) for value in record.args)
     except Exception:  # A broken format or argument must not lose the diagnostic.
         return template
 
@@ -91,21 +90,42 @@ def _bounded_text(value: str, home: str) -> str:
     return text if len(text) <= _MESSAGE_LIMIT else text[: _MESSAGE_LIMIT - 1] + _CUT
 
 
-def _structured_value(value: object, home: str) -> object:
-    if isinstance(value, str):
-        return _bounded_text(address_argument(value), home)
-    if isinstance(value, dict):
-        return {key: _structured_value(item, home) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_structured_value(item, home) for item in value]
-    return value
+def _clean_text(value: object, home: str) -> str:
+    if isinstance(value, BaseException):
+        return type(value).__name__
+    if isinstance(value, PurePath):
+        return "[path]"
+    return _bounded_text(address_argument(str(value)), home)
+
+
+def _clean_fields[K](fields: Mapping[K, object], home: str) -> dict[str, object]:
+    result = {}
+    for key, value in fields.items():
+        cleaned = _clean_value(key, home)
+        # JSON spells primitive keys like their values (e.g. true and null).
+        name = cleaned if isinstance(cleaned, str) else _bounded_text(json.dumps(cleaned), home)
+        result[name] = _clean_value(value, home)
+    return result
+
+
+def _clean_value(value: object, home: str) -> object:
+    # Keep numbers for %d and %f, and preserve JSON scalar types in structured rows.
+    if value is None or type(value) in (bool, int, float):
+        return value
+    if isinstance(value, Mapping):
+        return _clean_fields(value, home)
+    if isinstance(value, list):
+        return [_clean_value(item, home) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_clean_value(item, home) for item in value)
+    return _clean_text(value, home)
 
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         home = str(Path.home())
         fields = (
-            {key: _structured_value(value, home) for key, value in record.msg.items()}
+            _clean_fields(record.msg, home)
             if isinstance(record.msg, dict)
             else {
                 "operation": "diagnostic",
@@ -120,11 +140,13 @@ class JsonFormatter(logging.Formatter):
             and record.name.startswith("hearth.")
             and record.name.partition(".")[2].partition(".")[0] not in {"mcp", "cli"}
         ):
-            fields["message"] = _bounded_text(_message(record), home)
+            fields["message"] = _bounded_text(_message(record, home), home)
         if record.exc_info:
             fields["traceback"] = _traceback(record.exc_info[1], record.exc_info[2])
         row = json.dumps({"time": datetime.now(UTC).isoformat(), **fields}, ensure_ascii=False)
-        return abbreviate_home(row, json.dumps(home, ensure_ascii=False)[1:-1])
+        return abbreviate_home(row, json.dumps(home, ensure_ascii=False)[1:-1]).translate(
+            _DISPLAY_ESCAPES
+        )
 
 
 def configure_logging(path: Path, settings: DaemonSettings) -> logging.Logger:

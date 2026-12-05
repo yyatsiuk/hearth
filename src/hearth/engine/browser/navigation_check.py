@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 from playwright.async_api import Error, Page, Response
 
+from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.detect.checks import passable
 from hearth.engine.document.assemble import from_snapshot
@@ -62,7 +63,8 @@ async def _inspect(
             return PendingCheck(doc, snapshot)
     except (Error, ValueError) as exc:
         # Observation is optional. The real navigation still reports its own outcome.
-        log.debug("Cannot inspect the pending document (%s)", type(exc).__name__)
+        label = browser_error_label(exc)
+        log.debug("Cannot inspect the pending document (%s)", label)
     return None
 
 
