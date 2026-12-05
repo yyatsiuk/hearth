@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from hearth.answers.passages.blocks import Block, Heading, is_list_item, prefix
 from hearth.answers.passages.sentences import prose_parts
+from hearth.answers.passages.spelling import bounded, grouped_digits, has_attached_number
 from hearth.output.sections import fence_after_line
 from hearth.text.match_text import compatible
 
@@ -245,6 +246,9 @@ _REFERENCE = re.compile(r"\w+(?:[-./:]\w+|\(\w+\))*")
 def _reference_match(query: str, page: Sequence[Block], limit: int) -> re.Pattern[str] | None:
     if not any(c.isdecimal() for c in query):
         return None
+    # An amount beside a unit ranks as a complete number, including in a printed fence.
+    if grouped_digits(query.strip()).isdecimal() and any(has_attached_number(b.text) for b in page):
+        return None
     refs = {
         m[0]
         for m in _REFERENCE.finditer(query)
@@ -254,10 +258,10 @@ def _reference_match(query: str, page: Sequence[Block], limit: int) -> re.Patter
     # or supply just the beginning of a compound reference. Try those in that order.
     whole = r"\s+".join(re.escape(w) for w in query.strip().split())
     names = "|".join(map(re.escape, sorted(refs, key=lambda s: (-len(s), s))))
-    end = r"(?![\w/-]|[.:]\w|\(\w)"
-    for value, boundary in ((whole, end), (names, end), (names, r"(?!\w)")):
+    end = r"[\w/-]|[.:]\w|\(\w"
+    for value, boundary in ((whole, end), (names, end), (names, r"\w")):
         if value:
-            pattern = re.compile(r"(?<![\w./-])(?:" + value + ")" + boundary, re.I)
+            pattern = re.compile(bounded(value, left=r"[\w./-]", right=boundary), re.I)
             if any(
                 pattern.search(compatible(b.text)) and len(b.text) + len(prefix(None, b)) <= limit
                 for b in page

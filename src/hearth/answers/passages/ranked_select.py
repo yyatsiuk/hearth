@@ -43,7 +43,7 @@ from hearth.answers.passages.scripts import (
     script_passages,
     split_subject_lead,
 )
-from hearth.answers.passages.spelling import substring_word
+from hearth.answers.passages.spelling import GROUPED_AMOUNT_WITH_UNIT, substring_word
 from hearth.answers.passages.subjects import subject_tables
 from hearth.answers.passages.unmatched import (
     literal_selection,
@@ -241,6 +241,9 @@ def _whole_selection(
 ) -> Selection | None:
     ranked, evidence = ranking
     markdown, original, total = facts.source.markdown, facts.source.original, facts.source.total
+    # A complete grouped price identifies its own passage even when the whole page fits.
+    if ranked and GROUPED_AMOUNT_WITH_UNIT.fullmatch(query.strip(' "“”')) and not full_requested():
+        return None
     if reading_size(markdown) <= facts.max_chars and not (
         ranked
         and asked

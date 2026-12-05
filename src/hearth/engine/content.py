@@ -8,13 +8,14 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 # Han, Kana and Hangul need character units: whitespace alone marks whole articles thin.
-_CJK = re.compile(
-    "[\u1100-\u11ff\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff"
+CJK_RANGES = (
+    "\u1100-\u11ff\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff"
     "\u3131-\u318e\u31f0-\u31ff"
     "\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f\uac00-\ud7a3\ud7b0-\ud7ff"
     "\uf900-\ufaff\uff66-\uff9d\U0001b000-\U0001b16f"
-    "\U00020000-\U0002fa1f\U00030000-\U000323af]"
+    "\U00020000-\U0002fa1f\U00030000-\U000323af"
 )
+_CJK = re.compile(f"[{CJK_RANGES}]")
 
 
 HIDDEN_STYLE = re.compile(
