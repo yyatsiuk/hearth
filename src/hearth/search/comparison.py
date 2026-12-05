@@ -8,6 +8,7 @@ from itertools import zip_longest
 from hearth.models import EngineHealth, SearchResponse, SearchResult
 from hearth.search.fusion import best_ranks
 from hearth.search.health import PARTIAL_PREFIX, retry_fact
+from hearth.search.parsing import has_quoted_pair
 from hearth.search.topic import OFF_TOPIC
 
 _SCOPE = re.compile(r"\s+(?:using|according to|based on|in terms of|in)\s+", re.I)
@@ -23,7 +24,7 @@ def comparison_queries(question: str) -> tuple[str, ...]:
     if not (text.lower().startswith("compare ") or text.lower().endswith(", respectively")):
         return ()
     # Keep operators, quoted lists, and numbers containing thousands separators intact.
-    if re.search(r'["“”;:]|\d,\d', text):
+    if re.search(r'["“”;:]|\d,\d', text) or has_quoted_pair(text):
         return ()
     text = re.sub(r",\s*respectively$", "", text, flags=re.I)
     match = _LIST.fullmatch(text)

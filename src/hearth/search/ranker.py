@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from hearth.search.features import PageText, listing_features, page_features, query_terms
 from hearth.search.freshness import prefer_period
 from hearth.search.fusion import FusedResult
+from hearth.search.parsing import missing_phrase, phrase_patterns
 from hearth.search.trees import ModelPayload, TreeModel
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,16 @@ def rank(
     """
     read = pages or {}
     ordered = _base_rank(query, fused, requested, failed, read, model)
-    return prefer_period(query, ordered, read)
+    ordered = prefer_period(query, ordered, read)
+    phrases = phrase_patterns(query)
+    if not phrases:
+        return ordered
+    return tuple(
+        sorted(
+            ordered,
+            key=lambda f: missing_phrase(phrases, f.result.title, f.result.snippet, f.result.url),
+        )
+    )
 
 
 def _base_rank(

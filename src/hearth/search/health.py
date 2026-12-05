@@ -14,6 +14,9 @@ _YANDEX = {"CYRILLIC", "ARABIC", "HEBREW", "GREEK", "DEVANAGARI"}
 
 
 # These reasons travel in the existing engine-health wire format, including cached replies.
+EMPTY_LANGUAGE = "no results; try lang"
+# The four packaged web engines supplied ordinary listings in the multilingual search eval.
+GENERAL_ENGINES = frozenset({"duckduckgo web", "yandex", "yahoo", "naver"})
 SLOW_PREFIX = "slow; stopped waiting after "
 PARTIAL_PREFIX = "incomplete comparison searches: "
 FORM_PARTIAL_PREFIX = "one search form incomplete: "
@@ -64,11 +67,15 @@ def retry_fact(engine: EngineHealth) -> str:
         return f"some requests to {name} failed or were cut off"
     if engine.ok or reason == OFF_TOPIC:
         return ""
-    if "suspend" in reason.lower():
-        return f"{name} was suspended"
-    if "timeout" in reason.lower() or "timed out" in reason.lower():
-        return f"{name} timed out"
-    return f"{name} failed"
+    if reason.startswith(EMPTY_LANGUAGE):
+        fact = "returned no results"
+    elif "suspend" in reason.lower():
+        fact = "was suspended"
+    elif "timeout" in reason.lower() or "timed out" in reason.lower():
+        fact = "timed out"
+    else:
+        fact = "failed"
+    return f"{name} {fact}"
 
 
 def _contributors(response: SearchResponse) -> set[str]:
@@ -107,7 +114,11 @@ def coverage_issues(response: SearchResponse) -> tuple[str, ...]:
         if issues:
             issues.append(others[0] if others else next(iter(missed.values())))
     specialists = _script_engines(response.query).intersection(e.name for e in response.engines)
-    failures = {e.name for e in response.engines if not e.ok and e.reason != OFF_TOPIC}
+    failures = {
+        e.name
+        for e in response.engines
+        if not e.ok and e.reason != OFF_TOPIC and not (e.reason or "").startswith(EMPTY_LANGUAGE)
+    }
     if specialists and specialists <= failures:
         names = ", ".join(sorted(specialists))
         issues.append(

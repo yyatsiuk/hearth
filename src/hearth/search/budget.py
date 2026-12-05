@@ -5,6 +5,7 @@ import json
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
 from hearth.output.render import _slice
 from hearth.search.listing_filters import window_notes
+from hearth.search.parsing import phrase_warning
 from hearth.search.snippet_parts import PASSAGE_CHARS, WINDOW, SnippetParts, joined, split
 from hearth.tools.caller import words
 
@@ -113,11 +114,17 @@ def _budget_notes(response: SearchResponse, shown: tuple[SearchResult, ...]) -> 
     notes = response.warnings
     if response.window_check is not None and len(shown) != len(response.results):
         window, day, dropped, _ = response.window_check
-        old = window_notes(response.results, dropped, window, today=day)
-        fresh = window_notes(shown, dropped, window, today=day)
+        old = window_notes(response.results, dropped, window, today=day, query=response.query)
+        fresh = window_notes(shown, dropped, window, today=day, query=response.query)
         notes = tuple(line for w in notes for line in (fresh if w in old else (w,)))
+    # Shortening a title or snippet can remove the last complete phrase match.
+    previous = phrase_warning(response.query, response.results)
+    if previous:
+        notes = tuple(w for w in notes if w != previous)
+    note = phrase_warning(response.query, shown)
     return (
         *(w[:300] for w in notes[:10]),
+        *((note,) if note else ()),
         "Search results and documents truncated or omitted to fit the batch response budget.",
     )
 

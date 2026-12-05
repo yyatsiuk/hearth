@@ -13,6 +13,7 @@ minor release ([what stays compatible](README.md#compatibility)).
 ### Fixed
 
 - Date filters keep a page when its publication and revision dates disagree about the window.
+- DuckDuckGo Web receives the language indicated by a query’s letters. An empty general search engine suggests setting `lang` when the query’s letters identify a language.
 - Reads name the other tabs whose content was unavailable and include addresses supplied by
   their controls.
 - Full and main reads share article datelines with evidence and search. Replies keep
@@ -30,6 +31,8 @@ minor release ([what stays compatible](README.md#compatibility)).
   reports that the server is stopping. Hearth flushes outstanding replies and exits.
   Call again on hosts that restart Hearth, or reconnect or start a new session. With
   an incompatible SDK stdin helper, Hearth keeps serving the reconnect message.
+
+- Search puts pages showing all quoted phrases first and warns when none of the returned listings contains them all.
 
 ### Added
 

@@ -1,10 +1,12 @@
 """Pages returned only by off-topic engines are left out, with honest notices and health."""
 
 import asyncio
+import json
 import re
 from pathlib import Path
 
 import httpx
+import pytest
 from starlette.requests import Request
 
 from hearth.answers.evidence.compose import render as render_evidence
@@ -15,8 +17,8 @@ from hearth.policy.gate import PolicyGate
 from hearth.search.client import SearxngClient
 from hearth.search.fusion import EngineList
 from hearth.search.health import degraded
-from hearth.search.output import render_batch_search, render_search
-from hearth.search.parsing import RawResult
+from hearth.search.output import render_batch_search, render_search, render_search_json
+from hearth.search.parsing import RawResult, has_quoted_pair, phrase_patterns
 from hearth.search.topic import content_terms, off_topic_engines
 from hearth.tools.caller import replying
 from hearth.tools.requests import EvidenceRequest
@@ -434,3 +436,194 @@ async def test_search_reports_no_query_words_in_titles_or_snippets_above_results
         ) and "returned titles or snippets" not in render_search(empty)
     finally:
         await client.close()
+
+
+async def test_all_quoted_phrases_win_before_the_cut_in_each_listing_field() -> None:
+    rows = [
+        {"title": "Solar paneling", "content": "Meta Ads", "url": "https://a.example/partial"},
+        {"title": "Solar", "content": "panel, Meta Ads", "url": "https://a.example/split"},
+        {"title": "META ADS", "url": "https://a.example/%73olar-panel"},
+        {"title": "Solar panel", "content": "Méta   Ads", "url": "https://a.example/guide"},
+        {"title": "Solar panel", "url": "https://a.example/partial-meta"},
+    ]
+    client = _mock_client({"a": rows})
+    options = SearchOptions(engines="a", max_results=2)
+    try:
+        result = await client.search('"solar panel" "meta ads"', options)
+        unquoted = await client.search("solar panel meta ads", options)
+    finally:
+        await client.close()
+    assert [r.title for r in result.results] == ["META ADS", "Solar panel"]
+    assert [r.title for r in unquoted.results] == ["Solar paneling", "Solar"]
+
+
+async def test_short_quoted_text_inside_a_japanese_word_counts() -> None:
+    client = _mock_client(
+        {
+            "a": [
+                {"title": "電力の仕組み", "url": "https://a.example/other"},
+                {"title": "住宅用太陽光発電", "url": "https://a.example/sun"},
+            ]
+        }
+    )
+    try:
+        result = await client.search("発電 «太陽»", SearchOptions(engines="a", max_results=1))
+    finally:
+        await client.close()
+    assert result.results[0].url.endswith("/sun")
+
+
+async def test_negative_and_unfinished_quotes_leave_the_ranking_alone() -> None:
+    rows = [
+        {"title": "Solar panel repairs", "url": "https://a.example/repairs"},
+        {"title": "Solar panel price list", "url": "https://a.example/prices"},
+    ]
+    client = _mock_client({"a": rows})
+    try:
+        for query in ('solar -"price list"', 'solar "price list', 'solar ""'):
+            result = await client.search(query, SearchOptions(engines="a"))
+            assert result.results[0].url.endswith("/repairs")
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize("quotes", ['""', "«»", "„“", "“”", "‘’", "「」", "『』"])  # noqa: RUF001
+async def test_punctuation_and_quote_pairs(quotes: str) -> None:
+    client = _mock_client(
+        {
+            "a": [
+                {"title": "Solar panels and machine tools", "url": "https://a.example/miss"},
+                {
+                    "title": "Solar-power plants",
+                    "content": "machine … learning",
+                    "url": "https://a.example/hit",
+                },
+            ]
+        }
+    )
+    try:
+        q = f"{quotes[0]}solar power{quotes[1]} {quotes[0]}machine learning{quotes[1]}"
+        result = await client.search(q, SearchOptions(engines="a", max_results=1))
+    finally:
+        await client.close()
+    assert result.results[0].url.endswith("/hit")
+
+
+def test_ascii_keeps_the_single_word_check_and_original_url_tokens() -> None:
+    lists = [
+        engine_list("guide", [{"title": "Battery", "url": "https://guide.example/"}]),
+        engine_list("alias", [{"title": "Photos", "url": "https://news.example/city-battery"}]),
+        engine_list("full", [{"title": "Battery capacity", "url": "https://full.example/"}]),
+    ]
+    assert off_topic_engines("battery capacity", lists) == {"alias"}
+
+
+async def test_phrase_separator_next_to_a_combining_mark() -> None:
+    client = _mock_client(
+        {
+            "a": [
+                {"title": "सूची", "url": "https://a.example/miss"},
+                {"title": "बैटरी, क्षमता", "url": "https://a.example/hit"},
+            ]
+        }
+    )
+    try:
+        result = await client.search('"बैटरी क्षमता"', SearchOptions(engines="a", max_results=1))
+    finally:
+        await client.close()
+    assert result.results[0].url.endswith("/hit")
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Rock ‘n’ roll", False),  # noqa: RUF001
+        ("‘tis the season don’t", False),  # noqa: RUF001
+        ("pre‘two words’", False),  # noqa: RUF001
+        ("‘two words’suffix", False),  # noqa: RUF001
+        ("‘ two words’", False),  # noqa: RUF001
+        ("‘two words ’", False),  # noqa: RUF001
+        ("‘don’t’", False),  # noqa: RUF001
+        ("find ‘don’t panic’ today", True),  # noqa: RUF001
+        ("«one»", True),
+    ],
+)
+def test_curly_single_quotes_need_word_boundaries_and_two_words(query: str, expected: bool) -> None:
+    assert has_quoted_pair(query) is expected
+    patterns = phrase_patterns(query)
+    assert bool(patterns) is expected
+    if "panic" in query:
+        assert patterns[0].search("don t panic") and not patterns[0].search("don")
+
+
+@pytest.mark.parametrize("query", ["сонячні панелі взимку", "«сонячні панелі» взимку"])
+async def test_one_shared_word_keeps_the_engines_other_pages(query: str) -> None:
+    client = _mock_client(
+        {
+            "a": [{"title": "Сонячні панелі", "url": "https://guide.example/"}],
+            "b": [
+                {"title": "Панелі", "url": "https://parts.example/"},
+                {"title": "Монтаж", "url": "https://fitting.example/"},
+            ],
+        }
+    )
+    try:
+        response = await client.search(query, SearchOptions(engines="a,b"))
+    finally:
+        await client.close()
+    assert {row.url for row in response.results} == {
+        "https://guide.example/",
+        "https://parts.example/",
+        "https://fitting.example/",
+    }
+
+
+def test_short_quoted_words_alone_cannot_qualify_an_engine_list() -> None:
+    lists = [
+        engine_list("a", [{"title": "Прогулянка", "url": "https://guide.example/"}]),
+        engine_list("b", [{"title": "До нас", "url": "https://other.example/"}]),
+    ]
+    assert off_topic_engines("«до нас» прогулянка", lists) == {"b"}
+
+
+@pytest.mark.parametrize("second", ["реклама для малого бізнесу", "Small Business"])
+async def test_warning_names_phrases_missing_from_the_same_result(second: str) -> None:
+    query = f'"Meta Ads" "{second}"'
+    rows = [
+        {"title": "Meta Ads guide", "url": "https://guide.example/"},
+        {"title": second, "url": "https://agency.example/"},
+    ]
+    note = f"No result contains all quoted phrases («Meta Ads», «{second}»)."
+    options = SearchOptions(engines="one")
+    client = _mock_client({"one": rows})
+    try:
+        miss = await client.search(query, options)
+        plain = await client.search(f"Meta Ads {second}", options)
+    finally:
+        await client.close()
+    assert miss.warnings.count(note) == 1
+    assert render_search(miss).splitlines().count("Warning: " + note) == 1
+    assert json.loads(render_search_json(miss))["warnings"].count(note) == 1
+    assert not plain.warnings
+
+    rows[1]["content"] = "Meta-Ads"
+    client = _mock_client({"one": rows})
+    try:
+        hit = await client.search(query, options)
+    finally:
+        await client.close()
+    assert not hit.warnings
+
+
+@pytest.mark.parametrize("error", [None, "timeout"])
+async def test_empty_quoted_reply_names_the_phrase_in_text_and_json(error: str | None) -> None:
+    client = _mock_client({"one": []}, unresponsive={"one": error} if error else None)
+    try:
+        reply = await client.search('"Solar Power"', SearchOptions(engines="one"))
+    finally:
+        await client.close()
+    note = "No result contains the quoted phrase «Solar Power»."
+    assert not reply.results
+    assert note in json.loads(render_search_json(reply))["warnings"]
+    assert "Warning: " + note in render_search(reply).splitlines()
+    assert "Warning: " + note in render_batch_search((reply,)).splitlines()

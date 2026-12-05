@@ -2,15 +2,18 @@
 
 import logging
 import re
+import unicodedata
+from collections.abc import Iterator, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
+from itertools import groupby
 from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from hearth.models import SearchOptions, SearchResult
 from hearth.search.snippet_parts import topic_snippet
-from hearth.text.words import STOP, ascii_words, fold, script_words, unspaced
+from hearth.text.words import STOP, WORD_OR_MARK, ascii_words, fold, script_words, unspaced
 
 logger = logging.getLogger(__name__)
 # SearXNG's duckduckgo web fails on quotes and word: forms (2026-11-17: 0 of 75 answered).
@@ -233,23 +236,53 @@ def site_word_match(result: SearchResult, terms: frozenset[str]) -> bool:
     )
 
 
-def engine_language(query: str, options: SearchOptions) -> str | None:
-    """The `language` SearXNG is asked for: the caller's `lang`, else none for a query
-    written in ASCII and every language ("all") for one with other letters.
+_CYRILLIC = frozenset("абвгґдеєёжзиіїйклмнопрстуфхцчшщъыьэюя")
+# Urdu and Persian add letters outside this alphabet.
+_ARABIC = frozenset("ءآأؤإئابتثجحخدذرزسشصضطظعغفقكلمنهوىيّةٱ")
 
-    Without a language SearXNG applies its `default_lang` (`en` in hearth's settings), and
-    its yahoo engine then asks Yahoo for English pages only (`vl=lang_en`). Measured
-    2026-11-30: so asked, Yahoo answered questions in Ukrainian, Russian, Greek, Japanese,
-    Korean, Arabic, Hebrew, German and Polish with ten unrelated pages each. With "all"
-    (`vl=lang_any`) it answered the Korean, Greek, Hebrew and German ones, two Ukrainian,
-    the Russian and the Japanese one on topic; one Ukrainian query stayed unrelated
-    (search/topic.py handles that). An ASCII query keeps the default, so English searches
-    do not change. On 2026-12-01 with the same "all" setting, Yahoo's on-topic counts were
-    0/117 Korean results, 0/60 Greek and 0/58 Hebrew. That panel omitted German.
+
+def letter_language(query: str) -> str | None:
+    letters = {c for c in unicodedata.normalize("NFKC", query).lower() if c.isalpha()}
+    by_script: dict[str, set[str]] = {}
+    for c in letters:
+        script = unicodedata.name(c, "").partition(" ")[0]
+        if script != "LATIN":  # A product name such as Instagram can accompany any script.
+            by_script.setdefault(script, set()).add(c)
+
+    scripts = set(by_script)
+    if scripts == {"CYRILLIC"} and by_script["CYRILLIC"] <= _CYRILLIC:
+        # Kazakh with і and и but no other identifying letter can select Ukrainian.  # noqa: RUF003
+        uk = not letters.isdisjoint("їєґ") or set("іи") <= letters
+        ru = len(letters.intersection("ыэёъ")) >= 2
+        if uk and letters.isdisjoint("ыэъё"):
+            return "uk"
+        if ru and letters.isdisjoint("іїєґ"):
+            return "ru"
+    # Require the Arabic feminine ending ة because Persian and Urdu also use hamza spellings.
+    if scripts == {"ARABIC"} and "ة" in letters and by_script["ARABIC"] <= _ARABIC:
+        return "ar"
+    # Han alone is shared. Kana or Hangul identifies the accompanying script.
+    if scripts - {"CJK", "IDEOGRAPHIC"} == {"HANGUL"}:
+        return "ko"
+    kana = {"HIRAGANA", "KATAKANA"}
+    if scripts & kana and scripts <= kana | {"CJK", "IDEOGRAPHIC", "KATAKANA-HIRAGANA"}:
+        return "ja"
+    return {"GREEK": "el", "HEBREW": "he"}.get(next(iter(scripts))) if len(scripts) == 1 else None
+
+
+def engine_language(query: str, options: SearchOptions, engine: str = "") -> str | None:
+    """Use the caller's locale, keeping the English default on ASCII and Yahoo unfiltered.
+
+    The adapter sends English headers for "all". Its HTTP 202 replies can leave it
+    without a listings link; the server does not identify the reason for the 202.
     """
     if options.lang:
         return options.lang
-    return None if ascii_words(query) else "all"
+    if ascii_words(query):
+        return None
+    if engine == PLAIN_WORDS_ENGINE:
+        return letter_language(query) or "all"
+    return "all"
 
 
 def engine_query(query: str, options: SearchOptions) -> str:
@@ -270,3 +303,88 @@ def engine_queries(query: str, engines: tuple[str, ...]) -> dict[str, str]:
     """The text each engine is asked for: only duckduckgo web loses the search syntax."""
     plain = plain_words(query) if has_search_syntax(query) else query
     return {e: (plain or query) if e == PLAIN_WORDS_ENGINE else query for e in engines}
+
+
+# Pair the delimiters so a dangling or empty quote cannot consume the next phrase.
+_PAIRS = ('""', "«»", "„“", "“”", "「」", "『』")
+# An apostrophe inside a word belongs to that word, including inside a quoted phrase.
+_SINGLE_QUOTE = (
+    rf"(?<!{WORD_OR_MARK})‘(?=\w)"  # noqa: RUF001
+    rf"(?P<single>(?:[^‘’]|(?<={WORD_OR_MARK})’(?=\w))+)"  # noqa: RUF001
+    rf"(?<={WORD_OR_MARK})’(?!{WORD_OR_MARK})"  # noqa: RUF001
+)
+_PHRASE_QUOTES = re.compile(
+    "|".join(f"{p[0]}([^{p[1]}]*){p[1]}" for p in _PAIRS) + "|" + _SINGLE_QUOTE
+)
+
+
+def _quoted_pairs(text: str) -> Iterator[re.Match[str]]:
+    for match in _PHRASE_QUOTES.finditer(text):
+        single = match["single"]
+        if single is None or len(script_words(single.replace("’", "").replace("'", ""))) >= 2:  # noqa: RUF001
+            yield match
+
+
+def has_quoted_pair(text: str) -> bool:
+    return next(_quoted_pairs(text), None) is not None
+
+
+def _separator(char: str) -> bool:
+    return char.isspace() or unicodedata.category(char).startswith("P")
+
+
+def _fold_phrase(text: str) -> str:
+    text = fold(text)
+    parts = []
+    end = 0
+    for separator, chars in groupby(text, _separator):
+        part = "".join(chars)
+        start, end = end, end + len(part)
+        # Punctuation between quoted words folds to a space, so "new york" matches "New. York".
+        parts.append(" " if separator and start and end < len(text) else part)
+    return " ".join("".join(parts).split())
+
+
+def _phrases(query: str) -> Iterator[tuple[str, re.Pattern[str]]]:
+    for match in _quoted_pairs(query):
+        if match.start() and query[match.start() - 1] == "-":
+            continue
+        text = "".join(match.groups(default=""))
+        phrase = _fold_phrase(text)
+        if not phrase:
+            continue
+        # A continuous Japanese title can contain the exact phrase inside a longer run.
+        left = r"(?<!\w)" if phrase[0].isalnum() and not unspaced(phrase[0]) else ""
+        right = r"(?!\w)" if phrase[-1].isalnum() and not unspaced(phrase[-1]) else ""
+        yield text, re.compile(left + re.escape(phrase) + right)
+
+
+def phrase_patterns(query: str) -> tuple[re.Pattern[str], ...]:
+    return tuple(pattern for _, pattern in _phrases(query))
+
+
+def missing_phrase(phrases: Sequence[re.Pattern[str]], title: str, snippet: str, url: str) -> bool:
+    fields = (title, snippet, unquote(url))
+    # Keep literal field matches too, e.g. a query ending in "#" inside a longer title.
+    folded = tuple(_fold_phrase(field) for field in fields) + tuple(fold(field) for field in fields)
+    return any(not any(p.search(field) for field in folded) for p in phrases)
+
+
+def prefer_phrases(query: str, rows: tuple[SearchResult, ...]) -> tuple[SearchResult, ...]:
+    phrases = phrase_patterns(query)
+    if not phrases:
+        return rows
+    return tuple(sorted(rows, key=lambda r: missing_phrase(phrases, r.title, r.snippet, r.url)))
+
+
+def phrase_warning(query: str, rows: Sequence[SearchResult]) -> str:
+    phrases = tuple(_phrases(query))
+    if not phrases:
+        return ""
+    patterns = tuple(pattern for _, pattern in phrases)
+    if any(not missing_phrase(patterns, r.title, r.snippet, r.url) for r in rows):
+        return ""
+    names = ", ".join("«" + " ".join(text.split()) + "»" for text, _ in phrases)
+    if len(phrases) == 1:
+        return f"No result contains the quoted phrase {names}."
+    return f"No result contains all quoted phrases ({names})."

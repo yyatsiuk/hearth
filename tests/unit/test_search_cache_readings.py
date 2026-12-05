@@ -265,3 +265,53 @@ async def test_cached_redirect_during_dns_failure(tmp_path: Path, dns: str) -> N
         assert not outbound.allowed
         if dns in {"error", "empty"}:
             assert outbound.reason == "DNS resolution failed for www.example-forum.com"
+
+
+async def test_cached_listing_from_before_phrase_ranking(tmp_path: Path) -> None:
+    query = '"solar panel"'
+    first = SearchResult(title="Repair costs", url=URL)
+    second = SearchResult(title="Solar panel repair", url=URL + "/panel")
+    options = SearchOptions(engines="one", max_results=2)
+    cache = SQLiteCache(tmp_path / "cache.db")
+    client = SearxngClient(
+        cache=cache, transport=httpx.MockTransport(lambda req: pytest.fail("cache miss"))
+    )
+    try:
+        await cache.put_search(
+            query,
+            options,
+            SearchResponse(query=query, results=(first, second)),
+            status_of=search_status,
+        )
+        hit = await client.search(query, options)
+        assert hit.cached and [r.url for r in hit.results] == [second.url, first.url]
+    finally:
+        await client.close()
+        await cache.close()
+
+
+async def test_cached_reply_checks_its_own_rows_for_quoted_phrases(tmp_path: Path) -> None:
+    query = '"Solar Power"'
+    options = SearchOptions(engines="one")
+    cache = SQLiteCache(tmp_path / "cache.db")
+    client = SearxngClient(
+        cache=cache, transport=httpx.MockTransport(lambda req: pytest.fail("cache miss"))
+    )
+    try:
+        for title in ("Solar panels", "Solar-power plants"):
+            await cache.put_search(
+                query,
+                options,
+                SearchResponse(query=query, results=(SearchResult(title=title, url=URL),)),
+                status_of=search_status,
+            )
+            hit = await client.search(query, options)
+            assert hit.cached
+            assert hit.warnings == (
+                ("No result contains the quoted phrase «Solar Power».",)
+                if title == "Solar panels"
+                else ()
+            )
+    finally:
+        await client.close()
+        await cache.close()

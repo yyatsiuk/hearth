@@ -25,7 +25,14 @@ from hearth.search.forms import (
 )
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.listing_filters import restrict_time, site_listings
-from hearth.search.parsing import SiteFilter, has_search_syntax, site_content_words, site_filter
+from hearth.search.parsing import (
+    SiteFilter,
+    has_search_syntax,
+    letter_language,
+    prefer_phrases,
+    site_content_words,
+    site_filter,
+)
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model, rank
 from hearth.search.same_page import merge_same_pages
 from hearth.search.topic import keep_on_topic
@@ -107,15 +114,28 @@ class Listing:
         additional: tuple[EngineOutcome, ...] = (),
         disabled: tuple[str, ...] = (),
     ) -> SearchResponse:
-        lists, extra = engine_lists(outcomes), engine_lists(additional)
-        off_topic = topicality(query, lists, extra)
+        off_topic = topicality(
+            query,
+            engine_lists(outcomes, include_failed=True),
+            engine_lists(additional, include_failed=True),
+        )
         health, failed = form_health(
-            outcomes, additional, off_topic, uses_syntax=has_search_syntax(sent)
+            outcomes,
+            additional,
+            off_topic,
+            uses_syntax=has_search_syntax(sent),
+            suggest_language=not options.lang and letter_language(query) is not None,
         )
         active_site = site_filter(query, options.site)
         terms = site_content_words(query) if options.site else frozenset()
         all_fused, model = self._fused(
-            lists, extra, active_site, requested, failed, disabled, terms
+            engine_lists(outcomes),
+            engine_lists(additional),
+            active_site,
+            requested,
+            failed,
+            disabled,
+            terms,
         )
         fused, dropped = _on_site(all_fused, active_site)
         ordered, omitted, unread, reads = await self._ordered(
@@ -129,6 +149,7 @@ class Listing:
             ordered = _with_engine_dates(ordered, all_fused)
             if not comparison_candidates:
                 ordered, window_check = await self._time_window(ordered, options, reads)
+        ordered = prefer_phrases(query, ordered)
         shown = ordered if comparison_candidates else ordered[: options.max_results]
         dropped_note = (
             _dropped_site_note(dropped, active_site) if len(shown) < options.max_results else ()

@@ -14,6 +14,7 @@ from hearth.models import EngineHealth, SearchOptions, SearchResponse
 from hearth.policy.gate import PolicyGate
 from hearth.search.forms import EngineOutcome
 from hearth.search.fusion import EngineList
+from hearth.search.health import GENERAL_ENGINES
 from hearth.search.parsing import (
     ConfigPayload,
     EngineChoiceMismatch,
@@ -26,10 +27,9 @@ from hearth.search.parsing import (
 logger = logging.getLogger(__package__)
 # DuckDuckGo Web and Yandex supplied the most unique top-five results in the
 # recorded known-item and research searches. Keep this limited to that engine mix.
-_FAST_ENGINES = frozenset({"duckduckgo web", "yandex", "yahoo", "naver"})
 # A SearXNG not restarted since swisscows left the list still enables it; it never answers
 # (searxng/settings.yml), so that mix waits as the four do.
-_FAST_MIXES = frozenset({_FAST_ENGINES, _FAST_ENGINES | {"swisscows"}})
+_FAST_MIXES = frozenset({GENERAL_ENGINES, GENERAL_ENGINES | {"swisscows"}})
 _FAST_CORE = frozenset({"duckduckgo web", "yandex"})
 _FAST_MAJORITY = _FAST_CORE | {"yahoo"}
 _FAST_MAJORITY_MIN_S = 1.35
@@ -41,7 +41,7 @@ _FAST_FOUR_GRACE_S = 0.20
 # Only names in the packaged keep_only list are known diagnostic labels.
 _LOG_ENGINES = frozenset(
     {
-        *_FAST_ENGINES,
+        *GENERAL_ENGINES,
         "brave",
         "google",
         "quark",
@@ -167,7 +167,6 @@ class SearxngBackend:
         late. With fewer answers the search goes on waiting, one answer at a time.
         """
         queries = engine_queries(query, engines)
-        language = engine_language(query, options)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
         tasks: list[asyncio.Task[EngineOutcome]] = []
         began = asyncio.get_running_loop().time()
@@ -178,7 +177,7 @@ class SearxngBackend:
                     asyncio.create_task(
                         self._ask_engine(
                             queries[engine],
-                            language,
+                            engine_language(query, options, engine),
                             options,
                             engine,
                             disabled,

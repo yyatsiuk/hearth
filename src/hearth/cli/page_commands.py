@@ -228,7 +228,8 @@ Lang = Annotated[
     str | None,
     typer.Option(
         help="Language of the pages wanted: a code such as uk or de-DE, or all. Unset: an "
-        "ASCII query gets the engines' default (English), any other query all languages."
+        "ASCII query uses engine defaults. Other queries use all languages, except when "
+        "DuckDuckGo Web can infer a locale from the letters."
     ),
 ]
 

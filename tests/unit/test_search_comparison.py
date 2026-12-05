@@ -141,3 +141,9 @@ async def test_comparison_credits_topical_engines_per_row_and_reports_final_shor
     assert await compare(corroborated=True, failed_engine="d") == (False, ())
     # The only topical source filled both requested slots despite missing one fruit.
     assert await compare(corroborated=False, failed_engine="a", limit=2) == (False, ())
+
+
+def test_comparison_leaves_a_quoted_comma_in_the_original_query() -> None:
+    assert not comparison_queries("Compare prices of «tea, coffee», and juice")
+    assert not comparison_queries("Compare prices of 「tea」, milk and juice")
+    assert len(comparison_queries("Compare today’s prices of tea, milk and juice")) == 3  # noqa: RUF001
