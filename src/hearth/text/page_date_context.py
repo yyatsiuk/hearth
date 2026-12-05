@@ -393,3 +393,63 @@ def release_dateline(url: str, title: str, markdown: str, limit: int) -> str:
                 continue
             break
     return ""
+
+
+# A linked archive entry, widget or example can carry the same revision as the page.
+_AUXILIARY = re.compile(
+    r"\b(?:sidebars?|widgets?|banners?|footers?|examples?|archive entr(?:y|ies))\b", re.I
+)
+_FIELD_BREAKS = ".!?,;:|·-\u2014\u2013"
+_INLINE_MARKUP = re.compile(r"(`+).*?\1|\[[^\]\n]*\]\([^\n)]*\)")
+UPDATE_LABEL = r"(?:(?:page )?last )?(?:updated|modified|revised|reviewed)"
+_UPDATE_FIELD = re.compile(rf"\b{UPDATE_LABEL}\b", re.I)
+
+
+def body_update_fields(markdown: str, other_section: re.Pattern[str]) -> Iterator[str]:
+    """Yield explicit revision fields from article prose, outside cards and auxiliary sections."""
+    if not _UPDATE_FIELD.search(markdown):
+        return
+    first_title = re.search(r"^# ", markdown, re.M)
+    hidden = 0
+    for match in prose_lines(markdown):
+        if first_title and match.start() < first_title.start():
+            continue
+        raw = match[0]
+        line = raw.strip()
+        if heading := _SECTION.fullmatch(raw):
+            level = len(line.partition(" ")[0])
+            if hidden and level > hidden:
+                continue
+            title = heading[1]
+            foreign = other_section.fullmatch(title) or _AUXILIARY.search(title)
+            hidden = level if foreign or _BARE_LINK.match(title) or _ITEM_DAY.match(title) else 0
+            continue
+        if hidden:
+            continue
+        if _RULE.fullmatch(line) or _FEEDBACK.fullmatch(line) or other_section.fullmatch(line):
+            hidden = 7
+            continue
+        if _BARE_LINK.fullmatch(line) and not re.match(r"^\[(?:follow|subscribe)\]", line, re.I):
+            hidden = 7
+            continue
+        if _ITEM.match(line):
+            if _ITEM_DAY.search(line) or _BARE_LINK.match(_ITEM.sub("", line)):
+                hidden = 7
+            continue
+        if line.startswith("|") or _AUXILIARY.match(line):
+            continue
+        prose = _INLINE_MARKUP.sub(" ", line).replace("**", "")
+        for label in _UPDATE_FIELD.finditer(prose):
+            prefix = prose[: label.start()].rstrip()
+            # A field starts a clause, or is a capitalized metadata label after prose.
+            # "The package was updated on ..." dates the package.
+            owner = prefix.rstrip(_FIELD_BREAKS + " ").rsplit(" ", 1)[-1]
+            if _AUXILIARY.fullmatch(owner):
+                continue
+            field = not prefix or prefix[-1] in _FIELD_BREAKS
+            if field or (
+                prefix[-1].isalnum()
+                and label[0][0].isupper()
+                and prose[label.end() :].startswith(":")
+            ):
+                yield prose[label.start() :]

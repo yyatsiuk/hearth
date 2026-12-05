@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
 from hearth.text.dates import EARLIEST_YEAR, When, month_number, parse_when
-from hearth.text.page_date_context import HISTORY_LINK, prose_lines
+from hearth.text.page_date_context import HISTORY_LINK, body_update_fields, prose_lines
 from hearth.text.period_text import LabelledPeriods, chronological
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 _RELATED = (
     r"(?:(?:related|recommended|latest|more|suggested) (?:articles|stories|posts|reading|news)"
-    r"|read (?:also|next)|see also)"
+    r"|related|read (?:also|next)|see also)"
 )
 _ABOUT = r"about this (?:page|article)"
 _LINK = r"(?:[-*] )?\[[^\]\n]+\]\([^\n]+\)"
@@ -70,6 +70,9 @@ _LINE = re.compile(r"^[^\n]*\S[^\n]*$", re.M)
 _REPLIES = re.compile(
     r"(?:(?:(?:reader|user|\d+) )?comments?(?: \(\d+\))?|replies|reply (?:from|by|to) .+)", re.I
 )
+
+
+_OTHER_SECTION = re.compile(rf"{_RELATED}|{_REPLIES.pattern}", re.I)
 
 
 def _unmark(raw: str) -> tuple[str, bool]:
@@ -293,6 +296,12 @@ class PageDatelines(LabelledPeriods):
         # A verified page footer can follow related links, but examples and other
         # records still cannot supply its date.
         return (*read(opening), *read({footer[0]: footer[1]} if footer else {}, footer=True))
+
+    def body_confirms_revision(self, doc: Document, day: str) -> bool:
+        return any(
+            (field := self.labelled(text)) and field.kind == "Updated" and field.period.label == day
+            for text in body_update_fields(doc.markdown, _OTHER_SECTION)
+        )
 
     def byline_revision(self, doc: Document) -> When | None:
         """Two dates in a byline can disambiguate the calendar day of a near-midnight revision."""
