@@ -1190,14 +1190,14 @@ alternates the lists (`search/comparison.py`).
 
 ### Language and scripts
 
-- **Language.** hearth sends SearXNG a `language` with every engine request: the caller's
-  `lang` when given (validated, since SearXNG answers a malformed one with HTTP 400 on every
-  engine), none for ASCII, and otherwise `all` except that DuckDuckGo Web gets a locale when the query letters identify one. Without
-  one, SearXNG's `default_lang: "en"` made Yahoo filter to English pages, and a question in
-  another language came back with pages about one of its words. What each engine does with it
-  (SearXNG's engine code): Yahoo filters by the code for the 31 languages it knows (any other,
-  `all` included, is no filter) and a region picks a regional host; Yandex sends `lang` for ten
-  codes; Swisscows maps it to a locale; DuckDuckGo Web receives the locale through Accept-Language. An empty general engine on a non-ASCII query without `lang` suggests setting it.
+- **Language.** An explicit `lang` goes to every engine. Otherwise ASCII uses the engine default and non-ASCII uses `all`,
+  except that DuckDuckGo Web receives a locale through Accept-Language when the letters support one.
+  Ukrainian requires ї, є or ґ, or both і and и. Russian requires ы, э or ё. Conflicting letters, Belarusian ў and lone ъ or і leave the locale undecided.
+  Greek, Hebrew, Hangul, Kana (including words with ー) and the Arabic alphabet also supply a locale. Han alone and Urdu- or Persian-specific letters do not.
+  An empty general engine suggests setting `lang` only when these rules recognize a locale and the caller left it unset.
+  Yahoo uses a recognized language to filter results and a region to select a regional host. Under the English default
+  it returned pages about one word of a multilingual query. Its `all` setting leaves the language unfiltered.
+  Yandex sends `lang` for ten codes. Swisscows maps the code to a locale.
 - **Words in every script** (`text/words.py`). A word is letters, digits and marks in any
   script; scripts written without spaces give overlapping character pairs; Latin, Greek and
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and

@@ -24,6 +24,7 @@ from hearth.search.forms import (
     topicality,
 )
 from hearth.search.fusion import EngineList, FusedResult, fuse
+from hearth.search.language import letter_language
 from hearth.search.listing_filters import restrict_time, site_listings
 from hearth.search.parsing import SiteFilter, has_search_syntax, site_content_words, site_filter
 from hearth.search.phrases import prefer_phrases
@@ -122,8 +123,7 @@ class Listing:
             additional,
             off_topic,
             uses_syntax=has_search_syntax(sent),
-            suggest_language=not options.lang
-            and any(not c.isascii() and c.isalpha() for c in query),
+            suggest_language=not options.lang and letter_language(query) is not None,
         )
         active_site = site_filter(query, options.site)
         terms = site_content_words(query) if options.site else frozenset()

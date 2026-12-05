@@ -237,9 +237,8 @@ def site_word_match(result: SearchResult, terms: frozenset[str]) -> bool:
 def engine_language(query: str, options: SearchOptions, engine: str = "") -> str | None:
     """Use the caller's locale, keeping the English default on ASCII and Yahoo unfiltered.
 
-    On 2026-12-04 DDG returned HTTP 202 without its first-page link on four Ukrainian
-    searches under "all" (SearXNG sends an English Accept-Language), then supplied pages
-    under "uk". The 2026-11-30 measurement supporting "all" was on Yahoo.
+    The adapter sends English headers for "all". Its HTTP 202 replies can leave it
+    without a listings link; the server does not identify the reason for the 202.
     """
     if options.lang:
         return options.lang

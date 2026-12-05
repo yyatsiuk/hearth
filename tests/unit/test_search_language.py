@@ -16,6 +16,7 @@ from hearth.mcp import server as mcp_server
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search.client import SearxngClient
 from hearth.search.health import retry_fact
+from hearth.search.language import letter_language
 from hearth.search.output import render_search
 from hearth.search.parsing import engine_language
 from hearth.tools.caller import replying
@@ -108,9 +109,22 @@ async def test_the_language_goes_to_every_engine_request() -> None:
 @pytest.mark.parametrize(
     ("text", "inferred"),
     [
-        ('"ПАНЕЛІ" USB', "uk"),
+        ('"ПАНЕЛІ" USB', "all"),
         ("джерело енергії", "uk"),
         ("Ґрунт", "uk"),
+        ("български език", "all"),
+        ("къща щастие", "all"),
+        ("Мінск горад", "all"),
+        ("Беларусь і Мінск", "all"),  # noqa: RUF001 - Belarusian conjunction
+        ("ліси", "uk"),
+        ("ўкраїнський", "all"),
+        ("コーヒー 豆", "ja"),
+        ("サーバー 設定", "ja"),
+        ("ラーメン 東京", "ja"),
+        ("ー", "all"),
+        ("ٹماٹر ڈبہ", "all"),
+        ("پھلوں کے درخت", "all"),
+        ("بڑا", "all"),
         ("єдність", "uk"),
         ("съёмные окна", "ru"),
         ("электрика", "ru"),
@@ -171,8 +185,10 @@ async def test_empty_general_engine_suggests_language_only_for_an_implicit_non_a
     client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(empty))
     try:
         for query, lang, hint in (
-            ('"плівка"', None, True),
+            ('"ліси"', None, True),
             ("film", None, False),
+            ("Zürich weather", None, False),
+            ("Мінск горад", None, False),
             ("плівка", "uk", False),
         ):
             response = await client.search(
@@ -189,3 +205,8 @@ async def test_empty_general_engine_suggests_language_only_for_an_implicit_non_a
                     assert "try --lang" in render_search(response)
     finally:
         await client.close()
+
+
+def test_each_distinctive_urdu_letter_rules_out_arabic() -> None:
+    for letter in "ٹڈڑںےھ":
+        assert letter_language("درخت " + letter) is None
