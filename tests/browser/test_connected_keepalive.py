@@ -23,7 +23,7 @@ from hearth.connected_browser import install as staging
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, probe_health, stop_daemon
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.connected]
 
 
 def configure(enabled: bool, *, startup: bool = True) -> None:
