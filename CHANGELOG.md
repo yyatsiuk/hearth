@@ -12,6 +12,8 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- Full and main reads share article datelines with evidence and search. Replies keep
+  publication dates on attributed copies. Search excludes those copies when checking dates.
 - Date-filtered search results distinguish a page read without a usable date, a page left
   unread within the search limits, and a failed read. The warning counts the shown rows in each group and the pages dropped.
 - Page dates recognize list markers and emphasis before existing date labels and preserve
@@ -21,7 +23,10 @@ minor release ([what stays compatible](README.md#compatibility)).
   ends within 120 seconds of receipt or the caller’s shorter timeout.
 - `hearth doctor` now warns when the search container still uses older settings after an upgrade.
 - Open MCP sessions keep their client code and packaged tool declarations through an
-  in-place update. If an update interrupts loading, tool calls ask for a reconnect.
+  in-place update. If the client could only partly load, its next call after an update
+  reports that the server is stopping. Hearth flushes outstanding replies and exits.
+  Call again on hosts that restart Hearth, or reconnect or start a new session. With
+  an incompatible SDK stdin helper, Hearth keeps serving the reconnect message.
 
 ### Added
 
