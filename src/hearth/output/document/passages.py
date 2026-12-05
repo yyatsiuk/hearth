@@ -91,7 +91,7 @@ _PARTIAL_READ = frozenset(
 def _matched_reason(markdown: str, query: str, limit: int, subject: str) -> str:
     # A posting's pay block can answer "salary" even when the block exceeds the budget.
     if len(markdown) > limit:
-        return "The query matched this text."
+        return "No single passage stood out."
     # Raw HTML can hide text. Keep query punctuation literal (C# is different from C).
     if "<" not in markdown:
         words = query.lower().split()
@@ -99,7 +99,7 @@ def _matched_reason(markdown: str, query: str, limit: int, subject: str) -> str:
         if words and printed.issuperset(words):
             where = "on" if subject == "page" else "in"
             return f"The query's words appear {where} the {subject}, which fits the passage budget."
-    return f"The {subject} matches the query and fits the passage budget."
+    return f"No passage stood out, and the {subject} fits the passage budget."
 
 
 def _whole_read_line(
