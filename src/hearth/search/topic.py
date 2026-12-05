@@ -31,8 +31,13 @@ from urllib.parse import unquote, urlsplit
 
 from hearth.models import SearchResult
 from hearth.search.fusion import EngineList, FusedResult
-from hearth.search.parsing import RawResult, site_content_words, site_word_match
-from hearth.search.phrases import missing, patterns
+from hearth.search.parsing import (
+    RawResult,
+    missing_phrase,
+    phrase_patterns,
+    site_content_words,
+    site_word_match,
+)
 from hearth.search.same_page import merge_same_pages
 from hearth.search.snippet_parts import topic_snippet
 from hearth.text.words import fold, script_words, tokens, unspaced
@@ -127,13 +132,13 @@ class TopicQuery:
     def from_query(cls, query: str) -> "TopicQuery":
         terms = content_terms(query)
         strict = any(c.isalpha() and not c.isascii() for c in query)
-        phrases = patterns(query, min_words=2 if len(terms) > 1 else 1) if strict else ()
+        phrases = phrase_patterns(query, min_words=2 if len(terms) > 1 else 1) if strict else ()
         return cls(terms, strict, phrases)
 
     def matches(self, title: str, snippet: str, url: str) -> bool:
         if not self.strict:
             return shares_topic_word(self.terms, title, snippet, url)
-        if self.phrases and not missing(self.phrases, title, snippet, url):
+        if self.phrases and not missing_phrase(self.phrases, title, snippet, url):
             return True
         # Several inflections of one generic word do not establish a multilingual listing's topic.
         words = _Words(title, snippet, url, split_slugs=True)

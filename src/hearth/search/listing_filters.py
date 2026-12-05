@@ -9,8 +9,13 @@ from locale import locale_alias
 from urllib.parse import urlsplit
 
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
-from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
-from hearth.search.phrases import patterns
+from hearth.search.parsing import (
+    SiteFilter,
+    phrase_patterns,
+    site_content_words,
+    site_filter,
+    site_word_match,
+)
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, split
 from hearth.temporal import search_dates, stated_period
 
@@ -129,7 +134,7 @@ def window_notes(
     undated, unread, failed = (labels.count(label) for label in (UNDATED, UNREAD, FAILED))
     inside = len(shown) - undated - unread - failed
     # A quoted match can precede a dated partial match. Only describe the actual order.
-    follows = not undated or not patterns(query) or "" not in labels[labels.index(UNDATED) :]
+    follows = not undated or not phrase_patterns(query) or "" not in labels[labels.index(UNDATED) :]
     notes = _window_notes(inside, undated, outside, window_start(window, end), end, follows=follows)
     if unread:
         noun = "page was" if unread == 1 else "pages were"

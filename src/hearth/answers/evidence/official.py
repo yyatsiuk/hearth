@@ -6,8 +6,7 @@ from contextvars import ContextVar
 from hearth.answers.evidence.query import words
 from hearth.engine.adapters.official_urls import target
 from hearth.models import SearchOptions, SearchResponse, SearchResult
-from hearth.search.parsing import site_content_words, site_filter, site_word_match
-from hearth.search.phrases import prefer_phrases
+from hearth.search.parsing import prefer_phrases, site_content_words, site_filter, site_word_match
 from hearth.search.result_copies import page_key
 
 _FILING = re.compile(

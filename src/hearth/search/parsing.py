@@ -2,14 +2,16 @@
 
 import logging
 import re
+import unicodedata
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
+from itertools import groupby
 from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from hearth.models import SearchOptions, SearchResult
-from hearth.search.language import letter_language
 from hearth.search.snippet_parts import topic_snippet
 from hearth.text.words import STOP, ascii_words, fold, script_words, unspaced
 
@@ -234,6 +236,38 @@ def site_word_match(result: SearchResult, terms: frozenset[str]) -> bool:
     )
 
 
+_CYRILLIC = frozenset("абвгґдеєёжзиіїйклмнопрстуфхцчшщъыьэюя")
+# Urdu and Persian add letters outside this alphabet.
+_ARABIC = frozenset("ءآأؤإئابتثجحخدذرزسشصضطظعغفقكلمنهوىيّةٱ")
+
+
+def letter_language(query: str) -> str | None:
+    letters = {c for c in unicodedata.normalize("NFKC", query).lower() if c.isalpha()}
+    by_script: dict[str, set[str]] = {}
+    for c in letters:
+        script = unicodedata.name(c, "").partition(" ")[0]
+        if script != "LATIN":  # A product name such as Instagram can accompany any script.
+            by_script.setdefault(script, set()).add(c)
+
+    scripts = set(by_script)
+    if scripts == {"CYRILLIC"} and by_script["CYRILLIC"] <= _CYRILLIC:
+        uk = not letters.isdisjoint("їєґ") or set("іи") <= letters
+        ru = not letters.isdisjoint("ыэё")
+        if uk and letters.isdisjoint("ыэъё"):
+            return "uk"
+        if ru and letters.isdisjoint("іїєґ"):
+            return "ru"
+    if scripts == {"ARABIC"} and by_script["ARABIC"] <= _ARABIC:
+        return "ar"
+    # Han alone is shared. Kana or Hangul identifies the accompanying script.
+    if scripts - {"CJK", "IDEOGRAPHIC"} == {"HANGUL"}:
+        return "ko"
+    kana = {"HIRAGANA", "KATAKANA"}
+    if scripts & kana and scripts <= kana | {"CJK", "IDEOGRAPHIC", "KATAKANA-HIRAGANA"}:
+        return "ja"
+    return {"GREEK": "el", "HEBREW": "he"}.get(next(iter(scripts))) if len(scripts) == 1 else None
+
+
 def engine_language(query: str, options: SearchOptions, engine: str = "") -> str | None:
     """Use the caller's locale, keeping the English default on ASCII and Yahoo unfiltered.
 
@@ -267,3 +301,64 @@ def engine_queries(query: str, engines: tuple[str, ...]) -> dict[str, str]:
     """The text each engine is asked for: only duckduckgo web loses the search syntax."""
     plain = plain_words(query) if has_search_syntax(query) else query
     return {e: (plain or query) if e == PLAIN_WORDS_ENGINE else query for e in engines}
+
+
+# Pair the delimiters so a dangling or empty quote cannot consume the next phrase.
+_PAIRS = ('""', "«»", "„“", "“”", "‘’", "「」", "『』")  # noqa: RUF001 - literal quote pairs
+_PHRASE_QUOTES = re.compile("|".join(f"{pair[0]}([^{pair[1]}]*){pair[1]}" for pair in _PAIRS))
+
+
+def has_quoted_pair(text: str) -> bool:
+    return _PHRASE_QUOTES.search(text) is not None
+
+
+def _separator(char: str) -> bool:
+    return char.isspace() or unicodedata.category(char).startswith("P")
+
+
+def _fold_phrase(text: str) -> str:
+    text = fold(text)
+    parts = []
+    end = 0
+    for separator, chars in groupby(text, _separator):
+        part = "".join(chars)
+        start, end = end, end + len(part)
+        # Keep leading/trailing punctuation literal, including the # in a quoted "C#".
+        parts.append(" " if separator and start and end < len(text) else part)
+    return " ".join("".join(parts).split())
+
+
+def phrase_patterns(query: str, *, min_words: int = 1) -> tuple[re.Pattern[str], ...]:
+    texts = []
+    for match in _PHRASE_QUOTES.finditer(query):
+        if match.start() and query[match.start() - 1] == "-":
+            continue
+        text = _fold_phrase("".join(match.groups(default="")))
+        if text:
+            texts.append(text)
+    if (
+        min_words > 1
+        and len({w for text in texts for w in script_words(text, pairs=True)}) < min_words
+    ):
+        return ()
+    phrases = []
+    for phrase in texts:
+        # A continuous Japanese title can contain the exact phrase inside a longer run.
+        left = r"(?<!\w)" if phrase[0].isalnum() and not unspaced(phrase[0]) else ""
+        right = r"(?!\w)" if phrase[-1].isalnum() and not unspaced(phrase[-1]) else ""
+        phrases.append(re.compile(left + re.escape(phrase) + right))
+    return tuple(phrases)
+
+
+def missing_phrase(phrases: Sequence[re.Pattern[str]], title: str, snippet: str, url: str) -> bool:
+    fields = (title, snippet, unquote(url))
+    # Keep literal field matches too, e.g. a query ending in "#" inside a longer title.
+    folded = tuple(_fold_phrase(field) for field in fields) + tuple(fold(field) for field in fields)
+    return any(not any(p.search(field) for field in folded) for p in phrases)
+
+
+def prefer_phrases(query: str, rows: tuple[SearchResult, ...]) -> tuple[SearchResult, ...]:
+    phrases = phrase_patterns(query)
+    if not phrases:
+        return rows
+    return tuple(sorted(rows, key=lambda r: missing_phrase(phrases, r.title, r.snippet, r.url)))

@@ -16,9 +16,8 @@ from hearth.mcp import server as mcp_server
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search.client import SearxngClient
 from hearth.search.health import retry_fact
-from hearth.search.language import letter_language
 from hearth.search.output import render_search
-from hearth.search.parsing import engine_language
+from hearth.search.parsing import engine_language, letter_language
 from hearth.tools.caller import replying
 from hearth.tools.reply import Reply, ReplyCall
 from hearth.tools.requests import SearchRequest

@@ -24,8 +24,7 @@ from hearth.search.health import degraded, note_unfiltered
 from hearth.search.health import status as search_status
 from hearth.search.listing import Listing
 from hearth.search.listing_filters import final_filter_notes
-from hearth.search.parsing import EngineChoiceMismatch, engine_query, routed_options
-from hearth.search.phrases import prefer_phrases
+from hearth.search.parsing import EngineChoiceMismatch, engine_query, prefer_phrases, routed_options
 from hearth.search.ranker import packaged_model
 from hearth.search.topic import listing_word_warning
 from hearth.search.trees import TreeModel
