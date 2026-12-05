@@ -26,7 +26,7 @@ def chrome_executable(path: Path) -> Path | None:
         except FileNotFoundError:
             pass  # A known executable name also works without bundle metadata.
         except (OSError, ValueError, plistlib.InvalidFileException, ExpatError) as exc:
-            log.debug("Cannot read Chrome bundle metadata at %s: %s", path, exc)
+            log.debug("Cannot read Chrome bundle metadata: %s", type(exc).__name__)
         for name in names:
             candidate = macos / name
             # Never let metadata or symlinks select an executable outside the bundle.

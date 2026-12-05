@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -21,6 +21,7 @@ from hearth.engine.video.reader import choose_track, failure, handles
 from hearth.engine.video.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
 from hearth.worker_process import worker_output
 from tests.support.engine_defaults import SchemeGate
+from tests.support.video_workers import fixture_command, stub_watcher
 
 
 @pytest.mark.parametrize(
@@ -128,15 +129,7 @@ async def test_group_signals_only_an_owned_pid_when_watcher_publication_is_late(
         owned = False
         return 0
 
-    async def communicate(_input: bytes) -> tuple[bytes, None]:
-        started.set()
-        await killed.wait()
-        return b"", None
-
-    # ThreadedChildWatcher already did waitpid, but its event-loop callback has not
-    # set Process.returncode. An async transport with this PID has lost ownership.
-    watched = Mock(returncode=None, pid=17, communicate=communicate, wait=AsyncMock())
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=watched))
+    stub_watcher(monkeypatch, started, killed)
 
     def popen(*args: object, stdout: int, **kwargs: object) -> Mock:
         nonlocal peer, owned
@@ -176,27 +169,6 @@ async def test_group_signals_only_an_owned_pid_when_watcher_publication_is_late(
 async def test_group_ends_surviving_helper_after_leader_exits(
     monkeypatch: pytest.MonkeyPatch, *, crash: bool
 ) -> None:
-    # Let the leader exit only once the test knows which real fixture group it owns.
-    helper = (
-        "import os, socket, sys\n"
-        "with socket.create_connection(('127.0.0.1', int(sys.argv[2]))) as s:\n"
-        "    s.sendall(os.getpgrp().to_bytes(8, 'big'))\n"
-        "    if s.recv(1):\n"
-        "        os.write(int(sys.argv[1]), b'x')\n"
-        "        s.recv(1)\n"
-    )
-    leader = (
-        "import os, subprocess, sys\n"
-        "r, w = os.pipe()\n"
-        "stdio = {}\n"
-        "if sys.argv[3] == '9':\n"
-        "    stdio = dict.fromkeys(('stdin', 'stdout', 'stderr'), subprocess.DEVNULL)\n"
-        "args = [sys.executable, '-c', sys.argv[1], str(w), sys.argv[2]]\n"
-        "subprocess.Popen(args, pass_fds=(w,), **stdio)\n"
-        "os.close(w)\n"
-        "os.read(r, 1)\n"
-        "os._exit(int(sys.argv[3]))"
-    )
     verified_group: int | None = None
     killpg = os.killpg
 
@@ -211,15 +183,7 @@ async def test_group_ends_surviving_helper_after_leader_exits(
         server.listen()
         server.setblocking(False)
         task = asyncio.create_task(
-            worker_output(
-                sys.executable,
-                "-c",
-                leader,
-                helper,
-                str(server.getsockname()[1]),
-                "9" if crash else "0",
-                own_group=True,
-            )
+            worker_output(*fixture_command(server.getsockname()[1], crash=crash), own_group=True)
         )
         try:
             async with asyncio.timeout(10):

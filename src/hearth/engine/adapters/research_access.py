@@ -40,5 +40,5 @@ async def ownership_details(
                 await ctx.fetch(filing.endpoint, headers=headers, one_hop=True)
         except (AdapterEndpointError, OSError, httpx.HTTPError, ValueError) as exc:
             logging.getLogger(__name__).info(
-                "SEC ownership detail %s unavailable: %s", filing.accession, type(exc).__name__
+                "SEC ownership detail unavailable: %s", type(exc).__name__
             )

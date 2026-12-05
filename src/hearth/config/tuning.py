@@ -24,4 +24,4 @@ class TuningSection(BaseModel):
 
 @lru_cache(maxsize=256)
 def log_once(warning: str) -> None:
-    logger.warning({"operation": "config", "status": "warning", "detail": warning})
+    logger.warning({"operation": "config", "status": "warning", "detail": "Unknown tuning option"})

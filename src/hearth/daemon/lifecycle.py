@@ -395,9 +395,8 @@ async def _ensure_through_installed_code(installed: str) -> Health:
     try:
         answer = await stale.ask_installed_code()
     except stale.Unanswered as exc:
-        logger.warning(
-            {"operation": "diagnostic", "event": "update_not_followed", "reason": str(exc)}
-        )
+        kind = type(exc.__cause__ or exc).__name__
+        logger.warning({"operation": "diagnostic", "event": "update_not_followed", "reason": kind})
         raise SessionOutdated from exc
     stale.remember(answer)
     health = await _probe_as_outdated()

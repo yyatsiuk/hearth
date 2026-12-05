@@ -139,7 +139,7 @@ def recognise(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
         return None
     result = outcome[0]
     if isinstance(result, OcrFailed):
-        logger.warning("OCR refused a page: %s", result)
+        logger.warning("OCR refused a page: %s", type(result).__name__)
         return ()
     if isinstance(result, BaseException):
         raise result
@@ -167,7 +167,7 @@ def start_warm_up() -> None:
             **child_context(),
         )
     except OSError as exc:
-        logger.warning("Could not start the OCR warm-up: %s", exc)
+        logger.warning("Could not start the OCR warm-up: %s", type(exc).__name__)
 
 
 def _check(timeout_s: float) -> dict[str, object]:
@@ -197,7 +197,7 @@ def sample_check(timeout_s: float) -> tuple[str | None, float]:
         )
         result = json.loads(run.stdout.strip().splitlines()[-1])
     except (subprocess.TimeoutExpired, OSError, ValueError, IndexError) as exc:
-        logger.warning("OCR sample check failed: %s", exc)
+        logger.warning("OCR sample check failed: %s", type(exc).__name__)
         return None, round(time.monotonic() - started, 2)
     text = result.get("text")
     return (str(text) if text is not None else None), float(result.get("seconds", 0))

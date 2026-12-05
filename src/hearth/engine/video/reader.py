@@ -121,19 +121,19 @@ def parse_captions(body: str, ext: str) -> tuple[Cue, ...]:
 
 
 class _Log:
-    """Route yt-dlp's console output to hearth's log instead of the caller's terminal."""
+    """Count console lines by level. The final document carries the classified failure."""
 
     def debug(self, message: str) -> None:
-        log.debug("yt-dlp: %s", message)
+        log.debug("yt-dlp debug output (%d lines)", len(message.splitlines()))
 
     def info(self, message: str) -> None:
-        log.debug("yt-dlp: %s", message)
+        log.debug("yt-dlp info output (%d lines)", len(message.splitlines()))
 
     def warning(self, message: str) -> None:
-        log.info("yt-dlp: %s", message)
+        log.info("yt-dlp warning output (%d lines)", len(message.splitlines()))
 
     def error(self, message: str) -> None:
-        log.info("yt-dlp: %s", message)
+        log.info("yt-dlp error output (%d lines)", len(message.splitlines()))
 
 
 def _params(timeout: float) -> dict[str, Any]:

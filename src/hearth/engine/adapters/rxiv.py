@@ -109,7 +109,7 @@ def _publication(item: Record, body: bytes, options: ScrapeOptions) -> tuple[str
     try:
         data = _Record.model_validate_json(body)
     except ValidationError:
-        log.info("No usable publication record for %s", item.doi)
+        log.info("No usable publication record for %s", item.service)
         return "Publication lookup unavailable.", ""
     for row in data.collection:
         doi = doi_name(row.published_doi)

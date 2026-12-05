@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from hearth.cache.freshness import RECORD_TTL
 from hearth.engine.adapters import official_releases, research_access
 from hearth.engine.adapters.common import document
+from hearth.engine.adapters.official_data import obj
 from hearth.engine.adapters.official_text import FIELD_CHARS, Summary, excerpt
 from hearth.engine.adapters.official_urls import Record
 from hearth.engine.direct.client import RawResource
@@ -87,6 +88,26 @@ def with_price_changes(summary: Summary, raw: RawResource) -> Summary:
     quoted = tuple(dict.fromkeys((latest, available)))
     table = f"[BLS CPI Table 5]({raw.url})"
     return replace(summary, fields=(*summary.fields[:1], table, *quoted, *summary.fields[1:]))
+
+
+def with_source_context(
+    summary: Summary, source: Record, record: Record, first: RawResource
+) -> Summary:
+    if source.kind == "category":
+        summary = replace(
+            summary,
+            fields=(
+                f"CPSC category: {source.key} · [Recall notice]({record.key})",
+                *summary.fields,
+            ),
+        )
+    if record.kind == "forecast":
+        grid = obj(first.body)["properties"]
+        location = grid["relativeLocation"]["properties"]
+        place = f"{location['city']}, {location['state']}"
+        office = f"NWS forecast office {grid['gridId']} · grid {grid['gridX']},{grid['gridY']}"
+        summary = Summary(f"NWS forecast near {place}", (office, *summary.fields), summary.outline)
+    return summary
 
 
 def parse_failure(url: str, record: Record, resource: RawResource, exc: Exception) -> Document:

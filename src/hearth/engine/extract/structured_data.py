@@ -42,4 +42,4 @@ def ld_documents(texts: Iterable[str]) -> Iterator[object]:
         try:
             yield json.loads(text, strict=False)  # raw newlines inside strings are common
         except (ValueError, RecursionError) as exc:
-            log.debug("Ignoring malformed JSON-LD: %s", exc)
+            log.debug("Ignoring malformed JSON-LD: %s", type(exc).__name__)

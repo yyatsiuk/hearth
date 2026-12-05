@@ -21,7 +21,7 @@ from hearth.policy.host_pause import HostCooldown
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.reading.request_budget import dispatch_trace, network_slot
 from hearth.request_context import discovery_file
-from hearth.text.urls import normalize_url
+from hearth.text.urls import log_url_host, normalize_url
 
 __all__ = ["Fetch", "SiteReader", "normal_links", "same_site", "site_url"]
 
@@ -113,8 +113,16 @@ class SiteReader:
         reason = result.pause or (
             f"HTTP {result.status}" if result.status else "no answer (refused or failed)"
         )
+        kind = (
+            "paused" if result.pause else f"http_{result.status}" if result.status else "no_answer"
+        )
         logger.warning(
-            {"operation": "diagnostic", "event": "sitemap_unavailable", "reason": reason}
+            {
+                "operation": "diagnostic",
+                "event": "sitemap_unavailable",
+                "host": log_url_host(url),
+                "reason": kind,
+            }
         )
         return SitemapRead("none", cut=reason)
 

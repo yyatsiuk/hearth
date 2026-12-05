@@ -37,6 +37,36 @@ _FAST_MAJORITY_GRACE_S = 0.30
 _FAST_FOUR_GRACE_S = 0.20
 
 
+# Engine selectors can also come from the caller or a custom SearXNG inventory.
+# Only names in the packaged keep_only list are known diagnostic labels.
+_LOG_ENGINES = frozenset(
+    {
+        *_FAST_ENGINES,
+        "brave",
+        "google",
+        "quark",
+        "360search",
+        "sogou",
+        "baidu",
+        "bing news",
+        "duckduckgo news",
+        "brave.news",
+        "google news",
+        "github",
+        "hackernews",
+        "stackoverflow",
+        "arxiv",
+        "semantic scholar",
+    }
+)
+
+
+def _log_engine(engine: str) -> str | None:
+    if not engine:
+        return None
+    return engine if engine in _LOG_ENGINES else "other"
+
+
 class SearxngBackend:
     """Inventory and engine queries share one HTTP client and one pair of query slots."""
 
@@ -262,7 +292,11 @@ class SearxngBackend:
             if disabled:
                 # Keep the opt-out auditable without logging search terms or result URLs.
                 logger.info(
-                    {"operation": "diagnostic", "event": "search_engine_request", "engine": engine}
+                    {
+                        "operation": "diagnostic",
+                        "event": "search_engine_request",
+                        "engine": _log_engine(engine),
+                    }
                 )
             response = await self._http.get("/search", params=params)
             response.raise_for_status()
@@ -292,7 +326,7 @@ def late_outcome(engine: str, wait_s: float) -> EngineOutcome:
         {
             "operation": "diagnostic",
             "event": "search_engine_late",
-            "engine": engine,
+            "engine": _log_engine(engine),
             "wait_s": round(wait_s, 3),
         }
     )
@@ -304,7 +338,7 @@ def failure_outcome(engine: str, exc: Exception) -> EngineOutcome:
         {
             "operation": "diagnostic",
             "event": "search_backend_failed",
-            "engine": engine or None,
+            "engine": _log_engine(engine),
             "reason": type(exc).__name__,
         }
     )

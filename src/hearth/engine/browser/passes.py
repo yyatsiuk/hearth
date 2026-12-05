@@ -25,9 +25,10 @@ from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 from hearth.config import paths
-from hearth.text.urls import with_https
+from hearth.text.urls import log_host, with_https
 
 log = logging.getLogger(__name__)
+_PASS_ROW = {"operation": "passes"}
 
 # The cookies check vendors set to remember a passed check (Cloudflare, DataDome,
 # PerimeterX). When one is present its expiry is the pass's: the rest only ride along.
@@ -317,7 +318,7 @@ class PassStore:
         )
         with self._locked() as current:
             self._write((*(p for p in current if p.site != site), made))
-        log.info({"operation": "passes", "event": "saved", "site": site, "cookies": len(cookies)})
+        log.info({**_PASS_ROW, "event": "saved", "site": log_host(site), "cookies": len(cookies)})
         return made
 
     def refresh(self, used: Pass, cookies: Iterable[Mapping[str, Any]]) -> Pass | None:
@@ -337,7 +338,7 @@ class PassStore:
             others = tuple(p for p in current if p is not existing)
             if not kept:
                 self._write(others)
-                log.info({"operation": "passes", "event": "emptied", "site": used.site})
+                log.info({**_PASS_ROW, "event": "emptied", "site": log_host(used.site)})
                 return None
             if (
                 _same_cookies(kept, existing.cookies)
@@ -365,7 +366,7 @@ class PassStore:
             if len(kept) == len(current):
                 return False
             self._write(kept)
-        log.info({"operation": "passes", "event": "removed", "site": site})
+        log.info({**_PASS_ROW, "event": "removed", "site": log_host(site)})
         return True
 
     def forget(self, target: str) -> tuple[str, ...]:
@@ -404,9 +405,7 @@ class PassStore:
         except FileNotFoundError:
             return ()
         except OSError as exc:
-            log.warning(
-                {"operation": "passes", "event": "unreadable", "reason": type(exc).__name__}
-            )
+            log.warning({**_PASS_ROW, "event": "unreadable", "reason": type(exc).__name__})
             return ()
         with os.fdopen(descriptor, "rb") as stream:
             info = os.fstat(stream.fileno())
