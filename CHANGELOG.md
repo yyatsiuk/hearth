@@ -12,6 +12,8 @@ minor release ([what stays compatible](README.md#compatibility)).
 
 ### Fixed
 
+- Reads name the other tabs whose content was unavailable and include addresses supplied by
+  their controls.
 - Full and main reads share article datelines with evidence and search. Replies keep
   publication dates on attributed copies. Search excludes those copies when checking dates.
 - Date-filtered search results distinguish a page read without a usable date, a page left
