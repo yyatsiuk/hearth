@@ -3,21 +3,42 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import os
+import select
+import sys
+from collections.abc import AsyncIterator, Buffer, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
+import anyio
+from anyio.abc import ObjectSendStream
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.stdio import _claim_fd, _open_stdin_diversion, stdio_server
+from mcp.shared._stream_protocols import ReadStream, WriteStream
 from mcp.shared.exceptions import MCPError
-from mcp.types import INTERNAL_ERROR, CallToolResult, TextContent, Tool
+from mcp.shared.message import ServerMessageMetadata, SessionMessage
+from mcp.types import (
+    INTERNAL_ERROR,
+    CallToolResult,
+    JSONRPCError,
+    JSONRPCRequest,
+    JSONRPCResponse,
+    RequestId,
+    TextContent,
+    Tool,
+)
 from pydantic import ValidationError
 
 from hearth import __version__
 from hearth.config import Settings
 from hearth.config.daemon_paths import paths
 from hearth.mcp.packaged_catalog import held_tools, packaged_catalog
-from hearth.mcp.session_build import SessionBuild, hold_catalog, install_changed
+from hearth.mcp.session_build import SessionBuild, hold_catalog, install_changed, restart_notice
 from hearth.tools.error_text import SESSION_OUTDATED, incomplete_request
 from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 from hearth.tools.sets import ToolSet, instructions
@@ -38,12 +59,123 @@ async def _after_initialized(
     return result
 
 
+class _Stdin(io.RawIOBase):
+    """The host keeps stdin open until exit. A private pipe wakes the SDK's readline."""
+
+    def __init__(self, wire: BinaryIO, wake: int) -> None:
+        self.wire = wire.fileno()
+        self.poll = select.poll()
+        for fd in (self.wire, wake):
+            self.poll.register(fd, select.POLLIN)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Buffer, /) -> int:
+        if self.wire in dict(self.poll.poll()):
+            return os.readv(self.wire, [buffer])
+        return 0
+
+
+class _Drain(ObjectSendStream[SessionMessage]):
+    def __init__(self, output: WriteStream[SessionMessage], wake: int) -> None:
+        self.output = output
+        self.wake = wake
+        self.notice: str | None = None
+        self._woken = False
+        self.pending: set[RequestId] = set()
+        self.idle = asyncio.Event()
+        self.idle.set()
+
+    async def settled(self, request_id: RequestId) -> None:
+        self.pending.discard(request_id)
+        if not self.pending:
+            self.idle.set()
+            # While an earlier call finishes, a retry on the same pipe can still be answered.
+            if self.notice is not None and not self._woken:
+                os.write(self.wake, b"x")
+                self._woken = True
+
+    async def accept(
+        self,
+        source: ReadStream[SessionMessage | Exception],
+        requests: ObjectSendStream[SessionMessage | Exception],
+    ) -> None:
+        async with requests:
+            async for item in source:
+                if isinstance(item, SessionMessage) and isinstance(item.message, JSONRPCRequest):
+                    request_id = item.message.id
+                    self.pending.add(request_id)
+                    self.idle.clear()
+                    item.metadata = ServerMessageMetadata(
+                        on_request_unanswered=partial(self.settled, request_id)
+                    )
+                await requests.send(item)
+            # SDK dispatch cancels live handlers on EOF. Only publish our synthetic EOF
+            # once each accepted request has sent a response or its caller cancelled it.
+            if self.notice is not None:
+                await self.idle.wait()
+
+    async def send(self, item: SessionMessage) -> None:
+        await self.output.send(item)
+        if (
+            isinstance(item.message, (JSONRPCResponse, JSONRPCError))
+            and item.message.id is not None
+        ):
+            await self.settled(item.message.id)
+
+    async def aclose(self) -> None:
+        await self.output.aclose()
+
+
+@contextmanager
+def _stdin() -> Iterator[tuple[io.TextIOWrapper, int]]:
+    # Retain the SDK's diversion of fd 0 away from the protocol pipe for child processes.
+    wire, restore = _claim_fd(0, sys.stdin, "rb", _open_stdin_diversion)
+    try:
+        read, write = os.pipe()
+        try:
+            with io.TextIOWrapper(
+                io.BufferedReader(_Stdin(wire, read)), encoding="utf-8", errors="replace"
+            ) as lines:
+                yield lines, write
+        finally:
+            os.close(write)
+            os.close(read)
+    finally:
+        if restore is not None:
+            restore()
+
+
+@asynccontextmanager
+async def _draining_stdio() -> AsyncIterator[tuple[ReadStream[SessionMessage | Exception], _Drain]]:
+    with _stdin() as (lines, wake):
+        async with stdio_server(stdin=anyio.wrap_file(lines)) as (source, output):
+            drain = _Drain(output, wake)
+            send, receive = anyio.create_memory_object_stream[SessionMessage | Exception](0)
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(drain.accept, source, send)
+                yield receive, drain
+            # stdio_server joins its writer here, including its last stdout.flush().
+
+
 class _Server(MCPServer[None]):
     # Every tool until `main` selects the connection's set (in-process callers reach all).
     _tool_set: ToolSet = "all"
     _startup_settings: Settings | None = None
     _seen: ToolCatalog | None = None
     _announced: str = ""
+    _drain: _Drain | None = None
+
+    async def run_stdio_async(self) -> None:
+        async with _draining_stdio() as (requests, output):
+            self._drain = output
+            try:
+                await self._lowlevel_server.run(
+                    requests, output, self._lowlevel_server.create_initialization_options()
+                )
+            finally:
+                self._drain = None
 
     def use_tools(self, tool_set: ToolSet, settings: Settings | None = None) -> None:
         self._tool_set = tool_set
@@ -97,13 +229,21 @@ class _Server(MCPServer[None]):
     ) -> CallToolResult:
         # Cancelling one request must not cancel the load shared with the next request.
         state = await asyncio.shield(asyncio.wrap_future(session_build.start()))
-        if state != "outdated":
+        notice = self._drain.notice if self._drain is not None else None
+        if state != "whole" and notice is None:
+            notice = await asyncio.to_thread(restart_notice)
+        if state != "outdated" and notice is None:
             try:
                 return await self._reply(name, arguments)
             except ImportError:
-                if not install_changed():
+                notice = await asyncio.to_thread(restart_notice)
+                if notice is None:
                     raise
-        return CallToolResult(content=[TextContent(type="text", text=_OUTDATED)])
+        message = _OUTDATED
+        if state != "whole" and notice is not None and self._drain is not None:
+            message = notice
+            self._drain.notice = notice
+        return CallToolResult(content=[TextContent(type="text", text=message)])
 
     async def _reply(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         try:

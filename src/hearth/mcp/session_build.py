@@ -26,6 +26,18 @@ def install_changed() -> bool:
     return build_id() != LOADED_BUILD
 
 
+def restart_notice() -> str | None:
+    installed = build_id()
+    if installed == LOADED_BUILD:
+        return None
+    return (
+        f"Hearth was updated after this session started (running {LOADED_BUILD}, installed "
+        f"{installed}) and this server is restarting. Call the tool again, or if Hearth is "
+        "unavailable, reconnect it (Claude Code: /mcp, choose hearth, Reconnect) or start "
+        "a new session."
+    )
+
+
 def hold_catalog(*, retry: bool = False) -> Declarations | None:
     # Data-only edits don't move the build ID. Each reader caches a successful hold.
     failures: list[str] = []

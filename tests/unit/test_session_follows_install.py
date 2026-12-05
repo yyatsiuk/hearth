@@ -248,11 +248,19 @@ async def test_update_between_initialize_and_initialized(
         scrape["inputSchema"]["properties"]["max_chars"]["default"] = 17321
         assert listing["tools"] == expected_tools
         assert "No module named" not in json.dumps(listing)
-        expected = f"Hearth could not complete this request: {SessionOutdated()}"
-        names = {tool["name"] for tool in data["builtins"]} | set(data["optional"])
-        for name in ["library_list", *sorted(names - {"library_list"})]:
-            result = await session.request("tools/call", name=name, arguments={})
-            assert [part["text"] for part in result["content"]] == [expected], name
+        # Pipeline the requests before the first reply retires this stdio process.
+        names = sorted({tool["name"] for tool in data["builtins"]} | set(data["optional"]))
+        ids = set(range(100, 100 + len(names)))
+        for request_id, name in enumerate(names, 100):
+            await session.send("tools/call", id=request_id, params={"name": name, "arguments": {}})
+        messages = set()
+        for _ in names:
+            frame = await session.receive()
+            ids.remove(frame["id"])
+            (part,) = frame["result"]["content"]
+            messages.add(part["text"])
+        assert not ids and len(messages) == 1
+        assert "this server is restarting" in messages.pop()
         run_dir = Path(env["HEARTH_HOME"]) / "run"
         assert not await asyncio.to_thread(lambda: list(run_dir.glob("*.sock")))
 
