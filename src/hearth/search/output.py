@@ -14,6 +14,7 @@ from hearth.output.document import aggregate_document
 from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE
 from hearth.search.health import (
+    EMPTY_LANGUAGE,
     FORM_PARTIAL_PREFIX,
     PARTIAL_PREFIX,
     SLOW_PREFIX,
@@ -21,6 +22,7 @@ from hearth.search.health import (
     coverage_issues,
     engine_choice_note,
 )
+from hearth.search.parsing import phrase_warning
 from hearth.search.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, WINDOW, split
 from hearth.search.topic import OFF_TOPIC
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
@@ -28,6 +30,8 @@ from hearth.tools.caller import arg, notice_budget, words
 
 
 def _health(engine: EngineHealth) -> str:
+    if engine.reason and engine.reason.startswith(EMPTY_LANGUAGE):
+        return ": " + _line(engine.reason.replace("try lang", "try " + arg("lang"), 1))
     if engine.reason == OFF_TOPIC:
         # It answered, with pages about something else (search/topic.py).
         return f": {OFF_TOPIC}"
@@ -203,7 +207,9 @@ def _render(response: SearchResponse, limit: int, seen: History, budget: int | N
     off = engine_choice_note(response)
     if response.failed:
         query = _bounded(_line(response.query), 320)
-        return f"Status: ERROR\n{response.error}\nSearch: {query}" + (
+        note = phrase_warning(response.query, ())
+        warning = f"Warning: {_bounded(note)}\n" if note else ""
+        return f"Status: ERROR\n{response.error}\n{warning}Search: {query}" + (
             f"\nEngine health: {off}" if off else ""
         )
     header = _header(response, budget is not None)
@@ -229,7 +235,11 @@ def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
 def render_batch_search(responses: Sequence[SearchResponse], max_chars_each: int = 6000) -> str:
     """Keep every query's health visible while limiting the whole batch to 60,000 chars."""
     if responses and all(
-        r.failed and not r.disabled_engines and r.error == responses[0].error for r in responses
+        r.failed
+        and not r.disabled_engines
+        and r.error == responses[0].error
+        and not phrase_warning(r.query, ())
+        for r in responses
     ):
         return f"Status: ERROR\n{responses[0].error}"
     seen: History = {}

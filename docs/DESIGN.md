@@ -1190,23 +1190,23 @@ alternates the lists (`search/comparison.py`).
 
 ### Language and scripts
 
-- **Language.** hearth sends SearXNG a `language` with every engine request: the caller's
-  `lang` when given (validated, since SearXNG answers a malformed one with HTTP 400 on every
-  engine), none for an all-ASCII query, and `all` for any other (`search/parsing.py`). Without
-  one, SearXNG's `default_lang: "en"` made Yahoo filter to English pages, and a question in
-  another language came back with pages about one of its words. What each engine does with it
-  (SearXNG's engine code): Yahoo filters by the code for the 31 languages it knows (any other,
-  `all` included, is no filter) and a region picks a regional host; Yandex sends `lang` for ten
-  codes; Swisscows maps it to a locale; DuckDuckGo and Naver send none.
+- **Language.** An explicit `lang` goes to every engine. Otherwise ASCII uses the engine default and non-ASCII uses `all`,
+  except that DuckDuckGo Web receives a locale through Accept-Language when the letters support one.
+  Ukrainian requires ї, є or ґ, or both і and и. Russian requires two distinct letters from ы, э, ё and ъ. Conflicting letters, Belarusian ў and lone ъ or і leave the locale undecided.
+  Greek, Hebrew, Hangul, Kana (including words with ー) and Arabic text containing ة also supply a locale. Han alone and Urdu- or Persian-specific letters do not.
+  An empty general engine suggests setting `lang` only when these rules recognize a locale and the caller left it unset.
+  Yahoo uses a recognized language to filter results and a region to select a regional host. Under the English default
+  it returned pages about one word of a multilingual query. Its `all` setting leaves the language unfiltered.
+  Yandex sends `lang` for ten codes. Swisscows maps the code to a locale.
 - **Words in every script** (`text/words.py`). A word is letters, digits and marks in any
   script; scripts written without spaces give overlapping character pairs; Latin, Greek and
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.
-- **Off-topic engines** (`search/topic.py`). An engine none of whose results shares a topic word
-  with the query, while another engine's do, is `off-topic for this query`; pages only such engines listed are left out
-  (shared pages stay), with a count and a next step when under three remain. Topic words are four
-  NFD base letters or more, or a character pair; a five-letter prefix or a transliterated address
-  counts. No list of sites or languages; `evals/tools/multilingual_search.py` measures it.
+- **Off-topic engines** (`search/topic.py`). An engine qualifies when any one of its listings shares a topic word with the query.
+  If no engine qualifies, all lists stay.
+  Stems use up to five letters of a topic word (at least four NFD base letters or a character pair). Transliterated URL words count.
+  Pages unique to an unsupported list are omitted when another list qualifies.
+  Complete quoted phrases, folded across punctuation in the title, snippet or URL, precede partial matches. Curly single quotes require a multiword phrase bounded by whole words. Both tiers keep their existing order. A reply with no complete match names the quoted phrases in a warning.
 
 ### Deep search
 

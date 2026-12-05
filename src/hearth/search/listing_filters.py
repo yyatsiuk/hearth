@@ -9,7 +9,13 @@ from locale import locale_alias
 from urllib.parse import urlsplit
 
 from hearth.models import Document, SearchOptions, SearchResponse, SearchResult, TimeRange
-from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
+from hearth.search.parsing import (
+    SiteFilter,
+    phrase_patterns,
+    site_content_words,
+    site_filter,
+    site_word_match,
+)
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, split
 from hearth.temporal import search_dates, stated_period
 
@@ -120,13 +126,16 @@ def window_notes(
     window: TimeRange,
     *,
     today: date | None = None,
+    query: str = "",
 ) -> tuple[str, ...]:
     """Count the final reply, including any dated publisher record added after search."""
     end = today or datetime.now(UTC).date()
     labels = [split(r.snippet).window.partition(";")[0].removesuffix(".") for r in shown]
     undated, unread, failed = (labels.count(label) for label in (UNDATED, UNREAD, FAILED))
     inside = len(shown) - undated - unread - failed
-    notes = _window_notes(inside, undated, outside, window_start(window, end), end)
+    # A quoted match can precede a dated partial match. Only describe the actual order.
+    follows = not undated or not phrase_patterns(query) or "" not in labels[labels.index(UNDATED) :]
+    notes = _window_notes(inside, undated, outside, window_start(window, end), end, follows=follows)
     if unread:
         noun = "page was" if unread == 1 else "pages were"
         notes.append(f"{unread} {noun} not read within the search limits.")
@@ -146,7 +155,9 @@ def _unconfirmed(result: SearchResult, label: str, start: date, end: date) -> Se
     return result.model_copy(update={"snippet": snippet, "engine_date": None})
 
 
-def _window_notes(inside: int, unconfirmed: int, outside: int, start: date, end: date) -> list[str]:
+def _window_notes(
+    inside: int, unconfirmed: int, outside: int, start: date, end: date, *, follows: bool
+) -> list[str]:
     span = f"{start} to {end} UTC"
     notes = []
     if inside:
@@ -155,7 +166,7 @@ def _window_notes(inside: int, unconfirmed: int, outside: int, start: date, end:
     if unconfirmed:
         one = unconfirmed == 1
         text = "1 result could not be dated" if one else f"{unconfirmed} results could not be dated"
-        if inside:
+        if inside and follows:
             text += f" and {'follows' if one else 'follow'} {'it' if inside == 1 else 'them'}"
         notes.append(text + ".")
     if outside:
@@ -175,7 +186,7 @@ def final_filter_notes(response: SearchResponse, options: SearchOptions) -> Sear
             0,
             0,
         )
-        notes = window_notes(response.results, dropped, window, today=day)
+        notes = window_notes(response.results, dropped, window, today=day, query=response.query)
         warnings = response.warnings
         response = response.model_copy(
             update={"warnings": (*warnings[:position], *notes, *warnings[position:])}
