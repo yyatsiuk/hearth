@@ -665,7 +665,13 @@ def distill(
     links = _links(snapshot.root, base)
     # Choose content only after hidden and noncontent subtrees have been removed.
     product = product_identity(snapshot)
-    panels = reading_panels(snapshot.root, include_images=include_images, product=bool(product))
+    panels = reading_panels(
+        snapshot.root,
+        base=base,
+        page=snapshot.final_url,
+        include_images=include_images,
+        product=bool(product),
+    )
     root, removed = _visible_tree(
         snapshot.root,
         _VisibleContext(
@@ -715,6 +721,7 @@ def distill(
     warnings: tuple[str, ...] = (
         ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
     )
+    warnings += panels.tab_warnings
     if notice := panels.warning(empty_sections):
         warnings += (notice,)
     if include_selections:

@@ -13,6 +13,8 @@ minor release ([what stays compatible](README.md#compatibility)).
 ### Fixed
 
 - DuckDuckGo Web receives the language indicated by a query’s letters. An empty general search engine suggests setting `lang` when the query’s letters identify a language.
+- Reads name the other tabs whose content was unavailable and include addresses supplied by
+  their controls.
 - Full and main reads share article datelines with evidence and search. Replies keep
   publication dates on attributed copies. Search excludes those copies when checking dates.
 - Date-filtered search results distinguish a page read without a usable date, a page left
