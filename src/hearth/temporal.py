@@ -10,6 +10,7 @@ from hearth.models import Document, SearchResult
 from hearth.text.article_datelines import PageDatelines, page_date_text
 from hearth.text.dates import When, month_number, on_read_day, parse_when, plausible
 from hearth.text.page_date_context import (
+    UPDATE_LABEL,
     article_heading,
     byline_author,
     byline_matches_day,
@@ -50,7 +51,7 @@ _YEAR_ENDED = re.compile(rf"\b(?:fiscal )?year ended\s+({_NAMED}|{_ISO})\b", re.
 _LABEL = re.compile(
     r"^(?:(?P<effective>effective(?:\s+(?:date|from|on))?|valid\s+(?:from|for))"
     r"|(?P<published>(?:first )?published(?: on)?|publication date)"
-    r"|(?P<updated>(?:(?:page )?last )?(?:updated|revised|modified|reviewed)(?: on)?))"
+    rf"|(?P<updated>{UPDATE_LABEL}(?: on)?))"
     r"(?:\s*[:·-]\s*|\s+)",
     re.I,
 )
@@ -288,15 +289,17 @@ def page_timestamp(doc: Document, key: str) -> When | None:
         root = address.path in ("", "/") and not (address.query or address.fragment)
     except ValueError:
         root = False
+    update = key == "modified_time"
+    read_day = on_read_day(when, doc.fetched_at)
+    if update and read_day and _DATELINES.body_confirms_revision(doc, when.day):
+        return when
     if root and navigation_sections(doc.markdown):
         return None
-    if (key != "modified_time" and not root) or not on_read_day(when, doc.fetched_at):
+    if (not update and not root) or not read_day:
         return when
     return (
         when
-        if byline_matches_day(
-            doc, when.day, _OPENING_CHARS, _calendar, update=key == "modified_time"
-        )
+        if byline_matches_day(doc, when.day, _OPENING_CHARS, _calendar, update=update)
         else None
     )
 
@@ -333,7 +336,7 @@ def _document_dates(
                 kind == "Updated"
                 and kind not in stated_kinds
                 and period
-                # A read-day HTML revision already has an independent article byline.
+                # A read-day HTML revision already has independent backing in the article.
                 and not (doc.content_type == "html" and on_read_day(when, doc.fetched_at))
                 and _later_text_date(doc.markdown, period.last, doc.fetched_at.date())
             ):
