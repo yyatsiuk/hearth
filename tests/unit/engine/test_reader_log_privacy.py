@@ -95,6 +95,36 @@ def test_rxiv_publication_omits_record_identifier(caplog: pytest.LogCaptureFixtu
 @pytest.mark.parametrize(
     ("detail", "label"),
     [
+        pytest.param(
+            "Page.goto: Timeout 30000ms exceeded.\n"
+            '  - navigating to "https://x.test/net::ERR_CONNECTION_RESET"',
+            "Error",
+            id="call-log-url",
+        ),
+        pytest.param(
+            "Page.goto: net::ERR_NAME_NOT_RESOLVED at https://x.test/net::ERR_CONNECTION_RESET",
+            "Error net::ERR_NAME_NOT_RESOLVED",
+            id="code-before-url",
+        ),
+        pytest.param(
+            "Page.goto: navigation failed at https://x.test/net::ERR_CONNECTION_RESET",
+            "Error",
+            id="code-only-in-url",
+        ),
+        pytest.param(
+            "Page.goto: net::ERR_NAME_NOT_RESOLVED at https://x.test/",
+            "Error net::ERR_NAME_NOT_RESOLVED",
+            id="prefixed-code",
+        ),
+        pytest.param(
+            "net::ERR_CONNECTION_RESET", "Error net::ERR_CONNECTION_RESET", id="bare-code"
+        ),
+        pytest.param("Page.goto: net::ERR_CONNECTION_RESET in text", "Error", id="wrong-suffix"),
+        pytest.param(
+            "Page.goto: net::ERR_PRIVATE_LOOKUP at https://x.test/net::ERR_CONNECTION_RESET",
+            "Error",
+            id="unknown-code-before-url",
+        ),
         (
             "net::ERR_NAME_NOT_RESOLVED at https://docs.example/private",
             "Error net::ERR_NAME_NOT_RESOLVED",

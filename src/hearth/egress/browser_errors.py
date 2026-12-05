@@ -6,7 +6,9 @@ from playwright.async_api import Error
 
 # Chromium 158.0.8127.108, net/base/net_error_list.h. Playwright also quotes
 # arbitrary page text and URLs: a token-shaped string alone is not a network error code.
-_NET_ERROR = re.compile(r"\bnet::ERR_([A-Z][A-Z_0-9]*)\b")
+# Match the leading error, optionally prefixed by the Playwright operation.
+# A URL or a later Call log line can quote a genuine code for an unrelated failure.
+_NET_ERROR = re.compile(r"(?:[\w.]+: )?net::ERR_([A-Z][A-Z_0-9]*)(?= at |[\r\n]|\Z)")
 _CODES = frozenset(
     """
 IO_PENDING FAILED ABORTED INVALID_ARGUMENT INVALID_HANDLE FILE_NOT_FOUND TIMED_OUT
@@ -91,7 +93,7 @@ BLOB_DEREFERENCED_WHILE_BUILDING BLOB_REFERENCED_BLOB_BROKEN BLOB_REFERENCED_FIL
 def browser_error_label(error: BaseException) -> str:
     label = type(error).__name__
     if isinstance(error, Error):
-        for token in _NET_ERROR.finditer(error.message):
-            if token[1] in _CODES:
-                return f"{label} {token[0]}"
+        token = _NET_ERROR.match(error.message)
+        if token and token[1] in _CODES:
+            return f"{label} net::ERR_{token[1]}"
     return label
