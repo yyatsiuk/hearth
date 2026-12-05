@@ -18,7 +18,7 @@ from hearth.search.parsing import (
 )
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, mixed_dates, split
 from hearth.temporal import StatedPeriod, page_timestamp, search_dates, stated_period
-from hearth.text.dates import parse_when
+from hearth.text.dates import on_read_day, parse_when
 
 
 def window_start(window: TimeRange, today: date) -> date:
@@ -97,7 +97,15 @@ def page_window(doc: Document | None, start: date, end: date) -> tuple[str, Stat
     inside = [v for v in dates if start <= v.period.first and v.period.last <= end]
     outside = [v for v in dates if v.period.last < start or v.period.first > end]
     if len(outside) == len(dates):
-        return "outside", None
+        # A read-day HTML stamp can be a real revision. Keep the result when that
+        # stamp falls in the window, without presenting it as a confirmed page date.
+        possible_revision = (
+            doc.content_type == "html"
+            and (stamp := parse_when(doc.meta.get("modified_time", "")))
+            and on_read_day(stamp, doc.fetched_at)
+            and start <= date.fromisoformat(stamp.day) <= end
+        )
+        return (UNDATED if possible_revision else "outside"), None
     if len(inside) == len(dates):
         return "inside", dates[0]
     if inside and outside:

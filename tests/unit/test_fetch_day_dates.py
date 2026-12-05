@@ -61,11 +61,18 @@ def test_read_stamp_never_dates_the_read(mode: Mode, signal: str) -> None:
     "stamp",
     ["2026-04-10", "2026-04-10T00:00:00", "2026-04-09T05:00:00-07:00", "2026-04-09T23:59:00Z"],
 )
-def test_unconfirmed_stamp_cannot_veto_the_only_known_publication(stamp: str) -> None:
+def test_unconfirmed_revision_keeps_an_older_publication_in_search(stamp: str) -> None:
     assert not document_dates(reading("Release archive", modified_time=stamp))
     doc = reading(f"Published: {OLD}", modified_time=stamp)
-    assert page_window(doc, DAY, DAY) == ("outside", None)
-    assert [d.label for d in document_dates(doc)] == [f"Published: {OLD}"]
+    kept, dropped = restrict_time(
+        (SearchResult(url=URL, title="Dispatch"),), "week", {URL: doc}, today=DAY
+    )
+    assert dropped == 0
+    assert kept[0].snippet == "Time window: date not confirmed on the page."
+    header = render_header(doc)
+    assert f"Published: {OLD}" in header and "Updated:" not in header
+    # Once the read day also lies outside the search window, both dates agree.
+    assert page_window(doc, date(2026, 5, 1), date(2026, 5, 7)) == ("outside", None)
 
 
 @pytest.mark.parametrize("start", [date(2026, 4, 3), DAY])
@@ -212,8 +219,8 @@ def test_site_clock_above_navigation_is_not_an_article_byline() -> None:
 def test_full_window_uses_the_main_views_modification_witness() -> None:
     main = reading("Published: 2025-02-03", modified_time="2026-04-10")
     full = main.model_copy(update={"markdown": "# Dispatch\nApril 10, 2026\n" + main.markdown})
-    assert page_window(main, DAY, DAY) == ("outside", None)
-    assert page_window(with_main_dates(full, main), DAY, DAY) == ("outside", None)
+    assert page_window(main, DAY, DAY) == (UNDATED, None)
+    assert page_window(with_main_dates(full, main), DAY, DAY) == (UNDATED, None)
 
 
 def test_a_fenced_navigation_example_does_not_make_an_article_a_directory() -> None:
