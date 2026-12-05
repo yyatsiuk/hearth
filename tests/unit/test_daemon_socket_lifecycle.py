@@ -263,7 +263,7 @@ async def test_failed_start_kills_reaps_and_cleans_socket_without_masking_error(
 
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     monkeypatch.setattr(lifecycle, "probe_health", unhealthy)
-    monkeypatch.setattr(lifecycle, "unlink_owned", lambda *args: events.append("unlink"))
+    monkeypatch.setattr(lifecycle.sockets, "release_listener", lambda *args: events.append("unlink"))
     with (
         socket.socket(socket.AF_UNIX) as listener,
         pytest.raises(lifecycle.DaemonUnavailable, match="original startup failure"),
@@ -304,7 +304,7 @@ async def test_stop_waits_for_old_browser_after_socket_replacement(tmp_path, mon
     layout.lock.parent.mkdir(parents=True, exist_ok=True)
     receipt = layout.lock.with_suffix(".shutdown")
 
-    async def health() -> Health:
+    async def health(*args: object) -> Health:
         return Health(version=__version__, build_id="b", pid=123)
 
     with ExitStack() as old:

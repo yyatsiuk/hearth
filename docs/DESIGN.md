@@ -1079,11 +1079,11 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 
 ## 9. Daemon
 
-- `hearthd` serves FastAPI over `~/.hearth/run/hearthd-<hash8>.sock` (mode 0600). A home too
+- `hearthd` serves FastAPI over the shared `~/.hearth/run/hearthd.sock` (mode 0600). A home too
   deep for a Unix socket path keeps only the socket in a user-owned `/tmp/hearth-<uid>/`.
-- A client that cannot connect takes a lock file, starts the daemon detached and waits for
+- A starter takes the home lock and passes it to the detached daemon through exit. It waits for
   `/v1/health`, which carries the code version, build and policy identity (section 7, Daemon
-  identity). It exits after 30 idle minutes; nothing runs when nothing is used.
+  identity). It drains on socket loss or after 30 idle minutes.
 - `/v1/reply/tools/{name}` returns finished text and the CLI failure flag. `/v1/reply/catalog/{tool_set}`
   returns definitions. The raw routes, models and health reply stay compatible. A legacy MCP peer can get
   one restart reminder from a raw scrape, batch or batch-search reply.

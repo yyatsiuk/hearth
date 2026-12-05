@@ -188,8 +188,8 @@ prohibited packages and imports, and personal paths in tracked files.
 - **The search engine list:** measure before changing `searxng/settings.yml`. Start a
   throwaway SearXNG on another port and run `evals/tools/search_eval.py --engines ...`;
   write the measurement into the settings comment.
-- **Trying a change by hand:** `uv run hearth scrape <url>` in your worktree starts that
-  worktree's own daemon and Chrome. Run `uv run hearth daemon stop` when you finish.
+- **Trying a change by hand:** `uv run hearth scrape <url>` with a temporary `HEARTH_HOME` starts a daemon
+  for that home. Use the same home for `uv run hearth daemon stop` when you finish.
 
 ## Traps
 

@@ -24,9 +24,9 @@ from hearth import __version__
 from hearth.config import PolicyIdentity, Settings
 from hearth.config.child import child_context
 from hearth.config.private_files import private_file_opener
-from hearth.daemon import shutdown_receipt, stale
+from hearth.daemon import shutdown_receipt, sockets, stale
 from hearth.daemon.build import LOADED_BUILD, build_id
-from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity, unlink_owned
+from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity
 from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
 from hearth.egress.http import BoundedTransport
 from hearth.tools.error_text import SESSION_OUTDATED
@@ -69,9 +69,14 @@ def lifecycle_action(
 
 
 async def probe_health(socket: Path | None = None) -> Health | None:
-    transport = BoundedTransport(
-        httpx.AsyncHTTPTransport(uds=str(socket or paths().socket), verify=False)
-    )
+    if socket is None:
+        health = await probe_health(paths().socket)
+        if health is None:
+            for address, _ in await asyncio.to_thread(sockets.legacy_slots):
+                if health := await probe_health(address):
+                    return health
+        return health
+    transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(socket), verify=False))
     async with httpx.AsyncClient(
         transport=transport, base_url="http://hearth", timeout=1
     ) as client:
@@ -107,16 +112,18 @@ def _private_directory(path: Path) -> None:
     path.chmod(0o700)
 
 
-def _prepare_lock() -> int:
+def _prepare_lock(lock: Path | None = None) -> int:
     layout = paths()
-    for directory in dict.fromkeys((layout.lock.parent, layout.socket.parent)):
+    for directory in dict.fromkeys(
+        (layout.lock.parent, layout.socket.parent, layout.install_socket.parent)
+    ):
         _private_directory(directory)
-    return os.open(layout.lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    return os.open(lock or layout.lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
 
 
 @asynccontextmanager
-async def _startup_lock() -> AsyncIterator[None]:
-    descriptor = await asyncio.to_thread(_prepare_lock)
+async def _startup_lock(lock: Path | None = None) -> AsyncIterator[None]:
+    descriptor = _prepare_lock(lock)
     deadline = time.monotonic() + 15
     try:
         while True:
@@ -135,7 +142,7 @@ async def _startup_lock() -> AsyncIterator[None]:
         os.close(descriptor)
 
 
-def _spawn(binding: Binding | None = None) -> subprocess.Popen[bytes]:
+def _spawn(binding: Binding | None = None, owners: tuple[int, ...] = ()) -> subprocess.Popen[bytes]:
     layout = paths()
     layout.stderr_file.parent.mkdir(parents=True, exist_ok=True)
     context = child_context()
@@ -144,6 +151,9 @@ def _spawn(binding: Binding | None = None) -> subprocess.Popen[bytes]:
         descriptors = (binding.listener.fileno(),)
         context["env"]["HEARTH_LISTENER_FD"] = str(descriptors[0])
         context["env"]["HEARTH_LISTENER_ID"] = ":".join(str(n) for n in binding.identity)
+    if owners:
+        context["env"]["HEARTH_OWNER_FDS"] = ",".join(map(str, owners))
+        descriptors += owners
     with open(layout.stderr_file, "wb", opener=private_file_opener) as log:
         process = subprocess.Popen(  # noqa: S603 - local interpreter and owned data directory
             [sys.executable, "-P", "-m", "hearth.daemon", "--home", str(layout.home)],
@@ -183,34 +193,58 @@ def _startup_error() -> str:
     return f"Daemon failed to start. Check {paths().log_file}"
 
 
+type _StopReceipt = tuple[Path, sockets.Identity | None, BinaryIO | None]
+
+
 async def _request_shutdown(
     expected_pid: int | None, headers: dict[str, str], files: ExitStack
-) -> tuple[tuple[int, int], BinaryIO | None] | None:
+) -> _StopReceipt | None:
     async with _startup_lock():
-        identity = await asyncio.to_thread(socket_identity, paths().socket)
+        layout = paths()
+        receipt = await _shutdown_at(layout.socket, layout.lock, expected_pid, headers, files)
+        if receipt is None:
+            for address, lock in await asyncio.to_thread(sockets.legacy_slots):
+                # An older install coordinates its probe, shutdown and unlink on this lock.
+                async with _startup_lock(lock):
+                    receipt = await _shutdown_at(address, lock, expected_pid, headers, files)
+                if receipt is not None:
+                    break
+        if receipt is None and expected_pid is None and sockets.owner_active():
+            # Uvicorn already closed the listener. Follow this generation through
+            # browser teardown, even if its shared address has also been unlinked.
+            draining = shutdown_receipt.follow(files, layout.lock.with_suffix(".shutdown"), None)
+            if draining is None:
+                raise DaemonBusy("The daemon still owns this home but has no shutdown receipt")
+            return layout.socket, None, draining
+        return receipt
+
+
+async def _shutdown_at(
+    address: Path, lock: Path, expected_pid: int | None, headers: dict[str, str], files: ExitStack
+) -> _StopReceipt | None:
+    identity = socket_identity(address)
+    if identity is None:
+        return None
+    try:
+        health = await probe_health(address)
+        if health is None or (expected_pid is not None and health.pid != expected_pid):
+            return None
+    except DaemonBusy:
+        if expected_pid is not None:
+            return None  # Another starter may have replaced the old owner already.
+    receipt = shutdown_receipt.follow(files, lock.with_suffix(".shutdown"), identity)
+    transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(address), verify=False))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://hearth", timeout=10
+    ) as client:
         try:
-            health = await probe_health()
-            if health is None or (expected_pid is not None and health.pid != expected_pid):
-                return None
-        except DaemonBusy:
-            if expected_pid is not None:
-                return None  # Another starter may have replaced the old owner already.
-        receipt = shutdown_receipt.follow(files, paths().lock.with_suffix(".shutdown"), identity)
-        transport = BoundedTransport(
-            httpx.AsyncHTTPTransport(uds=str(paths().socket), verify=False)
-        )
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://hearth", timeout=10
-        ) as client:
-            try:
-                response = await client.post("/v1/shutdown", headers=headers)
-                if response.headers.get(REFUSED_HEADER) == "1":
-                    # The daemon is the judge of who may stop it (hearth.daemon.stopping).
-                    raise DaemonUnavailable("The running daemon refused to be replaced")
-                response.raise_for_status()
-            except httpx.HTTPError as exc:
-                raise DaemonUnavailable(f"Daemon shutdown failed: {type(exc).__name__}") from exc
-        return (identity, receipt) if identity is not None else None
+            response = await client.post("/v1/shutdown", headers=headers)
+            if response.headers.get(REFUSED_HEADER) == "1":
+                raise DaemonUnavailable("The running daemon refused to be replaced")
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise DaemonUnavailable(f"Daemon shutdown failed: {type(exc).__name__}") from exc
+    return address, identity, receipt
 
 
 async def stop_daemon(*, expected_pid: int | None = None) -> bool:
@@ -228,7 +262,7 @@ async def _stop(expected_pid: int | None, headers: dict[str, str]) -> bool:
         answer = await _request_shutdown(expected_pid, headers, files)
         if answer is None:
             return False
-        identity, receipt = answer
+        address, identity, receipt = answer
         # A concurrent caller can remove the old socket while Uvicorn drains requests.
         # Only the old daemon can acknowledge that its browser teardown actually finished.
         deadline = time.monotonic() + 45
@@ -239,7 +273,9 @@ async def _stop(expected_pid: int | None, headers: dict[str, str]) -> bool:
                 if status == b"!":
                     raise DaemonUnavailable("Daemon could not verify browser shutdown")
                 finished = status == b"+"
-            if finished and await asyncio.to_thread(socket_identity, paths().socket) != identity:
+            if finished and (
+                identity is None or await asyncio.to_thread(socket_identity, address) != identity
+            ):
                 return True
             await asyncio.sleep(0.05)
         raise DaemonUnavailable("Daemon did not finish shutdown within 45 seconds")
@@ -260,6 +296,8 @@ async def _await_started(
             except DaemonBusy:
                 health = None
             if health is not None:
+                if health.pid != process.pid:
+                    raise DaemonUnavailable("Another daemon answered during startup")
                 if (health.build_id, health.version) != (expected, __version__):
                     raise DaemonUnavailable("Package changed during startup; retry the request")
                 if expected_policy is not None and (
@@ -297,7 +335,7 @@ async def _cleanup_failed_start(process: subprocess.Popen[bytes], binding: Bindi
         )
     finally:
         async with _startup_lock():
-            await asyncio.to_thread(unlink_owned, paths().socket, binding.identity)
+            await asyncio.to_thread(sockets.release_listener, binding.identity)
 
 
 # A daemon that accepts the health request and answers late is alive and busy. Under heavy
@@ -329,6 +367,7 @@ async def _ensure_once() -> Health:
 async def _ensure_running(
     expected: str, expected_policy: tuple[PolicyIdentity, ...], expected_policy_hash: str
 ) -> Health:
+    drain_deadline = time.monotonic() + 45
     while True:
         health = await probe_health()
         if (
@@ -342,7 +381,7 @@ async def _ensure_running(
         async with _startup_lock():
             health = await probe_health()
             action = lifecycle_action(
-                await asyncio.to_thread(paths().socket.exists),
+                await asyncio.to_thread(os.path.lexists, paths().socket),
                 health,
                 expected,
                 __version__,
@@ -353,18 +392,13 @@ async def _ensure_running(
                 assert health is not None
                 return health
             if action != "replace":
-                if action == "remove_stale":
-                    await asyncio.to_thread(paths().socket.unlink, missing_ok=True)
-                # Listen under the lock before spawning. Other clients can connect while
-                # this child initializes, and the child never waits on its parent's lock.
-                binding = await asyncio.to_thread(bind_listener)
                 try:
-                    process = await asyncio.to_thread(_spawn, binding)
-                except BaseException:
-                    await asyncio.to_thread(unlink_owned, paths().socket, binding.identity)
-                    raise
-                finally:
-                    binding.listener.close()
+                    process, binding = await _start_in_home(remove_stale=action == "remove_stale")
+                except sockets.HomeOccupied:
+                    if time.monotonic() >= drain_deadline:
+                        raise
+                    # The exiting daemon needs the startup lock for its final unlink.
+                    process = None
         if action == "replace":
             assert health is not None
             # Old owner needs the lock to unlink.
@@ -374,10 +408,34 @@ async def _ensure_running(
                     expected, expected_policy_hash, identity_token(expected_policy)
                 ),
             )
+        elif process is None:
+            await asyncio.sleep(0.1)
         else:
             return await _await_started(
                 process, expected, binding, expected_policy, expected_policy_hash
             )
+
+
+async def _start_in_home(*, remove_stale: bool) -> tuple[subprocess.Popen[bytes], Binding]:
+    # No await between binding the socket and handing the descriptors to the child:
+    # cancellation must not leave a background spawn racing with socket cleanup.
+    with sockets.claim_home() as owner, sockets.legacy_start_locks() as foreign:
+        if await asyncio.to_thread(sockets.previous_process_alive):
+            raise sockets.HomeOccupied("A previous daemon is still using this home")
+        if remove_stale:
+            paths().socket.unlink(missing_ok=True)
+        # A crashed daemon can leave its install address behind. We have checked
+        # for a live legacy owner as well as acquiring the modern lifetime lock.
+        if paths().install_socket.is_socket():
+            paths().install_socket.unlink()
+        binding = bind_listener()
+        try:
+            return _spawn(binding, (owner, *foreign)), binding
+        except BaseException:
+            sockets.release_listener(binding.identity)
+            raise
+        finally:
+            binding.listener.close()
 
 
 async def _ensure_through_installed_code(installed: str) -> Health:

@@ -1,0 +1,249 @@
+"""A home keeps one browser owner across installs, socket loss and slow shutdown."""
+
+import asyncio
+import fcntl
+import os
+import shutil
+import socket
+import sys
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from fastapi import FastAPI
+
+import hearth
+from hearth.config import daemon_paths
+from hearth.daemon import __main__ as daemon_main
+from hearth.daemon import lifecycle, processes, shutdown_receipt
+from hearth.daemon.sockets import socket_identity
+
+
+def test_install_paths_and_home_aliases_find_one_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / ("long-name" * 14)
+    home.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(home)
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    first = daemon_paths.paths()
+    monkeypatch.setattr(daemon_paths, "package_directory", lambda: tmp_path / "other-install")
+    monkeypatch.setenv("HEARTH_HOME", str(alias))
+    second = daemon_paths.paths()
+    assert first.socket == second.socket
+    assert first.lock.resolve() == second.lock.resolve()
+
+
+@pytest.mark.parametrize("missing", [False, True], ids=["refused", "missing"])
+async def test_unreachable_owner_keeps_its_slot_while_draining(monkeypatch, missing) -> None:
+    layout = daemon_paths.paths()
+    layout.lock.parent.mkdir(parents=True)
+    if not missing:
+        layout.socket.touch()
+    before = socket_identity(layout.socket)
+    reached = asyncio.Event()
+
+    async def no_listener(*args):
+        reached.set()
+        return None
+
+    def forbidden(*args):
+        pytest.fail("a second child was started while the previous owner held the home")
+
+    monkeypatch.setattr(lifecycle, "probe_health", no_listener)
+    monkeypatch.setattr(lifecycle, "_spawn", forbidden)
+    with layout.lock.with_suffix(".owner").open("wb") as owner:
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        task = asyncio.create_task(lifecycle.ensure_running())
+        try:
+            await asyncio.wait_for(reached.wait(), 2)
+            await asyncio.sleep(0.2)
+            if task.done():
+                task.result()
+            assert socket_identity(layout.socket) == before
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["removed", "rebound"])
+async def test_listener_loss_drains_and_keeps_other_listener(monkeypatch, replace) -> None:
+    layout = daemon_paths.paths()
+    finished = []
+    with socket.socket(socket.AF_UNIX) as other:
+
+        class Server:
+            def __init__(self, config):
+                self.should_exit = False
+
+            async def serve(self, sockets):
+                await asyncio.sleep(0.1)
+                assert not self.should_exit
+                layout.socket.unlink()
+                if replace:
+                    other.bind(str(layout.socket))
+                    other.listen()
+                async with asyncio.timeout(3):
+                    while not self.should_exit:  # noqa: ASYNC110 - Uvicorn polls this flag
+                        await asyncio.sleep(0.02)
+
+        monkeypatch.setattr(daemon_main, "create_app", lambda *args: FastAPI())
+        monkeypatch.setattr(daemon_main.uvicorn, "Server", Server)
+        monkeypatch.setattr(daemon_main.BrowserShutdown, "finish", lambda self: finished.append(1))
+        await daemon_main.serve()
+        assert finished == [1]
+        assert layout.socket.exists() == replace
+
+
+async def test_pre_update_launcher_cannot_serve_without_home_ownership(monkeypatch) -> None:
+    with socket.socket(socket.AF_UNIX) as listener:
+        monkeypatch.setattr(
+            daemon_main, "inherited_listener", lambda: daemon_main.Binding(listener, (3, 7))
+        )
+        with pytest.raises(RuntimeError, match="Package changed"):
+            await daemon_main.serve()
+
+
+async def test_concurrent_installs_share_one_daemon(tmp_path: Path) -> None:
+    source = Path(hearth.__file__).parent
+    copy = tmp_path / "second"
+    shutil.copytree(source, copy / "hearth", ignore=shutil.ignore_patterns("__pycache__"))
+
+    async def client(install: Path, action: str) -> bytes:
+        script = """
+import asyncio
+import sys
+import psutil
+from hearth.daemon.lifecycle import ensure_running, probe_health, stop_daemon
+
+if sys.argv[1] == "start":
+    print(asyncio.run(ensure_running()).pid)
+else:
+    health = asyncio.run(probe_health())
+    if health:
+        daemon = psutil.Process(health.pid)
+        asyncio.run(stop_daemon())
+        daemon.wait(5)
+"""
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-P",
+            "-c",
+            script,
+            action,
+            env={**os.environ, "PYTHONPATH": str(install)},
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await asyncio.wait_for(proc.communicate(), 20)
+        assert proc.returncode == 0, err.decode()
+        return out.strip()
+
+    foreign = daemon_paths.paths().install_lock.with_name("hearthd-12345678.lock")
+    foreign.parent.mkdir(parents=True)
+    foreign.touch()
+    try:
+        first, second = await asyncio.gather(client(source.parent, "start"), client(copy, "start"))
+        assert first == second
+        with foreign.open("rb") as lock, pytest.raises(BlockingIOError):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        await client(source.parent, "stop")
+        await client(copy, "stop")
+
+
+async def test_startup_does_not_credit_a_different_pid(monkeypatch) -> None:
+    process = Mock(pid=40)
+    health = lifecycle.Health(version=hearth.__version__, build_id="installed", pid=41)
+    monkeypatch.setattr(lifecycle, "probe_health", AsyncMock(return_value=health))
+    cleanup = AsyncMock()
+    monkeypatch.setattr(lifecycle, "_cleanup_failed_start", cleanup)
+    with socket.socket(socket.AF_UNIX) as listener:
+        binding = daemon_main.Binding(listener, (1, 2))
+        with pytest.raises(lifecycle.DaemonUnavailable):
+            await lifecycle._await_started(process, "installed", binding)
+        cleanup.assert_awaited_once_with(process, binding)
+
+
+def test_legacy_launch_cannot_lose_a_bound_listener_or_a_start_lock() -> None:
+    layout = daemon_paths.paths()
+    layout.lock.parent.mkdir(parents=True)
+    with layout.install_lock.open("wb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with pytest.raises(lifecycle.sockets.HomeOccupied), lifecycle.sockets.legacy_start_locks():
+            pytest.fail("entered during an older launch")
+    with socket.socket(socket.AF_UNIX) as old:
+        old.bind(str(layout.install_socket))
+        old.listen()
+        with pytest.raises(lifecycle.sockets.HomeOccupied), lifecycle.sockets.legacy_start_locks():
+            pytest.fail("entered while the older listener was serving")
+        assert layout.install_socket.is_socket()
+
+
+def test_legacy_profile_marker_survives_socket_loss_without_matching_reused_pid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile = tmp_path / "chrome/hearthd-example"
+    profile.mkdir(parents=True)
+    marker = profile / "hearth-owner.json"
+    marker.write_text('{"pid": 12345}')
+    process = Mock()
+    process.cmdline.return_value = ["python", "-m", "hearth.daemon"]
+    process.status.return_value = "running"
+    process.create_time.return_value = marker.stat().st_mtime - 1
+    monkeypatch.setattr(processes.psutil, "Process", lambda pid: process)
+    assert processes.marked_daemon_homes(tmp_path)
+    process.create_time.return_value += 2
+    assert not processes.marked_daemon_homes(tmp_path)
+
+
+async def test_explicit_stop_waits_for_draining_owner_with_no_listener() -> None:
+    layout = daemon_paths.paths()
+    layout.lock.parent.mkdir(parents=True)
+    with lifecycle.sockets.claim_home(), ExitStack() as daemon:
+        daemon.enter_context(shutdown_receipt.publish(layout.lock.with_suffix(".shutdown"), (1, 2)))
+        stop = asyncio.create_task(lifecycle.stop_daemon())
+        try:
+            await asyncio.sleep(0.1)
+            assert not stop.done()
+            daemon.close()
+            assert await asyncio.wait_for(stop, 2)
+        finally:
+            stop.cancel()
+            await asyncio.gather(stop, return_exceptions=True)
+
+
+def test_unseen_legacy_install_with_a_live_listener_retires_the_owner() -> None:
+    layout = daemon_paths.paths()
+    other = layout.model_copy(update={"install_id": "11111111"})
+    layout.lock.parent.mkdir(parents=True)
+    other.install_lock.touch()
+    with socket.socket(socket.AF_UNIX) as mine, socket.socket(socket.AF_UNIX) as legacy:
+        mine.bind(str(layout.socket))
+        identity = socket_identity(layout.socket)
+        assert identity
+        assert lifecycle.sockets.still_serving(layout.socket, identity)
+        legacy.bind(str(other.install_socket))
+        legacy.listen()
+        assert not lifecycle.sockets.still_serving(layout.socket, identity)
+        legacy.close()
+        assert lifecycle.sockets.still_serving(layout.socket, identity)
+
+
+def test_legacy_lookup_uses_the_path_spelling_recorded_by_the_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / ("long-name" * 14)
+    home.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(home)
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    layout = daemon_paths.paths()
+    layout.lock.parent.mkdir(parents=True)
+    layout.install_lock.touch()
+    monkeypatch.setattr(processes, "marked_daemon_homes", lambda _: (alias,))
+    original = layout.model_copy(update={"home": alias})
+    assert original.install_socket != layout.install_socket
+    assert (original.install_socket, layout.install_lock) in lifecycle.sockets.legacy_slots()

@@ -15,7 +15,7 @@ class Ended(ValueError):
 
 
 def _file() -> Path:
-    return paths().lock.with_suffix(".browser-lease")
+    return paths().install_lock.with_suffix(".browser-lease")
 
 
 def remember(token: str) -> float:
@@ -52,11 +52,11 @@ def forget() -> None:
 
 
 def cli_paused() -> bool:
-    return paths().lock.with_suffix(".browser-paused").exists()
+    return paths().install_lock.with_suffix(".browser-paused").exists()
 
 
 def set_cli_pause(paused: bool) -> None:
-    path = paths().lock.with_suffix(".browser-paused")
+    path = paths().install_lock.with_suffix(".browser-paused")
     if paused:
         path.touch(mode=0o600)
     else:
