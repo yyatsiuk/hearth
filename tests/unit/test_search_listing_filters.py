@@ -51,7 +51,7 @@ async def test_window_uses_page_dates_and_counts_undated_and_old_pages(deep: boo
     rows[1]["content"] = f"Published: {today}\nPage dates: Updated: {today}"
     engine = FakeEngine(
         {
-            old: page(old, text="Published: January 6, 2010\n\nUpdated: " + today),
+            old: page(old, text="Published: January 6, 2010\n\nUpdated: January 6, 2011"),
             undated: page(undated),
             event: page(event, text="# Hearing schedule\n\n## " + today),
             recent: page(recent).model_copy(update={"meta": {"published_time": today}}),
