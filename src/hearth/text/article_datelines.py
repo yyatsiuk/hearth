@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
 from hearth.text.dates import EARLIEST_YEAR, month_number, parse_when
-from hearth.text.period_text import LabelledPeriods, chronological
+from hearth.text.period_text import HISTORY_LINK, LabelledPeriods, chronological
 
 if TYPE_CHECKING:
     from hearth.models import Document
@@ -79,7 +79,7 @@ def _unmark(raw: str) -> tuple[str, bool]:
 
 
 def date_fields(
-    title: str, markdown: str, *, standalone_links: bool = True
+    title: str, markdown: str, *, standalone_links: bool = True, page_footer: bool = False
 ) -> Iterator[tuple[int, str, bool]]:
     """Examples and quotations cannot date the article; other stories can only contradict it."""
     yield -1, _unmark(title)[0], True
@@ -99,7 +99,10 @@ def date_fields(
             continue
         line = raw.lstrip()
         if boundary := _BOUNDARY.fullmatch(line):
-            if standalone_links or not boundary["link"]:
+            section = (boundary["heading"] or boundary["plain"] or "").strip(" *:")
+            if (standalone_links or not boundary["link"]) and not (
+                page_footer and re.fullmatch(_RELATED, section, re.I)
+            ):
                 hidden = _section(boundary, hidden, replies=True)
         elif _REPLIES.fullmatch(line):
             hidden = 7
@@ -118,14 +121,6 @@ _PAPER = re.compile(
     r"\n\s*Published:",
     re.M,
 )
-_HISTORY = re.compile(r"\[(?:publication|revision|version) history\]\(([^\s()]+)\)", re.I)
-_REVIEW = re.compile(r"^Last updated \d{4}-\d{2}-\d{2} UTC\.$", re.I)
-_LICENSE = re.compile(r"\bcontent of this (?:page|article) is licensed\b", re.I)
-
-
-def _self_link(target: str, doc: Document) -> bool:
-    address, _, fragment = target.partition("#")
-    return bool(fragment) and address in {"", doc.final_url, doc.url}
 
 
 def credited_description(doc: Document, summary: str, name: str) -> bool:
@@ -167,15 +162,7 @@ def record_opening(doc: Document, opening: str) -> str:
 
     # Remove only author links in bibliographic fields so preceding cards retain their dates.
     opening = _BOOK.sub(book, opening)
-    opening = _PAPER.sub(paper, opening)
-    return _HISTORY.sub(
-        lambda m: (
-            "History"
-            if _self_link(m[1], doc) and m.start() == opening.rfind("\n", 0, m.start()) + 1
-            else m[0]
-        ),
-        opening,
-    )
+    return _PAPER.sub(paper, opening)
 
 
 def _own_download(line: str, doc: Document) -> bool:
@@ -202,13 +189,8 @@ def owned_edge_lines(
         if item.end() < len(text) and text[item.end()] != "\n":
             break
         line = item[0]
-        link = _HISTORY.search(line)
-        if (
-            line.startswith("Published:")
-            and link
-            and link.end() == len(line)
-            and _self_link(link[1], doc)
-        ):
+        link = HISTORY_LINK.search(line)
+        if line.startswith("Published:") and link and link.end() == len(line):
             found[item.start()] = line[: link.start()].rstrip()
         # A later date in advisory prose cannot overrule a pair of labelled fields
         # agreeing independently with both publication and modification metadata.
@@ -219,13 +201,6 @@ def owned_edge_lines(
             and corroborates(head[index - 1][0], "Published", "published_time")
         ):
             found[item.start()] = line
-    tail = list(lines.finditer(text, max(0, len(text) - edge)))
-    if (
-        len(tail) >= 2
-        and _REVIEW.fullmatch(tail[-1][0])
-        and (_LICENSE.search(tail[-2][0]) or tail[-2][0].casefold() == "was this page helpful?")
-    ):
-        found[tail[-1].start()] = tail[-1][0]
     return found
 
 
@@ -304,22 +279,31 @@ class PageDatelines(LabelledPeriods):
         parts = page_break.split(doc.markdown[:pdf_chars], maxsplit=2)
         return parts[1] if len(parts) > 1 else parts[0]
 
-    def owned_fields(self, doc: Document) -> tuple[StatedPeriod, ...]:
+    def owned_fields(
+        self, doc: Document, footer: tuple[int, str] | None
+    ) -> tuple[StatedPeriod, ...]:
         def corroborates(line: str, kind: str, key: str) -> bool:
             if not line or not (meta := parse_when(doc.meta.get(key, ""))):
                 return False
             stated = self.labelled(line, complete=True)
             return bool(stated and stated.kind == kind and stated.period.label == meta.day)
 
-        fields = owned_edge_lines(doc, self.limits[0], corroborates)
-        if not fields:
-            return ()
-        # Quoted examples in the surrounding record cannot supply its publication date.
-        return tuple(
-            stated
-            for pos, _, own in date_fields("", doc.markdown, standalone_links=False)
-            if own and pos in fields and (stated := self.labelled(fields[pos], complete=True))
-        )
+        def read(fields: dict[int, str], *, footer: bool = False) -> Iterator[StatedPeriod]:
+            if fields:
+                for pos, _, own in date_fields(
+                    "", doc.markdown, standalone_links=False, page_footer=footer
+                ):
+                    if (
+                        own
+                        and pos in fields
+                        and (stated := self.labelled(fields[pos], complete=True))
+                    ):
+                        yield stated
+
+        opening = owned_edge_lines(doc, self.limits[0], corroborates)
+        # A verified page footer can follow related links, but examples and other
+        # records still cannot supply its date.
+        return (*read(opening), *read({footer[0]: footer[1]} if footer else {}, footer=True))
 
     def byline_revision(self, doc: Document) -> Document:
         """Two dates in a byline can disambiguate the calendar day of a near-midnight revision."""

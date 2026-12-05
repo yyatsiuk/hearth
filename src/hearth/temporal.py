@@ -12,7 +12,7 @@ from hearth.text.dates import month_number, parse_when, plausible
 from hearth.text.period_text import Period as Period  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import RequestPeriod as RequestPeriod  # noqa: PLC0414 - public temporal type
 from hearth.text.period_text import StatedPeriod as StatedPeriod  # noqa: PLC0414 - public temporal type
-from hearth.text.period_text import saved_dates, year_first
+from hearth.text.period_text import date_context, saved_dates, year_first
 
 _YEAR = r"(?:19|20)[0-9]{2}"
 _MONTH = (
@@ -206,13 +206,20 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
         dates := saved_dates(saved)
     ) is not None:
         return dates
+    footer = None
+    if doc.content_type == "html":
+        text, footer = date_context(
+            doc.markdown, _OPENING_CHARS, doc.title or "", (doc.url, doc.final_url)
+        )
+        if text != doc.markdown:
+            doc = doc.model_copy(update={"markdown": text})
     doc = _DATELINES.byline_revision(doc)
     original = doc
     if doc.content_type == "html":
         own = page_date_text(doc, _OPENING_CHARS)
         if own != doc.markdown:
             doc = doc.model_copy(update={"markdown": own})
-    dates = _document_dates(doc, original)
+    dates = _document_dates(doc, original, footer)
     if any(d.kind == "Published" for d in dates) or not (day := permalink_day(doc.final_url)):
         return _DATELINES.with_marked_dates(original, dates)
     # Some articles put the byline just outside the main text. Require the article
@@ -275,7 +282,9 @@ def _closing_dates(markdown: str) -> dict[str, StatedPeriod]:
     return found
 
 
-def _document_dates(doc: Document, original: Document) -> tuple[StatedPeriod, ...]:
+def _document_dates(
+    doc: Document, original: Document, footer: tuple[int, str] | None
+) -> tuple[StatedPeriod, ...]:
     """The page's own labelled dates, then trusted metadata for what the page does not state.
 
     A date the page states wins over metadata that differs from it by more than a day:
@@ -291,7 +300,7 @@ def _document_dates(doc: Document, original: Document) -> tuple[StatedPeriod, ..
         for kind, stated in _closing_dates(doc.markdown).items():
             found.setdefault(kind, stated)
     if doc.content_type == "html":
-        for stated in _DATELINES.owned_fields(original):
+        for stated in _DATELINES.owned_fields(original, footer):
             found.setdefault(stated.kind, stated)
     stated_kinds = set(found)
     for key, kind in (("published_time", "Published"), ("modified_time", "Updated")):

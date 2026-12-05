@@ -81,6 +81,7 @@ def test_book_publication_after_author_credits() -> None:
     assert labels(page("## [Another book](/other)\n" + body.partition("\n")[2])) == []
     assert labels(page("# Library\n" + body, "Library")) == []
     assert labels(page(body.replace("ISBN:", "Inventory:"))) == []
+    assert labels(page(body.replace("## Guide", "## Guide: 2nd edition"))) == []
     assert labels(page(body.replace("## Guide", "## GuideDecember 2009"))) == [
         "Published: 2009-12-17"
     ]
@@ -197,3 +198,153 @@ def test_evidence_preserves_a_release_posts_corroborated_byline() -> None:
     )
     assert labels(doc) == ["Published: 2026-09-11"]
     assert _dates(doc, SearchResult(title="Guide", url=address), None)[1] == "2026-09-11"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "## Advisory A\n[Revision history](#a)\nUpdated: 2026-03-01\n"
+        "## Advisory B\n[Version history](#b)\nUpdated: 2026-04-01",
+        "## Advisory A\nPublished: 2026-03-01 [Publication History](#v1)\n"
+        "## Advisory B\nPublished: 2026-04-01 [Publication History](#v2)",
+        f"## Advisory A\nPublished: 2026-03-01 [Publication History]({URL}#v1)",
+        "## Other record\n[Revision history](#history)\nUpdated: 2026-03-01",
+        "[Version history](#v1)\nUpdated: 2026-03-01\n[Revision history](#v2)",
+        "[Revision history](#history)\nUpdated: 2026-03-01\n## Entry B\nPublished: 2026-04-01",
+        "[Entry A](/a)\nPublished: 2026-03-01 [Publication History](#v1)\n"
+        "[Entry B](/b)\nPublished: 2026-04-01",
+        "Published: 2026-02-01\n[Publication history](#history)\nPublished: 2026-03-01",
+        "## Entry A\nPublished: 2026-03-01 [Publication history](#a)\n"
+        "## Entry B\nUpdated: 2026-04-01",
+    ],
+)
+def test_history_on_an_index_cannot_date_the_page(body: str) -> None:
+    doc = page("# Advisories\n" + body, "Advisories")
+    assert labels(doc) == [d.label for d in search_dates(doc)] == []
+    assert _dates(doc, SearchResult(title="Advisories", url=URL), None) == ("", "", "")
+
+
+_LINKS = "\n".join(f"- [Guide {n}](/part-{n})" for n in range(5))
+
+
+@pytest.mark.parametrize(
+    ("boundary", "line", "expected"),
+    [
+        ("---\nWas this article helpful?", "Published: November 4, 2026", "Published"),
+        ("---", "Updated 2026-11-04", "Updated"),
+        ("Was this page helpful?", "Last updated November 4, 2026", "Updated"),
+        ("***", "Last modified: 4 November 2026", "Updated"),
+        ("Was this helpful?", "Last reviewed 2026-11-04", "Updated"),
+    ],
+)
+def test_undated_link_list_ends_before_page_dateline(
+    boundary: str, line: str, expected: str
+) -> None:
+    doc = page(f"# Guide\n## Learn more\n{_LINKS}\n{boundary}\n{line}")
+    assert labels(doc) == [expected + ": 2026-11-04"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _LINKS + "\nLast updated: November 4, 2026",
+        "- [Other](/other)\nPublished: 2026-03-01\n" + _LINKS + "\n---\nUpdated: 2026-11-04",
+        "- [Other](/other) · March 1, 2026\n" + _LINKS + "\n---\nUpdated: 2026-11-04",
+        "## Sidebar\n" + _LINKS + "\n---\nPublished: November 4, 2026",
+        _LINKS + "\n---\nSite last updated November 4, 2026",
+        _LINKS + "\n---\n> Published: November 4, 2026",
+        "- [A](/a) · 2026-01-01\n- [B](/b) · 2026-02-01\n---\nUpdated: 2026-11-04",
+        "## Sidebar\n- Further information\n---\nUpdated: 2026-11-04",
+        _LINKS + "\n---\nEffective: 2026-11-04",
+    ],
+    ids=[
+        "card-grid",
+        "dated-items",
+        "inline-item-date",
+        "sidebar",
+        "site-wide",
+        "quotation",
+        "dated-grid",
+        "plain-sidebar",
+        "effective",
+    ],
+)
+def test_card_or_sidebar_footer_does_not_date_the_page(body: str) -> None:
+    assert not document_dates(page("# Guide\n" + body))
+
+
+@pytest.mark.parametrize(
+    ("body", "description"),
+    [
+        ("A report.\nOther text.\n[Team](/team)", "A report. Made by Team."),
+        ("A report.\n[Team](/team)", "Another report. A report. Made by Team."),
+    ],
+    ids=["credit-position", "description-prefix"],
+)
+def test_description_credit_must_identify_the_opening_byline(body: str, description: str) -> None:
+    assert not labels(page("# Guide\n" + body + "\nUpdated: 2026-04-01", description=description))
+
+
+def test_notice_sizing_keeps_a_stated_date() -> None:
+    doc = page("# Guide\nPublished: November 4, 2026")
+    with notice_budget():
+        assert labels(doc) == ["Published: 2026-11-04"]
+
+
+def test_only_the_last_list_precedes_the_document_footer() -> None:
+    body = "- [Archive](/old) · 2025-03-01\n\nFurther reading:\n" + _LINKS
+    assert labels(page(body + "\n---\nPublished: November 4, 2026")) == ["Published: 2026-11-04"]
+
+
+def test_dated_standalone_links_do_not_establish_a_footer() -> None:
+    body = "[Other](/other)\nPublished: 2025-03-01\n[More](/more)\n"
+    assert labels(page(body + "Was this article helpful?\nUpdated: 2026-11-04")) == []
+
+
+def test_footer_date_after_a_new_link_belongs_to_the_link() -> None:
+    body = _LINKS + "\nWas this page helpful?\n- [License](/license)\nUpdated: 2026-11-04"
+    assert not labels(page(body))
+
+
+def test_an_incidental_history_reference_does_not_remove_a_page_field() -> None:
+    doc = page("## Publication details\nUpdated: 2026-06-20\nSee [version history](#versions).")
+    assert labels(doc) == ["Updated: 2026-06-20"]
+
+
+def test_a_sibling_record_without_a_date_cannot_share_a_history_link() -> None:
+    body = "# Guide\n[Revision history](#revisions)\nUpdated: 2026-03-01\n# Second guide\nSummary"
+    assert not labels(page(body))
+
+
+def test_an_undated_related_list_can_end_at_a_page_footer() -> None:
+    body = "# Guide\n## Related articles\n" + _LINKS + "\n---\nPublished: 4 November 2026"
+    assert labels(page(body)) == ["Published: 2026-11-04"]
+
+
+def test_feedback_inside_a_linked_story_cannot_date_the_parent() -> None:
+    body = "# Guide\n## [Other story](/story)\n" + _LINKS + "\n---\nPublished: 4 November 2026"
+    assert not labels(page(body))
+
+
+def test_two_linked_records_with_different_field_labels_are_still_two_records() -> None:
+    body = "# Guide\n[A](/a)\nPublished: 2026-03-01 [Publication history](#v1)\n"
+    doc = page(body + "[B](/b)\nUpdated: 2026-04-01")
+    assert not labels(doc)
+
+
+def test_page_dateline_can_precede_closing_prose_but_must_follow_the_last_list() -> None:
+    body = "# Guide\n" + _LINKS + "\n---\nPublished: November 4, 2026\n"
+    assert labels(page(body + "Copyright 2026.")) == ["Published: 2026-11-04"]
+    assert not labels(page(body + "- [Another record](/more)"))
+
+
+def test_numeric_dates_on_list_items_also_disqualify_a_footer() -> None:
+    body = "- [Bulletin](/other) · 03/07/2026\n" + _LINKS + "\n---\nPublished: November 4, 2026"
+    assert not labels(page(body))
+
+
+@pytest.mark.parametrize("address", ["", URL])
+def test_a_fragment_naming_a_linked_record_cannot_date_its_index(address: str) -> None:
+    body = "# Guide\n[Advisory A](/advisories/entry-a)\n"
+    doc = page(body + f"Published: 2026-03-01 [Publication history]({address}#entry-a)")
+    assert not labels(doc)
