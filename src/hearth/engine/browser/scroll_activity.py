@@ -9,6 +9,7 @@ from playwright.async_api import Page, Request, Response
 # Data that a page callback may render after a delay arrives in these responses. Scripts and
 # stylesheets apply when they load, so any text they add is observed as growth instead.
 _DATA_TYPES = frozenset({"document", "xhr", "fetch"})
+GROWTH_QUIET_S = 0.6
 
 
 def carries_data(request: Request, response: Response) -> bool:
@@ -73,6 +74,14 @@ class ScrollActivity:
                 self.request_finished_at = time.monotonic()
 
     @property
+    def pending_data(self) -> bool:
+        """A scroll-triggered request can still deliver data to the page."""
+        return any(
+            request.resource_type in _DATA_TYPES and request.method != "HEAD"
+            for request in self.requests - self.empty
+        )
+
+    @property
     def inert(self) -> bool:
         """The page made no request and changed no text or height while it was scrolled."""
         return not self.stirred
@@ -102,5 +111,5 @@ class ScrollActivity:
             bool(self.requests)
             or response_pending
             or section_pending
-            or (self.active and now - self.quiet_since < 0.6)
+            or (self.active and now - self.quiet_since < GROWTH_QUIET_S)
         )
