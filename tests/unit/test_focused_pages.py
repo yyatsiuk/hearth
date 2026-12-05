@@ -37,14 +37,14 @@ def _doc(url: str, markdown: str) -> Document:
 
 def test_column_labels_written_as_lines_are_not_label_value_pairs() -> None:
     # The four consecutive labels are columns. Treating them as pairs loses the times below.
-    query = "[private text removed]"
+    query = "status date origin destination scheduled estimated departure arrival"
     text = select(_flight("ZQV1", "Thursday 26-Nov-2026 07:24AM GMT"), query, 8000).text
     assert "07:24AM GMT" in text and "08:00PM EST" in text
 
 
 def test_a_second_page_is_not_emptied_by_short_lines_the_first_one_shared() -> None:
     # The pages share airport names and labels, but each flight has its own arrival time.
-    query = "[private text removed]"
+    query = "status date origin destination scheduled estimated departure arrival"
     reply = render_batch(
         [
             _doc("https://example.com/ZQV1", _flight("ZQV1", "Thursday 07:24AM GMT")),

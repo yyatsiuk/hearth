@@ -176,7 +176,7 @@ def test_a_kind_of_value_the_page_never_states_is_said_once() -> None:
     # A dated event can list the doors time, the price, both, or neither.
     tips = "\n\n".join(f"### Tip {n}\n\nArrive early for event {n}." for n in range(80))
     page = f"# Quill Lantern Revue\n\nComes to Vellwick Hall on Friday, December 11.\n\n{tips}"
-    excerpt = select(page, "[private text removed]", 1500)
+    excerpt = select(page, "doors time show price tickets from", 1500)
     assert excerpt.absent.endswith("does not contain a price or a clock time.")
     assert select(page + "\n\nDoors open at 7:00pm.", "doors time", 1500).absent == ""
 

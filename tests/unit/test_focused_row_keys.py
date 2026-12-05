@@ -64,6 +64,6 @@ def test_an_answer_row_under_a_question_header_is_kept_by_its_date() -> None:
         "| --- | --- |\n|  | Effective January 1, 2026, the minimum wage is $16.90 per hour "
         f"for all employers. |\n{answers}\n\nDecember 2025"
     )
-    excerpt = select(page, "[private text removed]", 30_000)
+    excerpt = select(page, "effective January 1 2026 minimum wage per hour", 30_000)
     assert "$16.90 per hour" in excerpt.text and "Answer 5" not in excerpt.text
     assert len(excerpt.text) < 1000

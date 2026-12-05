@@ -16,7 +16,7 @@ def _holdings(count: int) -> str:
 
 def test_a_counted_request_keeps_the_first_rows_of_the_table_it_names() -> None:
     # "Top 10" names a count of rows, whereas "holding 10" below names a single row.
-    excerpt = select(_holdings(25), "[private text removed]", 30_000)
+    excerpt = select(_holdings(25), "weight percent as of date top 10 holdings", 30_000)
     assert "| 1 | SYM1 |" in excerpt.text and "| 10 | SYM10 |" in excerpt.text
     assert "SYM11 " not in excerpt.text and excerpt.omitted_rows == 15
     assert "Updated Oct 31, 2026" in excerpt.text and "sector" not in excerpt.text
@@ -75,7 +75,7 @@ def test_a_matching_label_or_heading_keeps_the_short_values_below_it() -> None:
         f"5:40 pm\n\n#### Contact\n\n(844) 555-0100\n\n#### Clinic hours\n\n{hours}\n\n"
         f"## Frequently asked questions\n\n{faq}"
     )
-    text = select(page, "[private text removed]", 1200).text
+    text = select(page, "wait time next available hours open today", 1200).text
     assert "1:00 pm\n\n1:20 pm\n\n4:40 pm\n\nEvening (PDT)\n\n5:00 pm\n\n5:40 pm" in text
     assert "Monday\n\n8 a.m. - 12 a.m." in text and "Friday\n\n8 a.m. - 12 a.m." in text
 

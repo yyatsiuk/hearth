@@ -14,6 +14,6 @@ def test_each_day_the_question_names_keeps_its_section() -> None:
         "## Sunday, Nov. 29\n\n**[Orchestra.](https://e.com/o)** A rock opera in two shows."
         "\n\n- 3 and 7:30 p.m.\n\n- Tickets start at $64\n\n" + embed
     )
-    text = select(page, "[private text removed]", 1500).text
+    text = select(page, "free admission Saturday Nov. 28 Sunday Nov. 29", 1500).text
     assert "Lanterns at Dusk" in text and "Orchestra." in text
     assert "3 and 7:30 p.m." in text
