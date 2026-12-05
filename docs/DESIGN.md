@@ -1098,9 +1098,9 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   the Chrome lock, which covers only launches, context setup and teardown; under heavy local
   load (`tests/support/daemon_load.py`) health had waited on that lock past the client's
   one-second limit.
-- Pages share the browser tab pool. Within a batch a host gets one pending first navigation
-  inside Chrome while its other pages queue outside the pool; the host gate still controls
-  dispatch. Timeout replies show reader wait, host wait and time in transfers or navigation.
+- Pages share the browser tab pool. Within a batch a host gets one pending first navigation.
+  Deep search can prepare several tabs per host, leaving one for a different host when the pool has more than one.
+  The host gate controls dispatch. Timeout replies show reader wait, host wait and time in transfers or navigation.
 - `/v1/batch` has 120 seconds from receipt, queueing included; each page keeps its own read
   budget. At the deadline unfinished reads are cancelled, finished documents kept, and each
   outstanding URL marked timed out or unstarted (an unstarted page that shared its host with

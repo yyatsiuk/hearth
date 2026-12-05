@@ -1,9 +1,10 @@
-"""Keep batch navigations queued for one host outside the shared Chrome pool."""
+"""Keep navigations queued for one host outside the shared Chrome pool."""
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
+from weakref import WeakValueDictionary
 
 from hearth.policy.host_order import Waiter, bypasses, next_turn
 from hearth.reading.request_budget import current_budget
@@ -25,11 +26,23 @@ class _Host:
 class BrowserQueue:
     def __init__(self) -> None:
         self._hosts: dict[str, _Host] = {}
+        self._rooms: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
+
+    @asynccontextmanager
+    async def tab_room(self, host: str, max_tabs: int) -> AsyncIterator[None]:
+        """A host can prepare several pages while leaving room for a different host."""
+        slots = self._rooms.get(host)
+        if slots is None:
+            slots = self._rooms[host] = asyncio.Semaphore(max(1, max_tabs - 1))
+        budget = current_budget.get()
+        async with AsyncExitStack() as stack:
+            with budget.reader_queue() if budget else nullcontext():
+                await stack.enter_async_context(slots)
+            yield
 
     @asynccontextmanager
     async def turn(self, host: str) -> AsyncIterator[Callable[[], None]]:
-        # One page can wait inside Chrome for its first host admission. Once that page
-        # has a network slot, the next may start setting up, even while the site replies.
+        # The holder releases its turn once the next page may start setting up.
         # Pages of one evidence call take turns in rank order, and a better-ranked page sets
         # up beside a lower-ranked one of its call that holds the turn (host_order.py).
         state = self._hosts.setdefault(host, _Host())

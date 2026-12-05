@@ -17,9 +17,11 @@ from hearth.engine.result import ScrapeResult
 from hearth.engine.router import Engine
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission
+from hearth.reading.request_budget import RequestBudget
 from hearth.request_context import host_place
 from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
+from tests.unit.engine.test_single_queue_budget import Clock
 from tests.unit.test_host_order import Place
 
 URL = "https://api.example.test/v1/measurements"
@@ -49,6 +51,37 @@ async def test_extensionless_api_json_uses_direct_reader(monkeypatch: pytest.Mon
         result = await engine.scrape(URL, ScrapeOptions(fresh=True, fallback=False))
     assert result.ok and result.tier == "direct"
     assert result.content_type == "json" and result.markdown == '{"latest":42}'
+
+
+async def test_one_tab_pool_can_still_serve_a_search() -> None:
+    queue = BrowserQueue()
+    async with asyncio.timeout(1), queue.tab_room("paced.test", 1):
+        pass
+
+
+async def test_tab_permit_granted_at_deadline_returns_to_waiting_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = Clock(monkeypatch)
+    queue = BrowserQueue()
+
+    async def next_tab() -> None:
+        async with queue.tab_room("paced.test", 3):
+            pass
+
+    async with queue.tab_room("paced.test", 3):
+        async with RequestBudget(10, exclude_queue=False, wall_deadline=clock.now + 1):
+            clock.now += 1
+            with pytest.raises(TimeoutError):
+                await next_tab()
+        next_read = asyncio.create_task(next_tab())
+        try:
+            await asyncio.sleep(0)
+            assert next_read.done()
+            await next_read
+        finally:
+            next_read.cancel()
+            await asyncio.gather(next_read, return_exceptions=True)
 
 
 async def test_batch_navigation_wait_is_local_to_host() -> None:

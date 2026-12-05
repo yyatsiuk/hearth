@@ -2,7 +2,8 @@
 
 import asyncio
 import time
-from contextlib import nullcontext
+from collections.abc import AsyncIterator
+from contextlib import ExitStack, asynccontextmanager, nullcontext
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -11,13 +12,17 @@ from playwright.async_api import BrowserContext, Page
 from hearth.config import BrowserSettings, Settings
 from hearth.engine import Engine
 from hearth.engine.browser import reader as reader_module
+from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.page_read import OpenPage
 from hearth.engine.challenge import controller
 from hearth.engine.result import ScrapeResult
 from hearth.models import ScrapeOptions
+from hearth.raw_resource import RawResource
+from hearth.request_context import glance, host_place, original_public, request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import page
 from tests.unit.engine.test_browser_operation_cleanup import _kept_browser
+from tests.unit.test_host_order import Place
 from tests.unit.test_one_budget import wall
 
 URL = "https://example.test/article"
@@ -116,3 +121,87 @@ async def test_reader_shares_the_engines_constructor_dependencies() -> None:
         assert reader._passes is engine.passes
         assert reader._gate is engine.gate
         assert reader._settings is engine.settings
+
+
+async def test_crowded_search_host_leaves_a_tab_for_another_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chrome = ChromeManager(BrowserSettings(max_tabs=3))
+    slots = asyncio.Semaphore(chrome.settings.max_tabs)
+    first, second, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    opened: list[str] = []
+    other = "https://other.example.test/article"
+
+    @asynccontextmanager
+    async def tab() -> AsyncIterator[tuple[Page, None]]:
+        async with slots:
+            yield Mock(spec=Page), None
+
+    async def read(tab: OpenPage, **kw: object) -> ScrapeResult:
+        opened.append(tab.url)
+        if tab.url != other:
+            (second if tab.url.endswith("/second") else first).set()
+            await release.wait()  # This tab still waits for its first host admission.
+        return ScrapeResult(page(tab.url))
+
+    monkeypatch.setattr(reader_module, "BrowserFetch", lambda *a, **kw: nullcontext(Mock()))
+    monkeypatch.setattr(reader_module, "read_page", read)
+    async with Engine(browser=chrome, cache=NullCache(), gate=SchemeGate()) as engine:
+        reader = engine.browser_reader
+        monkeypatch.setattr(reader, "page", tab)
+        deadline = time.monotonic() + 10
+        with glance():
+            async with asyncio.TaskGroup() as group:
+                group.create_task(reader.read(URL, ScrapeOptions(), deadline))
+                await first.wait()
+                group.create_task(reader.read(URL + "/second", ScrapeOptions(), deadline))
+                async with asyncio.timeout(1):
+                    await second.wait()
+                group.create_task(reader.read(URL + "/third", ScrapeOptions(), deadline))
+                peer = group.create_task(reader.read(other, ScrapeOptions(), deadline))
+                try:
+                    async with asyncio.timeout(1):
+                        await peer
+                    assert set(opened) == {URL, URL + "/second", other}
+                finally:
+                    release.set()
+
+
+@pytest.mark.parametrize(
+    ("case", "ordered"),
+    [
+        ("batch", True),
+        ("ranked", True),
+        ("prefetched", False),
+        ("single", False),
+        ("original", False),
+    ],
+)
+async def test_only_ordered_reads_keep_the_turn_until_dispatch(
+    monkeypatch: pytest.MonkeyPatch, case: str, ordered: bool
+) -> None:
+    fetch = Mock(return_value=nullcontext(Mock()))
+    monkeypatch.setattr(reader_module, "BrowserFetch", fetch)
+    monkeypatch.setattr(reader_module, "read_page", AsyncMock(return_value=ScrapeResult(page(URL))))
+    async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
+        reader = engine.browser_reader
+        monkeypatch.setattr(reader, "page", lambda: nullcontext((Mock(spec=Page), None)))
+        with ExitStack() as scope:
+            if case in {"batch", "prefetched"}:
+                scope.enter_context(request_scope("batch"))
+            if case != "single":
+                scope.enter_context(glance())
+            if case == "original":
+                scope.enter_context(original_public(lambda _: True))
+            if case == "ranked":
+                scope.callback(host_place.reset, host_place.set(Place(object(), 0)))
+            prefetched = Mock(spec=RawResource) if case == "prefetched" else None
+            async with reader._queue.turn("example.test"):
+                task = asyncio.create_task(
+                    reader.read(URL, ScrapeOptions(), time.monotonic() + 10, prefetched=prefetched)
+                )
+                await asyncio.sleep(0)
+                waiting = not task.done()
+            await task
+        assert waiting == ordered
+        assert callable(fetch.call_args.kwargs["release_turn"]) == ordered

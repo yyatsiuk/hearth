@@ -8,12 +8,13 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urldefrag, urljoin, urlsplit, urlunsplit
 
 from playwright.async_api import CDPSession, Error, Page, Route, WebSocketRoute
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from hearth.cleanup import finish_cleanup
 from hearth.egress.bridge import ProxyBridge
@@ -28,6 +29,7 @@ from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.table.archive import size_text
 from hearth.models import BlockInfo, Document
+from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.reading.request_feedback import RequestFeedback
@@ -65,11 +67,18 @@ async def _detach_session(session: CDPSession) -> None:
 class _Request(BaseModel):
     url: str
     method: str = ""
+    headers: dict[str, str] = Field(default_factory=dict)
 
 
 class _Header(BaseModel):
     name: str
     value: str
+
+
+@dataclass(frozen=True)
+class _ClientHints:
+    network_id: str
+    names: frozenset[str]
 
 
 class _Paused(BaseModel):
@@ -78,9 +87,22 @@ class _Paused(BaseModel):
     resourceType: str
     frameId: str
     responseStatusCode: int | None = None
+    responseErrorReason: str | None = None
     responseHeaders: tuple[_Header, ...] = ()
     networkId: str | None = None
     redirectedRequestId: str | None = None
+
+    def client_hints(self) -> _ClientHints | None:
+        if (
+            not self.networkId
+            or self.request.method != "GET"
+            or not self.request.url.startswith("https://")
+        ):
+            return None
+        names = frozenset(
+            k.lower() for k in self.request.headers if k.lower().startswith("sec-ch-")
+        )
+        return _ClientHints(self.networkId, names)
 
 
 class BrowserFetch:
@@ -121,6 +143,7 @@ class BrowserFetch:
         self._main_admission = asyncio.Lock()
         self._dispatch: DispatchLease | None = None
         self._dispatch_network_id: str | None = None
+        self._pending_hints: _ClientHints | None = None
         self._main_request_id: str | None = None
         self._prefetched_request_id: str | None = None
         self._feedback: RequestFeedback | None = None
@@ -315,6 +338,8 @@ class BrowserFetch:
             self._peer_ready.setdefault(identifier, asyncio.Event()).set()
 
     def _request_extra(self, event: dict[str, Any]) -> None:
+        if self._pending_hints and event["requestId"] == self._pending_hints.network_id:
+            self._pending_hints = None  # Chrome has already sent this request.
         if self._routing.proxy:
             return  # Relay handoff precedes upstream setup; pace from the origin response.
         if self._dispatch is not None and event["requestId"] == self._dispatch_network_id:
@@ -324,6 +349,7 @@ class BrowserFetch:
             task.add_done_callback(self._tasks.discard)
 
     async def _acknowledge_dispatch(self) -> None:
+        self._pending_hints = None
         dispatch, self._dispatch = self._dispatch, None
         if dispatch is not None:
             await dispatch.acknowledge()
@@ -431,12 +457,42 @@ class BrowserFetch:
             await self._handle_scoped(event, session)
 
     async def _release_main(self) -> None:
+        self._pending_hints = None
         self._site_done()
         self._dispatch = None
         self._main_request_id = None
         lease, self._lease = self._lease, None
         if lease is not None:
             await lease.__aexit__(None, None, None)
+
+    async def _resume_hint_restart(
+        self, paused: _Paused, hints: _ClientHints | None
+    ) -> Admission | None:
+        # TLS ACCEPT_CH can restart an unsent GET with additional hints and a new Fetch ID.
+        # An HTTP Critical-CH response, by contrast, has already acknowledged the dispatch.
+        pending = self._pending_hints
+        if (
+            pending is None
+            or hints is None
+            or hints.network_id != pending.network_id
+            or not hints.names > pending.names
+            or paused.request.url != self._navigation_url
+            or paused.redirectedRequestId is not None
+        ):
+            return None
+        admission = await self._routing.admit(paused.request.url)
+        if not admission.allowed:
+            return admission
+        # A send or response can arrive during the policy check. A sibling can also
+        # have established a cooldown; then let normal admission wait or report it.
+        if self._pending_hints is not pending or (
+            isinstance(self.gate, PolicyGate)
+            and self.gate.cooldown_past(paused.request.url, asyncio.get_running_loop().time())
+        ):
+            return None
+        self._pending_hints = None
+        self._main_request_id = paused.requestId
+        return admission
 
     async def _admit_request(self, paused: _Paused) -> Admission:
         if paused.resourceType != "Document" or paused.frameId != self._main_frame:
@@ -446,6 +502,9 @@ class BrowserFetch:
         # the new one and recording it are one step, so every lease is released explicitly and
         # a replaced navigation's unacknowledged dispatch cannot hold the host for the next.
         async with self._main_admission:
+            hints = paused.client_hints()
+            if admission := await self._resume_hint_restart(paused, hints):
+                return admission
             # Release the prior hop before waiting, including same-host and opposing redirects.
             await self._release_main()
             lease = network_slot(self.gate, paused.request.url, budget=self._budget)
@@ -462,6 +521,7 @@ class BrowserFetch:
                 self._document_requests += 1
                 self._navigation_url = paused.request.url
                 self._main_request_id = paused.requestId
+                self._pending_hints = hints
                 self.response = None
                 self._dispatch = dispatch
                 # Redirects reuse Network IDs and timing; response-stage acknowledgment is
@@ -672,6 +732,12 @@ class BrowserFetch:
             await self._acknowledge_response(paused)
             if self.failure is not None:
                 raise self.failure
+            if paused.responseErrorReason is not None and self._is_main_document(paused):
+                # CDP also pauses at the response stage when no HTTP status was received.
+                if self._is_main_response(paused):
+                    self._pending_hints = None
+                await session.send("Fetch.continueRequest", {"requestId": paused.requestId})
+                return
             if await self._stop_original(paused, session):
                 return
             if await self._serve_prefetch(paused, session):
