@@ -7,6 +7,7 @@ from collections.abc import Callable
 from itertools import islice
 from typing import TYPE_CHECKING
 
+from hearth.text.dates import month_number
 from hearth.text.links import clean_url
 
 if TYPE_CHECKING:
@@ -51,6 +52,20 @@ def credited_description(doc: Document, summary: str, name: str) -> bool:
 
 
 def record_opening(doc: Document, opening: str) -> str:
+    def book(match: re.Match[str]) -> str:
+        # Catalogue entries carry the same fields. The heading must name this book;
+        # a printed edition month can run directly into its title in extracted text.
+        headings = re.findall(r"^#{1,6} ([^\n]+)$", opening[: match.start()], re.M)
+        title = (doc.title or "").partition(" | ")[0].rstrip(" :").casefold()
+        if not headings or not title or not headings[-1].casefold().startswith(title):
+            return match[0]
+        suffix = headings[-1].casefold()[len(title) :].strip()
+        if suffix and not (
+            re.fullmatch(r"[a-z]+ \d{4}", suffix) and month_number(suffix.split()[0])
+        ):
+            return match[0]
+        return match[0].replace(match["credits"], "\n")
+
     def paper(match: re.Match[str]) -> str:
         title = match["title"].casefold()
         if (doc.title or "").casefold().split(" | ")[0] != title:
@@ -59,7 +74,7 @@ def record_opening(doc: Document, opening: str) -> str:
 
     # ISBN and publisher identify a bibliographic field group; a linked story before
     # that group still owns its dates. Remove only the author links from date matching.
-    opening = _BOOK.sub(lambda m: m[0].replace(m["credits"], "\n"), opening)
+    opening = _BOOK.sub(book, opening)
     opening = _PAPER.sub(paper, opening)
     return _HISTORY.sub(
         lambda m: (
