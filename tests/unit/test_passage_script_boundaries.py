@@ -7,8 +7,9 @@ from hearth.answers.passages.blocks import blocks
 from hearth.answers.passages.literal import absent_terms, asked_terms, literal_blocks
 from hearth.answers.passages.ranking import lexical_matcher, rank
 from hearth.answers.passages.select import select
-from hearth.models import SearchResponse, SearchResult
+from hearth.models import ScrapeOptions, SearchResponse, SearchResult
 from hearth.output.document import render_document
+from hearth.reading.continuation import paginating
 from tests.support.fake_engine import page
 
 
@@ -27,6 +28,7 @@ from tests.support.fake_engine import page
         ("Python", "Python入門"),
         ("Python", "カナPythonかな"),
         ("Python", "한Python글"),
+        ("Vue.js", "Vue.js入門"),
     ],
 )
 def test_term_between_scripts_selects_its_printed_passage(term: str, printed: str) -> None:
@@ -157,3 +159,40 @@ def test_larger_fenced_amount_cannot_require_the_wrong_passage() -> None:
     assert (
         result.matched and "The fee is 1,280円." in result.text and "1,280,000" not in result.text
     )
+
+
+@pytest.mark.parametrize("amount", ["2,640円", "2,640만", "1,102,640원"])
+def test_amount_with_unit_ranks_only_the_complete_printed_amount(amount: str) -> None:
+    lead, _, tail = amount.partition(",")
+    assert asked_terms(amount).terms == (amount,)
+    hit = lexical_matcher(amount)
+    assert hit(f"合計{amount}입니다").terms == {amount}
+    for other in (f"{lead}月", tail, amount[-1], f"3{amount}", f"9,{amount}"):
+        assert not hit(other).terms
+        assert not select(other, amount, 500).matched
+
+
+def test_grouped_price_keeps_the_matching_passage_when_the_page_fits() -> None:
+    markdown = (
+        "## Handling\n\nOther fees are listed in 円 for 2日.\n\n"
+        "## Registration\n\nThe charge is 2,640円 per entry.\n\n"
+        "## Schedule\n\nUnrelated session details."
+    )
+    result = select(markdown, "2,640円", 30_000)
+    assert result.matched and "The charge is 2,640円" in result.text
+    assert "Other fees" not in result.text and "Unrelated session" not in result.text
+    with paginating("https://example.org/fees", ScrapeOptions(mode="full")):
+        assert select(markdown, "2,640円", 30_000).text == markdown
+
+
+def test_compound_date_remains_one_printed_run() -> None:
+    match = lexical_matcher("12年3月")
+    assert match("第12年3月").terms == {"12年3月"}
+    assert not match("第12年6月").terms
+
+
+def test_a_space_group_is_not_a_separate_price() -> None:
+    for text, found in [("合計1 280円", False), ("2026 280円", True)]:
+        for query in ("280円", '"280円"'):
+            assert bool(lexical_matcher(query)(text).terms) == found
+            assert select(text, query, 400).matched == found

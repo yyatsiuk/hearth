@@ -37,10 +37,11 @@ from hearth.answers.passages.quantity_item import quantity_item
 from hearth.answers.passages.ranked_select import _bare, _focused_selection, _Page, _ranked
 from hearth.answers.passages.ranking import competing_passages, supporting_facts
 from hearth.answers.passages.scripts import missing_script_terms
+from hearth.answers.passages.spelling import has_attached_number
 from hearth.answers.passages.statute import provision
 from hearth.answers.passages.tables import Question, focus
 from hearth.answers.passages.unmatched import unmatched
-from hearth.engine.content import word_count
+from hearth.engine.content import has_cjk, word_count
 from hearth.text.match_text import compatible
 
 _QUANTITY_ASKED = re.compile(
@@ -130,7 +131,8 @@ def _question_passages(
     seen: History | None,
 ) -> tuple[Selection, Asked, str, str]:
     query = compatible(passage_question(original_query, markdown))
-    asked = asked_terms(query)
+    # Keep the existing missing-word notice for a mixed query on a page without CJK.
+    asked = asked_terms(query, attached=not has_attached_number(query) or has_cjk(markdown))
     absent = missing_script_terms(markdown, query, absent_terms(markdown, asked))
     page = _source_blocks(markdown, query, max_chars) if absent and dated_question(query) else ()
     if page and (pick := dated_pick(page, query, max_chars)):

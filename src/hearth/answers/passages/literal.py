@@ -15,7 +15,9 @@ from dataclasses import dataclass, field
 from hearth.answers.passages.blocks import Block
 from hearth.answers.passages.product_facts import product_facts
 from hearth.answers.passages.spelling import (
+    GROUPED_AMOUNT_WITH_UNIT,
     NUMBER_GROUPS,
+    amount_pattern,
     bounded,
     german_form,
     grouped_digits,
@@ -38,6 +40,7 @@ _IDENTIFIER = re.compile(
 _ASKED_TOKEN = re.compile(
     NUMBER_GROUPS + r"|(?:--|\.)?[^\W_]+(?:(?:[-./'\u2019]|_+)[^\W_]+)*(?:\+\+)?"
 )
+_TOKEN_WITH_UNIT = re.compile(GROUPED_AMOUNT_WITH_UNIT.pattern + r"[^\W_]*|" + _ASKED_TOKEN.pattern)
 _VERSION = re.compile(r"v?(\d+(?:\.\d+)+(?:-[a-z\d]+(?:[.-][a-z\d]+)*)?)", re.I)
 _STOP = frozenset(
     ("a", "an", "the", "of", "for", "is", "are", "was", "were", "be", "does", "do", "did",
@@ -103,18 +106,19 @@ def distinctive(word: str) -> bool:
     return len(word) >= 3 and word[0].isupper() and any(c.islower() for c in word[1:])
 
 
-def asked_words(query: str) -> list[str]:
+def asked_words(query: str, *, attached: bool = True) -> list[str]:
     if query.isascii():
         return _ASKED_TOKEN.findall(query)
     # Python's word class splits vowel signs off their letters. Find the spans with
     # those signs counted as letters, then take the original spelling for the notice.
     letters = "".join("x" if unicodedata.category(c).startswith("M") else c for c in query)
-    return [query[m.start() : m.end()] for m in _ASKED_TOKEN.finditer(letters)]
+    pattern = _TOKEN_WITH_UNIT if attached else _ASKED_TOKEN
+    return [query[m.start() : m.end()] for m in pattern.finditer(letters)]
 
 
-def asked_terms(query: str) -> Asked:
+def asked_terms(query: str, *, attached: bool = True) -> Asked:
     quoted = tuple(p for m in QUOTED.finditer(query) if (p := (m[1] or m[2]).strip()))
-    words = _content(asked_words(QUOTED.sub(" ", query)))
+    words = _content(asked_words(QUOTED.sub(" ", query), attached=attached))
     if not quoted and 0 < len(words) <= _SHORT_WORDS:
         return Asked(tuple(dict.fromkeys(words)), True)
     # Case cannot mark a name in Japanese, and ordinary words in a non-English
@@ -219,7 +223,7 @@ def _found_form(read: str, text: str, term: str) -> str | None:
 
 def _literal_pattern(term: str) -> re.Pattern[str] | None:
     if substring_word(term):
-        return re.compile(re.escape(term), re.I)
+        return re.compile(amount_pattern(term) or re.escape(term), re.I)
     if any(unicodedata.category(c).startswith("M") for c in term):
         return re.compile(bounded(re.escape(term), left=WORD_OR_MARK, right=WORD_OR_MARK), re.I)
     number = number_pattern(term)

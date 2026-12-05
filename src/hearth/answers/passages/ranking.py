@@ -21,6 +21,7 @@ from hearth.answers.passages.blocks import (
 from hearth.answers.passages.field_values import stated
 from hearth.answers.passages.literal import asked_words
 from hearth.answers.passages.spelling import (
+    amount_pattern,
     bounded,
     grouped_digits,
     has_attached_number,
@@ -109,7 +110,9 @@ def _pattern(query: str) -> re.Pattern[str]:
     # "大厅地址"): it needs no word boundary, which a spaced word does. A vowel sign is part
     # of a Hindi word: "कर" is not a word of "करें".
     # Match each printed run as a contiguous substring, never as scattered bigrams.
-    bare = [re.escape(w) for w in sorted(set(runs), key=lambda w: (-len(w), w))]
+    bare = [
+        amount_pattern(w) or re.escape(w) for w in sorted(set(runs), key=lambda w: (-len(w), w))
+    ]
     spaced = [re.escape(w) for w in ordered if not substring_word(w)]
     edge = WORD_OR_MARK if not plain.isascii() else r"\w"
     around = bounded("|".join(spaced), left=edge, right=edge)

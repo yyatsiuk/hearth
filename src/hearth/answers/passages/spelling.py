@@ -42,6 +42,7 @@ _NUMBER = (
     r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?:\.\d{3})+(?:,\d+)?|"
     rf"\d{{1,3}}(?:(?:{_SPACE}|['\u2019])\d{{3}})+(?:[.,]\d+)?|\d+[.,]\d+)"
 )
+GROUPED_AMOUNT_WITH_UNIT = re.compile(rf"{_NUMBER}{_CJK}+")
 # A dotted release with a prerelease suffix is not an amount. A plain number
 # before a hyphenated label (Linha 1-Azul) still names that number.
 _GROUP_END = rf"(?![-+][a-zA-Z]|{_SPACE}\d{{3}}(?!\d))"
@@ -62,8 +63,25 @@ def has_attached_number(text: str) -> bool:
     return not text.isascii() and _CJK_DIGIT.search(text) is not None
 
 
+def amount_pattern(term: str) -> str | None:
+    """The complete printed amount and unit can be followed by more CJK text."""
+    if not term[:1].isdecimal() or not has_attached_number(term):
+        return None
+    start = _NUMBER_START + rf"(?:(?<![\w.])|{_START})"
+    if re.match(r"\d{3}(?!\d)", term):
+        # "1 280円" is one price; the four digits in "2026 280円" cannot start a group.
+        start += rf"(?:(?<!\d{_SPACE})|(?<=\d{{4}}{_SPACE}))"
+    return start + re.escape(term)
+
+
 @lru_cache(maxsize=256)
 def _phrase_pattern(phrase: str, *, amounts: bool) -> re.Pattern[str]:
+    if (
+        amounts
+        and (amount := amount_pattern(phrase))
+        and (len(phrase.split()) == 1 or GROUPED_AMOUNT_WITH_UNIT.fullmatch(phrase))
+    ):
+        return re.compile(amount)
     pattern = bounded(r"\s+".join(map(re.escape, phrase.split())))
     if amounts and phrase[0].isdecimal():
         pattern = _NUMBER_START + r"(?<!\d\.)" + pattern
