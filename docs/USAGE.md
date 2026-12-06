@@ -12,12 +12,26 @@ uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk
 uv tool upgrade --compile-bytecode hearth-reader && hearth setup   # later, to apply an update
 ```
 
-After a package-only upgrade, run `hearth doctor` to see whether `hearth setup` is needed to refresh search settings.
+uv installs the requested Python if needed. Put uv's tool directory on your `PATH` so
+your shell can find `hearth`. After a package-only upgrade, run `hearth doctor` to see
+whether `hearth setup` is needed to refresh search settings.
 
 Setup checks the reader, starts search if Docker is available, and offers to register
 hearth with the agents it finds. Use `hearth setup --dry-run` to see the files and commands
 without changing anything, and `hearth setup --quick` to check the search service without
 querying upstream engines. If something fails, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+`hearth setup --no-search` checks the reader and skips Docker. To use `search` or
+`evidence` without supplying URLs, you can also point hearth at an existing SearXNG
+server. [Search configuration](CONFIGURATION.md#search)
+
+By default, the reader's Chrome closes after 2 idle minutes and the daemon exits after
+30. `hearth daemon stop` stops both. The search container runs separately. To stop it,
+replace `PROJECT` with the Compose project name printed by setup:
+
+```bash
+(cd "${HEARTH_HOME:-$HOME/.hearth}/search" && docker compose -p PROJECT stop)
+```
 
 MCP tool discovery works with the daemon offline. The first tool call can start it. An open
 session using daemon-rendered replies picks up rendering changes on its next call after
@@ -436,6 +450,25 @@ The versions and dates come from the registry, the notes from the project's GitH
 releases. Without `--since` the reply gives only the current and the previous release with
 their dates, and the `--since` to pass for their notes.
 
+An excerpt from the FastAPI reply recorded on December 2, 2026, with links and repeated notes omitted:
+
+```text
+$ hearth changes pypi:fastapi --since 2026-10-01
+Changes: fastapi (PyPI) · current 0.165.0, released 2026-11-18
+Releases since 2026-10-01: 51 · with GitHub release notes: 51 · notes shown here: 14
+Sources: https://pypi.org/simple/fastapi/ · … · read 2026-12-02 20:06 UTC
+--- release notes (untrusted; token=873cd91c…) ---
+## 0.165.0 · 2026-11-18
+### Features
+* ✨ Add configurable form parsing limits. …
+…
+## 0.162.0 · 2026-10-23
+Omitted boolean model fields are excluded from `model_dump(exclude_unset=True)`, …
+### Breaking Changes
+* 🐛 Restore default handling for omitted boolean form fields. …
+…
+```
+
 ## Docs library
 
 ```bash
@@ -477,7 +510,9 @@ and searches and the size of the cache file, and `hearth cache clear` deletes th
 documents and searches. `hearth reads` summarises the local read journal: `--by` groups by
 `site` (default), `day`, `hour`, `tool` or `client`, `--site` matches one exact host,
 `--since` and `--until` bound the UTC dates (`YYYY-MM-DD`, inclusive), `--json` prints groups
-as JSON lines and `--raw` prints individual records.
+as JSON lines and `--raw` prints individual records. The journal retains 90 days of
+daily records. Try `hearth reads --by client` for activity by agent session or
+`hearth reads --by day --site HOST` for one site's history and the UTC time span on record.
 
 `--json` on `scrape`, `search`, `batch-search`, `map`, `changes`, `reads` and these
 `hearth offers` kinds returns structured output: `home_*`, `car_sale`, `car_check`,

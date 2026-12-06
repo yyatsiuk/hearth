@@ -7,7 +7,7 @@
 <p align="center">A local web reader and search tool for coding and research agents.</p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue"></a>
   <img alt="Python 3.12 and 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB">
   <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-555555">
   <img alt="MCP server over stdio" src="https://img.shields.io/badge/MCP-stdio-E65100">
@@ -15,35 +15,30 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#what-the-agent-gets">Tools</a> ·
-  <a href="#how-well-it-works">Benchmarks</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="docs/README.md">Docs</a>
+  <a href="#quick-start">Quick start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#benchmarks">Benchmarks</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&nbsp;&nbsp;<a href="docs/README.md">Docs</a>
 </p>
 
-hearth gives an AI agent the web as clean Markdown, whether the agent writes code or
-researches a question. It works with Claude Code, Codex, Cursor, Claude Desktop or any MCP
-client, runs on your own Mac, and needs no API key or hosted service between your agent and
-the web.
+Give hearth a URL and your agent gets Markdown. Give it a question and it can search the web, read the results and quote the passages it found, with links back to the sources. The reader runs on your Mac. Public reads and search need no API key.
 
-- **It reads more than web pages.** Pages rendered in Chrome, PDFs (scanned ones too),
-  Word, PowerPoint and Excel files, arXiv papers with their math, video captions, and the
-  APIs of GitHub, PyPI, npm, Hacker News, Stack Exchange and Hugging Face.
-- **One call answers a question.** `evidence` searches, reads the first results and returns
-  the passages that bear on the question, each with its source and dates.
-- **Long pages fit a context window.** A `scrape` reply holds 30,000 characters and says
-  where to continue. With `query` it returns only the matching passages, table rows or JSON
-  fields.
-- **It knows what shipped after your model was trained.** `changes` lists a project's
-  releases since a date, with their notes.
-- **It finds prices and listings behind search pages.** Flights, hotels, rental cars, cars
-  for sale, homes, store prices and job postings, with `hearth offers`.
-- **It says when it failed.** A detected bot check, login wall, rate limit or empty search
-  comes back as that, with what to try next. Detection is heuristic; the
-  [recovery evaluation](docs/evals/browser-recovery-2026-11-20.md) records one miss.
+## Quick start
 
-A reply as the agent reads it, shortened (links and repeated notes left out):
+Requires macOS, Google Chrome, Git and [uv](https://docs.astral.sh/uv/). Docker with Compose is optional for local search.
+
+```bash
+uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
+```
+
+Try `hearth scrape https://example.org`. The reader uses your installed Chrome in a separate profile. For web search, start Docker with Compose and run `hearth setup` to start local SearXNG. If you already run SearXNG, you can use that server. [Setup and updates](docs/USAGE.md#install-and-update) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+
+### Connect an agent
+
+Interactive `hearth setup` shows the entries for Claude Code, Codex, Cursor and Claude Desktop and saves the ones you approve. Open a new agent session to use them. For another MCP client, set its command to the absolute path from `command -v hearth` and its arguments to `["mcp"]` (stdio). [Client configurations](docs/USAGE.md#connect-an-agent)
+
+## Tools
+
+- **Read a page or a file.** `scrape` returns headings, links, tables and code. It also reads PDFs (including scans on macOS), Office files, arXiv papers with math, and video captions. Pass a `query` to select passages, table rows or data fields. A long reply gives the offset to continue. Use `batch_scrape` for several URLs.
+- **Research a question.** `evidence` returns excerpts with their sources and available dates. `search` lists results and reports which engines answered. Set `deep=true` to read the first results, too.
+- **Check what changed.** `changes` reads release notes for PyPI, npm and GitHub projects since a date. In this FastAPI reply, the token marks where untrusted release notes begin.
 
 ```text
 $ hearth changes pypi:fastapi --since 2026-10-01
@@ -54,228 +49,109 @@ Sources: https://pypi.org/simple/fastapi/ · … · read 2026-12-02 20:06 UTC
 ## 0.165.0 · 2026-11-18
 ### Features
 * ✨ Add configurable form parsing limits. …
-…
-## 0.162.0 · 2026-10-23
-Omitted boolean model fields are excluded from `model_dump(exclude_unset=True)`, …
-### Breaking Changes
-* 🐛 Restore default handling for omitted boolean form fields. …
-…
 ```
 
-Version 0.1.0 is alpha.
+These are the default MCP tools. The CLI also lets you mirror documentation, crawl a site, or find offers for travel, cars, homes, products and jobs. To give an agent those tools, run `hearth mcp --tools all`. [Tools and examples](docs/USAGE.md#tools)
 
-## Quick start
+## Benchmarks
 
-On a Mac with Google Chrome, Git and [uv](https://docs.astral.sh/uv/) on your `PATH`,
-one command installs the reader. hearth runs on Python 3.13 (3.12 also works), and uv
-installs it if needed. Put uv's tool
-directory on your `PATH` so your shell can find `hearth`.
+### Answers to public questions
 
-```bash
-uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/public-questions-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/public-questions-light.svg">
+    <img src="assets/public-questions-light.svg" width="540" alt="Answers out of 150, in order: correct, wrong, no answer. hearth 127, 21, 2. Claude Code built-in 127, 21, 2. DuckDuckGo + fetch 111, 8, 31. No tools 93, 27, 30.">
+  </picture>
+</p>
 
-You can now run `hearth scrape https://example.org`. hearth uses your installed Chrome
-in a separate profile and downloads no browser. On one Apple silicon Mac, a cold install
-from a local source copy took about 4 seconds, excluding the Git clone. The first page
-took 3.2 seconds with the daemon and Chrome starting, and the next uncached page took 1.2 seconds.
+On 29–30 November 2026, Claude Sonnet 5.5 got the same 150 SimpleQA, SealQA and FRAMES questions, none used in hearth's development, with an 8-turn limit and blind model grading. Using all 15 tools on public sources with paid fallback off, hearth tied Claude Code’s WebSearch and WebFetch. The free DuckDuckGo + fetch pair scored lower and gave no answer on all 21 questions that only hearth got right against it. The model alone got 93 right, so tools could make a difference on the other 57.
 
-Run `hearth setup` to add web search. With Docker and Compose running, setup starts
-SearXNG by default and prints its address and Compose project. On the same Mac the image
-was about 100 MB to download and 272 MB on disk. The reader install itself downloaded
-about 101 MiB including Python. Its files totalled 654 MB across the tool, Python and
-uv's cache.
+Tavily’s credits covered a single run on 50 of those questions. Both hearth and Tavily got 45 of 50 right. Median time per question was 11.0 seconds for hearth and 7.5 seconds for Tavily. [Method and repeats](docs/BENCHMARKS.md#answers-to-public-questions-2026-11-29-and-2026-11-30)
 
-`hearth setup --no-search` checks the reader and skips Docker. You can also configure
-your own SearXNG server for search and for `evidence` without URLs. Interactive setup
-shows each agent registration and saves it if you agree. Open a new agent session afterwards.
+<details>
+<summary>Correct answers by question set</summary>
 
-Chrome closes after 2 minutes idle and the daemon after 30. Run `hearth daemon stop`
-to stop both immediately. The search container keeps running separately. To stop it,
-run the following with the project name printed by setup in place of `PROJECT`.
+| Tools | SimpleQA (60) | SealQA (45) | FRAMES (45) |
+|---|---:|---:|---:|
+| hearth | 54 | 32 | 41 |
+| Built-ins | 56 | 31 | 40 |
+| Free pair | 46 | 25 | 40 |
+| No tools | 35 | 24 | 34 |
 
-```bash
-(cd "${HEARTH_HOME:-$HOME/.hearth}/search" && docker compose -p PROJECT stop)
-```
+[Recount the published run](evals/neutral/README.md)
 
-To update the package and its search service, run `uv tool upgrade --compile-bytecode hearth-reader && hearth setup`.
-After a package-only upgrade, run `hearth doctor` to see whether `hearth setup` is needed to refresh search settings.
-Linux (Debian) works with limits and is not tested in CI ([Compatibility](#compatibility)). Windows is unsupported.
-If something fails, run `hearth doctor`, then see
-[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+</details>
 
-Run `hearth reads` to see which sites agents read and the UTC time span on record.
-Use `hearth reads --by client` to group by agent session or `--by day --site HOST` for one site's history.
-Daily records cover 90 days. `--json` prints groups and `--raw` prints individual records.
+### Input tokens added by the tool list
 
-## Connect an agent
+On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input tokens with no MCP server. The bars show what each list added with no tool called. The default is `core`. The public-question run used `all`. [Measurement and baseline](docs/BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
 
-`hearth setup --register` offers the registrations again, and `hearth setup --dry-run`
-prints the plan without changing anything. Any other MCP client runs `hearth mcp` over
-stdio, given the absolute path of the installed `hearth`:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/tool-list-cost-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/tool-list-cost-light.svg">
+    <img src="assets/tool-list-cost-light.svg" width="540" alt="Input tokens added per idle turn above the 590-token no-server baseline. Default hearth core 2,390. tavily-mcp 3,229. hearth all 5,462.">
+  </picture>
+</p>
 
-```json
-{ "mcpServers": { "hearth": { "command": "/absolute/path/to/hearth", "args": ["mcp"] } } }
-```
+### Questions used to develop hearth
 
-[docs/USAGE.md](docs/USAGE.md#connect-an-agent) has the Codex, Cursor and Claude Desktop
-entries.
+On 2 December 2026, each private development panel ran once with hearth’s default `core` tools and once with Claude Code’s built-ins. Pairs show **hearth / built-in**. Calls and elapsed seconds are means per question.
 
-## What the agent gets
+| Panel | Correct | Calls | Seconds |
+|---|---:|---:|---:|
+| Everyday (90) | 84 / 83 | 1.31 / 1.63 | 10.42 / 11.37 |
+| Hard (58) | 53 / 44 | 2.10 / 3.81 | 14.50 / 26.92 |
+| Both (148) | 137 / 127 | 1.62 / 2.49 | 12.02 / 17.46 |
 
-By default the server lists five tools, the `core` set:
+On the hard panel, the built-in tools ran out of turns on five questions and returned the right value on four more without support from both required publishers. Those nine differences came from five original tasks, giving p = 0.06250 when each task counted once. [Grading and task-level results](docs/evals/builtin-2026-12-02.md)
 
-| Tool | What it does | Example call |
-|---|---|---|
-| `evidence` | Searches, reads up to five of the first results, and returns the passages that bear on the question with their sources and dates. `urls` asks known pages instead. | `evidence(question="What is the latest stable version of pydantic?")` |
-| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows or JSON fields; `section` and `offset` read part of a long page. | `scrape(url="https://arxiv.org/abs/1706.03762", query="number of attention heads")` |
-| `search` | Web search with a health line for each engine. `deep` reads the first results and shows a matching passage from each. | `search(query="postgres advisory lock vs select for update", deep=true)` |
-| `changes` | Releases of a PyPI, npm or GitHub project since a date, newest first, with the project's release notes. | `changes(target="pypi:fastapi", since="2025-06-01")` |
-| `batch_scrape` | Reads several URLs in one call, with passages for one shared question, or saves them to a folder. | `batch_scrape(urls=["https://a.example", "https://b.example"], query="pricing")` |
+### Where it is weaker
 
-`hearth mcp --tools research` adds `batch_search` (up to ten searches in one call).
-`hearth mcp --tools all` lists all fifteen tools: it also adds `outline`, `map`, `crawl`,
-`crawl_status`, four tools for a local mirror of documentation, and `offers` for priced listings. [MCP tool sets](docs/CONFIGURATION.md#mcp-tool-sets) says how to choose a set.
-
-Every tool is also a command (`hearth scrape URL`, `hearth evidence "question"`) that
-talks to the same local daemon; [docs/USAGE.md](docs/USAGE.md) lists them all.
-
-## What it reads
-
-- Web pages, rendered in Google Chrome hidden in the background, cut to the main content
-  with headings, tables, code and links. Hosts whose pages read the same over plain HTTP are
-  read without the browser.
-- PDF files a window of pages at a time, scanned ones by on-device OCR (macOS only); Word,
-  PowerPoint and Excel files.
-- Data files and data APIs: JSON, XML, CSV and Excel, with selection of fields and rows by
-  name, and records of public agencies such as SEC, NWS, NHTSA and PubMed.
-- Video captions and metadata from YouTube, Vimeo, TED, Loom, Dailymotion and Twitch, with
-  timestamps. A video without captions has no transcript.
-- Site APIs instead of HTML for GitHub, PyPI, npm, arXiv (full text with math), Hacker News,
-  Stack Exchange and Hugging Face, and Reddit with your own app credentials.
-
-## Find prices and listings with `hearth offers`
-
-| Kind | What it finds |
-|---|---|
-| `flight` · `calendar` | Fares for a flight or the lowest fare shown for each day in a date range |
-| `hotel` · `rental` · `car_rental` · `train` | Hotel rooms, vacation rentals, airport rental cars or one-way London–Paris train fares |
-| `car_sale` · `car_check` · `car_compare` · `car_model` | US cars for sale, one car’s price and history, a comparison of two to five cars, or a model’s costs and safety records |
-| `home_rent` · `home_sale` · `home_check` | US rentals, homes for sale or recently sold, or one home’s price or rent against comparable listings |
-| `product` | Prices across stores for a model or for products matching a description |
-| `job` | Postings on job sites and employers’ boards, with pay when published |
-
-Offers reads public pages and site data without logging in, booking, adding anything to a cart or submitting forms.
-Hearth spaces requests to each host and backs off when a site rate-limits reads.
-Searching a store through your signed-in Chrome is off by default and requires opting that store into `[connected_offers_search]` as well as granting it in `[[connected_shops]]`.
-[Commands and examples](docs/USAGE.md#travel-availability)
-
-## How well it works
-
-Measured on 2026-11-29 and 2026-11-30; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) gives
-each method and how to repeat it.
-
-- **Answers to public questions.** 150 questions from SimpleQA, SealQA and FRAMES, sets
-  hearth was not built on, answered by the same model with each toolset: hearth 127 correct,
-  Claude Code's built-in search and fetch 127, a common free toolset (mcp-server-fetch and a
-  DuckDuckGo server) 111, no tools 93. On the 50 questions Tavily's free credits covered,
-  hearth and Tavily each answered 45. hearth is level with the best tools measured and ahead
-  of the free toolset.
-- **Cost of the tool list.** Input tokens a turn with the tools loaded and none called:
-  `core` 2,980, `all` 6,052, Tavily's server 3,819.
-- **Research questions from real use.** On 148 questions taken from hearth's own use, a
-  set it has been developed against, hearth answered 137 and Claude Code's built-in tools
-  127. The 90 everyday questions were level (84 and 83). The 58 hard ones were not (53 and
-  44): the built-in tools ran out of turns or were refused the page. hearth made a third
-  fewer tool calls and took 12 seconds a question against 17.
-  [Method and limits](docs/evals/builtin-2026-12-02.md)
-- **Official statistics.** On twelve tasks that need figures from statistics offices and
-  central agencies, hearth answered 10 and Claude Code's built-in tools 8.
-- **Where it is weaker.** It is slower than a hosted search API: about 8 to 11 seconds a
-  question against about 7.5 for Tavily. Search results come from free engines through
-  SearXNG, not from Google. It has one maintainer and is new.
+- **Hosted search was faster.** Even the fastest hearth repeat on the matched subset took 8.3 seconds per question at the median. Tavily’s single run took 7.5 seconds.
+- **Everyday questions used more input tokens.** On the private panel, hearth averaged 10,613 tokens per question and the built-ins averaged 7,661. [Panel results](docs/evals/builtin-2026-12-02.md#result)
+- **Article extraction kept extra text.** On 19 November 2026, Scrapinghub’s body-only scorer measured 82.8% precision (90.2% F1) for hearth on 181 archived articles, against 93.8% (95.8% F1) for Trafilatura and 91.4% (94.7% F1) for Readability.js. The reader keeps captions and comments and also lets some boilerplate through. Part of this corpus was used to develop its extraction rules. [Method and error breakdown](evals/reader-comparison/independent-articles.md)
+- **Search coverage depends on free engines.** SearXNG reports which engines answered. Google is outside the default set. [Search troubleshooting](docs/TROUBLESHOOTING.md#search)
+- **The project is alpha** and has one maintainer.
 
 ## How it works
 
+The CLI and MCP clients share a local daemon over a Unix socket. It owns the cache, Chrome and the pace of requests to each site. A GitHub URL can go to the site API, a PDF to the file reader, and a scripted page to Chrome. A detected login wall, bot check or rate limit comes back in the reply with its status.
+
+The daemon socket is owner-only, and the public reader refuses private addresses by default. Each reply fences fetched content as untrusted with a fresh token. [Reader design](docs/DESIGN.md) · [Security](SECURITY.md)
+
 <p align="center">
-  <img src="assets/architecture.svg" width="880" alt="Agent sessions and the CLI talk to thin hearth clients; every client talks to one hearthd daemon over a Unix socket; the daemon owns host policy, pacing and the fetch ladder, and drives a hidden Chrome, a SQLite cache, a local SearXNG container and site APIs.">
+  <img src="assets/architecture.svg" width="880" alt="The CLI and agent sessions share one local daemon over a Unix socket. It manages site access, pacing, readers, Chrome, the SQLite cache and SearXNG.">
 </p>
 
-- **One daemon for every agent session.** The MCP server and the CLI are thin clients of
-  one daemon that owns the browser, the cache and per-host pacing. It listens on a Unix
-  socket with mode 0600, so neither the network nor a web page can reach it, and it exits
-  after 30 idle minutes.
-- **A fetch ladder.** Each URL passes host policy, then goes to the first reader that
-  applies: the cache, the video reader, a site's API, a direct read for files, then Chrome.
-  Hosts whose pages read the same over plain HTTP skip the browser.
-- **Output sized for a context window.** Replies are capped, a cut is announced with the
-  offset to continue from, and a large read can go straight to a file.
-- **Failures are values.** Search health, blocks and partial content are reported in the
-  reply, never hidden behind an empty success.
+## For site operators
 
-[docs/DESIGN.md](docs/DESIGN.md) records each decision with the measurement behind it.
+When reading a site, hearth does not click, type, solve a CAPTCHA or other check, log in on its own or rotate IP addresses. All reads follow host policy and pacing. Crawls also consult `robots.txt`. An individual URL read skips that check.
 
-## What it does and does not do toward websites
+An ordinary scrape uses Chrome that announces automation. After each Chrome read, hearth also asks the page once over plain HTTP with its own `hearth/<version>` client; once a host's pages read the same both ways, hearth reads that host over HTTP first. After a detected bot check, it retries once in a separate background Chrome owned by hearth that does not announce automation. A check requiring interaction stays blocked. If hearth looks up an archived or open-access copy, it sends the URL to that service and labels the copy with its date when available.
 
-hearth does not click, type, solve a CAPTCHA or other check, log in to a site on its own,
-or rotate IP addresses. Every request passes per-host pacing and host rules you can set.
-Crawls respect `robots.txt`; a single read of a URL an agent asked for does not consult it.
-What a site operator may care about, with the default of each:
-
-- **A second browser after a bot check (on).** When the ordinary reader, which announces
-  itself as automated, meets a detected bot check, hearth retries the page once in a
-  separate Chrome that does not announce automation. `--no-browser-recovery` turns it off
-  for one read, `[browser_recovery] enabled = false` for the install.
-  [Browser recovery](docs/BROWSER_RECOVERY.md)
-- **Archived copies (on).** A blocked or gone page can be answered from the Internet
-  Archive's capture, or a paper from an open-access copy, labelled with its date. Looking
-  one up sends the page's URL to that service. `[recovery] archive = false` and
-  `open_copy = false` turn it off.
-- **`hearth unlock` (per use).** When a person can pass a page's check, the reply names
-  `hearth unlock URL`. It opens an ordinary Chrome window that hearth does not drive; you
-  pass the check, and hearth reuses the cookies the site set while the site honours them.
-- **Your own signed-in Chrome (off).** With its extension installed, hearth can read
-  through your profile: exact sites you grant, or, with `hearth browser access on`, any
-  site outside a built-in list of protected hosts (banking, mail, government and others).
-  [Connected browser](docs/CONNECTED_BROWSER.md)
-- **A paid reading service (off).** You can configure Firecrawl, with a monthly credit
-  cap, to read pages hearth could not.
-- **Optional HTTP readers (off).** For public HTML, hearth can send a request that identifies
-  itself. For a typed file behind a detected bot check, an optional extra can retry the
-  file with Chrome's network signature.
-  [Browser-like HTTP](docs/BROWSER_HTTP.md)
-- **Video captions.** Platforms withhold captions from automated browsers, so hearth fetches
-  captions and metadata with [yt-dlp](https://github.com/yt-dlp/yt-dlp). It never downloads
-  media.
+| Behaviour | Default | How to turn it off |
+|---|---|---|
+| Retry in a second browser | On | Use `--no-browser-recovery` or disable the retry in [browser recovery settings](docs/BROWSER_RECOVERY.md). |
+| Look up archived or open copies | On | Set `archive` and `open_copy` to `false` in [copy settings](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages). |
+| Reuse cookies after you pass a check in an ordinary Chrome window | On request | Skip `hearth unlock` or [forget the saved pass](docs/USAGE.md#pages-behind-a-check). |
+| Read through your signed-in Chrome on granted sites, or unprotected sites in any-site mode | Off | Disconnect in the extension or [turn off browser access](docs/CONNECTED_BROWSER.md). |
+| Compare with and then prefer plain HTTP (`hearth/<version>`) on hosts that read the same | On | Set `enabled = false` under `[http_first]` in [HTTP first](docs/CONFIGURATION.md#http-first). |
+| Send eligible blocked pages to Firecrawl within a credit cap | Off | Use `--no-fallback` or disable [paid recovery](docs/CONFIGURATION.md#firecrawl-recovery-optional). |
+| Plain HTTP for every public HTML page, or a retry of a blocked file with Chrome's network signature (optional reader) | Off | Set `public_html` and `enabled` to `false` in [HTTP reader settings](docs/BROWSER_HTTP.md). |
+| Read video captions and metadata only | On video URLs | Skip video URLs or deny the video host in [host policy](docs/CONFIGURATION.md#host-policy). |
 
 ## Compatibility
 
-hearth is at 0.x. Until 1.0, a minor release (0.2.0) may rename or remove a CLI command or
-flag, an MCP tool or argument, or a `config.toml` key. The [changelog](CHANGELOG.md) lists
-each such change under Changed or Removed and says what to use instead. A patch release
-(0.1.1) changes none of them.
+macOS supports the full reader. CI runs on macOS with Python 3.13. Python 3.12 is also supported. Debian can run the reader with headless Chromium. Scanned-PDF OCR, hidden-window Chrome and interactive unlock require macOS. Windows is unsupported. [Debian setup and limits](docs/USAGE.md#linux-setup)
 
-Three things are internal and carry no promise: the daemon's socket protocol (hearth
-replaces the daemon when the installed build changes), the cache's file format,
-and the Python modules under `hearth`. Use the CLI or the MCP server, not imports.
-
-CI runs the checks on macOS with Python 3.13. Python 3.12 is supported and checked
-locally. Linux (Debian) was [measured once](docs/evals/linux-2026-11-20.md) and is not
-tested in CI. Windows is unsupported.
+During the 0.x series, a minor release may change a CLI command or flag, an MCP tool or argument, or a configuration key. Patch releases preserve these interfaces. The daemon protocol, cache format and Python modules are internal. [Changelog](CHANGELOG.md)
 
 ## Documentation
 
-[Usage](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) ·
-[Troubleshooting](docs/TROUBLESHOOTING.md) · [Benchmarks](docs/BENCHMARKS.md) ·
-[Design](docs/DESIGN.md) · [Contributing](CONTRIBUTING.md) · [Code map](AGENTS.md) ·
-[Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)
+[User guide](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) · [All documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 ## Licence
 
-Keep the [Apache-2.0 licence](LICENSE) and [NOTICE](NOTICE) when redistributing hearth.
-Its Python runtime dependencies are permissively licensed except for certifi
-(MPL-2.0), which hearth uses unmodified. A repository test checks installed runtime
-dependencies against the licence allowlist. Search runs the official SearXNG container
-(AGPL-3.0) as a separate service that hearth talks to over HTTP.
-
-The place and ZIP Code Tabulation Area points come from the public-domain 2025 U.S. Census Bureau Gazetteer files. [NOTICE](NOTICE)
+Keep the [Apache-2.0 licence](LICENSE) and [NOTICE](NOTICE) when redistributing hearth. Its runtime dependencies are permissively licensed except for unmodified certifi (MPL-2.0). SearXNG (AGPL-3.0) runs as a separate service over HTTP.
