@@ -145,6 +145,28 @@ async def test_slow_plain_request_leaves_time_for_the_browser(
     assert site.events == ["plain", "plain cancelled", "render", "rendered"]
 
 
+async def test_plain_read_falls_back_after_a_quarter_of_the_allowance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = "2020-01-10"
+    today = datetime.now(UTC).date().isoformat()
+    site = Site(monkeypatch, lambda _: httpx.Response(200, html=metadata(dated(old), old)))
+    site.browser_html = dated(today)
+    site.gate = asyncio.Event()
+    async with (
+        Engine(Settings(), gate=SchemeGate(), passes=None) as engine,
+        asyncio.TaskGroup() as tasks,
+    ):
+        reading = tasks.create_task(search(engine, HOST + "/release", allowance=4))
+        async with asyncio.timeout(4):
+            await site.asked.wait()
+        # Release the dated HTML between the one-second quarter and the two-second half.
+        await asyncio.sleep(1.5)
+        site.gate.set()
+    assert [result.published for result in reading.result().results] == [today]
+    assert site.events == ["plain", "plain cancelled", "render", "rendered"]
+
+
 async def test_date_probe_preserves_an_ordinary_hosts_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
