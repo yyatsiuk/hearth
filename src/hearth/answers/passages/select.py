@@ -39,6 +39,7 @@ from hearth.answers.passages.ranking import competing_passages, supporting_facts
 from hearth.answers.passages.scripts import missing_script_terms
 from hearth.answers.passages.spelling import has_attached_number
 from hearth.answers.passages.statute import provision
+from hearth.answers.passages.subjects import missed_field
 from hearth.answers.passages.tables import Question, focus
 from hearth.answers.passages.unmatched import unmatched
 from hearth.engine.content import has_cjk, word_count
@@ -332,34 +333,34 @@ def _selection(
     original = _source_blocks(markdown, query, max_chars)
     total = word_count(markdown)
     if pick := dated_pick(original, query, max_chars):
-        # The newest rows of a dated table, or the row a full date names
-        # (passage_latest_rows.py); the rest of the page is one save_to away.
-        chosen = _focused_selection(
+        # A date can identify a row directly or the current state of an update log.
+        dated = _focused_selection(
             pick.blocks, seen, total, limit=max_chars if pick.updates and seen else None
         )
         if pick.updates:
-            return pick.updates.describe(chosen, max_chars)
-        if not _bare(chosen.excerpt):
-            excerpt = replace(chosen.excerpt, note=pick.note, omitted_rows=pick.omitted)
-            return replace(chosen, excerpt=excerpt)
+            return pick.updates.describe(dated, max_chars)
+        if not _bare(dated.excerpt):
+            excerpt = replace(dated.excerpt, note=pick.note, omitted_rows=pick.omitted)
+            return replace(dated, excerpt=excerpt)
     expanded, required = prepare_preformatted(original, query, max_chars)
     source = _Page(markdown, original, expanded, total)
-    compact, page = _compact_selection(source, query, max_chars, names, seen, required)
-    if compact:
-        return compact
-    asked = asked or asked_terms(query)
-    matches = replace(source, candidates=page)
-    chosen = _ranked(matches, query, max_chars, names, seen, required, asked)
-    # Preserve a reading that already quotes the value for this subject.
-    if (
-        reading_size(markdown) > max_chars
-        and (fact := quantity_item(original, query))
-        and fact[-1] not in chosen.visible
-        and len(assemble(fact)[0]) <= max_chars
-    ):
-        answer = _focused_selection(fact, seen, total, limit=max_chars)
-        if fact[-1] in answer.visible:
-            return answer
+    chosen, page = _compact_selection(source, query, max_chars, names, seen, required)
+    if chosen is None:
+        asked = asked or asked_terms(query)
+        matches = replace(source, candidates=page)
+        chosen = _ranked(matches, query, max_chars, names, seen, required, asked)
+        if (
+            reading_size(markdown) > max_chars
+            and (fact := quantity_item(original, query))
+            and fact[-1] not in chosen.visible
+            and len(assemble(fact)[0]) <= max_chars
+        ):
+            answer = _focused_selection(fact, seen, total, limit=max_chars)
+            if fact[-1] in answer.visible:
+                return answer
+    if required is None and (row := missed_field(original, query, max_chars, chosen)):
+        answer = _focused_selection(row, seen, total)
+        return answer if answer.visible else chosen
     return chosen
 
 
