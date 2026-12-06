@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from itertools import takewhile
+from unicodedata import category, name
 
 from hearth.answers.passages.blocks import Block, is_list_item, table_rows, without_captions
 from hearth.answers.passages.budget import Budget
@@ -23,6 +24,7 @@ _INTRO = re.compile(r"^([^\W\d_]+?)(?:\*\*|[(,])")
 class Opening:
     lead: frozenset[int] = frozenset()
     box: frozenset[int] = frozenset()
+    measured: bool = False
 
     def rank(
         self, page: tuple[Block, ...], groups: tuple[tuple[int, ...], ...]
@@ -31,6 +33,8 @@ class Opening:
             return groups
         leads = [(i,) for i, b in enumerate(page) if b.start in self.lead]
         box = {(i,) for i, b in enumerate(page) if b.start in self.box}
+        if self.measured:
+            return tuple(dict.fromkeys((*sorted(box), *groups)))
         # Within a box offered row by row, a field matching the question comes first.
         ranked_box = [g for g in groups if g in box]
         # A direct answer can live below the introduction. Give the strongest distinct
@@ -44,6 +48,16 @@ class Opening:
 
 def _plain(text: str) -> str:
     return strip_links(without_captions(text)).strip()
+
+
+def _visible_field(text: str) -> str:
+    return compatible(_plain(text)).replace("**", "").strip("*")
+
+
+def _subject(block: Block) -> str:
+    return next(
+        (_visible_field(h.subject_title or h.title) for h in block.path if h.level == 1), ""
+    )
 
 
 def _display(block: Block, text: str) -> Block:
@@ -180,19 +194,131 @@ def _compact_row(row: Block) -> Block:
     return replace(_display(row, _plain(row.text)), path=(*row.path[:-1], header))
 
 
+_NUMBER = r"[+-]?\d+(?:,\d{3})*(?:\.\d+)?"
+_VALUE = re.compile(rf"(?P<amount>{_NUMBER})\s*(?P<unit>[^\W\d_][\w/·^%-]*)")
+# The same possessive suffixes are discounted when weighting a subject mention.
+POSSESSIVE_SUFFIXES = ("的", "の", "의")
+
+
+def _script(letter: str) -> str:
+    return name(letter, "").partition(" ")[0]
+
+
+def printed_unit(page: tuple[Block, ...], tail: str, visible: Callable[[str], str]) -> bool:
+    """An ambiguous 'what' asks for a quantity when a number on the page carries its unit."""
+    if not tail:
+        return False
+    script = _script(tail[0])
+
+    def continues(letter: str) -> bool:
+        return category(letter) == "Lm" or _script(letter) == script
+
+    # A change of script can separate the unit from the rest of an unspaced question.
+    stop = next((i for i, ch in enumerate(tail) if not continues(ch)), len(tail))
+    unit = tail[:stop]
+    pattern = re.compile(rf"\d\s*{re.escape(unit)}")
+    for block in page:
+        if block.kind == "code" or unit not in block.text:
+            continue
+        text = visible(block.text)
+        if any(
+            m.end() == len(text) or not continues(text[m.end()]) for m in pattern.finditer(text)
+        ):
+            return True
+    return False
+
+
+def _statement(stem: str, subject: str) -> str:
+    owner = rf"(?:{re.escape(subject)}[{''.join(POSSESSIVE_SUFFIXES)}]?)?" if subject else ""
+    return rf"(?:^|[。.!?])\s*{owner}{re.escape(stem)}\s*"
+
+
+def defining_measurement(text: str, stem: str, subject: str) -> bool:
+    """The lead states the page subject's property where the question puts its blank."""
+    return len(stem) >= 2 and bool(re.search(_statement(stem, subject) + _VALUE.pattern, text))
+
+
+def _complete_label(label: str, stem: str) -> bool:
+    # A mixed-script field can end in a syllabic suffix. A single attached
+    # particle in that same script need not be part of the printed label.
+    if label == stem:
+        return True
+    suffix = stem[len(label) :]
+    if len(suffix) != 1:
+        return False
+    script, _, description = name(suffix, "").partition(" ")
+    return (
+        description.startswith(("LETTER ", "SYLLABLE "))
+        and name(label[-1], "").startswith(script + " ")
+        and any(not name(ch, "").startswith(script + " ") for ch in label)
+    )
+
+
+def measured_field(
+    label: str,
+    value: str,
+    slot: tuple[str, str],
+    lead: str,
+    subject: str,
+    page: tuple[Block, ...],
+    visible: Callable[[str], str],
+) -> bool:
+    """Prefer a complete measured field, or a shorter one corroborated by the lead."""
+    stem, tail = slot
+    if len(label) < 2 or not stem.startswith(label) or not (match := _VALUE.match(value)):
+        return False
+    unit = match["unit"]
+    amount = match["amount"].replace(",", "")
+    # The lead may omit thousands separators or put a space before the unit.
+    reading = rf"\s*({_NUMBER})\s*{re.escape(unit)}(?![\da-zA-Z/·^%])"
+
+    def agrees(field: str) -> bool:
+        return any(
+            m[1].replace(",", "") == amount for m in re.finditer(re.escape(field) + reading, lead)
+        )
+
+    if _complete_label(label, stem) or agrees(stem):
+        return True
+    # A shorter label needs the stated unit in the question too. A separate
+    # assertion of the entire longer field can name its owner explicitly. An old
+    # survey's reading or a different owner's field cannot settle it.
+    if tail != unit or not agrees(label):
+        return False
+    statement = re.compile(_statement(stem, subject) + reading)
+    return not any(
+        b.kind == "prose"
+        and (stem in b.text or "](" in b.text or "*" in b.text)
+        and statement.search(visible(b.text))
+        for b in page
+    )
+
+
 def _asked_fields(
-    page: tuple[Block, ...], box: int, labels: frozenset[str], limit: int
+    page: tuple[Block, ...],
+    box: int,
+    labels: frozenset[str],
+    limit: int,
+    slot: tuple[str, str] | None,
+    leads: list[int],
 ) -> tuple[tuple[Block, ...], Opening]:
     # Even if the unit or a suffix is rarer, a complete property label names its value.
     # Offer just those rows. Other fields and the lead need their own evidence.
     rows = tuple(table_rows(page[box]))
-    fields = frozenset(
-        row.start
-        for row in rows
-        if len(parts := cells(row.text.splitlines()[0])) == 2
-        and _plain(parts[1])
-        and compatible(_plain(parts[0])).strip("*") in labels
-    )
+
+    lead = " ".join(_visible_field(page[i].text) for i in leads) if slot else ""
+    subject = _subject(page[box])
+    exact: set[int] = set()
+    measured: set[int] = set()
+    for row in rows:
+        parts = cells(row.text.splitlines()[0])
+        if len(parts) != 2 or not (value := _visible_field(parts[1])):
+            continue
+        label = _visible_field(parts[0])
+        if slot and measured_field(label, value, slot, lead, subject, page, _visible_field):
+            measured.add(row.start)
+        if label in labels:
+            exact.add(row.start)
+    fields = frozenset(measured or exact)
     if not fields:
         return page, Opening()
     prepared = [*page[:box], *rows, *page[box + 1 :]]
@@ -200,7 +326,7 @@ def _asked_fields(
     for i, row in enumerate(rows, box):
         if row.start in fields and not budget.add(i):
             prepared[i] = _compact_row(row)
-    return tuple(prepared), Opening(box=fields)
+    return tuple(prepared), Opening(box=fields, measured=bool(measured))
 
 
 def prepare_opening(
@@ -209,6 +335,7 @@ def prepare_opening(
     limit: int,
     runs: re.Pattern[str],
     labels: frozenset[str],
+    slot: tuple[str, str] | None,
     common_only: Callable[[], bool],
 ) -> tuple[tuple[Block, ...], Opening]:
     if not page:
@@ -216,8 +343,24 @@ def prepare_opening(
     leads, box, named = _intro(page, query, runs)
     if not leads and box is None:
         return page, Opening()
-    if not named and not common_only():
-        return _asked_fields(page, box, labels, limit) if box is not None else (page, Opening())
+    if not named:
+        common = common_only()
+        offered = (page, Opening())
+        if box is not None and (not common or slot):
+            offered = _asked_fields(
+                page, box, frozenset() if common else labels, limit, slot, leads
+            )
+        elif slot and box is None:
+            fitting = frozenset(
+                page[i].start
+                for i in leads
+                if defining_measurement(_visible_field(page[i].text), slot[0], _subject(page[i]))
+                and Budget(page, limit).add(i)
+            )
+            if fitting:
+                offered = (page, Opening(lead=fitting))
+        if not common or offered[1].measured or offered[1].lead:
+            return offered
     prepared = list(page)
     lead_starts = frozenset(page[i].start for i in leads)
     indices = [*leads] if box is None else [*leads, box]

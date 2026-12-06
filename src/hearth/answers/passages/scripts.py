@@ -9,7 +9,13 @@ from functools import cache, lru_cache
 from hearth.answers.passages.blocks import Block, Heading, blocks, prefix, without_captions
 from hearth.answers.passages.han import chinese_question, fold_han
 from hearth.answers.passages.literal import QUOTED, text_read
-from hearth.answers.passages.script_opening import Opening, opening_subjects, prepare_opening
+from hearth.answers.passages.script_opening import (
+    POSSESSIVE_SUFFIXES,
+    Opening,
+    opening_subjects,
+    prepare_opening,
+    printed_unit,
+)
 from hearth.engine.content import has_cjk, word_count
 from hearth.output.sections import strip_links
 from hearth.text.match_text import compatible
@@ -255,7 +261,7 @@ def script_passages(page: tuple[Block, ...], query: str) -> ScriptMatches:
     def weight(term: str) -> float:
         count = frequency(term)
         # A possessive suffix does not make the page subject a different search term.
-        stem = term[:-1] if term.endswith(("的", "の", "의")) and len(term) > 2 else term
+        stem = term[:-1] if term.endswith(POSSESSIVE_SUFFIXES) and len(term) > 2 else term
         if total > 1 and frequency(stem) * 2 > total:
             return 0.0
         return len(term) * math.log1p(total / max(1, count))
@@ -302,6 +308,13 @@ def question_opening(
     # In 標高は何メートル, the change to kana ends the field. 水深計 is one
     # Han run and must not ask for its shorter prefix 水深.
     fields = frozenset((*runs, *(name for run in runs for name in _HAN_RUN.findall(run))))
+    sentence = compatible(query).strip().rstrip("?")
+    marker = _QUESTION.search(sentence) if _RUN.fullmatch(sentence) else None
+    slot = (
+        (sentence[: marker.start()], sentence[marker.end() :])
+        if marker and printed_unit(page, sentence[marker.end() :], _visible)
+        else None
+    )
     return prepare_opening(
-        page, query, limit, _RUN, fields, lambda: script_passages(page, query).common_only
+        page, query, limit, _RUN, fields, slot, lambda: script_passages(page, query).common_only
     )
