@@ -37,7 +37,8 @@ _NOTES = {
     "fallback_policy": "Site policy withheld the paid fallback.",
     "fallback_skipped_deadline": "Too little time remained to use the paid fallback.",
     "connected_login_fallback": (
-        "Your settings let Hearth ask your own Chrome for the page after a sign-in request."
+        "Your settings let your own Chrome read this page "
+        "after the public reader met a sign-in page."
     ),
     "connected_login_fallback_unavailable": "No signed-in reading was available.",
     "connected_account_read_unavailable": "No account reading was available.",
