@@ -35,7 +35,7 @@
     </g>
     <!-- the daemon -->
     <rect x="398" y="16" width="252" height="268" rx="10" fill="#E65100"/>
-    <text x="524" y="44" fill="#FFFFFF" font-size="15" font-weight="700">hearthd, one per machine</text>
+    <text x="524" y="44" fill="#FFFFFF" font-size="15" font-weight="700">hearthd, shared by clients</text>
     <text x="524" y="64" fill="#FFFFFF">Unix socket, mode 0600</text>
     <g fill="#FFF3E0">
       <rect x="410" y="80" width="228" height="40" rx="6"/>
@@ -63,7 +63,7 @@
       <text x="790" y="110">SQLite cache</text>
       <text x="790" y="128">in ~/.hearth</text>
       <text x="790" y="180">SearXNG container</text>
-      <text x="790" y="198">on 127.0.0.1:8081</text>
+      <text x="790" y="198">local search over HTTP</text>
       <text x="790" y="251">Site APIs and</text>
       <text x="790" y="269">direct file reads</text>
     </g>

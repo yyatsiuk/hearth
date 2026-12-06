@@ -2,7 +2,8 @@
 
 Each section gives the measurement date, method and comparison. Builds are identified by
 date and use version 0.1.0. Figures quoted elsewhere refer to the results here unless they
-name a different build. The [README](../README.md#how-well-it-works) quotes the first three sections.
+name a different build. The [README](../README.md#how-well-it-works) shows the public
+question run and the article extraction benchmark.
 
 ## Answers to public questions (2026-11-29 and 2026-11-30)
 
@@ -63,8 +64,7 @@ built-in 46, 44, 44; free toolset 40, 40, 37. A difference smaller than an arm's
 not reported as a difference.
 
 **Speed.** On the core 50 hearth's median was 11.0, 8.3 and 8.4 seconds a question in its
-three runs, built-in's 12.0, 10.5 and 11.4, Tavily's 7.5 (one run). The README's "about 8 to
-11 seconds against about 7.5" comes from these.
+three runs, built-in's 12.0, 10.5 and 11.4, Tavily's 7.5 (one run).
 
 **2026-11-30 build.** On the same 150
 questions with all tools, hearth scored 131 correct, 18 wrong, 1 no answer. Paired with the
@@ -102,6 +102,9 @@ Claude Code reported $25.40 in answering-model usage for the original run includ
 keyless trial, plus $6.31 and $6.09 for the two core repeats. Grading and search-provider
 credits are additional. The kit gives the build, repeat and comparison commands.
 [Benchmark kit](../evals/neutral/README.md)
+
+Rebuild the README chart from its [source rows](../evals/neutral/readme-scores.csv)
+with `python evals/neutral/readme_chart.py`.
 
 ## Cost of the tool list (2026-11-30)
 
@@ -196,7 +199,7 @@ On Scrapinghub's [article extraction benchmark](https://github.com/scrapinghub/a
 Readability.js 0.6.0 94.7% (91.4%), from the publisher's saved outputs. hearth has the highest
 recall of the three and the lowest precision: the benchmark counts only the article body,
 hearth keeps comments, captions, headlines and bylines on purpose, and it still lets some
-boilerplate through.
+boilerplate through. Part of this corpus was used to develop the extraction rules.
 
 The Google Chrome 158 run on 2026-11-19 measured 90.18% F1, 82.75% precision and 99.07% recall.
 
@@ -255,6 +258,13 @@ per-source results and the commands: [evals/research/README.md](../evals/researc
 ## Results that cannot be fully repeated from the repository
 
 These are kept for the record. Read them with their conditions.
+
+- **Install and first read on one Apple silicon Mac (December 2026).** The Python 3.13
+  reader install downloaded about 101 MiB including Python. Files across the tool,
+  Python and uv's cache totalled 654 MB. A cold install from local source took about
+  4 seconds, excluding the Git clone. The recorded first page took 3.2 seconds with
+  the daemon and Chrome starting, and the next uncached page took 1.2 seconds. The
+  separate SearXNG image was about 100 MB to download and 272 MB on disk.
 
 - **Four web readers on hearth's own suite (2026-11-17).** On the 106 readable pages all four
   attempted, hearth passed every check on 102, Firecrawl on 72, wigolo on 59 and PageSift on
