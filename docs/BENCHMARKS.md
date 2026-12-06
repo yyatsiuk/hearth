@@ -215,6 +215,33 @@ depend on which engines answer from your network.
 uv run python evals/tools/search_eval.py --backend hearth
 ```
 
+## Past-week search page reads (2026-12-05)
+
+Three public searches requested six results each. They ran one at a
+time in one fresh daemon home, at least 33 seconds between starts, with paid fallback
+and browser recovery disabled. Each search started ten page tasks within 4 ms of the
+read stage. All thirty took the browser route. Times below run from the first batch
+submission through cancellation cleanup and exclude the search engines.
+
+| Query topic | Pages attempted | Reached site work | Successful reads | Confirmed / dropped by date | Shown as unread | Read stage |
+|---|---:|---:|---:|---:|---:|---:|
+| Kernel release | 10 | 5 | 0 | 0 / 0 | 6 | 12.11 s |
+| Database release | 10 | 8 | 2 | 1 / 1 | 5 | 10.35 s |
+| Space mission | 10 | 8 | 0 | 0 / 0 | 6 | 10.67 s |
+
+The kernel search reproduced the six unread results. The clock started after ranking.
+Chrome took 2.67 s to launch once. Three pages finished navigation in 3.71–4.32 s
+from submission and expired during settling or capture. Three expired in browser
+setup, two in the reader queue before site work, and two during navigation or its
+deadline handling. The longest measured wait at host admission was 0.03 s.
+
+The space search started with Chrome running. Eight pages reached site work, seven
+ran out of time during settling or capture, and two spent the allowance in the reader
+queue. The ten-second budget includes tab setup, navigation and rendering. In this
+sample, expiry at those stages explains the two all-unread replies. All six shown
+pages had been attempted in both cases. These measurements do not establish how many
+more dated pages a longer allowance or fewer simultaneous tabs would return.
+
 ## Research tasks (2026-11-20)
 
 On 64 questions requiring 89 facts from specified public sources, `evidence`, deep search and

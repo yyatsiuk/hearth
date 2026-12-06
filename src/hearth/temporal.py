@@ -7,7 +7,7 @@ from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import Document, SearchResult
-from hearth.text.article_datelines import PageDatelines, page_date_text
+from hearth.text.article_datelines import PageDatelines, date_fields, page_date_text
 from hearth.text.dates import When, month_number, on_read_day, parse_when, plausible
 from hearth.text.page_date_context import (
     UPDATE_LABEL,
@@ -206,6 +206,29 @@ def search_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     if doc.meta.get("read_instead"):
         return ()  # A cached public copy can have its own dateline.
     return document_dates(doc)
+
+
+def has_page_dateline(document: Document) -> bool:
+    """Layout-free text can include hidden bylines. Require matching publisher markup."""
+    fields = {"Published": "published_time", "Updated": "modified_time"}
+    dates = [date for date in search_dates(document) if date.kind in fields]
+    days = {date.kind: date.period for date in dates}
+    # The rendered reader can discard a hidden old byline. A layout-free read cannot
+    # choose between two labels of the same kind, even if one agrees with the metadata.
+    if any(
+        owned
+        and (label := _DATELINES.labelled(line))
+        and label.kind in fields
+        and days.get(label.kind) != label.period
+        for _, line, owned in date_fields(document.title or "", document.markdown)
+    ):
+        return False
+    return bool(dates) and all(
+        date.period.first == date.period.last
+        and (stamp := parse_when(document.meta.get(fields[date.kind], ""))) is not None
+        and stamp.day == date.period.label
+        for date in dates
+    )
 
 
 def _without_event_datelines(doc: Document) -> Document:

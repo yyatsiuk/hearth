@@ -21,6 +21,7 @@ from hearth.ports import DispatchLease, Gatekeeper
 from hearth.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
 from hearth.reading.request_budget import current_budget, dispatch_trace, network_slot
 from hearth.reading.request_feedback import RequestFeedback
+from hearth.request_context import checking_page_date
 
 PDF_CAP = 50 * 1024 * 1024
 TEXT_CAP = 5 * 1024 * 1024
@@ -188,6 +189,9 @@ class DirectClient:
                 visited.add(network_url)
             # Credentials are scoped to the initial origin, never forwarded by a redirect.
             same_origin = urlsplit(current)[:2] == urlsplit(url)[:2]
+            # A date probe cannot establish the original page's date on another origin.
+            if not same_origin and self._plain_attempt and checking_page_date.get():
+                raise UnusablePublicBody("Date probe left the original origin")
             request_headers = {
                 k: v
                 for k, v in (headers or {}).items()
@@ -231,7 +235,8 @@ class DirectClient:
             admission = lease.admission
             if not admission.allowed:
                 raise PermissionError(admission.reason or "Redirect denied by policy")
-            if self._data_only and not admission.retry_on_block:
+            probe = self._data_only or (self._plain_attempt and checking_page_date.get())
+            if probe and not admission.retry_on_block:
                 raise UnusablePublicBody("Host policy keeps this address on its ordinary reader")
             budget = current_budget.get()
             feedback = RequestFeedback(self.gate, url, budget, plain=self._plain_attempt)
