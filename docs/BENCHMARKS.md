@@ -2,8 +2,7 @@
 
 Each section gives the measurement date, method and comparison. Builds are identified by
 date and use version 0.1.0. Figures quoted elsewhere refer to the results here unless they
-name a different build. The [README](../README.md#how-well-it-works) shows the public
-question run and the article extraction benchmark.
+name a different build. The [README](../README.md#benchmarks) compares public answers, tool-list costs, development questions and article extraction.
 
 ## Answers to public questions (2026-11-29 and 2026-11-30)
 
@@ -103,7 +102,7 @@ keyless trial, plus $6.31 and $6.09 for the two core repeats. Grading and search
 credits are additional. The kit gives the build, repeat and comparison commands.
 [Benchmark kit](../evals/neutral/README.md)
 
-Rebuild the README chart from its [source rows](../evals/neutral/readme-scores.csv)
+Rebuild both README charts from the [source rows](../evals/neutral/readme-charts.toml)
 with `python evals/neutral/readme_chart.py`.
 
 ## Cost of the tool list (2026-11-30)
