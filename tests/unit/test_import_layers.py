@@ -130,6 +130,7 @@ def edges(scan: list[Edge | LoaderIssue]) -> list[Edge]:
     return [item for item in scan if isinstance(item, Edge)]
 
 
+@pytest.mark.slow
 def test_only_known_functions_use_computed_imports(scan: list[Edge | LoaderIssue]) -> None:
     observed = set()
     failures = []

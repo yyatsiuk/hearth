@@ -107,15 +107,15 @@ def test_browser_callbacks_carry_the_page_place_of_the_read_that_made_them() -> 
     token = host_place.set(page)
     try:
         routing = BrowserRouting(PolicyGate(Settings()), None)
+        host_place.set(stale)
+        with routing.request_scope():
+            rendering = host_place.get()
+            assert rendering is not None and rendering.call is page.call
+            # A render that a plain read may still replace goes after the call's other requests.
+            assert rendering.key(urgent=False) == (1, 0)
+        assert host_place.get() is stale
     finally:
         host_place.reset(token)
-    host_place.set(stale)
-    with routing.request_scope():
-        rendering = host_place.get()
-        assert rendering is not None and rendering.call is page.call
-        # A render a plain reading may still stand in for goes after the call's other requests.
-        assert rendering.key(urgent=False) == (1, 0)
-    assert host_place.get() is stale
 
 
 class _Slot:

@@ -49,7 +49,11 @@ def test_html_served_as_pdf_is_invalid(tmp_path, monkeypatch) -> None:
     ("filename", "fault"),
     [
         ("pypdf.py", "raise ImportError('inspection unavailable')"),
-        ("sitecustomize.py", "from pypdf import _cmap\ndel _cmap.get_encoding"),
+        pytest.param(
+            "sitecustomize.py",
+            "from pypdf import _cmap\ndel _cmap.get_encoding",
+            marks=pytest.mark.slow,
+        ),
     ],
 )
 def test_missing_font_inspector_keeps_pdfium_text_and_logs_once(

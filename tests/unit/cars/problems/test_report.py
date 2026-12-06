@@ -274,6 +274,7 @@ async def test_problem_series_reads_every_requested_year_within_its_own_budget(m
         await ask((2005, 2018))
 
 
+@pytest.mark.slow
 async def test_years_past_the_call_deadline_are_reported_not_reached(monkeypatch):
     monkeypatch.setattr(scheduler, "_SPACING_S", 0.0)
     never = asyncio.Event()

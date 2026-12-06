@@ -70,6 +70,7 @@ LISTS = {
 }
 
 
+@pytest.mark.slow
 async def test_the_search_shows_each_engines_list_as_it_answers() -> None:
     seen: list[tuple[str, ...]] = []
 
@@ -207,6 +208,7 @@ async def ask(
     return reply, {url: at - sent for url, at in engine.started.items()}, sent
 
 
+@pytest.mark.slow
 async def test_pages_the_first_engines_agree_on_are_read_while_the_search_runs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -224,6 +226,7 @@ async def test_pages_the_first_engines_agree_on_are_read_while_the_search_runs(
     assert read == [site("a"), site("c"), site("e")]
 
 
+@pytest.mark.slow
 async def test_with_early_reads_off_nothing_is_read_before_the_search_ends(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -332,6 +335,7 @@ async def test_a_daemon_without_the_endpoint_gets_the_search_and_then_the_reads(
     assert len(shown.results) == 3
 
 
+@pytest.mark.slow
 async def test_general_search_replies_with_its_first_page_and_the_requested_reading_count(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

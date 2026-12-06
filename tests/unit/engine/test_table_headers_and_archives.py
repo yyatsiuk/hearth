@@ -257,6 +257,7 @@ async def test_an_archive_of_something_else_keeps_the_ordinary_cap(
             await fetch_table(client, url, Focus("main", 400), ScrapeOptions(), 1e12)
 
 
+@pytest.mark.slow
 async def test_a_shown_whole_read_of_a_large_file_lists_columns_and_how_to_query(
     serve: dict[str, httpx.Response], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

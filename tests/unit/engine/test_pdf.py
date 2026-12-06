@@ -222,6 +222,7 @@ def test_bold_field_close_to_its_value_still_reads_as_a_row() -> None:
     assert "| lastIncludedIndex | the snapshot replaces entries |" in doc.markdown
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("ocr_ready")
 def test_saved_pdf_and_parser_work_files_are_private(monkeypatch, tmp_path) -> None:
     home = tmp_path / "new-home"

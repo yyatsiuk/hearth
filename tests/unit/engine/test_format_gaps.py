@@ -19,6 +19,7 @@ TSV = "station\tmonth\trainfall_mm\n" + "".join(
 )
 
 
+@pytest.mark.slow
 async def test_a_tsv_address_is_read_as_a_table_file() -> None:
     url = "https://data.example-forum.com/rain.tsv"
     # .tsv.gz already was; a plain .tsv went to Chrome as a page.

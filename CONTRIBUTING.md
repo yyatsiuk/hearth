@@ -33,8 +33,17 @@ not answer within 120 s they skip with that reason (`pytest -rs` shows it) inste
 `hearth doctor` shows its state.
 
 ```bash
-./scripts/check.sh            # one line per gate; the failing gate's output on failure
+./scripts/check.sh            # all gates, including fast and slow unit tests in parallel
 ./scripts/check.sh --fix      # let ruff fix what it can first
+```
+
+For a shorter development loop, omit cases marked `slow`. A file or keyword selection runs
+serially by default. Parallel runs use up to eight workers. On a busy machine,
+set `PYTEST_XDIST_AUTO_NUM_WORKERS=2` to use two with `-n auto` or the full gate.
+
+```bash
+uv run pytest -q -n auto -m "not slow" tests/unit
+uv run pytest -q tests/unit/engine -k detect
 ```
 
 The browser suite drives Chrome against a local fixture server.

@@ -215,6 +215,7 @@ async def test_group_ends_surviving_helper_after_leader_exits(
             await asyncio.gather(task, return_exceptions=True)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("finish", ["timeout", "cancel", "complete", "socket_timeout"])
 async def test_unfinished_extractor_stops_before_video_read_returns(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, finish: str

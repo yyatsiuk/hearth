@@ -116,6 +116,7 @@ async def test_redirect_to_another_host_keeps_the_matching_folder_there(tmp_path
     assert result.root == final
 
 
+@pytest.mark.slow
 async def test_redirect_inside_the_asked_folder_keeps_the_asked_folder(tmp_path: Path) -> None:
     asked, final = SITE + "docs/", SITE + "docs/introduction/overview/"
     sibling = SITE + "docs/concepts/model/"

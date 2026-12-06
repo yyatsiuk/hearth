@@ -24,6 +24,7 @@ from tests.support.public_ladder import ScriptedPublicEngine
 from tests.support.shop_page import FORM, PROMPT, URL, reading
 
 
+@pytest.mark.slow
 async def test_button_check_reaches_only_the_enabled_paid_reader(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

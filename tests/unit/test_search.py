@@ -40,7 +40,9 @@ async def test_routing_dedup_health_and_scrape_top() -> None:
 
     engine = FakeEngine({"https://example.com/a": page("https://example.com/a")})
     client = SearxngClient(
-        SearchSettings(cjk_engines="a,b,c"), engine=engine, transport=httpx.MockTransport(transport)
+        SearchSettings(cjk_engines="a,b,c", min_interval_s=0),
+        engine=engine,
+        transport=httpx.MockTransport(transport),
     )
     try:
         result = await client.search("异步", SearchOptions(site="example.com", scrape_top=1))

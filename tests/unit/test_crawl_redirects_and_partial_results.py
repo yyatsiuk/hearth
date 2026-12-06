@@ -20,6 +20,7 @@ def test_same_site_ignores_default_ports_and_http_upgrade(url: str) -> None:
     assert not same_site("https://docs.example/", "https://docs.example:8443/a")
 
 
+@pytest.mark.slow
 async def test_map_and_crawl_rebase_after_initial_redirect(tmp_path: Path) -> None:
     original, final = "http://example.com/", "https://www.example.com/"
     engine = FakeEngine(
@@ -83,6 +84,7 @@ async def test_unavailable_robots_allows_crawl(status: int, tmp_path: Path) -> N
         await io.close()
 
 
+@pytest.mark.slow
 async def test_crawl_refuses_used_directory_before_fetch_and_can_overwrite(tmp_path: Path) -> None:
     engine = FakeEngine({ROOT: page(ROOT)})
     io = reader({})

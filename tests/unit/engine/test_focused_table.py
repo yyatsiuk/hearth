@@ -45,6 +45,7 @@ def _readings(extension: str) -> bytes:
     return stream.getvalue()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("extension", ["csv", "xlsx"])
 @pytest.mark.parametrize("small", [False, True])
 async def test_lookup_at_either_size(
@@ -203,6 +204,7 @@ def test_an_oversized_table_read_without_a_query_says_how_to_look_rows_up() -> N
     assert beyond.block and "query" not in beyond.block.suggestion
 
 
+@pytest.mark.slow
 async def test_overlapping_questions_share_download_and_fresh_refetches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -249,6 +251,7 @@ async def test_small_file_without_focus_uses_the_ordinary_reader() -> None:
     assert isinstance(raw, RawResource) and raw.body == body
 
 
+@pytest.mark.slow
 async def test_fresh_table_replaces_both_ordinary_and_focused_views() -> None:
     url = "https://data.example/rates.csv"
     value = 13

@@ -69,6 +69,7 @@ def _check_python(args: Sequence[str], cwd: Path, home: Path) -> None:
     assert (home / "json.py").is_file()
 
 
+@pytest.mark.slow
 async def test_children_run_outside_the_callers_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caller: Path
 ) -> None:

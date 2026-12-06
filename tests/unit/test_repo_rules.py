@@ -141,6 +141,7 @@ def test_installed_runtime_dependency_licenses_are_allowed() -> None:
     assert not offenders, f"Unapproved runtime dependency licences: {offenders}"
 
 
+@pytest.mark.slow
 def test_no_forbidden_module_is_imported() -> None:
     offenders = []
     for folder in ("src", "tests", "evals"):
@@ -274,6 +275,7 @@ def _private_vin_offsets(data: bytes) -> list[int]:
     return offsets
 
 
+@pytest.mark.slow
 def test_only_invented_vins_in_tracked_files() -> None:
     tracked = _tracked_files(include_locks=True)
     if tracked is None:
@@ -290,6 +292,7 @@ def test_only_invented_vins_in_tracked_files() -> None:
     assert not findings, f"Valid VIN outside the invented serials: {findings}"
 
 
+@pytest.mark.slow
 def test_no_repo_commits_in_tracked_files() -> None:
     # A one-commit public repository has no prior history, so named commits break.
     tracked = _tracked_files()
@@ -322,6 +325,7 @@ def test_no_repo_commits_in_tracked_files() -> None:
     assert not offenders, f"Repository commit IDs in tracked files: {sorted(offenders)}"
 
 
+@pytest.mark.slow
 def test_no_private_paths_or_inside_wording_in_tracked_files() -> None:
     tracked = _tracked_files()
     if tracked is None:
@@ -349,6 +353,7 @@ def test_no_private_paths_or_inside_wording_in_tracked_files() -> None:
     assert not offenders, f"Private paths or internal wording in tracked files: {offenders}"
 
 
+@pytest.mark.slow
 def test_no_repo_pr_or_issue_refs_in_tracked_files() -> None:
     # Pull requests and prior issues do not exist in a fresh one-commit public repository.
     tracked = _tracked_files()

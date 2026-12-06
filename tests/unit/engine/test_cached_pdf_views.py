@@ -17,6 +17,7 @@ from tests.support.engine_defaults import SchemeGate
 from tests.support.pdf_builder import PdfBuilder
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("query_first", [True, False])
 async def test_window_and_extended_query_share_the_download(
     tmp_path: Path, query_first: bool

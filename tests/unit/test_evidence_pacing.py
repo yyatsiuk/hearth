@@ -9,7 +9,7 @@ from starlette.requests import Request
 
 from hearth.answers.evidence.compose import render
 from hearth.answers.evidence.early_reads import EarlyReadSet
-from hearth.config import SearchSettings
+from hearth.config import PolicySettings, SearchSettings
 from hearth.daemon.evidence_answer import run
 from hearth.models import (
     BlockInfo,
@@ -27,6 +27,8 @@ from tests.support.paced_read import PacedReader
 from tests.unit.test_evidence_answer import ListBackend, site
 
 HOST = "docs.example.com"
+# These two callers occupy both slots before the request starts. Their spacing adds no coverage.
+BUSY_HOST = PolicySettings(allow_private_hosts=True, default_min_interval_s=0, default_jitter_s=0)
 
 
 async def ask(engine: PacedReader, results: int, *, wait_s: float = 6) -> tuple[int, str, float]:
@@ -56,6 +58,7 @@ async def ask(engine: PacedReader, results: int, *, wait_s: float = 6) -> tuple[
     return sum(doc.ok for doc in docs), rendered, reply.elapsed_ms / 1e3
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("results", (5, 8))
 async def test_site_evidence_reads_the_requested_pages_with_default_pacing(results: int) -> None:
     # Real 0.5 s host spacing still overlaps two reads. The fifth cannot even start
@@ -69,8 +72,9 @@ async def test_site_evidence_reads_the_requested_pages_with_default_pacing(resul
     )
 
 
+@pytest.mark.slow
 async def test_evidence_names_its_own_queue_and_attributes_snippet_figures() -> None:
-    engine = PacedReader(0.03)
+    engine = PacedReader(0.03, policy=BUSY_HOST)
     async with engine.gate.slot(site("competing-1")), engine.gate.slot(site("competing-2")):
         read, reply, elapsed = await ask(engine, 8, wait_s=1)
     print(f"site 8, busy: {read} read in {elapsed:.3f} s · {reply.splitlines()[-2]}")
@@ -116,8 +120,9 @@ def test_evidence_names_unrequested_addresses_omitted_by_the_reply_budget() -> N
     assert f"{omitted} unrequested URLs omitted" in reply
 
 
+@pytest.mark.slow
 async def test_saturated_site_without_a_read_returns_at_the_original_deadline() -> None:
-    engine = PacedReader(0.03)
+    engine = PacedReader(0.03, policy=BUSY_HOST)
     # `wait_s` is the caller's deadline. 1 s is the shortest the request accepts; the
     # default of 6 s only stretches the same wait.
     async with engine.gate.slot(site("competing-1")), engine.gate.slot(site("competing-2")):
@@ -128,6 +133,7 @@ async def test_saturated_site_without_a_read_returns_at_the_original_deadline() 
     assert 0.7 < elapsed < 2.6
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("results", "expected"), [(2, 1), (4, 3)])
 async def test_site_extends_only_reads_delayed_behind_its_first_success(
     results: int, expected: int
@@ -161,6 +167,7 @@ async def test_site_does_not_accept_a_read_completed_after_an_unextended_cutoff(
     assert all(p.document and not p.document.ok for p in pages)
 
 
+@pytest.mark.slow
 async def test_site_discards_a_late_read_past_the_extension_cap() -> None:
     loop = asyncio.get_running_loop()
     delay = 0.0

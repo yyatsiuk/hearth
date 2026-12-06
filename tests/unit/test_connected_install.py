@@ -223,6 +223,7 @@ async def _ended_session(reader, writer):
         await writer.wait_closed()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("launcher", ["install_socket", "socket"])
 async def test_native_host_reaches_the_daemon_before_and_after_upgrade(launcher) -> None:
     layout = paths()
@@ -249,6 +250,7 @@ async def test_native_host_reaches_the_daemon_before_and_after_upgrade(launcher)
         assert json.loads(await read_frame(output))["reason"] == "ended"
 
 
+@pytest.mark.slow
 async def test_startup_probe_finds_legacy_listener_after_host_starts() -> None:
     layout = paths()
     layout.lock.parent.mkdir()
@@ -271,6 +273,7 @@ async def test_native_probe_waits_while_modern_owner_drains() -> None:
             assert json.loads(await read_frame(output))["type"] == "startup_waiting"
 
 
+@pytest.mark.slow
 async def test_waiting_keepalive_finds_shared_daemon_after_stale_install_socket(
     monkeypatch,
 ) -> None:

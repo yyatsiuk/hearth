@@ -44,6 +44,7 @@ def test_mcp_hidden_components_are_checked_below_matched_root(tmp_path: Path) ->
         )
 
 
+@pytest.mark.slow
 async def test_search_bursts_are_paced_across_shared_client() -> None:
     starts: list[float] = []
 

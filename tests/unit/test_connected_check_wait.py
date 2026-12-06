@@ -100,6 +100,7 @@ async def test_a_check_is_watched_only_as_long_as_checks_clear(
     assert document.block.kind == "cloudflare_challenge"
 
 
+@pytest.mark.slow
 async def test_a_page_that_is_not_a_check_keeps_its_full_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -114,6 +115,7 @@ async def test_a_page_that_is_not_a_check_keeps_its_full_time(
     assert document.ok and document.tier == "connected_browser"
 
 
+@pytest.mark.slow
 async def test_a_check_that_clears_reads_the_page_it_leads_to(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

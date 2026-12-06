@@ -94,6 +94,7 @@ async def test_a_caller_that_goes_away_stops_every_read_of_its_call(
         assert await eventually(lambda: sorted(engine.cancelled) == URLS)
 
 
+@pytest.mark.slow
 async def test_the_reply_comes_at_the_deadline_with_the_pages_that_were_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

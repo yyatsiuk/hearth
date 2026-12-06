@@ -69,7 +69,14 @@ def server(form: str) -> Callable[[httpx.Request], httpx.Response]:
     return serve
 
 
-@pytest.mark.parametrize("form", ["gzip", "deflate", "raw deflate"])
+@pytest.mark.parametrize(
+    "form",
+    [
+        pytest.param("gzip", marks=pytest.mark.slow),
+        "deflate",
+        pytest.param("raw deflate", marks=pytest.mark.slow),
+    ],
+)
 async def test_compressed_html_json_and_csv_are_read_over_plain_http(
     monkeypatch: pytest.MonkeyPatch, form: str
 ) -> None:
@@ -95,7 +102,7 @@ def bomb(size: int) -> bytes:
     return b"".join(packer.compress(block) for _ in range(size // len(block))) + packer.flush()
 
 
-@pytest.mark.parametrize("path", ["/data.json", "/rain.csv"])
+@pytest.mark.parametrize("path", ["/data.json", pytest.param("/rain.csv", marks=pytest.mark.slow)])
 async def test_a_compressed_body_over_the_cap_is_refused_with_a_size_reply_unexpanded(
     monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:

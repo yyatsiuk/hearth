@@ -75,6 +75,7 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-cov>=6.0",
+    "pytest-xdist>=3.8.0",
     "reportlab>=4.2",
     "ruff>=0.8",
     "types-psutil>=7.2.2.20261111",
@@ -101,9 +102,12 @@ no-build-package = ["cryptography", "pypdfium2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
+# Each worker collects the full suite. Cap parallel runs without adding workers to focused runs.
+addopts = "--maxprocesses=8"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
+    "slow: unit test measured at 0.5 s or more across setup, call and teardown",
     "connected: exercises the connected extension or native host",
     "browser: needs a local Chrome and the fixture server; not run in CI",
 ]

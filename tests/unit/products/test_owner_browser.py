@@ -158,6 +158,7 @@ REFUSED = {WALMART: ("walmart.com",), TARGET: ("target.com",), AMAZON: ()}
 OTHER = {WALMART: TARGET, TARGET: WALMART, AMAZON: WALMART}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("store", [WALMART, AMAZON, TARGET])
 async def test_a_store_is_read_through_the_owners_browser_only_when_opted_in(
     monkeypatch: pytest.MonkeyPatch, store: str
@@ -183,6 +184,7 @@ async def test_a_store_is_read_through_the_owners_browser_only_when_opted_in(
     assert _spent(store) == 1
 
 
+@pytest.mark.slow
 async def test_the_hourly_allowance_bounds_the_owners_searches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

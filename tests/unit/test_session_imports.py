@@ -3,6 +3,10 @@
 import subprocess
 import sys
 
+import pytest
+
+pytestmark = pytest.mark.slow
+
 
 def test_loaded_session_imports_no_more_hearth_modules() -> None:
     result = subprocess.run(

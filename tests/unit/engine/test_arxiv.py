@@ -201,6 +201,7 @@ def test_display_equations_are_math_blocks_not_table_cells() -> None:
     assert "<br>" not in markdown and "|" not in markdown
 
 
+@pytest.mark.slow
 def test_a_pdf_link_reads_the_pdf_and_an_abstract_link_reads_the_html() -> None:
     item = paper("https://arxiv.org/pdf/1706.03762")
     assert item is not None and item.pdf and item.text_url == item.pdf_url
@@ -227,6 +228,7 @@ def test_a_pdf_link_reads_the_pdf_and_an_abstract_link_reads_the_html() -> None:
     assert "[HTML](" not in fallback.markdown
 
 
+@pytest.mark.slow
 def test_a_long_arxiv_pdf_says_which_pages_were_read() -> None:
     item = paper("https://arxiv.org/pdf/1706.03762")
     assert item is not None

@@ -3,6 +3,8 @@
 import asyncio
 from itertools import pairwise
 
+import pytest
+
 from hearth.config import PolicySettings, Settings
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import host_place, urgent
@@ -21,6 +23,7 @@ def gate(limit: int) -> PolicyGate:
     return PolicyGate(Settings(policy_defaults=defaults))
 
 
+@pytest.mark.slow
 async def test_urgent_requests_start_before_requests_queued_earlier_for_the_host() -> None:
     policy, started = gate(1), []
 

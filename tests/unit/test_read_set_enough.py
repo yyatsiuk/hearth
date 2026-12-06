@@ -106,6 +106,7 @@ async def test_the_second_result_is_kept_only_for_later_kept_s_once_enough_are_r
     assert words(pages) == ["Rendered", "enough_sources", "Rendered", "Rendered", "Rendered"]
 
 
+@pytest.mark.slow
 async def test_the_first_result_is_waited_for_until_the_deadline() -> None:
     names = urls(5)
     scripts = {name: Script(render_s=0.05) for name in names[1:]}
@@ -116,6 +117,7 @@ async def test_the_first_result_is_waited_for_until_the_deadline() -> None:
     assert words(pages)[0] == "Rendered"
 
 
+@pytest.mark.slow
 async def test_a_later_kept_result_is_not_given_up_without_enough_readings() -> None:
     names = urls(5)
     scripts = {name: Script(render_s=0.05, status="blocked") for name in names[2:]}

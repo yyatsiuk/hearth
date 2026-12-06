@@ -133,6 +133,7 @@ async def test_redirect_checks_the_new_hosts_retry_permission_before_requesting(
     assert site.renders == [HOST + "/release", other]
 
 
+@pytest.mark.slow
 async def test_slow_plain_request_leaves_time_for_the_browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -145,6 +146,7 @@ async def test_slow_plain_request_leaves_time_for_the_browser(
     assert site.events == ["plain", "plain cancelled", "render", "rendered"]
 
 
+@pytest.mark.slow
 async def test_plain_read_falls_back_after_a_quarter_of_the_allowance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -201,6 +203,7 @@ async def test_date_refusal_is_remembered_for_the_responding_host(
     assert site.requests == [other, HOST + "/moved", HOST + "/next"]
 
 
+@pytest.mark.slow
 async def test_slow_date_validation_leaves_time_for_the_browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

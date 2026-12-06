@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 
 from hearth.config import PolicySettings, Settings
 from hearth.crawl.run import CrawlContext, SiteReader, crawl_site, map_site
@@ -49,6 +50,7 @@ async def test_map_sitemap_recursion_gzip_and_filter() -> None:
         await io.close()
 
 
+@pytest.mark.slow
 async def test_crawl_breadth_depth_limit_robots_and_slug_collisions(tmp_path: Path) -> None:
     a, b, blocked, child = (ROOT + p for p in ("a/x", "b/x", "private", "deep"))
     engine = FakeEngine(

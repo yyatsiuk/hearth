@@ -106,6 +106,7 @@ def urls(n: int) -> list[str]:
     return [f"{HOST}page-{i}" for i in range(n)]
 
 
+@pytest.mark.slow
 async def test_a_page_that_never_finishes_ends_at_the_deadline_and_leaves_nothing_running() -> None:
     names = urls(3)
     engine = Engine({names[0]: Script(), names[1]: Script(render_s=None), names[2]: Script()})
@@ -158,6 +159,7 @@ async def test_a_queued_page_uses_the_budget_at_dispatch() -> None:
     assert reading.document is not None and reading.document.ok
 
 
+@pytest.mark.slow
 async def test_after_the_window_a_plain_reading_stands_in_while_another_page_renders() -> None:
     names = urls(3)
     engine = Engine(
@@ -177,6 +179,7 @@ async def test_after_the_window_a_plain_reading_stands_in_while_another_page_ren
     assert engine.cancelled == [names[0]]
 
 
+@pytest.mark.slow
 async def test_plain_readings_stand_in_before_the_deadline_for_a_page_still_rendering() -> None:
     names = urls(2)
     engine = Engine(
