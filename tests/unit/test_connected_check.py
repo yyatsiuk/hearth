@@ -20,6 +20,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine.detect.checks import PASSABLE_KINDS
 from hearth.engine.ladder.signed_in import MET_CHECK
 from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.output.document import render_header
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget
 from tests.support.fake_engine import page
@@ -331,6 +332,10 @@ async def test_what_the_connected_tab_showed(
     assert note is not None
     if warning == READ:
         assert note.document is not None and READ in note.document.diagnostics.warnings
+        assert (
+            "Your settings let your own Chrome read this page when the public reader could not."
+            in render_header(note.document)
+        )
     else:
         assert note.document is None and note.warning == warning
         assert ("retry once" in note.step) is (warning in {MET_CHECK, MET_LOGIN})

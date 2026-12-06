@@ -20,6 +20,7 @@ class ReplyCall(Frozen):
     # unset flags so existing clients and daemon envelopes stay compatible.
     public_only: bool = Field(default=False, exclude_if=lambda value: not value)
     no_fallback: bool = Field(default=False, exclude_if=lambda value: not value)
+    allow_local: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @field_validator("cwd")
     @classmethod
@@ -32,7 +33,7 @@ class ReplyCall(Frozen):
     def cli_only(self) -> Self:
         if self.source == "mcp" and (self.json_output or self.overwrite):
             raise ValueError("JSON output and overwrite are available only through the CLI")
-        if self.source == "mcp" and (self.public_only or self.no_fallback):
+        if self.source == "mcp" and (self.public_only or self.no_fallback or self.allow_local):
             raise ValueError("CLI read flags require a CLI call")
         return self
 

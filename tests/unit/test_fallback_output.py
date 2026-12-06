@@ -91,7 +91,7 @@ def test_archive_capture_time_in_scrape_and_evidence_headings() -> None:
     header = render_document(doc)
     status = next(line for line in header.splitlines() if line.startswith("Status:"))
     assert "archived copy of 2026-11-30 15:20 UTC" in status
-    assert "connected browser also met a visitor check or a refusal" in header
+    assert "Your own Chrome met a visitor check or a refusal" in header
     result = SearchResponse(query="board", results=(SearchResult(title="Board", url=doc.url),))
     heading = next(
         line for line in render(result, [doc], "board", 4000).splitlines() if line.startswith("[1]")

@@ -2,12 +2,14 @@
 
 import asyncio
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
 
 from hearth.answers.evidence.read_set import NEED_MARGIN_S, ReadSet, _Page
 from hearth.cleanup import finish_cleanup
+from hearth.config import EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.models import Document, ScrapeOptions
 from hearth.request_context import current_job, glancing, standing_in
@@ -102,6 +104,12 @@ def call(engine: Engine, urls: list[str], *, pages: int, wait_s: float, prefer_s
     return ReadSet(engine, urls, pages=pages, deadline=now + wait_s, prefer_until=now + prefer_s)
 
 
+async def wait_until(condition: Callable[[], bool]) -> None:
+    async with asyncio.timeout(5):
+        while not condition():  # noqa: ASYNC110 - ReadSet exposes counts, not an event.
+            await asyncio.sleep(0.01)
+
+
 def urls(n: int) -> list[str]:
     return [f"{HOST}page-{i}" for i in range(n)]
 
@@ -120,7 +128,7 @@ async def test_a_page_that_never_finishes_ends_at_the_deadline_and_leaves_nothin
     assert "reader wait" in stuck.block.evidence and "site" in stuck.block.evidence
     # Cancelled at the deadline; its page closes within a moment of the reply.
     assert reads.unwinding() == 1
-    await asyncio.sleep(0.1)
+    await wait_until(lambda: reads.unwinding() == 0)
     assert engine.cancelled == engine.closed == [names[1]] and reads.unwinding() == 0
 
 
@@ -141,7 +149,7 @@ async def test_the_call_returns_once_every_page_has_a_reading_not_at_the_deadlin
     plain_at, rendered_at = (p.read_s for p in pages)
     assert plain_at is not None and rendered_at is not None
     assert 0 < plain_at < rendered_at < 0.3
-    await asyncio.sleep(0.1)
+    await wait_until(lambda: reads.unwinding() == 0)
     assert engine.cancelled == [names[0]] and reads.unwinding() == 0
 
 
@@ -193,27 +201,46 @@ async def test_plain_readings_stand_in_before_the_deadline_for_a_page_still_rend
     assert first is not None and first.meta["html_source"] == "http_stand_in"
     assert pages[0].read_s is not None and pages[0].read_s < 0.1
     assert second is not None and second.status == "error"
-    await asyncio.sleep(0.1)
+    await wait_until(lambda: len(engine.closed) == len(names))
     assert sorted(engine.cancelled) == sorted(engine.closed) == sorted(names)
     assert NEED_MARGIN_S < 1.0
 
 
 async def test_a_read_that_lands_on_another_results_page_frees_its_slot() -> None:
     names = urls(4)
-    # The second result redirects to the first; the third takes its slot.
-    engine = Engine(
+
+    # Keep the first read open until the redirected second read gives the third its slot.
+    class RedirectEngine(Engine):
+        async def _render(self, url: str, script: Script) -> Document:
+            if url == names[0]:
+                await wait_until(lambda: names[2] in self.started)
+            return await super()._render(url, script)
+
+    engine = RedirectEngine(
         {
-            names[0]: Script(render_s=0.3),
-            names[1]: Script(render_s=None, plain_s=0.05, final=names[0]),
-            names[2]: Script(render_s=0.1),
-            names[3]: Script(),
+            names[0]: Script(render_s=0),
+            names[1]: Script(render_s=None, plain_s=0, final=names[0]),
+            names[2]: Script(render_s=0),
+            names[3]: Script(render_s=0),
         }
     )
-    pages = await call(engine, names, pages=2, wait_s=5, prefer_s=0.2).read()
-    assert engine.started == names[:3]
+    now = asyncio.get_running_loop().time()
+    # Isolate replacement of a duplicate from speculative reads beside slow pages.
+    reads = ReadSet(
+        engine,
+        names,
+        pages=2,
+        deadline=now + 10,
+        prefer_until=now + 5,
+        spares=EvidenceSparesSettings(after_s=0, pending_after_s=0),
+    )
+    pages = await reads.read()
+    assert sorted(engine.started) == sorted(names[:3])
     assert pages[1].document is None and pages[1].copy_of == 0
     assert [p.document is not None for p in pages] == [True, False, True, False]
-    assert names[1] in engine.cancelled
+    assert all(p.document.ok for p in pages if p.document)
+    await wait_until(lambda: reads.unwinding() == 0)
+    assert engine.cancelled == engine.closed == [names[1]]
 
 
 async def test_copies_the_addresses_show_are_never_read() -> None:
@@ -229,13 +256,13 @@ async def test_a_caller_that_goes_away_cancels_every_read() -> None:
     engine = Engine({url: Script(render_s=None, plain_s=None) for url in names})
     reads = call(engine, names, pages=3, wait_s=30, prefer_s=3)
     task = asyncio.create_task(reads.read())
-    await asyncio.sleep(0.1)
-    assert engine.started == names
+    await wait_until(lambda: len(engine.started) == len(names))
+    assert sorted(engine.started) == sorted(names)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     assert reads.unwinding() == 3
-    await asyncio.sleep(0.1)
+    await wait_until(lambda: reads.unwinding() == 0)
     assert sorted(engine.cancelled) == sorted(engine.closed) == sorted(names)
     assert reads.unwinding() == 0
 

@@ -88,6 +88,7 @@ def _reply(
     overwrite: bool = False,
     no_fallback: bool = False,
     public_only: bool = False,
+    allow_local: bool = False,
 ) -> None:
     call = ReplyCall(
         cwd=str(Path.cwd()),
@@ -97,6 +98,7 @@ def _reply(
         overwrite=overwrite,
         no_fallback=no_fallback,
         public_only=public_only,
+        allow_local=allow_local,
     )
     from hearth.daemon.one_shot import reply_once  # noqa: PLC0415 - first wire request
 
