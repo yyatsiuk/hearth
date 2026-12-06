@@ -1,5 +1,7 @@
 """The field named by a query distinguishes tables that share the same row labels."""
 
+import pytest
+
 from hearth.answers.passages.select import select
 
 TABLES = (
@@ -98,3 +100,75 @@ def test_one_adjective_in_an_unrelated_measurement_does_not_answer_a_lookup() ->
     )
     query = "mean speed and cycle time of Vireo in the table"
     assert ROW in select(source, query, 260).text
+
+
+def _record_and_legacy_row(subject: str, field: str, legacy: int, prose: str) -> str:
+    return (
+        f"# Survey\n\n## Models\n\n### {subject}\n\nService manual\n\n{prose}\n\n"
+        "### Lark\n\nService manual\n\nInspection notes for the other model.\n\n"
+        f"## Legacy units\n\n| Model | {field} |\n| --- | --- |\n| {subject} | {legacy} |\n"
+        "| Lark | 28 |\n\n## Upkeep\n\n"
+        "The service panel opens with a square key. Spare parts are in the workshop."
+    )
+
+
+@pytest.mark.parametrize(
+    ("subject", "field", "legacy", "prose"),
+    [
+        ("Vireo", "Cycle time", 99, "The current Vireo has a cycle time of 12.75 ms."),
+        (
+            "Vireo",
+            "Cycle time",
+            99,
+            "After the redesign, Vireo cycle time was measured at 12.75 ms.",
+        ),
+        ("Vireo", "Cycle time", 99, "The Vireo cycle time is 12.75 milliseconds."),
+        ("Vessel 3", "Boiling point", 90, "The boiling point of Vessel 3 contents is 78 degrees."),
+        ("Vireo", "Capacity", 48, "Vireo capacity is five thousand milliamp-hours."),
+        ("Vireo", "Capacity", 48, "The capacity is seventeen."),
+        ("Vireo", "Capacity", 48, "Vireo capacity is 17."),
+        ("Vireo", "Cycle time", 99, "The cycle time is 18 ms for Vireo."),
+        ("Vireo", "Cycle time", 99, "For Vireo, the cycle time is 18 ms."),
+        ("Vireo", "Cycle time", 99, "**Vireo** cycle time is **18 ms**."),
+        ("Vireo", "Cycle time", 99, "Vireo has a 12.75 ms cycle time."),
+    ],
+)
+def test_a_stated_measurement_keeps_the_chosen_record(
+    subject: str, field: str, legacy: int, prose: str
+) -> None:
+    source = _record_and_legacy_row(subject, field, legacy, prose)
+    answer = select(source, f"{field.lower()} of {subject}", 260)
+    assert answer.text == f"# Survey\n\n## Models\n\n### {subject}\n\nService manual\n\n{prose}"
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "The cycle time depends on the casing. Service takes 15 minutes.",
+        "Vireo cycle time depends on a motor with 15 poles.",
+        "Unlike Vireo, Lark's cycle time is 15 ms.",
+        "The cycle time of Vireo Prime is 15 milliseconds.",
+        "Vireo cycle time is one of the values we have not measured.",
+        "The cycle time is 15 ms for Lark.",
+        "The cycle time is 15 ms for Vireo Prime.",
+        "Vireo cycle time is unknown, but its idle time is 15 ms.",
+    ],
+)
+def test_a_number_for_another_subject_or_property_cannot_suppress_the_row(prose: str) -> None:
+    source = _record_and_legacy_row("Vireo", "Cycle time", 99, prose)
+    assert "| Vireo | 99 |" in select(source, "cycle time of Vireo", 260).text
+
+
+@pytest.mark.parametrize("both_measured", [False, True])
+def test_separate_statements_must_supply_each_requested_measurement(both_measured: bool) -> None:
+    second = "The diameter is forty." if both_measured else "The diameter depends on the casing."
+    measurements = "Vireo cycle time is 18 ms.\n\n" + second
+    source = TABLES + RECORDS.replace(
+        "Cycle time depends on the escapement. The service panel opens with a square key.",
+        measurements,
+    )
+    answer = select(source, "cycle time and diameter of Vireo", 260)
+    if both_measured:
+        assert measurements in answer.text
+    else:
+        assert ROW in answer.text

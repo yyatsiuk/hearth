@@ -127,6 +127,17 @@ def subject_tables(
 
 _ANNOTATION = re.compile(r"\(|\\?\[")
 _BREAK = re.compile(r"<br\s*/?>", re.I)
+_EMPHASIS = re.compile(r"(\*{1,3}|_{1,3})([^*_\n]+?)\1")
+_AMOUNT = (
+    r"(?:[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)|"
+    r"(?:zero|one(?!\s+of\b)|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+    r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)\b)"
+)
+_READING = (
+    r"\s*(?:[:=]\s*)?(?:(?:is|was|of|at|measures|averages|measured|recorded|"
+    r"about|approximately)\s+){0,4}[$€£]?" + _AMOUNT
+)
 
 
 def _columns(table: Table, question: Question) -> dict[int, tuple[str, ...]]:
@@ -178,12 +189,43 @@ def _matches(table: Table, question: Question) -> Iterator[_CellAnswer]:
                 break
 
 
+def _states_measurement(
+    body: str, key: tuple[str, ...], field: tuple[str, ...], named_heading: bool
+) -> bool:
+    """Bind the value to this subject's field before a legacy row can replace it."""
+    owner = r"\b" + r"[\s-]+".join(map(re.escape, key)) + r"\b"
+    label = r"\b" + r"[\s-]+".join(map(re.escape, field)) + r"\b"
+    subject = owner + r"(?:['\u2019]s|\s+(?:has|had|with)(?:\s+an?)?)?\s+"
+    # Subjects can precede the field or qualify it ("boiling point of Vessel 3 contents").
+    qualified = label + r"\s+(?:of|for)\s+(?:the\s+)?" + owner
+    qualified += r"(?:\s+(?-i:[a-z]+)(?=\s+(?:is|was)\b))?"
+    labels = [subject + label, qualified, r"\bfor\s+" + owner + r",\s+(?:the\s+)?" + label]
+    if re.search("(?:" + "|".join(labels) + ")" + _READING, body, re.I):
+        return True
+    # An authored value can also qualify the field directly, as in "a 12 ms cycle time".
+    if re.search(subject + _AMOUNT + r"[\s-]+(?:\w+[\s-]+)?" + label, body, re.I):
+        return True
+    # Only an unqualified field can inherit the record's subject. A trailing
+    # "for Lark" instead assigns the reading to another model.
+    start = r"(?:^|[.!?;]\s+)(?:(?:the|its)\s+)?" + label
+    for match in re.finditer(start + _READING, body, re.I):
+        tail = body[match.end() :]
+        qualifier = re.match(r"(?:\s+[\w/%°-]+){0,2}\s+for\s+", tail, re.I)
+        if qualifier:
+            if re.match(owner + r"(?=\s*(?:$|[.,;!?]))", tail[qualifier.end() :], re.I):
+                return True
+        elif named_heading:
+            return True
+    return False
+
+
 def _already_answered(answer: _CellAnswer, chosen: Selection, question: Question) -> bool:
     if all(line in chosen.excerpt.text for line in (*answer.table.headers, *answer.row.lines)):
         return True
     # A passage explicitly about the requested field can give its value in prose or
     # answer a more specific question (for example why this measurement changed).
     other = question.words.difference(answer.key, *answer.fields)
+    missing = set(answer.fields)
     for block in chosen.visible:
         if block.kind != "prose":
             continue
@@ -193,6 +235,13 @@ def _already_answered(answer: _CellAnswer, chosen: Selection, question: Question
         phrase = " " + " ".join(tokens) + " "
         if not _phrase(answer.key, phrase):
             continue
+        named_heading = bool(block.path and _row_words(block.path[-1].title) == answer.key)
+        plain = _EMPHASIS.sub(r"\2", compatible(body))
+        missing = {
+            f for f in missing if not _states_measurement(plain, answer.key, f, named_heading)
+        }
+        if not missing:
+            return True
         if (
             other.intersection(tokens) and any(set(f).intersection(tokens) for f in answer.fields)
         ) or (other and any(set(f) <= set(tokens) for f in answer.fields)):
