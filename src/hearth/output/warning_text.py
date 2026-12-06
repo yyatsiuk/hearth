@@ -36,16 +36,24 @@ _NOTES = {
     "copy_skipped_deadline": "Too little time remained to look for a copy.",
     "fallback_policy": "Site policy withheld the paid fallback.",
     "fallback_skipped_deadline": "Too little time remained to use the paid fallback.",
-    "connected_login_fallback": "The connected browser supplied the account page.",
+    "connected_login_fallback": (
+        "Your settings let Hearth ask your own Chrome for the page after a sign-in request."
+    ),
     "connected_login_fallback_unavailable": "No signed-in reading was available.",
     "connected_account_read_unavailable": "No account reading was available.",
-    "connected_subscription_read": "The connected browser supplied the subscription page.",
-    "connected_check_fallback": "The connected browser supplied the page after a visitor check.",
-    "connected_check_fallback_unavailable": "The connected browser was unavailable for this check.",
-    "connected_check_fallback_met_check": (
-        "The connected browser also met a visitor check or a refusal on the live page."
+    "connected_subscription_read": (
+        "Your settings let your own Chrome read the subscription page."
     ),
-    "connected_check_fallback_met_login": "The connected browser reached a sign-in page.",
+    "connected_check_fallback": (
+        "Your settings let your own Chrome read this page when the public reader could not."
+    ),
+    "connected_check_fallback_unavailable": (
+        "A reading from your own Chrome was unavailable for this page."
+    ),
+    "connected_check_fallback_met_check": (
+        "Your own Chrome met a visitor check or a refusal on the live page."
+    ),
+    "connected_check_fallback_met_login": "Your own Chrome reached a sign-in page.",
     "connected_browser_uncached": "This reading from the connected browser was not cached.",
     "connected_browser_frames_omitted": "The connected browser omitted embedded frames.",
 }

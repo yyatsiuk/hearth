@@ -305,6 +305,10 @@ async def test_a_check_or_a_403_on_an_unlisted_site_is_read_once_through_the_pro
     assert calls == [(SITE, True, "check")]
     assert outcome is not None and outcome.document is not None
     assert "connected_check_fallback" in outcome.document.diagnostics.warnings
+    assert (
+        "Your settings let your own Chrome read this page when the public reader could not."
+        in render_header(outcome.document)
+    )
 
 
 @pytest.mark.parametrize(("kind", "asks"), [("waf_generic", True), ("http_403", False)])
