@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="225"
+     viewBox="0 0 460 225" role="img" aria-labelledby="title desc">
+  <title id="title">Answers out of 150</title>
+  <desc id="desc">hearth: 127 correct, 21 wrong, 2 no answer. Claude Code built-in: 127 correct, 21 wrong, 2 no answer. DuckDuckGo + fetch: 111 correct, 8 wrong, 31 no answer. No tools: 93 correct, 27 wrong, 30 no answer</desc>
+  <g font-family="system-ui, sans-serif" font-size="17" fill="#24292f">
+    <text x="4" y="20" text-anchor="start" font-weight="650">Out of 150</text>
+    <rect x="159.00" y="8" width="10.00" height="12" fill="#EA580C"/>
+    <text x="174" y="20" text-anchor="start" font-weight="400">Correct</text>
+    <rect x="257.00" y="8" width="10.00" height="12" fill="#40698b"/>
+    <text x="272" y="20" text-anchor="start" font-weight="400">Wrong</text>
+    <rect x="348.00" y="8" width="10.00" height="12" fill="#b9c2ca"/>
+    <text x="363" y="20" text-anchor="start" font-weight="400">No answer</text>
+    <text x="4" y="54" text-anchor="start" font-weight="400">hearth</text>
+    <text x="231" y="54" text-anchor="end" font-weight="400">127</text>
+    <rect x="4.00" y="62" width="382.69" height="11" fill="#EA580C"/>
+    <text x="320" y="54" text-anchor="end" font-weight="400">21</text>
+    <rect x="386.69" y="62" width="63.28" height="11" fill="#40698b"/>
+    <text x="446" y="54" text-anchor="end" font-weight="400">2</text>
+    <rect x="449.97" y="62" width="6.03" height="11" fill="#b9c2ca"/>
+    <text x="4" y="102" text-anchor="start" font-weight="400">Claude Code built-in</text>
+    <text x="231" y="102" text-anchor="end" font-weight="400">127</text>
+    <rect x="4.00" y="110" width="382.69" height="11" fill="#EA580C"/>
+    <text x="320" y="102" text-anchor="end" font-weight="400">21</text>
+    <rect x="386.69" y="110" width="63.28" height="11" fill="#40698b"/>
+    <text x="446" y="102" text-anchor="end" font-weight="400">2</text>
+    <rect x="449.97" y="110" width="6.03" height="11" fill="#b9c2ca"/>
+    <text x="4" y="150" text-anchor="start" font-weight="400">DuckDuckGo + fetch</text>
+    <text x="231" y="150" text-anchor="end" font-weight="400">111</text>
+    <rect x="4.00" y="158" width="334.48" height="11" fill="#EA580C"/>
+    <text x="320" y="150" text-anchor="end" font-weight="400">8</text>
+    <rect x="338.48" y="158" width="24.11" height="11" fill="#40698b"/>
+    <text x="446" y="150" text-anchor="end" font-weight="400">31</text>
+    <rect x="362.59" y="158" width="93.41" height="11" fill="#b9c2ca"/>
+    <text x="4" y="198" text-anchor="start" font-weight="400">No tools</text>
+    <text x="231" y="198" text-anchor="end" font-weight="400">93</text>
+    <rect x="4.00" y="206" width="280.24" height="11" fill="#EA580C"/>
+    <text x="320" y="198" text-anchor="end" font-weight="400">27</text>
+    <rect x="284.24" y="206" width="81.36" height="11" fill="#40698b"/>
+    <text x="446" y="198" text-anchor="end" font-weight="400">30</text>
+    <rect x="365.60" y="206" width="90.40" height="11" fill="#b9c2ca"/>
+  </g>
+</svg>

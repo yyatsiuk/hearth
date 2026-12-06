@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="141"
+     viewBox="0 0 460 141" role="img" aria-labelledby="title desc">
+  <title id="title">Input tokens added per idle turn</title>
+  <desc id="desc">Above a 590-token baseline: hearth core (default) 2,390, tavily-mcp 3,229, hearth all 5,462.</desc>
+  <g font-family="system-ui, sans-serif" font-size="17" fill="#24292f">
+    <text x="4" y="22" text-anchor="start" font-weight="400">hearth core (default)</text>
+    <text x="456" y="22" text-anchor="end" font-weight="650">2,390</text>
+    <rect x="4.00" y="30" width="197.78" height="11" fill="#EA580C"/>
+    <text x="4" y="69" text-anchor="start" font-weight="400">tavily-mcp</text>
+    <text x="456" y="69" text-anchor="end" font-weight="650">3,229</text>
+    <rect x="4.00" y="77" width="267.21" height="11" fill="#40698b"/>
+    <text x="4" y="116" text-anchor="start" font-weight="400">hearth all</text>
+    <text x="456" y="116" text-anchor="end" font-weight="650">5,462</text>
+    <rect x="4.00" y="124" width="452.00" height="11" fill="#EA580C"/>
+  </g>
+</svg>
