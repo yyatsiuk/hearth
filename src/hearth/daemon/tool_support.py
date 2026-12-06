@@ -32,7 +32,14 @@ class ToolCall:
     named_question: str | None = None
 
     async def scrape(self, body: ScrapeRequest) -> Document:
-        return await self.reads.scrape(body, self.request)
+        document = await self.reads.scrape(body, self.request)
+        block = document.block
+        if self.body.allow_local and block is not None and block.kind == "private_address":
+            suggestion = f"--allow-local only applies to file:// URLs. {block.suggestion}"
+            return document.model_copy(
+                update={"block": block.model_copy(update={"suggestion": suggestion})}
+            )
+        return document
 
     async def search(self, body: SearchRequest) -> SearchResponse:
         return await self.reads.search(body, self.request)

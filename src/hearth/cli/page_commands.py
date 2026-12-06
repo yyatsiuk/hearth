@@ -82,7 +82,13 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     offset: Annotated[int | None, typer.Option(min=0)] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
     output: Annotated[Path | None, typer.Option("-o", "--output")] = None,
-    allow_local: bool = False,
+    allow_local: Annotated[
+        bool,
+        typer.Option(
+            help="Read local file:// URLs. Private network addresses require "
+            "policy_defaults.allow_private_hosts."
+        ),
+    ] = False,
     section: Annotated[str | None, typer.Option(help="Number or title from `outline`")] = None,
     images: Annotated[bool, typer.Option(help="List content images as Markdown links")] = False,
     screenshots: Annotated[
@@ -148,6 +154,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
                 **({"max_chars": max_chars} if max_chars is not None else {}),
             },
             json_output=json_output,
+            allow_local=allow_local,
         )
         return
     from hearth.config import Settings  # noqa: PLC0415
