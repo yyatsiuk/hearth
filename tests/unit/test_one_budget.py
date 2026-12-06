@@ -125,7 +125,9 @@ def hanging_attempt(attempts: list[float]):  # type: ignore[no-untyped-def]
     return hangs
 
 
-@pytest.mark.parametrize(("budget_s", "recovered"), [(6.0, True), (3.0, False)])
+@pytest.mark.parametrize(
+    ("budget_s", "recovered"), [pytest.param(6.0, True, marks=pytest.mark.slow), (3.0, False)]
+)
 async def test_a_certain_refusal_keeps_the_time_a_copy_needs(
     monkeypatch: pytest.MonkeyPatch, budget_s: float, recovered: bool
 ) -> None:

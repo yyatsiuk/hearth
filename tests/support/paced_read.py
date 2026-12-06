@@ -11,16 +11,22 @@ from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.request_context import current_job, standing_in
 from tests.support.fake_engine import page
 
+DEFAULT_POLICY = PolicySettings(allow_private_hosts=True)
+
 
 class PacedReader:
-    def __init__(self, seconds: float, *, measure_site: bool = True) -> None:
+    def __init__(
+        self,
+        seconds: float,
+        *,
+        measure_site: bool = True,
+        policy: PolicySettings = DEFAULT_POLICY,
+    ) -> None:
         self.seconds = seconds
         self.measure_site = measure_site
         self.starts: list[tuple[str, float]] = []
         self.active = self.peak = 0
-        self.gate = PolicyGate(
-            Settings(policy_defaults=PolicySettings(allow_private_hosts=True)), random=lambda: 0.5
-        )
+        self.gate = PolicyGate(Settings(policy_defaults=policy), random=lambda: 0.5)
 
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         options = options or ScrapeOptions()

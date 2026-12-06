@@ -249,6 +249,7 @@ async def test_copies_of_a_result_are_read_once_and_the_next_result_takes_the_sl
     assert "utm_source" not in text and "2 pages read" in text and "4 results" in text
 
 
+@pytest.mark.slow
 async def test_a_daemon_that_never_answers_leaves_every_page_unread_on_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -260,6 +261,7 @@ async def test_a_daemon_that_never_answers_leaves_every_page_unread_on_time(
     assert "0 pages read" in text and "[1] example.com, [2] example.com timeout" in text
 
 
+@pytest.mark.slow
 async def test_a_page_that_does_not_answer_in_time_is_unread_and_the_reply_is_on_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -485,6 +487,7 @@ def test_successful_empty_read_requires_a_matching_snippet() -> None:
     assert "No page passage is shown." in reply.partition("--- evidence")[0]
 
 
+@pytest.mark.slow
 async def test_urls_are_read_without_a_search_in_the_order_given(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -585,6 +588,7 @@ def test_no_named_passages_fail_with_a_runnable_cli_retry(
     assert len(reads) == 1
 
 
+@pytest.mark.slow
 async def test_mcp_reports_named_read_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     daemon = _Daemon(results())
     daemon.stuck = {URL + "9"}

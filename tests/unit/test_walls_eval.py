@@ -186,6 +186,7 @@ def test_output_and_diagnostics_are_bounded(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(result["stderr"]) <= 80
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_timeout_and_cancellation_kill_owned_helpers(tmp_path: Path, cancel: bool) -> None:
     reader = importlib.import_module("evals.walls.reader")

@@ -126,6 +126,7 @@ def test_ocr_that_finds_nothing_leaves_the_page_empty(monkeypatch) -> None:
     assert doc.block.evidence == "PDF has no extractable text layer; OCR found no text"
 
 
+@pytest.mark.slow
 def test_text_pdf_never_loads_the_ocr_engine() -> None:
     # A text layer must cost what it did before: Vision takes 0.3 s to import.
     code = (
@@ -164,6 +165,7 @@ def test_warm_up_starts_one_process_at_a_time(monkeypatch) -> None:
 # With the engine.
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("ocr_ready")
 def test_blank_scan_read_by_the_worker_is_saved_as_unsupported(tmp_path, monkeypatch) -> None:
     # The worker process reads the page for real: with OCR it finds nothing, without it says so.
@@ -176,6 +178,7 @@ def test_blank_scan_read_by_the_worker_is_saved_as_unsupported(tmp_path, monkeyp
     assert doc.saved_path and (tmp_path / "out").is_dir()
 
 
+@pytest.mark.slow
 @needs_ocr
 @pytest.mark.usefixtures("ocr_ready")
 def test_scanned_page_is_read_by_ocr_and_marked() -> None:
@@ -187,6 +190,7 @@ def test_scanned_page_is_read_by_ocr_and_marked() -> None:
     assert similar(body(doc.markdown), f"Part 1. Discussion {FIRST} {SECOND}") > 0.98
 
 
+@pytest.mark.slow
 @needs_ocr
 @pytest.mark.usefixtures("ocr_ready")
 def test_mixed_pdf_reads_the_text_layer_where_it_exists() -> None:
@@ -197,6 +201,7 @@ def test_mixed_pdf_reads_the_text_layer_where_it_exists() -> None:
     assert doc.meta == {"pdf_ocr_pages": "1"}
 
 
+@pytest.mark.slow
 @needs_ocr
 @pytest.mark.usefixtures("ocr_ready")
 def test_stamped_scan_is_read_by_ocr_not_by_its_stamp() -> None:
@@ -207,6 +212,7 @@ def test_stamped_scan_is_read_by_ocr_not_by_its_stamp() -> None:
     assert similar(body(doc.markdown), f"{stamp} Part 1. Discussion {FIRST} {SECOND}") > 0.95
 
 
+@pytest.mark.slow
 @needs_ocr
 @pytest.mark.usefixtures("ocr_ready")
 def test_two_column_scan_reads_the_left_column_first() -> None:
@@ -220,6 +226,7 @@ def test_two_column_scan_reads_the_left_column_first() -> None:
     assert text.index("left column opens") < text.index("right column continues")
 
 
+@pytest.mark.slow
 @needs_ocr
 @pytest.mark.usefixtures("ocr_ready")
 @pytest.mark.parametrize(
@@ -233,6 +240,7 @@ def test_scan_quality_variants_read_closely(dpi: float, angle: float, least: flo
     assert similar(body(doc.markdown), f"Part 1. Discussion {FIRST} {SECOND}") > least
 
 
+@pytest.mark.slow
 @needs_ocr
 @pytest.mark.usefixtures("ocr_ready")
 def test_long_scan_stops_at_the_time_limit_with_what_was_read() -> None:

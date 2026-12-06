@@ -169,7 +169,8 @@ async def test_site_words_ignore_operator_numbers_and_match_the_visible_listing(
         {"url": "https://other.example/smic"},
     ]
     client = SearxngClient(
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"results": entries}))
+        SearchSettings(min_interval_s=0),
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"results": entries})),
     )
     try:
         q = "SMIC 1er décembre 2026 site:docs.example.org"

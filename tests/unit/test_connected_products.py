@@ -78,6 +78,7 @@ def test_settings_reject_invalid_rules(entries: list[dict[str, object]]) -> None
         Settings(connected_product_pages=entries)
 
 
+@pytest.mark.slow
 async def test_reduction_before_dispatch_and_capability_checks_on_navigation() -> None:
     origin = "https://example-forum.com"
     config = Settings(connected_product_pages=[{"origin": origin, "layout": "amazon"}])

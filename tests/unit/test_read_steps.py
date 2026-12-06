@@ -116,6 +116,7 @@ class Timed(Engine):
         return failed
 
 
+@pytest.mark.slow
 async def test_a_read_carries_its_steps_and_a_slow_failure_states_them() -> None:
     settings = Settings(http_first={"enabled": False}, browser_recovery={"enabled": False})
     async with Timed(settings, cache=NullCache(), gate=SchemeGate(), passes=None) as engine:

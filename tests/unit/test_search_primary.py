@@ -137,6 +137,7 @@ async def test_empty_failed_and_ineligible_lookups_leave_search_alone(
     assert request_count == (0 if status is None else 1)
 
 
+@pytest.mark.slow
 async def test_slow_official_request_does_not_hold_search_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

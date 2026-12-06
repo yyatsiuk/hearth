@@ -159,6 +159,7 @@ async def test_bulk_spacing_and_robots_floor_are_shared_with_other_jobs() -> Non
             assert clock[0] == 4
 
 
+@pytest.mark.slow
 async def test_explicit_home_and_machine_caps_survive_adaptive_ramp(tmp_path: Path) -> None:
 
     (tmp_path / "machine-policy.toml").write_text(
@@ -269,6 +270,7 @@ async def test_timeout_feedback_slows_next_batch_start(
     assert gate._throttle.limits(host) == (1, 2)
 
 
+@pytest.mark.slow
 async def test_bulk_queue_wait_does_not_exhaust_page_timeout(tmp_path: Path) -> None:
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     gate = PolicyGate(settings, random=lambda: 0)

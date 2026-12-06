@@ -101,6 +101,7 @@ def test_help_starts_without_the_readers() -> None:
     _check_client(_modules_after(_CLI, "--help"), 52, "mcp", "httpx")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "args",
     [
@@ -114,6 +115,7 @@ def test_sending_a_cli_request_does_not_load_the_readers(args: tuple[str, ...]) 
     _check_client(_modules_after(_WIRE + _CLI + "\nassert len(sent) == 1", *args), 66, "mcp")
 
 
+@pytest.mark.slow
 def test_the_mcp_handshake_holds_data_without_loading_the_clients() -> None:
     code = """
 from hearth.mcp.server import main, server
@@ -124,6 +126,7 @@ main()
     _check_client(modules, 27, "httpx", "typer", "hearth.registry", "hearth.offers")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("entry", "tool_set", "list_budget", "whole_budget"),
     [("server", "all", 56, 219), ("cli", "core", 66, 229), ("cli", "all", 66, 229)],
@@ -174,6 +177,7 @@ mcp.server.run = list_once
     assert len(hearth) <= whole_budget, sorted(hearth)
 
 
+@pytest.mark.slow
 def test_first_offline_list_uses_the_current_configuration() -> None:
     code = r"""
 import asyncio
@@ -203,6 +207,7 @@ async def test_unix_socket_clients_do_not_need_a_ca_bundle(
         await catalog_once("core")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("offers", "allow_mcp", "any_site", "max_chars"),
     [
@@ -295,6 +300,7 @@ def test_the_engine_is_still_importable_from_its_package() -> None:
     assert Engine is RouterEngine
 
 
+@pytest.mark.slow
 def test_setup_and_doctor_defer_playwright_until_needed() -> None:
     for module in ("hearth.setup.plan", "hearth.setup.doctor", "hearth.connected_browser.cli"):
         assert not loaded(module)

@@ -4,6 +4,8 @@ import asyncio
 import re
 import time
 
+import pytest
+
 from hearth.answers.evidence import client as evidence_client
 from hearth.answers.evidence.compose import render
 from hearth.answers.evidence.read_set import REPLACE_MIN_S, ReadSet
@@ -189,6 +191,7 @@ async def test_enough_readings_before_the_window_stand_the_plain_ones_in_and_ret
     assert words(pages) == ["Plain", "Rendered", "Rendered"]
 
 
+@pytest.mark.slow
 async def test_the_first_results_kept_are_never_given_up_and_get_no_spare() -> None:
     names = urls(5)
     scripts = {
@@ -214,6 +217,7 @@ async def test_the_first_results_kept_are_never_given_up_and_get_no_spare() -> N
     assert words(pages) == ["enough_sources", "Rendered", "enough_sources", "Rendered", "Rendered"]
 
 
+@pytest.mark.slow
 async def test_no_spare_is_started_once_enough_readings_wait_only_for_a_kept_result() -> None:
     names = urls(5)
     engine = Engine(
@@ -252,6 +256,7 @@ async def test_spares_running_at_once_and_results_started_per_call_are_capped() 
     assert words(pages) == ["error"] * 6 + ["-"] * 4
 
 
+@pytest.mark.slow
 async def test_nothing_is_started_with_too_little_time_left() -> None:
     names = urls(4)
     engine = Engine(

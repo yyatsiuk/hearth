@@ -164,6 +164,7 @@ async def test_cancelled_request_releases_capacity_for_next_request() -> None:
     assert gate._active["example-forum.com"] == 0
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("adapter", [False, True])
 async def test_bulk_redirect_and_api_queues_do_not_spend_active_timeout(adapter: bool) -> None:
     endpoint = "https://shared.example-forum.com/final.txt"

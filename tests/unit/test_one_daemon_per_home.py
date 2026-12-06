@@ -70,6 +70,7 @@ async def test_unreachable_owner_keeps_its_slot_while_draining(monkeypatch, miss
             await asyncio.gather(task, return_exceptions=True)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("replace", [False, True], ids=["removed", "rebound"])
 async def test_listener_loss_drains_and_keeps_other_listener(monkeypatch, replace) -> None:
     layout = daemon_paths.paths()
@@ -169,6 +170,7 @@ async def test_pre_update_launcher_cannot_serve_without_home_ownership(monkeypat
             await daemon_main.serve()
 
 
+@pytest.mark.slow
 async def test_concurrent_installs_share_one_daemon(tmp_path: Path) -> None:
     source = Path(hearth.__file__).parent
     copy = tmp_path / "second"

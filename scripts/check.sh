@@ -29,5 +29,5 @@ gate() {
 gate "ruff check" uv run ruff check .
 gate "ruff format" uv run ruff format --check .
 gate "mypy" uv run mypy
-gate "pytest" uv run pytest -q
+gate "pytest" uv run pytest -q -n auto --dist load tests/unit
 echo "All gates passed."

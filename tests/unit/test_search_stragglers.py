@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 import httpx
+import pytest
 
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions, SearchResponse
@@ -202,6 +203,7 @@ async def test_four_packaged_engines_with_both_core_engines_end_the_wait_after_a
     assert backend.abandoned == ["naver"]
 
 
+@pytest.mark.slow
 async def test_the_three_core_engines_wait_at_least_the_majority_floor() -> None:
     backend = packaged(swisscows=STALLED, naver=STALLED)
 
@@ -215,6 +217,7 @@ async def test_the_three_core_engines_wait_at_least_the_majority_floor() -> None
     )
 
 
+@pytest.mark.slow
 async def test_without_a_core_engine_the_ordinary_wait_applies() -> None:
     backend = packaged(duckduckgo=STALLED)
 
@@ -224,6 +227,7 @@ async def test_without_a_core_engine_the_ordinary_wait_applies() -> None:
     assert "duckduckgo web: slow" in render_search(response)
 
 
+@pytest.mark.slow
 async def test_a_site_restricted_search_keeps_the_ordinary_wait() -> None:
     backend = packaged(naver=STALLED)
 

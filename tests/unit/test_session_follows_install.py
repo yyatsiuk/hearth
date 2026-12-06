@@ -16,6 +16,8 @@ import hearth
 from hearth.daemon.lifecycle import SessionOutdated, probe_health, stop_daemon
 from tests.support.session_stdio import stdio_server
 
+pytestmark = pytest.mark.slow
+
 
 async def _list(session: ClientSession, **args: bool) -> list[str]:
     result = await session.call_tool("library_list", args)

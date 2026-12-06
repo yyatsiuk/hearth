@@ -162,6 +162,7 @@ async def test_a_page_not_asked_over_plain_http_is_declined_before_its_render(
     assert declined_while_rendering == [True]
 
 
+@pytest.mark.slow
 async def test_the_deadline_ends_a_page_with_neither_reading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -208,6 +209,7 @@ async def test_a_deep_search_glance_still_stays_in_the_browser(
     assert document.tier == "browser" and site.requests == []
 
 
+@pytest.mark.slow
 async def test_time_queued_for_chrome_or_the_host_counts_against_the_calls_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

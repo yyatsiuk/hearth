@@ -16,6 +16,7 @@ from hearth.mcp import server as mcp
 from hearth.mcp import session_build as builds
 
 
+@pytest.mark.slow
 def test_worker_holds_registered_definition_missing_from_packaged_catalog(tmp_path: Path) -> None:
     package = tmp_path / "hearth"
     shutil.copytree(

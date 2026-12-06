@@ -4,6 +4,7 @@ import json
 import re
 from decimal import Decimal
 
+import pytest
 from tests.unit.jobs.fixtures import STAMP, TODAY, page, pay, posting, query
 
 from hearth.offers.cars.contracts import Coverage
@@ -99,6 +100,7 @@ def test_ranges_starting_below_the_floor_say_so_and_come_last_with_the_sort_name
     assert "Software Engineer B" in text.splitlines()[2]
 
 
+@pytest.mark.slow
 def test_a_board_feed_over_five_megabytes_parses_and_the_larger_cap_is_bounded() -> None:
     blurb = "Build things. " * 1100  # about 15 KB a posting, as one large board measured
     jobs = [

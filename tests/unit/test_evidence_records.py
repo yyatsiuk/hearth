@@ -17,6 +17,9 @@ from hearth.tools.requests import EvidenceAnswer, EvidenceRequest
 from tests.support.fake_engine import page
 from tests.unit.test_evidence_answer import ENGINES, LISTS, ListBackend, TimedEngine, site
 
+pytestmark = pytest.mark.slow
+
+
 OWN = "https://www.sec.gov/cgi-bin/own-disp?action=getissuer&CIK="
 NASDAQ = "https://www.nasdaq.com/market-activity/"
 

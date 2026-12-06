@@ -294,7 +294,7 @@ async def test_cancel_before_dispatch_releases_known_zero_reservation(tmp_path: 
         assert usage.used == usage.reserved == usage.uncertain == 0
 
 
-@pytest.mark.parametrize("balance_available", [False, True])
+@pytest.mark.parametrize("balance_available", [False, pytest.param(True, marks=pytest.mark.slow)])
 async def test_response_loss_counts_one_failed_attempt_across_reconciliation(
     tmp_path: Path, balance_available: bool
 ) -> None:
@@ -398,6 +398,7 @@ def _no_provider_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("hearth.fallback.dispatch_gate._INTERVAL_S", 0.0)
 
 
+@pytest.mark.slow
 async def test_connected_api_peer_is_checked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

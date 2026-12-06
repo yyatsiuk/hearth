@@ -157,7 +157,9 @@ async def _tool(**arguments: Any) -> str:
     return reply.content[0].text
 
 
-@pytest.mark.parametrize("outcome", ["cancel", "timeout", "non_ok"])
+@pytest.mark.parametrize(
+    "outcome", [pytest.param("cancel", marks=pytest.mark.slow), "timeout", "non_ok"]
+)
 async def test_discarded_table_read_removes_its_completed_export(
     daemon_with: dict[str, tuple[bytes, str]],
     tmp_path: Path,
@@ -232,6 +234,7 @@ async def test_cancelled_save_keeps_export_until_copy_thread_finishes(
     assert not source.exists()
 
 
+@pytest.mark.slow
 async def test_a_save_with_a_query_writes_every_matched_row_as_csv(
     daemon_with: dict[str, tuple[bytes, str]], tmp_path: Path
 ) -> None:
@@ -251,6 +254,7 @@ async def test_a_save_with_a_query_writes_every_matched_row_as_csv(
     assert len(_values(compact)) < 75 and "Next rows: scrape {" in compact
 
 
+@pytest.mark.slow
 async def test_a_save_of_a_workbook_writes_every_row_of_every_sheet(
     daemon_with: dict[str, tuple[bytes, str]], tmp_path: Path
 ) -> None:
@@ -282,6 +286,7 @@ async def test_a_save_of_a_page_keeps_its_markdown(
     assert "published each spring" in (tmp_path / "notes.md").read_text()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("source", ["cli", "mcp"])
 async def test_paging_uses_the_downloaded_type(
     daemon_with: dict[str, tuple[bytes, str]], source: str
@@ -305,6 +310,7 @@ async def test_paging_uses_the_downloaded_type(
     assert "offset and query cannot" in await _tool(url=plain, query="blue", offset=1)
 
 
+@pytest.mark.slow
 async def test_workbook_discovered_in_a_download_can_page_query_and_save_all_rows(
     daemon_with: dict[str, tuple[bytes, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

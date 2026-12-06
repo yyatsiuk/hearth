@@ -201,7 +201,7 @@ async def test_an_engine_that_cannot_filter_by_date_is_asked_without_the_window(
             200, json={"results": [{"url": "https://example.org/a", "title": "a"}]}
         )
 
-    client = SearxngClient(transport=httpx.MockTransport(reply))
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(reply))
     try:
         windowed = await client.search("news", SearchOptions(time_range="week"))
         # The one that can filter still gets the window; the other is asked, without it.

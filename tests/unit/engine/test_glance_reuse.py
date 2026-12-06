@@ -105,7 +105,9 @@ class _Record:
         return document, self
 
 
-@pytest.mark.parametrize(("companion_s", "reused"), [(0.0, True), (1.5, False)])
+@pytest.mark.parametrize(
+    ("companion_s", "reused"), [(0.0, True), pytest.param(1.5, False, marks=pytest.mark.slow)]
+)
 async def test_a_site_api_read_is_reused_unless_the_glances_deadline_cut_its_extra_request(
     monkeypatch: pytest.MonkeyPatch, companion_s: float, reused: bool
 ) -> None:

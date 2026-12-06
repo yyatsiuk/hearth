@@ -10,14 +10,15 @@ and why. If the design is wrong or impossible, say so in your pull request under
 
 ```bash
 uv sync                       # install
-./scripts/check.sh            # ALL gates: ruff check, ruff format, mypy, unit tests
+./scripts/check.sh            # all gates, including the full parallel unit suite
 ./scripts/check.sh --fix      # let ruff fix what it can first
 ```
 
 `./scripts/check.sh` must pass before you push. The workflow in `.github/workflows/ci.yml` runs the same script on pushes to `main` and on pull requests. When you change how a page is read or how Chrome is driven, run the browser suite too.
 
 ```bash
-uv run pytest -q tests/unit/engine -k detect   # one area while you work
+uv run pytest -q -n auto -m "not slow" tests/unit   # fast development loop
+uv run pytest -q tests/unit/engine -k detect        # one area, serial by default
 uv run pytest -q -m browser tests/browser      # real Chrome on local fixtures (not in CI)
 uv run hearth eval capture                     # first run: fetch and store the cases locally
 uv run hearth eval run --offline               # re-score extraction from stored captures

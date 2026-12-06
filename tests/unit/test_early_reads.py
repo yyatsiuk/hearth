@@ -3,6 +3,8 @@
 import asyncio
 import time
 
+import pytest
+
 from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.models import Document
@@ -207,6 +209,7 @@ def test_agreed_pages_are_in_the_first_places_of_enough_lists() -> None:
     assert agreed(lists, top=3, engines=2, site="other.com") == ()
 
 
+@pytest.mark.slow
 async def test_labelled_value_shortcut_needs_independent_readings_and_no_contrary_listing() -> None:
     class Weights(Engine):
         async def _render(self, url: str, script: Script) -> Document:

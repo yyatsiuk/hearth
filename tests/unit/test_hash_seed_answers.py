@@ -73,7 +73,7 @@ def seeded_answers() -> list[dict[str, object]]:
 @pytest.mark.parametrize(
     ("key", "expected"),
     [
-        ("promotion", ["apr_pct", "credit_tier"]),
+        pytest.param("promotion", ["apr_pct", "credit_tier"], marks=pytest.mark.slow),
         ("question", "which limit applies in Memo 31"),
         ("bundle", "lunar relay"),
     ],

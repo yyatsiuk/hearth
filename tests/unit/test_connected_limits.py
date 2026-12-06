@@ -62,6 +62,7 @@ async def test_outside_path_opens_no_tab(suffix: str) -> None:
     assert browser._commands.empty()
 
 
+@pytest.mark.slow
 async def test_redirect_and_final_spa_path_checked_independently() -> None:
     browser = ConnectedBrowser(PolicyGate(settings()))
     session = browser.connect(Hello(version=1, connected=True, origins=(ORIGIN, OTHER)))

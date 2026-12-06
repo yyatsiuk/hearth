@@ -390,7 +390,7 @@ async def test_identifier_miss_warns_about_visible_words_and_keeps_the_single_en
             },
         )
 
-    client = SearxngClient(transport=httpx.MockTransport(backend))
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
     try:
         for query, warn in (
             ("abcedf721zyx jklmnop", True),

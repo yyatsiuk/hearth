@@ -149,14 +149,24 @@ def _many(count: int, size: int) -> ChangesReport:
     return _report(*(_release(f"1.{count - n}.0", count - n, notes) for n in range(count)))
 
 
-@pytest.mark.parametrize("max_chars", [1500, 3000, 6000, 30_000])
 @pytest.mark.parametrize(
-    ("count", "size"), [(0, 0), (1, 50_000), (12, 2000), (300, 2000), (300, 0)]
+    ("count", "size", "max_chars"),
+    [
+        pytest.param(
+            count,
+            size,
+            budget,
+            marks=pytest.mark.slow if (count, size) == (300, 2000) and budget >= 6000 else (),
+        )
+        for count, size in [(0, 0), (1, 50_000), (12, 2000), (300, 2000), (300, 0)]
+        for budget in [1500, 3000, 6000, 30_000]
+    ],
 )
 def test_reply_never_exceeds_max_chars(max_chars: int, count: int, size: int) -> None:
     assert len(render_changes(_many(count, size), max_chars)) <= max_chars
 
 
+@pytest.mark.slow
 def test_minimum_size_summarises_old_versions_and_maximum_shows_more() -> None:
     small, large = render_changes(_many(300, 2000), 1500), render_changes(_many(300, 2000), 30_000)
     assert len(small) <= 1500 and len(large) <= 30_000

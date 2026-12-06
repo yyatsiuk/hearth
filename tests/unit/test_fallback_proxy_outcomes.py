@@ -24,7 +24,7 @@ from tests.support.fake_firecrawl import (
 from tests.unit.test_firecrawl_credit_reconciliation import balance
 
 
-@pytest.mark.parametrize("tunnel_refused", [True, False])
+@pytest.mark.parametrize("tunnel_refused", [True, pytest.param(False, marks=pytest.mark.slow)])
 async def test_only_a_dispatched_origin_post_counts_through_a_connect_proxy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tunnel_refused: bool
 ) -> None:

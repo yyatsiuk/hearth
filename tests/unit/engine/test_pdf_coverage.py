@@ -96,6 +96,7 @@ def test_long_pdf_returns_its_opening_pages_with_the_page_range() -> None:
     assert f"Text on page {PDF_PAGE_CAP + 1}." not in doc.markdown
 
 
+@pytest.mark.slow
 def test_a_query_searches_past_the_page_window() -> None:
     # A question about a 480-page programme was answered from pages 1-300; every page naming
     # its route and county was past 300 (2026-11-30).
@@ -156,6 +157,7 @@ def test_parse_stops_before_the_time_limit_and_keeps_the_pages_read(monkeypatch)
     assert "Text on page 1." in doc.markdown and "page 2." not in doc.markdown
 
 
+@pytest.mark.slow
 def test_a_query_that_finishes_inside_one_window_produces_the_ordinary_copy() -> None:
     raw = resource(_numbered_pages(2))
     with focused("page", 1000):

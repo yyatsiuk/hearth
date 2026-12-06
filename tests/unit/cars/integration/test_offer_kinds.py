@@ -171,6 +171,7 @@ def _report(*fields: tuple[str, str | int | Decimal]) -> Report:
     return Report(rows=(row,), coverage=(), eligible=1, shown=1, excluded=(), sources=(source,))
 
 
+@pytest.mark.slow
 async def test_check_keeps_finished_parts_in_order_when_history_stalls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

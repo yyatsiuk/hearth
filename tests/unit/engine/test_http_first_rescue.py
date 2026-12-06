@@ -64,6 +64,7 @@ def assert_rescued(document: Document) -> None:
     assert "earlier pages on this site read the same" not in header
 
 
+@pytest.mark.slow
 async def test_a_hanging_browser_read_is_given_up_for_a_passing_plain_reading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -94,7 +95,11 @@ async def test_a_hanging_browser_read_is_given_up_for_a_passing_plain_reading(
     assert site.events == ["render", "plain", "render cancelled", "page closed"]
 
 
-@pytest.mark.parametrize("plain_late", [False, True], ids=["answered", "answered-later"])
+@pytest.mark.parametrize(
+    "plain_late",
+    [False, pytest.param(True, marks=pytest.mark.slow)],
+    ids=["answered", "answered-later"],
+)
 async def test_a_browser_timeout_is_answered_with_the_plain_reading(
     monkeypatch: pytest.MonkeyPatch, plain_late: bool
 ) -> None:
@@ -121,6 +126,7 @@ def _stable(document: Document) -> dict[str, object]:
     return stable
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("form", "serve"),
     [
@@ -266,7 +272,7 @@ async def test_close_cancels_a_rescue_kept_as_the_comparison(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     site = Site(monkeypatch)
-    site.delay, site.gate = 0.3, asyncio.Event()
+    site.hold, site.gate = site.asked, asyncio.Event()
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         await timed(engine, "/slow", ScrapeOptions(fresh=True))
         assert len(engine.http_first._tasks) == 1
@@ -274,6 +280,7 @@ async def test_close_cancels_a_rescue_kept_as_the_comparison(
     assert not engine.http_first._tasks and not engine.http_first._abandoned
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "settings",
     [NO_RESCUE, Settings(http_first={"enabled": False}, http_rescue={"after_s": 0.05})],
@@ -295,6 +302,7 @@ async def test_switched_off_nothing_is_asked_during_the_read(
     assert site.events == ([*expected, "plain"] if settings.http_first.enabled else expected)
 
 
+@pytest.mark.slow
 async def test_crawls_evals_glances_and_rendering_options_never_rescue(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -391,6 +399,7 @@ def test_a_short_limit_starts_the_plain_request_sooner() -> None:
     assert start_after(8, -1) == 0
 
 
+@pytest.mark.slow
 async def test_with_the_default_start_a_short_limit_is_still_rescued(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

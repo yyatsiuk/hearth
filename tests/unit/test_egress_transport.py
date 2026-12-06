@@ -14,6 +14,8 @@ from hearth.request_context import request_scope
 from tests.support.auth_proxy import PASSWORD, USERNAME, AuthProxy
 from tests.support.local_product import LocalProductHandler, local_product_server
 
+pytestmark = pytest.mark.slow
+
 
 @pytest.fixture(autouse=True)
 def synthetic_proxy_credentials(monkeypatch: pytest.MonkeyPatch) -> None:

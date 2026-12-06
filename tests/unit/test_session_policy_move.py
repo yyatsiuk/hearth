@@ -18,6 +18,8 @@ from mcp.client.session import ClientSession
 import hearth
 from hearth.daemon import build
 
+pytestmark = pytest.mark.slow
+
 # Only replace the daemon wire. A batch still imports and runs its actual stream reader.
 _LAUNCH = """
 import asyncio, json

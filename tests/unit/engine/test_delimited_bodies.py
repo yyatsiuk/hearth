@@ -89,6 +89,7 @@ def test_a_csv_attachment_name_declares_two_columns() -> None:
     assert delimited(two, declared_csv=True)
 
 
+@pytest.mark.slow
 async def test_query_selects_rows_from_a_csv_at_an_address_without_a_csv_name() -> None:
     url = "https://stats.example/rest/data/hours.txt"
     calls = 0
