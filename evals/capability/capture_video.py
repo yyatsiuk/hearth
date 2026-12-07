@@ -38,6 +38,9 @@ REJECTS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
+# Every reason above. Block A judges such a video by its visible page instead (PROTOCOL.md:33).
+UNPLAYABLE = frozenset(reason for reason, _ in REJECTS)
+
 
 def video_failure(error: Exception) -> Exception:
     """The exception that replaces a yt-dlp DownloadError, judged by its underlying cause."""

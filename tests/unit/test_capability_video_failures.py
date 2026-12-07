@@ -21,6 +21,8 @@ from evals.capability.capture_video import video_failure
 from evals.capability.network import Network, PoolError, QuotaError, Reject, Rules
 from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate
+from yt_dlp import YoutubeDL
+from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 from yt_dlp.utils import DownloadError, ExtractorError
 
@@ -278,12 +280,48 @@ def test_a_caption_track_that_does_not_arrive_pauses_and_is_never_cached(
     assert fake.requests.count(("GET", "/api/timedtext")) == 2
 
 
-@pytest.mark.parametrize("row", ["B7", "A1", "A2"])
-def test_an_unavailable_video_rejects_the_candidate_in_every_row(
-    tmp_path: Path, youtube: Any, row: str
-) -> None:
-    youtube(player("ERROR", "Video unavailable", "This video has been removed by the uploader"))
+def test_b7_rejects_a_video_youtube_will_not_play(tmp_path: Path, youtube: Any) -> None:
+    youtube(player("LOGIN_REQUIRED", "Private video", "Sign in if you've been granted access"))
     source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2030, 1, 1))
-    kind = "video" if row == "B7" else "page"
-    with pytest.raises(Reject, match="video unavailable"):
-        source.capture(row, 1, Candidate(VIDEO, kind), random.Random(1))
+    with pytest.raises(Reject, match="video private"):
+        source.capture("B7", 1, Candidate(VIDEO, "video"), random.Random(1))
+
+
+class VisibleText(Exception):
+    """Raised where Block A starts reading the page's visible text."""
+
+
+def _visible_text(url: str, fresh: bool, **_kwargs: Any) -> dict[str, Any]:
+    raise VisibleText(url)
+
+
+@pytest.mark.parametrize("row", ["A1", "A2"])
+@pytest.mark.parametrize(
+    "reply", [reply for reply, _ in UNAVAILABLE], ids=[reason for _, reason in UNAVAILABLE]
+)
+def test_block_a_judges_a_video_youtube_will_not_play_by_its_visible_page(
+    tmp_path: Path, youtube: Any, monkeypatch: pytest.MonkeyPatch, row: str, reply: dict[str, Any]
+) -> None:
+    # Block A keeps videos and walls (PROTOCOL.md:33), so the caption step must not reject the
+    # page; wall detection, missing-page handling and manual observation decide it instead.
+    youtube(reply)
+    source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2030, 1, 1))
+    monkeypatch.setattr(source, "_snap", _visible_text)
+    with pytest.raises(VisibleText, match=VIDEO_ID):
+        source.capture(row, 1, Candidate(VIDEO, "page"), random.Random(1))
+
+
+def test_block_a_still_rejects_a_video_request_the_harness_refuses(
+    tmp_path: Path, youtube: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A refused request is a harness restriction, not a property of the page.
+    youtube(player("OK", captions=CAPTIONS))
+
+    def extract_info(self: Any, *_args: Any, **_kwargs: Any) -> Any:
+        return self.urlopen(Request(VIDEO, method="PUT"))
+
+    monkeypatch.setattr(YoutubeDL, "extract_info", extract_info)
+    source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2030, 1, 1))
+    monkeypatch.setattr(source, "_snap", _visible_text)
+    with pytest.raises(Reject, match="unsupported video request"):
+        source.capture("A1", 1, Candidate(VIDEO, "page"), random.Random(1))

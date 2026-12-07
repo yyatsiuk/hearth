@@ -10,12 +10,22 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
 
 from evals.capability import capture, capture_manual, overlap, qualify
+from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.network import Network, Page, PoolError, QuotaError, Reject, Rules
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
 from evals.neutral.sample import write_private
 
 type Data = dict[str, Any]
+
+
+# A1 and A2 caption rejections that leave the page to ordinary Block A qualification. A refused
+# video request stays a rejection: it is a harness restriction, not a property of the page.
+VISIBLE_FALLBACK = UNPLAYABLE | {
+    "no English captions",
+    "no captions in window",
+    "video duration outside range",
+}
 
 
 def host(url: str) -> str:
@@ -253,13 +263,11 @@ class LiveSource:
                 info = capture.captions(self.net, url, refresh=fresh)
                 return qualify.video(info, rng, recipe, enforce_duration=row == "B7")
             except Reject as exc:
-                if row == "B7" or str(exc) not in {
-                    "no English captions",
-                    "no captions in window",
-                    "video duration outside range",
-                }:
+                if row == "B7" or str(exc) not in VISIBLE_FALLBACK:
                     raise
-            # A sampled video can still have checkable facts in its visible text.
+            # A sampled video can still have checkable facts in its visible text. Block A keeps
+            # videos and walls (PROTOCOL.md:33), so a video YouTube will not play is judged there
+            # by its visible page: wall detection, missing-page handling or manual observation.
         if row == "B2":
             return self._pdf(url, n, rng, recipe, fresh)
         try:
