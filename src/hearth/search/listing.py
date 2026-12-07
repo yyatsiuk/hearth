@@ -30,6 +30,7 @@ from hearth.search.parsing import (
     SiteFilter,
     has_search_syntax,
     letter_language,
+    phrase_patterns,
     prefer_phrases,
     site_content_words,
     site_filter,
@@ -128,7 +129,10 @@ class Listing:
             suggest_language=not options.lang and letter_language(query) is not None,
         )
         active_site = site_filter(query, options.site)
-        terms = site_content_words(query) if options.site else frozenset()
+        # For unquoted inline scopes the content filter needs the matching excerpt too.
+        # Quoted listings retain their title and snippet witnesses for phrase ordering.
+        scoped_words = options.site or (active_site.inline and not phrase_patterns(query))
+        terms = site_content_words(query) if scoped_words else frozenset()
         all_fused, model = self._fused(
             engine_lists(outcomes),
             engine_lists(additional),
