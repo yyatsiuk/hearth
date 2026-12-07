@@ -145,3 +145,51 @@ def test_coverage_counts_failed_and_timed_out_engines_as_empty() -> None:
         ("failed", ()),
         ("slow", ()),
     ]
+
+
+async def test_inline_site_keeps_the_matching_excerpt_before_filtering() -> None:
+    url = f"https://{HOST}/manual"
+    query = f"{QUERY} site:{HOST}"
+
+    def backend(req: httpx.Request) -> httpx.Response:
+        snippet = (
+            "A long unrelated introduction and navigation menu for the entire manual."
+            if req.url.params["engines"] == "one"
+            else "Rebuild a checkpoint."
+        )
+        return httpx.Response(
+            200, json={"results": [{"url": url, "title": "Manual", "content": snippet}]}
+        )
+
+    client = SearxngClient(transport=httpx.MockTransport(backend))
+    try:
+        reply = await client.search(query, SearchOptions(engines="one,two"))
+    finally:
+        await client.close()
+    assert [(r.url, r.snippet) for r in reply.results] == [(url, "Rebuild a checkpoint.")]
+
+
+async def test_inline_site_preserves_the_only_quoted_phrase_witness() -> None:
+    url = f"https://{HOST}/manual"
+    exact = (
+        "Restore checkpoint before continuing. This is the complete documented recovery procedure."
+    )
+
+    def backend(req: httpx.Request) -> httpx.Response:
+        snippet = (
+            exact
+            if req.url.params["engines"] == "one"
+            else "Restore cluster health with checkpoint recovery."
+        )
+        return httpx.Response(
+            200, json={"results": [{"url": url, "title": "Manual", "content": snippet}]}
+        )
+
+    client = SearxngClient(transport=httpx.MockTransport(backend))
+    try:
+        reply = await client.search(
+            f'"restore checkpoint" recovery cluster site:{HOST}', SearchOptions(engines="one,two")
+        )
+    finally:
+        await client.close()
+    assert reply.results[0].snippet == exact
