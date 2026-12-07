@@ -27,7 +27,7 @@ class InvalidRun(ValueError):
 
 
 class StopPass(RuntimeError):
-    """Stop this invocation. A resumed pass keeps completed outcomes and the runner attempt journal."""
+    """Stop this invocation. Resume keeps the completed runs and invalid attempts."""
 
 
 def record(
