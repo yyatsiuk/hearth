@@ -16,6 +16,7 @@ _SUBJECT = re.compile(
 )
 _NUMBER = re.compile(r"\b\d+(?:[.,]\d+)?\b")
 _WORDS = re.compile(r"\w+")
+_MEASURE = re.compile(r"([a-z]+)(?: (wide|long|deep|high|tall|thick))?", re.I)
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -51,10 +52,17 @@ def quantity_item(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
 def stated_quantity(page: tuple[Block, ...], query: str) -> tuple[tuple[int, ...], ...]:
     """A numeric value written against the requested unit, in a passage about the subject."""
     field = QUANTITY_FIELD.search(query)
-    if not field or not re.fullmatch(r"[a-zA-Z]+", field[1]):
+    if not field or not (measure := _MEASURE.fullmatch(field[1])):
         return ()
-    unit = field[1].removesuffix("s")
-    value = re.compile(rf"\b\d+(?:[.,]\d+)*[ -]+{re.escape(unit)}s?\b", re.I)
+    # A quantity may print the singular or the plural (12-inch, 12 inches).
+    stem = re.sub(r"(ch|sh|ss|x|z)es$", r"\1", measure[1].lower())
+    unit = (
+        stem + "(?:es)?"
+        if stem.endswith(("ch", "sh", "ss", "x", "z"))
+        else stem.removesuffix("s") + "s?"
+    )
+    dimension = f"[ -]+{measure[2]}" if measure[2] else ""
+    value = re.compile(rf"\b\d+(?:[.,]\d+)*[ -]+{unit}{dimension}\b", re.I)
     subject = set(_words(query[field.end() :])) - {"each", "use", "have"}
     choices = []
     for i, b in enumerate(page):

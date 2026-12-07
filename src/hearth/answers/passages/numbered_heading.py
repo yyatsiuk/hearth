@@ -40,6 +40,10 @@ _RELEASE_QUERY = re.compile(r"(?<![\w.])v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?![\w.]|[
 
 
 def release_span(page: tuple[Block, ...], query: str) -> tuple[int, int] | None:
+    # A leading version scopes a release. Elsewhere it can name the release that
+    # introduced a regression whose fix belongs to a later entry.
+    if not _RELEASE_QUERY.match(query.strip()):
+        return None
     versions = set(_RELEASE_QUERY.findall(query))
     if len(versions) != 1:
         return None
@@ -52,8 +56,6 @@ def release_span(page: tuple[Block, ...], query: str) -> tuple[int, int] | None:
 
 
 def scoped_release(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
-    # A leading release number scopes the lookup. A version elsewhere can identify
-    # a cross-reference (for example, a bug introduced in a previous release).
     leading = _RELEASE_QUERY.match(query.strip())
     if not leading or (span := release_span(page, query)) is None:
         return page

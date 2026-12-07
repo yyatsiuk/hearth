@@ -36,7 +36,7 @@ from hearth.text.words import WORD_OR_MARK
 QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
 _IDENTIFIER = re.compile(
-    r"--\w+(?:-\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[A-Za-z][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
+    r"--\w+(?:-\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[^\W\d_][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
 )
 _ASKED_TOKEN = re.compile(
     NUMBER_GROUPS + r"|(?:--|\.)?[^\W_]+(?:(?:[-./'\u2019]|_+)[^\W_]+)*(?:\+\+)?"

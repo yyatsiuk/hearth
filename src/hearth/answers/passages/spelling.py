@@ -146,7 +146,7 @@ def german_form(term: str, read: str) -> str | None:
 
 
 # PDF text can join a subscript to its base or leave a space between them.
-SUBSCRIPT = re.compile(r"\b([A-Za-z])_([A-Za-z0-9]+)\b")
+SUBSCRIPT = re.compile(r"\b([^\W\d_])_([^\W_]+)\b")
 
 
 def assignment(name: str) -> re.Pattern[str]:
