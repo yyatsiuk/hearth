@@ -21,6 +21,8 @@ class Documents:
         self.sessions: dict[str, str] = {}
         self.errors = errors
         self.inflight: dict[Key, asyncio.Event] = {}
+        # Documents resumed to the network, now waiting only for their completion event.
+        self.sent: set[Key] = set()
 
     async def install(self) -> None:
         self.browser.on("Target.targetCreated", self.created)
@@ -77,11 +79,20 @@ class Documents:
                 self.done(key)
 
     def done(self, key: Key) -> None:
+        self.sent.discard(key)
         if finished := self.inflight.pop(key, None):
             finished.set()
 
+    async def send(self, key: Key, resume: Callable[[], Awaitable[object]]) -> None:
+        self.sent.add(key)
+        await resume()
+
     async def track(self, key: Key, navigate: Callable[[asyncio.Event], Awaitable[None]]) -> None:
         target, _ = key
+        # A later top-level request replaces the target's sent documents. Chromium can omit a
+        # popup document's loadingFinished, which would hold its host slot until the target closes.
+        for sent in [other for other in self.sent if other[0] == target]:
+            self.done(sent)
         # Chromium reuses the Network ID on redirects. Release the previous host first.
         self.done(key)
         finished = self.inflight[key] = asyncio.Event()
