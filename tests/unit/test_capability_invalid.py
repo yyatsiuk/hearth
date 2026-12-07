@@ -13,7 +13,7 @@ from evals.capability.client_lifetime import await_client_exit
 from evals.capability.commands import Pins
 from evals.capability.inventory import MANIFEST, assert_catalog
 from evals.capability.isolation import SONNET
-from evals.capability.login import codex_login
+from evals.capability.login import codex_login, login_state
 from evals.capability.runner import plan
 from evals.capability.runtime import validate_no_tools
 from evals.capability.steps import request_steps
@@ -137,8 +137,8 @@ def test_no_tool_retries_logs_each_invalid_and_stops_on_three(tmp_path, monkeypa
 
 def test_refreshed_login_survives_retry_and_new_owner_login_wins(tmp_path):
 
-    owner = tmp_path / "owner"
-    bench = tmp_path / "bench"
+    owner = tmp_path / ".codex/auth.json"
+    owner.parent.mkdir()
 
     def token(n):
         return json.dumps(
@@ -146,23 +146,23 @@ def test_refreshed_login_survives_retry_and_new_owner_login_wins(tmp_path):
         ).encode()
 
     owner.write_bytes(token(1))
-    with pytest.raises(RuntimeError), codex_login(owner, bench, tmp_path / "first"):
+    with pytest.raises(RuntimeError), codex_login(tmp_path, tmp_path / "first"):
         (tmp_path / "first" / "auth.json").write_bytes(token(2))
         raise RuntimeError("interrupted")
-    with codex_login(owner, bench, tmp_path / "second"):
+    with codex_login(tmp_path, tmp_path / "second"):
         assert (tmp_path / "second" / "auth.json").read_bytes() == token(2)
     assert owner.read_bytes() == token(1)
-    assert (bench / ".capability-login/auth.json").stat().st_mode & 0o077 == 0
+    assert (login_state(tmp_path) / "auth.json").stat().st_mode & 0o077 == 0
     # An abruptly terminated driver leaves the active directory, possibly with a newer token.
-    interrupted = bench / ".capability-login/active"
+    interrupted = login_state(tmp_path) / "active"
     interrupted.mkdir()
     (interrupted / "auth.json").write_bytes(token(4))
     (interrupted / "config.toml").write_text("discarded prior configuration")
-    with codex_login(owner, bench, tmp_path / "recovered"):
+    with codex_login(tmp_path, tmp_path / "recovered"):
         assert (tmp_path / "recovered/auth.json").read_bytes() == token(4)
         assert not (tmp_path / "recovered/config.toml").exists()
     owner.write_bytes(token(3))
-    with codex_login(owner, bench, tmp_path / "third"):
+    with codex_login(tmp_path, tmp_path / "third"):
         assert (tmp_path / "third" / "auth.json").read_bytes() == token(3)
 
 

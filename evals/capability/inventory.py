@@ -13,6 +13,7 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 MANIFEST = Path(__file__).with_name("inventory.json")
+READER_NAME = re.compile(r"\bhearth\b|mcp__hearth", re.I)
 type Data = dict[str, Any]
 
 
@@ -108,5 +109,5 @@ def assert_catalog(arm: str, actual: Data, init_context: str, *, model: str, exp
             )
     if actual != pinned or not actual["tools"]:
         raise InvalidRun("inventory", f"{arm} tool, plugin, skill or server inventory changed")
-    if "hearth" not in arm and re.search(r"\bhearth\b|mcp__hearth", init_context, re.I):
+    if "hearth" not in arm and READER_NAME.search(init_context):
         raise InvalidRun("isolation", "baseline initialization names the reader")

@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 from evals.capability import isolation
 from evals.capability.invalid import InvalidRun
+from evals.capability.login import LOGIN_FOLDER
 
 NOW = 1_800_000_000
 
@@ -21,10 +22,10 @@ def login(token, seconds):
 
 
 @pytest.fixture
-def bench(tmp_path, monkeypatch):
+def state(tmp_path, monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
-    monkeypatch.setattr(isolation, "BENCH", tmp_path / "bench")
-    return isolation.BENCH
+    monkeypatch.setattr(isolation, "OWNER", tmp_path)
+    return tmp_path / LOGIN_FOLDER
 
 
 def subscribe(read, run):
@@ -35,23 +36,25 @@ def unexpected(*args, **kwargs):
     pytest.fail("unexpected login I/O")
 
 
-def test_valid_for_an_hour_skips_refresh(bench):
+def test_valid_for_an_hour_skips_refresh(state):
     read = Mock(return_value=login("current", 3600))
     assert subscribe(read, unexpected) == "current"
     read.assert_called_once_with()
-    assert not bench.exists()
+    assert not state.exists()
 
 
-def test_env_token_skips_keychain_and_refresh(bench, monkeypatch):
+def test_env_token_skips_keychain_and_refresh(state, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "override")
     assert subscribe(unexpected, unexpected) == "override"
-    assert not bench.exists()
+    assert not state.exists()
 
 
 @pytest.mark.parametrize("seconds", [300, 900])
-def test_expiring_login_refreshes_once(bench, caplog, monkeypatch, seconds):
+def test_expiring_login_refreshes_once(state, caplog, monkeypatch, seconds):
     monkeypatch.setenv("USER", "owner")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-for-the-refresh")
+    state.mkdir()
+    state.chmod(0o755)
     stale = login("old-value", seconds)
     read = Mock(side_effect=[stale, stale, login("new-value", 8 * 3600)])
     directories = []
@@ -71,14 +74,13 @@ def test_expiring_login_refreshes_once(bench, caplog, monkeypatch, seconds):
         assert subscribe(read, run) == "new-value"
     assert len(directories) == 1 and not directories[0].exists()
     assert caplog.messages == ["Claude subscription login refresh succeeded"]
-    state = bench / ".capability-login"
     (lock,) = state.iterdir()
     assert lock.read_bytes() == b""
     assert (state.stat().st_mode | lock.stat().st_mode) & 0o077 == 0
 
 
 @pytest.mark.parametrize("after", [login("expired-value", -1), None], ids=["expired", "missing"])
-def test_expired_or_missing_after_refresh_pauses(bench, caplog, after):
+def test_expired_or_missing_after_refresh_pauses(state, caplog, after):
     expired = login("expired-value", -1)
     read = Mock(side_effect=[expired, expired, after])
     run = Mock(return_value=subprocess.CompletedProcess([], 0))
@@ -90,7 +92,7 @@ def test_expired_or_missing_after_refresh_pauses(bench, caplog, after):
 
 
 @pytest.mark.parametrize("failure", ["timeout", "nonzero"])
-def test_cli_failure_pauses_without_secret(bench, caplog, failure):
+def test_cli_failure_pauses_without_secret(state, caplog, failure):
     read = Mock(return_value=login("private-value", 300))
     run = Mock(return_value=subprocess.CompletedProcess([], 1, stderr=b"private-value"))
     if failure == "timeout":
@@ -102,7 +104,7 @@ def test_cli_failure_pauses_without_secret(bench, caplog, failure):
     assert caplog.messages == ["Claude subscription login refresh failed"]
 
 
-def test_two_callers_share_one_refresh(bench):
+def test_two_callers_share_one_refresh(state):
     first_reads = threading.Barrier(2)
     caller = threading.local()
     current = login("old-value", 300)
@@ -116,7 +118,7 @@ def test_two_callers_share_one_refresh(bench):
 
     def refresh(argv, **kwargs):
         nonlocal current
-        (lock,) = (bench / ".capability-login").iterdir()
+        (lock,) = state.iterdir()
         with lock.open() as file, pytest.raises(BlockingIOError):
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         current = login("new-value", 3600)

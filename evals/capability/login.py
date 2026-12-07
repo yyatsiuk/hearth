@@ -12,6 +12,8 @@ from pathlib import Path
 
 from evals.capability.invalid import InvalidRun
 
+LOGIN_FOLDER = ".capbench-login"
+
 
 def subscription_bytes(path: Path) -> bytes:
     try:
@@ -32,24 +34,25 @@ def private_write(path: Path, data: bytes) -> None:
     Path(scratch.name).replace(path)
 
 
-def login_state(bench: Path) -> Path:
-    bench.mkdir(mode=0o700, parents=True, exist_ok=True)
-    state = bench / ".capability-login"
+def login_state(owner_home: Path) -> Path:
+    # Codex advertises skill roots under this resolved path in its developer context.
+    state = owner_home / LOGIN_FOLDER
     state.mkdir(mode=0o700, exist_ok=True)
+    state.chmod(0o700)
     return state
 
 
 @contextmanager
-def codex_login(owner: Path, bench: Path, isolated: Path) -> Iterator[None]:
+def codex_login(owner_home: Path, isolated: Path) -> Iterator[None]:
     # Only auth.json crosses a session boundary. Keep the CLI's writable copy on disk so
     # an atomic token refresh survives even SIGKILL, which skips Python's finally blocks.
-    state = login_state(bench)
+    state = login_state(owner_home)
     live = state / "active"
     saved = state / "auth.json"
     source = state / "source"
     with (state / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        original = subscription_bytes(owner)
+        original = subscription_bytes(owner_home / ".codex/auth.json")
         fingerprint = hashlib.sha256(original).digest()
         if source.is_file() and source.read_bytes() == fingerprint:
             if (live / "auth.json").is_file():
