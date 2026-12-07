@@ -40,6 +40,14 @@ SimpleQA rubric (CORRECT, INCORRECT or NOT_ATTEMPTED) from the question, the gol
 the prediction, without seeing the arm. "Better than" was to be claimed only when a paired
 two-sided sign test gave p < 0.05.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/public-questions-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="../assets/public-questions-light.svg">
+    <img src="../assets/public-questions-light.svg" width="540" alt="Answers out of 150, in order: correct, wrong, no answer. hearth 127, 21, 2. Claude Code built-in 127, 21, 2. DuckDuckGo + fetch 111, 8, 31. No tools 93, 27, 30.">
+  </picture>
+</p>
+
 **Result (run 1, the protocol run):**
 
 | Arm | Questions | Correct | Wrong | No answer | Tool calls a question | Median seconds |
@@ -102,8 +110,8 @@ keyless trial, plus $6.31 and $6.09 for the two core repeats. Grading and search
 credits are additional. The kit gives the build, repeat and comparison commands.
 [Benchmark kit](../evals/neutral/README.md)
 
-Rebuild both README charts from the [source rows](../evals/neutral/readme-charts.toml)
-with `python evals/neutral/readme_chart.py`.
+Rebuild this section's chart and the README's tool-list chart from the
+[source rows](../evals/neutral/readme-charts.toml) with `python evals/neutral/readme_chart.py`.
 
 ## Cost of the tool list (2026-11-30)
 
