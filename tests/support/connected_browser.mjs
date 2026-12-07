@@ -128,6 +128,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     assert(defaults.every(f => f === 'Preferences'));
     // --load-extension registers a fresh command-line install on each launch. Use a
     // persistent unpacked install so an actual profile restart delivers runtime.onStartup.
+    // The installer quits its Chrome, so the launch below is already a real restart.
     const setup = fileURLToPath(new URL('./install_fixture_extension.py', import.meta.url));
     execFileSync(python, [setup, path.join(app, 'Contents/MacOS/Google Chrome for Testing'),
       profile, extension, id], {timeout: 25000});
@@ -183,6 +184,19 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     await closeTarget(bootstrap);
     await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'initialized popup');
   }
+  // Chrome 149+ drops CDP and command-line installs when it starts. Name that failure here
+  // instead of timing out in a popup that has no extension behind it.
+  async function expectPersistentInstall() {
+    const settings = await target('chrome://extensions/', 'extension-settings');
+    try {
+      await waitFor(() => settings.evaluate(
+        "location.href === 'chrome://extensions/' && document.readyState === 'complete'"), 'extension settings');
+      const location = await settings.evaluate(`chrome.developerPrivate.getExtensionsInfo(
+        {includeDisabled:true, includeTerminated:true})
+        .then(items => items.find(item => item.id === ${JSON.stringify(id)})?.location ?? 'missing')`);
+      assert.equal(location, 'UNPACKED', 'The fixture extension did not survive the installer quit');
+    } finally { await closeTarget(settings); }
+  }
   let closed = false;
   async function close(reason = 'driver-exit') {
     if (closed) return;
@@ -206,6 +220,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     // opens or sends an extension message until the daemon has confirmed connection.
     const userTab = await target('about:blank', 'ordinary-window', true);
     userTab.close();
+    if (!relaunch) await expectPersistentInstall();
     if (!withoutPopup) await openPopup();
   } catch (error) {
     await close('startup-failure');
