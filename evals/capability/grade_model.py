@@ -105,12 +105,14 @@ def blinded_answer(task: Task, answer: str) -> str:
     return without_citations(scrubbed)
 
 
-def model_data(task: Task, answer: str, headings: Headings | None) -> tuple[str, Record]:
+def model_data(
+    task: Task, answer: str, headings: Headings | None, *, locator: bool = True
+) -> tuple[str, Record]:
     instruction = RUBRIC
     data: Record = {
         "question": task.question,
         "gold": task.gold,
-        "locator": task.locator,
+        **({"locator": task.locator} if locator else {}),
         "accepted": task.accepted,
         "answer": blinded_answer(task, final_text(answer)),
     }
@@ -156,7 +158,9 @@ def decide(
     script = None
     if task.row != "C1" and not task.unreadable and plain_value(task.gold) and len(text) <= 100:
         script = "NO ANSWER" if abstains else binary(exact_task_value(task, text))
-    instruction, data = model_data(task, answer, headings)
+    # First graders see the question, gold, accepted forms and answer. The protocol names the
+    # capture locator for the adjudicator only, so grade_runs adds it to the blind case.
+    instruction, data = model_data(task, answer, headings, locator=False)
     return grader_votes(task, script, instruction, data, invoke, runtime)
 
 

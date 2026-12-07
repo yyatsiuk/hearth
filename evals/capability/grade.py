@@ -137,7 +137,7 @@ def grade_runs(
             grade["pending_failure"] = {
                 outcome: failure_tag(run, outcome, signals) for outcome in ("WRONG", "NO ANSWER")
             }
-            case = {"review_id": review_id, **(verdict.evidence or {})}
+            case = {"review_id": review_id, **(verdict.evidence or {}), "locator": task.locator}
             grade["blind_sha256"] = digest(case)
             queue.append(case)
         else:

@@ -171,3 +171,18 @@ def test_pilot_projection_includes_the_model_adjudicator(
         "tokens": 300,
         "reported_usd": 1.25,
     }
+
+
+def test_only_the_adjudicator_receives_the_capture_locator(tmp_path: Path) -> None:
+    task = make_task(locator="page 12, paragraph 3")
+    shown: list[Record] = []
+
+    def graders(vendor: str, prompt: str, runtime: Path) -> str:
+        shown.append(json.loads(prompt.splitlines()[-1]))
+        return split_vote(vendor, prompt, runtime)
+
+    pending, queue = grade_runs({task.id: task}, [run_record(task)], graders, tmp_path)
+    assert len(shown) == 2 and all("locator" not in data for data in shown)
+    assert "paragraph 3" not in json.dumps(shown)
+    assert queue[0]["locator"] == task.locator
+    validate_queue(pending, queue)

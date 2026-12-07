@@ -424,7 +424,7 @@ def test_pinned_model_resolves_only_blind_queue_and_discloses_decision(
 def test_semantic_agreement_overrides_scalar_script_and_skips_sentence_gold(tmp_path: Path) -> None:
     def agree(vendor: str, prompt: str, runtime: Path) -> str:
         data = json.loads(prompt.splitlines()[-1])
-        assert data["answer"] == "It returns a tuple." and data["locator"] == "char 0"
+        assert data["answer"] == "It returns a tuple." and "locator" not in data
         return '{"grade":"CORRECT","cause_correct":null}'
 
     for gold, script in [("tuple", "WRONG"), ("It returns a tuple.", None)]:
