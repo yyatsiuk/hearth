@@ -51,9 +51,6 @@
   "cc_shell": {
     "tools": [
       "Bash",
-      "CronCreate",
-      "CronDelete",
-      "CronList",
       "DesignSync",
       "Edit",
       "EnterWorktree",
@@ -61,12 +58,9 @@
       "ListAgents",
       "Monitor",
       "NotebookEdit",
-      "PushNotification",
       "Read",
-      "RemoteTrigger",
       "ReportFindings",
       "ScheduleWakeup",
-      "SendMessage",
       "Task",
       "TaskStop",
       "ToolSearch",

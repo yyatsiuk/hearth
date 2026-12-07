@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from evals.capability.container_lease import LABEL
+from evals.capability.containers import shell_flags
 from evals.capability.isolation import CLAUDE, CODEX, SONNET, machine_policy
 
 ARMS = ("cc_builtin", "cc_hearth", "cc_shell", "cx_builtin", "cx_hearth")
@@ -56,6 +58,7 @@ class Pins:
     image: str
     mode: str = "live"
     fetch: str = "WebFetch"
+    network: str = "capbench-shell"
 
 
 def server(runtime: Path, home: Path) -> dict[str, object]:
@@ -87,15 +90,19 @@ def command(arm: str, runtime: Path, home: Path, pins: Pins, prompt: str) -> lis
             "--rm",
             "-i",
             "--init",
-            "--log-driver=none",
-            "--cap-drop=ALL",
-            "--security-opt=no-new-privileges",
+            "--name",
+            pins.network.replace("capbench-shell", "capbench-arm", 1),
+            "--label",
+            f"{LABEL}={pins.network.removeprefix('capbench-shell-')}",
+            *shell_flags(pins.network),
             pins.image,
             *CC,
             "--tools",
             "default",
             "--permission-mode",
             "dontAsk",
+            "--disallowedTools",
+            "RemoteTrigger,CronCreate,CronDelete,CronList,PushNotification,SendMessage",
             "--allowedTools",
             "Bash,Read,Write,Edit,WebSearch,WebFetch,Agent",
             "--",

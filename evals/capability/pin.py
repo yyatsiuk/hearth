@@ -6,6 +6,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from evals.capability.container_lease import local_docker
+from evals.capability.containers import SHELL_TAG, search_pin
 from evals.capability.isolation import CLAUDE, CODEX, REPO, external, policy_hash
 
 
@@ -36,17 +38,18 @@ def install(runtime: Path, commit: str) -> Path:
     output(["uv", "sync", "--project", str(checkout), "--frozen", "--no-dev", "--no-editable"])
     if output(["git", "-C", str(checkout), "rev-parse", "HEAD"]) != commit:
         raise ValueError("installed source revision differs")
+    local_docker()
     pin = {
+        **search_pin(checkout),
         "commit": commit,
         **cli_versions,
         "policy_sha256": policy_hash(),
         "codex_model": "gpt-6.2-sol",
         "codex_effort": "low",
         "mode": "live",
-        "image": output(
-            ["docker", "image", "inspect", "capability-claude:2.1.318", "--format", "{{.Id}}"]
-        ),
+        "image": output(["docker", "image", "inspect", SHELL_TAG, "--format", "{{.Id}}"]),
     }
+    (runtime / "invalid-runs.jsonl").touch(exist_ok=False)
     (runtime / "pin.json").write_text(json.dumps(pin, indent=2) + "\n")
     return checkout / ".venv/bin/hearth"
 

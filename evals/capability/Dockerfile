@@ -3,9 +3,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv &&
     && python3 -m venv /opt/python && chown -R node:node /opt/python \
     && npm install -g @anthropic-ai/claude-code@2.1.318 && claude --version
 ENV PATH="/opt/python/bin:${PATH}" DISABLE_AUTOUPDATER=1
-RUN install -d -o node -g node /home/node/work
+RUN install -d -o node -g node /work
 USER node
-WORKDIR /home/node/work
+WORKDIR /work
 # Claude reads the subscription token once from an anonymous pipe. Its tools inherit no token.
 ENV CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3
-ENTRYPOINT ["/bin/sh","-ec","test \"$PWD\" = /home/node/work && test -z \"$(ls -A .)\" || exit 70; exec 3<&0; exec /usr/local/bin/claude \"$@\" </dev/null","claude"]
+ENTRYPOINT ["/bin/sh","-ec","test \"$PWD\" = /work && test -z \"$(ls -A .)\" || exit 70; exec 3<&0; exec /usr/local/bin/claude \"$@\" </dev/null","claude"]
