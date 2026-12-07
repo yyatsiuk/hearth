@@ -16,6 +16,7 @@ from urllib.parse import urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from evals.capability.capture_routes import Routes
+from evals.capability.capture_video import video_failure
 from evals.capability.network import Network, Page, PoolError, Reject
 from evals.capability.network_browser import browser_proxy
 from evals.neutral.sample import write_private
@@ -225,27 +226,36 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
                 page = net.get(req.url, cache=not refresh)
             return request_mod.Response(io.BytesIO(page.body), page.url, page.headers, page.status)
 
-    with CaptionsOnly(
-        {
-            "quiet": True,
-            "no_warnings": True,
-            "skip_download": True,
-            "noplaylist": True,
-            "extractor_args": {"youtube": {"skip": ["hls", "dash"]}},
-            "cachedir": False,
-            "logger": _SilentLogger(),
-        }
-    ) as ydl:
+    source = urlsplit(url)
+    lookup = (
+        "https://www.youtube.com/watch?" + urlencode({"v": source.path.strip("/")})
+        if source.hostname == "youtu.be"
+        else url
+    )
+    # The watch page is cached, so a reply that pauses the draw must not be: a resumed draw
+    # would replay the same bot check forever. A rejected video keeps its replies.
+    with (
+        net.held(),
+        CaptionsOnly(
+            {
+                "quiet": True,
+                "no_warnings": True,
+                "skip_download": True,
+                "noplaylist": True,
+                "extractor_args": {"youtube": {"skip": ["hls", "dash"]}},
+                "cachedir": False,
+                "logger": _SilentLogger(),
+            }
+        ) as ydl,
+    ):
         try:
-            source = urlsplit(url)
-            lookup = (
-                "https://www.youtube.com/watch?" + urlencode({"v": source.path.strip("/")})
-                if source.hostname == "youtu.be"
-                else url
-            )
             info = ydl.extract_info(lookup, download=False, process=False)
-        except ydl_mod.utils.DownloadError:
-            raise PoolError("video metadata unavailable; retry or inspect privately") from None
+        except ydl_mod.utils.DownloadError as error:
+            raise video_failure(error) from None
+        return _english_captions(net, info, refresh)
+
+
+def _english_captions(net: Network, info: dict[str, Any], refresh: bool) -> dict[str, Any]:
     tracks = info.get("subtitles") or {}
     auto = info.get("automatic_captions", {})
     for collection in (tracks, auto):
@@ -254,7 +264,7 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
                 continue
             for item in formats:
                 if item.get("ext") == "json3":
-                    data = net.get(item["url"], cache=not refresh).json()
+                    data = _caption_track(net, item["url"], refresh)
                     events = [
                         (
                             int(e.get("tStartMs", 0)) / 1000,
@@ -271,6 +281,18 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
                         "events": events,
                     }
     raise Reject("no English captions")
+
+
+def _caption_track(net: Network, url: str, refresh: bool) -> dict[str, Any]:
+    page = net.get(url, cache=not refresh)
+    try:
+        data = page.json() if page.status == 200 else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        # The listed track did not arrive; the held block keeps this reply out of the cache.
+        raise PoolError(f"caption track answered HTTP {page.status}; retry with the same seed")
+    return data
 
 
 class _SilentLogger:
