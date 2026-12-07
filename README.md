@@ -75,14 +75,6 @@ On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input toke
   </picture>
 </p>
 
-### Where it is weaker
-
-- **Hosted search was faster.** On 50 public fact questions, hearth’s fastest run took a median of 8.3 seconds a question and Tavily’s single run 7.5 seconds. [Method](docs/BENCHMARKS.md#answers-to-public-questions-2026-11-29-and-2026-11-30)
-- **Everyday questions used more input tokens.** On the private panel, hearth averaged 10,613 tokens per question and the built-ins averaged 7,661. [Panel results](docs/evals/builtin-2026-12-02.md#result)
-- **Article extraction kept extra text.** On 19 November 2026, Scrapinghub’s body-only scorer measured 82.8% precision (90.2% F1) for hearth on 181 archived articles, against 93.8% (95.8% F1) for Trafilatura and 91.4% (94.7% F1) for Readability.js. The reader keeps captions and comments and also lets some boilerplate through. Part of this corpus was used to develop its extraction rules. [Method and error breakdown](evals/reader-comparison/independent-articles.md)
-- **Search coverage depends on free engines.** SearXNG reports which engines answered. Google is outside the default set. [Search troubleshooting](docs/TROUBLESHOOTING.md#search)
-- **The project is alpha** and has one maintainer.
-
 ## How it works
 
 The CLI and MCP clients share a local daemon over a Unix socket. It owns the cache, Chrome and the pace of requests to each site. A GitHub URL can go to the site API, a PDF to the file reader, and a scripted page to Chrome. A detected login wall, bot check or rate limit comes back in the reply with its status.
