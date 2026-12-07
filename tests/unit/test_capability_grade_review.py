@@ -1,0 +1,99 @@
+"""Grading, blind adjudication and pilot accounting on invented tasks and hosts."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from evals.capability.grade import grade_runs
+from evals.capability.grade import main as grade_cli
+from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
+
+
+def make_task(row: str = "A1", number: int = 1, **overrides: object) -> Task:
+    fields = {
+        "id": f"{row}-{number:02d}",
+        "row": row,
+        "url": "https://quarry.example.test/doc",
+        "question": "Which tree was recorded?",
+        "gold": "birch",
+        "locator": "char 0",
+        "valid_as_of": "2024-01-01",
+    }
+    return Task.model_validate(fields | overrides)
+
+
+def run_record(task: Task, **changes: object) -> Record:
+    return {
+        "id": task.id,
+        "row": task.row,
+        "arm": "cc_hearth",
+        "pass": 1,
+        "valid": True,
+        "budget_hit": False,
+        "call_failed": False,
+        "answer": "ANSWER: a birch tree",
+        "calls": [],
+    } | changes
+
+
+def split_vote(vendor: str, prompt: str, runtime: Path) -> str:
+    return json.dumps(
+        {"grade": "CORRECT" if vendor == "gpt" else "INCORRECT", "cause_correct": None}
+    )
+
+
+def run_cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["grade", *argv])
+    grade_cli()
+
+
+def test_resumed_grade_keeps_queue_so_model_adjudication_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tasks = [make_task(number=n) for n in range(1, 9)]
+    files = {name: tmp_path / f"{name}.jsonl" for name in ("tasks", "runs", "grades", "blind")}
+    write_jsonl(files["tasks"], [t.model_dump(mode="json") for t in tasks])
+    write_jsonl(files["runs"], [run_record(t) for t in tasks])
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "pin.json").write_text("{}")
+    decided: list[str] = []
+
+    def models(vendor: str, prompt: str, runtime: Path) -> str:
+        if vendor != "opus":
+            return split_vote(vendor, prompt, runtime)
+        if len(decided) == 3:
+            decided.append("interrupted")
+            raise RuntimeError("adjudicator interrupted")
+        decided.append("decision")
+        return '{"grade":"CORRECT","cause_correct":null,"reason":"It names birch."}'
+
+    monkeypatch.setattr("evals.capability.runtime.no_tools", models)
+    grade_args = [f"--{k}={files[k]}" for k in ("tasks", "runs")]
+    grade_args += [f"--runtime={runtime}", f"--out={files['grades']}", f"--queue={files['blind']}"]
+    adjudicate_args = [
+        "adjudicate-model",
+        f"--grades={files['grades']}",
+        f"--queue={files['blind']}",
+        f"--runtime={runtime}",
+        f"--out={tmp_path / 'final.jsonl'}",
+    ]
+    run_cli(monkeypatch, *grade_args)
+    queue = files["blind"].read_bytes()
+    with pytest.raises(RuntimeError, match="interrupted"):
+        run_cli(monkeypatch, *adjudicate_args)
+    # A driver restarted after the interruption repeats every stage from the top.
+    run_cli(monkeypatch, *grade_args)
+    assert files["blind"].read_bytes() == queue
+    run_cli(monkeypatch, *adjudicate_args)
+    final = read_jsonl(tmp_path / "final.jsonl")
+    assert [row["outcome"] for row in final] == ["CORRECT"] * 8
+    assert decided.count("decision") == 8
+
+
+def test_library_grading_orders_the_queue_by_its_random_review_ids(tmp_path: Path) -> None:
+    tasks = {t.id: t for t in (make_task(number=n) for n in range(1, 7))}
+    _, queue = grade_runs(tasks, [run_record(t) for t in tasks.values()], split_vote, tmp_path)
+    ids = [case["review_id"] for case in queue]
+    assert ids == sorted(ids) and len(set(ids)) == 6

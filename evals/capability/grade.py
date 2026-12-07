@@ -56,6 +56,11 @@ class HumanVote(BaseModel):
     cause_correct: bool | None = None
 
 
+def blind_order(queue: list[Record]) -> list[Record]:
+    """Shuffle once: review IDs are random, so a resumed grade rewrites the same queue."""
+    return sorted(queue, key=lambda case: case["review_id"])
+
+
 def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
     seen: set[tuple[str, str, int]] = set()
     for run in runs:
@@ -138,8 +143,7 @@ def grade_runs(
         else:
             grade["failure_tag"] = failure_tag(run, verdict.outcome, signals)
         grades.append(grade)
-    secrets.SystemRandom().shuffle(queue)
-    return grades, queue
+    return grades, blind_order(queue)
 
 
 def adjudicate(
@@ -274,8 +278,7 @@ def main() -> None:
     }
     rows = completed(args.runtime, args.out, identity, runs, measure)
     results = [row["grade"] for row in rows]
-    queue = [review for row in rows for review in row["blind"]]
-    secrets.SystemRandom().shuffle(queue)
+    queue = blind_order([review for row in rows for review in row["blind"]])
     write_jsonl(args.queue, queue)
     write_jsonl(args.out, results)
     print(json.dumps(agreement(results)))
