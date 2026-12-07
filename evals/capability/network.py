@@ -59,6 +59,11 @@ class DownloadFailed(PoolError):
     a candidate whose own download keeps failing is rejected after a bounded wait (sample.py)."""
 
 
+class RenderFailed(PoolError):
+    """Chromium could not render a page. A candidate's own page then goes to a person
+    (pools.py); a model's proposed page is judged without its title and heading (grade_model)."""
+
+
 @dataclass(frozen=True)
 class Page:
     url: str

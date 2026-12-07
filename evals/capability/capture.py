@@ -17,7 +17,7 @@ from xml.etree.ElementTree import ParseError
 
 from evals.capability.capture_routes import Routes
 from evals.capability.capture_video import video_failure
-from evals.capability.network import Network, Page, PoolError, Reject, modified
+from evals.capability.network import Network, Page, PoolError, Reject, RenderFailed, modified
 from evals.capability.network_browser import browser_proxy
 from evals.neutral.sample import write_private
 from lxml import etree, html
@@ -123,7 +123,7 @@ async def _render(
             if isinstance(cause, Reject):
                 raise cause from None
             first_line = str(cause).partition("\n")[0]
-            raise PoolError(f"render failed: {type(cause).__name__}: {first_line}") from cause
+            raise RenderFailed(f"render failed: {type(cause).__name__}: {first_line}") from cause
         finally:
             await browser.close()
 

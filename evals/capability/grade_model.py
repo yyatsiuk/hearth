@@ -1,8 +1,9 @@
 """Blind independent decisions from the same SimpleQA rubric used in the neutral run."""
 
 import re
+import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, Self
 
@@ -16,12 +17,16 @@ from evals.capability.grade_rules import (
     without_citations,
 )
 from evals.capability.invalid import Checked, InvalidRun
-from evals.capability.network import Reject
+from evals.capability.network import DownloadFailed, Reject, RenderFailed
 from evals.capability.tasks import Outcome, Record, Task
 from evals.neutral.model import GRADE
 from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 
 type Headings = Callable[[str], Mapping[str, str | None]]
+type Sleep = Callable[[float], None]
+# A grader retries a proposed page's failed transfer or render twice, 30 seconds apart.
+TRANSFER_ATTEMPTS = 3
+TRANSFER_PAUSE_S = 30.0
 VERDICTS: dict[str, Outcome] = {
     "CORRECT": "CORRECT",
     "INCORRECT": "WRONG",
@@ -72,6 +77,7 @@ class Decision:
     cause_correct: bool | None = None
     evidence: Record | None = None
     exhausted_vendor: str | None = None
+    heading_capture: Literal["failed"] | None = None
 
 
 def binary(correct: bool) -> Outcome:
@@ -149,24 +155,47 @@ def model_data(
     return instruction + INSTRUCTION, data
 
 
-def captured(headings: Headings | None) -> Headings | None:
+def captured(
+    headings: Headings | None,
+    *,
+    attempts: int = 1,
+    sleep: Sleep = time.sleep,
+    failed: list[str] | None = None,
+) -> Headings | None:
+    """Capture a proposed page's title and heading, or judge its URL without them.
+
+    A denied or unresolvable address has no page. A failed transfer or render may recover, so
+    it is tried `attempts` times; a URL that still fails is appended to `failed`. A request
+    quota and every other acquisition error propagate and stop the caller for a resume.
+    """
     if headings is None:
         return None
     source = headings
 
     def read(url: str) -> Mapping[str, str | None]:
-        try:
-            return source(url)
-        except Reject:
-            # A denied or unresolvable address has no page to capture. The graders still
-            # judge the proposed URL; a transient capture failure stops grading for a resume.
-            return {"title": None, "heading": None}
+        for attempt in range(1, attempts + 1):
+            try:
+                return source(url)
+            except Reject:
+                return {"title": None, "heading": None}
+            except (DownloadFailed, RenderFailed):
+                if attempt < attempts:
+                    sleep(TRANSFER_PAUSE_S)
+        if failed is not None:
+            failed.append(url)
+        return {"title": None, "heading": None}
 
     return read
 
 
 def decide(
-    task: Task, answer: str, invoke: Checked, runtime: Path, headings: Headings | None = None
+    task: Task,
+    answer: str,
+    invoke: Checked,
+    runtime: Path,
+    headings: Headings | None = None,
+    *,
+    sleep: Sleep = time.sleep,
 ) -> Decision:
     text = final_text(answer if task.row == "B5" else without_citations(answer))
     if not text and not (task.row == "B5" and answer.strip()):
@@ -189,8 +218,12 @@ def decide(
         script = "NO ANSWER" if abstains else binary(exact_task_value(task, text))
     # First graders see the question, gold, accepted forms and answer. The protocol names the
     # capture locator for the adjudicator only, so grade_runs adds it to the blind case.
-    instruction, data = model_data(task, answer, captured(headings), locator=False)
-    return grader_votes(task, script, instruction, data, invoke, runtime)
+    failed: list[str] = []
+    page = captured(headings, attempts=TRANSFER_ATTEMPTS, sleep=sleep, failed=failed)
+    instruction, data = model_data(task, answer, page, locator=False)
+    decision = grader_votes(task, script, instruction, data, invoke, runtime)
+    # The grade row, not the grader payload, records a proposed page that was never captured.
+    return replace(decision, heading_capture="failed") if failed else decision
 
 
 def grader_votes(
