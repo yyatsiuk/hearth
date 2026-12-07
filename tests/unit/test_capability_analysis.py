@@ -271,3 +271,25 @@ def test_reported_grader_agreement_counts_cause_disagreements(tmp_path: Path) ->
     summary = json.loads((out / "summary.json").read_text())
     (agreement,) = summary["tables"]["Grader agreement across all passes"]
     assert (agreement["model_pairs"], agreement["agreed"]) == (1, 0)
+
+
+def test_human_adjudications_publish_their_reason(tmp_path: Path) -> None:
+    tasks, runs, grades = invented_files(tmp_path)
+    records = read_jsonl(grades)
+    reviewed = next(r for r in records if r["id"] == "A1-01" and r["arm"] == "cc_hearth")
+    reviewed["human_decision"] = {
+        "outcome": "CORRECT",
+        "reason": "The answer names the triangle.",
+        "cause_correct": None,
+    }
+    write_jsonl(grades, records)
+    out = tmp_path / "report"
+    invalid = [tmp_path / "invalid-runs.jsonl"]
+    analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
+    tables = json.loads((out / "summary.json").read_text())["tables"]
+    (human,) = tables["Human adjudications"]
+    assert human["reason"] == "The answer names the triangle."
+    del reviewed["human_decision"]["reason"]
+    write_jsonl(grades, records)
+    with pytest.raises(ValueError, match="invalid Grade"):
+        analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)

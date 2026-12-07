@@ -118,6 +118,7 @@ def accounting(trials: list[Trial], invalid: list[InvalidAttempt]) -> dict[str, 
                 "arm": t.run.arm,
                 "pass": t.run.pass_number,
                 "outcome": t.grade.outcome,
+                "reason": t.grade.human_decision.reason,
             }
             for t in trials
             if t.grade.human_decision

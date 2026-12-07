@@ -149,12 +149,12 @@ class GraderVote(Record):
 
 class HumanDecision(Record):
     outcome: Outcome
+    reason: str = Field(min_length=1)
 
 
 class ModelDecision(HumanDecision):
     vendor: str = Field(min_length=1)
     model: str = Field(min_length=1)
-    reason: str = Field(min_length=1)
 
 
 class Grade(Keyed):
