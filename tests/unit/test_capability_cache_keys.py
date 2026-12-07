@@ -13,6 +13,7 @@ import pytest
 from evals.capability import capture, network
 from evals.capability.network import Network, Page, Rules
 from evals.capability.pools import data_file
+
 from tests.unit.test_capability_stop_replies import Handler, Server
 
 PAGE = "https://pin.example/docs/page"

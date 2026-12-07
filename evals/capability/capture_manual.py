@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,9 @@ def observe(
     *,
     reason: str = "ordinary logged-out review required",
     no_manual: bool = False,
+    seen: Callable[[datetime], None] = lambda _when: None,
 ) -> dict[str, Any]:
+    """The person's observation; `seen` receives its capture time, the evidence's own date."""
     folder = root / "manual"
     ident = key(url).hex()
     response = folder / (ident + (".refresh.json" if fresh else ".json"))
@@ -64,6 +67,7 @@ def observe(
         or not isinstance(record.get("text"), str)
     ):
         raise ValueError("invalid or stale manual observation")
+    seen(stamp)
     if fresh:
         archive = response.with_suffix("." + stamp.strftime("%Y%m%d%H%M%S%f") + ".json")
         response.rename(archive)
