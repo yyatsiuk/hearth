@@ -85,7 +85,7 @@ TRIAL_TIME_UTC=$(date -u '+%Y-%m-%dT%H:%M:%S+00:00')
 capdata trial --as-of "$TRIAL_TIME_UTC" --private "$BENCH/source-trial"
 ```
 
-1. Choose the future Bitcoin height in the protocol before the block is mined. Pin the reviewed kit and commit it on private main. Select the full commit from the reviewed private main at freeze and enter it as the Hearth commit in PROTOCOL.md. Install it into a new runtime. Record the private push time, clients, image digests, settings hash and kit digest. Record that the timestamp is private.
+1. Choose the future Bitcoin height in the protocol before the block is mined. Pin the reviewed kit and commit it on private main. Select the full commit from the reviewed private main at freeze and enter its tree (`git rev-parse <commit>^{tree}`) as the Hearth source tree in PROTOCOL.md. Tracked files may not name commit IDs. Install it into a new runtime. Record the private push time, clients, image digests, settings hash and kit digest. Record that the timestamp is private.
 
    ```sh
    HEARTH_COMMIT=$(git rev-parse origin/main)
