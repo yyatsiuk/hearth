@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yt_dlp
 from evals.capability import network
-from evals.capability.capture import player_headers
-from evals.capability.network import Network, Rules
+from evals.capability.capture import captions, player_headers
+from evals.capability.network import Network, Reject, Rules
+from yt_dlp.networking import Request
 
 PLAYER = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
 CLIENT = {
@@ -35,9 +37,7 @@ def test_header_names_are_matched_without_case() -> None:
     assert player_headers(sent) == {"x-goog-visitor-id": "v"}
 
 
-def test_the_player_post_carries_the_forwarded_headers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _curl(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     calls: list[list[str]] = []
 
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -51,6 +51,13 @@ def test_the_player_post_carries_the_forwarded_headers(
     monkeypatch.setattr(
         network.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("142.250.0.1", 443))]
     )
+    return calls
+
+
+def test_the_player_post_carries_the_forwarded_headers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _curl(monkeypatch)
     net = Network(tmp_path, Rules.read(frozenset()))
     net.post_player(PLAYER, b"{}", player_headers(CLIENT | {"Cookie": "SID=1"}))
     argv = calls[0]
@@ -59,3 +66,29 @@ def test_the_player_post_carries_the_forwarded_headers(
         assert f"{name}: {value}" in sent
     assert not any(h.lower().startswith("cookie") for h in sent)
     assert sum(h.lower().startswith("content-type") for h in sent) == 1
+
+
+def test_captions_send_only_the_client_identity_on_the_player_post(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Guards the wire-up in captions(): the yt-dlp request's own headers never reach curl."""
+    calls = _curl(monkeypatch)
+    monkeypatch.setattr(network.time, "sleep", lambda _s: None)
+    extra = {"Cookie": "SID=1", "Authorization": "SAPISIDHASH invented", "X-Other": "y"}
+
+    def extract_info(self: Any, url: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        # The player lookup as yt-dlp's extractor sends it, plus what a cookie jar would add.
+        self.urlopen(Request(PLAYER, data=b"{}", headers=CLIENT | extra))
+        return {"id": "inventedVid", "subtitles": {}, "automatic_captions": {}}
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "extract_info", extract_info)
+    with pytest.raises(Reject, match="no English captions"):
+        captions(Network(tmp_path, Rules.read(frozenset())), "https://youtu.be/inventedVid")
+    (post,) = [argv for argv in calls if "--data-binary" in argv]
+    sent = {
+        name.casefold(): value.strip()
+        for i, a in enumerate(post)
+        if a == "-H"
+        for name, _, value in [post[i + 1].partition(":")]
+    }
+    assert sent == {name.casefold(): value for name, value in CLIENT.items()}
