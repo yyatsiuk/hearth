@@ -19,7 +19,7 @@ from evals.neutral.sample import external, write_private
 # Never substitute another provider for an exhausted trial frame.
 SOURCES = {
     "B1": ("tranco",),
-    "B2": ("arxiv", "nist", "gao", "scotus", "rfc-pdf"),
+    "B2": ("arxiv", "nist", "osti", "scotus", "rfc-pdf"),
     "B3": ("csv", "xlsx"),
     "B4": ("rfc", "w3c", "man7"),
     "B6": ("pypi", "github"),

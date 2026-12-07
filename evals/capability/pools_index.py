@@ -17,6 +17,7 @@ from evals.capability.network import Network, Page, PoolError
 from lxml import html
 
 TRANCO_LOOKBACK_DAYS = 7
+OSTI_RECORDS = "https://www.osti.gov/api/v1/records"
 
 
 @dataclass(frozen=True, order=True)
@@ -312,11 +313,9 @@ class Index:
         raise ValueError("unknown index")
 
     def government(self, kind: str, rng: random.Random) -> Iterator[Candidate]:
-        base = (
-            "https://www.nist.gov/publications/search"
-            if kind == "nist"
-            else "https://www.gao.gov/reports-testimonies"
-        )
+        if kind != "nist":
+            raise ValueError("unknown index")
+        base = "https://www.nist.gov/publications/search"
         first = self.source(base)
         nav = links(first)
         has_pager = any("page" in parse_qs(urlsplit(u).query) for u, _ in nav)
@@ -349,15 +348,48 @@ class Index:
                 parts = urlsplit(u)
                 if parts.hostname != urlsplit(base).hostname:
                     continue
-                match = (
+                if (
                     re.fullmatch(r"/publications/[\w-]+/?", parts.path)
                     and parts.path.rstrip("/") != "/publications/search"
-                    if kind == "nist"
-                    else re.fullmatch(r"/products/gao-[\w-]+/?", parts.path, re.I)
-                )
-                if match:
+                ):
                     rows.append(Candidate(u, kind + "-detail"))
             yield from shuffle(rows, rng)
+
+    def osti(self, rng: random.Random) -> Iterator[Candidate]:
+        # GAO's CDN answers 403 to every automated client, robots.txt included (checked
+        # 2026-12-07), so B2's government reports are OSTI.GOV's DOE technical reports with full
+        # text. The API ignores `sort` and `order` turns its reply into XML, so send neither; its
+        # default order is stable (one record at page 123,456 on repeated requests, 2026-12-07).
+        params = {
+            "product_type": "Technical Report",
+            "has_fulltext": "true",
+            "entry_date_end": (self.day - timedelta(days=1)).strftime("%m/%d/%Y"),
+        }
+
+        def at(offset: int) -> str:
+            page = params | {"rows": "1", "page": str(offset + 1)}
+            return OSTI_RECORDS + "?" + urlencode(page, safe="/", quote_via=quote)
+
+        total = self.source(at(0)).headers.get("x-total-count", "")
+        if not total.isdecimal():
+            raise PoolError("OSTI index gave no record count")
+        offsets = list(range(int(total)))
+        rng.shuffle(offsets)
+        for offset in offsets:
+            records = self.source(at(offset)).json()
+            if not isinstance(records, list):
+                raise PoolError("unexpected OSTI index reply")
+            if not records:
+                raise PoolError("index changed during offset sampling")
+            fulltext = sorted(
+                link["href"]
+                for link in records[0].get("links", [])
+                if link.get("rel") == "fulltext" and link.get("href")
+            )
+            if not fulltext:
+                yield Candidate(at(offset), "missing-resource")
+                continue
+            yield Candidate(rng.choice(fulltext), "pdf")
 
     def datasets(self, fmt: str, rng: random.Random) -> Iterator[Candidate]:
         # CKAN's resource-format filter scopes the random offset to this format. catalog.data.gov
@@ -383,8 +415,11 @@ class Index:
             yield Candidate(rng.choice(resources), fmt)
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
-        if family in {"nist", "gao"}:
+        if family == "nist":
             yield from self.government(family, rng)
+            return
+        if family == "osti":
+            yield from self.osti(rng)
             return
         if family == "tranco":
             yield from shuffle(self.tranco(), rng)
