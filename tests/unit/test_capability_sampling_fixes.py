@@ -306,7 +306,8 @@ def test_trial_source_indexes_parse_provider_shaped_responses(
         elif path == "/publications/search":
             body = b'<a href="/publications/invented">Publication</a>'
         elif path == "/api/v1/records":
-            record = {"links": [{"rel": "fulltext", "href": "https://reports.example/purl/1"}]}
+            href = "https://reports.example/servlets/purl/1"
+            record = {"links": [{"rel": "fulltext", "href": href}]}
             return Page(url, 200, {"x-total-count": "1"}, json.dumps([record]).encode())
         elif "/opinions/slipopinion/" in path:
             body = b'<a href="/opinions/29pdf/invented.pdf">Opinion</a>'
