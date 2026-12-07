@@ -870,17 +870,40 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (abbreviations, plurals, grouped or decimal numbers), printed identifiers, version components, and the same script and compound matches used in selection. On fitting pages,
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
-  and shows a page map or the opening within 1,500 characters. A shorter page can fit in full. The next offset continues an opening or starts the mapped section in order (`answers/passages/literal.py`).
+  and shows a page map or the opening. A default single-page miss gets up to 1,500 characters.
+  An explicit `max_chars`, a batch page, a page attached to a search result, or full mode uses
+  the room supplied for that page. A fitting page can be returned whole. The continuation after
+  an opening resumes at the first unread source character. A map reopens the page or requested
+  section at offset zero (`answers/passages/unmatched.py`).
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
   A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`answers/passages/repeats.py`),
   counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
-  answers a lexical match does not reach. A single-page question starts with up to 4,600 characters of passages.
-  Multi-part questions, competing matches, update histories and discussions with an accepted answer
-  can use up to 8,500. When the passages share few terms with the question, the reader searches
-  a wider set of candidates. It returns section introductions and paragraphs sharing rarer word
-  forms within the same 8,500-character ceiling.
-  Explicit character limits apply as supplied. Full mode uses the ordinary page budget.
+  answers a lexical match does not reach. A default single-page question starts with 4,600 characters of passages.
+  For pages that fit the ordinary budget, selection first checks whether that reading already
+  identifies a short answer. A longer reading can use 8,500 characters. The reply gives the
+  source offset to read the passage in context, or the start page for a searched PDF window.
+  Explicit limits and full mode use the caller’s page budget.
+
+  **Budget measurements.** On 135 stored public default-size questions, 4,600/8,500 retained
+  every expected answer string. Reducing only the starting budget to 4,000 lost answers on
+  three questions, and 3,200 lost nine. Reducing only the wider budget to 6,500 lost nine.
+  Using 4,600 for both tiers lost fourteen. These are tested settings on this corpus.
+  The rules below are listed in evaluation order. “Needed” counts widened questions where
+  explicitly requesting 4,600 characters missed at least one expected string.
+
+  | Widening condition | Action | Widened / needed |
+  |---|---|---:|
+  | Update entries were omitted or the page has an accepted-answer heading | Include room for the thread or update sequence. | 3 / 3 |
+  | No block covers half the question’s terms, but the excerpt collectively does | Rank with 8,500 characters so distributed evidence can fit. | 8 / 2 |
+  | Neither a block nor the excerpt covers half | Search at the ordinary ceiling, then keep up to 8,500 characters of relevant source blocks. Every added paragraph has a positive word score. | 7 / 4 |
+  | A match exceeded the budget, another matching section remains, and the best block covers at most two thirds of terms | Allow competing sections to contribute. | 12 / 5 |
+  | The question asks multiple parts (an “and” followed by a question word, “both”, “versus”, or “changes”) and no block covers all terms | Leave room for a second answer. | 6 / 1 |
+
+  In total 36 of 135 questions widened (26.7%), and 15 needed more than an explicitly fixed
+  4,600. The reviewed rules widened 49, including 17 budget-limited and 9 word-triggered
+  questions. Requiring a competing section and removing bare “why” preserved all 216 public
+  focused-read checks. Script queries retain their character-run ranking.
   A release number at the start can identify a changelog section. A mathematical variable can
   match a printed subscript or a spaced numeric assignment. A page-title request reads the title
   in the document header. A cached copy states its age, and a "latest" question
