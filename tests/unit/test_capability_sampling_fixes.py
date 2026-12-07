@@ -311,7 +311,10 @@ def test_trial_source_indexes_parse_provider_shaped_responses(
         elif "/opinions/slipopinion/" in path:
             body = b'<a href="/opinions/29pdf/invented.pdf">Opinion</a>'
         elif path == "/rfc-index.xml":
-            body = b"<index><rfc-entry><doc-id>RFC0001</doc-id></rfc-entry></index>"
+            body = (
+                b"<index><rfc-entry><doc-id>RFC1</doc-id><format><file-format>HTML</file-format>"
+                b"<file-format>PDF</file-format></format></rfc-entry></index>"
+            )
         elif "dir_all_alphabetic" in path:
             body = b'<a href="/man3/sample.3.html">Reference</a>'
         elif path.startswith("/download/"):

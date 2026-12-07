@@ -238,8 +238,16 @@ class Index:
         return result
 
     def rfcs(self, pdf: bool) -> list[Candidate]:
+        # Only 1,546 of 9,878 index entries list a PDF, and /rfc/<id>.pdf answered 404 for the
+        # unlisted ones checked (2026-12-07), so a frame holds the RFCs published in its format.
+        wanted = "PDF" if pdf else "HTML"
         root = fromstring(self.source("https://www.rfc-editor.org/rfc-index.xml").body)
-        ids = [n.text.lower() for n in root.findall(".//{*}rfc-entry/{*}doc-id") if n.text]
+        ids = [
+            doc.lower()
+            for entry in root.findall(".//{*}rfc-entry")
+            if (doc := entry.findtext("{*}doc-id"))
+            and wanted in {f.text for f in entry.findall("{*}format/{*}file-format")}
+        ]
         return [
             Candidate(
                 f"https://www.rfc-editor.org/rfc/{doc}.{'pdf' if pdf else 'html'}",
