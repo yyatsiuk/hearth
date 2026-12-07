@@ -32,18 +32,24 @@ def checked_file(net: Network, url: str, fresh: bool, limit: int = 150_000_000) 
 
 
 class LiveSource:
-    def __init__(self, net: Network, as_of: date | datetime) -> None:
+    def __init__(self, net: Network, as_of: date | datetime, *, no_manual: bool = False) -> None:
         self.net = net
+        self.no_manual = no_manual
         self.index = Index(net, as_of)
         self.as_of = self.index.day
         self.pending: Data = {}
 
     @classmethod
     def open(
-        cls, root: Path, as_of: date | datetime, *, private_evals: Path | None = None
+        cls,
+        root: Path,
+        as_of: date | datetime,
+        *,
+        private_evals: Path | None = None,
+        no_manual: bool = False,
     ) -> "LiveSource":
         rules = Rules.read(overlap.load(private_evals or Path.home() / ".hearth/evals"))
-        return cls(Network(root, rules), as_of)
+        return cls(Network(root, rules), as_of, no_manual=no_manual)
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
         return self.index.stream(family, rng)
@@ -162,6 +168,11 @@ class LiveSource:
                 return result
             n += 1
 
+    def _observe(self, url: str, fresh: bool, reason: str) -> Data:
+        return capture_manual.observe(
+            self.net.root, url, fresh, reason=reason, no_manual=self.no_manual
+        )
+
     def _snap(
         self, url: str, fresh: bool, *, allow_missing: bool = False, comparison: Page | None = None
     ) -> Data:
@@ -169,10 +180,17 @@ class LiveSource:
             snap = capture.webpage(self.net, url, refresh=fresh, comparison=comparison)
         except QuotaError:
             raise
-        except PoolError:
-            return capture_manual.observe(self.net.root, url, fresh)
-        if not allow_missing and (snap["status"] in (404, 410) or qualify.needs_manual(snap)):
-            return capture_manual.observe(self.net.root, url, fresh) | {"plain": snap["plain"]}
+        except PoolError as error:
+            return self._observe(url, fresh, str(error))
+        if snap["status"] == 429:
+            raise QuotaError("HTTP 429; pause before resuming the same draw")
+        if not allow_missing and qualify.needs_manual(snap):
+            reason = (
+                f"render returned HTTP {snap['status']}"
+                if snap["status"] >= 400
+                else "possible wall in rendered text"
+            )
+            return self._observe(url, fresh, reason) | {"plain": snap["plain"]}
         return snap
 
     def _pdf(self, url: str, n: int, rng: random.Random, recipe: Data, fresh: bool) -> Data:
@@ -193,7 +211,7 @@ class LiveSource:
         fresh: bool,
     ) -> Data:
         if recipe.get("manual_a"):
-            return self._manual_a(row, url, rng, recipe, fresh)
+            return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":
             return qualify.releases(
                 self._records(c, fresh), c.kind, c.label, self.as_of, rng, recipe
@@ -239,7 +257,7 @@ class LiveSource:
                 )
             ):
                 raise
-            return self._manual_a(row, url, rng, recipe, fresh)
+            return self._manual_a(row, url, rng, recipe, fresh, reason=str(error))
         if c.kind == "docs" and not in_repository(url, page.url):
             raise Reject("selected page left package repository")
         if row == "B1":
@@ -257,10 +275,10 @@ class LiveSource:
                 raise Reject("not an HTML page")
             pages = capture.pdf_text(page.body)
             if any(t.strip() for t in pages):
-                return qualify.visible(
-                    row, {"status": 200, "text": "\n".join(pages)}, rng, recipe
-                ) | {"page_types": ["pdf"]}
-            return self._manual_a(row, url, rng, recipe, fresh)
+                return self._file_text(row, url, "\n".join(pages), "pdf", rng, recipe, fresh)
+            return self._manual_a(
+                row, url, rng, recipe, fresh, reason="PDF has no extractable text"
+            )
         mime = page.headers.get("content-type", "").lower()
         if row in {"A1", "A2"} and (
             "csv" in mime
@@ -274,10 +292,25 @@ class LiveSource:
             )
             headers, rows = capture.table(page.body, fmt, size_cap=False)
             text = "\n".join(str(dict(zip(headers, r, strict=True))) for r in rows)
-            return qualify.visible(row, {"status": 200, "text": text}, rng, recipe) | {
-                "page_types": ["data file"]
-            }
+            return self._file_text(row, url, text, "data file", rng, recipe, fresh)
         return self._visible(row, c, self._snap(url, fresh), url, rng, recipe, fresh)
+
+    def _file_text(
+        self,
+        row: str,
+        url: str,
+        text: str,
+        kind: str,
+        rng: random.Random,
+        recipe: Data,
+        fresh: bool,
+    ) -> Data:
+        snap = {"status": 200, "text": text}
+        if qualify.needs_manual(snap):
+            return self._manual_a(
+                row, url, rng, recipe, fresh, reason="possible wall in document text"
+            )
+        return qualify.visible(row, snap, rng, recipe) | {"page_types": [kind]}
 
     def _visible(
         self,
@@ -304,7 +337,12 @@ class LiveSource:
             )
         )
         if needs_review:
-            snap = capture_manual.observe(self.net.root, url, fresh) | {"plain": snap["plain"]}
+            reason = (
+                "empty rendered text"
+                if not snap["text"].strip()
+                else "suppressed requests and no qualifying JavaScript text"
+            )
+            snap = self._observe(url, fresh, reason) | {"plain": snap["plain"]}
         data = qualify.visible(row, snap, rng, recipe)
         if row == "C1":
             data["answer"] = url
@@ -341,7 +379,7 @@ class LiveSource:
                 "empty data file",
             }:
                 raise
-            return self._manual_a(row, url, rng, recipe, fresh)
+            return self._manual_a(row, url, rng, recipe, fresh, reason=str(error))
 
     def capture(self, row: str, n: int, c: Candidate, rng: random.Random) -> tuple[str, Data]:
         recipe: Data = {}
@@ -370,8 +408,10 @@ class LiveSource:
             evidence["github_homepage_fallback"] = True
         return url, self._describe(evidence, url)
 
-    def _manual_a(self, row: str, url: str, rng: random.Random, recipe: Data, fresh: bool) -> Data:
-        manual = capture_manual.observe(self.net.root, url, fresh)
+    def _manual_a(
+        self, row: str, url: str, rng: random.Random, recipe: Data, fresh: bool, *, reason: str
+    ) -> Data:
+        manual = self._observe(url, fresh, reason)
         recipe["manual_a"] = True
         return qualify.visible(row, manual, rng, recipe) | {
             "title": manual["title"],
@@ -382,7 +422,15 @@ class LiveSource:
     def review_questionless(self, url: str, rng: random.Random) -> Data:
         rec = self.pending
         rec["recipe"] = {}
-        return self._describe(self._manual_a(rec["row"], url, rng, rec["recipe"], False), url)
+        manual = self._manual_a(
+            rec["row"],
+            url,
+            rng,
+            rec["recipe"],
+            False,
+            reason="no checkable fact after requests were suppressed",
+        )
+        return self._describe(manual, url)
 
     def _describe(self, evidence: Data, url: str) -> Data:
         return evidence | {
