@@ -17,6 +17,7 @@ from evals.capability.analyze_stats import (
     wrong_words,
 )
 from evals.capability.tasks import Task, read_jsonl, write_jsonl
+from evals.capability.tasks_progress import file_digest
 
 
 def test_paired_thresholds_and_readme_words() -> None:
@@ -129,7 +130,8 @@ def invented_files(tmp_path: Path) -> tuple[Path, Path, Path]:
     )
     write_jsonl(task_path, [t.model_dump(mode="json") for t in tasks])
     write_jsonl(run_path, runs)
-    write_jsonl(grade_path, grades)
+    stamp = file_digest(task_path)
+    write_jsonl(grade_path, [grade | {"tasks_sha256": stamp} for grade in grades])
     (tmp_path / "pin.json").write_text(
         json.dumps(
             {"commit": "a" * 40, "codex_model": "invented-model", "codex_effort": "invented-effort"}
@@ -311,3 +313,20 @@ def test_level_primary_result_gives_page_type_prevalence(tmp_path: Path) -> None
     primary = json.loads((out / "summary.json").read_text())["report_wording"][0]
     assert primary.startswith("On random pages the two were level (2 and 2 of 2, hearth first).")
     assert "plain HTML 2" in primary
+
+
+def test_grades_from_another_task_file_are_refused(tmp_path: Path) -> None:
+    tasks, runs, grades = invented_files(tmp_path)
+    out, pin, invalid = (
+        tmp_path / "report",
+        tmp_path / "pin.json",
+        [tmp_path / "invalid-runs.jsonl"],
+    )
+    rows = read_jsonl(tasks)
+    write_jsonl(tasks, [rows[0] | {"question": "Which shape?"}, *rows[1:]])
+    with pytest.raises(ValueError, match="different task file"):
+        analyze(tasks, runs, grades, out, pin, invalid, fixture=True)
+    unbound = [{k: v for k, v in row.items() if k != "tasks_sha256"} for row in read_jsonl(grades)]
+    write_jsonl(grades, unbound)
+    with pytest.raises(ValueError, match="invalid Grade"):
+        analyze(tasks, runs, grades, out, pin, invalid, fixture=True)

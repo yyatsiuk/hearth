@@ -14,6 +14,7 @@ from evals.capability.invalid import Checked
 from evals.capability.network import PoolError, Reject
 from evals.capability.pilot import main as pilot_main
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
+from evals.capability.tasks_progress import file_digest
 
 
 def make_task(row: str = "A1", number: int = 1, **overrides: object) -> Task:
@@ -266,3 +267,96 @@ def test_blind_queue_given_to_a_person_has_no_arm_task_or_votes(tmp_path: Path) 
     text = json.dumps(queue)
     for hidden in ("cc_hearth", "cc_builtin", "cx_builtin", "A1-01", "INCORRECT", "votes"):
         assert hidden not in text
+
+
+def test_person_adjudication_is_bound_to_the_blind_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = make_task()
+    pending, queue = grade_runs({task.id: task}, [run_record(task)], split_vote, tmp_path)
+    files = {name: tmp_path / f"{name}.jsonl" for name in ("grades", "blind", "decided", "final")}
+    write_jsonl(files["grades"], pending)
+    decision = {"review_id": queue[0]["review_id"], "outcome": "CORRECT", "reason": "Birch."}
+    write_jsonl(files["decided"], [decision])
+    args = [
+        "adjudicate",
+        f"--grades={files['grades']}",
+        f"--queue={files['blind']}",
+        f"--decisions={files['decided']}",
+        f"--out={files['final']}",
+    ]
+    # The person decided from a queue whose evidence differs from the graders' evidence.
+    write_jsonl(files["blind"], [queue[0] | {"gold": "oak"}])
+    with pytest.raises(ValueError, match="does not match"):
+        run_cli(monkeypatch, *args)
+    assert not files["final"].exists()
+    write_jsonl(files["blind"], queue)
+    run_cli(monkeypatch, *args)
+    (final,) = read_jsonl(files["final"])
+    assert final["outcome"] == "CORRECT" and final["human_decision"]["reason"] == "Birch."
+
+
+CODEX_AND_MCP_NAMES = (
+    "web_search",
+    "web.run",
+    "web__run",
+    "mcp__hearth__scrape",
+    "mcp__docs-server__read_page",
+)
+
+
+def test_graders_and_adjudicator_never_see_the_tool_names_an_answer_mentions(
+    tmp_path: Path,
+) -> None:
+    task = make_task()
+    answer = (
+        "Searching first.\nANSWER: The recorded tree is a birch. I found the page with "
+        "web_search, opened it through web.run (the trace logs it as web__run), and both "
+        "mcp__hearth__scrape and mcp__docs-server__read_page returned the same table; the "
+        "curl output agreed."
+    )
+    shown: list[str] = []
+
+    def graders(vendor: str, prompt: str, runtime: Path) -> str:
+        shown.append(json.loads(prompt.splitlines()[-1])["answer"])
+        return split_vote(vendor, prompt, runtime)
+
+    _, queue = grade_runs({task.id: task}, [run_record(task, answer=answer)], graders, tmp_path)
+    for text in (*shown, queue[0]["answer"]):
+        assert not [name for name in CODEX_AND_MCP_NAMES if name in text]
+        assert text.count("[tool]") == 5
+        assert "birch" in text and "curl output" in text
+    # A question about the named tool keeps the name, as it does for WebFetch and WebSearch.
+    about = make_task(question="Which tool type enables web_search in the invented API?")
+    _, queue = grade_runs(
+        {about.id: about}, [run_record(about, answer="ANSWER: web_search")], split_vote, tmp_path
+    )
+    assert queue[0]["answer"] == "web_search"
+
+
+def test_grades_record_the_task_file_they_were_graded_against(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tasks = [make_task(number=n) for n in (1, 2)]
+    files = {name: tmp_path / f"{name}.jsonl" for name in ("tasks", "runs", "grades", "blind")}
+    write_jsonl(files["tasks"], [t.model_dump(mode="json") for t in tasks])
+    write_jsonl(files["runs"], [run_record(t) for t in tasks])
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "pin.json").write_text("{}")
+    monkeypatch.setattr("evals.capability.runtime.no_tools", split_vote)
+    run_cli(
+        monkeypatch,
+        *[f"--{k}={files[k]}" for k in ("tasks", "runs")],
+        f"--runtime={runtime}",
+        f"--out={files['grades']}",
+        f"--queue={files['blind']}",
+    )
+    stamp = file_digest(files["tasks"])
+    grades = read_jsonl(files["grades"])
+    assert [row["tasks_sha256"] for row in grades] == [stamp, stamp]
+    decisions = [
+        {"review_id": case["review_id"], "outcome": "CORRECT", "reason": "Birch."}
+        for case in read_jsonl(files["blind"])
+    ]
+    assert {row["tasks_sha256"] for row in adjudicate(grades, decisions)} == {stamp}

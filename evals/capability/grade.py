@@ -61,6 +61,12 @@ def blind_order(queue: list[Record]) -> list[Record]:
     return sorted(queue, key=lambda case: case["review_id"])
 
 
+def bind_tasks(grades: list[Record], tasks: Path) -> list[Record]:
+    """Name the task file each row was graded against; analysis refuses any other file."""
+    stamp = file_digest(tasks)
+    return [row | {"tasks_sha256": stamp} for row in grades]
+
+
 def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
     seen: set[tuple[str, str, int]] = set()
     for run in runs:
@@ -179,10 +185,13 @@ def adjudicate(
 
 def _adjudicate_cli() -> None:
     parser = argparse.ArgumentParser(description=adjudicate.__doc__)
-    for name in ("grades", "decisions", "out"):
+    for name in ("grades", "queue", "decisions", "out"):
         parser.add_argument("--" + name, required=True, type=Path)
     args = parser.parse_args(sys.argv[2:])
-    final = adjudicate(read_jsonl(args.grades), read_jsonl(args.decisions))
+    grades = read_jsonl(args.grades)
+    # The person decides from the blind queue; bind those decisions to the graders' evidence.
+    validate_queue(grades, read_jsonl(args.queue))
+    final = adjudicate(grades, read_jsonl(args.decisions))
     write_jsonl(args.out, final)
     print(json.dumps(agreement(final)))
 
@@ -268,7 +277,7 @@ def main() -> None:
         return {"grade": grades[0], "blind": pending}
 
     identity = {
-        "grade_revision": 4,
+        "grade_revision": 5,
         "tasks": file_digest(args.tasks),
         "runs": file_digest(args.runs),
         "pin": file_digest(args.runtime / "pin.json"),
@@ -277,7 +286,7 @@ def main() -> None:
         "as_of": str(args.as_of),
     }
     rows = completed(args.runtime, args.out, identity, runs, measure)
-    results = [row["grade"] for row in rows]
+    results = bind_tasks([row["grade"] for row in rows], args.tasks)
     queue = blind_order([review for row in rows for review in row["blind"]])
     write_jsonl(args.queue, queue)
     write_jsonl(args.out, results)

@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from evals.capability.grade_model import Headings, Vote, model_data
+from evals.capability.grade_model import Headings, Vote, captured, model_data
 from evals.capability.grade_rules import (
     code_hashes,
     exact_code,
@@ -185,7 +185,9 @@ def _memory_correct(
         return exact_task_value(task, text)
     if task.row == "C1" and exact_url(text, task.forms):
         return True
-    rubric, data = model_data(task, answer, headings)
+    # A denied or unresolvable proposed URL is judged with an empty title and heading, as
+    # in grading: it is not a correct recall, so it must not throw the candidate away.
+    rubric, data = model_data(task, answer, captured(headings))
     vote = invoke.model_json(
         "gpt",
         rubric,

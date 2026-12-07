@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from evals.capability.analyze import analyze
-from evals.capability.grade import grade_runs
+from evals.capability.grade import bind_tasks, grade_runs
 from evals.capability.tasks import Record, read_jsonl, read_tasks, write_jsonl
 
 from tests.unit.test_capability_analysis import invented_files
@@ -28,7 +28,7 @@ def test_tagged_no_answers_recount_from_public_grades(tmp_path: Path) -> None:
             cause, tag = failures[key]
             run.update(call_failed=True, failure_cause=cause, failure_tag=tag)
             results, pending = grade_runs(index, [run], never_called, tmp_path)
-            [public[i]] = results
+            [public[i]] = bind_tasks(results, tasks)
             assert not pending
             assert (public[i]["outcome"], public[i]["failure_cause"], public[i]["failure_tag"]) == (
                 "NO ANSWER",

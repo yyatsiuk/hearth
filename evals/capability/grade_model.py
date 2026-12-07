@@ -90,23 +90,34 @@ def _abstains(text: str) -> bool:
     )
 
 
+# Arm names, client names and built-in tool names an answer may echo from its own trace.
+ARM_TERMS = (
+    "cc_hearth",
+    "cc_builtin",
+    "cc_shell",
+    "cx_builtin",
+    "cx_hearth",
+    "WebFetch",
+    "WebSearch",
+    "web_search",
+    "web.run",
+    "web__run",
+    "Claude Code",
+    "Codex",
+    "hearth",
+)
+# Every MCP tool name, whatever its server; server names may contain hyphens.
+MCP_TOOL = re.compile(r"\bmcp__(?:\w|-(?=\w))+", re.I)
+
+
 def blinded_answer(task: Task, answer: str) -> str:
     # Keep a tool name when the question itself is about that named product.
-    terms = (
-        "cc_hearth",
-        "cc_builtin",
-        "cc_shell",
-        "cx_builtin",
-        "cx_hearth",
-        "WebFetch",
-        "WebSearch",
-        "Claude Code",
-        "Codex",
-        "hearth",
+    about = (task.question + task.gold).casefold()
+    scrubbed = MCP_TOOL.sub(
+        lambda name: name[0] if name[0].casefold() in about else "[tool]", answer
     )
-    scrubbed = re.sub(r"\bmcp__hearth__\w+", "[tool]", answer, flags=re.I)
-    for term in terms:
-        if term.casefold() not in (task.question + task.gold).casefold():
+    for term in ARM_TERMS:
+        if term.casefold() not in about:
             scrubbed = re.sub(r"\b" + re.escape(term) + r"\b", "[tool]", scrubbed, flags=re.I)
     return without_citations(scrubbed)
 

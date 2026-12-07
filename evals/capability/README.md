@@ -63,7 +63,7 @@ capdata grade --tasks "$PILOT/tasks/tasks.jsonl" --runs "$PILOT/pass1/runs.jsonl
   --out "$PILOT/grades.jsonl" --queue "$PILOT/blind.jsonl"
 ```
 
-When the owner is away, pass the shuffled queue to the pinned no-tool Claude Opus 5.5 adjudicator. It sees the gold, capture locator and rubric with the arm and prior votes hidden. The report identifies this as a model decision and names the vendor it shares with one grader. When a person is available, use `grade adjudicate --grades ... --decisions ... --out ...`. The human decisions JSONL has one object per blind case with `review_id`, `outcome`, `reason` and, for unreadable pages, `cause_correct`. An empty queue takes an empty decision file.
+When the owner is away, pass the shuffled queue to the pinned no-tool Claude Opus 5.5 adjudicator. It sees the gold, capture locator and rubric with the arm and prior votes hidden. The report identifies this as a model decision and names the vendor it shares with one grader. When a person is available, use `grade adjudicate --grades ... --queue ... --decisions ... --out ...`. The person decides from `blind.jsonl` alone. `grades.jsonl` is the blind key, opened only to run the merge; the command refuses a queue whose evidence differs from what the graders saw. The human decisions JSONL has one object per blind case with `review_id`, `outcome`, `reason` and, for unreadable pages, `cause_correct`. An empty queue takes an empty decision file.
 
 ```sh
 uv run python -m evals.capability.grade adjudicate-model --grades "$PILOT/grades.jsonl" \
@@ -134,7 +134,7 @@ capdata trial --as-of "$TRIAL_TIME_UTC" --private "$BENCH/source-trial"
      --out "$SCORE/results"
    ```
 
-5. Publish the frozen tasks and verified gold, draw ledger, change log, final grades and public call metadata, rows, both SVGs, predictions and README sentences. The final grades contain the public run fields and hashes for reproduced code answers. They suffice for an independent recount. The generated `readme-section.md` supplies the Benchmarks chart, key counts and short method line. Replace only the `## Benchmarks` section. Keep Motivation and Use cases. Publish the pin, sanitized invalid-attempt journals and adjudication sensitivity with the grades. For publication copy the two measured SVGs to `assets/`; the included example SVGs use invented counts. Keep raw private runs, private checkpoints, blind key, captures and transcripts outside Git. A later refresh uses `--phase later` and reports the count still valid.
+5. Publish the frozen tasks and verified gold, draw ledger, change log, final grades and public call metadata, rows, both SVGs, predictions and README sentences. The final grades contain the public run fields and hashes for reproduced code answers. They suffice for an independent recount. Each grade records the SHA-256 of the task file it was graded against, and analysis refuses any other `--tasks` file, so publish `verified.jsonl` unchanged. The generated `readme-section.md` supplies the Benchmarks chart, key counts and short method line. Replace only the `## Benchmarks` section. Keep Motivation and Use cases. Publish the pin, sanitized invalid-attempt journals and adjudication sensitivity with the grades. For publication copy the two measured SVGs to `assets/`; the included example SVGs use invented counts. Keep raw private runs, private checkpoints, blind key, captures and transcripts outside Git. A later refresh uses `--phase later` and reports the count still valid.
 
 ## What the clients expose
 

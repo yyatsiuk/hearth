@@ -8,6 +8,7 @@ from typing import Annotated, Literal, Self
 from evals.capability.failure import validate_client_failure
 from evals.capability.grade_rules import fenced_hashes
 from evals.capability.tasks import Digest, Outcome, Task, read_tasks
+from evals.capability.tasks_progress import file_digest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 ARMS = ("cc_hearth", "cc_builtin", "cc_shell", "cx_hearth", "cx_builtin")
@@ -158,6 +159,7 @@ class ModelDecision(HumanDecision):
 
 
 class Grade(Keyed):
+    tasks_sha256: Digest
     row: str | None = None
     answer: str | None = None
     answer_hashes: AnswerHashes | None = None
@@ -235,6 +237,8 @@ def load(
     keys = schedule(tasks, cut, fixture)
     runs = unique(Run.read(runs_path))
     grades = unique(Grade.read(grades_path))
+    if {g.tasks_sha256 for g in grades.values()} - {file_digest(tasks_path)}:
+        raise ValueError("grades were made from a different task file than --tasks")
     for kind, actual in (("runs", set(runs)), ("grades", set(grades))):
         if actual != keys:
             raise ValueError(
