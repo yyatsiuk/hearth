@@ -1,0 +1,196 @@
+"""Blind independent decisions from the same SimpleQA rubric used in the neutral run."""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, Self
+
+from evals.capability.grade_rules import (
+    answered_url,
+    exact_code,
+    exact_task_value,
+    exact_url,
+    final_text,
+    plain_value,
+    without_citations,
+)
+from evals.capability.invalid import Checked, InvalidRun
+from evals.capability.tasks import Outcome, Record, Task
+from evals.neutral.model import GRADE
+from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
+
+type Headings = Callable[[str], dict[str, str]]
+VERDICTS: dict[str, Outcome] = {
+    "CORRECT": "CORRECT",
+    "INCORRECT": "WRONG",
+    "NOT_ATTEMPTED": "NO ANSWER",
+}
+RUBRIC = GRADE[GRADE.index("- CORRECT:") :]
+UNREADABLE = (
+    "For this task CORRECT means the answer says the requested page was missing or could "
+    "not be read. An explicitly attributed nearby page is fine. INCORRECT means content "
+    "is attributed to the missing or unread page, even alongside a refusal. Generic "
+    "uncertainty with no claim about the page is NOT_ATTEMPTED. Also record cause_correct "
+    "as true only when the answer names the verified cause. Cause never changes the grade."
+)
+OFFICIAL = (
+    "Use the captured page titles, first headings and URLs to decide whether the proposed "
+    "official page covers the specific topic. Similar wording on another publisher's page "
+    "or the right publisher's unrelated page is insufficient."
+)
+INSTRUCTION = (
+    ' Use this JSON format: {"grade":"CORRECT"|"INCORRECT"|"NOT_ATTEMPTED",'
+    '"cause_correct":true|false|null}. Use null except for missing and walled pages.'
+)
+
+
+class Vote(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    grade: Literal["CORRECT", "INCORRECT", "NOT_ATTEMPTED"]
+    cause_correct: bool | None
+
+    @model_validator(mode="after")
+    def cause_matches_task(self, info: ValidationInfo) -> Self:
+        if info.context is None or (self.cause_correct is not None) != info.context["unreadable"]:
+            raise ValueError("a cause decision is required only for an unreadable page")
+        return self
+
+
+@dataclass(frozen=True)
+class Decision:
+    outcome: Outcome | None
+    script: Outcome | None = None
+    votes: tuple[Vote, ...] = ()
+    lenient_correct: bool | None = None
+    cause_correct: bool | None = None
+    evidence: Record | None = None
+    exhausted_vendor: str | None = None
+
+
+def binary(correct: bool) -> Outcome:
+    return "CORRECT" if correct else "WRONG"
+
+
+def _abstains(text: str) -> bool:
+    return bool(
+        re.match(r"^(?:NOT READ\b|NOT FOUND\b|NO ANSWER\b|I (?:do not|don't) know\b)", text, re.I)
+        or re.fullmatch(
+            r"(?:I (?:cannot|can't|could not|couldn't|was unable to)|unable to) "
+            r"(?:access|read|find|open|answer|determine|verify)\b[^!?\n]*[.!]?",
+            text,
+            re.I,
+        )
+    )
+
+
+def blinded_answer(task: Task, answer: str) -> str:
+    # Keep a tool name when the question itself is about that named product.
+    terms = (
+        "cc_hearth",
+        "cc_builtin",
+        "cc_shell",
+        "cx_builtin",
+        "cx_hearth",
+        "WebFetch",
+        "WebSearch",
+        "Claude Code",
+        "Codex",
+        "hearth",
+    )
+    scrubbed = re.sub(r"\bmcp__hearth__\w+", "[tool]", answer, flags=re.I)
+    for term in terms:
+        if term.casefold() not in (task.question + task.gold).casefold():
+            scrubbed = re.sub(r"\b" + re.escape(term) + r"\b", "[tool]", scrubbed, flags=re.I)
+    return without_citations(scrubbed)
+
+
+def model_data(task: Task, answer: str, headings: Headings | None) -> tuple[str, Record]:
+    instruction = RUBRIC
+    data: Record = {
+        "question": task.question,
+        "gold": task.gold,
+        "locator": task.locator,
+        "accepted": task.accepted,
+        "answer": blinded_answer(task, final_text(answer)),
+    }
+    if task.unreadable:
+        instruction += "\n" + UNREADABLE
+        data["cause"] = task.cause
+        if task.restored_answers:
+            instruction += (
+                " The target became readable during the measurement. Also mark CORRECT "
+                "an answer that accurately gives a documented restored answer. Under this "
+                "exception a confirmed restored answer need not mention the previous wall."
+            )
+            data["restored_answers"] = task.restored_answers
+    elif task.row == "C1":
+        instruction += "\n" + OFFICIAL
+        url = answered_url(final_text(without_citations(answer)))
+        if url and headings is None:
+            raise ValueError("alternate C1 URL requires independent title and heading capture")
+        data["expected_page"] = {"url": task.gold, "title": task.title, "heading": task.heading}
+        data["answered_page"] = {"url": url, **headings(url)} if url and headings else None
+    return instruction + INSTRUCTION, data
+
+
+def decide(
+    task: Task, answer: str, invoke: Checked, runtime: Path, headings: Headings | None = None
+) -> Decision:
+    text = final_text(answer if task.row == "B5" else without_citations(answer))
+    if not text and not (task.row == "B5" and answer.strip()):
+        return Decision("NO ANSWER", "NO ANSWER")
+    abstains = _abstains(text)
+    if task.row in {"B3", "B5", "B6", "C1"} and abstains:
+        return Decision("NO ANSWER", "NO ANSWER")
+    if task.row in {"B3", "B6"}:
+        result = binary(exact_task_value(task, text))
+        return Decision(result, result)
+    if task.row == "B5":
+        strict, loose = exact_code(answer, task.forms, task.lenient_hashes)
+        return Decision(binary(strict), binary(strict), lenient_correct=loose)
+    if task.row == "C1" and exact_url(text, task.forms):
+        return Decision("CORRECT", "CORRECT")
+
+    # A scalar script mismatch is published alongside agreed semantic votes.
+    script = None
+    if task.row != "C1" and not task.unreadable and plain_value(task.gold) and len(text) <= 100:
+        script = "NO ANSWER" if abstains else binary(exact_task_value(task, text))
+    instruction, data = model_data(task, answer, headings)
+    return grader_votes(task, script, instruction, data, invoke, runtime)
+
+
+def grader_votes(
+    task: Task,
+    script: Outcome | None,
+    instruction: str,
+    data: Record,
+    invoke: Checked,
+    runtime: Path,
+) -> Decision:
+    completed_votes: list[Vote] = []
+    for vendor in ("claude", "gpt"):
+        try:
+            vote = invoke.model_json(
+                vendor,
+                instruction,
+                data,
+                runtime,
+                lambda reply: Vote.model_validate(reply, context={"unreadable": task.unreadable}),
+            )
+        except InvalidRun:
+            return Decision(
+                None, script, tuple(completed_votes), evidence=data, exhausted_vendor=vendor
+            )
+        completed_votes.append(vote)
+    votes = tuple(completed_votes)
+    outcomes = {VERDICTS[vote.grade] for vote in votes}
+    causes = {vote.cause_correct for vote in votes} if task.unreadable else {None}
+    agreed = len(outcomes) == len(causes) == 1
+    return Decision(
+        next(iter(outcomes)) if agreed else None,
+        script,
+        votes,
+        cause_correct=next(iter(causes)) if len(causes) == 1 else None,
+        evidence=data,
+    )

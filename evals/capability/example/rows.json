@@ -1,0 +1,280 @@
+{
+  "fixture": true,
+  "codex_model": "invented-model",
+  "codex_effort": "medium",
+  "repeat_reversal": false,
+  "rows": [
+    {
+      "name": "Random pages",
+      "counts": {
+        "cc_hearth": {
+          "count": 3,
+          "total": 3
+        },
+        "cc_builtin": {
+          "count": 3,
+          "total": 3
+        },
+        "cc_shell": {
+          "count": 3,
+          "total": 3
+        },
+        "cx_hearth": {
+          "count": 3,
+          "total": 3
+        },
+        "cx_builtin": {
+          "count": 3,
+          "total": 3
+        }
+      }
+    },
+    {
+      "name": "Pages that need JavaScript",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 0,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 0,
+          "total": 1
+        }
+      }
+    },
+    {
+      "name": "PDFs",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 1,
+          "total": 1
+        }
+      }
+    },
+    {
+      "name": "Data files",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 0,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 1,
+          "total": 1
+        }
+      }
+    },
+    {
+      "name": "Long pages",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 0,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 1,
+          "total": 1
+        }
+      }
+    },
+    {
+      "name": "Exact code blocks",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 1,
+          "total": 1
+        }
+      }
+    },
+    {
+      "name": "Release history",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 1,
+          "total": 1
+        }
+      }
+    },
+    {
+      "name": "Video captions",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 1,
+          "total": 1
+        }
+      }
+    },
+    {
+      "name": "Find the official page",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 1,
+          "total": 1
+        }
+      }
+    },
+    {
+      "name": "Missing page reported",
+      "counts": {
+        "cc_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_builtin": {
+          "count": 1,
+          "total": 1
+        },
+        "cc_shell": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_hearth": {
+          "count": 1,
+          "total": 1
+        },
+        "cx_builtin": {
+          "count": 1,
+          "total": 1
+        }
+      }
+    }
+  ],
+  "wrong": {
+    "cc_hearth": {
+      "count": 0,
+      "total": 12
+    },
+    "cc_builtin": {
+      "count": 1,
+      "total": 12
+    },
+    "cc_shell": {
+      "count": 0,
+      "total": 12
+    },
+    "cx_hearth": {
+      "count": 0,
+      "total": 12
+    },
+    "cx_builtin": {
+      "count": 0,
+      "total": 12
+    }
+  }
+}
