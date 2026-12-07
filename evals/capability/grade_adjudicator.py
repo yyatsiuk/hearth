@@ -10,8 +10,9 @@ from evals.capability.tasks import Record
 from pydantic import BaseModel, ConfigDict, Field
 
 INSTRUCTION = (
-    '\nDecide independently. Return JSON with grade ("CORRECT", "INCORRECT", or '
-    '"NOT_ATTEMPTED"), a one-sentence reason applying this rubric, and cause_correct.'
+    '\nDecide independently. Return a JSON object with exactly three keys: "grade" '
+    '("CORRECT", "INCORRECT" or "NOT_ATTEMPTED"), "reason" (one sentence applying this '
+    'rubric) and "cause_correct" (as this task requires above).'
 )
 
 

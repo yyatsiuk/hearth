@@ -55,7 +55,8 @@ OFFICIAL = (
     "or the right publisher's unrelated page is insufficient."
 )
 INSTRUCTION = (
-    '\nReturn JSON with grade ("CORRECT", "INCORRECT", or "NOT_ATTEMPTED") and cause_correct.'
+    '\nReturn a JSON object with exactly two keys: "grade" ("CORRECT", "INCORRECT" or '
+    '"NOT_ATTEMPTED") and "cause_correct" (as this task requires above).'
 )
 
 
