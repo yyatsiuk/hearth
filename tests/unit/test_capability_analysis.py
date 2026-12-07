@@ -330,3 +330,30 @@ def test_grades_from_another_task_file_are_refused(tmp_path: Path) -> None:
     write_jsonl(grades, unbound)
     with pytest.raises(ValueError, match="invalid Grade"):
         analyze(tasks, runs, grades, out, pin, invalid, fixture=True)
+
+
+def test_failed_heading_captures_are_counted_per_arm(tmp_path: Path) -> None:
+    tasks, runs, grades = invented_files(tmp_path)
+    records = read_jsonl(grades)
+    for row in records:
+        if row["id"] == "C1-01" and (row["arm"], row["pass"]) in {
+            ("cc_hearth", 1),
+            ("cx_builtin", 1),
+        }:
+            row["heading_capture"] = "failed"
+    write_jsonl(grades, records)
+    out = tmp_path / "report"
+    invalid = [tmp_path / "invalid-runs.jsonl"]
+    analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
+    usage = json.loads((out / "summary.json").read_text())["tables"][
+        "Recorded usage across all passes"
+    ]
+    counts = {row["arm"]: row["failed_heading_captures"] for row in usage}
+    assert counts == {
+        "cc_hearth": 1,
+        "cc_builtin": 0,
+        "cc_shell": 0,
+        "cx_hearth": 0,
+        "cx_builtin": 1,
+    }
+    assert "failed_heading_captures" in (out / "report.md").read_text()

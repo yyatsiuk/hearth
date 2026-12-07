@@ -17,14 +17,14 @@ from evals.capability.grade_rules import (
     without_citations,
 )
 from evals.capability.invalid import Checked, InvalidRun
-from evals.capability.network import DownloadFailed, Reject
+from evals.capability.network import DownloadFailed, Reject, RenderFailed
 from evals.capability.tasks import Outcome, Record, Task
 from evals.neutral.model import GRADE
 from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 
 type Headings = Callable[[str], Mapping[str, str | None]]
 type Sleep = Callable[[float], None]
-# A grader retries a proposed page's failed transfer twice, 30 seconds apart.
+# A grader retries a proposed page's failed transfer or render twice, 30 seconds apart.
 TRANSFER_ATTEMPTS = 3
 TRANSFER_PAUSE_S = 30.0
 VERDICTS: dict[str, Outcome] = {
@@ -164,9 +164,9 @@ def captured(
 ) -> Headings | None:
     """Capture a proposed page's title and heading, or judge its URL without them.
 
-    A denied or unresolvable address has no page. A failed transfer may recover, so it is
-    tried `attempts` times; a URL whose transfer still fails is appended to `failed`. A
-    request quota and every other acquisition error propagate and stop the caller for a resume.
+    A denied or unresolvable address has no page. A failed transfer or render may recover, so
+    it is tried `attempts` times; a URL that still fails is appended to `failed`. A request
+    quota and every other acquisition error propagate and stop the caller for a resume.
     """
     if headings is None:
         return None
@@ -178,7 +178,7 @@ def captured(
                 return source(url)
             except Reject:
                 return {"title": None, "heading": None}
-            except DownloadFailed:
+            except (DownloadFailed, RenderFailed):
                 if attempt < attempts:
                     sleep(TRANSFER_PAUSE_S)
         if failed is not None:
@@ -222,7 +222,7 @@ def decide(
     page = captured(headings, attempts=TRANSFER_ATTEMPTS, sleep=sleep, failed=failed)
     instruction, data = model_data(task, answer, page, locator=False)
     decision = grader_votes(task, script, instruction, data, invoke, runtime)
-    # The grade row, not the grader payload, records a proposed page that never downloaded.
+    # The grade row, not the grader payload, records a proposed page that was never captured.
     return replace(decision, heading_capture="failed") if failed else decision
 
 

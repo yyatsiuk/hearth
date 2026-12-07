@@ -175,6 +175,7 @@ class Grade(Keyed):
     failure_tag: str | None = None
     lenient_correct: bool | None = None
     cause_correct: bool | None = None
+    heading_capture: Literal["failed"] | None = None
 
 
 @dataclass(frozen=True)

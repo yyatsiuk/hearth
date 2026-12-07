@@ -185,9 +185,9 @@ def _memory_correct(
         return exact_task_value(task, text)
     if task.row == "C1" and exact_url(text, task.forms):
         return True
-    # A denied, unresolvable or unfetchable proposed URL is judged with an empty title and
-    # heading, without retrying: a guess that cannot be fetched is not a demonstrated recall,
-    # so it neither throws the candidate away nor stops the draw.
+    # A denied, unresolvable, unfetchable or unrenderable proposed URL is judged with an empty
+    # title and heading, without retrying: a guess that cannot be captured is not a
+    # demonstrated recall, so it neither throws the candidate away nor stops the draw.
     rubric, data = model_data(task, answer, captured(headings))
     vote = invoke.model_json(
         "gpt",
