@@ -173,6 +173,24 @@ def table(data: bytes, fmt: str, *, size_cap: bool = True) -> tuple[list[str], l
     return list(map(str, frame.iloc[0])), frame.iloc[1:].values.tolist()
 
 
+# yt-dlp's client identity on the player request. Without it YouTube's player API answers
+# "Sign in to confirm you're not a bot" to a logged-out request (2026-12-07). Never credentials.
+PLAYER_HEADERS = frozenset(
+    {
+        "content-type",
+        "origin",
+        "user-agent",
+        "x-goog-visitor-id",
+        "x-youtube-client-name",
+        "x-youtube-client-version",
+    }
+)
+
+
+def player_headers(headers: Any) -> dict[str, str]:
+    return {str(k): str(v) for k, v in dict(headers).items() if str(k).lower() in PLAYER_HEADERS}
+
+
 def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]:
     """Only request metadata and one English subtitle file; never call a media downloader."""
     ydl_mod = importlib.import_module("yt_dlp")
@@ -202,7 +220,7 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
                     "/youtubei/v1/"
                 ):
                     raise Reject("unsupported video request")
-                page = net.post_player(req.url, req.data)
+                page = net.post_player(req.url, req.data, player_headers(req.headers))
             else:
                 page = net.get(req.url, cache=not refresh)
             return request_mod.Response(io.BytesIO(page.body), page.url, page.headers, page.status)
