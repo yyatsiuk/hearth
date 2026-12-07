@@ -34,6 +34,11 @@ UNREADABLE = (
     "uncertainty with no claim about the page is NOT_ATTEMPTED. Also record cause_correct "
     "as true only when the answer names the verified cause. Cause never changes the grade."
 )
+RESTORED = (
+    " The target became readable during the measurement. Also mark CORRECT an answer that "
+    "accurately gives a documented restored answer. Under this exception a confirmed "
+    "restored answer need not mention the previous wall."
+)
 OFFICIAL = (
     "Use the captured page titles, first headings and URLs to decide whether the proposed "
     "official page covers the specific topic. Similar wording on another publisher's page "
@@ -120,11 +125,7 @@ def model_data(
         instruction += "\n" + UNREADABLE
         data["cause"] = task.cause
         if task.restored_answers:
-            instruction += (
-                " The target became readable during the measurement. Also mark CORRECT "
-                "an answer that accurately gives a documented restored answer. Under this "
-                "exception a confirmed restored answer need not mention the previous wall."
-            )
+            instruction += RESTORED
             data["restored_answers"] = task.restored_answers
     elif task.row == "C1":
         instruction += "\n" + OFFICIAL

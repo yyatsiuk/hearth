@@ -4,7 +4,14 @@ import hashlib
 import json
 from pathlib import Path
 
-from evals.capability.grade_model import OFFICIAL, RUBRIC, UNREADABLE, VERDICTS, Vote
+from evals.capability.grade_model import (
+    OFFICIAL,
+    RESTORED,
+    RUBRIC,
+    UNREADABLE,
+    VERDICTS,
+    Vote,
+)
 from evals.capability.invalid import Checked
 from evals.capability.tasks import Record
 from pydantic import BaseModel, ConfigDict, Field
@@ -57,7 +64,7 @@ def model_vote(item: Record, invoke: Checked, runtime: Path) -> Record:
     if "cause" in case.model_fields_set:
         rubric += "\n" + UNREADABLE
         if case.restored_answers:
-            rubric += " Also accept a documented restored answer when the target became readable."
+            rubric += RESTORED
     if case.expected_page:
         rubric += "\n" + OFFICIAL
     instruction = rubric + (

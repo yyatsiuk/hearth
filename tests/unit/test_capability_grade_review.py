@@ -8,7 +8,9 @@ import pytest
 from evals.capability.commands import ARMS
 from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
-from evals.capability.grade_adjudicator import validate_queue
+from evals.capability.grade_adjudicator import model_vote, validate_queue
+from evals.capability.grade_model import INSTRUCTION
+from evals.capability.invalid import Checked
 from evals.capability.pilot import main as pilot_main
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
 
@@ -186,3 +188,36 @@ def test_only_the_adjudicator_receives_the_capture_locator(tmp_path: Path) -> No
     assert "paragraph 3" not in json.dumps(shown)
     assert queue[0]["locator"] == task.locator
     validate_queue(pending, queue)
+
+
+@pytest.mark.parametrize(
+    ("row", "fields", "answer"),
+    [
+        ("A1", {}, "ANSWER: a birch tree"),
+        ("C1", {"gold": "https://quarry.example.test/doc"}, "ANSWER: https://oak.example.test/"),
+        ("C2", {"cause": "not found"}, "ANSWER: NOT READ. HTTP 404."),
+        ("C2", {"cause": "not found", "restored_answers": ["birch"]}, "ANSWER: birch"),
+    ],
+)
+def test_adjudicator_applies_the_graders_rubric(
+    tmp_path: Path, row: str, fields: Record, answer: str
+) -> None:
+    task = make_task(row, **fields)
+    prompts: dict[str, str] = {}
+
+    def models(vendor: str, prompt: str, runtime: Path) -> str:
+        prompts[vendor] = prompt
+        cause = None if row != "C2" else vendor == "gpt"
+        if vendor == "opus":
+            return json.dumps({"grade": "CORRECT", "cause_correct": cause, "reason": "Fits."})
+        grade = "CORRECT" if vendor == "gpt" else "INCORRECT"
+        return json.dumps({"grade": grade, "cause_correct": cause})
+
+    def headings(url: str) -> dict[str, str]:
+        return {"title": "Oak", "heading": "Oak"}
+
+    run = run_record(task, answer=answer)
+    _, queue = grade_runs({task.id: task}, [run], models, tmp_path, headings)
+    model_vote(queue[0], Checked(models, task.id, "cc_hearth", "adjudicator"), tmp_path)
+    grader_rubric = prompts["claude"].split(INSTRUCTION)[0]
+    assert prompts["opus"].split("\nDecide independently")[0] == grader_rubric
