@@ -44,6 +44,19 @@ class Record(BaseModel):
         return rows
 
 
+class Freeze(Record):
+    codex_model: str = Field(min_length=1)
+    codex_effort: str = Field(min_length=1)
+    commit: str = Field(pattern=r"^[a-f0-9]{40}$")
+
+
+class InvalidAttempt(Record):
+    task: str = Field(min_length=1)
+    arm: str = Field(min_length=1)
+    step: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
 class Keyed(Record):
     id: str
     arm: str
@@ -67,6 +80,7 @@ class Run(Keyed):
     row: str
     seconds: Seconds | None
     calls: tuple[Call, ...]
+    turns: Nat | None
     total_tokens: Nat | None
     retry_browser: bool | None
     archived_copy: bool | None
@@ -97,6 +111,8 @@ class Grade(Keyed):
     answer: str | None = None
     answer_hashes: AnswerHashes | None = None
     votes: tuple[GraderVote, ...] = ()
+    script: Outcome | None = None
+    exhausted_grader: str | None = None
     human_decision: HumanDecision | None = None
     model_decision: ModelDecision | None = None
     outcome: Outcome
@@ -131,15 +147,12 @@ def schedule(tasks: list[Task], cut: Cut, fixture: bool) -> set[Key]:
     if not fixture and any(counts[r] != (planned_a if r[0] == "A" else 10) for r in ROWS):
         raise ValueError("task counts differ from the frozen design")
     keys: set[Key] = set()
-    a_seen = 0
     per_row: Counter[str] = Counter()
     for t in tasks:
         per_row[t.row] += 1
         is_a = t.row.startswith("A")
-        if is_a:
-            a_seen += 1
         for arm in ARMS:
-            if cut != "none" and arm.startswith("cx_") and is_a and a_seen > 50:
+            if cut != "none" and arm.startswith("cx_") and is_a and per_row[t.row] > 25:
                 continue
             keys.add((t.id, arm, 1))
             if arm in ARMS[:2] and is_a and per_row[t.row] <= 25:
@@ -183,8 +196,10 @@ def load(
         check_answer(run, grade)
         if grade.row is not None and grade.row != task.row:
             raise ValueError(f"grade and task have different rows at {key}")
-        if (run.budget_hit or run.call_failed) and grade.outcome != "NO ANSWER":
-            raise ValueError(f"budget hit or terminal failed call must score NO ANSWER at {key}")
+        if run.call_failed and not run.budget_hit:
+            raise ValueError(f"invalid failed client invocation at {key}")
+        if run.budget_hit and grade.outcome != "NO ANSWER":
+            raise ValueError(f"budget hit must score NO ANSWER at {key}")
         if grade.human_decision and grade.model_decision:
             raise ValueError(f"grade names two final adjudicators at {key}")
         adjudication = grade.human_decision or grade.model_decision

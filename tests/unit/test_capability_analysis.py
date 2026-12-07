@@ -1,11 +1,12 @@
 """Statistical boundaries and the run matrix use only invented tasks."""
 
 import json
+import sys
 from datetime import date
 from pathlib import Path
 
 import pytest
-from evals.capability.analyze import analyze
+from evals.capability.analyze import analyze, main
 from evals.capability.analyze_data import ROWS, schedule
 from evals.capability.analyze_stats import (
     Pair,
@@ -41,7 +42,7 @@ def test_primary_claim_requires_a_stable_direction_and_is_symmetric() -> None:
     assert "built-in tools answered more" in primary_words(loss, (-4, -2))
     unstable_loss = primary_words(loss, (2, -2))
     assert "built-in tools answered more (35, hearth 23)" in unstable_loss
-    assert "stability verdict is level" in unstable_loss
+    assert "level across passes" in unstable_loss
     assert "at most two" in row_words(Pair(2, 6, 0, 2))
     assert "shell answered more" in shell_words(loss)
     assert "about as well" in shell_words(Pair(80, 5, 3, 12))
@@ -79,7 +80,10 @@ def test_prespecified_cut_and_repeat_schedule() -> None:
     assert len(cut) == 1050
     assert ("A1-25", "cc_hearth", 3) in full and ("A1-26", "cc_hearth", 3) not in full
     assert ("B1-01", "cc_hearth", 2) not in full
-    assert ("A2-01", "cx_hearth", 1) not in cut
+    for row in ("A1", "A2"):
+        for arm in ("cx_hearth", "cx_builtin"):
+            selected = {key[0] for key in cut if key[0].startswith(row) and key[1] == arm}
+            assert selected == {f"{row}-{i:02d}" for i in range(1, 26)}
     assert ("A2-01", "cc_shell", 1) in cut
     assert len(schedule(sample_tasks(40, 10), "a-80", False)) == 990
 
@@ -106,6 +110,7 @@ def invented_files(tmp_path: Path) -> tuple[Path, Path, Path]:
                 "budget_hit": False,
                 "seconds": 1.5,
                 "total_tokens": 456,
+                "turns": 4,
                 "retry_browser": row == "B1" and arm == "cc_hearth",
                 "archived_copy": False,
                 "calls": [{"characters": None if row == "B3" and arm == "cc_hearth" else 7}],
@@ -117,13 +122,19 @@ def invented_files(tmp_path: Path) -> tuple[Path, Path, Path]:
     write_jsonl(task_path, [t.model_dump(mode="json") for t in tasks])
     write_jsonl(run_path, runs)
     write_jsonl(grade_path, grades)
+    (tmp_path / "pin.json").write_text(
+        json.dumps(
+            {"commit": "a" * 40, "codex_model": "invented-model", "codex_effort": "invented-effort"}
+        )
+    )
+    write_jsonl(tmp_path / "invalid-runs.jsonl", [])
     return task_path, run_path, grade_path
 
 
 def test_frozen_matrix_recounts_costs_routes_charts_and_three_way_outcomes(tmp_path: Path) -> None:
     paths = invented_files(tmp_path)
     out = tmp_path / "invented"
-    analyze(*paths, out, "invented", fixture=True)
+    analyze(*paths, out, tmp_path / "pin.json", [tmp_path / "invalid-runs.jsonl"], fixture=True)
     result = json.loads((out / "summary.json").read_text())
     tables = result["tables"]
     assert result["fixture"]
@@ -146,16 +157,87 @@ def test_frozen_matrix_recounts_costs_routes_charts_and_three_way_outcomes(tmp_p
         assert "Invented fixture" in svg and "Wrong answers" in svg and "Claude Code" in svg
         assert "Random pages: 2/2, 2/2, 2/2, 2/2, 2/2." in svg
     with pytest.raises(ValueError, match="task counts"):
-        analyze(*paths, out, "invented")
+        analyze(*paths, out, tmp_path / "pin.json", [tmp_path / "invalid-runs.jsonl"])
     records = read_jsonl(paths[2])
     write_jsonl(paths[2], records[:-1])
     with pytest.raises(ValueError, match="1 missing"):
-        analyze(*paths, out, "invented", fixture=True)
+        analyze(*paths, out, tmp_path / "pin.json", [tmp_path / "invalid-runs.jsonl"], fixture=True)
     write_jsonl(paths[2], [*records, records[0]])
     with pytest.raises(ValueError, match="duplicate"):
-        analyze(*paths, out, "invented", fixture=True)
+        analyze(*paths, out, tmp_path / "pin.json", [tmp_path / "invalid-runs.jsonl"], fixture=True)
     write_jsonl(paths[2], records)
     runs = read_jsonl(paths[1])
     write_jsonl(paths[1], [{**runs[0], "valid": False}, *runs[1:]])
     with pytest.raises(ValueError, match="invalid run"):
-        analyze(*paths, out, "invented", fixture=True)
+        analyze(*paths, out, tmp_path / "pin.json", [tmp_path / "invalid-runs.jsonl"], fixture=True)
+
+
+def test_cli_reads_pins_journals_and_publishes_paired_adjudication_sensitivity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tasks, runs, grades = invented_files(tmp_path)
+    decisions = read_jsonl(grades)
+    changed = next(
+        row
+        for row in decisions
+        if row["id"] == "A2-01" and row["arm"] == "cc_hearth" and row["pass"] == 1
+    )
+    changed["model_decision"] = {
+        "vendor": "claude",
+        "model": "invented-judge",
+        "reason": "Names the tree.",
+        "outcome": "CORRECT",
+    }
+    write_jsonl(grades, decisions)
+    journal = tmp_path / "invalid-runs.jsonl"
+    write_jsonl(
+        journal,
+        [
+            {"task": "A2-01", "arm": "cc_hearth", "step": "grader", "reason": "login", "attempt": i}
+            for i in (1, 2)
+        ],
+    )
+    empty = tmp_path / "pass-1-invalid.jsonl"
+    write_jsonl(empty, [])
+    out = tmp_path / "report"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "analyze",
+            "--tasks",
+            str(tasks),
+            "--runs",
+            str(runs),
+            "--grades",
+            str(grades),
+            "--out",
+            str(out),
+            "--fixture",
+            "--pin",
+            str(tmp_path / "pin.json"),
+            "--invalid-runs",
+            str(empty),
+            "--invalid-runs",
+            str(journal),
+        ],
+    )
+    main()
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["pin"]["commit"] == "a" * 40
+    assert "invented-model, invented-effort" in (out / "capability-light.svg").read_text()
+    tables = summary["tables"]
+    ledger = {row["arm"]: row for row in tables["Recorded usage across all passes"]}
+    assert (
+        ledger["cc_hearth"]["invalid_attempts"] == 2
+        and ledger["cx_hearth"]["invalid_attempts"] == 0
+    )
+    assert ledger["cc_hearth"]["mean_steps"] == 4 and ledger["cc_hearth"]["adjudications"] == 1
+    sensitivity = tables["Primary sensitivity to adjudication (first pass, Block A)"]
+    assert [(r["hearth_correct"], r["builtin_correct"]) for r in sensitivity] == [
+        (2, 2),
+        (1, 2),
+        (2, 2),
+        (1, 2),
+    ]
+    assert len(tables["Blind model adjudications"]) == 1

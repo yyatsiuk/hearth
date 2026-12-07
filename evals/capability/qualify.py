@@ -6,8 +6,8 @@ from datetime import date, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-from evals.capability.capture import chunks
-from evals.capability.network import PoolError, Reject
+from evals.capability.capture import chunks, plain_text
+from evals.capability.network import Page, PoolError, Reject
 
 type Data = dict[str, Any]
 
@@ -15,6 +15,28 @@ type Data = dict[str, Any]
 def runs(text: str) -> list[tuple[str, ...]]:
     words = re.findall(r"\w+", text.casefold())
     return [tuple(words[i : i + 8]) for i in range(len(words) - 7)]
+
+
+def browser_html(page: Page) -> str:
+    """A refusal or an interstitial is not evidence that JavaScript supplied the text."""
+    if page.status != 200:
+        raise Reject("plain HTML did not return 200", plain_status=page.status)
+    mime = page.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if mime not in {"text/html", "application/xhtml+xml"} or not page.body.strip():
+        raise Reject("no plain HTML", plain_status=page.status)
+    text = plain_text(page.body)
+    if (
+        page.headers.get("cf-mitigated", "").lower() == "challenge"
+        or re.search(rb"/cdn-cgi/challenge-platform/", page.body[:8000], re.I)
+        or re.search(
+            r"verify (?:that |you.re )?(?:you are )?(?:a )?human|checking your browser|"
+            r"enable javascript and cookies to continue|just a moment\s*(?:\.{3}|…)",
+            text[:2000],
+            re.I,
+        )
+    ):
+        raise Reject("visitor check in plain HTML", plain_status=page.status)
+    return text
 
 
 def javascript(rendered: str, plain: str) -> bool:
@@ -56,7 +78,9 @@ def _code(snap: Data, rng: random.Random, recipe: Data) -> Data:
         "locator": f"pre {idx + 1}",
         "heading": heading,
         "answer": code,
-        "question": f"On {snap['url']}, under heading {heading!r}, return the code block "
+        "question": f"On {snap['url']}, "
+        + (f"under heading {heading!r}, " if heading else "")
+        + "return the code block "
         f"beginning {code[:30]!r} exactly, in one fenced block.",
     }
 

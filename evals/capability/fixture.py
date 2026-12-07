@@ -140,6 +140,8 @@ class FixtureModels:
     def __call__(self, vendor: str, prompt: str, runtime: Path) -> str:
         if prompt.startswith(MEMORY):
             self.calls[f"{vendor} memory"] += 1
+            if "what it says about" in prompt:
+                return "I can't access that URL."
             return "I do not know."
         data = json.loads(prompt.splitlines()[-1])
         if prompt.startswith(WRITER):
@@ -215,6 +217,7 @@ def simulate(task: Task, arm: str, pass_number: int, out: Path) -> Record:
         "answer",
         "model_usage",
         "total_tokens",
+        "turns",
         "cost_usd",
         "budget_hit",
         "call_failed",
@@ -288,12 +291,16 @@ def exercise(out: Path) -> Record:
     final = adjudicate(grades, votes)
     for name, rows in [("blind-queue", queue), ("invented-decisions", votes), ("grades", final)]:
         write_jsonl(out / f"{name}.jsonl", rows)
+    pin = {"commit": "0" * 40, "codex_model": "invented-model", "codex_effort": "medium"}
+    (out / "pin.json").write_text(json.dumps(pin) + "\n", encoding="utf-8")
+    write_jsonl(out / "invalid-runs.jsonl", [])
     analyze(
         out / "verified.jsonl",
         out / "invented-runs.jsonl",
         out / "grades.jsonl",
         out / "analysis",
-        "invented",
+        out / "pin.json",
+        [out / "invalid-runs.jsonl"],
         fixture=True,
     )
     summary: Record = {

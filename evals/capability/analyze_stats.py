@@ -68,17 +68,18 @@ def row_words(pair: Pair) -> str:
 
 def primary_words(pair: Pair, repeat_differences: tuple[int, int]) -> str:
     reversed_direction = any(d * pair.difference < 0 for d in repeat_differences)
-    if pair.p >= 0.05:
-        return f"On random pages the two were level ({pair.counts}, hearth first)."
     h, b = pair.both + pair.left, pair.both + pair.right
     sample = f"{pair.n} pages drawn from Python package documentation and Hacker News links"
-    if pair.left < pair.right:
+    if pair.p >= 0.05:
+        result = f"On random pages the two were level ({pair.counts}, hearth first)."
+    elif pair.left < pair.right:
         result = f"On {sample}, Claude Code's built-in tools answered more ({b}, hearth {h})."
     else:
         result = f"On {sample}, Claude Code answered more with hearth ({h}, built-in {b})."
     if reversed_direction:
         result += (
-            " A core repeat reversed the first-pass difference. The stability verdict is level."
+            " A core repeat reversed the first-pass difference."
+            " On random pages the two were level across passes."
         )
     return result
 

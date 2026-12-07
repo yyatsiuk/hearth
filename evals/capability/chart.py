@@ -28,6 +28,8 @@ class ChartRow(Record):
 class Rows(Record):
     fixture: bool
     codex_model: str
+    codex_effort: str
+    repeat_reversal: bool
     rows: list[ChartRow]
     wrong: dict[str, Count]
 
@@ -85,7 +87,10 @@ def plot_row(row: ChartRow, start: int, y: int, prefix: str, theme: Palette) -> 
 def draw(data: Rows, theme: Palette) -> str:
     title = ("Invented fixture · " if data.fixture else "") + TITLE
     items = [label(14, 27, title, bold=True)]
-    for start, name in [(216, "Claude Code (Sonnet 5.5)"), (540, f"Codex ({data.codex_model})")]:
+    for start, name in [
+        (216, "Claude Code (Sonnet 5.5)"),
+        (540, f"Codex ({data.codex_model}, {data.codex_effort})"),
+    ]:
         items.append(label(start, 60, name, bold=True))
         for percent in (0, 50, 100):
             x = start + 220 * percent // 100

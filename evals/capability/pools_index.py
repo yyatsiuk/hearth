@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from functools import cached_property
 from typing import Any
-from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin, urlsplit
 
 from defusedxml.ElementTree import fromstring
 from evals.capability.network import Network, Page, PoolError
@@ -22,6 +22,30 @@ class Candidate:
     url: str
     kind: str = "page"
     label: str = ""
+
+
+def in_repository(landing: str, link: str) -> bool:
+    # Keep the owner and repository as two complete path segments, including on a wiki landing.
+    github = {"github.com", "www.github.com"}
+    if urlsplit(landing).hostname not in github:
+        return True
+    repo = unquote(urlsplit(landing).path).strip("/").split("/")[:2]
+    path = unquote(urlsplit(link).path).strip("/").split("/")
+    return (
+        urlsplit(link).hostname in github
+        and len(repo) == 2
+        and path[:2] == repo
+        and not {".", ".."}.intersection(path)
+    )
+
+
+def documentation_link(landing: str, link: str) -> bool:
+    return (
+        urlsplit(link).scheme in {"http", "https"}
+        and urlsplit(link).hostname == urlsplit(landing).hostname
+        and urldefrag(landing).url != urldefrag(link).url
+        and in_repository(landing, link)
+    )
 
 
 def shuffle(items: list[Candidate], rng: random.Random) -> list[Candidate]:
@@ -310,10 +334,14 @@ class Index:
         if family in {"nist", "gao"}:
             yield from self.government(family, rng)
             return
-        if family == "js":
+        if family == "tranco":
+            yield from shuffle(self.tranco(), rng)
+            return
+        if family in {"js", "js-primary"}:
             combined = shuffle(self.shared + self.pypi, rng)
             yield from combined[:1500]
-            yield from shuffle(self.tranco(), rng)
+            if family == "js":
+                yield from shuffle(self.tranco(), rng)
             return
         if family in {"csv", "xlsx"}:
             yield from self.datasets(family, rng)

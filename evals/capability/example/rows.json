@@ -1,6 +1,8 @@
 {
   "fixture": true,
-  "codex_model": "invented",
+  "codex_model": "invented-model",
+  "codex_effort": "medium",
+  "repeat_reversal": false,
   "rows": [
     {
       "name": "Random pages",

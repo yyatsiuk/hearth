@@ -19,9 +19,18 @@ from urllib.parse import urljoin, urlsplit
 from evals.capability.overlap import key
 from evals.neutral.sample import external, write_private
 
+BROWSER_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
 
 class Reject(Exception):
     """A fixed, public rejection category. Never include source content or addresses."""
+
+    def __init__(self, reason: str, *, plain_status: int | None = None) -> None:
+        super().__init__(reason)
+        self.plain_status = plain_status
 
 
 class PoolError(RuntimeError):
@@ -151,10 +160,13 @@ class Network:
         self.rules = rules
         self.last: dict[str, float] = {}
 
-    def get(self, url: str, *, cache: bool = True, limit: int = 150_000_000) -> Page:
+    def get(
+        self, url: str, *, cache: bool = True, limit: int = 150_000_000, browser_ua: bool = False
+    ) -> Page:
         for _ in range(11):
             host = self.rules.check(url)
-            path = self.root / "http" / hashlib.sha256(url.encode()).hexdigest()
+            cache_dir = "browser-ua-http" if browser_ua else "http"
+            path = self.root / cache_dir / hashlib.sha256(url.encode()).hexdigest()
             meta = path.with_suffix(".json")
             if cache and meta.is_file():
                 status, headers = json.loads(meta.read_text())
@@ -163,7 +175,7 @@ class Network:
                     raise Reject("file too large")
                 page = Page(url, status, headers, body)
             else:
-                page = self._curl(url, host, limit)
+                page = self._curl(url, host, limit, browser_ua=browser_ua)
                 if cache:
                     write_private(path, page.body)
                     write_private(meta, json.dumps([page.status, page.headers]).encode())
@@ -212,6 +224,7 @@ class Network:
         data: bytes | None = None,
         *,
         sink: Path | None = None,
+        browser_ua: bool = False,
     ) -> Page:
         port = urlsplit(url).port or (443 if url.startswith("https:") else 80)
         try:
@@ -244,7 +257,7 @@ class Network:
                     *(["--max-filesize", str(limit)] if limit is not None else []),
                     "--compressed",
                     "-A",
-                    "CapabilityBenchmark/1.0",
+                    BROWSER_UA if browser_ua else "CapabilityBenchmark/1.0",
                     "-D",
                     str(head),
                     "-o",

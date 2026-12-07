@@ -6,7 +6,8 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from evals.capability.analyze_data import ARMS, ROWS, Cut, Trial, load
+from evals.capability.analyze_audit import accounting, adjudication_sensitivity
+from evals.capability.analyze_data import ARMS, ROWS, Cut, Freeze, InvalidAttempt, Trial, load
 from evals.capability.analyze_stats import (
     Pair,
     codex_words,
@@ -186,62 +187,8 @@ def diagnostics(first: list[Trial]) -> dict[str, Table]:
     return data
 
 
-def accounting(trials: list[Trial]) -> dict[str, Table]:
-    paired = [t.grade.votes for t in trials if len(t.grade.votes) == 2]
-    agreed = sum(v[0].grade == v[1].grade for v in paired)
-    usage: Table = []
-    for arm, mine in by_arm(trials).items():
-        tokens = [t.run.total_tokens for t in mine if t.run.total_tokens is not None]
-        dollars = [t.run.cost_usd for t in mine if t.run.cost_usd is not None]
-        usage.append(
-            {
-                "arm": arm,
-                "runs": len(mine),
-                "tokens_reported": len(tokens),
-                "observed_total_tokens": sum(tokens) if tokens else None,
-                "usd_reported": len(dollars),
-                "observed_usd": sum(dollars) if dollars else None,
-            }
-        )
-    return {
-        "Grader agreement across all passes": [
-            {
-                "model_pairs": len(paired),
-                "agreed": agreed,
-                "agreement_rate": agreed / len(paired) if paired else None,
-                "human_decisions": sum(t.grade.human_decision is not None for t in trials),
-                "model_decisions": sum(t.grade.model_decision is not None for t in trials),
-            }
-        ],
-        "Human adjudications": [
-            {
-                "id": t.task.id,
-                "arm": t.run.arm,
-                "pass": t.run.pass_number,
-                "outcome": t.grade.outcome,
-            }
-            for t in trials
-            if t.grade.human_decision
-        ],
-        "Blind model adjudications": [
-            {
-                "id": t.task.id,
-                "arm": t.run.arm,
-                "pass": t.run.pass_number,
-                "vendor": t.grade.model_decision.vendor,
-                "model": t.grade.model_decision.model,
-                "outcome": t.grade.outcome,
-                "reason": t.grade.model_decision.reason,
-            }
-            for t in trials
-            if t.grade.model_decision
-        ],
-        "Recorded usage across all passes": usage,
-    }
-
-
 def make_report(
-    trials: list[Trial], fixture: bool, model: str
+    trials: list[Trial], fixture: bool, pin: Freeze, invalid: list[InvalidAttempt]
 ) -> tuple[Rows, dict[str, Table], list[str]]:
     first = [t for t in trials if t.run.pass_number == 1]
     a, b = group(first, "A"), group(first, "B")
@@ -296,10 +243,20 @@ def make_report(
         ],
         "Totals after excluding flagged tasks": sensitivities(first),
         **diagnostics(first),
-        **accounting(trials),
+        "Primary sensitivity to adjudication (first pass, Block A)": adjudication_sensitivity(
+            a, CLAUDE
+        ),
+        **accounting(trials, invalid),
     }
     return (
-        Rows(fixture=fixture, codex_model=model, rows=plots, wrong=counts(first, "WRONG")),
+        Rows(
+            fixture=fixture,
+            codex_model=pin.codex_model,
+            codex_effort=pin.codex_effort,
+            rows=plots,
+            repeat_reversal=any(d * primary.difference < 0 for d in repeat_diffs),
+            wrong=counts(first, "WRONG"),
+        ),
         tables,
         words,
     )
@@ -347,6 +304,8 @@ def readme_section(rows: Rows) -> tuple[str, str]:
             f"{label} answered {h.count}/{h.total} random-page questions correctly "
             f"with hearth and {b.count}/{b.total} with its built-in web tools."
         )
+    if rows.repeat_reversal:
+        facts.append("On random pages the two were level across passes.")
     snippet = [
         title,
         "",
@@ -363,21 +322,33 @@ def readme_section(rows: Rows) -> tuple[str, str]:
     return method, "\n".join(snippet)
 
 
-def analyze(
+def analyze(  # noqa: PLR0913 -- frozen input paths and declared cut
     tasks: Path,
     runs: Path,
     grades: Path,
     out: Path,
-    model: str,
+    pin_path: Path,
+    invalid_runs: list[Path],
     *,
     cut: Cut = "none",
     fixture: bool = False,
 ) -> None:
     trials = load(tasks, runs, grades, cut, fixture)
-    rows, tables, words = make_report(trials, fixture, model)
+    if not invalid_runs or len({path.resolve() for path in invalid_runs}) != len(invalid_runs):
+        raise ValueError("supply each invalid-attempt journal exactly once")
+    invalid = [row for path in invalid_runs for row in InvalidAttempt.read(path)]
+    pin = Freeze.model_validate_json(pin_path.read_bytes())
+    rows, tables, words = make_report(trials, fixture, pin, invalid)
     out.mkdir(parents=True, exist_ok=True)
     title = "Invented fixture — no benchmark results" if fixture else "Capability benchmark"
-    report = [f"# {title}", "", *[s + "\n" for s in words]]
+    report = [
+        f"# {title}",
+        "",
+        *[s + "\n" for s in words],
+        f"Hearth commit `{pin.commit}`. Both Codex arms used `{pin.codex_model}` "
+        f"with `{pin.codex_effort}` reasoning effort.",
+        "",
+    ]
     for name, records in tables.items():
         report.extend([f"## {name}", "", *table(records), ""])
     (out / "report.md").write_text("\n".join(report), encoding="utf-8")
@@ -387,6 +358,7 @@ def analyze(
         json.dumps(
             {
                 "fixture": fixture,
+                "pin": pin.model_dump(),
                 "cut": cut,
                 "report_wording": words,
                 "readme_method": method,
@@ -405,7 +377,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("tasks", "runs", "grades", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--codex-model", required=True, help="name recorded at the freeze")
+    parser.add_argument("--pin", type=Path, required=True, help="pin.json from the frozen runtime")
+    parser.add_argument(
+        "--invalid-runs",
+        type=Path,
+        action="append",
+        required=True,
+        help="one invalid-attempt journal; repeat for every pass and no-tool job",
+    )
     parser.add_argument(
         "--fixture", action="store_true", help="invented data only, watermark outputs"
     )
@@ -417,7 +396,8 @@ def main() -> None:
             args.runs,
             args.grades,
             args.out,
-            args.codex_model,
+            args.pin,
+            args.invalid_runs,
             cut=args.cut,
             fixture=args.fixture,
         )

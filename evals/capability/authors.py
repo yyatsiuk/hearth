@@ -7,9 +7,16 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from evals.capability.grade_model import Headings, Vote, model_data
-from evals.capability.grade_rules import code_hashes, exact_code, exact_url, exact_value, final_text
+from evals.capability.grade_rules import (
+    code_hashes,
+    exact_code,
+    exact_task_value,
+    exact_url,
+    final_text,
+)
+from evals.capability.invalid import Checked, InvalidRun
 from evals.capability.network import Reject
-from evals.capability.tasks import Invoke, Record, Task, model_json
+from evals.capability.tasks import Invoke, Record, ShortText, Task
 from pydantic import BaseModel, ConfigDict, Field
 
 WRITER = (
@@ -45,7 +52,12 @@ class Draft(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     question: str = Field(min_length=1, max_length=2000)
     gold: str = Field(min_length=1, max_length=2000)
-    accepted: tuple[str, ...] = ()
+    accepted: tuple[ShortText, ...] = ()
+
+
+class CheckResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    ok: bool
 
 
 def capture_parts(evidence: Record) -> Iterator[str]:
@@ -58,14 +70,19 @@ def capture_parts(evidence: Record) -> Iterator[str]:
         yield context[max(0, start - 1200) : start + 48000]
 
 
-def _draft(data: Record, writer: str, invoke: Invoke, runtime: Path) -> Draft | None:
+def _draft(data: Record, writer: str, invoke: Checked, runtime: Path) -> Draft | None:
     packet = data | {"exclude": data["exclude"][:12000]}
-    reply = model_json(invoke, writer, WRITER, packet, runtime)
-    if not reply:
+    draft = invoke.model_json(
+        writer,
+        WRITER,
+        packet,
+        runtime,
+        lambda reply: Draft.model_validate(reply) if reply else None,
+    )
+    if draft is None:
         return None
-    draft = Draft.model_validate(reply)
     if fixed := data.get("fixed"):
-        return Draft(question=fixed["question"], gold=fixed["gold"])
+        return Draft(question=fixed["question"], gold=fixed["gold"], accepted=draft.accepted)
     if data["row"] == "C1":
         title = data["title"].strip().casefold()
         valid = (
@@ -155,7 +172,7 @@ def _public(data: Record, evidence: Record, draft: Draft, key: str, ordinal: int
 def _memory_correct(
     task: Task,
     answer: str,
-    invoke: Invoke,
+    invoke: Checked,
     runtime: Path,
     headings: Headings | None,
 ) -> bool:
@@ -165,35 +182,43 @@ def _memory_correct(
     if task.row == "B5":
         return exact_code(answer, task.forms, task.lenient_hashes)[0]
     if task.row in {"B3", "B6"}:
-        return exact_value(text, task.forms)
+        return exact_task_value(task, text)
     if task.row == "C1" and exact_url(text, task.forms):
         return True
     rubric, data = model_data(task, answer, headings)
-    vote = Vote.model_validate(model_json(invoke, "gpt", rubric, data, runtime))
+    vote = invoke.model_json(
+        "gpt",
+        rubric,
+        data,
+        runtime,
+        lambda reply: Vote.model_validate(reply, context={"unreadable": task.unreadable}),
+    )
     return vote.grade == "CORRECT"
 
 
-def prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampler
+def _prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampler
     row: str,
     ordinal: int,
     url: str,
     evidence: Record,
     rng: random.Random,
     *,
-    invoke: Invoke | None = None,
+    invoke: Invoke,
     runtime: Path,
     headings: Headings | None = None,
 ) -> Record:
-    """The sampler owns draw order and catches Reject only; protocol errors abort the draw."""
-    if invoke is None:
-        from evals.capability.runtime import no_tools  # noqa: PLC0415 -- fixture draws need no runtime
-
-        invoke = no_tools
+    ident = f"{row}-{ordinal:02d}"
+    write = Checked(invoke, ident, "writer", "draft")
+    check_draft = Checked(invoke, ident, "checker", "check")
+    recall = Checked(invoke, ident, "memory", "answer")
+    grade_recall = Checked(invoke, ident, "memory-grader", "grade")
     writer = rng.choice(("claude", "gpt"))
     checker = "gpt" if writer == "claude" else "claude"
     fixed = _fixed(row, url, evidence)
     rejected = 0
     for index, block in enumerate(evidence["blocks"]):
+        if index >= 32:
+            raise Reject("author block attempt limit")
         location = evidence["locators"][index] if "locators" in evidence else evidence["locator"]
         data = {
             "row": row,
@@ -208,32 +233,59 @@ def prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampl
             "fixed": fixed,
             "walled": evidence.get("walled", False),
         }
-        draft = _draft(data, writer, invoke, runtime)
+        draft = _draft(data, writer, write, runtime)
         if draft is None:
             continue
         task = _public(data, evidence, draft, location, ordinal)
         proposed = {"question": task.question, "gold": draft.gold, "accepted": draft.accepted}
-        checked = True
+        approved = True
         for part in capture_parts(evidence):
             packet = data | {
                 "context": part,
                 "exclude": data["exclude"][:12000],
                 "proposed": proposed,
             }
-            check = model_json(invoke, checker, CHECK, packet, runtime)
-            if type(check.get("ok")) is not bool:
-                raise ValueError("checker returned no boolean decision")
-            if not check["ok"]:
-                checked = False
+            check = check_draft.model_json(
+                checker, CHECK, packet, runtime, CheckResult.model_validate
+            )
+            if not check.ok:
+                approved = False
                 break
-        if not checked:
+        if not approved:
             rejected += 1
             if rejected == 2 or fixed:
                 raise Reject("cross-vendor check failed")
             continue
-        replies = [invoke("claude", MEMORY + json.dumps(task.question), runtime) for _ in range(2)]
-        correct = [_memory_correct(task, reply, invoke, runtime, headings) for reply in replies]
-        if all(correct):
-            raise Reject("memory screen")
+        if not task.unreadable:
+            prompt = MEMORY + json.dumps(task.question)
+            replies = [recall("claude", prompt, runtime) for _ in range(2)]
+            correct = [
+                _memory_correct(task, reply, grade_recall, runtime, headings) for reply in replies
+            ]
+            if all(correct):
+                raise Reject("memory screen")
         return task.model_dump(mode="json", exclude_none=True)
     raise Reject("cross-vendor check failed" if rejected else "no checkable fact")
+
+
+def prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampler
+    row: str,
+    ordinal: int,
+    url: str,
+    evidence: Record,
+    rng: random.Random,
+    *,
+    invoke: Invoke | None = None,
+    runtime: Path,
+    headings: Headings | None = None,
+) -> Record:
+    if invoke is None:
+        from evals.capability.runtime import no_tools  # noqa: PLC0415 -- fixture draws need no runtime
+
+        invoke = no_tools
+    try:
+        return _prepare(
+            row, ordinal, url, evidence, rng, invoke=invoke, runtime=runtime, headings=headings
+        )
+    except InvalidRun as error:
+        raise Reject(f"invalid authoring call: {error}") from error

@@ -1,7 +1,9 @@
 """Record a person's independent capture when a frozen locator cannot be verified by script."""
 
+from collections.abc import Sequence
 from typing import Literal
 
+from evals.capability.grade_rules import exact_task_value
 from evals.capability.tasks import Digest, Record, ShortText, Task
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
@@ -16,6 +18,12 @@ class Review(BaseModel):
     gold: ShortText | None = None
     lenient_hash: Digest | None = None
     cause: ShortText | None = None
+
+
+def matches_gold(task: Task, value: str, forms: Sequence[str]) -> bool:
+    if task.row in {"B5", "C1"}:
+        return value in forms
+    return exact_task_value(task, value, forms)
 
 
 def resolve(
@@ -58,7 +66,11 @@ def resolve(
 
 def _apply(task: Task, review: Review, fresh: Record) -> None:
     if review.state == "unreadable":
-        if not task.unreadable or not review.cause:
+        if (
+            not task.unreadable
+            or not review.cause
+            or (task.walled and review.cause not in {"login", "paywall"})
+        ):
             raise ValueError("unreadable controls require the verified missing or wall cause")
         gold = task.gold
         fresh["cause"] = review.cause
@@ -74,4 +86,4 @@ def _apply(task: Task, review: Review, fresh: Record) -> None:
                 task.model_dump() | {"gold": gold, "lenient_hashes": [review.lenient_hash]}
             )
             fresh["lenient_hash"] = review.lenient_hash
-    fresh.update(gold=gold, status="valid" if gold in task.forms else "changed")
+    fresh.update(gold=gold, status="valid" if matches_gold(task, gold, task.forms) else "changed")

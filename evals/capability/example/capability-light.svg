@@ -10,7 +10,7 @@
 <path d="M326 99 V666" stroke="#b9c2ca" opacity=".35"/>
 <text x="436" y="92" text-anchor="middle">100%</text>
 <path d="M436 99 V666" stroke="#b9c2ca" opacity=".35"/>
-<text x="540" y="60" text-anchor="start" font-weight="650">Codex (invented)</text>
+<text x="540" y="60" text-anchor="start" font-weight="650">Codex (invented-model, medium)</text>
 <text x="540" y="92" text-anchor="middle">0%</text>
 <path d="M540 99 V666" stroke="#b9c2ca" opacity=".35"/>
 <text x="650" y="92" text-anchor="middle">50%</text>

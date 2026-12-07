@@ -3,11 +3,26 @@
 import re
 from collections.abc import Sequence
 from datetime import datetime
+from decimal import Decimal
 from hashlib import sha256
 from urllib.parse import urlsplit
 
+from evals.capability.tasks import Task
+
 DATE_FORMATS = ("%Y-%m-%d", "%B %d, %Y", "%b %d, %Y", "%d %B %Y", "%d %b %Y", "%Y/%m/%d")
-GROUPED = re.compile(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
+NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+UNITS = {
+    "B3": {"star", "stars", "row", "rows", "record", "records", "people", "years", "bytes"},
+    "B6": {"release", "releases", "version", "versions"},
+}
+CITATION = re.compile(
+    r"\ue200(?:cite|filecite)\ue202[^\ue201]*\ue201|【(?:turn[\w-]+|\d+†[^】]*)】"
+)
+SOURCE_LIST = re.compile(
+    r"(?im)^\s*(?:#{1,6}\s+)?(?:\*\*)?sources:?(?:\*\*)?\s*\n"
+    r"(?:[ \t]*(?:[-*]|\d+\.)[ \t]+(?:\[[^\n]*?\]\(https?://[^\n]+\)|https?://\S+)[ \t]*\n?)+\s*\Z"
+)
+
 URL = re.compile(r"https?://[^\s<>\[\]()]+", re.IGNORECASE)
 FENCE = re.compile(
     r"^[ \t]{0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n(?P<body>.*?)^(?P=fence)[ \t]*$", re.M | re.S
@@ -19,11 +34,56 @@ def final_text(reply: str) -> str:
     return (reply[markers[-1].end() :] if markers else reply).strip()
 
 
+def without_citations(text: str) -> str:
+    return SOURCE_LIST.sub("", CITATION.sub("", text)).strip()
+
+
+def unwrapped(text: str, *, identifiers: Sequence[str] = ()) -> str:
+    text = " ".join(text.split())
+    if not identifiers:
+        text = text.casefold()
+    text = text.rstrip(".,;:!?")
+    wrappers = (
+        ("**", "**"),
+        ("__", "__"),
+        ("*", "*"),
+        ("_", "_"),
+        ("`", "`"),
+        ('"', '"'),
+        ("'", "'"),
+        ("“", "”"),
+        ("\u2018", "\u2019"),
+    )
+    while text and text not in identifiers:
+        for left, right in wrappers:
+            if (
+                len(text) > len(left) + len(right)
+                and text.startswith(left)
+                and text.endswith(right)
+            ):
+                text = text[len(left) : -len(right)].strip().rstrip(".,;:!?")
+                break
+        else:
+            break
+    return text
+
+
 def normal_value(text: str) -> str:
-    text = " ".join(text.split()).casefold()
-    if GROUPED.fullmatch(text):
-        return text.replace(",", "")
-    for fmt in DATE_FORMATS:
+    text = unwrapped(text)
+    if NUMBER.fullmatch(text):
+        # Decimal equality ignores thousands separators and insignificant decimal zeroes.
+        value = format(Decimal(text.replace(",", "")), "f")
+        value = value.rstrip("0").rstrip(".") if "." in value else value
+        return "0" if value == "-0" else value.lstrip("+")
+    # Slashed month/day dates have no default locale. Preserve their order when
+    # either field could be the month unless the gold lists an accepted rendering.
+    formats: tuple[str, ...] = DATE_FORMATS
+    if parts := re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", text):
+        first, second, year = map(int, parts.groups())
+        if 1 <= first <= 12 and 1 <= second <= 12:
+            return f"{first:02}/{second:02}/{year:04}"
+        formats = ("%d/%m/%Y",) if first > 12 else ("%m/%d/%Y",)
+    for fmt in formats:
         try:
             return datetime.strptime(text, fmt).date().isoformat()
         except ValueError:
@@ -31,8 +91,39 @@ def normal_value(text: str) -> str:
     return text
 
 
-def exact_value(answer: str, gold: Sequence[str]) -> bool:
-    return normal_value(answer) in {normal_value(form) for form in gold}
+def plain_value(form: str) -> bool:
+    text = unwrapped(form)
+    return bool(
+        NUMBER.fullmatch(text)
+        or re.fullmatch(r"[a-z_][\w.-]*|v?\d+(?:\.\d+)+(?:[-+][\w.-]+)?", text)
+        or re.fullmatch(r"\d{4}-\d{2}-\d{2}", normal_value(text))
+    )
+
+
+def exact_value(answer: str, gold: Sequence[str], *, row: str | None = None) -> bool:
+    forms = {normal_value(form) for form in gold}
+    if normal_value(answer) in forms:
+        return True
+    # Only a bare numeric gold may acquire an optional count unit.
+    number, _, unit = unwrapped(answer).rpartition(" ")
+    allowed = UNITS.get(row, set()) if row else UNITS["B3"] | UNITS["B6"]
+    return (
+        unit in allowed
+        and bool(NUMBER.fullmatch(unwrapped(number)))
+        and normal_value(number) in forms
+    )
+
+
+def exact_task_value(task: Task, answer: str, forms: Sequence[str] | None = None) -> bool:
+    gold = task.forms if forms is None else forms
+    # GitHub release tags are case-sensitive identifiers, including tags such as 1.10.
+    # The fixed tag question also identifies replayed tasks using an invented source URL.
+    if task.row == "B6" and (
+        urlsplit(task.url).hostname in {"github.com", "www.github.com", "api.github.com"}
+        or task.question.endswith("Give its tag.")
+    ):
+        return unwrapped(answer, identifiers=gold) in gold
+    return exact_value(answer, gold, row=task.row)
 
 
 def code_hashes(text: str) -> tuple[str, str]:

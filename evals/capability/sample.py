@@ -118,6 +118,9 @@ def draw(  # noqa: PLR0912, PLR0915
                         url, evidence = source.capture(
                             row, n, candidate, _rng(seed, row, n, attempt, "capture")
                         )
+                        for field in ("plain_status", "github_homepage_fallback"):
+                            if field in evidence:
+                                event[field] = evidence[field]
                         source.check(url)
                         event["url"] = url
                         if key(url) in seen:
@@ -128,6 +131,8 @@ def draw(  # noqa: PLR0912, PLR0915
                         task = _prepare(source, prepare, seed, event, url, evidence)
                         source.kept(task)
                     except Reject as cause:
+                        if cause.plain_status is not None:
+                            event["plain_status"] = cause.plain_status
                         if str(cause) in {
                             "machine policy",
                             "overlap",
@@ -176,6 +181,8 @@ def main() -> None:
     if args.seed == "pilot" and args.block_a_80:
         p.error("pilot size is fixed")
     private = external(args.private)
+    if (private / "trial.json").exists():
+        p.error("use a separate private directory for the task draw")
     plan = (
         PILOT
         if args.seed == "pilot"
@@ -218,6 +225,13 @@ def main() -> None:
         json.dumps(
             {
                 "kept": len(tasks),
+                "a1_github_homepage_fallback_kept": sum(
+                    1
+                    for e in entries
+                    if e["row"] == "A1"
+                    and e["decision"] == "kept"
+                    and e.get("github_homepage_fallback")
+                ),
                 "rejections": dict(
                     Counter(e["reason"] for e in entries if e["decision"] == "rejected")
                 ),

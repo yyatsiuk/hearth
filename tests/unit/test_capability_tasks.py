@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 from evals.capability.authors import CHECK, MEMORY, WRITER, prepare
+from evals.capability.failure import failure_tag, result_text
 from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import validate_queue
 from evals.capability.grade_rules import code_hashes, exact_code, exact_url, exact_value
+from evals.capability.invalid import InvalidRun
 from evals.capability.network import Reject
 from evals.capability.refresh import check, reconcile
 from evals.capability.refresh_review import resolve
@@ -20,6 +22,23 @@ from evals.capability.tasks_progress import completed
 @pytest.mark.parametrize(
     ("actual", "gold", "correct"),
     [
+        ("1997.", "1997", True),
+        ("1996.", "1997", False),
+        ("**42**", "42", True),
+        ("**4.2**", "42", False),
+        ('"v2.3.1"', "v2.3.1", True),
+        ('"v2.3.0"', "v2.3.1", False),
+        ("1,200.", "1200", True),
+        ("`12.50`", "12.5", True),
+        ("4,213 stars.", "4213", True),
+        ("4,214 stars.", "4213", False),
+        ("12.50 dogs", "12.5", False),
+        ("12 releases", "12 stars", False),
+        ("03/05/2024", "2024-03-05", False),
+        ("3/5/2024", "03/05/2024", True),
+        ("13/05/2024", "2024-05-13", True),
+        ("05/13/2024", "2024-05-13", True),
+        ("03/05/2024", "05/03/2024", False),
         ("8,002", "8002", True),
         ("80,02", "8002", False),
         ("March 4, 2021", "2021-03-04", True),
@@ -149,14 +168,18 @@ def never_called(vendor: str, prompt: str, runtime: Path) -> str:
     pytest.fail("a model was called unnecessarily")
 
 
-def test_invalid_runs_are_rejected_but_cap_and_failed_calls_score(tmp_path: Path) -> None:
+def test_invalid_runs_and_failed_clients_are_rejected_and_caps_score_no_answer(
+    tmp_path: Path,
+) -> None:
     task = make_task()
     tasks = {task.id: task}
     with pytest.raises(ValueError, match="invalid"):
         grade_runs(tasks, [run_record(task, valid=False, budget_hit=True)], never_called, tmp_path)
-    runs = [run_record(task, budget_hit=True), run_record(task, arm="cc_builtin", call_failed=True)]
+    with pytest.raises(ValueError, match="invalid failed client"):
+        grade_runs(tasks, [run_record(task, call_failed=True)], never_called, tmp_path)
+    runs = [run_record(task, budget_hit=True, call_failed=True)]
     grades, queue = grade_runs(tasks, runs, never_called, tmp_path)
-    assert [r["outcome"] for r in grades] == ["NO ANSWER", "NO ANSWER"]
+    assert [r["outcome"] for r in grades] == ["NO ANSWER"]
     assert grades[0]["failure_tag"] == "window or budget ran out"
     assert not queue
 
@@ -170,7 +193,9 @@ def test_blind_disagreement_decisions_are_complete_and_auditable(tmp_path: Path)
 
     def grade(vendor: str, prompt: str, runtime: Path) -> str:
         assert "cc_hearth" not in prompt and "transcript" not in prompt
-        return '{"grade":"CORRECT","cause_correct":null}'
+        return json.dumps(
+            {"grade": "CORRECT" if vendor == "gpt" else "INCORRECT", "cause_correct": None}
+        )
 
     results, queue = grade_runs({task.id: task}, [run], grade, tmp_path)
     assert len(queue) == 1 and results[0]["outcome"] is None
@@ -336,12 +361,13 @@ def test_pinned_model_resolves_only_blind_queue_and_discloses_decision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     task = make_task()
-    # Exact script disagrees with the two semantic readers. Private ids and first-round
-    # votes must never be sent to the final adjudicator.
+    # The vendors disagree. The final adjudicator receives neither their votes nor arm IDs.
     pending, queue = grade_runs(
         {task.id: task},
         [run_record(task, answer="ANSWER: a birch tree")],
-        lambda *_: '{"grade":"CORRECT","cause_correct":null}',
+        lambda vendor, *_: json.dumps(
+            {"grade": "CORRECT" if vendor == "gpt" else "INCORRECT", "cause_correct": None}
+        ),
         tmp_path,
     )
     out, queue_file, pending_file = [tmp_path / name for name in ("final", "queue", "pending")]
@@ -352,9 +378,10 @@ def test_pinned_model_resolves_only_blind_queue_and_discloses_decision(
 
     def isolated(vendor: str, prompt: str, runtime: Path) -> str:
         seen.append(vendor)
-        assert vendor == "claude" and runtime == tmp_path
+        assert vendor == "opus" and runtime == tmp_path
         data = json.loads(prompt.splitlines()[-1])
-        assert set(data) == {"question", "answer", "gold", "accepted"}
+        assert set(data) == {"question", "answer", "gold", "accepted", "locator"}
+        assert data["locator"] == task.locator
         assert all(word not in prompt for word in ("cc_hearth", "A1-01", queue[0]["review_id"]))
         return '{"grade":"CORRECT","cause_correct":null,"reason":"Both answers identify birch."}'
 
@@ -377,11 +404,11 @@ def test_pinned_model_resolves_only_blind_queue_and_discloses_decision(
     )
     grade_cli()
     grade_cli()
-    assert seen == ["claude"]
+    assert seen == ["opus"]
     (result,) = read_jsonl(out)
     assert result["model_decision"] == {
         "vendor": "claude",
-        "model": "claude-sonnet-5-5",
+        "model": "claude-opus-5-5",
         "outcome": "CORRECT",
         "cause_correct": None,
         "reason": "Both answers identify birch.",
@@ -392,3 +419,61 @@ def test_pinned_model_resolves_only_blind_queue_and_discloses_decision(
         validate_queue(pending, [queue[0] | {"gold": "misbound"}])
     with pytest.raises(ValueError):
         validate_queue(pending, [queue[0] | {"arm": "cc_hearth"}])
+
+
+def test_semantic_agreement_overrides_scalar_script_and_skips_sentence_gold(tmp_path: Path) -> None:
+    def agree(vendor: str, prompt: str, runtime: Path) -> str:
+        data = json.loads(prompt.splitlines()[-1])
+        assert data["answer"] == "It returns a tuple." and data["locator"] == "char 0"
+        return '{"grade":"CORRECT","cause_correct":null}'
+
+    for gold, script in [("tuple", "WRONG"), ("It returns a tuple.", None)]:
+        task = make_task(gold=gold)
+        answer = (
+            "I searched with my built-in tools.\nANSWER: It returns a tuple."
+            "\ue200cite\ue202turn1search3\ue201\n\nSources:\n- [Manual](https://manual.example.test)"
+        )
+        grades, queue = grade_runs(
+            {task.id: task}, [run_record(task, answer=answer)], agree, tmp_path
+        )
+        assert not queue
+        assert grades[0]["outcome"] == "CORRECT" and grades[0]["script"] == script
+
+
+def test_exhausted_grader_submits_only_verified_evidence_to_blind_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("evals.capability.invalid.PAUSE", 0)
+    task = make_task()
+
+    def vote(vendor: str, prompt: str, runtime: Path) -> str:
+        if vendor == "gpt":
+            raise InvalidRun("zero calls", "non-isolated grader")
+        return '{"grade":"CORRECT","cause_correct":null}'
+
+    grade_rows, queue = grade_runs({task.id: task}, [run_record(task)], vote, tmp_path)
+    assert grade_rows[0]["outcome"] is None and grade_rows[0]["exhausted_grader"] == "gpt"
+    assert len(grade_rows[0]["votes"]) == 1
+    assert queue[0]["locator"] == task.locator and "arm" not in queue[0]
+    attempts = read_jsonl(tmp_path / "invalid-runs.jsonl")
+    assert [(r["task"], r["arm"], r["step"], r["vendor"], r["attempt"]) for r in attempts] == [
+        (task.id, "cc_hearth", "grader", "gpt", attempt) for attempt in (1, 2)
+    ]
+
+
+def test_successful_page_body_cannot_supply_a_failure_tag() -> None:
+    page = "The HTTP 403 status and captcha are covered below."
+
+    def tag(event: Record) -> str | None:
+        run = {"calls": [{"status": "ok", "tool": "WebFetch", "characters": 333}]}
+        return failure_tag(run, "WRONG", result_text(event))
+
+    block = {"type": "tool_result", "content": page}
+    assert tag({"type": "user", "message": {"content": [block]}}) == "page read but answer wrong"
+    assert (
+        tag({"type": "user", "message": {"content": [dict(block, is_error=True)]}}) == "bot check"
+    )
+    assert (
+        tag({"type": "capability.tool_result", "result": {"value": page}})
+        == "page read but answer wrong"
+    )

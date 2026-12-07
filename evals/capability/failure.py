@@ -49,17 +49,21 @@ def failure_tag(run: Record, outcome: str, tool_results: str = "") -> str | None
 
 
 def result_text(event: Record) -> str:
-    """Only tool replies are evidence. Never match the benchmark prompt or model narration."""
-    if event.get("type") == "capability.tool_result":
-        return str(event.get("result", ""))
+    """Read explicit error envelopes only. Ordinary page bodies are untrusted content."""
     if event.get("type") == "user":
         content = event.get("message", {}).get("content", [])
         if isinstance(content, list):
             return "\n".join(
                 str(block.get("content", ""))
                 for block in content
-                if isinstance(block, dict) and block.get("type") == "tool_result"
+                if isinstance(block, dict)
+                and block.get("type") == "tool_result"
+                and block.get("is_error")
             )
+    if event.get("type") == "capability.tool_result":
+        result = event.get("result", {})
+        if isinstance(result, dict):
+            return str(result.get("error") or result.get("status") or "")
     item = event.get("item", {})
     if isinstance(item, dict) and item.get("type") in {
         "mcp_tool_call",
@@ -67,7 +71,5 @@ def result_text(event: Record) -> str:
         "command_execution",
         "web_search_call",
     }:
-        return "\n".join(
-            str(item.get(key, "")) for key in ("error", "output", "aggregated_output", "result")
-        )
+        return str(item.get("error") or item.get("status") or "")
     return ""

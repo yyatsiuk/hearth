@@ -39,7 +39,7 @@ def observe(root: Path, url: str, fresh: bool) -> dict[str, Any]:
         or stamp > now
         or stamp < datetime.fromisoformat(req["requested_at"])
         or record["url"] != url
-        or record["outcome"] not in {"readable", "walled", "gone", "no_fact"}
+        or record["outcome"] not in {"readable", "walled", "gone", "no_fact", "visitor_check"}
         or not isinstance(record.get("text"), str)
     ):
         raise ValueError("invalid or stale manual observation")
@@ -47,6 +47,10 @@ def observe(root: Path, url: str, fresh: bool) -> dict[str, Any]:
         archive = response.with_suffix("." + stamp.strftime("%Y%m%d%H%M%S%f") + ".json")
         response.rename(archive)
         request.unlink()
+    if record["outcome"] == "visitor_check" or (
+        record["outcome"] == "walled" and record.get("cause") == "visitor check"
+    ):
+        raise Reject("independent capture has no gold behind visitor check")
     if record["outcome"] == "no_fact":
         raise Reject("no checkable fact")
     if record["outcome"] == "gone":
@@ -54,7 +58,6 @@ def observe(root: Path, url: str, fresh: bool) -> dict[str, Any]:
     if record["outcome"] == "walled" and record.get("cause") not in {
         "login",
         "paywall",
-        "visitor check",
     }:
         raise ValueError("manual wall needs a fixed public cause")
     return {

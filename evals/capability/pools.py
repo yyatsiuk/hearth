@@ -10,9 +10,9 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
 
 from evals.capability import capture, capture_manual, overlap, qualify
-from evals.capability.network import Network, PoolError, QuotaError, Reject, Rules
+from evals.capability.network import Network, Page, PoolError, QuotaError, Reject, Rules
 from evals.capability.pools_flags import WORDS, has_adapter
-from evals.capability.pools_index import Candidate, Index, links
+from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
 from evals.neutral.sample import write_private
 
 type Data = dict[str, Any]
@@ -61,29 +61,35 @@ class LiveSource:
         snap = capture.webpage(self.net, url)
         return {k: snap[k] for k in ("title", "heading")}
 
-    def _resolve(self, c: Candidate, rng: random.Random) -> str:
+    def _documentation(self, c: Candidate, rng: random.Random, recipe: Data) -> str:
+        data = json.loads(checked_file(self.net, c.url, False))["info"]
+        sites = {k.casefold(): v for k, v in (data.get("project_urls") or {}).items() if v}
+        landing = sites.get("documentation") or sites.get("homepage") or data.get("home_page")
+        if not landing:
+            raise Reject("no documentation link")
+        snap = self._snap(landing, False)
+        if not in_repository(landing, snap["url"]):
+            raise Reject("landing left package repository")
+        options = sorted(
+            {urldefrag(u).url for u in snap["links"] if documentation_link(snap["url"], u)}
+        )
+        if not options:
+            if host(snap["url"]) in {"github.com", "www.github.com"}:
+                raise Reject("no link in package repository")
+            raise Reject("no same-site link")
+        if not sites.get("documentation") and host(snap["url"]) in {
+            "github.com",
+            "www.github.com",
+        }:
+            recipe["github_homepage_fallback"] = True
+        return str(rng.choice(options))
+
+    def _resolve(self, c: Candidate, rng: random.Random, recipe: Data) -> str:
         self.check(c.url)
         if c.kind == "missing-resource":
             raise Reject("no matching resource in dataset")
         if c.kind == "docs":
-            data = json.loads(checked_file(self.net, c.url, False))["info"]
-            sites = {k.casefold(): v for k, v in (data.get("project_urls") or {}).items() if v}
-            landing = sites.get("documentation") or sites.get("homepage") or data.get("home_page")
-            if not landing:
-                raise Reject("no documentation link")
-            snap = self._snap(landing, False)
-            options = sorted(
-                {
-                    urldefrag(u).url
-                    for u in snap["links"]
-                    if host(u) == host(snap["url"])
-                    and urlsplit(u).scheme in {"https", "http"}
-                    and urldefrag(u).url != urldefrag(snap["url"]).url
-                }
-            )
-            if not options:
-                raise Reject("no same-site link")
-            return str(rng.choice(options))
+            return self._documentation(c, rng, recipe)
         if c.kind == "w3c-spec":
             latest = self.index.api(c.url.rstrip("/") + "/versions/latest")
             if latest.get("status", "").casefold() not in {
@@ -156,9 +162,11 @@ class LiveSource:
                 return result
             n += 1
 
-    def _snap(self, url: str, fresh: bool, *, allow_missing: bool = False) -> Data:
+    def _snap(
+        self, url: str, fresh: bool, *, allow_missing: bool = False, comparison: Page | None = None
+    ) -> Data:
         try:
-            snap = capture.webpage(self.net, url, refresh=fresh)
+            snap = capture.webpage(self.net, url, refresh=fresh, comparison=comparison)
         except QuotaError:
             raise
         except PoolError:
@@ -220,7 +228,7 @@ class LiveSource:
         if row == "B2":
             return self._pdf(url, n, rng, recipe, fresh)
         try:
-            page = self.net.get(url, cache=not fresh)
+            page = self.net.get(url, cache=not fresh, browser_ua=row == "B1")
         except (Reject, PoolError) as error:
             if (
                 row not in {"A1", "A2"}
@@ -232,6 +240,16 @@ class LiveSource:
             ):
                 raise
             return self._manual_a(row, url, rng, recipe, fresh)
+        if c.kind == "docs" and not in_repository(url, page.url):
+            raise Reject("selected page left package repository")
+        if row == "B1":
+            plain = qualify.browser_html(page)
+            try:
+                snap = self._snap(url, fresh, comparison=page)
+                evidence = self._visible(row, c, snap | {"plain": plain}, url, rng, recipe, fresh)
+            except Reject as error:
+                raise Reject(str(error), plain_status=page.status) from error
+            return evidence | {"plain_status": page.status}
         if page.status in (404, 410) and row not in {"A1", "A2"}:
             raise Reject("gone")
         if page.body.startswith(b"%PDF"):
@@ -259,7 +277,20 @@ class LiveSource:
             return qualify.visible(row, {"status": 200, "text": text}, rng, recipe) | {
                 "page_types": ["data file"]
             }
-        snap = self._snap(url, fresh)
+        return self._visible(row, c, self._snap(url, fresh), url, rng, recipe, fresh)
+
+    def _visible(
+        self,
+        row: str,
+        c: Candidate,
+        snap: Data,
+        url: str,
+        rng: random.Random,
+        recipe: Data,
+        fresh: bool,
+    ) -> Data:
+        if c.kind == "docs" and not in_repository(url, snap["url"]):
+            raise Reject("rendered page left package repository")
         needs_review = (
             row in {"A1", "A2", "B1"}
             and not snap.get("manual_outcome")
@@ -313,9 +344,9 @@ class LiveSource:
             return self._manual_a(row, url, rng, recipe, fresh)
 
     def capture(self, row: str, n: int, c: Candidate, rng: random.Random) -> tuple[str, Data]:
-        url = self._resolve(c, rng)
-        self.check(url)
         recipe: Data = {}
+        url = self._resolve(c, rng, recipe)
+        self.check(url)
         if row == "C2":
             snap = self._snap(url, False)
             topic = snap.get("heading") or snap.get("title")
@@ -335,6 +366,8 @@ class LiveSource:
             "candidate": [c.url, c.kind, c.label],
             "recipe": recipe,
         }
+        if recipe.get("github_homepage_fallback"):
+            evidence["github_homepage_fallback"] = True
         return url, self._describe(evidence, url)
 
     def _manual_a(self, row: str, url: str, rng: random.Random, recipe: Data, fresh: bool) -> Data:

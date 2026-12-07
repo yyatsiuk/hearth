@@ -39,6 +39,10 @@ WORDS = (
 # Keep this separate from the reader to preserve independent gold construction.
 ADAPTERS = frozenset(
     [
+        "youtu.be",
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
         "github.com",
         "www.github.com",
         "api.github.com",

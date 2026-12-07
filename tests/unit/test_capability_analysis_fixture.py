@@ -14,7 +14,7 @@ def test_invented_pipeline_can_be_recounted_without_private_code(tmp_path: Path)
     folder = tmp_path / "fixture"
     summary = exercise(folder)
     assert summary["tasks"] == 12 and summary["runs"] == 72
-    assert summary["simulated_model_calls"]["claude memory"] == 24
+    assert summary["simulated_model_calls"]["claude memory"] == 22
     assert summary["changed_gold"] == summary["simulated_adjudications"] == 1
     assert any(
         row["reason"] == "plain HTML contains browser text"
@@ -41,7 +41,15 @@ def test_invented_pipeline_can_be_recounted_without_private_code(tmp_path: Path)
         for r in code_grades
     )
     recount = folder / "public-recount"
-    analyze(folder / "verified.jsonl", published, published, recount, "invented", fixture=True)
+    analyze(
+        folder / "verified.jsonl",
+        published,
+        published,
+        recount,
+        folder / "pin.json",
+        [folder / "invalid-runs.jsonl"],
+        fixture=True,
+    )
     for name in (
         "rows.json",
         "summary.json",
@@ -66,7 +74,15 @@ def test_publication_method_and_model_adjudication_disclosure(tmp_path: Path) ->
     reviewed["model_decision"] = {**decision, "vendor": "invented", "model": "invented-judge"}
     write_jsonl(file, grades)
     target = folder / "model-review"
-    analyze(folder / "verified.jsonl", file, file, target, "invented", fixture=True)
+    analyze(
+        folder / "verified.jsonl",
+        file,
+        file,
+        target,
+        folder / "pin.json",
+        [folder / "invalid-runs.jsonl"],
+        fixture=True,
+    )
     summary = json.loads((target / "summary.json").read_text())
     method = summary["readme_method"]
     assert "3 randomly drawn pages and 9 capability and control tasks" in method

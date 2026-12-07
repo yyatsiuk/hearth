@@ -1,11 +1,12 @@
-"""A fresh, arm-blind no-tools Sonnet decision, with no access to the first two votes."""
+"""A fresh, arm-blind no-tools Opus decision, with no access to the first two votes."""
 
 import hashlib
 import json
 from pathlib import Path
 
 from evals.capability.grade_model import OFFICIAL, RUBRIC, UNREADABLE, VERDICTS, Vote
-from evals.capability.tasks import Invoke, Record, model_json
+from evals.capability.invalid import Checked
+from evals.capability.tasks import Record
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -21,6 +22,7 @@ class BlindCase(BaseModel):
     review_id: str = Field(min_length=1)
     question: str
     gold: str
+    locator: str
     accepted: tuple[str, ...]
     answer: str
     expected_page: Evidence | None = None
@@ -49,7 +51,7 @@ def validate_queue(grades: list[Record], queue: list[Record]) -> None:
             raise ValueError("blind evidence does not match its recorded disagreement")
 
 
-def model_vote(item: Record, invoke: Invoke, runtime: Path) -> Record:
+def model_vote(item: Record, invoke: Checked, runtime: Path) -> Record:
     case = BlindCase.model_validate(item)
     rubric = RUBRIC
     if "cause" in case.model_fields_set:
@@ -64,9 +66,15 @@ def model_vote(item: Record, invoke: Invoke, runtime: Path) -> Record:
         "(boolean for missing or walled pages, null otherwise)."
     )
     payload = case.model_dump(mode="json", exclude_unset=True, exclude={"review_id"})
-    vote = ReasonedVote.model_validate(model_json(invoke, "claude", instruction, payload, runtime))
-    if (vote.cause_correct is not None) != ("cause" in case.model_fields_set):
-        raise ValueError("adjudicator must give a cause verdict only for a missing or walled page")
+    vote = invoke.model_json(
+        "opus",
+        instruction,
+        payload,
+        runtime,
+        lambda reply: ReasonedVote.model_validate(
+            reply, context={"unreadable": "cause" in case.model_fields_set}
+        ),
+    )
     return {
         "review_id": case.review_id,
         "outcome": VERDICTS[vote.grade],

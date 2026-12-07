@@ -11,7 +11,8 @@ from evals.capability.failure import failure_tag, result_text
 from evals.capability.grade_adjudicator import digest, model_vote, validate_queue
 from evals.capability.grade_model import VERDICTS, Decision, Headings, decide
 from evals.capability.grade_rules import fenced_hashes
-from evals.capability.isolation import SONNET
+from evals.capability.invalid import Checked
+from evals.capability.isolation import OPUS
 from evals.capability.tasks import (
     Invoke,
     Outcome,
@@ -32,6 +33,8 @@ PUBLIC_RUN = (
     "answer",
     "seconds",
     "calls",
+    "turns",
+    "raw_turns",
     "model_usage",
     "total_tokens",
     "retry_browser",
@@ -65,6 +68,8 @@ def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
             raise ValueError(f"task row mismatch {key}")
         if any(type(run[field]) is not bool for field in ("call_failed", "budget_hit")):
             raise ValueError(f"missing call or budget status {key}")
+        if run["call_failed"] and not run["budget_hit"]:
+            raise ValueError(f"invalid failed client invocation {key}; exclude and rerun")
         if not isinstance(run["answer"], str):
             raise ValueError(f"expected final answer text {key}")
 
@@ -86,10 +91,16 @@ def grade_runs(
     grades, queue = [], []
     for run in runs:
         task = tasks[run["id"]]
-        if run["budget_hit"] or run["call_failed"]:
+        if run["budget_hit"]:
             verdict = Decision("NO ANSWER", "NO ANSWER")
         else:
-            verdict = decide(task, run["answer"], invoke, runtime, headings)
+            verdict = decide(
+                task,
+                run["answer"],
+                Checked(invoke, task.id, run["arm"], "grader"),
+                runtime,
+                headings,
+            )
         grade: Record = {
             **{k: run[k] for k in PUBLIC_RUN if k in run},
             "outcome": verdict.outcome,
@@ -98,6 +109,8 @@ def grade_runs(
             "lenient_correct": verdict.lenient_correct,
             "cause_correct": verdict.cause_correct,
         }
+        if verdict.exhausted_vendor is not None:
+            grade["exhausted_grader"] = verdict.exhausted_vendor
         if task.row == "B5":
             # An agent may reproduce the entire third-party block. Publish comparable
             # hashes for that answer and keep its original text in the private run file.
@@ -109,6 +122,7 @@ def grade_runs(
         if verdict.outcome is None:
             review_id = secrets.token_hex(16)
             grade["review_id"] = review_id
+            grade["needs_cause"] = task.unreadable
             grade["pending_failure"] = {
                 outcome: failure_tag(run, outcome, signals) for outcome in ("WRONG", "NO ANSWER")
             }
@@ -136,11 +150,11 @@ def adjudicate(
             final.append(row)
             continue
         vote = by_id[row["review_id"]]
-        if any(v["cause_correct"] is not None for v in row["votes"]) and vote.cause_correct is None:
+        if row.get("needs_cause") and vote.cause_correct is None:
             raise ValueError("supply cause_correct for the unreadable-page case")
         decision = vote.model_dump(exclude={"review_id"})
         if by_model:
-            decision.update(vendor="claude", model=SONNET)
+            decision.update(vendor="claude", model=OPUS)
         final.append(
             {
                 **{k: v for k, v in row.items() if k != "pending_failure"},
@@ -165,7 +179,7 @@ def _adjudicate_cli() -> None:
 
 def _adjudicate_model_cli() -> None:
     parser = argparse.ArgumentParser(
-        description="Resolve the blind queue with pinned no-tools Sonnet"
+        description="Resolve the blind queue with pinned no-tools Opus"
     )
     for name in ("grades", "queue", "runtime", "out"):
         parser.add_argument("--" + name, required=True, type=Path)
@@ -179,17 +193,25 @@ def _adjudicate_model_cli() -> None:
     identity = {
         "mode": "adjudicate-model",
         "vendor": "claude",
-        "model": SONNET,
+        "model": OPUS,
         "pin": file_digest(args.runtime / "pin.json"),
         "grades": file_digest(args.grades),
         "queue": file_digest(args.queue),
     }
+    keys = {row["review_id"]: row for row in grades if row["outcome"] is None}
+
+    def review(case: Record) -> Record:
+        run = keys[case["review_id"]]
+        return model_vote(
+            case, Checked(no_tools, run["id"], run["arm"], "adjudicator"), args.runtime
+        )
+
     decisions = completed(
         args.runtime,
         args.out,
         identity,
         queue,
-        lambda case: model_vote(case, no_tools, args.runtime),
+        review,
     )
     final = adjudicate(grades, decisions, by_model=True)
     write_jsonl(args.out, final)
@@ -236,6 +258,7 @@ def main() -> None:
         return {"grade": grades[0], "blind": pending}
 
     identity = {
+        "grade_revision": 2,
         "tasks": file_digest(args.tasks),
         "runs": file_digest(args.runs),
         "pin": file_digest(args.runtime / "pin.json"),

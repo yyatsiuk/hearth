@@ -15,7 +15,7 @@ from urllib.parse import urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from evals.capability.capture_routes import Routes
-from evals.capability.network import Network, PoolError, Reject
+from evals.capability.network import Network, Page, PoolError, Reject
 from evals.capability.network_browser import browser_proxy
 from evals.neutral.sample import write_private
 from lxml import etree, html
@@ -46,10 +46,13 @@ def plain_text(body: bytes) -> str:
     return " ".join(tree.itertext())
 
 
-def webpage(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]:
+def webpage(
+    net: Network, url: str, *, refresh: bool = False, comparison: Page | None = None
+) -> dict[str, Any]:
     """Run Chromium in a fresh context and fetch the comparison HTML separately with curl."""
     net.rules.check(url)
-    path = net.root / "rendered" / hashlib.sha256(url.encode()).hexdigest()
+    folder = "browser-ua-rendered" if comparison else "rendered"
+    path = net.root / folder / hashlib.sha256(url.encode()).hexdigest()
     if refresh:
         path = net.root / "refreshed" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f") / path.name
     manifest = path.with_suffix(".json")
@@ -57,7 +60,7 @@ def webpage(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]:
         result: dict[str, Any] = json.loads(manifest.read_bytes())
         net.rules.check(result["url"])
         return result
-    initial = net.get(url, cache=not refresh)
+    initial = comparison or net.get(url, cache=not refresh)
     with browser_proxy(net.rules) as proxy, sync_playwright() as pw:
         # All browser connections are independent, logged out, and checked by the local proxy.
         browser = pw.chromium.launch(
