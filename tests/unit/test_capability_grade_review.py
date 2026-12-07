@@ -250,3 +250,19 @@ def test_official_page_answer_on_an_uncapturable_address_is_still_graded(tmp_pat
     # A transient capture failure stops grading so a resumed grade can capture the page.
     with pytest.raises(PoolError):
         grade_runs({task.id: task}, [run], graders, tmp_path, failed)
+
+
+def test_blind_queue_given_to_a_person_has_no_arm_task_or_votes(tmp_path: Path) -> None:
+    tasks = {t.id: t for t in (make_task(number=n) for n in (1, 2))}
+    runs = [
+        run_record(task, arm=arm, answer=f"ANSWER: a birch tree, said {arm}")
+        for task in tasks.values()
+        for arm in ("cc_hearth", "cc_builtin", "cx_builtin")
+    ]
+    pending, queue = grade_runs(tasks, runs, split_vote, tmp_path)
+    assert len(queue) == 6 and all(row["votes"] for row in pending)
+    allowed = {"review_id", "question", "gold", "locator", "accepted", "answer"}
+    assert all(set(case) == allowed for case in queue)
+    text = json.dumps(queue)
+    for hidden in ("cc_hearth", "cc_builtin", "cx_builtin", "A1-01", "INCORRECT", "votes"):
+        assert hidden not in text
