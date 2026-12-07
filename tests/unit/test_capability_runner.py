@@ -1,12 +1,14 @@
 import json
 import os
 from dataclasses import replace
+from pathlib import Path
 
 import evals.capability.isolation as isolated
 import pytest
 from evals.capability import runtime
 from evals.capability.commands import ARMS, Pins, command
-from evals.capability.inventory import MANIFEST, assert_catalog, codex_catalog
+from evals.capability.container_lease import LABEL
+from evals.capability.inventory import MANIFEST, READER_NAME, assert_catalog, codex_catalog
 from evals.capability.isolation import SONNET, Session
 from evals.capability.pilot import projection
 from evals.capability.runner import reserve
@@ -15,6 +17,42 @@ from evals.capability.steps import REQUEST_CAP
 from evals.capability.telemetry import claude
 
 PINS = Pins("example-model", "low", "sha256:" + "f" * 64)
+
+
+@pytest.mark.parametrize(
+    ("arm", "vendor", "mode"),
+    [
+        ("cx_builtin", "gpt", "live"),
+        ("cx_builtin", "gpt", "cached"),
+        ("cc_builtin", "claude", "live"),
+        ("cc_shell", "docker", "live"),
+    ],
+)
+def test_baseline_session_paths_are_neutral(tmp_path, monkeypatch, arm, vendor, mode):
+    bench = tmp_path / ".hearth-bench"
+    monkeypatch.setattr(isolated, "BENCH", bench)
+    monkeypatch.setattr(isolated, "OWNER", tmp_path)
+    auth = tmp_path / ".codex/auth.json"
+    auth.parent.mkdir()
+    auth.write_text(json.dumps({"auth_mode": "chatgpt", "tokens": {"refresh_token": "fixture"}}))
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fixture")
+    monkeypatch.setattr(
+        runtime.subprocess, "check_output", lambda *a, **kw: "unix:///tmp/test.sock"
+    )
+
+    with isolated.session(vendor) as s:
+        env = runtime.env_for(s, arm)
+        argv = command(arm, bench / "runtime", bench / "reader", replace(PINS, mode=mode), "read")
+        # Docker consumes the lease label key before starting Claude. Check its value too.
+        paths = [arg.removeprefix(f"{LABEL}=") for arg in argv]
+        paths.extend(v for k, v in env.items() if k != "CLAUDE_CODE_OAUTH_TOKEN")
+        paths.extend([str(s.cwd), str(Path(env["HOME"]).resolve())])
+        if vendor == "gpt":
+            # Codex resolves the symlink before listing its skill roots.
+            paths.extend(
+                [str(Path(env["CODEX_HOME"]).resolve()), str(isolated.login_state(tmp_path))]
+            )
+        assert not [p for p in paths if READER_NAME.search(p)]
 
 
 @pytest.mark.parametrize("arm", ARMS)

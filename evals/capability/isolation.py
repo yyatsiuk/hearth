@@ -128,7 +128,7 @@ def subscription(
     if login.expires_at > clock() + REFRESH_WINDOW:
         return login.token
 
-    lock_path = login_state(BENCH) / "claude.lock"
+    lock_path = login_state(OWNER) / "claude.lock"
     with os.fdopen(os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         login = _login(read_keychain)
@@ -168,8 +168,7 @@ def session(vendor: str) -> Iterator[Session]:
         (root / "tmp").mkdir()
         if vendor == "gpt":
             config = home / ".codex"
-            auth = OWNER / ".codex/auth.json"
-            stack.enter_context(codex_login(auth, BENCH, config))
+            stack.enter_context(codex_login(OWNER, config))
             env["CODEX_HOME"] = str(config)
         elif vendor == "claude":
             env.update(
