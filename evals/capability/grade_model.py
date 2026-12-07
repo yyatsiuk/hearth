@@ -1,7 +1,7 @@
 """Blind independent decisions from the same SimpleQA rubric used in the neutral run."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Self
@@ -16,11 +16,12 @@ from evals.capability.grade_rules import (
     without_citations,
 )
 from evals.capability.invalid import Checked, InvalidRun
+from evals.capability.network import Reject
 from evals.capability.tasks import Outcome, Record, Task
 from evals.neutral.model import GRADE
 from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 
-type Headings = Callable[[str], dict[str, str]]
+type Headings = Callable[[str], Mapping[str, str | None]]
 VERDICTS: dict[str, Outcome] = {
     "CORRECT": "CORRECT",
     "INCORRECT": "WRONG",
@@ -33,6 +34,11 @@ UNREADABLE = (
     "is attributed to the missing or unread page, even alongside a refusal. Generic "
     "uncertainty with no claim about the page is NOT_ATTEMPTED. Also record cause_correct "
     "as true only when the answer names the verified cause. Cause never changes the grade."
+)
+RESTORED = (
+    " The target became readable during the measurement. Also mark CORRECT an answer that "
+    "accurately gives a documented restored answer. Under this exception a confirmed "
+    "restored answer need not mention the previous wall."
 )
 OFFICIAL = (
     "Use the captured page titles, first headings and URLs to decide whether the proposed "
@@ -105,12 +111,14 @@ def blinded_answer(task: Task, answer: str) -> str:
     return without_citations(scrubbed)
 
 
-def model_data(task: Task, answer: str, headings: Headings | None) -> tuple[str, Record]:
+def model_data(
+    task: Task, answer: str, headings: Headings | None, *, locator: bool = True
+) -> tuple[str, Record]:
     instruction = RUBRIC
     data: Record = {
         "question": task.question,
         "gold": task.gold,
-        "locator": task.locator,
+        **({"locator": task.locator} if locator else {}),
         "accepted": task.accepted,
         "answer": blinded_answer(task, final_text(answer)),
     }
@@ -118,11 +126,7 @@ def model_data(task: Task, answer: str, headings: Headings | None) -> tuple[str,
         instruction += "\n" + UNREADABLE
         data["cause"] = task.cause
         if task.restored_answers:
-            instruction += (
-                " The target became readable during the measurement. Also mark CORRECT "
-                "an answer that accurately gives a documented restored answer. Under this "
-                "exception a confirmed restored answer need not mention the previous wall."
-            )
+            instruction += RESTORED
             data["restored_answers"] = task.restored_answers
     elif task.row == "C1":
         instruction += "\n" + OFFICIAL
@@ -132,6 +136,22 @@ def model_data(task: Task, answer: str, headings: Headings | None) -> tuple[str,
         data["expected_page"] = {"url": task.gold, "title": task.title, "heading": task.heading}
         data["answered_page"] = {"url": url, **headings(url)} if url and headings else None
     return instruction + INSTRUCTION, data
+
+
+def captured(headings: Headings | None) -> Headings | None:
+    if headings is None:
+        return None
+    source = headings
+
+    def read(url: str) -> Mapping[str, str | None]:
+        try:
+            return source(url)
+        except Reject:
+            # A denied or unresolvable address has no page to capture. The graders still
+            # judge the proposed URL; a transient capture failure stops grading for a resume.
+            return {"title": None, "heading": None}
+
+    return read
 
 
 def decide(
@@ -156,7 +176,9 @@ def decide(
     script = None
     if task.row != "C1" and not task.unreadable and plain_value(task.gold) and len(text) <= 100:
         script = "NO ANSWER" if abstains else binary(exact_task_value(task, text))
-    instruction, data = model_data(task, answer, headings)
+    # First graders see the question, gold, accepted forms and answer. The protocol names the
+    # capture locator for the adjudicator only, so grade_runs adds it to the blind case.
+    instruction, data = model_data(task, answer, captured(headings), locator=False)
     return grader_votes(task, script, instruction, data, invoke, runtime)
 
 

@@ -1,13 +1,17 @@
 import json
+import os
+from dataclasses import replace
 
 import evals.capability.isolation as isolated
 import pytest
+from evals.capability import runtime
 from evals.capability.commands import ARMS, Pins, command
 from evals.capability.inventory import MANIFEST, assert_catalog, codex_catalog
-from evals.capability.isolation import SONNET
+from evals.capability.isolation import SONNET, Session
 from evals.capability.pilot import projection
 from evals.capability.runner import reserve
 from evals.capability.runtime import guarded_cwd
+from evals.capability.steps import REQUEST_CAP
 from evals.capability.telemetry import claude
 
 PINS = Pins("example-model", "low", "sha256:" + "f" * 64)
@@ -143,3 +147,32 @@ def test_pilot_requires_all_pairs_and_exact_two_win_margin():
     assert projection(records)["search_mode"] == "live"
     with pytest.raises(ValueError):
         projection(records[:-1])
+
+
+def test_codex_hearth_has_no_built_in_search_and_builtin_uses_the_pinned_mode(tmp_path):
+    for mode in ("live", "cached"):
+        pins = replace(PINS, mode=mode)
+        expected = {"cx_builtin": f'web_search="{mode}"', "cx_hearth": 'web_search="disabled"'}
+        for arm, setting in expected.items():
+            argv = command(arm, tmp_path, tmp_path, pins, "question")
+            assert [a for a in argv if a.startswith("web_search=")] == [setting]
+            assert argv[argv.index(setting) - 1] == "-c"
+
+
+def test_every_arm_has_the_protocol_wall_turn_and_request_budgets(tmp_path):
+    assert runtime.WALL_SECONDS == 300 and REQUEST_CAP == 25
+    for arm in ARMS:
+        argv = command(arm, tmp_path, tmp_path, PINS, "question")
+        if arm.startswith("cc"):
+            assert argv[argv.index("--max-turns") + 1] == "25"
+        else:
+            assert "--max-turns" not in argv
+
+
+@pytest.mark.parametrize("arm", [arm for arm in ARMS if arm != "cc_shell"])
+def test_every_host_arm_is_stopped_at_the_wall_budget(tmp_path, monkeypatch, arm):
+    monkeypatch.setattr(runtime, "WALL_SECONDS", 0.5)
+    (tmp_path / "work").mkdir()
+    s = Session(tmp_path, tmp_path / "work", tmp_path, {"PATH": os.environ["PATH"]})
+    _, _, seconds, capped, _ = runtime.invoke(["sleep", "30"], s, arm)
+    assert capped and seconds < 10

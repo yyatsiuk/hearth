@@ -56,6 +56,11 @@ class HumanVote(BaseModel):
     cause_correct: bool | None = None
 
 
+def blind_order(queue: list[Record]) -> list[Record]:
+    """Shuffle once: review IDs are random, so a resumed grade rewrites the same queue."""
+    return sorted(queue, key=lambda case: case["review_id"])
+
+
 def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
     seen: set[tuple[str, str, int]] = set()
     for run in runs:
@@ -132,14 +137,13 @@ def grade_runs(
             grade["pending_failure"] = {
                 outcome: failure_tag(run, outcome, signals) for outcome in ("WRONG", "NO ANSWER")
             }
-            case = {"review_id": review_id, **(verdict.evidence or {})}
+            case = {"review_id": review_id, **(verdict.evidence or {}), "locator": task.locator}
             grade["blind_sha256"] = digest(case)
             queue.append(case)
         else:
             grade["failure_tag"] = failure_tag(run, verdict.outcome, signals)
         grades.append(grade)
-    secrets.SystemRandom().shuffle(queue)
-    return grades, queue
+    return grades, blind_order(queue)
 
 
 def adjudicate(
@@ -264,7 +268,7 @@ def main() -> None:
         return {"grade": grades[0], "blind": pending}
 
     identity = {
-        "grade_revision": 3,
+        "grade_revision": 4,
         "tasks": file_digest(args.tasks),
         "runs": file_digest(args.runs),
         "pin": file_digest(args.runtime / "pin.json"),
@@ -274,16 +278,23 @@ def main() -> None:
     }
     rows = completed(args.runtime, args.out, identity, runs, measure)
     results = [row["grade"] for row in rows]
-    queue = [review for row in rows for review in row["blind"]]
-    secrets.SystemRandom().shuffle(queue)
+    queue = blind_order([review for row in rows for review in row["blind"]])
     write_jsonl(args.queue, queue)
     write_jsonl(args.out, results)
     print(json.dumps(agreement(results)))
 
 
+def _agree(first: Record, second: Record) -> bool:
+    # A cause disagreement goes to the blind queue, so it is a disagreement here too.
+    return (first["grade"], first.get("cause_correct")) == (
+        second["grade"],
+        second.get("cause_correct"),
+    )
+
+
 def agreement(grades: list[Record]) -> dict[str, int | float | None]:
     paired = [g["votes"] for g in grades if len(g["votes"]) == 2]
-    n_agree = sum(v[0]["grade"] == v[1]["grade"] for v in paired)
+    n_agree = sum(_agree(*v) for v in paired)
     return {
         "model_pairs": len(paired),
         "model_pairs_agree": n_agree,

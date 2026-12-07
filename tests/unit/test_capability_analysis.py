@@ -34,13 +34,21 @@ def test_an_empty_pair_has_no_rate() -> None:
         row_words(Pair(both=0, left=0, right=0, neither=0))
 
 
+TYPES = {"plain HTML": 90, "PDF": 10}
+
+
 def test_primary_claim_requires_a_stable_direction_and_is_symmetric() -> None:
     lead = Pair(20, 15, 3, 62)
     loss = Pair(20, 3, 15, 62)
-    assert "more with hearth" in primary_words(lead, (0, 4))
-    assert "level" in primary_words(lead, (4, -1))
-    assert "built-in tools answered more" in primary_words(loss, (-4, -2))
-    unstable_loss = primary_words(loss, (2, -2))
+    assert "more with hearth" in primary_words(lead, (0, 4), page_types=TYPES)
+    assert "level" in primary_words(lead, (4, -1), page_types=TYPES)
+    assert "built-in tools answered more" in primary_words(loss, (-4, -2), page_types=TYPES)
+    assert "Page types" not in primary_words(lead, (0, 4), page_types=TYPES)
+    level = primary_words(Pair(20, 5, 4, 71), (0, 0), page_types=TYPES)
+    assert level.endswith(
+        "Page types among the 100 pages, which can carry several: PDF 10, plain HTML 90."
+    )
+    unstable_loss = primary_words(loss, (2, -2), page_types=TYPES)
     assert "built-in tools answered more (35, hearth 23)" in unstable_loss
     assert "level across passes" in unstable_loss
     assert "at most two" in row_words(Pair(2, 6, 0, 2))
@@ -241,3 +249,65 @@ def test_cli_reads_pins_journals_and_publishes_paired_adjudication_sensitivity(
         (1, 2),
     ]
     assert len(tables["Blind model adjudications"]) == 1
+
+
+def test_reported_grader_agreement_counts_cause_disagreements(tmp_path: Path) -> None:
+    tasks, runs, grades = invented_files(tmp_path)
+    records = read_jsonl(grades)
+    missing = next(r for r in records if r["id"] == "C2-01" and r["arm"] == "cc_hearth")
+    missing["votes"] = [
+        {"grade": "CORRECT", "cause_correct": True},
+        {"grade": "CORRECT", "cause_correct": False},
+    ]
+    missing["model_decision"] = {
+        "vendor": "claude",
+        "model": "invented-judge",
+        "reason": "Reports the missing page.",
+        "outcome": "CORRECT",
+    }
+    write_jsonl(grades, records)
+    out = tmp_path / "report"
+    analyze(
+        tasks,
+        runs,
+        grades,
+        out,
+        tmp_path / "pin.json",
+        [tmp_path / "invalid-runs.jsonl"],
+        fixture=True,
+    )
+    summary = json.loads((out / "summary.json").read_text())
+    (agreement,) = summary["tables"]["Grader agreement across all passes"]
+    assert (agreement["model_pairs"], agreement["agreed"]) == (1, 0)
+
+
+def test_human_adjudications_publish_their_reason(tmp_path: Path) -> None:
+    tasks, runs, grades = invented_files(tmp_path)
+    records = read_jsonl(grades)
+    reviewed = next(r for r in records if r["id"] == "A1-01" and r["arm"] == "cc_hearth")
+    reviewed["human_decision"] = {
+        "outcome": "CORRECT",
+        "reason": "The answer names the triangle.",
+        "cause_correct": None,
+    }
+    write_jsonl(grades, records)
+    out = tmp_path / "report"
+    invalid = [tmp_path / "invalid-runs.jsonl"]
+    analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
+    tables = json.loads((out / "summary.json").read_text())["tables"]
+    (human,) = tables["Human adjudications"]
+    assert human["reason"] == "The answer names the triangle."
+    del reviewed["human_decision"]["reason"]
+    write_jsonl(grades, records)
+    with pytest.raises(ValueError, match="invalid Grade"):
+        analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
+
+
+def test_level_primary_result_gives_page_type_prevalence(tmp_path: Path) -> None:
+    tasks, runs, grades = invented_files(tmp_path)
+    out = tmp_path / "report"
+    invalid = [tmp_path / "invalid-runs.jsonl"]
+    analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
+    primary = json.loads((out / "summary.json").read_text())["report_wording"][0]
+    assert primary.startswith("On random pages the two were level (2 and 2 of 2, hearth first).")
+    assert "plain HTML 2" in primary

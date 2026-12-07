@@ -33,6 +33,8 @@ from evals.capability.isolation import (
 )
 from evals.capability.steps import REQUEST_CAP, request_steps
 
+WALL_SECONDS = 300  # The protocol's wall budget for every arm's run.
+
 
 def guarded_cwd(cwd: Path) -> None:
     if any(cwd.iterdir()) or cwd.is_relative_to(OWNER / "src") or cwd.is_relative_to(REPO):
@@ -105,7 +107,7 @@ def invoke(
                     break
                 except subprocess.TimeoutExpired:
                     incoming = None
-                    if time.monotonic() - start >= 300 or limit_reached(s.root / "trace"):
+                    if time.monotonic() - start >= WALL_SECONDS or limit_reached(s.root / "trace"):
                         capped = True
                         os.killpg(proc.pid, signal.SIGKILL)
                         out, err = proc.communicate()

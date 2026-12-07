@@ -140,16 +140,21 @@ class Run(Keyed):
 
 class GraderVote(Record):
     grade: Literal["CORRECT", "INCORRECT", "NOT_ATTEMPTED"]
+    cause_correct: bool | None = None
+
+    def agrees(self, other: "GraderVote") -> bool:
+        # A cause disagreement goes to the blind queue, so it is a disagreement here too.
+        return (self.grade, self.cause_correct) == (other.grade, other.cause_correct)
 
 
 class HumanDecision(Record):
     outcome: Outcome
+    reason: str = Field(min_length=1)
 
 
 class ModelDecision(HumanDecision):
     vendor: str = Field(min_length=1)
     model: str = Field(min_length=1)
-    reason: str = Field(min_length=1)
 
 
 class Grade(Keyed):
