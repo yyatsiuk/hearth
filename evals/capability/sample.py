@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 
 from evals.capability.authors import prepare as write_task
 from evals.capability.capture_manual import UNAVAILABLE
-from evals.capability.network import PoolError, Reject
+from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
+from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.overlap import key
 from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate
@@ -78,8 +79,13 @@ def draw(  # noqa: PLR0912, PLR0915
     log: Callable[[Data], None],
     *,
     restored: list[Data] | None = None,
+    pauses: DownloadPauses | None = None,
 ) -> list[Data]:
-    """A journal can resume an interrupted draw with previously checked tasks and rejections."""
+    """A journal can resume an interrupted draw with previously checked tasks and rejections.
+
+    `pauses` records each pause for a candidate's own failed download and rejects a candidate
+    whose download keeps failing (draw_pauses.py); without it every such failure pauses.
+    """
     streams: dict[tuple[str, str], Iterator[Candidate]] = {}
     history = iter(restored or [])
     seen: set[bytes] = set()
@@ -116,9 +122,14 @@ def draw(  # noqa: PLR0912, PLR0915
                             )
                         source.check(candidate.url)
                         event["source_url"] = candidate.url
-                        url, evidence = source.capture(
-                            row, n, candidate, _rng(seed, row, n, attempt, "capture")
-                        )
+                        try:
+                            url, evidence = source.capture(
+                                row, n, candidate, _rng(seed, row, n, attempt, "capture")
+                            )
+                        except DownloadFailed as failure:
+                            if pauses is None or not pauses.exhausted(event, str(failure)):
+                                raise
+                            raise Reject(KEPT_FAILING) from failure
                         for field in ("plain_status", "github_homepage_fallback"):
                             if field in evidence:
                                 event[field] = evidence[field]
@@ -220,6 +231,7 @@ def main() -> None:
         partial(write_task, runtime=args.runtime, headings=source.headings),
         record,
         restored=prior.copy(),
+        pauses=DownloadPauses(private / "draw-pauses.jsonl"),
     )
     args.out.mkdir(parents=True, exist_ok=True)
     entries = [{k: v for k, v in e.items() if k != "task"} for e in prior]

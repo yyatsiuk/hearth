@@ -54,6 +54,11 @@ class QuotaError(PoolError):
     """The request host asked the run to pause."""
 
 
+class DownloadFailed(PoolError):
+    """A transfer failed, timed out or met a server error. It may recover, so the draw pauses;
+    a candidate whose own download keeps failing is rejected after a bounded wait (sample.py)."""
+
+
 @dataclass(frozen=True)
 class Page:
     url: str
@@ -477,12 +482,13 @@ class Network:
             if proc.returncode == 63:
                 raise Reject("file too large")
             if proc.returncode:
-                raise PoolError("HTTP transfer failed; retry with the same seed")
+                # Any curl failure, its timeout (exit 28) included.
+                raise DownloadFailed("HTTP transfer failed; pause and retry with the same seed")
             status = int(proc.stdout)
             if status == 429:
                 raise QuotaError("HTTP 429; pause before resuming the same draw")
             if status >= 500:
-                raise PoolError(f"HTTP {status}; pause and retry with the same seed")
+                raise DownloadFailed(f"HTTP {status}; pause and retry with the same seed")
             headers = {
                 k.lower(): v.strip()
                 for line in head.read_text("latin1").splitlines()

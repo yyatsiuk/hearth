@@ -1,0 +1,44 @@
+"""Pauses for a candidate's own failed download, kept privately beside the draw journal.
+
+The journal holds one record per attempt and its replay refuses any other record, so each pause
+is written to `draw-pauses.jsonl` next to it instead. A 5xx, a timeout or a failed transfer may
+recover, so the draw pauses and resumes with the same seed; a file that keeps failing would
+otherwise halt the whole draw. Once one candidate has paused this way on at least four attempts
+spanning at least 30 minutes, the draw rejects it. Quota, rate-limit, bot-check and vendor pauses
+raise other errors and are never recorded here.
+"""
+
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from evals.capability.network import Clock, utc_now
+from evals.neutral.sample import write_private
+
+KEPT_FAILING = "download kept failing for 30 minutes"
+LEAST_PAUSES = 4
+LEAST_SPAN = timedelta(minutes=30)
+# A candidate is its place in the seeded draw and the URL drawn there.
+IDENTITY = ("row", "ordinal", "attempt", "pool", "source_url")
+
+
+class DownloadPauses:
+    def __init__(self, path: Path, clock: Clock = utc_now) -> None:
+        self.path = path
+        self.clock = clock
+        lines = path.read_bytes().splitlines() if path.exists() else []
+        self.records: list[dict[str, Any]] = [json.loads(line) for line in lines]
+
+    def exhausted(self, event: dict[str, Any], reason: str) -> bool:
+        """Record this pause; true once the candidate's pauses reach the rejection rule."""
+        candidate = {k: event.get(k) for k in IDENTITY}
+        record = candidate | {"at": self.clock().isoformat(), "reason": reason}
+        self.records = [*self.records, record]
+        write_private(self.path, b"".join(json.dumps(r).encode() + b"\n" for r in self.records))
+        times = [
+            datetime.fromisoformat(r["at"])
+            for r in self.records
+            if all(r.get(k) == v for k, v in candidate.items())
+        ]
+        return len(times) >= LEAST_PAUSES and max(times) - min(times) >= LEAST_SPAN
