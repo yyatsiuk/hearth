@@ -112,21 +112,21 @@ def before_next_article(body: str) -> str:
     return body
 
 
-def printed_article(markdown: str, query: str, number: str) -> str:
+def printed_article(markdown: str, query: str, number: str) -> tuple[int, int] | None:
     """A plain label owns subordinate headings until the next article or enclosing section."""
     labels = list(_labels(markdown))
     if len({label.number for label in labels if label.number is not None}) < 2:
-        return ""
+        return None
     matches = [i for i, label in enumerate(labels) if label.number == number and not label.level]
     # Parallel Japanese editions can print both 條 and 条. Only select a unique edition.
     if len(matches) > 1 and query.strip().endswith(("条", "條")):
         matches = [i for i in matches if query.strip()[-1] in labels[i].text.split()[0]]
     if len(matches) != 1:
-        return ""
+        return None
     i = matches[0]
     level = next((mark.level for mark in reversed(labels[:i]) if mark.level), 1)
     end = next(
         (m.start for m in labels[i + 1 :] if m.number or m.level <= level),
         len(markdown),
     )
-    return markdown[labels[i].start : end].rstrip()
+    return labels[i].start, end

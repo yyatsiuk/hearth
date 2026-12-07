@@ -1,6 +1,7 @@
 """Select a numbered provision by its printed heading, never a citation in prose."""
 
 import re
+from dataclasses import replace
 
 from hearth.answers.passages.article import article_id, before_next_article, printed_article
 from hearth.answers.passages.blocks import blocks
@@ -48,7 +49,7 @@ def provision(markdown: str, query: str, limit: int) -> Selection | None:
         and not full_requested()
         and (body := _leading_regulation(markdown, outline, wanted[1]))
     ):
-        return _selection(body, markdown, limit)
+        return _selection(body, markdown, limit, 0)
     matches: list[tuple[tuple[bool, bool, bool], Section]] = []
     provisions = 0
     for section in outline:
@@ -73,9 +74,10 @@ def provision(markdown: str, query: str, limit: int) -> Selection | None:
     if (
         not matches
         and wanted[0] == "article"
-        and (body := printed_article(markdown, query, wanted[1]))
+        and (span := printed_article(markdown, query, wanted[1]))
     ):
-        return _selection(body, markdown, limit)
+        start, end = span
+        return _selection(markdown[start:end].rstrip(), markdown, limit, start)
     if not matches or (not wanted[0] and provisions != 1):
         return None
     best = max(score for score, _ in matches)
@@ -92,12 +94,12 @@ def provision(markdown: str, query: str, limit: int) -> Selection | None:
         tail = body[nav.start() :].split("\n\n")
         if all(("](" in p or p.startswith("©")) and not _SUBSECTION.match(p) for p in tail):
             body = body[: nav.start()].rstrip()
-    return _selection(body, markdown, limit)
+    return _selection(body, markdown, limit, section.start)
 
 
-def _selection(body: str, markdown: str, limit: int) -> Selection:
+def _selection(body: str, markdown: str, limit: int, start: int) -> Selection:
     text = body if len(body) <= limit else page_start(body, blocks(body, limit), limit)[0]
-    visible = blocks(text, limit)
+    visible = tuple(replace(b, start=start + b.start) for b in blocks(text, limit))
     result = Excerpt(
         text, True, word_count(text), word_count(markdown), (), clipped=len(text) < len(body)
     )

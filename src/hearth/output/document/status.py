@@ -3,16 +3,19 @@
 import re
 from datetime import UTC, datetime
 
+from hearth.answers.passages.counts import visible_text
 from hearth.engine.archive.wayback import snapshot_of
 from hearth.models import Document
 from hearth.output.document.notes import _fresh
 from hearth.output.reply_text import _line
 from hearth.output.untrusted_line import untrusted_line
 from hearth.output.warning_text import (
+    ABSTRACT_PREVIEW,
     explanation,
     marked_incomplete,
 )
 from hearth.policy.host_pause import RATE_LIMIT_STEP, reported_pause
+from hearth.reading.continuation import full_requested
 from hearth.reading.steps import time_line
 from hearth.reading.timing import render_step
 from hearth.tools.caller import command, sizing, words
@@ -162,3 +165,57 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")
     return result
+
+
+# A query may return every word acquired from an incomplete source.
+_PARTIAL_READ = frozenset(
+    {
+        ABSTRACT_PREVIEW,
+        "possible_paywall",
+        "pdf_partial",
+        "pdf_time_limit",
+        "pdf_pages_without_text",
+        "incomplete_comments",
+        "virtualized_content_limit",
+        "connected_browser_incomplete",
+        "connected_subscription_preview",
+        "board_list_not_read",
+        "no_transcript",
+    }
+)
+
+
+def _matched_reason(markdown: str, query: str, limit: int, subject: str) -> str:
+    # A posting's pay block can answer "salary" even when the block exceeds the budget.
+    if len(markdown) > limit:
+        return "No single passage stood out."
+    # Raw HTML can hide text. Keep query punctuation literal (C# is different from C).
+    if "<" not in markdown:
+        words = query.lower().split()
+        printed = {word.rstrip(".,;:!?") for word in visible_text(markdown).lower().split()}
+        if words and printed.issuperset(words):
+            where = "on" if subject == "page" else "in"
+            return f"The query's words appear {where} the {subject}, which fits the passage budget."
+    return f"No passage stood out, and the {subject} fits the passage budget."
+
+
+def _whole_read_line(
+    doc: Document, section: str | None, total: int, copy: str, why: str, query: str, limit: int
+) -> str:
+    target = "the whole section" if section else "the whole document"
+    subject = "section" if section else "page"
+    if doc.content_type == "office" and doc.markdown.startswith("## Sheet: "):
+        if not section and "the rest of the sheet is not included." in doc.markdown:
+            target = "the whole spreadsheet preview"
+        if not why:
+            why = "This format has no passages."
+    elif marked_incomplete(doc) or _PARTIAL_READ.intersection(doc.diagnostics.warnings):
+        target = "all the text read in this section" if section else "all the text read"
+        subject = "text read"
+    if not why:
+        why = (
+            "The full view was requested."
+            if full_requested()
+            else _matched_reason(doc.markdown, query, limit, subject)
+        )
+    return f"Showing {target} ({total:,} words){copy}. {why}"

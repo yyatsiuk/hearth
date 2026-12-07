@@ -85,8 +85,9 @@ def broad_context(wide: Selection, query: str, limit: int) -> Selection | None:
     if not page or wide.earlier or wide.excerpt.omitted_rows or wide.excerpt.omitted_items:
         return None
     # Related word forms can share their first five letters even when exact matches are scarce.
+    # Short terms (e.g. Go) match a complete word, without stemming.
     plain = " ".join(_WORD.findall(text_read(query).casefold()))
-    roots = {w[:5] for w in lexical_matcher(plain)(plain).terms if len(w) >= 4}
+    roots = {w[:5] for w in lexical_matcher(plain)(plain).terms if len(w) >= 2}
     hits = [{w[:5] for w in _WORD.findall(text_read(b.text).casefold())} & roots for b in page]
     counts = Counter(w for hit in hits for w in hit)
     weights = {w: math.log((1 + len(page)) / (1 + count)) for w, count in counts.items()}
@@ -96,6 +97,8 @@ def broad_context(wide: Selection, query: str, limit: int) -> Selection | None:
     ]
     leads: dict[tuple[Heading, ...], int] = {}
     for i, block in enumerate(page):
+        if scores[i] <= 0:
+            continue
         if block.kind == "prose" and block.words >= 4 and not block.text.startswith(("[", "<!--")):
             leads.setdefault(block.path, i)
     budget = Budget(page, limit)
@@ -110,7 +113,9 @@ def broad_context(wide: Selection, query: str, limit: int) -> Selection | None:
             budget.add(i)
     reserved = set(budget.chosen)
     for i in ranked:
-        if page[i].text and i not in reserved:
+        if scores[i] <= 0:
+            break
+        if i not in reserved:
             budget.add(i)
     if not budget.chosen:
         return None

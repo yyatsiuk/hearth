@@ -29,7 +29,7 @@ from hearth.answers.passages.literal import (
 from hearth.answers.passages.more import other_named_matches, remaining_selectors, supplement
 from hearth.answers.passages.named_section import named_section
 from hearth.answers.passages.numbered_heading import scoped_release
-from hearth.answers.passages.page_map import asks_for_images, without_image_lines
+from hearth.answers.passages.page_map import MAP_CHARS, asks_for_images, without_image_lines
 from hearth.answers.passages.place_facts import first_place, place_facts
 from hearth.answers.passages.posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.answers.passages.preformatted import prepare_preformatted
@@ -93,6 +93,7 @@ def selection(
     *,
     names: dict[int, str] | None = None,
     seen: History | None = None,
+    use_miss_budget: bool = False,
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
@@ -102,6 +103,22 @@ def selection(
         markdown, query, max_chars, names, seen
     )
     chosen = _recover_printed_value(chosen, markdown, query, max_chars, names, seen, asked)
+    if (
+        use_miss_budget
+        and max_chars > MAP_CHARS
+        and not chosen.excerpt.matched
+        and chosen.excerpt.next_offset is not None
+    ):
+        # A caller-sized index or opening may use all the room left for this page.
+        chosen = unmatched(
+            markdown,
+            blocks(markdown, max_chars),
+            chosen.excerpt.total_words,
+            max_chars,
+            seen,
+            whole=False,
+            preview_chars=max_chars,
+        )
     if note:
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
     notice = leading_notice(markdown)
@@ -176,6 +193,11 @@ def _question_passages(
     return chosen, asked, query, note
 
 
+def _document_positions(parts: tuple[Block, ...], start: int) -> tuple[Block, ...]:
+    """Source character positions for passages selected after a leading facts block."""
+    return tuple(replace(part, start=start + part.start) for part in parts)
+
+
 def _with_product_facts(
     markdown: str,
     query: str,
@@ -187,7 +209,7 @@ def _with_product_facts(
     if not (facts := product_facts(markdown)):
         return None
     page = blocks(facts.rest, max_chars)
-    answer = product_detail(page, query)
+    answer = _document_positions(product_detail(page, query), len(markdown) - len(facts.rest))
     if len(markdown) <= max_chars:
         return (
             _focused_selection(answer, seen, word_count(markdown), limit=max_chars)
@@ -255,10 +277,10 @@ def _led(
         return None
     names = remaining_selectors(markdown, rest, names)
     chosen = _selection(rest, query, room, names=names, seen=seen)
+    start = len(markdown) - len(rest)
+    chosen = replace(chosen, visible=_document_positions(chosen.visible, start))
     if chosen.excerpt.next_offset:
-        offset = (
-            len(markdown) - len(rest) + chosen.excerpt.next_offset if markdown.endswith(rest) else 0
-        )
+        offset = start + chosen.excerpt.next_offset
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, next_offset=offset))
     return _with_lead(block, markdown, chosen)
 

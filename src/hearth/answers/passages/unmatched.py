@@ -89,12 +89,13 @@ def unmatched(
     seen: History | None,
     *,
     whole: bool = True,
+    preview_chars: int = MAP_CHARS,
 ) -> Selection:
     """A short map of the page, or its start when it has fewer than two headings."""
     if whole and len(markdown) <= max_chars:
         page, copies = previously_shown(original, seen)
         return unseen_selection(Excerpt(markdown, False, total, total, ()), page, copies, max_chars)
-    limit = min(MAP_CHARS, max_chars)
+    limit = min(preview_chars, max_chars)
     if outline := page_map(original, limit):
         shown = word_count(outline)
         clipped = shown == total and outline.split() != markdown.split()
