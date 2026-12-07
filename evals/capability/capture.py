@@ -233,7 +233,9 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
                     "/youtubei/v1/"
                 ):
                     raise Reject("unsupported video request")
-                page = net.post_player(req.url, req.data, player_headers(req.headers))
+                page = net.post_player(
+                    req.url, req.data, player_headers(req.headers), cache=not refresh
+                )
             else:
                 page = net.get(req.url, cache=not refresh)
             return request_mod.Response(io.BytesIO(page.body), page.url, page.headers, page.status)
@@ -244,8 +246,9 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
         if source.hostname == "youtu.be"
         else url
     )
-    # The watch page is cached, so a reply that pauses the draw must not be: a resumed draw
-    # would replay the same bot check forever. A rejected video keeps its replies.
+    # The watch page and the player reply are cached, so a reply that pauses the draw must not
+    # be: a resumed draw would replay the same bot check forever. A rejected video keeps its
+    # replies, and a successful read keeps them so a resume reads the same captions.
     with (
         net.held(),
         CaptionsOnly(

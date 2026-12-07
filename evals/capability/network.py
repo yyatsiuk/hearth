@@ -193,6 +193,35 @@ def fetched_at(record: list[Any], meta: Path) -> datetime:
     return datetime.fromisoformat(record[2]) if len(record) > 2 else modified(meta)
 
 
+def player_entry(url: str, data: bytes) -> str | None:
+    """The cache entry of a YouTube API request: only the parts that identify one video's reply.
+
+    yt-dlp 2026.11.23 builds the body in _video.py (_extract_player_response) from the client's
+    ytcfg context (_base.py _extract_context). The video ID, the client's name, version and
+    language and the client's player params are the same in every session. The rest varies:
+    visitorData and the other ytcfg context (configInfo, remoteHost, deviceExperimentId,
+    rolloutToken), the player build's signatureTimestamp, encryptedHostFlags, a poToken, and
+    the X-Goog-Visitor-Id header. A body that names no video is never cached.
+    """
+    try:
+        body = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or not isinstance(body.get("videoId"), str):
+        return None
+    context = body.get("context")
+    client = context.get("client") if isinstance(context, dict) else None
+    client = client if isinstance(client, dict) else {}
+    parts = urlsplit(url)
+    stable = {
+        "endpoint": f"{parts.scheme}://{parts.hostname}{parts.path}",
+        "video": body["videoId"],
+        "params": body.get("params"),
+        "client": [client.get(k) for k in ("clientName", "clientVersion", "hl")],
+    }
+    return json.dumps(stable, sort_keys=True)
+
+
 def redirected(page: Page) -> bool:
     return page.status in (301, 302, 303, 307, 308) and "location" in page.headers
 
@@ -365,9 +394,24 @@ class Network:
             return output
         raise Reject("redirect loop")
 
-    def post_player(self, url: str, data: bytes, headers: dict[str, str] | None = None) -> Page:
+    def post_player(
+        self, url: str, data: bytes, headers: dict[str, str] | None = None, *, cache: bool = True
+    ) -> Page:
+        """A YouTube API reply, cached like the watch page so a resumed draw replays it.
+
+        Call inside held(): a reply that pauses the draw (a bot check, a rate limit) must never
+        be cached, or every resume would replay it. A recheck passes cache=False.
+        """
+        host = self.rules.check(url)
+        entry = player_entry(url, data) if cache else None
+        path = self.root / "player" / hashlib.sha256((entry or "").encode()).hexdigest()
+        meta = path.with_suffix(".json")
+        if entry is not None and meta.is_file():
+            return self._cached(url, path, meta, None)
         fetched = self.clock()
-        page = self._curl(url, self.rules.check(url), 15_000_000, data, headers=headers)
+        page = self._curl(url, host, 15_000_000, data, headers=headers)
+        if entry is not None:
+            self._store(path, meta, page, fetched)
         self.saw(fetched)
         return page
 
