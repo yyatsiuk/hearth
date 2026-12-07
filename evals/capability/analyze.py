@@ -13,6 +13,7 @@ from evals.capability.analyze_stats import (
     codex_words,
     compare,
     costs,
+    page_type_counts,
     primary_words,
     row_words,
     shell_words,
@@ -138,12 +139,7 @@ def diagnostics(first: list[Trial]) -> dict[str, Table]:
     failures = Counter(
         (t.run.arm, t.grade.failure_tag or "unclassified") for t in first if not t.correct
     )
-    tags = Counter(
-        tag
-        for t in group(first, "A")
-        if t.run.arm == "cc_hearth"
-        for tag in (set(t.task.page_types) or {"unclassified"})
-    )
+    tags = page_type_counts(first)
     data = {
         "Failure tags": [
             {"arm": arm, "failure": tag, "tasks": n} for (arm, tag), n in sorted(failures.items())
@@ -200,7 +196,7 @@ def make_report(
         compare(a, *CODEX),
     )
     words = [
-        primary_words(primary, repeat_diffs),
+        primary_words(primary, repeat_diffs, page_types=page_type_counts(first)),
         codex_words(cx_a),
         shell_words(shell),
         wrong_words(wrong),

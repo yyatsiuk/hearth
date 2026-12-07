@@ -1,7 +1,7 @@
 """Paired counts, uncertainty and predeclared wording for the capability run."""
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import sqrt
 from statistics import mean, median
@@ -66,12 +66,29 @@ def row_words(pair: Pair) -> str:
     return f"{words} ({pair.counts})."
 
 
-def primary_words(pair: Pair, repeat_differences: tuple[int, int]) -> str:
+def page_type_counts(trials: list[Trial]) -> Counter[str]:
+    """Page-type tags of the random pages, counted once per task through one arm."""
+    return Counter(
+        tag
+        for t in trials
+        if t.task.row.startswith("A") and t.run.arm == "cc_hearth"
+        for tag in (set(t.task.page_types) or {"unclassified"})
+    )
+
+
+def primary_words(
+    pair: Pair, repeat_differences: tuple[int, int], *, page_types: Mapping[str, int]
+) -> str:
     reversed_direction = any(d * pair.difference < 0 for d in repeat_differences)
     h, b = pair.both + pair.left, pair.both + pair.right
     sample = f"{pair.n} pages drawn from Python package documentation and Hacker News links"
     if pair.p >= 0.05:
-        result = f"On random pages the two were level ({pair.counts}, hearth first)."
+        # The protocol's level wording also gives page-type prevalence in this sample.
+        prevalence = ", ".join(f"{tag} {n}" for tag, n in sorted(page_types.items()))
+        result = (
+            f"On random pages the two were level ({pair.counts}, hearth first)."
+            f" Page types among the {pair.n} pages, which can carry several: {prevalence}."
+        )
     elif pair.left < pair.right:
         result = f"On {sample}, Claude Code's built-in tools answered more ({b}, hearth {h})."
     else:
