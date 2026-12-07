@@ -201,11 +201,28 @@ class Index:
         ]
 
     def arxiv(self) -> list[Candidate]:
-        start = (self.day - timedelta(days=30)).strftime("%Y%m%d0000")
-        end = self.instant.strftime("%Y%m%d%H%M")
+        # The API answers HTTP 500 for any page starting at 10,000 or later (checked 2026-12-07:
+        # start=9000 gave 200, start=10000 gave 500 on a 38,878-paper month), so list the
+        # 30-day frame one day at a time; a day holds a few thousand submissions.
+        first = self.day - timedelta(days=30)
+        result: list[Candidate] = []
+        for n in range((self.day - first).days + 1):
+            day = first + timedelta(days=n)
+            start = day.strftime("%Y%m%d0000")
+            end = (
+                self.instant.strftime("%Y%m%d%H%M")
+                if day == self.day
+                else day.strftime("%Y%m%d2359")
+            )
+            result.extend(self._arxiv_window(start, end))
+        return result
+
+    def _arxiv_window(self, start: str, end: str) -> list[Candidate]:
         result: list[Candidate] = []
         offset = 0
         while True:
+            if offset >= 10_000:
+                raise PoolError("arXiv day window exceeds the API's paging limit")
             query = urlencode(
                 {
                     "search_query": f"submittedDate:[{start} TO {end}]",
