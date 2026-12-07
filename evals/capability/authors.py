@@ -15,7 +15,7 @@ from evals.capability.grade_rules import (
     final_text,
 )
 from evals.capability.invalid import Checked, InvalidRun
-from evals.capability.network import Reject
+from evals.capability.network import PoolError, Reject
 from evals.capability.tasks import Invoke, Record, ShortText, Task
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -288,4 +288,12 @@ def prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampl
             row, ordinal, url, evidence, rng, invoke=invoke, runtime=runtime, headings=headings
         )
     except InvalidRun as error:
+        if error.cause == "vendor" or error.step == "disk":
+            # A vendor limit, login, server error or full disk says nothing about the page.
+            # Rejecting it dropped seven qualified RFCs on a GPT rate limit (2026-12-07); stop
+            # instead, and the resumed draw tries the same candidate again. Reply and isolation
+            # failures can come from the page's text, so they still reject the candidate.
+            raise PoolError(
+                f"authoring call failed ({error}); pause before resuming the same draw"
+            ) from error
         raise Reject(f"invalid authoring call: {error}") from error
