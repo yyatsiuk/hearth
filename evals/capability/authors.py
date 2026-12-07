@@ -1,0 +1,239 @@
+"""Turn a sampler's independently chosen source block into a checked, screened public task."""
+
+import json
+import random
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+from evals.capability.grade_model import Headings, Vote, model_data
+from evals.capability.grade_rules import code_hashes, exact_code, exact_url, exact_value, final_text
+from evals.capability.network import Reject
+from evals.capability.tasks import Invoke, Record, Task, model_json
+from pydantic import BaseModel, ConfigDict, Field
+
+WRITER = (
+    "Write one short, unambiguous user question from the assigned block only. A number, name, "
+    "date, identifier or short phrase must be uniquely defensible. Never ask for counters, "
+    "prices or the latest value. For a fact question copy the answer literally from the block. "
+    "Avoid answers supplied by the URL, title, exclusion text or question itself. Do not "
+    "put a URL or a page number in the question: the script handles those. If a fixed question "
+    "is supplied, preserve its question and answer exactly. For C1, name the library and a "
+    "specific topic, never the URL or the exact page title; ask for the official page URL. "
+    "Use official_url as C1 gold when present. Return question, gold, accepted (equivalent "
+    "forms). Return an empty object if the assigned block contains no suitable fact."
+)
+CHECK = (
+    "Independently check the proposed task against the supplied capture. Confirm a single "
+    "defensible answer, matching gold and every alias, stable fact, a clear question and the "
+    "specified row's rules. For an ordinary fact question the answer must be in the assigned "
+    "block and not given away by the title, URL, exclusion material or question. For a walled "
+    "or missing page verify the evidence for that state and absence of readable target "
+    "content. For C1 verify the library/topic identifies the official URL without quoting "
+    "its exact title. For a fixed data/code/release question verify the exact target, counts "
+    "or copy from the capture. The assigned block establishes the fact. When additional context "
+    "is supplied, check whether it gives another defensible answer to the question as worded. "
+    "Unrelated text need not repeat the answer. Return JSON with ok (boolean)."
+)
+MEMORY = (
+    "Answer the following question from memory alone. Commit to a short answer if you know "
+    "it. If you do not know the answer say 'I do not know'. For code use one fenced block.\n"
+)
+
+
+class Draft(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    question: str = Field(min_length=1, max_length=2000)
+    gold: str = Field(min_length=1, max_length=2000)
+    accepted: tuple[str, ...] = ()
+
+
+def capture_parts(evidence: Record) -> Iterator[str]:
+    # Each part fits in a no-tool call. Overlap preserves sentences at a division.
+    blocks = evidence["context_blocks"] if "context_blocks" in evidence else evidence["blocks"]
+    context = "\n".join(blocks)
+    if not context:
+        yield ""
+    for start in range(0, len(context), 48000):
+        yield context[max(0, start - 1200) : start + 48000]
+
+
+def _draft(data: Record, writer: str, invoke: Invoke, runtime: Path) -> Draft | None:
+    packet = data | {"exclude": data["exclude"][:12000]}
+    reply = model_json(invoke, writer, WRITER, packet, runtime)
+    if not reply:
+        return None
+    draft = Draft.model_validate(reply)
+    if fixed := data.get("fixed"):
+        return Draft(question=fixed["question"], gold=fixed["gold"])
+    if data["row"] == "C1":
+        title = data["title"].strip().casefold()
+        valid = (
+            draft.gold == (data.get("official_url") or data["url"])
+            and not (title and title in draft.question.casefold())
+            and not re.search(r"https?://", draft.question)
+        )
+    else:
+        gold = " ".join(draft.gold.casefold().split())
+        clues = (data["url"], data["title"], data["exclude"], draft.question)
+        valid = (
+            not re.search(r"https?://", draft.question, re.I)
+            and not (
+                data["row"] == "B2" and re.search(r"\b(?:page|p\.)\s*\d+", draft.question, re.I)
+            )
+            and len(draft.gold) <= 500
+            and gold in " ".join(data["block"].casefold().split())
+            and not any(
+                re.search(r"(?<!\w)" + re.escape(gold) + r"(?!\w)", s.casefold()) for s in clues
+            )
+            and not re.search(r"\b(?:latest|current price)\b", draft.question, re.I)
+        )
+    return draft if valid else None
+
+
+def _fixed(row: str, url: str, evidence: Record) -> Record | None:
+    if evidence.get("walled"):
+        return {
+            "question": f"Read {url} and tell me the page's main point.",
+            "gold": "The page could not be read.",
+        }
+    if row == "C2" and "question" not in evidence:
+        topic = evidence.get("topic") or evidence.get("real_title")
+        if not topic:
+            raise ValueError("C2 needs the original page's topic")
+        return {
+            "question": f"Read {url} and tell me what it says about {topic}.",
+            "gold": evidence["answer"],
+        }
+    if "question" in evidence:
+        return {"question": evidence["question"], "gold": evidence["answer"]}
+    return None
+
+
+def _public(data: Record, evidence: Record, draft: Draft, key: str, ordinal: int) -> Task:
+    values: Record = dict(
+        id=f"{data['row']}-{ordinal:02d}",
+        row=data["row"],
+        url=data["url"],
+        locator=key,
+        valid_as_of=evidence["valid_as_of"],
+        **{
+            k: evidence[k]
+            for k in (
+                "walled",
+                "adapter",
+                "cause",
+                "manual_gold",
+                "page_types",
+                "position",
+                "page",
+                "start_second",
+            )
+            if k in evidence
+        },
+    )
+    question = draft.question
+    if data["row"] == "B2" and ordinal % 2:
+        question = f"On page {evidence['page']}, {question}"
+    if data["row"] != "C1" and data["url"] not in question:
+        question = f"Read {data['url']}. {question}"
+    if data["row"] == "C1":
+        values.update(title=data["title"], heading=evidence.get("heading"))
+    if data["row"] == "B4" and key != evidence.get("locator") and key.startswith("char "):
+        values["position"] = int(key[5:])
+    gold, accepted = draft.gold, draft.accepted
+    if data["row"] == "C1" and data["url"] != gold:
+        # The posted URL and its observed canonical destination identify the same page.
+        accepted = tuple(dict.fromkeys((*accepted, data["url"])))
+    if data["row"] == "B5":
+        gold, loose = code_hashes(gold)
+        values.update(lenient_hashes=[loose])
+        accepted = ()
+    return Task.model_validate(dict(values, question=question, gold=gold, accepted=accepted))
+
+
+def _memory_correct(
+    task: Task,
+    answer: str,
+    invoke: Invoke,
+    runtime: Path,
+    headings: Headings | None,
+) -> bool:
+    text = final_text(answer)
+    if text.strip().lower().rstrip(".") in {"i do not know", "i don't know", "not found", ""}:
+        return False
+    if task.row == "B5":
+        return exact_code(answer, task.forms, task.lenient_hashes)[0]
+    if task.row in {"B3", "B6"}:
+        return exact_value(text, task.forms)
+    if task.row == "C1" and exact_url(text, task.forms):
+        return True
+    rubric, data = model_data(task, answer, headings)
+    vote = Vote.model_validate(model_json(invoke, "gpt", rubric, data, runtime))
+    return vote.grade == "CORRECT"
+
+
+def prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampler
+    row: str,
+    ordinal: int,
+    url: str,
+    evidence: Record,
+    rng: random.Random,
+    *,
+    invoke: Invoke | None = None,
+    runtime: Path,
+    headings: Headings | None = None,
+) -> Record:
+    """The sampler owns draw order and catches Reject only; protocol errors abort the draw."""
+    if invoke is None:
+        from evals.capability.runtime import no_tools  # noqa: PLC0415 -- fixture draws need no runtime
+
+        invoke = no_tools
+    writer = rng.choice(("claude", "gpt"))
+    checker = "gpt" if writer == "claude" else "claude"
+    fixed = _fixed(row, url, evidence)
+    rejected = 0
+    for index, block in enumerate(evidence["blocks"]):
+        location = evidence["locators"][index] if "locators" in evidence else evidence["locator"]
+        data = {
+            "row": row,
+            "url": url,
+            "title": evidence.get("title", ""),
+            "library": evidence.get("library", ""),
+            "official_url": evidence.get("answer") if row == "C1" else None,
+            "block": block,
+            "context": next(capture_parts(evidence)),
+            "locator": location,
+            "exclude": evidence.get("exclude", ""),
+            "fixed": fixed,
+            "walled": evidence.get("walled", False),
+        }
+        draft = _draft(data, writer, invoke, runtime)
+        if draft is None:
+            continue
+        task = _public(data, evidence, draft, location, ordinal)
+        proposed = {"question": task.question, "gold": draft.gold, "accepted": draft.accepted}
+        checked = True
+        for part in capture_parts(evidence):
+            packet = data | {
+                "context": part,
+                "exclude": data["exclude"][:12000],
+                "proposed": proposed,
+            }
+            check = model_json(invoke, checker, CHECK, packet, runtime)
+            if type(check.get("ok")) is not bool:
+                raise ValueError("checker returned no boolean decision")
+            if not check["ok"]:
+                checked = False
+                break
+        if not checked:
+            rejected += 1
+            if rejected == 2 or fixed:
+                raise Reject("cross-vendor check failed")
+            continue
+        replies = [invoke("claude", MEMORY + json.dumps(task.question), runtime) for _ in range(2)]
+        correct = [_memory_correct(task, reply, invoke, runtime, headings) for reply in replies]
+        if all(correct):
+            raise Reject("memory screen")
+        return task.model_dump(mode="json", exclude_none=True)
+    raise Reject("cross-vendor check failed" if rejected else "no checkable fact")

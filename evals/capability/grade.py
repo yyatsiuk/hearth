@@ -1,0 +1,278 @@
+"""Grade valid runs and export disagreements for independent, arm-blind adjudication."""
+
+import argparse
+import json
+import secrets
+import sys
+from datetime import date
+from pathlib import Path
+
+from evals.capability.failure import failure_tag, result_text
+from evals.capability.grade_adjudicator import digest, model_vote, validate_queue
+from evals.capability.grade_model import VERDICTS, Decision, Headings, decide
+from evals.capability.grade_rules import fenced_hashes
+from evals.capability.isolation import SONNET
+from evals.capability.tasks import (
+    Invoke,
+    Outcome,
+    Record,
+    Task,
+    read_jsonl,
+    read_tasks,
+    write_jsonl,
+)
+from evals.capability.tasks_progress import completed, file_digest
+from pydantic import BaseModel, ConfigDict, Field
+
+PUBLIC_RUN = (
+    "id",
+    "row",
+    "arm",
+    "pass",
+    "answer",
+    "seconds",
+    "calls",
+    "model_usage",
+    "total_tokens",
+    "retry_browser",
+    "archived_copy",
+    "budget_hit",
+    "valid",
+    "call_failed",
+    "cost",
+    "cost_usd",
+)
+
+
+class HumanVote(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    review_id: str
+    outcome: Outcome
+    reason: str = Field(min_length=1)
+    cause_correct: bool | None = None
+
+
+def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
+    seen: set[tuple[str, str, int]] = set()
+    for run in runs:
+        key = run["id"], run["arm"], run["pass"]
+        if key in seen:
+            raise ValueError(f"duplicate run {key}")
+        seen.add(key)
+        if run.get("valid") is not True:
+            raise ValueError(f"invalid or unverified run {key}; exclude from scoring and rerun")
+        if run["row"] != tasks[run["id"]].row:
+            raise ValueError(f"task row mismatch {key}")
+        if any(type(run[field]) is not bool for field in ("call_failed", "budget_hit")):
+            raise ValueError(f"missing call or budget status {key}")
+        if not isinstance(run["answer"], str):
+            raise ValueError(f"expected final answer text {key}")
+
+
+def _tool_results(run: Record) -> str:
+    if not run.get("transcript_path"):
+        return ""
+    return "\n".join(result_text(event) for event in read_jsonl(Path(run["transcript_path"])))
+
+
+def grade_runs(
+    tasks: dict[str, Task],
+    runs: list[Record],
+    invoke: Invoke,
+    runtime: Path,
+    headings: Headings | None = None,
+) -> tuple[list[Record], list[Record]]:
+    _validate_runs(tasks, runs)
+    grades, queue = [], []
+    for run in runs:
+        task = tasks[run["id"]]
+        if run["budget_hit"] or run["call_failed"]:
+            verdict = Decision("NO ANSWER", "NO ANSWER")
+        else:
+            verdict = decide(task, run["answer"], invoke, runtime, headings)
+        grade: Record = {
+            **{k: run[k] for k in PUBLIC_RUN if k in run},
+            "outcome": verdict.outcome,
+            "script": verdict.script,
+            "votes": [vote.model_dump() for vote in verdict.votes],
+            "lenient_correct": verdict.lenient_correct,
+            "cause_correct": verdict.cause_correct,
+        }
+        if task.row == "B5":
+            # An agent may reproduce the entire third-party block. Publish comparable
+            # hashes for that answer and keep its original text in the private run file.
+            hashes = fenced_hashes(grade.pop("answer"))
+            grade["answer_hashes"] = (
+                dict(zip(("strict", "lenient"), hashes, strict=True)) if hashes else None
+            )
+        signals = _tool_results(run) if verdict.outcome != "CORRECT" else ""
+        if verdict.outcome is None:
+            review_id = secrets.token_hex(16)
+            grade["review_id"] = review_id
+            grade["pending_failure"] = {
+                outcome: failure_tag(run, outcome, signals) for outcome in ("WRONG", "NO ANSWER")
+            }
+            case = {"review_id": review_id, **(verdict.evidence or {})}
+            grade["blind_sha256"] = digest(case)
+            queue.append(case)
+        else:
+            grade["failure_tag"] = failure_tag(run, verdict.outcome, signals)
+        grades.append(grade)
+    secrets.SystemRandom().shuffle(queue)
+    return grades, queue
+
+
+def adjudicate(
+    grades: list[Record], decisions: list[Record], *, by_model: bool = False
+) -> list[Record]:
+    votes = [HumanVote.model_validate(row) for row in decisions]
+    by_id = {vote.review_id: vote for vote in votes}
+    pending = [row["review_id"] for row in grades if row["outcome"] is None]
+    if len(by_id) != len(votes) or len(pending) != len(by_id) or set(pending) != set(by_id):
+        raise ValueError("one decision required for each and only each pending blind case")
+    final = []
+    for row in grades:
+        if row["outcome"] is not None:
+            final.append(row)
+            continue
+        vote = by_id[row["review_id"]]
+        if any(v["cause_correct"] is not None for v in row["votes"]) and vote.cause_correct is None:
+            raise ValueError("supply cause_correct for the unreadable-page case")
+        decision = vote.model_dump(exclude={"review_id"})
+        if by_model:
+            decision.update(vendor="claude", model=SONNET)
+        final.append(
+            {
+                **{k: v for k, v in row.items() if k != "pending_failure"},
+                "outcome": vote.outcome,
+                "cause_correct": vote.cause_correct,
+                "failure_tag": row["pending_failure"].get(vote.outcome),
+                "model_decision" if by_model else "human_decision": decision,
+            }
+        )
+    return final
+
+
+def _adjudicate_cli() -> None:
+    parser = argparse.ArgumentParser(description=adjudicate.__doc__)
+    for name in ("grades", "decisions", "out"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    args = parser.parse_args(sys.argv[2:])
+    final = adjudicate(read_jsonl(args.grades), read_jsonl(args.decisions))
+    write_jsonl(args.out, final)
+    print(json.dumps(agreement(final)))
+
+
+def _adjudicate_model_cli() -> None:
+    parser = argparse.ArgumentParser(
+        description="Resolve the blind queue with pinned no-tools Sonnet"
+    )
+    for name in ("grades", "queue", "runtime", "out"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    args = parser.parse_args(sys.argv[2:])
+    if args.out.resolve() in {args.grades.resolve(), args.queue.resolve()}:
+        parser.error("keep the original pending grades and blind queue")
+    grades, queue = read_jsonl(args.grades), read_jsonl(args.queue)
+    validate_queue(grades, queue)
+    from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
+
+    identity = {
+        "mode": "adjudicate-model",
+        "vendor": "claude",
+        "model": SONNET,
+        "pin": file_digest(args.runtime / "pin.json"),
+        "grades": file_digest(args.grades),
+        "queue": file_digest(args.queue),
+    }
+    decisions = completed(
+        args.runtime,
+        args.out,
+        identity,
+        queue,
+        lambda case: model_vote(case, no_tools, args.runtime),
+    )
+    final = adjudicate(grades, decisions, by_model=True)
+    write_jsonl(args.out, final)
+    print(json.dumps(agreement(final)))
+
+
+def main() -> None:
+    if sys.argv[1:2] == ["adjudicate-model"]:
+        _adjudicate_model_cli()
+        return
+    if sys.argv[1:2] == ["adjudicate"]:
+        _adjudicate_cli()
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("tasks", "runs", "runtime", "out", "queue"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--headings", type=Path, help="independent JSONL: url,title,heading")
+    sources.add_argument("--private", type=Path, help="independent collector working directory")
+    parser.add_argument("--as-of", type=date.fromisoformat)
+    args = parser.parse_args()
+    if args.out.resolve() == args.queue.resolve():
+        parser.error("blind queue and public grades must use different files")
+    from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
+
+    headings: Headings | None = None
+    if args.headings:
+        book = {
+            row["url"]: {k: row[k] for k in ("title", "heading")}
+            for row in read_jsonl(args.headings)
+        }
+        headings = book.__getitem__
+    elif args.private:
+        from evals.capability.pools import LiveSource  # noqa: PLC0415 -- live command only
+
+        if not args.as_of:
+            parser.error("--private requires --as-of")
+        headings = LiveSource.open(args.private, args.as_of).headings
+    tasks, runs = read_tasks(args.tasks), read_jsonl(args.runs)
+    _validate_runs(tasks, runs)
+
+    def measure(run: Record) -> Record:
+        grades, pending = grade_runs(tasks, [run], no_tools, args.runtime, headings)
+        return {"grade": grades[0], "blind": pending}
+
+    identity = {
+        "tasks": file_digest(args.tasks),
+        "runs": file_digest(args.runs),
+        "pin": file_digest(args.runtime / "pin.json"),
+        "headings": file_digest(args.headings) if args.headings else None,
+        "private": str(args.private.resolve()) if args.private else None,
+        "as_of": str(args.as_of),
+    }
+    rows = completed(args.runtime, args.out, identity, runs, measure)
+    results = [row["grade"] for row in rows]
+    queue = [review for row in rows for review in row["blind"]]
+    secrets.SystemRandom().shuffle(queue)
+    write_jsonl(args.queue, queue)
+    write_jsonl(args.out, results)
+    print(json.dumps(agreement(results)))
+
+
+def agreement(grades: list[Record]) -> dict[str, int | float | None]:
+    paired = [g["votes"] for g in grades if len(g["votes"]) == 2]
+    n_agree = sum(v[0]["grade"] == v[1]["grade"] for v in paired)
+    return {
+        "model_pairs": len(paired),
+        "model_pairs_agree": n_agree,
+        "model_agreement_rate": n_agree / len(paired) if paired else None,
+        "pending": sum(g["outcome"] is None for g in grades),
+        "human_decisions": sum("human_decision" in g for g in grades),
+        "model_decisions": sum("model_decision" in g for g in grades),
+        "overridden_cases": sum(
+            ("human_decision" in g or "model_decision" in g)
+            and (
+                any(VERDICTS[v["grade"]] != g["outcome"] for v in g["votes"])
+                or (g["script"] is not None and g["script"] != g["outcome"])
+                or any(v["cause_correct"] != g["cause_correct"] for v in g["votes"])
+            )
+            for g in grades
+        ),
+    }
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,260 @@
+"""Independent logged-out page and file capture. Captures stay under the private draw home."""
+
+import contextlib
+import hashlib
+import importlib
+import io
+import json
+import os
+import re
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode, urlsplit
+from xml.etree.ElementTree import ParseError
+
+from evals.capability.capture_routes import Routes
+from evals.capability.network import Network, PoolError, Reject
+from evals.capability.network_browser import browser_proxy
+from evals.neutral.sample import write_private
+from lxml import etree, html
+from playwright.sync_api import Error, sync_playwright
+
+# Read the same rendered lines and code a logged-out visitor sees.
+SNAPSHOT = """() => {
+ const headings = 'h1,h2,h3,h4,h5,h6';
+ let heading = '';
+ let code = [];
+ for (const el of document.querySelectorAll(headings+',pre')) {
+   if (!el.getClientRects().length) continue;
+   if (el.tagName === 'PRE') code.push([heading, el.innerText]);
+   else heading = el.innerText;
+ }
+ return {title: document.title, heading: document.querySelector('h1')?.innerText || '',
+         text: document.body?.innerText || '', code,
+         links: Array.from(document.links, a => a.href), url: location.href};
+}"""
+
+
+def plain_text(body: bytes) -> str:
+    if not body.strip():
+        return ""
+    tree = html.fromstring(body)
+    for el in tree.xpath("//script|//style|//template"):
+        el.drop_tree()
+    return " ".join(tree.itertext())
+
+
+def webpage(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]:
+    """Run Chromium in a fresh context and fetch the comparison HTML separately with curl."""
+    net.rules.check(url)
+    path = net.root / "rendered" / hashlib.sha256(url.encode()).hexdigest()
+    if refresh:
+        path = net.root / "refreshed" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f") / path.name
+    manifest = path.with_suffix(".json")
+    if not refresh and manifest.exists():
+        result: dict[str, Any] = json.loads(manifest.read_bytes())
+        net.rules.check(result["url"])
+        return result
+    initial = net.get(url, cache=not refresh)
+    with browser_proxy(net.rules) as proxy, sync_playwright() as pw:
+        # All browser connections are independent, logged out, and checked by the local proxy.
+        browser = pw.chromium.launch(
+            executable_path=os.environ.get("CAPABILITY_CHROMIUM"),
+            args=[
+                f"--proxy-server={proxy}",
+                "--proxy-bypass-list=<-loopback>",
+                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                "--disable-quic",
+            ],
+        )
+        context = browser.new_context(service_workers="block", accept_downloads=False)
+
+        routes = Routes(context, net)
+        page = context.new_page()
+        try:
+            nav = page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            with contextlib.suppress(Error):
+                page.wait_for_load_state("networkidle", timeout=5_000)
+            snap: dict[str, Any] = page.evaluate(SNAPSHOT)
+            if routes.errors:
+                raise routes.errors[0]
+            net.rules.check(snap["url"])
+            snap.update(
+                status=nav.status if nav else 0,
+                plain=plain_text(initial.body),
+                chromium=browser.version,
+                suppressed=routes.suppressed,
+            )
+            write_private(path.with_suffix(".png"), page.screenshot(timeout=15_000))
+            write_private(path.with_suffix(".html"), initial.body)
+            write_private(path.with_suffix(".dom.html"), page.content().encode())
+            write_private(manifest, json.dumps(snap).encode())
+            return snap
+        except Error:
+            if routes.errors:
+                raise routes.errors[0] from None
+            raise PoolError("render failed; verify in an ordinary logged-out browser") from None
+        finally:
+            routes.queue.clear()
+            browser.close()
+
+
+def pdf_text(data: bytes | Path, *, born_digital: bool = False) -> list[str]:
+    pdfplumber = importlib.import_module("pdfplumber")
+    errors = importlib.import_module("pdfplumber.utils.exceptions")
+    miner = importlib.import_module("pdfminer.pdfparser")
+    ps = importlib.import_module("pdfminer.psexceptions")
+    try:
+        with pdfplumber.open(data if isinstance(data, Path) else io.BytesIO(data)) as doc:
+            pages = []
+            scans = 0
+            for page in doc.pages:
+                pages.append(page.extract_text() or "")
+                # A page-size raster is also present on many OCRed scans with a text layer.
+                if born_digital and any(
+                    image["width"] * image["height"] >= 0.9 * page.width * page.height
+                    for image in page.images
+                ):
+                    scans += 1
+                page.close()
+            if born_digital and pages and scans > len(pages) / 2:
+                raise Reject("scanned PDF")
+            return pages
+    except (
+        errors.PdfminerException,
+        miner.PDFException,
+        ps.PSException,
+        ValueError,
+        KeyError,
+        IndexError,
+        OverflowError,
+    ):
+        raise Reject("unreadable PDF") from None
+
+
+def table(data: bytes, fmt: str, *, size_cap: bool = True) -> tuple[list[str], list[list[str]]]:
+    if size_cap and len(data) >= 50_000_000:
+        raise Reject("file too large")
+    pd = importlib.import_module("pandas")
+    excel = importlib.import_module("openpyxl.utils.exceptions")
+    try:
+        stream = io.BytesIO(data)
+        frame = (
+            pd.read_excel(stream, engine="openpyxl", header=None, dtype=str, keep_default_na=False)
+            if fmt == "xlsx"
+            else pd.read_csv(stream, header=None, dtype=str, keep_default_na=False)
+        )
+    except (
+        ValueError,
+        UnicodeError,
+        OSError,
+        KeyError,
+        zipfile.BadZipFile,
+        ParseError,
+        etree.XMLSyntaxError,
+        excel.InvalidFileException,
+        pd.errors.ParserError,
+    ):
+        raise Reject("unreadable data file") from None
+    if frame.empty:
+        raise Reject("empty data file")
+    return list(map(str, frame.iloc[0])), frame.iloc[1:].values.tolist()
+
+
+def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]:
+    """Only request metadata and one English subtitle file; never call a media downloader."""
+    ydl_mod = importlib.import_module("yt_dlp")
+    request_mod = importlib.import_module("yt_dlp.networking")
+    if urlsplit(url).hostname not in {
+        "www.youtube.com",
+        "youtube.com",
+        "youtu.be",
+        "m.youtube.com",
+    }:
+        raise Reject("not a YouTube link")
+
+    class CaptionsOnly(ydl_mod.YoutubeDL):  # type: ignore[misc, name-defined]
+        def urlopen(self, req: Any) -> Any:
+            # yt-dlp uses POST for its logged-out player API. Do not pass cookies/credentials.
+            parts = urlsplit(req.url)
+            if (parts.hostname or "").endswith(".googlevideo.com") or parts.path.startswith(
+                ("/videoplayback", "/api/manifest/")
+            ):
+                raise Reject("media transfer excluded")
+            if req.method not in {"GET", "HEAD", "POST"}:
+                raise Reject("unsupported video request")
+            # Player metadata POSTs are ID lookups; only this API may receive them.
+            if req.method == "POST":
+                parts = urlsplit(req.url)
+                if parts.hostname != "www.youtube.com" or not parts.path.startswith(
+                    "/youtubei/v1/"
+                ):
+                    raise Reject("unsupported video request")
+                page = net.post_player(req.url, req.data)
+            else:
+                page = net.get(req.url, cache=not refresh)
+            return request_mod.Response(io.BytesIO(page.body), page.url, page.headers, page.status)
+
+    with CaptionsOnly(
+        {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "noplaylist": True,
+            "extractor_args": {"youtube": {"skip": ["hls", "dash"]}},
+            "cachedir": False,
+            "logger": _SilentLogger(),
+        }
+    ) as ydl:
+        try:
+            source = urlsplit(url)
+            lookup = (
+                "https://www.youtube.com/watch?" + urlencode({"v": source.path.strip("/")})
+                if source.hostname == "youtu.be"
+                else url
+            )
+            info = ydl.extract_info(lookup, download=False, process=False)
+        except ydl_mod.utils.DownloadError:
+            raise PoolError("video metadata unavailable; retry or inspect privately") from None
+    tracks = info.get("subtitles") or {}
+    auto = info.get("automatic_captions", {})
+    for collection in (tracks, auto):
+        for lang, formats in sorted(collection.items()):
+            if lang.split("-")[0] != "en":
+                continue
+            for item in formats:
+                if item.get("ext") == "json3":
+                    data = net.get(item["url"], cache=not refresh).json()
+                    events = [
+                        (
+                            int(e.get("tStartMs", 0)) / 1000,
+                            "".join(seg.get("utf8", "") for seg in e.get("segs", [])),
+                        )
+                        for e in data.get("events", [])
+                        if e.get("segs")
+                    ]
+                    return {
+                        "duration": info.get("duration", 0),
+                        "title": info.get("title", ""),
+                        "description": info.get("description", ""),
+                        "chapters": [c.get("title", "") for c in info.get("chapters") or []],
+                        "events": events,
+                    }
+    raise Reject("no English captions")
+
+
+class _SilentLogger:
+    def debug(self, *_: object) -> None:
+        pass
+
+    warning = debug
+    error = debug
+
+
+def chunks(text: str) -> list[tuple[int, str]]:
+    """Bound text for writers while retaining original offsets, even in a one-line document."""
+    return [
+        (m.start(), m.group()) for m in re.finditer(r"[^\n]{1,1200}", text) if m.group().strip()
+    ]

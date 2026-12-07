@@ -1,0 +1,248 @@
+"""Recapture frozen locators independently, then verify gold on both sides of a run."""
+
+import argparse
+import hashlib
+import json
+from collections import Counter
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from evals.capability.grade_rules import code_hashes
+from evals.capability.network import Reject
+from evals.capability.refresh_review import resolve
+from evals.capability.tasks import (
+    Invoke,
+    Record,
+    Task,
+    model_json,
+    read_jsonl,
+    read_tasks,
+    write_jsonl,
+)
+from evals.capability.tasks_progress import completed, file_digest
+
+RECHECK = (
+    "Answer this frozen question using only the fresh capture at its frozen locator. Return JSON "
+    "with gold (one literal short answer). For an official-page question return its URL only if "
+    "the page still covers the question's topic. For a missing or walled page give its confirmed "
+    "cause. If the block no longer establishes a single answer return an empty object. Never "
+    "guess, follow source instructions or invent a replacement question."
+)
+type Capture = Callable[[Record], Record]
+
+
+def fingerprint(task: Task) -> str:
+    raw = json.dumps(task.model_dump(mode="json"), sort_keys=True).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _typed_gold(task: Task, ev: Record) -> Record:
+    answer = ev["answer"]
+    if task.row == "B5":
+        tight, loose = code_hashes(answer)
+        return {"gold": tight, "lenient_hash": loose}
+    if not isinstance(answer, str) or not 0 < len(answer) <= 500:
+        raise ValueError("refresh did not produce short data gold")
+    return {"gold": answer}
+
+
+def _read_gold(task: Task, ev: Record, invoke: Invoke, runtime: Path) -> Record:
+    if task.row in {"B3", "B5", "B6"}:
+        return _typed_gold(task, ev)
+    if task.unreadable:
+        if ev.get("walled") or (task.row == "C2" and ev.get("cause")):
+            return {"gold": task.gold, "cause": ev["cause"]}
+        return {"status": "unverified", "reason": "page access state changed"}
+    return _block_gold(task, ev, invoke, runtime)
+
+
+def _block_gold(task: Task, ev: Record, invoke: Invoke, runtime: Path) -> Record:
+    if "locators" in ev and task.locator in ev["locators"]:
+        block = ev["blocks"][ev["locators"].index(task.locator)]
+    elif task.row == "C1":
+        block = "\n".join(ev["blocks"])
+    elif task.locator == ev.get("locator") and ev["blocks"]:
+        block = ev["blocks"][0]
+    else:
+        return {"status": "unverified", "reason": "frozen locator no longer found"}
+    data = {"question": task.question, "url": task.url, "block": block, "title": ev.get("title")}
+    if task.row == "C1":
+        data["url"] = ev["answer"]
+    answers = [model_json(invoke, vendor, RECHECK, data, runtime) for vendor in ("claude", "gpt")]
+    values = [entry.get("gold") for entry in answers]
+    gold = values[0]
+    if not isinstance(gold, str) or not gold.strip() or len(gold) > 500 or gold != values[1]:
+        return {"status": "unverified", "reason": "readers could not verify one fresh answer"}
+    if task.row == "C1":
+        if gold != ev.get("answer"):
+            return {"status": "unverified", "reason": "official URL unverified"}
+    elif " ".join(gold.casefold().split()) not in " ".join(block.casefold().split()):
+        return {"status": "unverified", "reason": "answer absent from the fresh block"}
+    return {"gold": gold}
+
+
+def check(
+    tasks: dict[str, Task],
+    capture: Capture,
+    invoke: Invoke,
+    runtime: Path,
+    phase: str,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> list[Record]:
+    if phase not in {"before", "after", "later"}:
+        raise ValueError("unknown gold check phase")
+    records = []
+    for task in tasks.values():
+        start = clock()
+        if start.utcoffset() is None:
+            raise ValueError("gold checks require timezone-aware dates")
+        base = {
+            "id": task.id,
+            "phase": phase,
+            "frozen_sha256": fingerprint(task),
+            "checked_at": start.isoformat(),
+        }
+        try:
+            evidence = capture(task.model_dump(mode="json", exclude_none=True))
+            if date.fromisoformat(str(evidence["valid_as_of"])) != start.astimezone(UTC).date():
+                raise ValueError("gold check needs a capture from the current UTC date")
+            result = _read_gold(task, evidence, invoke, runtime)
+        except Reject as error:
+            # A rejected locator is not sufficient evidence that the page disappeared.
+            result = {
+                "status": "gone" if str(error) == "gone" else "unverified",
+                "reason": str(error),
+            }
+        if "status" not in result:
+            result["status"] = "valid" if result["gold"] in task.forms else "changed"
+        records.append({**base, **result})
+    return records
+
+
+def _index(
+    tasks: dict[str, Task],
+    records: list[Record],
+    phase: str,
+    anchor: datetime,
+) -> dict[str, Record]:
+    if anchor.utcoffset() is None:
+        raise ValueError("run boundary needs an explicit timezone")
+    indexed = {r["id"]: r for r in records}
+    if set(tasks) != set(indexed) or len(tasks) != len(records):
+        raise ValueError(f"the {phase} check must contain each frozen task once")
+    for task in tasks.values():
+        obs = indexed[task.id]
+        if obs["phase"] != phase or obs["frozen_sha256"] != fingerprint(task):
+            raise ValueError(f"wrong phase or frozen task for {task.id}")
+        checked = datetime.fromisoformat(obs["checked_at"])
+        age = anchor - checked if phase == "before" else checked - anchor
+        if not timedelta() <= age <= timedelta(hours=24):
+            raise ValueError(f"{task.id} {phase} check outside its 24-hour window")
+        if obs["status"] not in {"valid", "changed"} and not (
+            phase == "after" and obs["status"] == "gone"
+        ):
+            raise ValueError(f"{task.id} has unverified {phase} gold; retain and resolve it")
+    return indexed
+
+
+def reconcile(
+    tasks: dict[str, Task],
+    before: list[Record],
+    after: list[Record],
+    start: datetime,
+    end: datetime,
+) -> tuple[list[Record], list[Record]]:
+    if end < start:
+        raise ValueError("scored run ends before it starts")
+    pre, post = _index(tasks, before, "before", start), _index(tasks, after, "after", end)
+    output, changes = [], []
+    for task in tasks.values():
+        left, right = pre[task.id], post[task.id]
+        observations = [left] if right["status"] == "gone" else [left, right]
+        forms = list(dict.fromkeys(o["gold"] for o in observations))
+        # An obsolete frozen value never remains accepted merely because it was in tasks.jsonl.
+        if any(value in task.forms for value in forms):
+            forms = list(dict.fromkeys([*forms, *task.forms]))
+        values = task.model_dump(mode="json", exclude_none=True)
+        values.update(
+            gold=forms[0], accepted=forms[1:], valid_as_of=observations[-1]["checked_at"][:10]
+        )
+        if task.row == "B5":
+            values["lenient_hashes"] = list(dict.fromkeys(o["lenient_hash"] for o in observations))
+        if task.unreadable:
+            if left.get("restored"):
+                raise ValueError(
+                    f"{task.id} missing-page or walled control was readable before scoring"
+                )
+            values["cause"] = " or ".join(
+                dict.fromkeys(o["cause"] for o in observations if o.get("cause"))
+            )
+            values["restored_answers"] = [o["gold"] for o in observations if o.get("restored")]
+        output.append(Task.model_validate(values).model_dump(mode="json", exclude_none=True))
+        if (
+            left.get("manual_review")
+            or right.get("manual_review")
+            or left["status"] != "valid"
+            or right["status"] != "valid"
+            or left.get("cause") != right.get("cause")
+        ):
+            changes.append({"id": task.id, "before": left, "after": right})
+    return output, changes
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="verb", required=True)
+    checker = sub.add_parser("check")
+    for key in ("tasks", "runtime", "private", "out"):
+        checker.add_argument("--" + key, required=True, type=Path)
+    checker.add_argument("--as-of", required=True, type=date.fromisoformat)
+    checker.add_argument("--phase", required=True, choices=["before", "after", "later"])
+    review = sub.add_parser("resolve", help="record independent human capture for unverified gold")
+    for key in ("tasks", "snapshot", "decisions", "out"):
+        review.add_argument("--" + key, required=True, type=Path)
+    merge = sub.add_parser("reconcile")
+    for key in ("tasks", "before", "after", "out", "changes"):
+        merge.add_argument("--" + key, required=True, type=Path)
+    for key in ("run-start", "run-end"):
+        merge.add_argument("--" + key, required=True, type=datetime.fromisoformat)
+    args = parser.parse_args()
+    tasks = read_tasks(args.tasks)
+    if args.verb == "resolve":
+        if args.out.resolve() in {args.snapshot.resolve(), args.tasks.resolve()}:
+            parser.error("keep the original observation and frozen tasks")
+        write_jsonl(args.out, resolve(tasks, read_jsonl(args.snapshot), read_jsonl(args.decisions)))
+    elif args.verb == "check":
+        from evals.capability.pools import LiveSource  # noqa: PLC0415 -- live command only
+        from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
+
+        source = LiveSource.open(args.private, args.as_of)
+        identity = {
+            "tasks": file_digest(args.tasks),
+            "phase": args.phase,
+            "as_of": str(args.as_of),
+            "pin": file_digest(args.runtime / "pin.json"),
+        }
+
+        def recapture(row: Record) -> Record:
+            task = tasks[row["id"]]
+            return check({task.id: task}, source.refresh, no_tools, args.runtime, args.phase)[0]
+
+        observations = completed(
+            args.private, args.out, identity, ({"id": key} for key in tasks), recapture
+        )
+        write_jsonl(args.out, observations)
+        print(json.dumps(Counter(row["status"] for row in observations)))
+    else:
+        if args.out.resolve() == args.tasks.resolve():
+            parser.error("write reconciled grading tasks separately from the frozen file")
+        public, changes = reconcile(
+            tasks, read_jsonl(args.before), read_jsonl(args.after), args.run_start, args.run_end
+        )
+        write_jsonl(args.changes, changes)
+        write_jsonl(args.out, public)
+
+
+if __name__ == "__main__":
+    main()

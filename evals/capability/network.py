@@ -1,0 +1,291 @@
+"""Logged-out, serial public HTTP. Check each redirect and pin its checked address."""
+
+import hashlib
+import ipaddress
+import json
+import math
+import os
+import shutil
+import socket
+import subprocess
+import time
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+from urllib.parse import urljoin, urlsplit
+
+from evals.capability.overlap import key
+from evals.neutral.sample import external, write_private
+
+
+class Reject(Exception):
+    """A fixed, public rejection category. Never include source content or addresses."""
+
+
+class PoolError(RuntimeError):
+    """Acquisition failed. Do not silently replace a broken source with another pool."""
+
+
+class QuotaError(PoolError):
+    """The request host asked the run to pause."""
+
+
+@dataclass(frozen=True)
+class Page:
+    url: str
+    status: int
+    headers: dict[str, str]
+    body: bytes
+
+    def json(self) -> Any:
+        return json.loads(self.body)
+
+
+@dataclass(frozen=True)
+class Rules:
+    denied: tuple[str, ...]
+    overlaps: frozenset[bytes]
+    intervals: tuple[tuple[str, float], ...] = ()
+    limits: tuple[tuple[str, int], ...] = ()
+    default_limit: int = 2
+    default_interval: float = 1.0
+
+    def __post_init__(self) -> None:
+        if any(n < 1 for n in [self.default_limit, *(n for _, n in self.limits)]):
+            raise ValueError("invalid machine policy concurrency")
+        if any(
+            not math.isfinite(n) or n < 0
+            for n in [self.default_interval, *(n for _, n in self.intervals)]
+        ):
+            raise ValueError("invalid machine policy pacing")
+
+    def concurrency(self, host: str) -> int:
+        return min(
+            [
+                2,
+                self.default_limit,
+                *(n for h, n in self.limits if host == h or host.endswith("." + h)),
+            ]
+        )
+
+    def interval(self, host: str) -> float:
+        return max(
+            [
+                1.0,
+                self.default_interval,
+                *(s for h, s in self.intervals if host == h or host.endswith("." + h)),
+            ]
+        )
+
+    @classmethod
+    def read(cls, overlaps: frozenset[bytes]) -> "Rules":
+        file = Path(os.getenv("HEARTH_POLICY_FILE", "~/.config/hearth/policy.toml")).expanduser()
+        denied = []
+        intervals = []
+        limits = []
+        defaults: dict[str, Any] = {}
+        if file.exists() or "HEARTH_POLICY_FILE" in os.environ:
+            if file.is_symlink() or not file.is_file():
+                raise ValueError("invalid machine policy file")
+            doc = tomllib.loads(file.read_text())
+            if set(doc) - {"policy", "policy_defaults"}:
+                raise ValueError("unsupported machine policy structure")
+            defaults = doc.get("policy_defaults", {})
+            for rule in doc.get("policy", []):
+                host = rule["host"].encode("idna").decode().lower().rstrip(".")
+                if not host or any(
+                    not label or not all(c.isalnum() or c == "-" for c in label)
+                    for label in host.split(".")
+                ):
+                    try:
+                        host = str(ipaddress.ip_address(host))
+                    except ValueError:
+                        raise ValueError("invalid machine policy host") from None
+                if rule.get("deny") or rule.get("egress") not in (None, "direct"):
+                    denied.append(host)
+                denied.extend(sub.lower() + "." + host for sub in rule.get("deny_subdomains", []))
+                limits.append((host, int(rule.get("max_concurrency", 2))))
+                intervals.append((host, float(rule.get("min_interval_s", 0))))
+        return cls(
+            tuple(denied),
+            overlaps,
+            tuple(intervals),
+            tuple(limits),
+            int(defaults.get("default_max_concurrency", 2)),
+            float(defaults.get("default_min_interval_s", 1))
+            + float(defaults.get("default_jitter_s", 0)),
+        )
+
+    def check(self, url: str) -> str:
+        try:
+            parts = urlsplit(url)
+            host = (parts.hostname or "").encode("idna").decode().lower().rstrip(".")
+            if (
+                parts.scheme not in ("http", "https")
+                or not host
+                or parts.username is not None
+                or parts.password is not None
+                or parts.port not in (None, 80, 443)
+                or any(c.isspace() or ord(c) < 32 or c == "\\" for c in url)
+            ):
+                raise Reject("ineligible address")
+        except (ValueError, UnicodeError):
+            raise Reject("ineligible address") from None
+        if any(host == d or host.endswith("." + d) for d in self.denied):
+            raise Reject("machine policy")
+        if key(url) in self.overlaps:
+            raise Reject("overlap")
+        return host
+
+
+class Network:
+    """Save public indexes byte-for-byte privately. Only explicit refresh bypasses replay."""
+
+    def __init__(self, root: Path, rules: Rules) -> None:
+        self.root = external(root)
+        if self.root.is_relative_to((Path.home() / ".hearth").resolve()):
+            raise ValueError("choose a separate bench home")
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.rules = rules
+        self.last: dict[str, float] = {}
+
+    def get(self, url: str, *, cache: bool = True, limit: int = 150_000_000) -> Page:
+        for _ in range(11):
+            host = self.rules.check(url)
+            path = self.root / "http" / hashlib.sha256(url.encode()).hexdigest()
+            meta = path.with_suffix(".json")
+            if cache and meta.is_file():
+                status, headers = json.loads(meta.read_text())
+                body = path.read_bytes()
+                if len(body) > limit:
+                    raise Reject("file too large")
+                page = Page(url, status, headers, body)
+            else:
+                page = self._curl(url, host, limit)
+                if cache:
+                    write_private(path, page.body)
+                    write_private(meta, json.dumps([page.status, page.headers]).encode())
+            if page.status in (301, 302, 303, 307, 308) and "location" in page.headers:
+                url = urljoin(url, page.headers["location"])
+            else:
+                return page
+        raise Reject("redirect loop")
+
+    def pdf(self, url: str, fresh: bool) -> Path:
+        # No size ceiling on B2. curl streams to a private on-disk file and pdfplumber opens it.
+        original = url
+        output = (
+            self.root
+            / ("refreshed-pdf" if fresh else "pdf")
+            / hashlib.sha256(url.encode()).hexdigest()
+        )
+        if fresh:
+            output = output.with_suffix(f".{time.time_ns()}")
+        output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.rules.check(url)
+        if output.exists() and not fresh:
+            return output
+        for _ in range(11):
+            host = self.rules.check(url)
+            page = self._curl(url, host, None, sink=output)
+            if page.status in (301, 302, 303, 307, 308) and "location" in page.headers:
+                url = urljoin(url, page.headers["location"])
+                continue
+            if page.status in (404, 410):
+                raise Reject("gone")
+            if page.status != 200:
+                raise PoolError("PDF download failed; inspect its logged-out view")
+            self.rules.check(original)
+            return output
+        raise Reject("redirect loop")
+
+    def post_player(self, url: str, data: bytes) -> Page:
+        return self._curl(url, self.rules.check(url), 15_000_000, data)
+
+    def _curl(
+        self,
+        url: str,
+        host: str,
+        limit: int | None,
+        data: bytes | None = None,
+        *,
+        sink: Path | None = None,
+    ) -> Page:
+        port = urlsplit(url).port or (443 if url.startswith("https:") else 80)
+        try:
+            addresses = sorted({str(a[4][0]) for a in socket.getaddrinfo(host, port)})
+        except OSError:
+            raise Reject("unresolved address") from None
+        if not addresses or any(not ipaddress.ip_address(a).is_global for a in addresses):
+            raise Reject("nonpublic address")
+        interval = max(2.0, self.rules.interval(host))
+        time.sleep(max(0.0, self.last.get(host, 0) + interval - time.monotonic()))
+        self.last[host] = time.monotonic()
+        with TemporaryDirectory(dir=self.root) as td:
+            head, body = Path(td) / "head", Path(td) / "body"
+            ip = addresses[0]
+            pin = f"{host}:{port}:[{ip}]" if ":" in ip else f"{host}:{port}:{ip}"
+            proc = subprocess.run(  # noqa: S603
+                [
+                    shutil.which("curl") or "/usr/bin/curl",
+                    "-q",
+                    "--silent",
+                    "--globoff",
+                    "--noproxy",
+                    "*",
+                    "--proto",
+                    "=http,https",
+                    "--resolve",
+                    pin,
+                    "--max-time",
+                    "45",
+                    *(["--max-filesize", str(limit)] if limit is not None else []),
+                    "--compressed",
+                    "-A",
+                    "CapabilityBenchmark/1.0",
+                    "-D",
+                    str(head),
+                    "-o",
+                    str(body),
+                    "-w",
+                    "%{http_code}",
+                    *(
+                        ["-H", "Content-Type: application/json", "--data-binary", "@-"]
+                        if data is not None
+                        else []
+                    ),
+                    "--",
+                    url,
+                ],
+                capture_output=True,
+                input=data,
+                timeout=50,
+                check=False,
+            )
+            if proc.returncode == 63:
+                raise Reject("file too large")
+            if proc.returncode:
+                raise PoolError("HTTP transfer failed; retry with the same seed")
+            status = int(proc.stdout)
+            if status == 429:
+                raise QuotaError("HTTP 429; pause before resuming the same draw")
+            if status >= 500:
+                raise PoolError(f"HTTP {status}; pause and retry with the same seed")
+            headers = {
+                k.lower(): v.strip()
+                for line in head.read_text("latin1").splitlines()
+                if ":" in line
+                for k, v in [line.split(":", 1)]
+            }
+            if status == 403 and (
+                headers.get("x-ratelimit-remaining") == "0" or "retry-after" in headers
+            ):
+                raise QuotaError("provider quota exhausted; wait for its reset before resuming")
+            if sink is not None:
+                if status == 200:
+                    body.chmod(0o600)
+                    body.replace(sink)
+                return Page(url, status, headers, b"")
+            return Page(url, status, headers, body.read_bytes())

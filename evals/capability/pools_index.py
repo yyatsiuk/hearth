@@ -1,0 +1,341 @@
+"""Neutral source frames and dated queries. No reader under test participates."""
+
+import csv
+import io
+import random
+import re
+import zipfile
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from functools import cached_property
+from typing import Any
+from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
+
+from defusedxml.ElementTree import fromstring
+from evals.capability.network import Network, Page, PoolError
+from lxml import html
+
+
+@dataclass(frozen=True, order=True)
+class Candidate:
+    url: str
+    kind: str = "page"
+    label: str = ""
+
+
+def shuffle(items: list[Candidate], rng: random.Random) -> list[Candidate]:
+    items = sorted(set(items))
+    rng.shuffle(items)
+    return items
+
+
+def links(page: Page) -> list[tuple[str, str]]:
+    return [
+        (urljoin(page.url, a.get("href")), " ".join(a.itertext()).strip())
+        for a in html.fromstring(page.body).xpath("//a[@href]")
+    ]
+
+
+class Index:
+    def __init__(self, net: Network, as_of: date | datetime) -> None:
+        self.net = net
+        self.instant = (
+            as_of.astimezone(UTC)
+            if isinstance(as_of, datetime)
+            else datetime.combine(as_of, time.min, tzinfo=UTC)
+        )
+        self.day = self.instant.date()
+
+    def source(self, url: str) -> Page:
+        page = self.net.get(url)
+        if page.status != 200:
+            raise PoolError(f"index returned HTTP {page.status}; preserve and inspect its snapshot")
+        return page
+
+    def api(self, url: str, **query: Any) -> Any:
+        return self.source(url + ("?" + urlencode(query) if query else "")).json()
+
+    @cached_property
+    def pypi(self) -> list[Candidate]:
+        filename = "top-pypi-packages.min.json"
+        repo = "hugovk/top-pypi-packages"
+        q = self.api(
+            f"https://api.github.com/repos/{repo}/commits",
+            sha="main",
+            path=filename,
+            until=self.instant.isoformat(),
+            per_page=1,
+        )
+        if not q:
+            raise PoolError("could not locate top-package snapshot at the seed")
+        rows = self.api(f"https://raw.githubusercontent.com/{repo}/{q[0]['sha']}/{filename}")[
+            "rows"
+        ]
+        if len(rows) < 1000:
+            raise PoolError("incomplete top-package snapshot")
+        return [
+            Candidate(
+                f"https://pypi.org/pypi/{quote(r['project'], safe='')}/json", "docs", r["project"]
+            )
+            for r in rows[:1000]
+        ]
+
+    def hn(self, days: int, videos: bool = False) -> list[Candidate]:
+        end = int(self.instant.timestamp())
+        bounds = [(end - days * 86400, end)]
+        result: list[Candidate] = []
+        while bounds:
+            lo, hi = bounds.pop()
+            data = self.api(
+                "https://hn.algolia.com/api/v1/search_by_date",
+                tags="story",
+                numericFilters=f"points>=200,created_at_i>={lo},created_at_i<{hi}",
+                hitsPerPage=1000,
+            )
+            if data["nbHits"] > len(data["hits"]):
+                mid = (lo + hi) // 2
+                if mid == lo:
+                    raise PoolError("HN index truncated a one-second interval")
+                bounds.extend([(lo, mid), (mid, hi)])
+                continue
+            for item in data["hits"]:
+                url = item.get("url") or ""
+                host = urlsplit(url).hostname
+                if not host or host == "news.ycombinator.com":
+                    continue
+                if videos and host not in {
+                    "youtu.be",
+                    "www.youtube.com",
+                    "m.youtube.com",
+                    "youtube.com",
+                }:
+                    continue
+                result.append(Candidate(url, "video" if videos else "page"))
+        return result
+
+    @cached_property
+    def shared(self) -> list[Candidate]:
+        return self.hn(90)
+
+    def tranco(self) -> list[Candidate]:
+        record = self.api(f"https://tranco-list.eu/api/lists/date/{self.day.isoformat()}")
+        list_id = record["list_id"]
+        raw = self.source(f"https://tranco-list.eu/download/{list_id}/full").body
+        if zipfile.is_zipfile(io.BytesIO(raw)):
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                raw = archive.read(archive.namelist()[0])
+        result: list[Candidate] = []
+        for rank, host in csv.reader(io.StringIO(raw.decode())):
+            if int(rank) > 5000:
+                break
+            result.append(Candidate(f"https://{host}/", "tranco"))
+        return result
+
+    def github(self) -> list[Candidate]:
+        result: list[Candidate] = []
+        # Partition the search on star count so the 1,000-result search cap cannot skew it.
+        ranges = [(20_000, 50_000_000)]
+        while ranges:
+            lo, hi = ranges.pop()
+            params = {
+                "q": f"stars:{lo}..{hi} created:<={self.day}",
+                "sort": "stars",
+                "order": "desc",
+                "per_page": 100,
+            }
+            url = "https://api.github.com/search/repositories"
+            data = self.api(url, **params)
+            if data.get("incomplete_results"):
+                raise PoolError("GitHub returned an incomplete search")
+            count = data["total_count"]
+            if count > 1000:
+                if lo == hi:
+                    raise PoolError("GitHub truncated a star-count stratum")
+                mid = (lo + hi) // 2
+                ranges.extend([(lo, mid), (mid + 1, hi)])
+                continue
+            for n in range(1, (count + 99) // 100 + 1):
+                page = data if n == 1 else self.api(url, **params, page=n)
+                if page.get("incomplete_results"):
+                    raise PoolError("GitHub returned an incomplete search")
+                result.extend(
+                    Candidate(item["html_url"], "github", item["full_name"])
+                    for item in page["items"]
+                )
+        return result
+
+    def rfcs(self, pdf: bool) -> list[Candidate]:
+        root = fromstring(self.source("https://www.rfc-editor.org/rfc-index.xml").body)
+        ids = [n.text.lower() for n in root.findall(".//{*}rfc-entry/{*}doc-id") if n.text]
+        return [
+            Candidate(
+                f"https://www.rfc-editor.org/rfc/{doc}.{'pdf' if pdf else 'html'}",
+                "pdf" if pdf else "page",
+            )
+            for doc in ids
+        ]
+
+    def arxiv(self) -> list[Candidate]:
+        start = (self.day - timedelta(days=30)).strftime("%Y%m%d0000")
+        end = self.instant.strftime("%Y%m%d%H%M")
+        result: list[Candidate] = []
+        offset = 0
+        while True:
+            query = urlencode(
+                {
+                    "search_query": f"submittedDate:[{start} TO {end}]",
+                    "sortBy": "submittedDate",
+                    "sortOrder": "ascending",
+                    "start": offset,
+                    "max_results": 1000,
+                }
+            )
+            tree = fromstring(self.source(f"https://export.arxiv.org/api/query?{query}").body)
+            entries = tree.findall("{*}entry")
+            for entry in entries:
+                ident = entry.findtext("{*}id") or ""
+                if "/abs/" not in ident:
+                    raise PoolError("unexpected arXiv entry")
+                result.append(
+                    Candidate("https://arxiv.org/pdf/" + ident.split("/abs/", 1)[1], "pdf")
+                )
+            offset += len(entries)
+            if offset >= int(tree.findtext("{*}totalResults") or 0):
+                return result
+            if not entries:
+                raise PoolError("incomplete arXiv index")
+
+    def index_links(self, kind: str) -> list[Candidate]:
+        if kind == "scotus":
+            term = self.day.year - (self.day.month < 10)
+            urls = [
+                f"https://www.supremecourt.gov/opinions/slipopinion/{y % 100:02}"
+                for y in (term, term - 1)
+            ]
+            return [
+                Candidate(u, "pdf")
+                for idx in urls
+                for u, _ in links(self.source(idx))
+                if re.search(r"/opinions/\d{2}pdf/[^?#]+\.pdf$", u, re.I)
+            ]
+        if kind == "w3c":
+            out: list[Candidate] = []
+            page = "https://api.w3.org/specifications?items=100"
+            while page:
+                data = self.api(page)
+                out.extend(
+                    Candidate(entry["href"], "w3c-spec")
+                    for entry in data["_links"]["specifications"]
+                )
+                page = data["_links"].get("next", {}).get("href", "")
+            return out
+        if kind == "man7":
+            idx = self.source("https://man7.org/linux/man-pages/dir_all_alphabetic.html")
+            return [
+                Candidate(u) for u, _ in links(idx) if re.search(r"/man\d[^/]*/[^/]+\.html$", u)
+            ]
+        raise ValueError("unknown index")
+
+    def government(self, kind: str, rng: random.Random) -> Iterator[Candidate]:
+        base = (
+            "https://www.nist.gov/publications/search"
+            if kind == "nist"
+            else "https://www.gao.gov/reports-testimonies"
+        )
+        first = self.source(base)
+        nav = links(first)
+        has_pager = any("page" in parse_qs(urlsplit(u).query) for u, _ in nav)
+        last = [
+            int(value)
+            for u, label in nav
+            if "last" in label.casefold()
+            for value in parse_qs(urlsplit(u).query).get("page", [])
+            if value.isdecimal()
+        ]
+        if has_pager and not last:
+            # A next-only index needs all pages to know the frame size.
+            previous = first
+            n = 0
+            while following := [
+                u
+                for u, t in links(previous)
+                if "next" in t.casefold()
+                and parse_qs(urlsplit(u).query).get("page") == [str(n + 1)]
+            ]:
+                previous = self.source(following[0])
+                n += 1
+            last = [n]
+        pages = list(range(max(last, default=0) + 1))
+        rng.shuffle(pages)
+        for number in pages:
+            page = first if number == 0 else self.source(base + "?" + urlencode({"page": number}))
+            rows = []
+            for u, _ in links(page):
+                parts = urlsplit(u)
+                if parts.hostname != urlsplit(base).hostname:
+                    continue
+                match = (
+                    re.fullmatch(r"/publications/[\w-]+/?", parts.path)
+                    and parts.path.rstrip("/") != "/publications/search"
+                    if kind == "nist"
+                    else re.fullmatch(r"/products/gao-[\w-]+/?", parts.path, re.I)
+                )
+                if match:
+                    rows.append(Candidate(u, kind + "-detail"))
+            yield from shuffle(rows, rng)
+
+    def datasets(self, fmt: str, rng: random.Random) -> Iterator[Candidate]:
+        # CKAN's resource-format filter scopes the random offset to this format.
+        url = "https://catalog.data.gov/api/3/action/package_search"
+        params = {"fq": f'res_format:"{fmt.upper()}"', "sort": "id asc"}
+        total = self.api(url, **params, rows=0)["result"]["count"]
+        offsets = list(range(total))
+        rng.shuffle(offsets)
+        for offset in offsets:
+            records = self.api(url, **params, rows=1, start=offset)["result"]["results"]
+            if not records:
+                raise PoolError("catalogue changed during offset sampling")
+            resources = sorted(
+                r["url"]
+                for r in records[0]["resources"]
+                if r.get("format", "").lower() == fmt and r.get("url")
+            )
+            if not resources:
+                yield Candidate(url + "?" + urlencode({"start": offset}), "missing-resource")
+                continue
+            yield Candidate(rng.choice(resources), fmt)
+
+    def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+        if family in {"nist", "gao"}:
+            yield from self.government(family, rng)
+            return
+        if family == "js":
+            combined = shuffle(self.shared + self.pypi, rng)
+            yield from combined[:1500]
+            yield from shuffle(self.tranco(), rng)
+            return
+        if family in {"csv", "xlsx"}:
+            yield from self.datasets(family, rng)
+            return
+        if family in {"docs", "pypi"}:
+            items = (
+                self.pypi
+                if family == "docs"
+                else [Candidate(p.url, "pypi", p.label) for p in self.pypi]
+            )
+        elif family in {"shared", "mixed"}:
+            items = self.shared if family == "shared" else self.shared + self.pypi
+        elif family == "video":
+            items = self.hn(365, videos=True)
+        elif family == "github":
+            items = self.github()
+        elif family == "arxiv":
+            items = self.arxiv()
+        elif family in {"rfc", "rfc-pdf"}:
+            items = self.rfcs(pdf=family == "rfc-pdf")
+        else:
+            items = self.index_links(family)
+        if not items:
+            raise PoolError(f"no usable entries in the {family} index; inspect before continuing")
+        yield from shuffle(items, rng)
