@@ -8,6 +8,7 @@ import time
 from datetime import date
 from pathlib import Path
 
+from evals.capability import grade_adjudicator, grade_model
 from evals.capability.failure import failure_tag, result_text, validate_client_failure
 from evals.capability.grade_adjudicator import digest, model_vote, validate_queue
 from evals.capability.grade_model import VERDICTS, Decision, Headings, Sleep, decide
@@ -213,10 +214,11 @@ def _adjudicate_model_cli() -> None:
         parser.error("keep the original pending grades and blind queue")
     grades, queue = read_jsonl(args.grades), read_jsonl(args.queue)
     validate_queue(grades, queue)
-    from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
+    from evals.capability.runtime import NO_TOOLS_PREFIX, no_tools  # noqa: PLC0415 -- live command only
 
     identity = {
         "mode": "adjudicate-model",
+        "prompt_sha256": grade_model.prompt_digest(NO_TOOLS_PREFIX, grade_adjudicator.INSTRUCTION),
         "vendor": "claude",
         "model": OPUS,
         "pin": file_digest(args.runtime / "pin.json"),
@@ -260,7 +262,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.out.resolve() == args.queue.resolve():
         parser.error("blind queue and public grades must use different files")
-    from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
+    from evals.capability.runtime import NO_TOOLS_PREFIX, no_tools  # noqa: PLC0415 -- live command only
 
     headings: Headings | None = None
     if args.headings:
@@ -284,6 +286,7 @@ def main() -> None:
 
     identity = {
         "grade_revision": 5,
+        "prompt_sha256": grade_model.prompt_digest(NO_TOOLS_PREFIX, grade_model.INSTRUCTION),
         "tasks": file_digest(args.tasks),
         "runs": file_digest(args.runs),
         "pin": file_digest(args.runtime / "pin.json"),

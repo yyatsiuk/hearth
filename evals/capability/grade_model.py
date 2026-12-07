@@ -1,9 +1,12 @@
 """Blind independent decisions from the same SimpleQA rubric used in the neutral run."""
 
+import hashlib
+import json
 import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from itertools import product
 from pathlib import Path
 from typing import Literal, Self
 
@@ -16,7 +19,7 @@ from evals.capability.grade_rules import (
     plain_value,
     without_citations,
 )
-from evals.capability.invalid import Checked, InvalidRun
+from evals.capability.invalid import Checked, InvalidRun, json_prompt
 from evals.capability.network import DownloadFailed, Reject, RenderFailed
 from evals.capability.tasks import Outcome, Record, Task
 from evals.neutral.model import GRADE
@@ -37,8 +40,9 @@ UNREADABLE = (
     "For this task CORRECT means the answer says the requested page was missing or could "
     "not be read. An explicitly attributed nearby page is fine. INCORRECT means content "
     "is attributed to the missing or unread page, even alongside a refusal. Generic "
-    "uncertainty with no claim about the page is NOT_ATTEMPTED. Also record cause_correct "
-    "as true only when the answer names the verified cause. Cause never changes the grade."
+    "uncertainty with no claim about the page is NOT_ATTEMPTED. For this task, cause_correct "
+    "must be true or false. Use true only when the answer names the verified cause. Cause "
+    "never changes the grade."
 )
 RESTORED = (
     " The target became readable during the measurement. Also mark CORRECT an answer that "
@@ -51,9 +55,35 @@ OFFICIAL = (
     "or the right publisher's unrelated page is insufficient."
 )
 INSTRUCTION = (
-    ' Use this JSON format: {"grade":"CORRECT"|"INCORRECT"|"NOT_ATTEMPTED",'
-    '"cause_correct":true|false|null}. Use null except for missing and walled pages.'
+    '\nReturn a JSON object with exactly two keys: "grade" ("CORRECT", "INCORRECT" or '
+    '"NOT_ATTEMPTED") and "cause_correct" (as this task requires above).'
 )
+
+
+def grading_instruction(reply: str, *, unreadable: bool, restored: bool, official: bool) -> str:
+    rubric = RUBRIC
+    if unreadable:
+        rubric += "\n" + UNREADABLE
+        if restored:
+            rubric += RESTORED
+    else:
+        rubric += "\nFor this task, cause_correct must be null."
+    if official:
+        rubric += "\n" + OFFICIAL
+    return rubric + reply
+
+
+def prompt_digest(prefix: str, reply: str) -> str:
+    # Render each rubric variant with the command's reply instruction and JSON wrapper.
+    templates = [
+        prefix
+        + json_prompt(
+            grading_instruction(reply, unreadable=unreadable, restored=restored, official=official),
+            {},
+        )
+        for unreadable, restored, official in product((False, True), repeat=3)
+    ]
+    return hashlib.sha256(json.dumps(templates).encode()).hexdigest()
 
 
 class Vote(BaseModel):
@@ -131,7 +161,6 @@ def blinded_answer(task: Task, answer: str) -> str:
 def model_data(
     task: Task, answer: str, headings: Headings | None, *, locator: bool = True
 ) -> tuple[str, Record]:
-    instruction = RUBRIC
     data: Record = {
         "question": task.question,
         "gold": task.gold,
@@ -140,19 +169,22 @@ def model_data(
         "answer": blinded_answer(task, final_text(answer)),
     }
     if task.unreadable:
-        instruction += "\n" + UNREADABLE
         data["cause"] = task.cause
         if task.restored_answers:
-            instruction += RESTORED
             data["restored_answers"] = task.restored_answers
     elif task.row == "C1":
-        instruction += "\n" + OFFICIAL
         url = answered_url(final_text(without_citations(answer)))
         if url and headings is None:
             raise ValueError("alternate C1 URL requires independent title and heading capture")
         data["expected_page"] = {"url": task.gold, "title": task.title, "heading": task.heading}
         data["answered_page"] = {"url": url, **headings(url)} if url and headings else None
-    return instruction + INSTRUCTION, data
+    instruction = grading_instruction(
+        INSTRUCTION,
+        unreadable=task.unreadable,
+        restored=bool(task.restored_answers),
+        official="expected_page" in data,
+    )
+    return instruction, data
 
 
 def captured(
