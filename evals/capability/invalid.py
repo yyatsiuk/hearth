@@ -19,11 +19,15 @@ type Cause = Literal["vendor", "harness"]
 
 
 class InvalidRun(ValueError):
-    def __init__(self, step: str, reason: str, *, cause: Cause | None = None) -> None:
+    def __init__(
+        self, step: str, reason: str, *, cause: Cause | None = None, tag: str | None = None
+    ) -> None:
         super().__init__(reason)
         self.step = step
         self.reason = reason
         self.cause: Cause = cause or ("vendor" if step in {"login", "vendor"} else "harness")
+        # The client failure's tag, such as "unclassified" or "prompt_too_long", if any.
+        self.tag = tag
 
 
 class StopPass(RuntimeError):
@@ -213,5 +217,5 @@ def client_failure(
 
 def check_vendor(vendor: str, events: list[Record], code: int, capped: bool) -> None:
     # Tool-free roles retry every failed invocation, including an invalid response or refusal.
-    if client_failure(vendor, events, code, capped):
-        raise InvalidRun("vendor", f"{vendor} client invocation failed", cause="harness")
+    if tag := client_failure(vendor, events, code, capped):
+        raise InvalidRun("vendor", f"{vendor} client invocation failed", cause="harness", tag=tag)
