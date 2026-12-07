@@ -327,8 +327,10 @@ class Index:
             yield from shuffle(rows, rng)
 
     def datasets(self, fmt: str, rng: random.Random) -> Iterator[Candidate]:
-        # CKAN's resource-format filter scopes the random offset to this format.
-        url = "https://catalog.data.gov/api/3/action/package_search"
+        # CKAN's resource-format filter scopes the random offset to this format. catalog.data.gov
+        # retired its CKAN API in 2026 (all /api/3/action paths answer 404; checked 2026-12-07),
+        # so the frame is data.gov.au, a national catalogue that still runs CKAN.
+        url = "https://data.gov.au/data/api/3/action/package_search"
         params = {"fq": f'res_format:"{fmt.upper()}"', "sort": "id asc"}
         total = self.api(url, **params, rows=0)["result"]["count"]
         offsets = list(range(total))
