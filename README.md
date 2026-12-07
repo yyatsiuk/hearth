@@ -55,9 +55,11 @@ These are the default MCP tools. The CLI also lets you mirror documentation, cra
 
 ## Why hearth
 
-Claude Code's built-in WebFetch hands the first 100,000 characters of a page to a smaller model and returns that model's answer, not the page ([WebFetch behaviour](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior), [page limit](https://code.claude.com/docs/en/tools-reference#fix-missing-or-outdated-page-content)). When a page redirects to another host, it returns the new URL and no content ([redirects](https://code.claude.com/docs/en/tools-reference#fix-a-failed-webfetch-request)), and it refuses hosts on a blocklist that Anthropic maintains ([domain safety check](https://code.claude.com/docs/en/data-usage#webfetch-domain-safety-check)). On 2026-12-06 we saw it return a 2 MB arXiv PDF as raw bytes that the model could not read. Codex's built-in web search is on by default in cached mode, which uses an OpenAI-maintained index instead of fetching pages live ([Codex web search](https://learn.chatgpt.com/docs/web-search)). In our test on 2026-12-06, with search set to live, it opened a page and a PDF and found text in both.
-
 hearth hands the agent the page itself as Markdown. Pages are rendered in Chrome, and PDFs, Office files and spreadsheets are decoded. A long page is read in parts with an offset, a `query` picks the passages you need, and a page that could not be read comes back with a clear status.
+
+Claude Code's built-in WebFetch does not hand over the page. It gives the first 100,000 characters to a smaller model and returns that model's answer ([WebFetch behaviour](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior), [page limit](https://code.claude.com/docs/en/tools-reference#fix-missing-or-outdated-page-content)). When a page redirects to another host, it returns the new URL and no content ([redirects](https://code.claude.com/docs/en/tools-reference#fix-a-failed-webfetch-request)), and it refuses hosts on a blocklist that Anthropic maintains ([domain safety check](https://code.claude.com/docs/en/data-usage#webfetch-domain-safety-check)). On 2026-12-06 we saw it return a 2 MB arXiv PDF as raw bytes that the model could not read.
+
+Codex's built-in web search is on by default in cached mode, which uses an OpenAI-maintained index instead of fetching pages live ([Codex web search](https://learn.chatgpt.com/docs/web-search)). In our test on 2026-12-06, with search set to live, it opened a page and a PDF and found text in both.
 
 ## Benchmarks
 
