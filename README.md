@@ -63,40 +63,9 @@ Codex's built-in web search is on by default in cached mode, which uses an OpenA
 
 ## Benchmarks
 
-<details>
-<summary>Answers to 150 public fact questions: hearth level with Claude Code's built-in tools (127 and 127)</summary>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/public-questions-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/public-questions-light.svg">
-    <img src="assets/public-questions-light.svg" width="540" alt="Answers out of 150, in order: correct, wrong, no answer. hearth 127, 21, 2. Claude Code built-in 127, 21, 2. DuckDuckGo + fetch 111, 8, 31. No tools 93, 27, 30.">
-  </picture>
-</p>
-
-On 29–30 November 2026, Claude Sonnet 5.5 got the same 150 SimpleQA, SealQA and FRAMES questions, none used in hearth's development, with an 8-turn limit and blind model grading. Using all 15 tools on public sources with paid fallback off, hearth tied Claude Code’s WebSearch and WebFetch. The free DuckDuckGo + fetch pair scored lower and gave no answer on all 21 questions that only hearth got right against it. The model alone got 93 right, so tools could make a difference on the other 57.
-
-Tavily’s credits covered a single run on 50 of those questions. Both hearth and Tavily got 45 of 50 right. Median time per question was 11.0 seconds for hearth and 7.5 seconds for Tavily. [Method and repeats](docs/BENCHMARKS.md#answers-to-public-questions-2026-11-29-and-2026-11-30)
-
-<details>
-<summary>Correct answers by question set</summary>
-
-| Tools | SimpleQA (60) | SealQA (45) | FRAMES (45) |
-|---|---:|---:|---:|
-| hearth | 54 | 32 | 41 |
-| Built-ins | 56 | 31 | 40 |
-| Free pair | 46 | 25 | 40 |
-| No tools | 35 | 24 | 34 |
-
-[Recount the published run](evals/neutral/README.md)
-
-</details>
-
-</details>
-
 ### Input tokens added by the tool list
 
-On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input tokens with no MCP server. The bars show what each list added with no tool called. The default is `core`. The public-question run used `all`. [Measurement and baseline](docs/BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
+On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input tokens with no MCP server. The bars show what each list added with no tool called. The default is `core`. [Measurement and baseline](docs/BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
 
 <p align="center">
   <picture>
@@ -108,7 +77,7 @@ On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input toke
 
 ### Where it is weaker
 
-- **Hosted search was faster.** Even the fastest hearth repeat on the matched subset took 8.3 seconds per question at the median. Tavily’s single run took 7.5 seconds.
+- **Hosted search was faster.** On 50 public fact questions, hearth’s fastest run took a median of 8.3 seconds a question and Tavily’s single run 7.5 seconds. [Method](docs/BENCHMARKS.md#answers-to-public-questions-2026-11-29-and-2026-11-30)
 - **Everyday questions used more input tokens.** On the private panel, hearth averaged 10,613 tokens per question and the built-ins averaged 7,661. [Panel results](docs/evals/builtin-2026-12-02.md#result)
 - **Article extraction kept extra text.** On 19 November 2026, Scrapinghub’s body-only scorer measured 82.8% precision (90.2% F1) for hearth on 181 archived articles, against 93.8% (95.8% F1) for Trafilatura and 91.4% (94.7% F1) for Readability.js. The reader keeps captions and comments and also lets some boilerplate through. Part of this corpus was used to develop its extraction rules. [Method and error breakdown](evals/reader-comparison/independent-articles.md)
 - **Search coverage depends on free engines.** SearXNG reports which engines answered. Google is outside the default set. [Search troubleshooting](docs/TROUBLESHOOTING.md#search)
