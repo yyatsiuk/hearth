@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#benchmarks">Benchmarks</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&nbsp;&nbsp;<a href="docs/README.md">Docs</a>
+  <a href="#quick-start">Quick start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#why-hearth">Why&nbsp;hearth</a>&ensp;<a href="#benchmarks">Benchmarks</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&nbsp;&nbsp;<a href="docs/README.md">Docs</a>
 </p>
 
 Give hearth a URL and your agent gets Markdown. Give it a question and it can search the web, read the results and quote the passages it found, with links back to the sources. The reader runs on your Mac. Public reads and search need no API key.
@@ -53,9 +53,18 @@ Sources: https://pypi.org/simple/fastapi/ · … · read 2026-12-02 20:06 UTC
 
 These are the default MCP tools. The CLI also lets you mirror documentation, crawl a site, or find offers for travel, cars, homes, products and jobs. To give an agent those tools, run `hearth mcp --tools all`. [Tools and examples](docs/USAGE.md#tools)
 
+## Why hearth
+
+hearth hands the agent the page itself as Markdown. Pages are rendered in Chrome, and PDFs, Office files and spreadsheets are decoded. A long page is read in parts with an offset, a `query` picks the passages you need, and a page that could not be read comes back with a clear status.
+
+Claude Code's built-in WebFetch does not hand over the page. It gives the first 100,000 characters to a smaller model and returns that model's answer ([WebFetch behaviour](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior), [page limit](https://code.claude.com/docs/en/tools-reference#fix-missing-or-outdated-page-content)). When a page redirects to another host, it returns the new URL and no content ([redirects](https://code.claude.com/docs/en/tools-reference#fix-a-failed-webfetch-request)), and it refuses hosts on a blocklist that Anthropic maintains ([domain safety check](https://code.claude.com/docs/en/data-usage#webfetch-domain-safety-check)). On 2026-12-06 we saw it return a 2 MB arXiv PDF as raw bytes that the model could not read.
+
+Codex's built-in web search is on by default in cached mode, which uses an OpenAI-maintained index instead of fetching pages live ([Codex web search](https://learn.chatgpt.com/docs/web-search)). In our test on 2026-12-06, with search set to live, it opened a page and a PDF and found text in both.
+
 ## Benchmarks
 
-### Answers to public questions
+<details>
+<summary>Answers to 150 public fact questions: hearth level with Claude Code's built-in tools (127 and 127)</summary>
 
 <p align="center">
   <picture>
@@ -83,6 +92,8 @@ Tavily’s credits covered a single run on 50 of those questions. Both hearth an
 
 </details>
 
+</details>
+
 ### Input tokens added by the tool list
 
 On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input tokens with no MCP server. The bars show what each list added with no tool called. The default is `core`. The public-question run used `all`. [Measurement and baseline](docs/BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
@@ -94,18 +105,6 @@ On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input toke
     <img src="assets/tool-list-cost-light.svg" width="540" alt="Input tokens added per idle turn above the 590-token no-server baseline. Default hearth core 2,390. tavily-mcp 3,229. hearth all 5,462.">
   </picture>
 </p>
-
-### Questions used to develop hearth
-
-On 2 December 2026, each private development panel ran once with hearth’s default `core` tools and once with Claude Code’s built-ins. Pairs show **hearth / built-in**. Calls and elapsed seconds are means per question.
-
-| Panel | Correct | Calls | Seconds |
-|---|---:|---:|---:|
-| Everyday (90) | 84 / 83 | 1.31 / 1.63 | 10.42 / 11.37 |
-| Hard (58) | 53 / 44 | 2.10 / 3.81 | 14.50 / 26.92 |
-| Both (148) | 137 / 127 | 1.62 / 2.49 | 12.02 / 17.46 |
-
-On the hard panel, the built-in tools ran out of turns on five questions and returned the right value on four more without support from both required publishers. Those nine differences came from five original tasks, giving p = 0.06250 when each task counted once. [Grading and task-level results](docs/evals/builtin-2026-12-02.md)
 
 ### Where it is weaker
 
