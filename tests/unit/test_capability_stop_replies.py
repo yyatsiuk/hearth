@@ -72,14 +72,23 @@ def _net(root: Path) -> Network:
     return Network(root, Rules((), frozenset()))
 
 
-@pytest.mark.parametrize("status", [202, 401, 403])
+# A refusal with no rate-limit evidence rejects the candidate as not public
+# (test_capability_record_classification.py); these replies pause the draw instead.
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        _json({"info": {}}, 202),
+        (401, {"retry-after": "30"}, b"Unauthorized"),
+        (403, {}, b'{"message": "You have exceeded a secondary rate limit."}'),
+    ],
+)
 def test_a_refused_package_or_release_reply_is_asked_for_again(
-    tmp_path: Path, serve: Callable[[Handler], Server], status: int
+    tmp_path: Path, serve: Callable[[Handler], Server], refusal: Reply
 ) -> None:
     url = "https://registry.example/pypi/tiles/json"
-    server = serve(lambda _url, n: _json({"info": {}}, status) if n == 1 else _json({"info": {}}))
+    server = serve(lambda _url, n: refusal if n == 1 else _json({"info": {}}))
     net = _net(tmp_path)
-    with pytest.raises(PoolError, match=f"document returned HTTP {status}"):
+    with pytest.raises(PoolError, match=f"HTTP {refusal[0]}"):
         checked_file(net, url, False)
     assert _statuses(tmp_path) == []
     assert json.loads(checked_file(net, url, False)) == {"info": {}}
@@ -121,9 +130,9 @@ def test_a_refused_specification_lookup_is_asked_for_again(
     tmp_path: Path, serve: Callable[[Handler], Server]
 ) -> None:
     latest = {"status": "Draft", "uri": "https://specs.example/TR/tiles/"}
-    server = serve(lambda _url, n: _json({}, 403) if n == 1 else _json(latest))
+    server = serve(lambda _url, n: _json({}, 202) if n == 1 else _json(latest))
     source = LiveSource(_net(tmp_path), date(2030, 1, 1))
-    with pytest.raises(PoolError, match="HTTP 403"):
+    with pytest.raises(PoolError, match="HTTP 202"):
         source.capture("B4", 1, Candidate(SPEC, "w3c-spec"), random.Random(1))
     assert _statuses(tmp_path) == []
     with pytest.raises(Reject, match="not a W3C Recommendation"):
@@ -135,13 +144,13 @@ def test_a_refused_record_page_pauses_instead_of_rejecting_the_publication(
     tmp_path: Path, serve: Callable[[Handler], Server]
 ) -> None:
     # A 403 page has no PDF links, so it used to reject the publication as "no indexed PDF".
+    # One that reports a rate limit says nothing about the publication, so the draw pauses.
     record = f'<html><body><a href="{PDF}">Full text</a></body></html>'.encode()
+    limited = (403, {}, b"Rate limit exceeded")
 
     def records(url: str, n: int) -> Reply:
         if url == RECORD_PAGE:
-            return (
-                (403, {}, b"Forbidden") if n == 1 else (200, {"content-type": "text/html"}, record)
-            )
+            return limited if n == 1 else (200, {"content-type": "text/html"}, record)
         return 404, {}, b""
 
     serve(records)
@@ -231,7 +240,7 @@ def test_an_empty_arxiv_page_inside_the_window_is_asked_for_again(
     assert len(server.urls) == 2
 
 
-RECORD = [{"links": [{"rel": "fulltext", "href": "https://reports.example/purl/1"}]}]
+RECORD = [{"links": [{"rel": "fulltext", "href": "https://reports.example/servlets/purl/1"}]}]
 
 
 @pytest.mark.parametrize(
@@ -250,7 +259,7 @@ def test_an_osti_reply_that_stops_the_draw_is_asked_for_again(
     with pytest.raises(PoolError, match=message):
         next(index.osti(random.Random(1)))
     assert _statuses(tmp_path) == []
-    assert next(index.osti(random.Random(1))).url == "https://reports.example/purl/1"
+    assert next(index.osti(random.Random(1))).url == "https://reports.example/servlets/purl/1"
     assert len(server.urls) == 2
 
 

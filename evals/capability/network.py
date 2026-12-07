@@ -11,7 +11,7 @@ import socket
 import subprocess
 import time
 import tomllib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -225,6 +225,17 @@ def player_entry(url: str, data: bytes) -> str | None:
         "client": [client.get(k) for k in ("clientName", "clientVersion", "hl")],
     }
     return json.dumps(stable, sort_keys=True)
+
+
+def rate_limited(headers: Mapping[str, str], body: bytes = b"") -> bool:
+    """A reply that reports a rate limit or an exhausted quota. It pauses the draw, never
+    rejects a candidate: a Retry-After header, no requests remaining, or "rate limit" in the
+    body (GitHub's secondary limit says so only in the body)."""
+    return (
+        "retry-after" in headers
+        or headers.get("x-ratelimit-remaining") == "0"
+        or b"rate limit" in body.lower()
+    )
 
 
 def redirected(page: Page) -> bool:
@@ -495,9 +506,10 @@ class Network:
                 if ":" in line
                 for k, v in [line.split(":", 1)]
             }
-            if status == 403 and (
-                headers.get("x-ratelimit-remaining") == "0" or "retry-after" in headers
-            ):
+            # The headers alone decide here, for every request. A page's body may mention a
+            # rate limit for other reasons; only record pages, small API replies, read it
+            # (pools.checked_page).
+            if status == 403 and rate_limited(headers):
                 raise QuotaError("provider quota exhausted; wait for its reset before resuming")
             if sink is not None:
                 if status == 200:
