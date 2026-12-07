@@ -32,13 +32,18 @@ def private_write(path: Path, data: bytes) -> None:
     Path(scratch.name).replace(path)
 
 
+def login_state(bench: Path) -> Path:
+    bench.mkdir(mode=0o700, parents=True, exist_ok=True)
+    state = bench / ".capability-login"
+    state.mkdir(mode=0o700, exist_ok=True)
+    return state
+
+
 @contextmanager
 def codex_login(owner: Path, bench: Path, isolated: Path) -> Iterator[None]:
     # Only auth.json crosses a session boundary. Keep the CLI's writable copy on disk so
     # an atomic token refresh survives even SIGKILL, which skips Python's finally blocks.
-    bench.mkdir(mode=0o700, parents=True, exist_ok=True)
-    state = bench / ".capability-login"
-    state.mkdir(mode=0o700, exist_ok=True)
+    state = login_state(bench)
     live = state / "active"
     saved = state / "auth.json"
     source = state / "source"
