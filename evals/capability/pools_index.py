@@ -97,8 +97,8 @@ class Index:
         )
         self.day = self.instant.date()
 
-    def source(self, url: str) -> Page:
-        page = self.net.get(url)
+    def source(self, url: str, *, expect_json: bool = False) -> Page:
+        page = self.net.get(url, expect_json=expect_json)
         if page.status != 200:
             raise PoolError(f"index returned HTTP {page.status}; preserve and inspect its snapshot")
         return page
@@ -238,8 +238,16 @@ class Index:
         return result
 
     def rfcs(self, pdf: bool) -> list[Candidate]:
+        # Only 1,546 of 9,878 index entries list a PDF, and /rfc/<id>.pdf answered 404 for the
+        # unlisted ones checked (2026-12-07), so a frame holds the RFCs published in its format.
+        wanted = "PDF" if pdf else "HTML"
         root = fromstring(self.source("https://www.rfc-editor.org/rfc-index.xml").body)
-        ids = [n.text.lower() for n in root.findall(".//{*}rfc-entry/{*}doc-id") if n.text]
+        ids = [
+            doc.lower()
+            for entry in root.findall(".//{*}rfc-entry")
+            if (doc := entry.findtext("{*}doc-id"))
+            and wanted in {f.text for f in entry.findall("{*}format/{*}file-format")}
+        ]
         return [
             Candidate(
                 f"https://www.rfc-editor.org/rfc/{doc}.{'pdf' if pdf else 'html'}",
@@ -251,7 +259,10 @@ class Index:
     def arxiv(self) -> list[Candidate]:
         # The API answers HTTP 500 for any page starting at 10,000 or later (checked 2026-12-07:
         # start=9000 gave 200, start=10000 gave 500 on a 38,878-paper month), so list the
-        # 30-day frame one day at a time; a day holds a few thousand submissions.
+        # 30-day frame one day at a time; a day holds a few thousand submissions. Bounds are
+        # minutes but submissions carry seconds ([D2359 TO D2359] matched nothing, [D2359 TO
+        # D+1 0000] matched one), so a day runs to the next midnight. A paper submitted exactly
+        # at midnight would match two days, so each paper is kept once.
         first = self.day - timedelta(days=30)
         result: list[Candidate] = []
         for n in range((self.day - first).days + 1):
@@ -260,10 +271,10 @@ class Index:
             end = (
                 self.instant.strftime("%Y%m%d%H%M")
                 if day == self.day
-                else day.strftime("%Y%m%d2359")
+                else (day + timedelta(days=1)).strftime("%Y%m%d0000")
             )
             result.extend(self._arxiv_window(start, end))
-        return result
+        return list(dict.fromkeys(result))
 
     def _arxiv_window(self, start: str, end: str) -> list[Candidate]:
         result: list[Candidate] = []
@@ -378,6 +389,8 @@ class Index:
         # 2026-12-07), so B2's government reports are OSTI.GOV's DOE technical reports with full
         # text. The API ignores `sort` and `order` turns its reply into XML, so send neither; its
         # default order is stable (one record at page 123,456 on repeated requests, 2026-12-07).
+        # Without an Accept header it chose XML for one request and JSON for the next (2026-12-07),
+        # so every request asks for JSON and a reply in another format is retried, never cached.
         params = {
             "product_type": "Technical Report",
             "has_fulltext": "true",
@@ -388,13 +401,13 @@ class Index:
             page = params | {"rows": "1", "page": str(offset + 1)}
             return OSTI_RECORDS + "?" + urlencode(page, safe="/", quote_via=quote)
 
-        total = self.source(at(0)).headers.get("x-total-count", "")
+        total = self.source(at(0), expect_json=True).headers.get("x-total-count", "")
         if not total.isdecimal():
             raise PoolError("OSTI index gave no record count")
         offsets = list(range(int(total)))
         rng.shuffle(offsets)
         for offset in offsets:
-            records = self.source(at(offset)).json()
+            records = self.source(at(offset), expect_json=True).json()
             if not isinstance(records, list):
                 raise PoolError("unexpected OSTI index reply")
             if not records:

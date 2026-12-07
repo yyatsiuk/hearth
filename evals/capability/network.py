@@ -169,6 +169,24 @@ def plain_interval(host: str, rules: Rules) -> float:
     return max(2.0, API_INTERVALS.get(host, 0.0), rules.interval(host))
 
 
+JSON = "application/json"
+
+
+def redirected(page: Page) -> bool:
+    return page.status in (301, 302, 303, 307, 308) and "location" in page.headers
+
+
+def json_reply(page: Page) -> bool:
+    """A 200 whose body parses as JSON. OSTI.GOV sometimes answers XML or HTTP 400 instead."""
+    if page.status != 200:
+        return False
+    try:
+        page.json()
+    except ValueError:
+        return False
+    return True
+
+
 class Network:
     """Save public indexes byte-for-byte privately. Only explicit refresh bypasses replay."""
 
@@ -181,12 +199,21 @@ class Network:
         self.last: dict[str, float] = {}
 
     def get(
-        self, url: str, *, cache: bool = True, limit: int = 150_000_000, browser_ua: bool = False
+        self,
+        url: str,
+        *,
+        cache: bool = True,
+        limit: int = 150_000_000,
+        browser_ua: bool = False,
+        expect_json: bool = False,
     ) -> Page:
+        # A JSON request names its format, so it is a different cache entry from the plain URL.
+        asked = {"Accept": JSON} if expect_json else {}
         for _ in range(11):
             host = self.rules.check(url)
             cache_dir = "browser-ua-http" if browser_ua else "http"
-            path = self.root / cache_dir / hashlib.sha256(url.encode()).hexdigest()
+            entry = url + "".join(f"\n{k}: {v}" for k, v in asked.items())
+            path = self.root / cache_dir / hashlib.sha256(entry.encode()).hexdigest()
             meta = path.with_suffix(".json")
             if cache and meta.is_file():
                 status, headers = json.loads(meta.read_text())
@@ -195,11 +222,15 @@ class Network:
                     raise Reject("file too large")
                 page = Page(url, status, headers, body)
             else:
-                page = self._curl(url, host, limit, browser_ua=browser_ua)
+                page = self._curl(url, host, limit, browser_ua=browser_ua, headers=asked)
+                if expect_json and not redirected(page) and not json_reply(page):
+                    raise PoolError(
+                        f"index answered HTTP {page.status} without JSON; retry with the same seed"
+                    )
                 if cache:
                     write_private(path, page.body)
                     write_private(meta, json.dumps([page.status, page.headers]).encode())
-            if page.status in (301, 302, 303, 307, 308) and "location" in page.headers:
+            if redirected(page):
                 url = urljoin(url, page.headers["location"])
             else:
                 return page
