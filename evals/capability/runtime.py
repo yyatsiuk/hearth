@@ -33,6 +33,7 @@ from evals.capability.isolation import (
 )
 from evals.capability.steps import REQUEST_CAP, request_steps
 
+NO_TOOLS_PREFIX = "Use no tools.\n"
 WALL_SECONDS = 300  # The protocol's wall budget for every arm's run.
 
 
@@ -168,7 +169,7 @@ def _no_tools(vendor: str, prompt: str, runtime: Path) -> str:
         disposition = "unverified"
         try:
             raw, _, _, capped, code = invoke(
-                argv, s, arm, prompt_input=("Use no tools.\n" + prompt).encode()
+                argv, s, arm, prompt_input=(NO_TOOLS_PREFIX + prompt).encode()
             )
             events = parse_lines(raw)
             check_vendor(vendor, events, code, capped)

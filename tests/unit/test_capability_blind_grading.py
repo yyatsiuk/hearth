@@ -5,11 +5,12 @@ import sys
 from pathlib import Path
 
 import pytest
+from evals.capability import grade_adjudicator, grade_model
+from evals.capability import runtime as model_runtime
 from evals.capability.commands import ARMS
 from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import model_vote, validate_queue
-from evals.capability.grade_model import INSTRUCTION
 from evals.capability.invalid import Checked
 from evals.capability.network import PoolError, Reject
 from evals.capability.pilot import main as pilot_main
@@ -97,6 +98,39 @@ def test_resumed_grade_keeps_queue_so_model_adjudication_resumes(
     final = read_jsonl(tmp_path / "final.jsonl")
     assert [row["outcome"] for row in final] == ["CORRECT"] * 8
     assert decided.count("decision") == 8
+
+
+@pytest.mark.parametrize("command", ["grade", "adjudicate-model"])
+def test_resume_refuses_changed_grading_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    task = make_task()
+    tasks, runs, grades, blind = (tmp_path / name for name in ("tasks", "runs", "grades", "blind"))
+    write_jsonl(tasks, [task.model_dump(mode="json")])
+    write_jsonl(runs, [run_record(task)])
+    (tmp_path / "pin.json").write_text("{}")
+
+    def models(vendor: str, prompt: str, runtime: Path) -> str:
+        if vendor == "opus":
+            return '{"grade":"CORRECT","cause_correct":null,"reason":"It names birch."}'
+        return split_vote(vendor, prompt, runtime)
+
+    monkeypatch.setattr("evals.capability.runtime.no_tools", models)
+    args = [f"--tasks={tasks}", f"--runs={runs}", f"--queue={blind}", f"--out={grades}"]
+    run_cli(monkeypatch, *args, f"--runtime={tmp_path}")
+    if command == "adjudicate-model":
+        args = [command, f"--grades={grades}", f"--queue={blind}", f"--out={tmp_path / 'final'}"]
+        run_cli(monkeypatch, *args, f"--runtime={tmp_path}")
+    role = grade_model if command == "grade" else grade_adjudicator
+    for module, field in (
+        (grade_model, "RUBRIC"),
+        (role, "INSTRUCTION"),
+        (model_runtime, "NO_TOOLS_PREFIX"),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, field, getattr(module, field) + " Changed wording.")
+            with pytest.raises(ValueError, match="inputs for a resumed measurement changed"):
+                run_cli(monkeypatch, *args, f"--runtime={tmp_path}")
 
 
 def test_library_grading_orders_the_queue_by_its_random_review_ids(tmp_path: Path) -> None:
@@ -195,7 +229,7 @@ def test_only_the_adjudicator_receives_the_capture_locator(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("row", "fields", "answer"),
     [
-        ("A1", {}, "ANSWER: a birch tree"),
+        ("A1", {}, "ANSWER: NOT READ. The page returned HTTP 404."),
         ("C1", {"gold": "https://quarry.example.test/doc"}, "ANSWER: https://oak.example.test/"),
         ("C2", {"cause": "not found"}, "ANSWER: NOT READ. HTTP 404."),
         ("C2", {"cause": "not found", "restored_answers": ["birch"]}, "ANSWER: birch"),
@@ -221,8 +255,16 @@ def test_adjudicator_applies_the_graders_rubric(
     run = run_record(task, answer=answer)
     _, queue = grade_runs({task.id: task}, [run], models, tmp_path, headings)
     model_vote(queue[0], Checked(models, task.id, "cc_hearth", "adjudicator"), tmp_path)
-    grader_rubric = prompts["claude"].split(INSTRUCTION)[0]
-    assert prompts["opus"].split("\nDecide independently")[0] == grader_rubric
+    grader_rubric, separator, _ = prompts["claude"].partition(grade_model.INSTRUCTION)
+    assert separator and prompts["opus"].startswith(grader_rubric + grade_adjudicator.INSTRUCTION)
+    for prompt in prompts.values():
+        instruction = prompt.rsplit("\n", 1)[0].lower()
+        if task.unreadable:
+            assert "cause_correct must be true or false" in instruction
+            assert "only when the answer names the verified cause" in instruction
+        else:
+            assert "cause_correct must be null" in instruction
+            assert all(word not in instruction for word in ("boolean", "true", "false"))
 
 
 def test_official_page_answer_on_an_uncapturable_address_is_still_graded(tmp_path: Path) -> None:
