@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#motivation">Motivation</a>&ensp;<a href="#benchmarks">Benchmarks</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&nbsp;&nbsp;<a href="docs/README.md">Docs</a>
+  <a href="#quick-start">Quick start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#motivation">Motivation</a>&ensp;<a href="#use-cases">Use&nbsp;cases</a>&ensp;<a href="#benchmarks">Benchmarks</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&nbsp;&nbsp;<a href="docs/README.md">Docs</a>
 </p>
 
 Give hearth a URL and your agent gets Markdown. Give it a question and it can search the web, read the results and quote the passages it found, with links back to the sources. The reader runs on your Mac. Public reads and search need no API key.
@@ -57,7 +57,29 @@ These are the default MCP tools. The CLI also lets you mirror documentation, cra
 
 The web tools that come with coding agents mostly hand the model an account of a page rather than the page. Claude Code's WebFetch passes the first 100,000 characters to a smaller model and returns that model's answer ([WebFetch behaviour](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior), [page limit](https://code.claude.com/docs/en/tools-reference#fix-missing-or-outdated-page-content)), and a page that redirects to another host comes back with no content ([redirects](https://code.claude.com/docs/en/tools-reference#fix-a-failed-webfetch-request)). In our test on 2026-12-06 it returned a 2 MB arXiv PDF as raw bytes the model could not read. Codex's web search uses a cached index by default ([Codex web search](https://learn.chatgpt.com/docs/web-search)).
 
-hearth was built for the reads where an agent needs the source itself: pages that only render in a browser, PDFs, Office files and spreadsheets, long specifications, video captions and release notes. It returns them as Markdown with headings, tables, code and links intact, reads long pages in parts, picks passages for a `query`, and says plainly when a page could not be read. It runs on your machine and works the same in any MCP client.
+hearth was built to close that gap for any agent harness: one local MCP server that hands the agent the source itself.
+
+## Use cases
+
+**What an agent can do with it**
+
+- **Quote the source exactly.** A config block, an API signature or a table row comes back as written. WebFetch returns a smaller model's answer, and in our test that model kept quotes under 125 characters.
+- **Read pages that need a browser.** Docs sites, single-page apps and dashboards that render with JavaScript are read in Chrome. In our tests WebFetch, which fetches over HTTP, missed the content that scripts add.
+- **Answer from files.** A figure deep in a long PDF, read a window of pages at a time; a scanned PDF by OCR on macOS; a row in a CSV or Excel sheet; Word and PowerPoint files with their speaker notes.
+- **Work through long pages.** Specifications and changelogs longer than 100,000 characters, read in parts with an offset or narrowed with a `query`.
+- **Catch up on releases.** `changes` lists what a PyPI, npm or GitHub project shipped since a date, such as your model's training cutoff, with the release notes.
+- **Use a talk or tutorial video.** Its captions come back as text.
+- **Keep docs at hand.** `library` mirrors a docs site as local Markdown that the agent can grep and search offline.
+- **Find real prices and listings.** `offers` reads flights, hotels, rental cars, US cars and homes, store prices and job postings from the sites' own search pages.
+- **Read your own signed-in pages** on sites you grant, through your Chrome. Off by default.
+
+`library` and `offers` are in the CLI and in `hearth mcp --tools all`.
+
+**What a harness gets**
+
+- **The same tools in every client.** Claude Code, Codex, Cursor, Claude Desktop, or your own agent on an SDK or a local model: one stdio server, no API key, no per-call fee.
+- **Replies made for agents.** Each reply has a size limit and an offset to read on, a status line when a page is blocked, missing or behind a login, and fetched text fenced as untrusted with a fresh token.
+- **One cache and one pace for all sessions.** Parallel agents share one local daemon, so a page read once comes from the cache and each site sees paced requests.
 
 ## Benchmarks
 
