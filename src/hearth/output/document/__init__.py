@@ -9,7 +9,7 @@ from hearth.answers.passages.more import selector_names
 from hearth.engine.adapters.official_view import record_view
 from hearth.models import Document
 from hearth.output.document.notes import _plain_note, _warning_notes
-from hearth.output.document.passages import _passage_lines, _record_content
+from hearth.output.document.passages import PassageLimits, _passage_lines, _record_content
 from hearth.output.document.status import (
     _cached_line,
     _failure,
@@ -77,7 +77,9 @@ def _source_lines(doc: Document, query: str | None) -> list[str]:
     return [*lines, route]
 
 
-def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> list[str]:
+def _head(
+    doc: Document, query: str | None = None, *, outline: bool = False, count_words: bool = True
+) -> list[str]:
     lines = _source_lines(doc, query)
     if not doc.ok:
         lines.extend(_failure(doc, outline=outline))
@@ -93,7 +95,8 @@ def _head(doc: Document, query: str | None = None, *, outline: bool = False) -> 
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
     when = archive_label(doc) or f"fetched {fetched}"
     label = "INCOMPLETE" if UNFILLED_VALUES in doc.diagnostics.warnings else "ok"
-    status = f"Status: {label} · {kind} via {_source(doc)} · {doc.stats.words:,} words · {when}"
+    count = f" · {doc.stats.words:,} words" if count_words else ""
+    status = f"Status: {label} · {kind} via {_source(doc)}{count} · {when}"
     lines.append(status + _status_routes(doc))
     dates = document_dates(doc)
     if dates:
@@ -151,17 +154,25 @@ def _outline_block(content: str) -> list[str]:
 
 def render_document(
     doc: Document,
-    max_chars: int = 30_000,
+    max_chars: int | None = None,
     offset: int | None = None,
     section: str | None = None,
     *,
     query: str | None = None,
     seen: History | None = None,
+    default_max_chars: int = 30_000,
 ) -> str:
+    requested_chars = max_chars
+    max_chars = max_chars if max_chars is not None else default_max_chars
     validate_offset(query, offset)
-    lines = _head(doc, query)
+    original = doc
+    section_lines: list[str] = []
+
+    def framed(*body: str, count_words: bool = True) -> str:
+        return "\n".join([*_head(original, query, count_words=count_words), *section_lines, *body])
+
     if not doc.ok:
-        return "\n".join(lines)
+        return framed()
     saved_path = doc.saved_path
     record = record_view(doc)
     names = None
@@ -178,8 +189,8 @@ def render_document(
                 }
         except ValueError as exc:
             message = _bounded(f"Section: {_line(str(exc))}")
-            return "\n".join([*lines, *_record_content(message, record)])
-        lines.append(
+            return framed(*_record_content(message, record))
+        section_lines.append(
             f"Section {part.number} of {len(outline)}"
             if record
             else _bounded(untrusted_line(where))
@@ -194,7 +205,7 @@ def render_document(
         else:
             # save_section wrote exactly this text, so its length is the size on disk.
             size = f"{len(doc.markdown):,} characters"
-        return "\n".join([*lines, _bounded(f"Saved: {_line(saved_path)} ({size})")])
+        return framed(_bounded(f"Saved: {_line(saved_path)} ({size})"))
     embedded_xml = (
         query is not None
         and doc.content_type == "text"
@@ -208,11 +219,15 @@ def render_document(
         data = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at, offset)
         if data:
             opening, closing = _delimiters("page content")
-            return "\n".join((*lines, data.label, "", opening, data.body, closing, data.footer))
+            return framed(data.label, "", opening, data.body, closing, data.footer)
     if query is not None and doc.meta.get("focused_read") != "true":
-        return "\n".join(
-            [*lines, *_passage_lines(doc, query, max_chars, seen, names, record, section)]
+        limits = PassageLimits.for_read(requested_chars, default_max_chars)
+        passages = _passage_lines(doc, query, limits, seen, names, record, section)
+        # The default passage count already gives the total for the same document.
+        counted = (
+            limits.use_defaults and section is None and passages[0].startswith("Passages for ")
         )
+        return framed(*passages, count_words=not counted)
     if record and record.body and section is None and offset is None:
         body_lines = ["", *_record_content(record.navigation(max_chars), record)]
     else:
@@ -224,7 +239,7 @@ def render_document(
         body_lines = _sequential(
             markdown, max_chars, offset or 0, table=doc.meta.get("table_lookup") == "true"
         )
-    return "\n".join([*lines, *body_lines])
+    return framed(*body_lines)
 
 
 def _sequential(markdown: str, max_chars: int, offset: int, *, table: bool = False) -> list[str]:

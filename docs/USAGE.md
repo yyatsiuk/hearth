@@ -259,7 +259,11 @@ TRUNCATED at 29,975 of 59,304 characters. Call scrape again with offset=29975, o
 ```
 
 `--section` takes a number or a title from `outline`. `--query` shows the passages that
-match a question, in page order, within the size limit. `--screenshots` saves the page top
+match a question in page order. A default read starts with 4,600 characters of passages and
+can use 8,500 when the answer spans sections. Follow the printed offset or PDF page without
+`--query` to read the passage in context. On a miss, the default shows up to 1,500 characters
+of headings or opening text. An explicit `--max-chars`, a batch read, or a page attached to a
+search result uses its supplied page budget, including on a miss. `--screenshots` saves the page top
 and its charts and figures as PNG files under `~/.hearth/shots/` and lists their paths. A
 long PDF is read a window of pages at a time; `--first-page N` reads the window that starts
 at page N. `--images` lists the content images as Markdown links, and `--full` keeps the

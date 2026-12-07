@@ -23,6 +23,7 @@ from hearth.answers.passages.spelling import (
     grouped_digits,
     has_attached_number,
     number_pattern,
+    printed_subscript,
     separate_scripts,
     substring_word,
 )
@@ -35,7 +36,7 @@ from hearth.text.words import WORD_OR_MARK
 QUOTED = re.compile(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d')
 _TOKEN = re.compile(r"[^\W_]+(?:[-./'\u2019][^\W_]+)*")
 _IDENTIFIER = re.compile(
-    r"--\w+(?:-\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[A-Za-z][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
+    r"--\w+(?:-\w+)*|\.[A-Za-z]\w*|[A-Za-z]\w*\+\+|[^\W\d_][^\W_]*(?:(?:\.|_+)[^\W_]+)+"
 )
 _ASKED_TOKEN = re.compile(
     NUMBER_GROUPS + r"|(?:--|\.)?[^\W_]+(?:(?:[-./'\u2019]|_+)[^\W_]+)*(?:\+\+)?"
@@ -202,12 +203,12 @@ def _technical_pattern(term: str) -> re.Pattern[str] | None:
     return re.compile(bounded(re.escape(term), left=boundary, right=boundary), re.I)
 
 
-def _found_form(read: str, text: str, term: str) -> str | None:
+def _found_form(read: str, text: str, term: str, markdown: str = "") -> str | None:
     """Use printed punctuation for code; ordinary words can have short and plural forms."""
     term = compatible(term)
     if literal := _literal_pattern(term):
         source = grouped_digits(separate_scripts(read)) if number_pattern(term) else read
-        return term if literal.search(source) else None
+        return term if literal.search(source) else printed_subscript(term, source, markdown)
     words = _words(term).split()
     if not words:
         return None
@@ -285,7 +286,7 @@ def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
     return tuple(
         t
         for t in asked.terms
-        if _found_form(page.read, page.words, t) is None
+        if _found_form(page.read, page.words, t, markdown) is None
         and not any(_VALUE_ASKS[kind].fullmatch(t) for kind in stated)
     )
 
@@ -420,7 +421,7 @@ def other_forms(markdown: str, asked: Asked) -> tuple[tuple[str, ...], tuple[str
     ordinary: list[str] = []
     compounds: list[str] = []
     for term in asked.terms:
-        form = _found_form(page.read, page.words, term)
+        form = _found_form(page.read, page.words, term, markdown)
         if form and form != compatible(term):
             forms = ordinary if form.casefold() in _word_forms(term.casefold()) else compounds
             forms.append(form)

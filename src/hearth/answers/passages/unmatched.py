@@ -89,21 +89,29 @@ def unmatched(
     seen: History | None,
     *,
     whole: bool = True,
+    preview_chars: int = MAP_CHARS,
 ) -> Selection:
     """A short map of the page, or its start when it has fewer than two headings."""
     if whole and len(markdown) <= max_chars:
         page, copies = previously_shown(original, seen)
         return unseen_selection(Excerpt(markdown, False, total, total, ()), page, copies, max_chars)
-    limit = min(MAP_CHARS, max_chars)
+    limit = min(preview_chars, max_chars)
     if outline := page_map(original, limit):
         shown = word_count(outline)
         clipped = shown == total and outline.split() != markdown.split()
         return Selection(
-            Excerpt(outline, False, shown, total, (), outline=True, clipped=clipped), ()
+            Excerpt(outline, False, shown, total, (), outline=True, clipped=clipped, next_offset=0),
+            (),
         )
     start, end = page_start(markdown, original, limit)
     received = Excerpt(
-        start, False, word_count(markdown[:end]), total, (), clipped=end < len(markdown.rstrip())
+        start,
+        False,
+        word_count(markdown[:end]),
+        total,
+        (),
+        clipped=end < len(markdown.rstrip()),
+        next_offset=end if end < len(markdown) else None,
     )
     prefix_blocks = _prefix_blocks(markdown, start, end, original, limit, seen)
     page, copies = previously_shown(prefix_blocks, seen)

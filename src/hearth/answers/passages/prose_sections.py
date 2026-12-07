@@ -1,10 +1,16 @@
 """Follow section boundaries when several parts of a fitting guide match a question."""
 
+import math
 import re
+from collections import Counter
+from dataclasses import replace
 
-from hearth.answers.passages.blocks import Block, is_list_item
+from hearth.answers.passages.blocks import Block, Heading, assemble, is_list_item
+from hearth.answers.passages.budget import Budget
+from hearth.answers.passages.excerpt import Selection
+from hearth.answers.passages.literal import text_read
 from hearth.answers.passages.page_map import MAP_CHARS
-from hearth.answers.passages.ranking import Candidate, Evidence
+from hearth.answers.passages.ranking import Candidate, Evidence, lexical_matcher
 
 _LINKS = re.compile(r"!?\[[^\]\n]*\](?:\([^()\n]*\)|\[[^\]\n]*\])?|https?://\S+")
 _WORD = re.compile(r"[^\W\d_]+")
@@ -71,3 +77,49 @@ def strongest_sections(
     # reading, and genuinely weaker sections; equally broad matches all stay.
     saved = sum(len(b.text) for s, b in zip(local, page, strict=True) if s not in shown)
     return (selected, omitted) if omitted and saved >= MAP_CHARS else ((), set())
+
+
+def broad_context(wide: Selection, query: str, limit: int) -> Selection | None:
+    """For a paraphrase, show section introductions and passages with rarer related words."""
+    page = wide.visible
+    if not page or wide.earlier or wide.excerpt.omitted_rows or wide.excerpt.omitted_items:
+        return None
+    # Related word forms can share their first five letters even when exact matches are scarce.
+    # Short terms (e.g. Go) match a complete word, without stemming.
+    plain = " ".join(_WORD.findall(text_read(query).casefold()))
+    roots = {w[:5] for w in lexical_matcher(plain)(plain).terms if len(w) >= 2}
+    hits = [{w[:5] for w in _WORD.findall(text_read(b.text).casefold())} & roots for b in page]
+    counts = Counter(w for hit in hits for w in hit)
+    weights = {w: math.log((1 + len(page)) / (1 + count)) for w, count in counts.items()}
+    scores = [
+        sum(weights[w] for w in sorted(hit)) / math.sqrt(1 + len(b.text) / 600)
+        for b, hit in zip(page, hits, strict=True)
+    ]
+    leads: dict[tuple[Heading, ...], int] = {}
+    for i, block in enumerate(page):
+        if scores[i] <= 0:
+            continue
+        if block.kind == "prose" and block.words >= 4 and not block.text.startswith(("[", "<!--")):
+            leads.setdefault(block.path, i)
+    budget = Budget(page, limit)
+    ranked = sorted(range(len(page)), key=lambda i: (-scores[i], page[i].kind != "prose"))
+    if scores[ranked[0]] > 0:
+        budget.add(ranked[0])
+    if len(leads) > 1:
+        # Short introductions give several sections a chance when the wording is inconclusive.
+        for i in sorted(leads.values(), key=lambda i: len(page[i].text)):
+            if budget.remaining <= limit // 2:
+                break
+            budget.add(i)
+    reserved = set(budget.chosen)
+    for i in ranked:
+        if scores[i] <= 0:
+            break
+        if i not in reserved:
+            budget.add(i)
+    if not budget.chosen:
+        return None
+    visible = tuple(page[i] for i in budget.chosen)
+    text, shown = assemble(visible)
+    excerpt = replace(wide.excerpt, text=text, shown_words=shown, budget_limited=True)
+    return Selection(excerpt, visible)

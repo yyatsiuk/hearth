@@ -56,13 +56,19 @@ def full_requested() -> bool:
 
 
 def next_read(
-    *, offset: int | None = None, first_page: int | None = None, max_chars: int | None = None
+    *,
+    offset: int | None = None,
+    first_page: int | None = None,
+    max_chars: int | None = None,
+    without_query: bool = False,
 ) -> str | None:
     """A complete invocation for a single-page caller; aggregates use their compact hints."""
     original = _request.get()
     if original is None:
         return None
     args = dict(original)
+    if without_query:
+        args.pop("query", None)
     if max_chars is not None:
         args["max_chars"] = max_chars
     if first_page is not None:

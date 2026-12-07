@@ -1,5 +1,9 @@
-"""The wording of a read's warning notes and the plain-HTTP note."""
+"""The wording of a read's warning notes and passage navigation."""
 
+import json
+import shlex
+
+from hearth.answers.passages.excerpt import Excerpt, Selection
 from hearth.models import Document
 from hearth.output.reply_text import _bounded, _line
 from hearth.output.untrusted_line import untrusted_line
@@ -9,7 +13,7 @@ from hearth.output.warning_text import (
 )
 from hearth.reading.continuation import next_read
 from hearth.reading.focus import PDF_SEARCH
-from hearth.tools.caller import arg, command, scrape_step, words
+from hearth.tools.caller import arg, command, scrape_step, sizing, words
 
 # A bare token is easy to read past; these two change how the content should be used.
 _WARNING_NOTES = {
@@ -193,3 +197,84 @@ def _plain_note(doc: Document, outline: bool) -> str:
             + " to render it."
         )
     return _PLAIN_HTTP_NOTE
+
+
+def _match_notes(chosen: Selection, absence: str) -> list[str]:
+    """What a partial selection missed and how the caller can continue."""
+    excerpt = chosen.excerpt
+    lines = []
+    if not excerpt.matched:
+        what = (
+            " Showing the page's headings, each with its first line."
+            if excerpt.outline
+            else " Showing the page start."
+        )
+        absent = f": {absence}" if absence else "."
+        lines.append("Nothing matched the query" + absent + (what if excerpt.text else ""))
+        if excerpt.shown_words < excerpt.total_words:
+            section_hint = "section (CLI: --section)" if sizing() else arg("section")
+            lines.append(
+                f"Try words from the page, or read a heading with {section_hint}."
+                if command() == "scrape"
+                else "Read a heading with " + scrape_step('section="N"', "--section N") + "."
+            )
+    elif not chosen.visible and not chosen.earlier:
+        lines.append("No matching block fits the character budget.")
+    if excerpt.matched and absence:
+        lines.append(absence[0].upper() + absence[1:])
+    return lines
+
+
+def _section_choices(more: tuple[str, ...], count: int, *, partial: bool = False) -> str:
+    label = (
+        f"{count} more matching section{'s' if count != 1 else ''}"
+        if count
+        else "More matching sections"
+    )
+    if partial and count:
+        label = f"More matches in {count} section{'s' if count != 1 else ''}"
+    if not more:
+        return label + "."
+    if command() != "scrape":
+        label = (label if count else "More") + words(" with scrape", " with hearth scrape URL")
+    selectors = (
+        words("section=" + json.dumps(s, ensure_ascii=False), "--section " + shlex.quote(s))
+        for s in more
+    )
+    return _bounded(label + ": " + ", ".join(selectors) + ".")
+
+
+def _passage_footer(excerpt: Excerpt, *, offset: int | None = None) -> str:
+    omitted = [
+        f"{count:,} {label}{'s' if count != 1 else ''} omitted."
+        for count, label in (
+            (excerpt.omitted_rows, "table row"),
+            (excerpt.omitted_items, "list item"),
+        )
+        if count
+    ]
+    if excerpt.update_omission:
+        omitted.append(excerpt.update_omission)
+    rows = bool(excerpt.omitted_rows)
+    save = (
+        f"Omit {arg('query')}. Read {arg('offset', offset)}. {arg('save_to')}"
+        if offset is not None
+        else _save_step(rows=rows or bool(excerpt.update_omission))
+    )
+    content = (
+        "every update" if excerpt.update_omission else "every row" if rows else "the whole page"
+    )
+    return " ".join([*omitted, f"{save} to write {content}."])
+
+
+def _save_step(*, rows: bool = False) -> str:
+    if sizing():
+        return (
+            "Use save_to without section or query (CLI: -o FILE)"
+            if rows
+            else "Use save_to without section (CLI: -o)"
+        )
+    if command() != "scrape":
+        return "Use " + scrape_step('save_to="p.md"', "-o FILE")
+    step = f"Use {arg('save_to')} without {arg('section')}"
+    return step + f" or {arg('query')}" if rows else step

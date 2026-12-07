@@ -46,7 +46,7 @@ class Case:
     max_reply: int
     absent: tuple[str, ...] = ()
     kind: str = "scrape"
-    max_chars: int = 30_000
+    max_chars: int | None = None
     search: str | None = None
 
 
@@ -61,7 +61,7 @@ def load_cases(path: Path = CASES) -> list[Case]:
             max_reply=int(item["max_reply"]),
             absent=tuple(item.get("absent", ())),
             kind=item.get("kind", "scrape"),
-            max_chars=int(item.get("max_chars", 30_000)),
+            max_chars=int(item["max_chars"]) if "max_chars" in item else None,
             search=item.get("search"),
         )
         for item in raw
@@ -87,9 +87,9 @@ def reply(case: Case, pages: Path) -> str:
         else:
             results = tuple(SearchResult(url=d.url, title=d.title or d.url) for d in docs)
             response = SearchResponse(query=case.query, results=results)
-        return render_evidence(response, docs, case.query, case.max_chars)
+        return render_evidence(response, docs, case.query, case.max_chars or 30_000)
     if case.kind == "batch":
-        return render_batch(docs, case.max_chars, case.query)
+        return render_batch(docs, case.max_chars or 30_000, case.query)
     return render_document(docs[0], case.max_chars, query=case.query)
 
 

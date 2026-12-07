@@ -270,6 +270,56 @@ def _reference_match(query: str, page: Sequence[Block], limit: int) -> re.Patter
     return None
 
 
+def _code_lines(block: Block, query: str, limit: int) -> tuple[Block, ...]:
+    if block.kind != "code" or len(block.text) <= limit:
+        return ()
+    opening, _, rest = block.text.partition("\n")
+    body, _, closing = rest.rpartition("\n")
+    fence = fence_after_line(None, opening)
+    if not fence or opening.strip() == fence or closing.strip() != fence:
+        return ()
+    # A named setting can sit deep inside an otherwise indivisible program.
+    words = re.findall(r"(?<![\w-])[A-Za-z][\w.-]*(?<![.-])", query)
+    names = [w for w in words if len(words) == 1 or re.search(r"[_-]|[a-z][A-Z]|\.", w)]
+    if not names:
+        return ()
+    # In a transcript a bare word can be ordinary prose. Only lift it as a setting or call.
+    bound = (
+        r"(?=\s*[:=(\[])" if len(names) == 1 and names[0].islower() and names[0].isalpha() else ""
+    )
+    match = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)" + bound)
+    result = []
+    lines = _lines(block, len(opening) + 1, len(opening) + 1 + len(body))
+    for i, line in enumerate(lines):
+        if not match.search(line.text):
+            continue
+        end = line.start + len(line.text)
+        # A multiline assignment keeps the next few lines including a short closing delimiter.
+        if line.text.rstrip().endswith(("(", "[", "{", "=")):
+            for following in lines[i + 1 : i + 5]:
+                candidate = following.start + len(following.text)
+                if candidate - line.start + len(opening) + len(fence) + 2 > limit:
+                    break
+                end = candidate
+                if following.text.rstrip().endswith((")", "]", "}")):
+                    break
+        contents = block.text[line.start : end]
+        text = f"{opening}\n{contents}\n{fence}"
+        result.append(
+            Block(
+                text,
+                "code",
+                block.start + line.start,
+                line.word,
+                len(contents.split()),
+                block.path,
+                source=text,
+                read_anchor=line.text,
+            )
+        )
+    return tuple(result)
+
+
 def prepare_preformatted(
     page: tuple[Block, ...], query: str, limit: int
 ) -> tuple[tuple[Block, ...], re.Pattern[str] | None]:
@@ -277,7 +327,7 @@ def prepare_preformatted(
     expanded: list[Block] = []
     printed: list[Block] = []
     for block in page:
-        parts = preformatted_parts(block, limit)
+        parts = preformatted_parts(block, limit) or _code_lines(block, query, limit)
         expanded.extend(parts or (block,))
         printed.extend(parts)
     return (tuple(expanded), _reference_match(query, printed, limit)) if printed else (page, None)

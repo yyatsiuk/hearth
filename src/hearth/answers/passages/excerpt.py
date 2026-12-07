@@ -22,6 +22,8 @@ class Excerpt:
     budget_limited: bool = False  # At least one ranked match did not fit.
     more_sections: int = 0  # All other matching sections, even when only four selectors fit.
 
+    next_offset: int | None = None  # Source characters consumed by an unmatched preview.
+
 
 @dataclass(frozen=True, slots=True)
 class Selection:

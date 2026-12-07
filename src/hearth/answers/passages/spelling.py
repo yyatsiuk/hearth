@@ -143,3 +143,22 @@ def german_form(term: str, read: str) -> str | None:
     if pattern and (match := pattern.search(read)) and _GERMAN.search(read):
         return match[0]
     return None
+
+
+# PDF text can join a subscript to its base or leave a space between them.
+SUBSCRIPT = re.compile(r"\b([^\W\d_])_([^\W_]+)\b")
+
+
+def assignment(name: str) -> re.Pattern[str]:
+    symbol = SUBSCRIPT.sub(r"\1[_ \\t]*\2", name)
+    return re.compile(rf"(?<!\w)({symbol})\s*=\s*[+\-\u2212]?\d")
+
+
+def printed_subscript(name: str, read: str, markdown: str) -> str | None:
+    if not (m := SUBSCRIPT.fullmatch(name)):
+        return None
+    joined = m[1] + m[2]
+    if f"{m[1]}<sub>{m[2]}</sub>" in markdown and re.search(rf"\b{joined}\b", read):
+        return joined
+    found = assignment(name).search(read)
+    return found[1] if found else None

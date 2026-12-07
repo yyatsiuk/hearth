@@ -242,5 +242,5 @@ def test_budget_that_excludes_a_match_is_named_on_the_word_count_line() -> None:
         )
         status = next(line for line in reply.splitlines() if line.startswith("Passages for"))
         assert (
-            "showing about" in status and f"Passage budget {limit or 30_000:,} characters" in status
+            "showing about" in status and f"Passage budget {limit or 4600:,} characters" in status
         )
