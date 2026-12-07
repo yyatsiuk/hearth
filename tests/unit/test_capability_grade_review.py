@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from evals.capability.grade import grade_runs
 from evals.capability.grade import main as grade_cli
+from evals.capability.grade_adjudicator import validate_queue
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
 
 
@@ -97,3 +98,13 @@ def test_library_grading_orders_the_queue_by_its_random_review_ids(tmp_path: Pat
     _, queue = grade_runs(tasks, [run_record(t) for t in tasks.values()], split_vote, tmp_path)
     ids = [case["review_id"] for case in queue]
     assert ids == sorted(ids) and len(set(ids)) == 6
+
+
+def test_blind_case_without_its_recorded_digest_is_refused(tmp_path: Path) -> None:
+    task = make_task()
+    pending, queue = grade_runs({task.id: task}, [run_record(task)], split_vote, tmp_path)
+    validate_queue(pending, queue)
+    unbound = [{k: v for k, v in row.items() if k != "blind_sha256"} for row in pending]
+    swapped = [queue[0] | {"gold": "oak"}]
+    with pytest.raises(ValueError, match="does not match"):
+        validate_queue(unbound, swapped)

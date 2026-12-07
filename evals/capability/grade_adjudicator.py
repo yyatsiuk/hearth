@@ -46,8 +46,8 @@ def validate_queue(grades: list[Record], queue: list[Record]) -> None:
         raise ValueError("the blind queue must contain exactly one item per pending grade")
     for item in queue:
         case = BlindCase.model_validate(item)
-        recorded = pending[case.review_id].get("blind_sha256")
-        if recorded and digest(item) != recorded:
+        # A pending grade without its digest cannot show the queue holds the graders' evidence.
+        if digest(item) != pending[case.review_id].get("blind_sha256"):
             raise ValueError("blind evidence does not match its recorded disagreement")
 
 
