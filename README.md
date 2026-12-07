@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#why-hearth">Why&nbsp;hearth</a>&ensp;<a href="#benchmarks">Benchmarks</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&nbsp;&nbsp;<a href="docs/README.md">Docs</a>
+  <a href="#quick-start">Quick start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#motivation">Motivation</a>&ensp;<a href="#benchmarks">Benchmarks</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&nbsp;&nbsp;<a href="docs/README.md">Docs</a>
 </p>
 
 Give hearth a URL and your agent gets Markdown. Give it a question and it can search the web, read the results and quote the passages it found, with links back to the sources. The reader runs on your Mac. Public reads and search need no API key.
@@ -53,13 +53,11 @@ Sources: https://pypi.org/simple/fastapi/ · … · read 2026-12-02 20:06 UTC
 
 These are the default MCP tools. The CLI also lets you mirror documentation, crawl a site, or find offers for travel, cars, homes, products and jobs. To give an agent those tools, run `hearth mcp --tools all`. [Tools and examples](docs/USAGE.md#tools)
 
-## Why hearth
+## Motivation
 
-hearth hands the agent the page itself as Markdown. Pages are rendered in Chrome, and PDFs, Office files and spreadsheets are decoded. A long page is read in parts with an offset, a `query` picks the passages you need, and a page that could not be read comes back with a clear status.
+The web tools that come with coding agents mostly hand the model an account of a page rather than the page. Claude Code's WebFetch passes the first 100,000 characters to a smaller model and returns that model's answer ([WebFetch behaviour](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior), [page limit](https://code.claude.com/docs/en/tools-reference#fix-missing-or-outdated-page-content)), and a page that redirects to another host comes back with no content ([redirects](https://code.claude.com/docs/en/tools-reference#fix-a-failed-webfetch-request)). In our test on 2026-12-06 it returned a 2 MB arXiv PDF as raw bytes the model could not read. Codex's web search uses a cached index by default ([Codex web search](https://learn.chatgpt.com/docs/web-search)).
 
-Claude Code's built-in WebFetch does not hand over the page. It gives the first 100,000 characters to a smaller model and returns that model's answer ([WebFetch behaviour](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior), [page limit](https://code.claude.com/docs/en/tools-reference#fix-missing-or-outdated-page-content)). When a page redirects to another host, it returns the new URL and no content ([redirects](https://code.claude.com/docs/en/tools-reference#fix-a-failed-webfetch-request)), and it refuses hosts on a blocklist that Anthropic maintains ([domain safety check](https://code.claude.com/docs/en/data-usage#webfetch-domain-safety-check)). On 2026-12-06 we saw it return a 2 MB arXiv PDF as raw bytes that the model could not read.
-
-Codex's built-in web search is on by default in cached mode, which uses an OpenAI-maintained index instead of fetching pages live ([Codex web search](https://learn.chatgpt.com/docs/web-search)). In our test on 2026-12-06, with search set to live, it opened a page and a PDF and found text in both.
+hearth was built for the reads where an agent needs the source itself: pages that only render in a browser, PDFs, Office files and spreadsheets, long specifications, video captions and release notes. It returns them as Markdown with headings, tables, code and links intact, reads long pages in parts, picks passages for a `query`, and says plainly when a page could not be read. It runs on your machine and works the same in any MCP client.
 
 ## Benchmarks
 
