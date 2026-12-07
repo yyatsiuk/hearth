@@ -325,7 +325,9 @@ def test_trial_source_indexes_parse_provider_shaped_responses(
         if path.endswith("top-pypi-packages.min.json"):
             return {"rows": [{"project": f"tile-{n}"} for n in range(1000)]}
         if path.startswith("/api/lists/date/"):
-            return {"list_id": "invented"}
+            # Each day's list is created at 22:00 UTC that day, after the midnight as-of time.
+            day = path.rsplit("/", 1)[1]
+            return {"list_id": "invented", "available": True, "created_on": f"{day}T22:00:02"}
         if path == "/specifications":
             return {"_links": {"specifications": [{"href": "https://w3c.example/spec"}]}}
         if path == "/api/v1/search_by_date":

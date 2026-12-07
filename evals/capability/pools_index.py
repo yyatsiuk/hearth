@@ -16,6 +16,8 @@ from defusedxml.ElementTree import fromstring
 from evals.capability.network import Network, Page, PoolError
 from lxml import html
 
+TRANCO_LOOKBACK_DAYS = 7
+
 
 @dataclass(frozen=True, order=True)
 class Candidate:
@@ -52,6 +54,15 @@ def shuffle(items: list[Candidate], rng: random.Random) -> list[Candidate]:
     items = sorted(set(items))
     rng.shuffle(items)
     return items
+
+
+def unpublished(page: Page) -> bool:
+    """Tranco's answer for a date whose list it has not created yet."""
+    try:
+        body = page.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("available") is False
 
 
 def links(page: Page) -> list[tuple[str, str]]:
@@ -142,9 +153,31 @@ class Index:
     def shared(self) -> list[Candidate]:
         return self.hn(90)
 
+    def tranco_list(self) -> str:
+        # Tranco creates the list for day D at about 22:00 UTC on D and answers 404 with
+        # {"available": false} until then (checked 2026-12-07), so take the latest list created
+        # at or before the draw instant, looking back from the draw day.
+        for back in range(TRANCO_LOOKBACK_DAYS):
+            day = self.day - timedelta(days=back)
+            page = self.net.get(f"https://tranco-list.eu/api/lists/date/{day.isoformat()}")
+            if page.status == 404 and unpublished(page):
+                continue
+            if page.status != 200:
+                raise PoolError(
+                    f"index returned HTTP {page.status}; preserve and inspect its snapshot"
+                )
+            record = page.json()
+            created = datetime.fromisoformat(record["created_on"])
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=UTC)
+            if created <= self.instant:
+                return str(record["list_id"])
+        raise PoolError(
+            f"no Tranco list created in the {TRANCO_LOOKBACK_DAYS} days up to the draw time"
+        )
+
     def tranco(self) -> list[Candidate]:
-        record = self.api(f"https://tranco-list.eu/api/lists/date/{self.day.isoformat()}")
-        list_id = record["list_id"]
+        list_id = self.tranco_list()
         raw = self.source(f"https://tranco-list.eu/download/{list_id}/full").body
         if zipfile.is_zipfile(io.BytesIO(raw)):
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:
