@@ -266,3 +266,30 @@ def test_blind_queue_given_to_a_person_has_no_arm_task_or_votes(tmp_path: Path) 
     text = json.dumps(queue)
     for hidden in ("cc_hearth", "cc_builtin", "cx_builtin", "A1-01", "INCORRECT", "votes"):
         assert hidden not in text
+
+
+def test_person_adjudication_is_bound_to_the_blind_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = make_task()
+    pending, queue = grade_runs({task.id: task}, [run_record(task)], split_vote, tmp_path)
+    files = {name: tmp_path / f"{name}.jsonl" for name in ("grades", "blind", "decided", "final")}
+    write_jsonl(files["grades"], pending)
+    decision = {"review_id": queue[0]["review_id"], "outcome": "CORRECT", "reason": "Birch."}
+    write_jsonl(files["decided"], [decision])
+    args = [
+        "adjudicate",
+        f"--grades={files['grades']}",
+        f"--queue={files['blind']}",
+        f"--decisions={files['decided']}",
+        f"--out={files['final']}",
+    ]
+    # The person decided from a queue whose evidence differs from the graders' evidence.
+    write_jsonl(files["blind"], [queue[0] | {"gold": "oak"}])
+    with pytest.raises(ValueError, match="does not match"):
+        run_cli(monkeypatch, *args)
+    assert not files["final"].exists()
+    write_jsonl(files["blind"], queue)
+    run_cli(monkeypatch, *args)
+    (final,) = read_jsonl(files["final"])
+    assert final["outcome"] == "CORRECT" and final["human_decision"]["reason"] == "Birch."

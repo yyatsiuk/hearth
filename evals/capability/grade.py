@@ -179,10 +179,13 @@ def adjudicate(
 
 def _adjudicate_cli() -> None:
     parser = argparse.ArgumentParser(description=adjudicate.__doc__)
-    for name in ("grades", "decisions", "out"):
+    for name in ("grades", "queue", "decisions", "out"):
         parser.add_argument("--" + name, required=True, type=Path)
     args = parser.parse_args(sys.argv[2:])
-    final = adjudicate(read_jsonl(args.grades), read_jsonl(args.decisions))
+    grades = read_jsonl(args.grades)
+    # The person decides from the blind queue; bind those decisions to the graders' evidence.
+    validate_queue(grades, read_jsonl(args.queue))
+    final = adjudicate(grades, read_jsonl(args.decisions))
     write_jsonl(args.out, final)
     print(json.dumps(agreement(final)))
 
