@@ -1,5 +1,6 @@
 """Logged-out, serial public HTTP. Check each redirect and pin its checked address."""
 
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -10,6 +11,7 @@ import socket
 import subprocess
 import time
 import tomllib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -197,6 +199,46 @@ class Network:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.rules = rules
         self.last: dict[str, float] = {}
+        # Cache writes waiting for their held block to end; see held().
+        self._held: list[list[tuple[Path, Path, Page]]] = []
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        """Cache the replies fetched in this block only if it ends without stopping the draw.
+
+        A resumed draw replays cached replies, so a cached reply that stopped the draw would stop
+        every resume. A rejection is the candidate's own property and keeps its replies. Blocks
+        nest: an inner block that ends passes its replies to the enclosing one.
+        """
+        self._held.append([])
+        try:
+            yield
+        except Reject:
+            self._release()
+            raise
+        except BaseException:
+            self._held.pop()
+            raise
+        self._release()
+
+    def _release(self) -> None:
+        replies = self._held.pop()
+        if self._held:
+            self._held[-1].extend(replies)
+            return
+        for path, meta, page in replies:
+            self._write(path, meta, page)
+
+    def _store(self, path: Path, meta: Path, page: Page) -> None:
+        if self._held:
+            self._held[-1].append((path, meta, page))
+        else:
+            self._write(path, meta, page)
+
+    @staticmethod
+    def _write(path: Path, meta: Path, page: Page) -> None:
+        write_private(path, page.body)
+        write_private(meta, json.dumps([page.status, page.headers]).encode())
 
     def get(
         self,
@@ -228,8 +270,7 @@ class Network:
                         f"index answered HTTP {page.status} without JSON; retry with the same seed"
                     )
                 if cache:
-                    write_private(path, page.body)
-                    write_private(meta, json.dumps([page.status, page.headers]).encode())
+                    self._store(path, meta, page)
             if redirected(page):
                 url = urljoin(url, page.headers["location"])
             else:

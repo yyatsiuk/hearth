@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
 
 from evals.capability import capture, capture_manual, overlap, qualify
+from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.network import Network, Page, PoolError, QuotaError, Reject, Rules
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
@@ -18,17 +19,33 @@ from evals.neutral.sample import write_private
 type Data = dict[str, Any]
 
 
+# A1 and A2 caption rejections that leave the page to ordinary Block A qualification. A refused
+# video request stays a rejection: it is a harness restriction, not a property of the page.
+VISIBLE_FALLBACK = UNPLAYABLE | {
+    "no English captions",
+    "no captions in window",
+    "video duration outside range",
+}
+
+
 def host(url: str) -> str:
     return (urlsplit(url).hostname or "").lower()
 
 
+def checked_page(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> Page:
+    """A candidate's own record: gone is its property, any other refusal pauses the draw."""
+    # A refusal stops the draw, so it is never cached: the resumed draw asks again.
+    with net.held():
+        res = net.get(url, cache=not fresh, limit=limit)
+        if res.status in (404, 410):
+            raise Reject("gone")
+        if res.status != 200:
+            raise PoolError(f"document returned HTTP {res.status}; retry with the same seed")
+    return res
+
+
 def checked_file(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> bytes:
-    res = net.get(url, cache=not fresh, limit=limit)
-    if res.status in (404, 410):
-        raise Reject("gone")
-    if res.status != 200:
-        raise PoolError(f"document returned HTTP {res.status}; verify its logged-out view")
-    return res.body
+    return checked_page(net, url, fresh, limit).body
 
 
 def data_file(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> bytes:
@@ -108,7 +125,8 @@ class LiveSource:
         if c.kind == "docs":
             return self._documentation(c, rng, recipe)
         if c.kind == "w3c-spec":
-            latest = self.index.api(c.url.rstrip("/") + "/versions/latest")
+            # A specification without a latest version is gone, not an index failure.
+            latest = checked_page(self.net, c.url.rstrip("/") + "/versions/latest", False).json()
             if latest.get("status", "").casefold() not in {
                 "recommendation",
                 "w3c recommendation",
@@ -117,7 +135,8 @@ class LiveSource:
                 raise Reject("not a W3C Recommendation")
             return str(latest["uri"])
         if c.kind == "nist-detail":
-            page = self.net.get(c.url)
+            # A refused record page says nothing about the publication; only gone rejects it.
+            page = checked_page(self.net, c.url, False)
             options = sorted(
                 {
                     u
@@ -244,13 +263,11 @@ class LiveSource:
                 info = capture.captions(self.net, url, refresh=fresh)
                 return qualify.video(info, rng, recipe, enforce_duration=row == "B7")
             except Reject as exc:
-                if row == "B7" or str(exc) not in {
-                    "no English captions",
-                    "no captions in window",
-                    "video duration outside range",
-                }:
+                if row == "B7" or str(exc) not in VISIBLE_FALLBACK:
                     raise
-            # A sampled video can still have checkable facts in its visible text.
+            # A sampled video can still have checkable facts in its visible text. Block A keeps
+            # videos and walls (PROTOCOL.md:33), so a video YouTube will not play is judged there
+            # by its visible page: wall detection, missing-page handling or manual observation.
         if row == "B2":
             return self._pdf(url, n, rng, recipe, fresh)
         try:

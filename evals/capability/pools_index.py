@@ -66,6 +66,16 @@ def unpublished(page: Page) -> bool:
     return isinstance(body, dict) and body.get("available") is False
 
 
+def osti_records(page: Page) -> list[Any]:
+    """One page of OSTI records; a page that is not a non-empty list stops the draw."""
+    records = page.json()
+    if not isinstance(records, list):
+        raise PoolError("unexpected OSTI index reply; retry with the same seed")
+    if not records:
+        raise PoolError("index changed during offset sampling; retry with the same seed")
+    return records
+
+
 DISPLAYED = re.compile(r"Displaying\s+([\d,]+)\s*-\s*([\d,]+)\s+of\s+([\d,]+)")
 
 
@@ -98,9 +108,11 @@ class Index:
         self.day = self.instant.date()
 
     def source(self, url: str, *, expect_json: bool = False) -> Page:
-        page = self.net.get(url, expect_json=expect_json)
-        if page.status != 200:
-            raise PoolError(f"index returned HTTP {page.status}; preserve and inspect its snapshot")
+        # A refused index reply stops the draw, so it is never cached: the resume asks again.
+        with self.net.held():
+            page = self.net.get(url, expect_json=expect_json)
+            if page.status != 200:
+                raise PoolError(f"index returned HTTP {page.status}; retry with the same seed")
         return page
 
     def api(self, url: str, **query: Any) -> Any:
@@ -174,13 +186,12 @@ class Index:
         # at or before the draw instant, looking back from the draw day.
         for back in range(TRANCO_LOOKBACK_DAYS):
             day = self.day - timedelta(days=back)
-            page = self.net.get(f"https://tranco-list.eu/api/lists/date/{day.isoformat()}")
-            if page.status == 404 and unpublished(page):
+            with self.net.held():
+                page = self.net.get(f"https://tranco-list.eu/api/lists/date/{day.isoformat()}")
+                if page.status != 200 and not (page.status == 404 and unpublished(page)):
+                    raise PoolError(f"index returned HTTP {page.status}; retry with the same seed")
+            if page.status == 404:
                 continue
-            if page.status != 200:
-                raise PoolError(
-                    f"index returned HTTP {page.status}; preserve and inspect its snapshot"
-                )
             record = page.json()
             created = datetime.fromisoformat(record["created_on"])
             if created.tzinfo is None:
@@ -217,9 +228,7 @@ class Index:
                 "per_page": 100,
             }
             url = "https://api.github.com/search/repositories"
-            data = self.api(url, **params)
-            if data.get("incomplete_results"):
-                raise PoolError("GitHub returned an incomplete search")
+            data = self._search(url, **params)
             count = data["total_count"]
             if count > 1000:
                 if lo == hi:
@@ -228,14 +237,21 @@ class Index:
                 ranges.extend([(lo, mid), (mid + 1, hi)])
                 continue
             for n in range(1, (count + 99) // 100 + 1):
-                page = data if n == 1 else self.api(url, **params, page=n)
-                if page.get("incomplete_results"):
-                    raise PoolError("GitHub returned an incomplete search")
+                page = data if n == 1 else self._search(url, **params, page=n)
                 result.extend(
                     Candidate(item["html_url"], "github", item["full_name"])
                     for item in page["items"]
                 )
         return result
+
+    def _search(self, url: str, **query: Any) -> Any:
+        # GitHub marks a search that timed out as incomplete; a cached copy would stop every
+        # resume, so the resumed draw searches again.
+        with self.net.held():
+            data = self.api(url, **query)
+            if data.get("incomplete_results"):
+                raise PoolError("GitHub returned an incomplete search; retry with the same seed")
+        return data
 
     def rfcs(self, pdf: bool) -> list[Candidate]:
         # Only 1,546 of 9,878 index entries list a PDF, and /rfc/<id>.pdf answered 404 for the
@@ -291,8 +307,14 @@ class Index:
                     "max_results": 1000,
                 }
             )
-            tree = fromstring(self.source(f"https://export.arxiv.org/api/query?{query}").body)
-            entries = tree.findall("{*}entry")
+            with self.net.held():
+                tree = fromstring(self.source(f"https://export.arxiv.org/api/query?{query}").body)
+                entries = tree.findall("{*}entry")
+                total = int(tree.findtext("{*}totalResults") or 0)
+                # An empty page before the window's end is an incomplete reply, not the end of
+                # the listing; it is never cached, so the resumed draw asks for it again.
+                if not entries and offset < total:
+                    raise PoolError("incomplete arXiv index; retry with the same seed")
             for entry in entries:
                 ident = entry.findtext("{*}id") or ""
                 if "/abs/" not in ident:
@@ -301,10 +323,8 @@ class Index:
                     Candidate("https://arxiv.org/pdf/" + ident.split("/abs/", 1)[1], "pdf")
                 )
             offset += len(entries)
-            if offset >= int(tree.findtext("{*}totalResults") or 0):
+            if offset >= total:
                 return result
-            if not entries:
-                raise PoolError("incomplete arXiv index")
 
     def index_links(self, kind: str) -> list[Candidate]:
         if kind == "scotus":
@@ -401,17 +421,20 @@ class Index:
             page = params | {"rows": "1", "page": str(offset + 1)}
             return OSTI_RECORDS + "?" + urlencode(page, safe="/", quote_via=quote)
 
-        total = self.source(at(0), expect_json=True).headers.get("x-total-count", "")
-        if not total.isdecimal():
-            raise PoolError("OSTI index gave no record count")
+        # A reply that stops the draw is never cached, so the resumed draw asks again. The count
+        # comes from the first record's page, which offset 0 reads again from the cache.
+        with self.net.held():
+            first = self.source(at(0), expect_json=True)
+            total = first.headers.get("x-total-count", "")
+            if not total.isdecimal():
+                raise PoolError("OSTI index gave no record count; retry with the same seed")
+            if int(total):
+                osti_records(first)
         offsets = list(range(int(total)))
         rng.shuffle(offsets)
         for offset in offsets:
-            records = self.source(at(offset), expect_json=True).json()
-            if not isinstance(records, list):
-                raise PoolError("unexpected OSTI index reply")
-            if not records:
-                raise PoolError("index changed during offset sampling")
+            with self.net.held():
+                records = osti_records(self.source(at(offset), expect_json=True))
             fulltext = sorted(
                 link["href"]
                 for link in records[0].get("links", [])
@@ -432,9 +455,13 @@ class Index:
         offsets = list(range(total))
         rng.shuffle(offsets)
         for offset in offsets:
-            records = self.api(url, **params, rows=1, start=offset)["result"]["results"]
-            if not records:
-                raise PoolError("catalogue changed during offset sampling")
+            # An empty record at a counted offset stops the draw, so it is never cached.
+            with self.net.held():
+                records = self.api(url, **params, rows=1, start=offset)["result"]["results"]
+                if not records:
+                    raise PoolError(
+                        "catalogue changed during offset sampling; retry with the same seed"
+                    )
             resources = sorted(
                 r["url"]
                 for r in records[0]["resources"]

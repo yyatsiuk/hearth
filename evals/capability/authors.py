@@ -288,11 +288,13 @@ def prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampl
             row, ordinal, url, evidence, rng, invoke=invoke, runtime=runtime, headings=headings
         )
     except InvalidRun as error:
-        if error.cause == "vendor" or error.step == "disk":
+        if error.cause == "vendor" or error.step == "disk" or error.tag == "unclassified":
             # A vendor limit, login, server error or full disk says nothing about the page.
             # Rejecting it dropped seven qualified RFCs on a GPT rate limit (2026-12-07); stop
-            # instead, and the resumed draw tries the same candidate again. Reply and isolation
-            # failures can come from the page's text, so they still reject the candidate.
+            # instead, and the resumed draw tries the same candidate again. An unclassified
+            # client failure may be the same outage worded differently, so it stops too. Reply
+            # and isolation failures and prompt-caused client failures can come from the
+            # page's text, so they still reject the candidate.
             raise PoolError(
                 f"authoring call failed ({error}); pause before resuming the same draw"
             ) from error
