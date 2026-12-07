@@ -11,6 +11,8 @@ from evals.capability.tasks import Task
 
 DATE_FORMATS = ("%Y-%m-%d", "%B %d, %Y", "%b %d, %Y", "%d %B %Y", "%d %b %Y", "%Y/%m/%d")
 NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+MIDNIGHT = re.compile(r"(\d{4}-\d{2}-\d{2})[t ]00:00:00(?:\.0+)?z?")
+TRAILING_NOTE = re.compile(r" (?:\([^()]+\)|\[[^\[\]]+\])$")
 UNITS = {
     "B3": {"star", "stars", "row", "rows", "record", "records", "people", "years", "bytes"},
     "B6": {"release", "releases", "version", "versions"},
@@ -100,18 +102,50 @@ def plain_value(form: str) -> bool:
     )
 
 
+def answer_forms(answer: str, *, identifiers: Sequence[str] = ()) -> tuple[str, ...]:
+    text = unwrapped(answer, identifiers=identifiers)
+    # Keep the full value too: a cell can contain literal parentheses or brackets.
+    if note := TRAILING_NOTE.search(text):
+        return text, unwrapped(text[: note.start()], identifiers=identifiers)
+    return (text,)
+
+
+def cell_value(text: str) -> str:
+    # Spreadsheet and CSV readers can emit dates as midnight timestamps.
+    if match := MIDNIGHT.fullmatch(text):
+        try:
+            return datetime.strptime(match[1], "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            return text
+    return normal_value(text)
+
+
 def exact_value(answer: str, gold: Sequence[str], *, row: str | None = None) -> bool:
-    forms = {normal_value(form) for form in gold}
-    if normal_value(answer) in forms:
-        return True
-    # Only a bare numeric gold may acquire an optional count unit.
-    number, _, unit = unwrapped(answer).rpartition(" ")
+    script_row = row is None or row in UNITS
+    normalize = cell_value if script_row else normal_value
+    candidates = answer_forms(answer) if script_row else (unwrapped(answer),)
+    forms: set[str] = set()
+    for form in gold:
+        text = unwrapped(form)
+        # A zero-padded gold cell identifies a code whose digits must be preserved.
+        if script_row and NUMBER.fullmatch(text) and re.match(r"[+-]?0\d", text):
+            if text in candidates:
+                return True
+        else:
+            forms.add(normalize(text))
     allowed = UNITS.get(row, set()) if row else UNITS["B3"] | UNITS["B6"]
-    return (
-        unit in allowed
-        and bool(NUMBER.fullmatch(unwrapped(number)))
-        and normal_value(number) in forms
-    )
+    for candidate in candidates:
+        if normalize(candidate) in forms:
+            return True
+        # Only a bare numeric gold may acquire an optional count unit.
+        number, _, unit = candidate.rpartition(" ")
+        if (
+            unit in allowed
+            and NUMBER.fullmatch(unwrapped(number))
+            and normal_value(number) in forms
+        ):
+            return True
+    return False
 
 
 def exact_task_value(task: Task, answer: str, forms: Sequence[str] | None = None) -> bool:
@@ -122,7 +156,7 @@ def exact_task_value(task: Task, answer: str, forms: Sequence[str] | None = None
         urlsplit(task.url).hostname in {"github.com", "www.github.com", "api.github.com"}
         or task.question.endswith("Give its tag.")
     ):
-        return unwrapped(answer, identifiers=gold) in gold
+        return any(candidate in gold for candidate in answer_forms(answer, identifiers=gold))
     return exact_value(answer, gold, row=task.row)
 
 
