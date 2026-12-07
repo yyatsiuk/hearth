@@ -255,16 +255,16 @@ def _passage_footer(excerpt: Excerpt, *, offset: int | None = None) -> str:
     ]
     if excerpt.update_omission:
         omitted.append(excerpt.update_omission)
-    if offset is not None:
-        step = f"Omit {arg('query')}. Context: {arg('offset', offset)}. Save all: {arg('save_to')}."
-    else:
-        rows = bool(excerpt.omitted_rows)
-        save = _save_step(rows=rows or bool(excerpt.update_omission))
-        content = (
-            "every update" if excerpt.update_omission else "every row" if rows else "the whole page"
-        )
-        step = f"{save} to write {content}."
-    return " ".join([*omitted, step])
+    rows = bool(excerpt.omitted_rows)
+    save = (
+        f"Omit {arg('query')}. Read {arg('offset', offset)}. {arg('save_to')}"
+        if offset is not None
+        else _save_step(rows=rows or bool(excerpt.update_omission))
+    )
+    content = (
+        "every update" if excerpt.update_omission else "every row" if rows else "the whole page"
+    )
+    return " ".join([*omitted, f"{save} to write {content}."])
 
 
 def _save_step(*, rows: bool = False) -> str:
