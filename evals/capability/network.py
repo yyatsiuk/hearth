@@ -25,6 +25,16 @@ BROWSER_UA = (
 )
 
 
+def request_headers(posting: bool, headers: dict[str, str]) -> list[str]:
+    """curl -H arguments: the caller's headers, and a JSON content type for a POST without one."""
+    own = (
+        []
+        if not posting or any(k.lower() == "content-type" for k in headers)
+        else ["Content-Type: application/json"]
+    )
+    return [arg for line in own + [f"{k}: {v}" for k, v in headers.items()] for arg in ("-H", line)]
+
+
 class Reject(Exception):
     """A fixed, public rejection category. Never include source content or addresses."""
 
@@ -223,8 +233,8 @@ class Network:
             return output
         raise Reject("redirect loop")
 
-    def post_player(self, url: str, data: bytes) -> Page:
-        return self._curl(url, self.rules.check(url), 15_000_000, data)
+    def post_player(self, url: str, data: bytes, headers: dict[str, str] | None = None) -> Page:
+        return self._curl(url, self.rules.check(url), 15_000_000, data, headers=headers)
 
     def _curl(
         self,
@@ -235,6 +245,7 @@ class Network:
         *,
         sink: Path | None = None,
         browser_ua: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> Page:
         port = urlsplit(url).port or (443 if url.startswith("https:") else 80)
         try:
@@ -274,11 +285,8 @@ class Network:
                     str(body),
                     "-w",
                     "%{http_code}",
-                    *(
-                        ["-H", "Content-Type: application/json", "--data-binary", "@-"]
-                        if data is not None
-                        else []
-                    ),
+                    *(["--data-binary", "@-"] if data is not None else []),
+                    *request_headers(data is not None, headers or {}),
                     "--",
                     url,
                 ],
