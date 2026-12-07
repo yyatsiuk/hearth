@@ -11,8 +11,9 @@ import socket
 import subprocess
 import time
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -51,6 +52,11 @@ class PoolError(RuntimeError):
 
 class QuotaError(PoolError):
     """The request host asked the run to pause."""
+
+
+class DownloadFailed(PoolError):
+    """A transfer failed, timed out or met a server error. It may recover, so the draw pauses;
+    a candidate whose own download keeps failing is rejected after a bounded wait (sample.py)."""
 
 
 @dataclass(frozen=True)
@@ -174,6 +180,64 @@ def plain_interval(host: str, rules: Rules) -> float:
 JSON = "application/json"
 
 
+type Clock = Callable[[], datetime]
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def modified(path: Path) -> datetime:
+    """When a file was last written. A cache file is written once, when its reply arrives."""
+    return datetime.fromtimestamp(path.stat().st_mtime, UTC)
+
+
+def fetched_at(record: list[Any], meta: Path) -> datetime:
+    """When a cached reply was fetched: [status, headers, time], or [status, headers] before
+    fetch times were recorded, whose file time is the fetch time because nothing rewrites it."""
+    return datetime.fromisoformat(record[2]) if len(record) > 2 else modified(meta)
+
+
+def player_entry(url: str, data: bytes) -> str | None:
+    """The cache entry of a YouTube API request: only the parts that identify one video's reply.
+
+    yt-dlp 2026.11.23 builds the body in _video.py (_extract_player_response) from the client's
+    ytcfg context (_base.py _extract_context). The video ID, the client's name, version and
+    language and the client's player params are the same in every session. The rest varies:
+    visitorData and the other ytcfg context (configInfo, remoteHost, deviceExperimentId,
+    rolloutToken), the player build's signatureTimestamp, encryptedHostFlags, a poToken, and
+    the X-Goog-Visitor-Id header. A body that names no video is never cached.
+    """
+    try:
+        body = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or not isinstance(body.get("videoId"), str):
+        return None
+    context = body.get("context")
+    client = context.get("client") if isinstance(context, dict) else None
+    client = client if isinstance(client, dict) else {}
+    parts = urlsplit(url)
+    stable = {
+        "endpoint": f"{parts.scheme}://{parts.hostname}{parts.path}",
+        "video": body["videoId"],
+        "params": body.get("params"),
+        "client": [client.get(k) for k in ("clientName", "clientVersion", "hl")],
+    }
+    return json.dumps(stable, sort_keys=True)
+
+
+def rate_limited(headers: Mapping[str, str], body: bytes = b"") -> bool:
+    """A reply that reports a rate limit or an exhausted quota. It pauses the draw, never
+    rejects a candidate: a Retry-After header, no requests remaining, or "rate limit" in the
+    body (GitHub's secondary limit says so only in the body)."""
+    return (
+        "retry-after" in headers
+        or headers.get("x-ratelimit-remaining") == "0"
+        or b"rate limit" in body.lower()
+    )
+
+
 def redirected(page: Page) -> bool:
     return page.status in (301, 302, 303, 307, 308) and "location" in page.headers
 
@@ -192,15 +256,36 @@ def json_reply(page: Page) -> bool:
 class Network:
     """Save public indexes byte-for-byte privately. Only explicit refresh bypasses replay."""
 
-    def __init__(self, root: Path, rules: Rules) -> None:
+    def __init__(self, root: Path, rules: Rules, *, clock: Clock = utc_now) -> None:
         self.root = external(root)
         if self.root.is_relative_to((Path.home() / ".hearth").resolve()):
             raise ValueError("choose a separate bench home")
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.rules = rules
+        self.clock = clock
         self.last: dict[str, float] = {}
         # Cache writes waiting for their held block to end; see held().
-        self._held: list[list[tuple[Path, Path, Page]]] = []
+        self._held: list[list[tuple[Path, Path, Page, datetime]]] = []
+        # Fetch times of the replies, renders and files read inside observing() blocks.
+        self._observers: list[list[datetime]] = []
+
+    @contextlib.contextmanager
+    def observing(self) -> Iterator[list[datetime]]:
+        """Collect when each reply, render or file read in this block was fetched.
+
+        A cached read reports its recorded fetch time and a live read the current time, so a
+        resumed draw dates replayed evidence exactly as the uninterrupted draw did.
+        """
+        seen: list[datetime] = []
+        self._observers.append(seen)
+        try:
+            yield seen
+        finally:
+            self._observers.pop()
+
+    def saw(self, when: datetime) -> None:
+        for seen in self._observers:
+            seen.append(when)
 
     @contextlib.contextmanager
     def held(self) -> Iterator[None]:
@@ -226,19 +311,28 @@ class Network:
         if self._held:
             self._held[-1].extend(replies)
             return
-        for path, meta, page in replies:
-            self._write(path, meta, page)
+        for path, meta, page, fetched in replies:
+            self._write(path, meta, page, fetched)
 
-    def _store(self, path: Path, meta: Path, page: Page) -> None:
+    def _store(self, path: Path, meta: Path, page: Page, fetched: datetime) -> None:
         if self._held:
-            self._held[-1].append((path, meta, page))
+            self._held[-1].append((path, meta, page, fetched))
         else:
-            self._write(path, meta, page)
+            self._write(path, meta, page, fetched)
 
     @staticmethod
-    def _write(path: Path, meta: Path, page: Page) -> None:
+    def _write(path: Path, meta: Path, page: Page, fetched: datetime) -> None:
         write_private(path, page.body)
-        write_private(meta, json.dumps([page.status, page.headers]).encode())
+        record = [page.status, page.headers, fetched.isoformat()]
+        write_private(meta, json.dumps(record).encode())
+
+    def _cached(self, url: str, path: Path, meta: Path, limit: int | None) -> Page:
+        record = json.loads(meta.read_text())
+        body = path.read_bytes()
+        if limit is not None and len(body) > limit:
+            raise Reject("file too large")
+        self.saw(fetched_at(record, meta))
+        return Page(url, record[0], record[1], body)
 
     def get(
         self,
@@ -258,19 +352,17 @@ class Network:
             path = self.root / cache_dir / hashlib.sha256(entry.encode()).hexdigest()
             meta = path.with_suffix(".json")
             if cache and meta.is_file():
-                status, headers = json.loads(meta.read_text())
-                body = path.read_bytes()
-                if len(body) > limit:
-                    raise Reject("file too large")
-                page = Page(url, status, headers, body)
+                page = self._cached(url, path, meta, limit)
             else:
+                fetched = self.clock()
                 page = self._curl(url, host, limit, browser_ua=browser_ua, headers=asked)
                 if expect_json and not redirected(page) and not json_reply(page):
                     raise PoolError(
                         f"index answered HTTP {page.status} without JSON; retry with the same seed"
                     )
                 if cache:
-                    self._store(path, meta, page)
+                    self._store(path, meta, page, fetched)
+                self.saw(fetched)
             if redirected(page):
                 url = urljoin(url, page.headers["location"])
             else:
@@ -288,9 +380,17 @@ class Network:
         if fresh:
             output = output.with_suffix(f".{time.time_ns()}")
         output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # The download's fetch time; a file cached before it was recorded uses its file time.
+        stamp = output.with_suffix(".json")
         self.rules.check(url)
         if output.exists() and not fresh:
+            self.saw(
+                datetime.fromisoformat(json.loads(stamp.read_text())["fetched_at"])
+                if stamp.is_file()
+                else modified(output)
+            )
             return output
+        fetched = self.clock()
         for _ in range(11):
             host = self.rules.check(url)
             page = self._curl(url, host, None, sink=output)
@@ -304,11 +404,32 @@ class Network:
                 # too; like a B3 data file, a PDF that does not download fails qualification.
                 raise Reject("PDF not downloadable", plain_status=page.status)
             self.rules.check(original)
+            if not fresh:
+                write_private(stamp, json.dumps({"fetched_at": fetched.isoformat()}).encode())
+            self.saw(fetched)
             return output
         raise Reject("redirect loop")
 
-    def post_player(self, url: str, data: bytes, headers: dict[str, str] | None = None) -> Page:
-        return self._curl(url, self.rules.check(url), 15_000_000, data, headers=headers)
+    def post_player(
+        self, url: str, data: bytes, headers: dict[str, str] | None = None, *, cache: bool = True
+    ) -> Page:
+        """A YouTube API reply, cached like the watch page so a resumed draw replays it.
+
+        Call inside held(): a reply that pauses the draw (a bot check, a rate limit) must never
+        be cached, or every resume would replay it. A recheck passes cache=False.
+        """
+        host = self.rules.check(url)
+        entry = player_entry(url, data) if cache else None
+        path = self.root / "player" / hashlib.sha256((entry or "").encode()).hexdigest()
+        meta = path.with_suffix(".json")
+        if entry is not None and meta.is_file():
+            return self._cached(url, path, meta, None)
+        fetched = self.clock()
+        page = self._curl(url, host, 15_000_000, data, headers=headers)
+        if entry is not None:
+            self._store(path, meta, page, fetched)
+        self.saw(fetched)
+        return page
 
     def _curl(
         self,
@@ -372,21 +493,23 @@ class Network:
             if proc.returncode == 63:
                 raise Reject("file too large")
             if proc.returncode:
-                raise PoolError("HTTP transfer failed; retry with the same seed")
+                # Any curl failure, its timeout (exit 28) included.
+                raise DownloadFailed("HTTP transfer failed; pause and retry with the same seed")
             status = int(proc.stdout)
             if status == 429:
                 raise QuotaError("HTTP 429; pause before resuming the same draw")
             if status >= 500:
-                raise PoolError(f"HTTP {status}; pause and retry with the same seed")
+                raise DownloadFailed(f"HTTP {status}; pause and retry with the same seed")
             headers = {
                 k.lower(): v.strip()
                 for line in head.read_text("latin1").splitlines()
                 if ":" in line
                 for k, v in [line.split(":", 1)]
             }
-            if status == 403 and (
-                headers.get("x-ratelimit-remaining") == "0" or "retry-after" in headers
-            ):
+            # The headers alone decide here, for every request. A page's body may mention a
+            # rate limit for other reasons; only record pages, small API replies, read it
+            # (pools.checked_page).
+            if status == 403 and rate_limited(headers):
                 raise QuotaError("provider quota exhausted; wait for its reset before resuming")
             if sink is not None:
                 if status == 200:

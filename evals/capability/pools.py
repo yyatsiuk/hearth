@@ -11,7 +11,15 @@ from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
 
 from evals.capability import capture, capture_manual, overlap, qualify
 from evals.capability.capture_video import UNPLAYABLE
-from evals.capability.network import Network, Page, PoolError, QuotaError, Reject, Rules
+from evals.capability.network import (
+    Network,
+    Page,
+    PoolError,
+    QuotaError,
+    Reject,
+    Rules,
+    rate_limited,
+)
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
 from evals.neutral.sample import write_private
@@ -32,13 +40,29 @@ def host(url: str) -> str:
     return (urlsplit(url).hostname or "").lower()
 
 
+# Refusals that are the candidate's own property unless the reply reports a rate limit.
+NOT_PUBLIC = frozenset({401, 403, 451})
+
+
 def checked_page(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> Page:
-    """A candidate's own record: gone is its property, any other refusal pauses the draw."""
-    # A refusal stops the draw, so it is never cached: the resumed draw asks again.
+    """A candidate's own record (PyPI or GitHub releases, W3C latest version, NIST record).
+
+    Gone and not public are the candidate's property, so they are rejected and may replay from
+    the cache. A rate limit, HTTP 202 or any other refusal pauses the draw and is never cached:
+    the resumed draw asks again. The plain HTTP layer has already paused on HTTP 429, a 5xx and
+    a 403 whose headers report an exhausted quota (network._curl).
+    """
     with net.held():
         res = net.get(url, cache=not fresh, limit=limit)
         if res.status in (404, 410):
             raise Reject("gone")
+        if res.status in NOT_PUBLIC:
+            if rate_limited(res.headers, res.body):
+                raise QuotaError(
+                    f"document answered HTTP {res.status} with a rate limit; "
+                    "pause before resuming the same draw"
+                )
+            raise Reject("not public")
         if res.status != 200:
             raise PoolError(f"document returned HTTP {res.status}; retry with the same seed")
     return res
@@ -197,7 +221,7 @@ class LiveSource:
 
     def _observe(self, url: str, fresh: bool, reason: str) -> Data:
         return capture_manual.observe(
-            self.net.root, url, fresh, reason=reason, no_manual=self.no_manual
+            self.net.root, url, fresh, reason=reason, no_manual=self.no_manual, seen=self.net.saw
         )
 
     def _snap(
@@ -421,7 +445,8 @@ class LiveSource:
             suffix = f"{rng.choice(WORDS)}-{rng.choice(WORDS)}-{rng.randrange(65536):04x}"
             url = urlunsplit((parts.scheme, parts.netloc, f"{folder}/{suffix}", "", ""))
             self.check(url)
-        evidence = self._evidence(row, n, c, url, rng, recipe, False)
+        with self.net.observing() as seen:
+            evidence = self._evidence(row, n, c, url, rng, recipe, False)
         self.pending = {
             "row": row,
             "ordinal": n,
@@ -431,7 +456,7 @@ class LiveSource:
         }
         if recipe.get("github_homepage_fallback"):
             evidence["github_homepage_fallback"] = True
-        return url, self._describe(evidence, url)
+        return url, self._describe(evidence, url, seen)
 
     def _manual_a(
         self, row: str, url: str, rng: random.Random, recipe: Data, fresh: bool, *, reason: str
@@ -447,20 +472,26 @@ class LiveSource:
     def review_questionless(self, url: str, rng: random.Random) -> Data:
         rec = self.pending
         rec["recipe"] = {}
-        manual = self._manual_a(
-            rec["row"],
-            url,
-            rng,
-            rec["recipe"],
-            False,
-            reason="no checkable fact after requests were suppressed",
-        )
-        return self._describe(manual, url)
+        with self.net.observing() as seen:
+            manual = self._manual_a(
+                rec["row"],
+                url,
+                rng,
+                rec["recipe"],
+                False,
+                reason="no checkable fact after requests were suppressed",
+            )
+        return self._describe(manual, url, seen)
 
-    def _describe(self, evidence: Data, url: str) -> Data:
+    def _describe(self, evidence: Data, url: str, seen: list[datetime]) -> Data:
+        # The evidence is valid as of the day it was observed: the latest fetch time of the
+        # replies, renders, files and manual observations it was read from. A draw resumed on a
+        # later day replays them from the cache and so dates the task as before; a recheck
+        # fetches afresh and so carries the recheck's own day.
+        observed = max(seen, default=None) or self.net.clock()
         return evidence | {
             "adapter": has_adapter(host(url)),
-            "valid_as_of": datetime.now(UTC).date().isoformat(),
+            "valid_as_of": observed.astimezone(UTC).date().isoformat(),
         }
 
     def kept(self, task: Data) -> None:
@@ -479,13 +510,14 @@ class LiveSource:
         if task["row"] != rec["row"] or task["url"] != rec["url"]:
             raise ValueError("frozen task and recipe disagree")
         self.check(rec["url"])
-        data = self._evidence(
-            rec["row"],
-            rec["ordinal"],
-            Candidate(*rec["candidate"]),
-            rec["url"],
-            random.Random(0),  # noqa: S311 - replay only
-            rec["recipe"],
-            True,
-        )
-        return self._describe(data, rec["url"])
+        with self.net.observing() as seen:
+            data = self._evidence(
+                rec["row"],
+                rec["ordinal"],
+                Candidate(*rec["candidate"]),
+                rec["url"],
+                random.Random(0),  # noqa: S311 - replay only
+                rec["recipe"],
+                True,
+            )
+        return self._describe(data, rec["url"], seen)

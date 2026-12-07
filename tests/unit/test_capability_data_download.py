@@ -45,5 +45,7 @@ def test_a_missing_data_file_is_gone_and_a_downloaded_one_is_read(tmp_path: Path
 
 
 def test_an_api_reply_that_is_refused_still_stops_the_draw(tmp_path: Path) -> None:
+    # A 401, 403 or 451 record without rate-limit evidence is not public, a candidate property
+    # (test_capability_record_classification.py); an unfinished reply still stops the draw.
     with pytest.raises(PoolError):
-        checked_file(Fixed(tmp_path, 403), "https://api.example/releases", False)
+        checked_file(Fixed(tmp_path, 202), "https://api.example/releases", False)

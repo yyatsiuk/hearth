@@ -17,11 +17,15 @@ from xml.etree.ElementTree import ParseError
 
 from evals.capability.capture_routes import Routes
 from evals.capability.capture_video import video_failure
-from evals.capability.network import Network, Page, PoolError, Reject
+from evals.capability.network import Network, Page, PoolError, Reject, modified
 from evals.capability.network_browser import browser_proxy
 from evals.neutral.sample import write_private
 from lxml import etree, html
 from playwright.async_api import Error, async_playwright
+
+# The render's fetch time in its manifest. A manifest written before it was recorded uses its
+# file time; the key is removed before the snapshot is returned.
+FETCHED_AT = "_fetched_at"
 
 # Read the same rendered lines and code a logged-out visitor sees.
 SNAPSHOT = """() => {
@@ -61,13 +65,20 @@ def webpage(
     if not refresh and manifest.exists():
         result: dict[str, Any] = json.loads(manifest.read_bytes())
         net.rules.check(result["url"])
+        stamp = result.pop(FETCHED_AT, None)
+        net.saw(datetime.fromisoformat(stamp) if stamp else modified(manifest))
         return result
     initial = comparison or net.get(url, cache=not refresh)
+    fetched = net.clock()
     with browser_proxy(net.rules) as proxy:
-        return asyncio.run(_render(net, url, initial, path, proxy))
+        snap = asyncio.run(_render(net, url, initial, path, proxy, fetched))
+    net.saw(fetched)
+    return snap
 
 
-async def _render(net: Network, url: str, initial: Page, path: Path, proxy: str) -> dict[str, Any]:
+async def _render(
+    net: Network, url: str, initial: Page, path: Path, proxy: str, fetched: datetime
+) -> dict[str, Any]:
     async with async_playwright() as pw:
         # All browser connections are independent, logged out, and checked by the local proxy.
         browser = await pw.chromium.launch(
@@ -100,7 +111,8 @@ async def _render(net: Network, url: str, initial: Page, path: Path, proxy: str)
             write_private(path.with_suffix(".png"), await page.screenshot(timeout=15_000))
             write_private(path.with_suffix(".html"), initial.body)
             write_private(path.with_suffix(".dom.html"), (await page.content()).encode())
-            write_private(path.with_suffix(".json"), json.dumps(snap).encode())
+            manifest = snap | {FETCHED_AT: fetched.isoformat()}
+            write_private(path.with_suffix(".json"), json.dumps(manifest).encode())
             return snap
         except Error as error:
             cause = routes.errors[0] if routes.errors else error
@@ -221,7 +233,9 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
                     "/youtubei/v1/"
                 ):
                     raise Reject("unsupported video request")
-                page = net.post_player(req.url, req.data, player_headers(req.headers))
+                page = net.post_player(
+                    req.url, req.data, player_headers(req.headers), cache=not refresh
+                )
             else:
                 page = net.get(req.url, cache=not refresh)
             return request_mod.Response(io.BytesIO(page.body), page.url, page.headers, page.status)
@@ -232,8 +246,9 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
         if source.hostname == "youtu.be"
         else url
     )
-    # The watch page is cached, so a reply that pauses the draw must not be: a resumed draw
-    # would replay the same bot check forever. A rejected video keeps its replies.
+    # The watch page and the player reply are cached, so a reply that pauses the draw must not
+    # be: a resumed draw would replay the same bot check forever. A rejected video keeps its
+    # replies, and a successful read keeps them so a resume reads the same captions.
     with (
         net.held(),
         CaptionsOnly(

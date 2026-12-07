@@ -90,6 +90,21 @@ def displayed_last_page(page: Page) -> int | None:
     return (total - 1) // (high - low + 1)
 
 
+# OSTI's full-text servlet. The record JSON declares no media type for a link (checked
+# 2026-12-07: every full-text link on two pages of 140 records was /servlets/purl/<id>, and one
+# answered application/pdf), so this path or a .pdf path marks a full-text PDF.
+OSTI_FULLTEXT = re.compile(r"/servlets/purl/\d+/?")
+
+
+def full_text_pdf(link: dict[str, Any]) -> bool:
+    """A record's full-text link that is a PDF, by its declared type or else by its URL."""
+    declared = link.get("type")
+    if isinstance(declared, str) and declared.strip():
+        return "pdf" in declared.lower()
+    path = urlsplit(str(link.get("href", ""))).path
+    return path.lower().endswith(".pdf") or OSTI_FULLTEXT.fullmatch(path) is not None
+
+
 def links(page: Page) -> list[tuple[str, str]]:
     return [
         (urljoin(page.url, a.get("href")), " ".join(a.itertext()).strip())
@@ -435,10 +450,11 @@ class Index:
         for offset in offsets:
             with self.net.held():
                 records = osti_records(self.source(at(offset), expect_json=True))
+            # B2 asks for the record's full-text PDF; other full text is not in the frame.
             fulltext = sorted(
                 link["href"]
                 for link in records[0].get("links", [])
-                if link.get("rel") == "fulltext" and link.get("href")
+                if link.get("rel") == "fulltext" and link.get("href") and full_text_pdf(link)
             )
             if not fulltext:
                 yield Candidate(at(offset), "missing-resource")
