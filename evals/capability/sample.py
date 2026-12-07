@@ -14,6 +14,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from evals.capability.authors import prepare as write_task
+from evals.capability.capture_manual import UNAVAILABLE
 from evals.capability.network import PoolError, Reject
 from evals.capability.overlap import key
 from evals.capability.pools import LiveSource
@@ -171,6 +172,11 @@ def main() -> None:
         "--runtime", type=Path, required=True, help="clean no-tool author runtime config"
     )
     p.add_argument("--private-evals", type=Path)
+    p.add_argument(
+        "--no-manual",
+        action="store_true",
+        help="log and reject candidates that need a new manual observation",
+    )
     p.add_argument("--block-a-80", action="store_true", help="predeclared size cut before scoring")
     args = p.parse_args()
     if args.seed != "pilot" and not re.fullmatch("[0-9a-f]{16}", args.seed):
@@ -189,7 +195,9 @@ def main() -> None:
         else {k: v[:40] if args.block_a_80 and k.startswith("A") else v for k, v in FULL.items()}
     )
 
-    source = LiveSource.open(private, instant, private_evals=args.private_evals)
+    source = LiveSource.open(
+        private, instant, private_evals=args.private_evals, no_manual=args.no_manual
+    )
     meta = {"seed": args.seed, "time": instant.isoformat(), "plan": plan}
     manifest = private / "draw.json"
     content = json.dumps(meta, sort_keys=True).encode()
@@ -221,24 +229,23 @@ def main() -> None:
         if path.exists() and path.read_text() != payload:
             raise ValueError("existing public output differs; choose a new output directory")
         path.write_text(payload)
-    print(
-        json.dumps(
-            {
-                "kept": len(tasks),
-                "a1_github_homepage_fallback_kept": sum(
-                    1
-                    for e in entries
-                    if e["row"] == "A1"
-                    and e["decision"] == "kept"
-                    and e.get("github_homepage_fallback")
-                ),
-                "rejections": dict(
-                    Counter(e["reason"] for e in entries if e["decision"] == "rejected")
-                ),
-            },
-            sort_keys=True,
-        )
+    unavailable = Counter(
+        e["row"]
+        for e in entries
+        if e["decision"] == "rejected" and e["reason"].startswith(UNAVAILABLE)
     )
+    summary: Data = {
+        "kept": len(tasks),
+        "a1_github_homepage_fallback_kept": sum(
+            1
+            for e in entries
+            if e["row"] == "A1" and e["decision"] == "kept" and e.get("github_homepage_fallback")
+        ),
+        "rejections": dict(Counter(e["reason"] for e in entries if e["decision"] == "rejected")),
+    }
+    if args.no_manual or unavailable:
+        summary["manual_unavailable_by_row"] = {row: unavailable[row] for row in plan}
+    print(json.dumps(summary, sort_keys=True))
 
 
 if __name__ == "__main__":

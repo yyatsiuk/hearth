@@ -5,7 +5,6 @@ import ipaddress
 import select
 import socket
 import threading
-import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, urlunsplit
@@ -17,7 +16,6 @@ from evals.capability.network import Reject, Rules
 def browser_proxy(rules: Rules) -> Iterator[str]:
     """Chromium does its own TLS, HTTP, JS and redirects; no curl responses enter its context."""
     locks: dict[str, threading.BoundedSemaphore] = {}
-    since: dict[str, float] = {}
     guard = threading.Lock()
 
     class Proxy(BaseHTTPRequestHandler):
@@ -40,11 +38,6 @@ def browser_proxy(rules: Rules) -> Iterator[str]:
                 if not slot.acquire(timeout=10):
                     raise OSError("host busy")
                 try:
-                    with guard:
-                        interval = rules.interval(host)
-                        when = max(time.monotonic(), since.get(host, 0) + interval)
-                        since[host] = when
-                    time.sleep(max(0.0, when - time.monotonic()))
                     with socket.create_connection((ips[0], port), timeout=15) as remote:
                         if tunnel:
                             self.send_response_only(200)

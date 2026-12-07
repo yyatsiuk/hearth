@@ -1,5 +1,6 @@
 """Independent logged-out page and file capture. Captures stay under the private draw home."""
 
+import asyncio
 import contextlib
 import hashlib
 import importlib
@@ -19,7 +20,7 @@ from evals.capability.network import Network, Page, PoolError, Reject
 from evals.capability.network_browser import browser_proxy
 from evals.neutral.sample import write_private
 from lxml import etree, html
-from playwright.sync_api import Error, sync_playwright
+from playwright.async_api import Error, async_playwright
 
 # Read the same rendered lines and code a logged-out visitor sees.
 SNAPSHOT = """() => {
@@ -61,9 +62,14 @@ def webpage(
         net.rules.check(result["url"])
         return result
     initial = comparison or net.get(url, cache=not refresh)
-    with browser_proxy(net.rules) as proxy, sync_playwright() as pw:
+    with browser_proxy(net.rules) as proxy:
+        return asyncio.run(_render(net, url, initial, path, proxy))
+
+
+async def _render(net: Network, url: str, initial: Page, path: Path, proxy: str) -> dict[str, Any]:
+    async with async_playwright() as pw:
         # All browser connections are independent, logged out, and checked by the local proxy.
-        browser = pw.chromium.launch(
+        browser = await pw.chromium.launch(
             executable_path=os.environ.get("CAPABILITY_CHROMIUM"),
             args=[
                 f"--proxy-server={proxy}",
@@ -72,15 +78,15 @@ def webpage(
                 "--disable-quic",
             ],
         )
-        context = browser.new_context(service_workers="block", accept_downloads=False)
-
-        routes = Routes(context, net)
-        page = context.new_page()
+        routes = Routes(net, await browser.new_browser_cdp_session())
         try:
-            nav = page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            context = await browser.new_context(service_workers="block", accept_downloads=False)
+            await routes.install(context)
+            page = await context.new_page()
+            nav = await page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             with contextlib.suppress(Error):
-                page.wait_for_load_state("networkidle", timeout=5_000)
-            snap: dict[str, Any] = page.evaluate(SNAPSHOT)
+                await page.wait_for_load_state("networkidle", timeout=5_000)
+            snap: dict[str, Any] = await page.evaluate(SNAPSHOT)
             if routes.errors:
                 raise routes.errors[0]
             net.rules.check(snap["url"])
@@ -90,18 +96,19 @@ def webpage(
                 chromium=browser.version,
                 suppressed=routes.suppressed,
             )
-            write_private(path.with_suffix(".png"), page.screenshot(timeout=15_000))
+            write_private(path.with_suffix(".png"), await page.screenshot(timeout=15_000))
             write_private(path.with_suffix(".html"), initial.body)
-            write_private(path.with_suffix(".dom.html"), page.content().encode())
-            write_private(manifest, json.dumps(snap).encode())
+            write_private(path.with_suffix(".dom.html"), (await page.content()).encode())
+            write_private(path.with_suffix(".json"), json.dumps(snap).encode())
             return snap
-        except Error:
-            if routes.errors:
-                raise routes.errors[0] from None
-            raise PoolError("render failed; verify in an ordinary logged-out browser") from None
+        except Error as error:
+            cause = routes.errors[0] if routes.errors else error
+            if isinstance(cause, Reject):
+                raise cause from None
+            first_line = str(cause).partition("\n")[0]
+            raise PoolError(f"render failed: {type(cause).__name__}: {first_line}") from cause
         finally:
-            routes.queue.clear()
-            browser.close()
+            await browser.close()
 
 
 def pdf_text(data: bytes | Path, *, born_digital: bool = False) -> list[str]:

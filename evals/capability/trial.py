@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from evals.capability.capture_manual import UNAVAILABLE
 from evals.capability.grade_rules import code_hashes
 from evals.capability.network import PoolError, QuotaError, Reject
 from evals.capability.pools import LiveSource
@@ -85,13 +86,20 @@ def main() -> None:
     parser.add_argument("--as-of", type=datetime.fromisoformat, required=True)
     parser.add_argument("--private", type=Path, required=True)
     parser.add_argument("--private-evals", type=Path)
+    parser.add_argument(
+        "--no-manual",
+        action="store_true",
+        help="log and reject candidates that need a new manual observation",
+    )
     args = parser.parse_args()
     if args.as_of.utcoffset() is None:
         parser.error("as-of requires an explicit time zone")
     root = external(args.private)
     if (root / "draw.json").exists():
         parser.error("use a separate private directory for the trial")
-    source = LiveSource.open(root, args.as_of, private_evals=args.private_evals)
+    source = LiveSource.open(
+        root, args.as_of, private_evals=args.private_evals, no_manual=args.no_manual
+    )
     seed = "source-trial-" + args.as_of.isoformat()
     manifest = root / "trial.json"
     meta = json.dumps({"as_of": args.as_of.isoformat(), "seed": seed}).encode()
@@ -102,13 +110,20 @@ def main() -> None:
     totals: Counter[str] = Counter()
     write_private(ledger, b"")
 
+    unavailable = dict.fromkeys(SOURCES, 0)
+
     def record(item: Data) -> None:
+        if item["decision"] == "rejected" and item["reason"].startswith(UNAVAILABLE):
+            unavailable[item["row"]] += 1
         totals[item["decision"]] += 1
         with ledger.open("a") as stream:
             stream.write(json.dumps(item) + "\n")
 
     success = run(source, seed, record)
-    print(json.dumps(dict(totals), sort_keys=True))
+    summary: Data = dict(totals)
+    if args.no_manual:
+        summary["manual_unavailable_by_row"] = unavailable
+    print(json.dumps(summary, sort_keys=True))
     if not success:
         raise SystemExit("trial incomplete; inspect the private trial journal")
 

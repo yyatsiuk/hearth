@@ -1,6 +1,7 @@
 """Logged-out manual observations. No response from a previous refresh certifies this one."""
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -9,24 +10,44 @@ from evals.capability.network import PoolError, Reject
 from evals.capability.overlap import key
 from evals.neutral.sample import write_private
 
+UNAVAILABLE = "manual observation unavailable: "
 
-def observe(root: Path, url: str, fresh: bool) -> dict[str, Any]:
+
+def _public_reason(reason: str) -> str:
+    # Chromium errors may echo a URL or page text. Only publish the operation and error code.
+    if not reason.startswith("render failed: "):
+        return reason
+    match = re.match(
+        r"render failed: (?:[A-Za-z]+)?Error(?:: [A-Za-z]+\.[A-Za-z_]+)?"
+        r"(?:: (?:Timeout \d+ms exceeded\.|net::ERR_[A-Z0-9_]+))?",
+        reason,
+    )
+    return match[0] if match else "render failed"
+
+
+def observe(
+    root: Path,
+    url: str,
+    fresh: bool,
+    *,
+    reason: str = "ordinary logged-out review required",
+    no_manual: bool = False,
+) -> dict[str, Any]:
     folder = root / "manual"
     ident = key(url).hex()
     response = folder / (ident + (".refresh.json" if fresh else ".json"))
     request = response.with_suffix(".pending.json")
-    if not request.exists():
-        write_private(
-            request,
-            json.dumps(
-                {
-                    "url": url,
-                    "requested_at": datetime.now(UTC).isoformat(),
-                    "response": response.name,
-                }
-            ).encode(),
-        )
-    req = json.loads(request.read_text())
+    if no_manual and not (request.is_file() and response.is_file()):
+        raise Reject(UNAVAILABLE + _public_reason(reason))
+    req = (
+        json.loads(request.read_text())
+        if request.exists()
+        else {"url": url, "requested_at": datetime.now(UTC).isoformat(), "response": response.name}
+    )
+    # Preserve the original timestamp when resuming a pending request from an older draw.
+    if "reason" not in req:
+        req["reason"] = reason
+        write_private(request, json.dumps(req).encode())
     if not response.is_file():
         raise PoolError(
             "ordinary logged-out observation required; see private manual/*.pending.json"
