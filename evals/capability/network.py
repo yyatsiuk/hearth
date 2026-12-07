@@ -149,6 +149,16 @@ class Rules:
         return host
 
 
+# Documented API limits that are stricter than the default plain-HTTP floor. arXiv's API terms
+# ask for one request every three seconds; at two seconds the draw met HTTP 429 (2026-12-07).
+API_INTERVALS: dict[str, float] = {"export.arxiv.org": 3.0}
+
+
+def plain_interval(host: str, rules: Rules) -> float:
+    """Seconds between plain-HTTP requests to one host."""
+    return max(2.0, API_INTERVALS.get(host, 0.0), rules.interval(host))
+
+
 class Network:
     """Save public indexes byte-for-byte privately. Only explicit refresh bypasses replay."""
 
@@ -233,7 +243,7 @@ class Network:
             raise Reject("unresolved address") from None
         if not addresses or any(not ipaddress.ip_address(a).is_global for a in addresses):
             raise Reject("nonpublic address")
-        interval = max(2.0, self.rules.interval(host))
+        interval = plain_interval(host, self.rules)
         time.sleep(max(0.0, self.last.get(host, 0) + interval - time.monotonic()))
         self.last[host] = time.monotonic()
         with TemporaryDirectory(dir=self.root) as td:
