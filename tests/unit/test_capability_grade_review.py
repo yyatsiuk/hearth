@@ -11,6 +11,7 @@ from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import model_vote, validate_queue
 from evals.capability.grade_model import INSTRUCTION
 from evals.capability.invalid import Checked
+from evals.capability.network import PoolError, Reject
 from evals.capability.pilot import main as pilot_main
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
 
@@ -221,3 +222,31 @@ def test_adjudicator_applies_the_graders_rubric(
     model_vote(queue[0], Checked(models, task.id, "cc_hearth", "adjudicator"), tmp_path)
     grader_rubric = prompts["claude"].split(INSTRUCTION)[0]
     assert prompts["opus"].split("\nDecide independently")[0] == grader_rubric
+
+
+def test_official_page_answer_on_an_uncapturable_address_is_still_graded(tmp_path: Path) -> None:
+    task = make_task("C1", gold="https://quarry.example.test/doc", title="Trees", heading="Birch")
+    shown: list[Record] = []
+
+    def graders(vendor: str, prompt: str, runtime: Path) -> str:
+        shown.append(json.loads(prompt.splitlines()[-1]))
+        return '{"grade":"INCORRECT","cause_correct":null}'
+
+    def refused(url: str) -> dict[str, str]:
+        raise Reject("unresolved address")
+
+    run = run_record(task, answer="ANSWER: https://invented-host.example.test/birch")
+    grades, queue = grade_runs({task.id: task}, [run], graders, tmp_path, refused)
+    assert not queue and grades[0]["outcome"] == "WRONG"
+    assert shown[0]["answered_page"] == {
+        "url": "https://invented-host.example.test/birch",
+        "title": None,
+        "heading": None,
+    }
+
+    def failed(url: str) -> dict[str, str]:
+        raise PoolError("HTTP 503; pause and retry with the same seed")
+
+    # A transient capture failure stops grading so a resumed grade can capture the page.
+    with pytest.raises(PoolError):
+        grade_runs({task.id: task}, [run], graders, tmp_path, failed)

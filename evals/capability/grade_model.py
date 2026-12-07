@@ -1,7 +1,7 @@
 """Blind independent decisions from the same SimpleQA rubric used in the neutral run."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Self
@@ -16,11 +16,12 @@ from evals.capability.grade_rules import (
     without_citations,
 )
 from evals.capability.invalid import Checked, InvalidRun
+from evals.capability.network import Reject
 from evals.capability.tasks import Outcome, Record, Task
 from evals.neutral.model import GRADE
 from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 
-type Headings = Callable[[str], dict[str, str]]
+type Headings = Callable[[str], Mapping[str, str | None]]
 VERDICTS: dict[str, Outcome] = {
     "CORRECT": "CORRECT",
     "INCORRECT": "WRONG",
@@ -137,6 +138,22 @@ def model_data(
     return instruction + INSTRUCTION, data
 
 
+def captured(headings: Headings | None) -> Headings | None:
+    if headings is None:
+        return None
+    source = headings
+
+    def read(url: str) -> Mapping[str, str | None]:
+        try:
+            return source(url)
+        except Reject:
+            # A denied or unresolvable address has no page to capture. The graders still
+            # judge the proposed URL; a transient capture failure stops grading for a resume.
+            return {"title": None, "heading": None}
+
+    return read
+
+
 def decide(
     task: Task, answer: str, invoke: Checked, runtime: Path, headings: Headings | None = None
 ) -> Decision:
@@ -161,7 +178,7 @@ def decide(
         script = "NO ANSWER" if abstains else binary(exact_task_value(task, text))
     # First graders see the question, gold, accepted forms and answer. The protocol names the
     # capture locator for the adjudicator only, so grade_runs adds it to the blind case.
-    instruction, data = model_data(task, answer, headings, locator=False)
+    instruction, data = model_data(task, answer, captured(headings), locator=False)
     return grader_votes(task, script, instruction, data, invoke, runtime)
 
 
