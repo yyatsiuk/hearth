@@ -34,7 +34,13 @@ class FakeTranco(Network):
         self.downloads: list[str] = []
 
     def get(
-        self, url: str, *, cache: bool = True, limit: int = 150_000_000, browser_ua: bool = False
+        self,
+        url: str,
+        *,
+        cache: bool = True,
+        limit: int = 150_000_000,
+        browser_ua: bool = False,
+        expect_json: bool = False,
     ) -> Page:
         if match := DATE_API.fullmatch(url):
             self.dates.append(match.group(1))

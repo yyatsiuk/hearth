@@ -98,7 +98,7 @@ class Index:
         self.day = self.instant.date()
 
     def source(self, url: str, *, expect_json: bool = False) -> Page:
-        page = self.net.get(url, expect_json=True) if expect_json else self.net.get(url)
+        page = self.net.get(url, expect_json=expect_json)
         if page.status != 200:
             raise PoolError(f"index returned HTTP {page.status}; preserve and inspect its snapshot")
         return page
