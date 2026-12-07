@@ -229,7 +229,7 @@ def test_cli_reads_pins_journals_and_publishes_paired_adjudication_sensitivity(
     tables = summary["tables"]
     ledger = {row["arm"]: row for row in tables["Recorded usage across all passes"]}
     assert (
-        ledger["cc_hearth"]["invalid_attempts"] == 2
+        ledger["cc_hearth"]["invalid_attempts"] == 0
         and ledger["cx_hearth"]["invalid_attempts"] == 0
     )
     assert ledger["cc_hearth"]["mean_steps"] == 4 and ledger["cc_hearth"]["adjudications"] == 1

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
+from evals.capability.failure import validate_client_failure
 from evals.capability.grade_rules import fenced_hashes
 from evals.capability.tasks import Digest, Outcome, Task, read_tasks
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -55,6 +56,49 @@ class InvalidAttempt(Record):
     arm: str = Field(min_length=1)
     step: str = Field(min_length=1)
     reason: str = Field(min_length=1)
+    origin: Literal["runner", "role"] | None = None
+    cause: Literal["vendor", "harness"] | None = None
+    check: str | None = None
+
+    @property
+    def role(self) -> str | None:
+        # Old no-tool records stored the role as the arm, except grading and adjudication.
+        if self.origin == "runner":
+            return None
+        if self.arm not in (*ARMS, "cx_cached"):
+            return self.arm
+        if self.origin == "role" or self.step in {"grader", "adjudicator"}:
+            return self.step
+        return None
+
+    @property
+    def counted_cause(self) -> str:
+        if self.cause:
+            return self.cause
+        # Historic vendor checks also captured unclassified client failures.
+        check = self.check or self.step
+        if (
+            check == "login"
+            or self.reason == "login"
+            or any(
+                self.reason.endswith(reason)
+                for reason in ("rate limit", "login error", "server error")
+            )
+        ):
+            return "vendor"
+        if check in {
+            "credential",
+            "cwd",
+            "effort",
+            "executable",
+            "interrupted",
+            "isolation",
+            "model",
+            "no-tools",
+            "response",
+        }:
+            return "harness"
+        return "unknown"
 
 
 class Keyed(Record):
@@ -87,6 +131,8 @@ class Run(Keyed):
     valid: bool
     budget_hit: bool
     call_failed: bool
+    failure_cause: Literal["arm", "invalid_exhausted"] | None = None
+    failure_tag: str | None = None
     answer: str | None = None
     answer_hashes: AnswerHashes | None = None
     cost_usd: Seconds | None = None
@@ -116,6 +162,9 @@ class Grade(Keyed):
     human_decision: HumanDecision | None = None
     model_decision: ModelDecision | None = None
     outcome: Outcome
+    call_failed: bool | None = None
+    budget_hit: bool | None = None
+    failure_cause: Literal["arm", "invalid_exhausted"] | None = None
     failure_tag: str | None = None
     lenient_correct: bool | None = None
     cause_correct: bool | None = None
@@ -196,8 +245,17 @@ def load(
         check_answer(run, grade)
         if grade.row is not None and grade.row != task.row:
             raise ValueError(f"grade and task have different rows at {key}")
-        if run.call_failed and not run.budget_hit:
-            raise ValueError(f"invalid failed client invocation at {key}")
+        validate_client_failure(run.call_failed, run.budget_hit, run.failure_cause, run.failure_tag)
+        if grade.failure_cause != run.failure_cause or (
+            run.failure_cause
+            and (
+                grade.outcome != "NO ANSWER"
+                or grade.failure_tag != run.failure_tag
+                or grade.call_failed is not True
+                or grade.budget_hit is not False
+            )
+        ):
+            raise ValueError(f"grade differs from final failed client invocation at {key}")
         if run.budget_hit and grade.outcome != "NO ANSWER":
             raise ValueError(f"budget hit must score NO ANSWER at {key}")
         if grade.human_decision and grade.model_decision:

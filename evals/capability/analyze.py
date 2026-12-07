@@ -6,7 +6,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from evals.capability.analyze_audit import accounting, adjudication_sensitivity
+from evals.capability.analyze_audit import accounting, adjudication_sensitivity, failure_accounting
 from evals.capability.analyze_data import ARMS, ROWS, Cut, Freeze, InvalidAttempt, Trial, load
 from evals.capability.analyze_stats import (
     Pair,
@@ -228,6 +228,7 @@ def make_report(
         row_counts.extend(tally(f"B4 {section}", subset))
     tables = {
         "Primary (left is hearth)": [split("Claude Code, Block A", primary)],
+        **failure_accounting(trials, invalid),
         "Secondary (descriptive, left is hearth)": [
             split("Claude Code, Block B", compare(b, *CLAUDE)),
             split("Claude Code, wrong answers", wrong),

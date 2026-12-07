@@ -25,11 +25,23 @@ SIGNALS = (
 )
 
 
+def validate_client_failure(
+    call_failed: bool, budget_hit: bool, cause: object, tag: object
+) -> None:
+    if call_failed and not budget_hit:
+        if cause not in ("arm", "invalid_exhausted") or not isinstance(tag, str) or not tag.strip():
+            raise ValueError("invalid failed client invocation: missing final cause or reason tag")
+    elif cause is not None:
+        raise ValueError("invalid failed client invocation: inconsistent call or budget flags")
+
+
 def failure_tag(run: Record, outcome: str, tool_results: str = "") -> str | None:
     if outcome == "CORRECT":
         return None
     if run.get("budget_hit"):
         return "window or budget ran out"
+    if run.get("call_failed"):
+        return str(run["failure_tag"])
     calls = run.get("calls", [])
     signals = [str(call.get("status", "")) for call in calls] + [tool_results]
     for name, pattern in SIGNALS:

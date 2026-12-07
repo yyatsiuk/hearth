@@ -7,7 +7,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from evals.capability.failure import failure_tag, result_text
+from evals.capability.failure import failure_tag, result_text, validate_client_failure
 from evals.capability.grade_adjudicator import digest, model_vote, validate_queue
 from evals.capability.grade_model import VERDICTS, Decision, Headings, decide
 from evals.capability.grade_rules import fenced_hashes
@@ -42,6 +42,7 @@ PUBLIC_RUN = (
     "budget_hit",
     "valid",
     "call_failed",
+    "failure_cause",
     "cost",
     "cost_usd",
 )
@@ -68,8 +69,9 @@ def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
             raise ValueError(f"task row mismatch {key}")
         if any(type(run[field]) is not bool for field in ("call_failed", "budget_hit")):
             raise ValueError(f"missing call or budget status {key}")
-        if run["call_failed"] and not run["budget_hit"]:
-            raise ValueError(f"invalid failed client invocation {key}; exclude and rerun")
+        validate_client_failure(
+            run["call_failed"], run["budget_hit"], run.get("failure_cause"), run.get("failure_tag")
+        )
         if not isinstance(run["answer"], str):
             raise ValueError(f"expected final answer text {key}")
 
@@ -91,7 +93,7 @@ def grade_runs(
     grades, queue = [], []
     for run in runs:
         task = tasks[run["id"]]
-        if run["budget_hit"]:
+        if run["budget_hit"] or run["call_failed"]:
             verdict = Decision("NO ANSWER", "NO ANSWER")
         else:
             verdict = decide(
@@ -118,7 +120,11 @@ def grade_runs(
             grade["answer_hashes"] = (
                 dict(zip(("strict", "lenient"), hashes, strict=True)) if hashes else None
             )
-        signals = _tool_results(run) if verdict.outcome != "CORRECT" else ""
+        signals = (
+            _tool_results(run)
+            if verdict.outcome != "CORRECT" and not run["call_failed"] and not run["budget_hit"]
+            else ""
+        )
         if verdict.outcome is None:
             review_id = secrets.token_hex(16)
             grade["review_id"] = review_id
@@ -258,7 +264,7 @@ def main() -> None:
         return {"grade": grades[0], "blind": pending}
 
     identity = {
-        "grade_revision": 2,
+        "grade_revision": 3,
         "tasks": file_digest(args.tasks),
         "runs": file_digest(args.runs),
         "pin": file_digest(args.runtime / "pin.json"),
