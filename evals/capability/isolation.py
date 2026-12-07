@@ -3,19 +3,23 @@
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+from evals.capability.invalid import InvalidRun
+from evals.capability.login import codex_login
 
 OWNER = Path.home()
 REPO = Path(__file__).resolve().parents[2]
 CLAUDE = OWNER / ".local/bin/claude"
 CODEX = OWNER / ".local/bin/codex"
 BENCH = OWNER / ".hearth-bench"
+OPUS = "claude-opus-5-5"
 SONNET = "claude-sonnet-5-5"
 
 
@@ -56,9 +60,11 @@ def subscription() -> str:
     )
     if keychain.returncode == 0:
         oauth = json.loads(keychain.stdout)["claudeAiOauth"]
+        if oauth.get("expiresAt") and float(oauth["expiresAt"]) / 1000 <= time.time():
+            raise InvalidRun("login", "Claude subscription login expired")
         if token := oauth.get("accessToken"):
             return str(token)
-    raise RuntimeError("a Claude subscription login is required (CLAUDE_CODE_OAUTH_TOKEN)")
+    raise InvalidRun("login", "Claude subscription login missing")
 
 
 @dataclass(frozen=True)
@@ -71,7 +77,7 @@ class Session:
 
 @contextmanager
 def session(vendor: str) -> Iterator[Session]:
-    with tempfile.TemporaryDirectory(prefix="reader-run-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="reader-run-") as tmp, ExitStack() as stack:
         root = Path(tmp).resolve()
         cwd = root / "work"
         home = root / "home"
@@ -86,12 +92,8 @@ def session(vendor: str) -> Iterator[Session]:
         (root / "tmp").mkdir()
         if vendor == "gpt":
             config = home / ".codex"
-            config.mkdir(mode=0o700)
             auth = OWNER / ".codex/auth.json"
-            if json.loads(auth.read_bytes()).get("auth_mode") != "chatgpt":
-                raise RuntimeError("a ChatGPT subscription login is required")
-            shutil.copyfile(auth, config / "auth.json")
-            (config / "auth.json").chmod(0o600)
+            stack.enter_context(codex_login(auth, BENCH, config))
             env["CODEX_HOME"] = str(config)
         elif vendor == "claude":
             env.update(

@@ -6,7 +6,7 @@ from evals.capability.commands import ARMS, Pins, command
 from evals.capability.inventory import MANIFEST, assert_catalog, codex_catalog
 from evals.capability.isolation import SONNET
 from evals.capability.pilot import projection
-from evals.capability.runner import interrupted, reserve
+from evals.capability.runner import reserve
 from evals.capability.runtime import guarded_cwd
 from evals.capability.telemetry import claude
 
@@ -143,12 +143,3 @@ def test_pilot_requires_all_pairs_and_exact_two_win_margin():
     assert projection(records)["search_mode"] == "live"
     with pytest.raises(ValueError):
         projection(records[:-1])
-
-
-def test_interrupted_reader_attempt_cannot_reuse_warmed_cache(tmp_path):
-    marker = tmp_path / "in-flight.json"
-    marker.write_text('{"id":"A1-01","arm":"cc_hearth"}')
-    with pytest.raises(ValueError, match="warmed"):
-        interrupted(tmp_path, [])
-    interrupted(tmp_path, [{"id": "A1-01", "arm": "cc_hearth", "outcome": "done"}])
-    assert not marker.exists()

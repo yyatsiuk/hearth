@@ -40,7 +40,7 @@ def identity(batch: Path) -> str:
 
 
 def persist(batch: Path, token: str, daemon: str) -> None:
-    # Atomic replacement prevents a partial token after SIGKILL. Sync before creating a Docker resource.
+    # Sync the lease before creating its first Docker resource.
     marker = batch / "docker-lease.json"
     temp = marker.with_suffix(".new")
     with temp.open("w") as stream:

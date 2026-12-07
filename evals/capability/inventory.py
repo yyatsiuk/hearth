@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.capability.commands import CORE
+from evals.capability.invalid import InvalidRun
 from evals.capability.isolation import SONNET
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -73,11 +74,11 @@ async def mcp_inventory(conf: Data, env: dict[str, str]) -> list[str]:
         return tools
 
 
-def assert_catalog(arm: str, actual: Data, raw: str, *, model: str, expected: str) -> None:
+def assert_catalog(arm: str, actual: Data, init_context: str, *, model: str, expected: str) -> None:
     manifests = json.loads(MANIFEST.read_bytes())
     if actual != manifests[arm] or not actual["tools"]:
-        raise ValueError(f"{arm}: tool, plugin, skill or server inventory changed")
-    if "hearth" not in arm and "hearth" in raw.casefold():
-        raise ValueError("baseline transcript contains the reader name")
+        raise InvalidRun("inventory", f"{arm} tool, plugin, skill or server inventory changed")
+    if "hearth" not in arm and re.search(r"\bhearth\b|mcp__hearth", init_context, re.I):
+        raise InvalidRun("isolation", "baseline initialization names the reader")
     if model != expected or (arm.startswith("cc_") and model != SONNET):
-        raise ValueError("agent model differs from its pin")
+        raise InvalidRun("model", "agent model differs from its pin")

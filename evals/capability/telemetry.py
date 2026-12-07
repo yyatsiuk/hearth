@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from evals.capability.inventory import Data, claude_catalog, codex_catalog
+from evals.capability.steps import request_steps, trace_payload
 
 
 def host(obj: object) -> str | None:
@@ -105,6 +106,7 @@ def claude(events: list[Data]) -> Data:
         "catalog": claude_catalog(init) if init else {},
         "model": init.get("model"),
         "cwd": init.get("cwd"),
+        "init_context": json.dumps(init),
         "model_usage": usage,
         "total_tokens": sum(u.get(k, 0) for u in usage.values() for k in tokens) if usage else None,
         "cost_usd": result.get("total_cost_usd"),
@@ -117,14 +119,6 @@ def claude(events: list[Data]) -> Data:
     }
 
 
-def trace_payload(folder: Path, ref: Data) -> Data:
-    rel = ref["path"]
-    if not re.fullmatch(r"payloads/[0-9]+\.json", rel):
-        raise ValueError("invalid Codex trace reference")
-    result: Data = json.loads((folder / rel).read_bytes())
-    return result
-
-
 def codex(events: list[Data], folder: Path) -> Data:
     traces = list(folder.glob("*/trace.jsonl"))
     if len(traces) != 1:
@@ -133,7 +127,6 @@ def codex(events: list[Data], folder: Path) -> Data:
     meta: Data = {}
     starts: dict[str, tuple[Data, int]] = {}
     values: list[tuple[str, str | None]] = []
-    raw = []
     private_tool_results = []
     cells: dict[str, str] = {}
     envelopes: set[str] = set()
@@ -146,11 +139,17 @@ def codex(events: list[Data], folder: Path) -> Data:
             meta["cwd"] = config.get("cwd")
         if p["type"] == "inference_started":
             request = trace_payload(trace.parent, p["request_payload"])
-            raw.append(json.dumps(request))
             turns += 1
             if turns == 1:
                 meta.update(
                     catalog=codex_catalog(request),
+                    init_context=json.dumps(
+                        [
+                            item
+                            for item in request.get("input", [])
+                            if item.get("role") in {"system", "developer"}
+                        ]
+                    ),
                     model=request["model"],
                     effort=request.get("reasoning", {}).get("effort"),
                 )
@@ -172,7 +171,6 @@ def codex(events: list[Data], folder: Path) -> Data:
             result = (
                 trace_payload(trace.parent, p["result_payload"]) if p.get("result_payload") else {}
             )
-            raw.append(json.dumps(result))
             t = visible(result.get("value"))
             if t is None:
                 t = visible(result.get("response_item", {}).get("output"))
@@ -197,11 +195,15 @@ def codex(events: list[Data], folder: Path) -> Data:
         for e in events
         if e.get("type") == "item.completed" and e["item"]["type"] == "agent_message"
     ]
+    raw_turns, exempt = request_steps(trace)
     meta.update(
         answer=answers[-1] if answers else "",
         calls=[c for k, (c, _) in starts.items() if k not in envelopes],
         orchestration=[c for k, (c, _) in starts.items() if k in envelopes],
-        turns=turns,
+        turns=raw_turns - exempt,
+        raw_turns=raw_turns,
+        discovery_steps=exempt,
+        code_cells=len(cells),
         model_usage={meta.get("model", "unknown"): usage} if usage else {},
         total_tokens=usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
         if usage
@@ -209,7 +211,6 @@ def codex(events: list[Data], folder: Path) -> Data:
         cost_usd=None,
         call_failed=not usage,
         budget_hit=False,
-        transcript_text="\n".join(raw),
         private_tool_results=private_tool_results,
         **recovery(values),
     )
