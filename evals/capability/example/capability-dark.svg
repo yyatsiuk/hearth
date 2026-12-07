@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="810" height="768" viewBox="0 0 810 768" role="img" aria-labelledby="cap-title cap-desc">
+<title id="cap-title">Invented fixture · Tasks answered correctly, with hearth and with the agent&#x27;s built-in web tools</title>
+<desc id="cap-desc">Claude Code with hearth, built-in tools and a shell, then Codex with hearth and built-in tools. Random pages: 3/3, 3/3, 3/3, 3/3, 3/3. Pages that need JavaScript: 1/1, 0/1, 1/1, 1/1, 0/1. PDFs: 1/1, 1/1, 1/1, 1/1, 1/1. Data files: 1/1, 0/1, 1/1, 1/1, 1/1. Long pages: 1/1, 1/1, 0/1, 1/1, 1/1. Exact code blocks: 1/1, 1/1, 1/1, 1/1, 1/1. Release history: 1/1, 1/1, 1/1, 1/1, 1/1. Video captions: 1/1, 1/1, 1/1, 1/1, 1/1. Find the official page: 1/1, 1/1, 1/1, 1/1, 1/1. Missing page reported: 1/1, 1/1, 1/1, 1/1, 1/1. Wrong answers in the same order: 0/12, 1/12, 0/12, 0/12, 0/12.</desc>
+<g font-family="system-ui, sans-serif" font-size="13" fill="#f0f6fc">
+<text x="14" y="27" text-anchor="start" font-weight="650">Invented fixture · Tasks answered correctly, with hearth and with the agent&#x27;s built-in web tools</text>
+<text x="216" y="60" text-anchor="start" font-weight="650">Claude Code (Sonnet 5.5)</text>
+<text x="216" y="92" text-anchor="middle">0%</text>
+<path d="M216 99 V666" stroke="#545f6b" opacity=".35"/>
+<text x="326" y="92" text-anchor="middle">50%</text>
+<path d="M326 99 V666" stroke="#545f6b" opacity=".35"/>
+<text x="436" y="92" text-anchor="middle">100%</text>
+<path d="M436 99 V666" stroke="#545f6b" opacity=".35"/>
+<text x="540" y="60" text-anchor="start" font-weight="650">Codex (invented)</text>
+<text x="540" y="92" text-anchor="middle">0%</text>
+<path d="M540 99 V666" stroke="#545f6b" opacity=".35"/>
+<text x="650" y="92" text-anchor="middle">50%</text>
+<path d="M650 99 V666" stroke="#545f6b" opacity=".35"/>
+<text x="760" y="92" text-anchor="middle">100%</text>
+<path d="M760 99 V666" stroke="#545f6b" opacity=".35"/>
+<text x="508" y="92" text-anchor="end" font-weight="400">Shell</text>
+<text x="14" y="132" text-anchor="start" font-weight="400">Random pages</text>
+<line x1="436.0" y1="124" x2="436.0" y2="132" stroke="#545f6b" stroke-width="2"/>
+<circle cx="436.0" cy="124" r="4.6" fill="#545f6b"/>
+<text x="436.0" y="115" text-anchor="middle">3/3</text>
+<circle cx="436.0" cy="132" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="149" text-anchor="middle">3/3</text>
+<path d="M436.0 124 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="132" text-anchor="end" font-weight="400">3/3</text>
+<line x1="760.0" y1="124" x2="760.0" y2="132" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="124" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="115" text-anchor="middle">3/3</text>
+<circle cx="760.0" cy="132" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="149" text-anchor="middle">3/3</text>
+<path d="M14 158 H793" stroke="#545f6b"/>
+<text x="14" y="188" text-anchor="start" font-weight="400">Pages that need JavaScript</text>
+<line x1="216.0" y1="180" x2="436.0" y2="188" stroke="#545f6b" stroke-width="2"/>
+<circle cx="216.0" cy="180" r="4.6" fill="#545f6b"/>
+<text x="216.0" y="171" text-anchor="middle">0/1</text>
+<circle cx="436.0" cy="188" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="205" text-anchor="middle">1/1</text>
+<path d="M436.0 180 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="188" text-anchor="end" font-weight="400">1/1</text>
+<line x1="540.0" y1="180" x2="760.0" y2="188" stroke="#545f6b" stroke-width="2"/>
+<circle cx="540.0" cy="180" r="4.6" fill="#545f6b"/>
+<text x="540.0" y="171" text-anchor="middle">0/1</text>
+<circle cx="760.0" cy="188" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="205" text-anchor="middle">1/1</text>
+<text x="14" y="244" text-anchor="start" font-weight="400">PDFs</text>
+<line x1="436.0" y1="236" x2="436.0" y2="244" stroke="#545f6b" stroke-width="2"/>
+<circle cx="436.0" cy="236" r="4.6" fill="#545f6b"/>
+<text x="436.0" y="227" text-anchor="middle">1/1</text>
+<circle cx="436.0" cy="244" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="261" text-anchor="middle">1/1</text>
+<path d="M436.0 236 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="244" text-anchor="end" font-weight="400">1/1</text>
+<line x1="760.0" y1="236" x2="760.0" y2="244" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="236" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="227" text-anchor="middle">1/1</text>
+<circle cx="760.0" cy="244" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="261" text-anchor="middle">1/1</text>
+<text x="14" y="300" text-anchor="start" font-weight="400">Data files</text>
+<line x1="216.0" y1="292" x2="436.0" y2="300" stroke="#545f6b" stroke-width="2"/>
+<circle cx="216.0" cy="292" r="4.6" fill="#545f6b"/>
+<text x="216.0" y="283" text-anchor="middle">0/1</text>
+<circle cx="436.0" cy="300" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="317" text-anchor="middle">1/1</text>
+<path d="M436.0 292 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="300" text-anchor="end" font-weight="400">1/1</text>
+<line x1="760.0" y1="292" x2="760.0" y2="300" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="292" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="283" text-anchor="middle">1/1</text>
+<circle cx="760.0" cy="300" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="317" text-anchor="middle">1/1</text>
+<text x="14" y="356" text-anchor="start" font-weight="400">Long pages</text>
+<line x1="436.0" y1="348" x2="436.0" y2="356" stroke="#545f6b" stroke-width="2"/>
+<circle cx="436.0" cy="348" r="4.6" fill="#545f6b"/>
+<text x="436.0" y="339" text-anchor="middle">1/1</text>
+<circle cx="436.0" cy="356" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="373" text-anchor="middle">1/1</text>
+<path d="M216.0 348 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="356" text-anchor="end" font-weight="400">0/1</text>
+<line x1="760.0" y1="348" x2="760.0" y2="356" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="348" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="339" text-anchor="middle">1/1</text>
+<circle cx="760.0" cy="356" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="373" text-anchor="middle">1/1</text>
+<text x="14" y="412" text-anchor="start" font-weight="400">Exact code blocks</text>
+<line x1="436.0" y1="404" x2="436.0" y2="412" stroke="#545f6b" stroke-width="2"/>
+<circle cx="436.0" cy="404" r="4.6" fill="#545f6b"/>
+<text x="436.0" y="395" text-anchor="middle">1/1</text>
+<circle cx="436.0" cy="412" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="429" text-anchor="middle">1/1</text>
+<path d="M436.0 404 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="412" text-anchor="end" font-weight="400">1/1</text>
+<line x1="760.0" y1="404" x2="760.0" y2="412" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="404" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="395" text-anchor="middle">1/1</text>
+<circle cx="760.0" cy="412" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="429" text-anchor="middle">1/1</text>
+<text x="14" y="468" text-anchor="start" font-weight="400">Release history</text>
+<line x1="436.0" y1="460" x2="436.0" y2="468" stroke="#545f6b" stroke-width="2"/>
+<circle cx="436.0" cy="460" r="4.6" fill="#545f6b"/>
+<text x="436.0" y="451" text-anchor="middle">1/1</text>
+<circle cx="436.0" cy="468" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="485" text-anchor="middle">1/1</text>
+<path d="M436.0 460 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="468" text-anchor="end" font-weight="400">1/1</text>
+<line x1="760.0" y1="460" x2="760.0" y2="468" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="460" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="451" text-anchor="middle">1/1</text>
+<circle cx="760.0" cy="468" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="485" text-anchor="middle">1/1</text>
+<text x="14" y="524" text-anchor="start" font-weight="400">Video captions</text>
+<line x1="436.0" y1="516" x2="436.0" y2="524" stroke="#545f6b" stroke-width="2"/>
+<circle cx="436.0" cy="516" r="4.6" fill="#545f6b"/>
+<text x="436.0" y="507" text-anchor="middle">1/1</text>
+<circle cx="436.0" cy="524" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="541" text-anchor="middle">1/1</text>
+<path d="M436.0 516 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="524" text-anchor="end" font-weight="400">1/1</text>
+<line x1="760.0" y1="516" x2="760.0" y2="524" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="516" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="507" text-anchor="middle">1/1</text>
+<circle cx="760.0" cy="524" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="541" text-anchor="middle">1/1</text>
+<path d="M14 550 H793" stroke="#545f6b"/>
+<text x="14" y="580" text-anchor="start" font-weight="400">Find the official page</text>
+<line x1="436.0" y1="572" x2="436.0" y2="580" stroke="#545f6b" stroke-width="2"/>
+<circle cx="436.0" cy="572" r="4.6" fill="#545f6b"/>
+<text x="436.0" y="563" text-anchor="middle">1/1</text>
+<circle cx="436.0" cy="580" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="597" text-anchor="middle">1/1</text>
+<path d="M436.0 572 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="580" text-anchor="end" font-weight="400">1/1</text>
+<line x1="760.0" y1="572" x2="760.0" y2="580" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="572" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="563" text-anchor="middle">1/1</text>
+<circle cx="760.0" cy="580" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="597" text-anchor="middle">1/1</text>
+<text x="14" y="636" text-anchor="start" font-weight="400">Missing page reported</text>
+<line x1="436.0" y1="628" x2="436.0" y2="636" stroke="#545f6b" stroke-width="2"/>
+<circle cx="436.0" cy="628" r="4.6" fill="#545f6b"/>
+<text x="436.0" y="619" text-anchor="middle">1/1</text>
+<circle cx="436.0" cy="636" r="4.6" fill="#EA580C"/>
+<text x="436.0" y="653" text-anchor="middle">1/1</text>
+<path d="M436.0 628 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="508" y="636" text-anchor="end" font-weight="400">1/1</text>
+<line x1="760.0" y1="628" x2="760.0" y2="636" stroke="#545f6b" stroke-width="2"/>
+<circle cx="760.0" cy="628" r="4.6" fill="#545f6b"/>
+<text x="760.0" y="619" text-anchor="middle">1/1</text>
+<circle cx="760.0" cy="636" r="4.6" fill="#EA580C"/>
+<text x="760.0" y="653" text-anchor="middle">1/1</text>
+<circle cx="20.0" cy="699" r="4.6" fill="#545f6b"/>
+<text x="32" y="703" text-anchor="start" font-weight="400">Built-in web tools</text>
+<circle cx="197.0" cy="699" r="4.6" fill="#EA580C"/>
+<text x="209" y="703" text-anchor="start" font-weight="400">hearth</text>
+<path d="M289.0 695 l4 4 -4 4 -4 -4 z" fill="none" stroke="#f0f6fc" stroke-width="1.8"/>
+<text x="301" y="703" text-anchor="start" font-weight="400">Full Claude Code with a shell, no hearth</text>
+<text x="14" y="734" text-anchor="start" font-weight="400">Wrong answers · Claude Code: hearth 0/12, built-in 1/12, shell 0/12</text>
+<text x="14" y="755" text-anchor="start" font-weight="400">Wrong answers · Codex: hearth 0/12, built-in 0/12</text>
+</g></svg>
