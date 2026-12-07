@@ -98,7 +98,7 @@ capdata trial --as-of "$TRIAL_TIME_UTC" --private "$BENCH/source-trial"
 
    ```sh
    SCORE="$BENCH/scored"
-   SEED=$(printf '%.16s' "$BLOCK_HASH")
+   SEED=${BLOCK_HASH: -16}
    capdata sample --seed "$SEED" --as-of "$BLOCK_TIME" --runtime "$RUNTIME" \
      --private "$SCORE/capture" --out "$SCORE/tasks"
    uv run python -m evals.capability.overlap "$SCORE/tasks/tasks.jsonl"
