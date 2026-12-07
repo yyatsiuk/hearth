@@ -72,7 +72,8 @@ class Routes:
             resume = partial(self.browser.send, "Fetch.continueRequest", params)
             if top:
                 key = (target, str(network_id))
-                await self.documents.track(key, partial(self.navigate, host, resume))
+                send = partial(self.documents.send, key, resume)
+                await self.documents.track(key, partial(self.navigate, host, send))
             else:
                 await resume()
         except Error as error:

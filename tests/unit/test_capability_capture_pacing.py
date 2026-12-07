@@ -1,7 +1,9 @@
 """Pacing and policy on an independent browser capture."""
 
 import asyncio
+import json
 import time
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -121,3 +123,50 @@ async def test_cancelled_asset_does_not_invalidate_the_snapshot(tmp_path: Path) 
     browser.send.side_effect = failure
     await routes.handle(event("Image", "broken"))
     assert routes.errors == [failure]
+
+
+def resumes(browser: AsyncMock) -> defaultdict[str, asyncio.Event]:
+    resumed: defaultdict[str, asyncio.Event] = defaultdict(asyncio.Event)
+
+    async def send(method: str, params: dict[str, Any]) -> None:
+        if method == "Fetch.continueRequest":
+            resumed[params["requestId"]].set()
+
+    browser.send.side_effect = send
+    return resumed
+
+
+async def test_a_later_document_in_the_target_releases_one_whose_finish_was_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    net = Network(tmp_path, Rules((), frozenset(), (("draw.example", 4.0),), default_limit=1))
+    now = 20.0
+    waits = []
+
+    async def sleep(delay: float) -> None:
+        nonlocal now
+        waits.append(delay)
+        now += delay
+
+    browser = AsyncMock()
+    resumed = resumes(browser)
+    routes = Routes(net, browser, clock=lambda: now, sleep=sleep)
+    monkeypatch.setattr(routes.documents, "_listen", AsyncMock())
+    for target in ("top", "popup"):
+        routes.documents.created({"targetInfo": {"targetId": target}})
+    routes.documents.sessions["popup-session"] = "popup"
+    page = asyncio.create_task(routes.handle(event("Document", "page", host="other.example")))
+    await asyncio.wait_for(resumed["page"].wait(), timeout=1)
+    landed = asyncio.create_task(routes.handle(event("Document", "landed", frame="popup")))
+    await asyncio.wait_for(resumed["landed"].wait(), timeout=1)
+    # Chromium answers the document but never reports its loadingFinished.
+    response = {"method": "Network.responseReceived", "params": {"requestId": "landed"}}
+    routes.documents.message({"sessionId": "popup-session", "message": json.dumps(response)})
+    complete = asyncio.create_task(routes.handle(event("Document", "complete", frame="popup")))
+    await asyncio.wait_for(resumed["complete"].wait(), timeout=1)
+    await asyncio.wait_for(landed, timeout=1)
+    assert waits == [4.0] and net.last["draw.example"] == 24.0
+    assert ("top", "page") in routes.documents.inflight and not page.done()
+    routes.documents.done(("popup", "complete"))
+    routes.documents.done(("top", "page"))
+    await asyncio.gather(complete, page)

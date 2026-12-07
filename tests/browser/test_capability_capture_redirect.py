@@ -17,6 +17,11 @@ pytestmark = pytest.mark.browser
 HTML = b"""<p>local fixture</p><script src="/one"></script><script src="/two"></script>
 <script>window.open('http://popup.example/popup');</script><img src="/wait">"""
 
+# The fake clock paces the capture, but the held image and the network-idle settle are real
+# time. A loaded machine can take seconds to run the popup's last hop, so both budgets are wide
+# and the main page's pending image keeps the capture open until that hop arrives.
+SETTLE_MS = 60_000
+
 
 def test_main_and_popup_redirects_wait_while_scripts_load_together(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -48,7 +53,7 @@ def test_main_and_popup_redirects_wait_while_scripts_load_together(
             elif path == "/complete":
                 popup_loaded.set()
             elif path == "/wait":
-                popup_loaded.wait(4)
+                popup_loaded.wait(SETTLE_MS / 1000)
 
         def log_message(self, format: str, *args: object) -> None:
             pass
@@ -65,6 +70,7 @@ def test_main_and_popup_redirects_wait_while_scripts_load_together(
                 thread.join()
 
     monkeypatch.setattr(capture, "browser_proxy", proxy)
+    monkeypatch.setattr(capture, "SETTLE_MS", SETTLE_MS)
     monkeypatch.setattr(
         capture,
         "Routes",

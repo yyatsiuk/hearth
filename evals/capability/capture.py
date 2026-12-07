@@ -27,6 +27,10 @@ from playwright.async_api import Error, async_playwright
 # file time; the key is removed before the snapshot is returned.
 FETCHED_AT = "_fetched_at"
 
+# How long a render waits for the page to go network-idle before it snapshots anyway. The wait is
+# soft: some pages never go idle, and a popup's own loads are not part of the snapshot.
+SETTLE_MS = 5_000
+
 # Read the same rendered lines and code a logged-out visitor sees.
 SNAPSHOT = """() => {
  const headings = 'h1,h2,h3,h4,h5,h6';
@@ -97,7 +101,7 @@ async def _render(
             page = await context.new_page()
             nav = await page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             with contextlib.suppress(Error):
-                await page.wait_for_load_state("networkidle", timeout=5_000)
+                await page.wait_for_load_state("networkidle", timeout=SETTLE_MS)
             snap: dict[str, Any] = await page.evaluate(SNAPSHOT)
             if routes.errors:
                 raise routes.errors[0]
