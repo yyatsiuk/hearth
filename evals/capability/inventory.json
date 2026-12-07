@@ -1,0 +1,163 @@
+{
+  "cc_builtin": {
+    "tools": [
+      "Read",
+      "WebFetch",
+      "WebSearch"
+    ],
+    "skills": [],
+    "plugins": [
+      "cc-plugin-agents-md",
+      "cc-plugin-plugin-authoring",
+      "cc-plugin-privacy",
+      "cc-plugin-telemetry"
+    ],
+    "agents": [
+      "Explore",
+      "Plan",
+      "claude",
+      "general-purpose",
+      "statusline-setup"
+    ],
+    "servers": []
+  },
+  "cc_hearth": {
+    "tools": [
+      "Read",
+      "mcp__hearth__batch_scrape",
+      "mcp__hearth__changes",
+      "mcp__hearth__evidence",
+      "mcp__hearth__scrape",
+      "mcp__hearth__search"
+    ],
+    "skills": [],
+    "plugins": [
+      "cc-plugin-agents-md",
+      "cc-plugin-plugin-authoring",
+      "cc-plugin-privacy",
+      "cc-plugin-telemetry"
+    ],
+    "agents": [
+      "Explore",
+      "Plan",
+      "claude",
+      "general-purpose",
+      "statusline-setup"
+    ],
+    "servers": [
+      "hearth"
+    ]
+  },
+  "cc_shell": {
+    "tools": [
+      "Bash",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "DesignSync",
+      "Edit",
+      "EnterWorktree",
+      "ExitWorktree",
+      "ListAgents",
+      "Monitor",
+      "NotebookEdit",
+      "PushNotification",
+      "Read",
+      "RemoteTrigger",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "SendMessage",
+      "Task",
+      "TaskStop",
+      "ToolSearch",
+      "WebFetch",
+      "WebSearch",
+      "Workflow",
+      "Write"
+    ],
+    "skills": [],
+    "plugins": [
+      "cc-plugin-agents-md",
+      "cc-plugin-plugin-authoring",
+      "cc-plugin-privacy",
+      "cc-plugin-telemetry"
+    ],
+    "agents": [
+      "Explore",
+      "Plan",
+      "claude",
+      "general-purpose",
+      "statusline-setup"
+    ],
+    "servers": []
+  },
+  "cx_builtin": {
+    "tools": [
+      "apply_patch",
+      "clock.sleep",
+      "clock__curr_time",
+      "collaboration.followup_task",
+      "collaboration.interrupt_agent",
+      "collaboration.list_agents",
+      "collaboration.send_message",
+      "collaboration.spawn_agent",
+      "collaboration.wait_agent",
+      "create_goal",
+      "functions.exec",
+      "functions.request_user_input",
+      "functions.request_user_input_async",
+      "functions.send_message_to_user_async",
+      "functions.wait",
+      "get_goal",
+      "image_gen__imagegen",
+      "list_mcp_resource_templates",
+      "list_mcp_resources",
+      "read_mcp_resource",
+      "update_goal",
+      "view_image",
+      "web__run"
+    ],
+    "skills": [
+      "imagegen",
+      "openai-docs",
+      "skill-creator",
+      "skill-installer"
+    ],
+    "servers": []
+  },
+  "cx_hearth": {
+    "tools": [
+      "apply_patch",
+      "clock.sleep",
+      "clock__curr_time",
+      "collaboration.followup_task",
+      "collaboration.interrupt_agent",
+      "collaboration.list_agents",
+      "collaboration.send_message",
+      "collaboration.spawn_agent",
+      "collaboration.wait_agent",
+      "create_goal",
+      "functions.exec",
+      "functions.request_user_input",
+      "functions.request_user_input_async",
+      "functions.send_message_to_user_async",
+      "functions.wait",
+      "get_goal",
+      "image_gen__imagegen",
+      "list_mcp_resource_templates",
+      "list_mcp_resources",
+      "read_mcp_resource",
+      "update_goal",
+      "view_image"
+    ],
+    "skills": [
+      "imagegen",
+      "openai-docs",
+      "skill-creator",
+      "skill-installer"
+    ],
+    "servers": [
+      "mcp__hearth"
+    ]
+  }
+}
