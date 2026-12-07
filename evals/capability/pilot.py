@@ -63,15 +63,12 @@ def projection(grades: list[Record]) -> Record:
     }
 
 
-def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("grades", type=Path)
-    p.add_argument("--no-tool-usage", type=Path, required=True)
-    args = p.parse_args()
-    result = projection(read_jsonl(args.grades))
-    records = read_jsonl(args.no_tool_usage)
-    result["pilot_no_tool_usage"] = {
-        vendor: {
+def no_tool_usage(records: list[Record]) -> Record:
+    """Usage per tool-free role vendor: authors and graders, and the Opus adjudicator."""
+    usage: Record = {}
+    for vendor in sorted({r["vendor"] for r in records}):
+        group = [r for r in records if r["vendor"] == vendor]
+        usage[vendor] = {
             "calls": len(group),
             "dispositions": dict(Counter(r.get("disposition", "unknown") for r in group)),
             "known_token_rows": sum(r["total_tokens"] is not None for r in group),
@@ -84,9 +81,16 @@ def main() -> None:
             if all(r["cost_usd"] is not None for r in group)
             else None,
         }
-        for vendor in ("claude", "gpt")
-        if (group := [r for r in records if r["vendor"] == vendor])
-    }
+    return usage
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("grades", type=Path)
+    p.add_argument("--no-tool-usage", type=Path, required=True)
+    args = p.parse_args()
+    result = projection(read_jsonl(args.grades))
+    result["pilot_no_tool_usage"] = no_tool_usage(read_jsonl(args.no_tool_usage))
     print(json.dumps(result, indent=2))
 
 

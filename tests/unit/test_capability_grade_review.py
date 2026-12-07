@@ -5,9 +5,11 @@ import sys
 from pathlib import Path
 
 import pytest
+from evals.capability.commands import ARMS
 from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import validate_queue
+from evals.capability.pilot import main as pilot_main
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
 
 
@@ -124,3 +126,48 @@ def test_cause_disagreement_is_not_counted_as_grader_agreement(tmp_path: Path) -
     counts = agreement(final)
     assert (counts["model_pairs"], counts["model_pairs_agree"]) == (1, 0)
     assert counts["model_agreement_rate"] == 0
+
+
+def pilot_grades() -> list[Record]:
+    rows = ["A1", "A1", "A2", *(f"B{i}" for i in range(1, 8)), "C1", "C2"]
+    return [
+        {
+            "id": f"{row}-{i:02d}",
+            "row": row,
+            "arm": arm,
+            "pass": 1,
+            "valid": True,
+            "outcome": "CORRECT",
+            "seconds": 10.0,
+        }
+        for i, row in enumerate(rows)
+        for arm in (*ARMS, "cx_cached")
+    ]
+
+
+def test_pilot_projection_includes_the_model_adjudicator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    grades, usage = tmp_path / "final.jsonl", tmp_path / "no-tool-usage.jsonl"
+    write_jsonl(grades, pilot_grades())
+    rows = [("claude", 2.0, 100, 0.5), ("gpt", 3.0, 200, None), ("opus", 7.0, 300, 1.25)]
+    write_jsonl(
+        usage,
+        [
+            {"vendor": v, "disposition": "accepted", "seconds": s, "total_tokens": t, "cost_usd": c}
+            for v, s, t, c in rows
+        ],
+    )
+    monkeypatch.setattr(sys, "argv", ["pilot", str(grades), "--no-tool-usage", str(usage)])
+    pilot_main()
+    roles = json.loads(capsys.readouterr().out)["pilot_no_tool_usage"]
+    assert set(roles) == {"claude", "gpt", "opus"}
+    assert roles["opus"] | {"dispositions": None} == {
+        "calls": 1,
+        "dispositions": None,
+        "known_token_rows": 1,
+        "known_cost_rows": 1,
+        "seconds": 7.0,
+        "tokens": 300,
+        "reported_usd": 1.25,
+    }
