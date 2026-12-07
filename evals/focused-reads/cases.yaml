@@ -30,9 +30,9 @@
 - id: elixir-release-version
   pages: [elixir-v1-20-release]
   query: breaking changes deprecations Elixir 1.20
-  needles: ["v1.20", "Hard deprecations", "Showing the whole document (2,319 words)"]
-  absent: ["does not contain", "Passages for"]
-  max_reply: 25000
+  needles: ["v1.20", "Hard deprecations", "Passages for"]
+  absent: ["does not contain"]
+  max_reply: 7000
 
 # https://docs.python.org/3/library/json.html
 - id: python-json-pretty-print
@@ -75,7 +75,7 @@
   pages: [k8s-deployment]
   query: how to roll back a deployment
   needles: ["Rolling Back to a Previous Revision", "kubectl rollout undo deployment/nginx-deployment"]
-  absent: ["Deployment status", "Clean up Policy", "Canary deployments", "Writing a Deployment Spec"]
+  absent: ["Deployment status", "## Clean up Policy", "Canary deployments", "Writing a Deployment Spec"]
   max_reply: 12500
 
 - id: short-release-notes-section
@@ -212,7 +212,7 @@
 - id: civil-prescription-five-years
   pages: [dgccrf-prescription]
   query: délai de prescription civile cinq ans
-  needles: ["Des délais à retenir", "se prescrivent par cinq ans", "article 2224", "4 more matching sections"]
+  needles: ["Des délais à retenir", "se prescrivent par cinq ans", "article 2224", "More matches in 6 sections"]
   absent: ["Pied de page", "réseaux sociaux", "Suivez la DGCCRF"]
   max_reply: 13500
 
@@ -375,8 +375,7 @@
   max_reply: 2500
 
 # Questions on long reference pages
-# Both panels check answer presence at the default passage budget. The complete reply
-# has room for the 30,000-character passage plus headers, delimiters and section selectors.
+# Both panels check answer presence using the installed default passage budget.
 
 # https://docs.python.org/3/library/itertools.html
 - id: itertools-batched

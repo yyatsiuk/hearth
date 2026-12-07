@@ -794,7 +794,7 @@ left alone, because it is a file name and a registrable domain at once.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `save_to`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages, values or rows; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `save_to`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages (4,600 characters initially), values or rows; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
@@ -870,12 +870,20 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (abbreviations, plurals, grouped or decimal numbers), printed identifiers, version components, and the same script and compound matches used in selection. On fitting pages,
   a heading holding most named terms (or question words if fewer than two are named) matches. When
   every term of a short question is absent, the reply says "Nothing matched the query"
-  and shows a fitting page whole, otherwise a page map or the page start within 1,500 characters (`answers/passages/literal.py`).
+  and shows a page map or the opening within 1,500 characters. A shorter page can fit in full. The next offset continues an opening or starts the mapped section in order (`answers/passages/literal.py`).
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
   A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`answers/passages/repeats.py`),
   counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
-  answers a lexical match does not reach. Focused reads keep the 30,000-character default: on 60 stored questions, even 16,000 lost answers found at 30,000. Explicit limits apply as supplied. A cached copy states its age, and a "latest" question
+  answers a lexical match does not reach. A single-page question starts with up to 4,600 characters of passages.
+  Multi-part questions, competing matches, update histories and discussions with an accepted answer
+  can use up to 8,500. When the passages share few terms with the question, the reader searches
+  a wider set of candidates. It returns section introductions and paragraphs sharing rarer word
+  forms within the same 8,500-character ceiling.
+  Explicit character limits apply as supplied. Full mode uses the ordinary page budget.
+  A release number at the start can identify a changelog section. A mathematical variable can
+  match a printed subscript or a spaced numeric assignment. A page-title request reads the title
+  in the document header. A cached copy states its age, and a "latest" question
   on a copy over a day old names the caller’s refresh option. `offset` conflicts with `query`; `section` narrows
   before ranking. `evals/tools/focused_reads.py` checks stored replies offline.
 

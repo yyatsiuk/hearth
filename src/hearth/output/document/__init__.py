@@ -9,7 +9,7 @@ from hearth.answers.passages.more import selector_names
 from hearth.engine.adapters.official_view import record_view
 from hearth.models import Document
 from hearth.output.document.notes import _plain_note, _warning_notes
-from hearth.output.document.passages import _passage_lines, _record_content
+from hearth.output.document.passages import PassageLimits, _passage_lines, _record_content
 from hearth.output.document.status import (
     _cached_line,
     _failure,
@@ -151,13 +151,16 @@ def _outline_block(content: str) -> list[str]:
 
 def render_document(
     doc: Document,
-    max_chars: int = 30_000,
+    max_chars: int | None = None,
     offset: int | None = None,
     section: str | None = None,
     *,
     query: str | None = None,
     seen: History | None = None,
+    default_max_chars: int = 30_000,
 ) -> str:
+    requested_chars = max_chars
+    max_chars = max_chars if max_chars is not None else default_max_chars
     validate_offset(query, offset)
     lines = _head(doc, query)
     if not doc.ok:
@@ -210,8 +213,9 @@ def render_document(
             opening, closing = _delimiters("page content")
             return "\n".join((*lines, data.label, "", opening, data.body, closing, data.footer))
     if query is not None and doc.meta.get("focused_read") != "true":
+        limits = PassageLimits.for_read(requested_chars, default_max_chars)
         return "\n".join(
-            [*lines, *_passage_lines(doc, query, max_chars, seen, names, record, section)]
+            [*lines, *_passage_lines(doc, query, limits, seen, names, record, section)]
         )
     if record and record.body and section is None and offset is None:
         body_lines = ["", *_record_content(record.navigation(max_chars), record)]

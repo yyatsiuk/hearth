@@ -4,14 +4,19 @@ import json
 import re
 import shlex
 from collections import Counter
+from dataclasses import dataclass
 
-from hearth.answers.passages.blocks import context_copies
+from hearth.answers.passages.blocks import context_copies, prefix
 from hearth.answers.passages.counts import visible_text, visible_words
 from hearth.answers.passages.excerpt import Excerpt, Selection
 from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.page_map import MAP_CHARS
+from hearth.answers.passages.prose_sections import broad_context
+from hearth.answers.passages.ranking import lexical_matcher
 from hearth.answers.passages.select import selection
 from hearth.engine.adapters.official_view import RecordView
 from hearth.engine.adapters.release_fields import release_field_answer
+from hearth.engine.content import has_cjk
 from hearth.models import Document
 from hearth.output.document.status import cache_age
 from hearth.output.page_downloads import downloads_line
@@ -22,7 +27,8 @@ from hearth.output.warning_text import (
     explanation,
     marked_incomplete,
 )
-from hearth.reading.continuation import full_requested
+from hearth.reading.continuation import full_requested, next_read
+from hearth.reading.focus import PDF_SEARCH
 from hearth.structured.tree import exact_path
 from hearth.tools.caller import arg, command, scrape_step, sizing, words
 
@@ -53,6 +59,85 @@ def _cited_selection(
         return lean
     return selection(markdown, query, limit - len(citation) - 2, names=names, seen=seen)
 
+
+_PASSAGE_CHARS = 4600
+_CONTEXT_CHARS = 8500
+
+
+@dataclass(frozen=True, slots=True)
+class PassageLimits:
+    initial: int
+    ceiling: int
+
+    @classmethod
+    def for_read(cls, requested: int | None, default: int) -> "PassageLimits":
+        ceiling = default if requested is None else requested
+        initial = (
+            min(ceiling, _PASSAGE_CHARS) if requested is None and not full_requested() else ceiling
+        )
+        return cls(initial, ceiling)
+
+
+def _context_limit(query: str, result: Selection, ceiling: int, markdown: str) -> int:
+    excerpt = result.excerpt
+    if excerpt.update_omission or re.search(r"^#{1,6} accepted answer\s*$", markdown, re.I | re.M):
+        return min(ceiling, _CONTEXT_CHARS)
+    if not excerpt.matched or has_cjk(query):
+        # Script queries already rank shared character runs instead of space-separated terms.
+        return _PASSAGE_CHARS
+    match = lexical_matcher(query)
+    terms = match(query).terms
+    if not terms:
+        return _PASSAGE_CHARS
+    best = max(
+        (len(match(prefix(None, b) + b.text).terms & terms) for b in result.visible), default=0
+    )
+    # A question paraphrasing the source can scatter its few shared words across unrelated
+    # paragraphs. Preserve the wider reading when no single passage accounts for half of it.
+    if best * 2 < len(terms):
+        covered = len(match(excerpt.text).terms & terms)
+        return ceiling if covered * 2 < len(terms) else min(ceiling, _CONTEXT_CHARS)
+    # Questions with multiple parts can require evidence from different sections.
+    if (excerpt.budget_limited and best * 3 <= 2 * len(terms)) or re.search(
+        r"\b(?:why|and (?:how|what|when|where|who|which)|both|versus|changes)\b", query, re.I
+    ):
+        return min(ceiling, _CONTEXT_CHARS)
+    return _PASSAGE_CHARS
+
+
+def _query_selection(
+    markdown: str,
+    query: str,
+    limits: PassageLimits,
+    citation: str,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> tuple[Selection, int]:
+    limit = limits.initial
+    result = _cited_selection(markdown, query, limit, citation, names, seen)
+    if limit < limits.ceiling and len(markdown) > limit:
+        expanded = _context_limit(query, result, limits.ceiling, markdown)
+        if expanded > limit:
+            wider = _cited_selection(markdown, query, expanded, citation, names, seen)
+            if (
+                expanded <= _CONTEXT_CHARS
+                or len(wider.excerpt.text) + len(citation) + 2 <= _CONTEXT_CHARS
+            ):
+                result, limit = wider, min(expanded, _CONTEXT_CHARS)
+            elif not citation and (overview := broad_context(wider, query, _CONTEXT_CHARS)):
+                result, limit = overview, _CONTEXT_CHARS
+            else:
+                limit = _CONTEXT_CHARS
+                result = _cited_selection(markdown, query, limit, citation, names, seen)
+    if not result.excerpt.matched and not full_requested() and len(result.excerpt.text) > MAP_CHARS:
+        limit = min(limit, MAP_CHARS + (len(citation) + 2 if citation else 0))
+        result = _cited_selection(markdown, query, limit, citation, names, seen)
+    return result, limit
+
+
+_TITLE_QUERY = re.compile(
+    r"(?:what(?: is|'s) (?:the )?)?(?:page title|title of (?:the |this )?page)\??", re.I
+)
 
 _TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
 
@@ -150,6 +235,14 @@ def _with_citation(text: str, citation: str, *, section: bool) -> tuple[str, str
 def _record_field_lines(
     doc: Document, query: str, limit: int, record: RecordView | None
 ) -> list[str]:
+    if (
+        record is None
+        and doc.title
+        and _TITLE_QUERY.fullmatch(query.strip())
+        and not full_requested()
+    ):
+        # The document header has already quoted the title, even when its body omits it.
+        return [f"Read the page with {scrape_step('offset=0', '--offset 0')}."]
     if doc.meta.get("adapter_endpoint_failed") and exact_path(query):
         # Page prose cannot establish a value at an explicit path in the failed API record.
         return ["Warnings: site_api_unavailable", explanation("site_api_unavailable")]
@@ -169,18 +262,19 @@ def _record_field_lines(
 def _passage_lines(
     doc: Document,
     query: str,
-    limit: int,
+    limits: PassageLimits,
     seen: History | None,
     names: dict[int, str] | None,
     record: RecordView | None = None,
     section: str | None = None,
 ) -> list[str]:
+    limit = limits.initial
     if section is None and (field_lines := _record_field_lines(doc, query, limit, record)):
         return field_lines
     citation = record.reference if record else ""
     if len(citation) + 2 >= limit:
         citation = ""
-    chosen = _cited_selection(doc.markdown, query, limit, citation, names, seen)
+    chosen, limit = _query_selection(doc.markdown, query, limits, citation, names, seen)
     excerpt = chosen.excerpt
     if seen is not None:
         remember(seen, chosen.visible, _line(doc.url))
@@ -229,9 +323,41 @@ def _passage_lines(
             excerpt.more, excerpt.more_sections, partial=excerpt.budget_limited
         )
         lines.extend(_record_content(choices, record))
+    if not whole:
+        lines.extend(_passage_continuation(doc, chosen))
     if sizing() or (not whole and _omitted(chosen, scope)):
         lines.append(_passage_footer(excerpt))
     return lines
+
+
+def _passage_continuation(doc: Document, chosen: Selection) -> list[str]:
+    if sizing() or command() != "scrape":
+        return []
+    excerpt = chosen.excerpt
+    if excerpt.next_offset is not None:
+        offset = excerpt.next_offset
+        if step := next_read(offset=offset, without_query=True):
+            return ["Next: " + step]
+        return [f"Read on with {arg('offset', offset)} and omit {arg('query')}."]
+    if excerpt.matched and chosen.visible and not excerpt.more:
+        block = chosen.visible[0]
+        # A row projection or a prefixed fact record may have different source offsets.
+        anchor = block.read_anchor or block.linked_text or block.text
+        offset = doc.markdown.find(anchor, block.start)
+        if offset < 0:
+            offset = max(0, doc.markdown.find(anchor))
+        if doc.meta.get(PDF_SEARCH) == "true":
+            pages = re.finditer(
+                r"^<!-- page (\d+)(?: \(OCR\))? -->$", doc.markdown[: offset + 1], re.M
+            )
+            first = next((m[1] for m in reversed(list(pages))), doc.meta.get("pdf_first_page", "1"))
+            step = (
+                next_read(first_page=int(first), without_query=True) if first.isdecimal() else None
+            )
+            hint = f"Read in context with {arg('first_page', first)} and omit {arg('query')}."
+            return ["Next: " + step if step else hint]
+        return [f"Read in context with {arg('offset', offset)} and omit {arg('query')}."]
+    return []
 
 
 def _match_notes(chosen: Selection, absence: str) -> list[str]:

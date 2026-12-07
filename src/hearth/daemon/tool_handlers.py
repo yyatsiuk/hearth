@@ -108,7 +108,7 @@ _EVIDENCE_BROWSER = (
 
 @tool(
     description=(
-        "Read a URL. query selects passages, JSON/XML fields or a "
+        "Read a URL. query selects passages (initially up to 4,600 chars), JSON/XML fields or a "
         "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name "
         "(RTE 101 binds 101 to RTE); offset continues the rows, save_to writes them all. "
         "Use section for a heading, offset without "
@@ -195,7 +195,9 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     ):
         return await call.model_reply(
             doc,
-            lambda: render_document(doc, max_chars, paged, section, query=query),
+            lambda: render_document(
+                doc, rows_limit, paged, section, query=query, default_max_chars=max_chars
+            ),
             failed=not doc.ok,
         )
 

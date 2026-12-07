@@ -99,11 +99,18 @@ def unmatched(
         shown = word_count(outline)
         clipped = shown == total and outline.split() != markdown.split()
         return Selection(
-            Excerpt(outline, False, shown, total, (), outline=True, clipped=clipped), ()
+            Excerpt(outline, False, shown, total, (), outline=True, clipped=clipped, next_offset=0),
+            (),
         )
     start, end = page_start(markdown, original, limit)
     received = Excerpt(
-        start, False, word_count(markdown[:end]), total, (), clipped=end < len(markdown.rstrip())
+        start,
+        False,
+        word_count(markdown[:end]),
+        total,
+        (),
+        clipped=end < len(markdown.rstrip()),
+        next_offset=end if end < len(markdown) else None,
     )
     prefix_blocks = _prefix_blocks(markdown, start, end, original, limit, seen)
     page, copies = previously_shown(prefix_blocks, seen)

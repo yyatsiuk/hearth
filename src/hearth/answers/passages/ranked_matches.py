@@ -3,11 +3,11 @@
 import re
 from dataclasses import replace
 
-from hearth.answers.passages.blocks import Block
+from hearth.answers.passages.blocks import Block, prefix
 from hearth.answers.passages.literal import Asked
-from hearth.answers.passages.ranking import Candidate, Evidence, rank
+from hearth.answers.passages.ranking import Candidate, Evidence, lexical_matcher, rank
 from hearth.answers.passages.repeats import repeated
-from hearth.answers.passages.spelling import separate_scripts
+from hearth.answers.passages.spelling import SUBSCRIPT, assignment, separate_scripts
 from hearth.text.match_text import compatible
 
 type _Groups = tuple[tuple[int, ...], ...]
@@ -82,3 +82,25 @@ def unique_matches(
         pinned = tuple(g for group in pinned if (g := tuple(i for i in group if i not in repeats)))
         ranked = [c for c in ranked if not repeats.issuperset(c.unit.indices)]
     return ranked, pinned, repeats
+
+
+def equation_groups(page: tuple[Block, ...], query: str) -> _Groups:
+    names = SUBSCRIPT.findall(query)
+    if not names:
+        return ()
+    symbols = {f"{base}_{sub}" for base, sub in names}
+    symbols.update(set(re.findall(r"\b[A-Za-z]\b", query)) - {"a", "A", "I"})
+    match = lexical_matcher(query)
+    candidates = [(i, compatible(b.text)) for i, b in enumerate(page) if "=" in b.text]
+    chosen = set()
+    for name in sorted(symbols):
+        pattern = assignment(name)
+        hits = [i for i, text in candidates if pattern.search(text)]
+        if hits:
+            # A pilot and a production model can give the same variable different values.
+            def relevance(i: int) -> tuple[int, float]:
+                hit = match(prefix(None, page[i]) + page[i].text)
+                return len(hit.terms), hit.quality
+
+            chosen.add(max(hits, key=relevance))
+    return tuple((i,) for i in sorted(chosen))

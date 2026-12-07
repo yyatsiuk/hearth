@@ -66,6 +66,7 @@ class Table:
             block,
             text=text,
             source=text,
+            read_anchor=rows[0].lines[0] if rows and rows[0].lines else "",
             start=self.caption_start.start if self.caption_start else block.start,
             word_start=self.caption_start.word_start if self.caption_start else block.word_start,
             words=len(text.split()),
@@ -145,10 +146,21 @@ def _missing_note(block: Block) -> str:
     if block.kind != "code" or not block.text.startswith("```\n"):
         return ""
     # The BLS release explains its dash values immediately above the table.
-    for paragraph in reversed(block.text.split("\n\n")):
+    paragraphs = block.text.removeprefix("```\n").removesuffix("\n```").split("\n\n")
+    for paragraph in reversed(paragraphs):
         flat = " ".join(paragraph.split())
         if "did not collect" in flat and "data" in flat:
-            return flat.split(" ----", 1)[0][:700].rstrip()
+            note = flat.split(" ----", 1)[0][:700].rstrip()
+            # The release lead states which measurement is available alongside the missing one.
+            lead = next(
+                (
+                    " ".join(p.split())
+                    for p in paragraphs
+                    if re.search(r"\d(?:\.\d+)? (?:percent|per cent)\b", p)
+                ),
+                "",
+            )
+            return lead + "\n\n" + note if lead and len(lead) < 500 and lead not in note else note
     return ""
 
 
@@ -197,13 +209,14 @@ def parse_tables(
                 else ""
             )
             caption = table_caption(page, i)
+            note_index = page.index(caption[0], max(0, i - 6), i) - 1 if caption else i - 1
             yield Table(
                 block,
                 "\n\n".join(part.text for part in caption),
                 headers,
                 rows,
                 label,
-                _missing_note(prior) if prior else "",
+                _missing_note(page[note_index]) if note_index >= 0 else "",
                 column_note,
                 pdf_page,
                 prior_headings.get(block.path[:-1])

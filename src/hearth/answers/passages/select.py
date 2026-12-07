@@ -28,6 +28,7 @@ from hearth.answers.passages.literal import (
 )
 from hearth.answers.passages.more import other_named_matches, remaining_selectors, supplement
 from hearth.answers.passages.named_section import named_section
+from hearth.answers.passages.numbered_heading import scoped_release
 from hearth.answers.passages.page_map import asks_for_images, without_image_lines
 from hearth.answers.passages.place_facts import first_place, place_facts
 from hearth.answers.passages.posting_facts import answers, leading_notice, own_part, posting_facts
@@ -254,6 +255,11 @@ def _led(
         return None
     names = remaining_selectors(markdown, rest, names)
     chosen = _selection(rest, query, room, names=names, seen=seen)
+    if chosen.excerpt.next_offset:
+        offset = (
+            len(markdown) - len(rest) + chosen.excerpt.next_offset if markdown.endswith(rest) else 0
+        )
+        chosen = replace(chosen, excerpt=replace(chosen.excerpt, next_offset=offset))
     return _with_lead(block, markdown, chosen)
 
 
@@ -332,6 +338,8 @@ def _selection(
 ) -> Selection:
     original = _source_blocks(markdown, query, max_chars)
     total = word_count(markdown)
+    if reading_size(markdown) > max_chars:
+        original = scoped_release(original, query)
     if pick := dated_pick(original, query, max_chars):
         # A date can identify a row directly or the current state of an update log.
         dated = _focused_selection(

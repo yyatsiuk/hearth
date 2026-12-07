@@ -25,16 +25,23 @@ from hearth.answers.passages.literal import (
 from hearth.answers.passages.more import matching_sections, other_named_matches
 from hearth.answers.passages.named_parts import named_parts
 from hearth.answers.passages.named_section import named_section
-from hearth.answers.passages.numbered_heading import numbered_heading
+from hearth.answers.passages.numbered_heading import numbered_heading, release_span
 from hearth.answers.passages.prose_sections import (
     example_section,
     strongest_sections,
 )
-from hearth.answers.passages.ranked_matches import ranked_matches, ranking_query, unique_matches
+from hearth.answers.passages.quantity_item import stated_quantity
+from hearth.answers.passages.ranked_matches import (
+    equation_groups,
+    ranked_matches,
+    ranking_query,
+    unique_matches,
+)
 from hearth.answers.passages.ranking import (
     Candidate,
     Evidence,
     answering_rows,
+    rank,
 )
 from hearth.answers.passages.script_opening import Opening
 from hearth.answers.passages.scripts import (
@@ -99,7 +106,13 @@ class _Page:
 def _numbered_entry(page: tuple[Block, ...], query: str, limit: int) -> tuple[tuple[int, ...], ...]:
     entry = numbered_heading(page, query)
     if entry is None:
-        return ()
+        span = release_span(page, query)
+        if span is None:
+            return ()
+        start, end = span
+        group_page = page[start:end]
+        ranked, _ = rank(group_page, query, limit, {})
+        return (tuple(start + i for i in ranked[0].unit.indices),) if ranked else ()
     group = tuple(i for i, block in enumerate(page) if entry in block.path)
     return (group,) if _Budget(page, limit).add(*group) else ()
 
@@ -217,6 +230,8 @@ def _ranked_page(
 def _pinned_groups(facts: _RankInputs, query: str) -> _Groups:
     return (
         facts.priority
+        + equation_groups(facts.page, query)
+        + stated_quantity(facts.page, query)
         + facts.shared
         + tuple((i,) for i in product_prices(facts.page, query))
         + hours_lists(facts.page, query, facts.max_chars)

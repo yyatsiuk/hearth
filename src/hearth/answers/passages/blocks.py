@@ -76,6 +76,8 @@ class Block:
     definition: Heading | None = field(default=None, compare=False)
     # Authored text when a focused excerpt displays a link by its label alone.
     linked_text: str = field(default="", repr=False)
+    # An original line to reopen when the displayed block was reconstructed.
+    read_anchor: str = field(default="", repr=False, compare=False)
 
 
 def is_list_item(text: str) -> bool:
