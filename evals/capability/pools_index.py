@@ -66,6 +66,20 @@ def unpublished(page: Page) -> bool:
     return isinstance(body, dict) and body.get("available") is False
 
 
+DISPLAYED = re.compile(r"Displaying\s+([\d,]+)\s*-\s*([\d,]+)\s+of\s+([\d,]+)")
+
+
+def displayed_last_page(page: Page) -> int | None:
+    """The last zero-based page number implied by a "Displaying 1 - 25 of N" results line."""
+    found = DISPLAYED.search(" ".join(html.fromstring(page.body).itertext()))
+    if not found:
+        return None
+    low, high, total = (int(g.replace(",", "")) for g in found.groups())
+    if low != 1 or high < low or total < high:
+        return None
+    return (total - 1) // (high - low + 1)
+
+
 def links(page: Page) -> list[tuple[str, str]]:
     return [
         (urljoin(page.url, a.get("href")), " ".join(a.itertext()).strip())
@@ -326,8 +340,12 @@ class Index:
             for value in parse_qs(urlsplit(u).query).get("page", [])
             if value.isdecimal()
         ]
+        if has_pager and not last and (shown := displayed_last_page(first)) is not None:
+            # NIST shows only a Next link; walking ~3,000 pages took hours and NIST reset the
+            # connection after about 170 (2026-12-07). Its results line gives the size.
+            last = [shown]
         if has_pager and not last:
-            # A next-only index needs all pages to know the frame size.
+            # A next-only index with no results line needs all pages to know the frame size.
             previous = first
             n = 0
             while following := [
