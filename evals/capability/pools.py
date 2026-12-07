@@ -31,6 +31,17 @@ def checked_file(net: Network, url: str, fresh: bool, limit: int = 150_000_000) 
     return res.body
 
 
+def data_file(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> bytes:
+    """A B3 file that does not download fails the row's qualification, so it is rejected."""
+    res = net.get(url, cache=not fresh, limit=limit)
+    if res.status in (404, 410):
+        raise Reject("gone")
+    if res.status != 200:
+        # data.gov.au resources answered 403 or 202 for 8 of 15 drawn CSVs (2026-12-07).
+        raise Reject("data file not downloadable", plain_status=res.status)
+    return res.body
+
+
 class LiveSource:
     def __init__(self, net: Network, as_of: date | datetime, *, no_manual: bool = False) -> None:
         self.net = net
@@ -214,7 +225,7 @@ class LiveSource:
                 self._records(c, fresh), c.kind, c.label, self.as_of, rng, recipe
             )
         if row == "B3":
-            blob = checked_file(self.net, url, fresh, 50_000_000)
+            blob = data_file(self.net, url, fresh, 50_000_000)
             headers, rows = capture.table(blob, c.kind)
             return qualify.data_file(headers, rows, url, rng, recipe)
         if row == "C2":
