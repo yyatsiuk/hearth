@@ -18,8 +18,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from evals.capability import network
 from evals.capability.network import Network, PoolError, Reject, Rules
-from evals.capability.pools import checked_file
-from evals.capability.pools_index import Index
+from evals.capability.pools import LiveSource, checked_file
+from evals.capability.pools_index import Candidate, Index
 
 type Reply = tuple[int, dict[str, str], bytes]
 type Handler = Callable[[str, int], Reply]
@@ -97,6 +97,69 @@ def test_a_gone_package_is_still_cached_and_rejected_on_replay(
         with pytest.raises(Reject, match="gone"):
             checked_file(_net(tmp_path), url, False)
     assert server.urls == [url]
+
+
+SPEC = "https://specs.example/specifications/tiles"
+LATEST = SPEC + "/versions/latest"
+RECORD_PAGE = "https://records.example/publications/tiles"
+PDF = "https://nvlpubs.nist.gov/nistpubs/tiles.pdf"
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_a_withdrawn_specification_is_rejected_as_gone(
+    tmp_path: Path, serve: Callable[[Handler], Server], status: int
+) -> None:
+    # A specification with no latest version is a property of the candidate, not an index
+    # failure: it used to stop the draw, and the cached refusal stopped every resume.
+    serve(lambda _url, _n: (status, {}, b"Not Found"))
+    source = LiveSource(_net(tmp_path), date(2030, 1, 1))
+    with pytest.raises(Reject, match="gone"):
+        source.capture("B4", 1, Candidate(SPEC, "w3c-spec"), random.Random(1))
+
+
+def test_a_refused_specification_lookup_is_asked_for_again(
+    tmp_path: Path, serve: Callable[[Handler], Server]
+) -> None:
+    latest = {"status": "Draft", "uri": "https://specs.example/TR/tiles/"}
+    server = serve(lambda _url, n: _json({}, 403) if n == 1 else _json(latest))
+    source = LiveSource(_net(tmp_path), date(2030, 1, 1))
+    with pytest.raises(PoolError, match="HTTP 403"):
+        source.capture("B4", 1, Candidate(SPEC, "w3c-spec"), random.Random(1))
+    assert _statuses(tmp_path) == []
+    with pytest.raises(Reject, match="not a W3C Recommendation"):
+        source.capture("B4", 1, Candidate(SPEC, "w3c-spec"), random.Random(1))
+    assert server.urls == [LATEST, LATEST]
+
+
+def test_a_refused_record_page_pauses_instead_of_rejecting_the_publication(
+    tmp_path: Path, serve: Callable[[Handler], Server]
+) -> None:
+    # A 403 page has no PDF links, so it used to reject the publication as "no indexed PDF".
+    record = f'<html><body><a href="{PDF}">Full text</a></body></html>'.encode()
+
+    def records(url: str, n: int) -> Reply:
+        if url == RECORD_PAGE:
+            return (
+                (403, {}, b"Forbidden") if n == 1 else (200, {"content-type": "text/html"}, record)
+            )
+        return 404, {}, b""
+
+    serve(records)
+    source = LiveSource(_net(tmp_path), date(2030, 1, 1))
+    candidate = Candidate(RECORD_PAGE, "nist-detail")
+    with pytest.raises(PoolError, match="HTTP 403"):
+        source._resolve(candidate, random.Random(1), {})
+    assert _statuses(tmp_path) == []
+    assert source._resolve(candidate, random.Random(1), {}) == PDF
+
+
+def test_a_gone_record_page_rejects_the_publication(
+    tmp_path: Path, serve: Callable[[Handler], Server]
+) -> None:
+    serve(lambda _url, _n: (410, {}, b"Gone"))
+    source = LiveSource(_net(tmp_path), date(2030, 1, 1))
+    with pytest.raises(Reject, match="gone"):
+        source._resolve(Candidate(RECORD_PAGE, "nist-detail"), random.Random(1), {})
 
 
 def test_a_refused_index_reply_is_asked_for_again(
