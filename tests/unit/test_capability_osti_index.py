@@ -43,8 +43,16 @@ class FakeOsti(Network):
         self.pages: list[int] = []
 
     def get(
-        self, url: str, *, cache: bool = True, limit: int = 150_000_000, browser_ua: bool = False
+        self,
+        url: str,
+        *,
+        cache: bool = True,
+        limit: int = 150_000_000,
+        browser_ua: bool = False,
+        expect_json: bool = False,
     ) -> Page:
+        # Without an Accept header OSTI chose XML or JSON per request (2026-12-07).
+        assert expect_json
         parts = urlsplit(url)
         assert f"{parts.scheme}://{parts.netloc}{parts.path}" == ENDPOINT
         assert "sort" not in parts.query and "order" not in parts.query

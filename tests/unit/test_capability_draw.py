@@ -184,7 +184,9 @@ def test_checked_redirect_does_not_make_second_request(
     net = Network(tmp_path, Rules(("example-forum.com",), frozenset()))
     calls = []
 
-    def redirect(url: str, host: str, limit: int, *, browser_ua: bool) -> Page:
+    def redirect(
+        url: str, host: str, limit: int, *, browser_ua: bool, headers: dict[str, str]
+    ) -> Page:
         calls.append(url)
         return Page(url, 302, {"location": "https://example-forum.com/private"}, b"")
 

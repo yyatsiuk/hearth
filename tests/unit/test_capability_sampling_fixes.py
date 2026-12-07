@@ -115,7 +115,7 @@ def test_browser_agent_and_status_reach_b1_ledger(
     source = LiveSource(net, date(2030, 1, 1))
     calls = []
 
-    def http(url: str, host: str, limit: int, *, browser_ua: bool) -> Page:
+    def http(url: str, host: str, limit: int, *, browser_ua: bool, headers: dict[str, str]) -> Page:
         calls.append((urlsplit(url).path, browser_ua))
         path = urlsplit(url).path
         status = 403 if path == "/refused" else 200
@@ -298,7 +298,7 @@ def test_trial_source_indexes_parse_provider_shaped_responses(
     net = Network(tmp_path, Rules((), frozenset()))
     source = LiveSource(net, date(2030, 1, 1))
 
-    def page(url: str) -> Page:
+    def page(url: str, *, expect_json: bool = False) -> Page:
         parts = urlsplit(url)
         path = parts.path
         if path == "/api/query":

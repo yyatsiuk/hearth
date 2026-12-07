@@ -97,8 +97,8 @@ class Index:
         )
         self.day = self.instant.date()
 
-    def source(self, url: str) -> Page:
-        page = self.net.get(url)
+    def source(self, url: str, *, expect_json: bool = False) -> Page:
+        page = self.net.get(url, expect_json=True) if expect_json else self.net.get(url)
         if page.status != 200:
             raise PoolError(f"index returned HTTP {page.status}; preserve and inspect its snapshot")
         return page
@@ -378,6 +378,8 @@ class Index:
         # 2026-12-07), so B2's government reports are OSTI.GOV's DOE technical reports with full
         # text. The API ignores `sort` and `order` turns its reply into XML, so send neither; its
         # default order is stable (one record at page 123,456 on repeated requests, 2026-12-07).
+        # Without an Accept header it chose XML for one request and JSON for the next (2026-12-07),
+        # so every request asks for JSON and a reply in another format is retried, never cached.
         params = {
             "product_type": "Technical Report",
             "has_fulltext": "true",
@@ -388,13 +390,13 @@ class Index:
             page = params | {"rows": "1", "page": str(offset + 1)}
             return OSTI_RECORDS + "?" + urlencode(page, safe="/", quote_via=quote)
 
-        total = self.source(at(0)).headers.get("x-total-count", "")
+        total = self.source(at(0), expect_json=True).headers.get("x-total-count", "")
         if not total.isdecimal():
             raise PoolError("OSTI index gave no record count")
         offsets = list(range(int(total)))
         rng.shuffle(offsets)
         for offset in offsets:
-            records = self.source(at(offset)).json()
+            records = self.source(at(offset), expect_json=True).json()
             if not isinstance(records, list):
                 raise PoolError("unexpected OSTI index reply")
             if not records:
