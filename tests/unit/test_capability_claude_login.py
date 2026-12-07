@@ -49,13 +49,17 @@ def test_env_token_skips_keychain_and_refresh(bench, monkeypatch):
 
 
 @pytest.mark.parametrize("seconds", [300, 900])
-def test_expiring_login_refreshes_once(bench, caplog, seconds):
+def test_expiring_login_refreshes_once(bench, caplog, monkeypatch, seconds):
+    monkeypatch.setenv("USER", "owner")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-for-the-refresh")
     stale = login("old-value", seconds)
     read = Mock(side_effect=[stale, stale, login("new-value", 8 * 3600)])
     directories = []
 
-    def run(argv, *, cwd, stdout, stderr, timeout, **kwargs):
+    def run(argv, *, cwd, env, stdout, stderr, timeout, **kwargs):
         assert list(argv) == [str(isolation.CLAUDE), "-p", "Reply with the single word OK."]
+        # The CLI looks up its keychain login by user name.
+        assert env["USER"] == "owner" and "ANTHROPIC_API_KEY" not in env
         assert stdout == stderr == subprocess.DEVNULL
         assert timeout == 120
         directory = Path(cwd)

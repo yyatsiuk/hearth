@@ -90,8 +90,10 @@ def _login(read_keychain: Callable[[], bytes | None]) -> _Login | None:
 
 
 def _refresh(run: Callable[..., subprocess.CompletedProcess[bytes]]) -> bool:
-    # Use the owner's login, without inheriting API keys or provider overrides.
-    env = {key: os.environ[key] for key in ("HOME", "PATH", "LANG", "TMPDIR") if key in os.environ}
+    # Use the owner's login, without inheriting API keys or provider overrides. Claude Code
+    # finds its keychain login by user name: without USER it reports "Not logged in".
+    owner = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "TMPDIR")
+    env = {key: os.environ[key] for key in owner if key in os.environ}
     try:
         with tempfile.TemporaryDirectory(prefix="claude-login-") as cwd:
             result = run(
