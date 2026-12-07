@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from evals.capability import fixture_events, overlap, qualify
 from evals.capability.analyze import analyze
 from evals.capability.authors import CHECK, MEMORY, WRITER, prepare
-from evals.capability.grade import adjudicate, grade_runs
+from evals.capability.grade import adjudicate, bind_tasks, grade_runs
 from evals.capability.grade_model import RUBRIC
 from evals.capability.grade_rules import final_text
 from evals.capability.network import Reject
@@ -277,6 +277,7 @@ def exercise(out: Path) -> Record:
     # The invented run file plays the part of private transcripts and B5 answers.
     write_jsonl(out / "invented-runs.jsonl", runs)
     grades, queue = grade_runs(read_tasks(out / "verified.jsonl"), runs, models, out)
+    grades = bind_tasks(grades, out / "verified.jsonl")
     votes = []
     for case in queue:
         if final_text(case["answer"]) != "The marker is cobalt.":

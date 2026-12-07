@@ -14,6 +14,7 @@ from evals.capability.invalid import Checked
 from evals.capability.network import PoolError, Reject
 from evals.capability.pilot import main as pilot_main
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
+from evals.capability.tasks_progress import file_digest
 
 
 def make_task(row: str = "A1", number: int = 1, **overrides: object) -> Task:
@@ -331,3 +332,31 @@ def test_graders_and_adjudicator_never_see_the_tool_names_an_answer_mentions(
         {about.id: about}, [run_record(about, answer="ANSWER: web_search")], split_vote, tmp_path
     )
     assert queue[0]["answer"] == "web_search"
+
+
+def test_grades_record_the_task_file_they_were_graded_against(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tasks = [make_task(number=n) for n in (1, 2)]
+    files = {name: tmp_path / f"{name}.jsonl" for name in ("tasks", "runs", "grades", "blind")}
+    write_jsonl(files["tasks"], [t.model_dump(mode="json") for t in tasks])
+    write_jsonl(files["runs"], [run_record(t) for t in tasks])
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "pin.json").write_text("{}")
+    monkeypatch.setattr("evals.capability.runtime.no_tools", split_vote)
+    run_cli(
+        monkeypatch,
+        *[f"--{k}={files[k]}" for k in ("tasks", "runs")],
+        f"--runtime={runtime}",
+        f"--out={files['grades']}",
+        f"--queue={files['blind']}",
+    )
+    stamp = file_digest(files["tasks"])
+    grades = read_jsonl(files["grades"])
+    assert [row["tasks_sha256"] for row in grades] == [stamp, stamp]
+    decisions = [
+        {"review_id": case["review_id"], "outcome": "CORRECT", "reason": "Birch."}
+        for case in read_jsonl(files["blind"])
+    ]
+    assert {row["tasks_sha256"] for row in adjudicate(grades, decisions)} == {stamp}
