@@ -259,7 +259,10 @@ class Index:
     def arxiv(self) -> list[Candidate]:
         # The API answers HTTP 500 for any page starting at 10,000 or later (checked 2026-12-07:
         # start=9000 gave 200, start=10000 gave 500 on a 38,878-paper month), so list the
-        # 30-day frame one day at a time; a day holds a few thousand submissions.
+        # 30-day frame one day at a time; a day holds a few thousand submissions. Bounds are
+        # minutes but submissions carry seconds ([D2359 TO D2359] matched nothing, [D2359 TO
+        # D+1 0000] matched one), so a day runs to the next midnight. A paper submitted exactly
+        # at midnight would match two days, so each paper is kept once.
         first = self.day - timedelta(days=30)
         result: list[Candidate] = []
         for n in range((self.day - first).days + 1):
@@ -268,10 +271,10 @@ class Index:
             end = (
                 self.instant.strftime("%Y%m%d%H%M")
                 if day == self.day
-                else day.strftime("%Y%m%d2359")
+                else (day + timedelta(days=1)).strftime("%Y%m%d0000")
             )
             result.extend(self._arxiv_window(start, end))
-        return result
+        return list(dict.fromkeys(result))
 
     def _arxiv_window(self, start: str, end: str) -> list[Candidate]:
         result: list[Candidate] = []
