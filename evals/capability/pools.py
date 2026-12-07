@@ -23,11 +23,13 @@ def host(url: str) -> str:
 
 
 def checked_file(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> bytes:
-    res = net.get(url, cache=not fresh, limit=limit)
-    if res.status in (404, 410):
-        raise Reject("gone")
-    if res.status != 200:
-        raise PoolError(f"document returned HTTP {res.status}; verify its logged-out view")
+    # A refusal stops the draw, so it is never cached: the resumed draw asks again.
+    with net.held():
+        res = net.get(url, cache=not fresh, limit=limit)
+        if res.status in (404, 410):
+            raise Reject("gone")
+        if res.status != 200:
+            raise PoolError(f"document returned HTTP {res.status}; retry with the same seed")
     return res.body
 
 
