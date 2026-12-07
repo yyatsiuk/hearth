@@ -16,12 +16,20 @@ MANIFEST = Path(__file__).with_name("inventory.json")
 type Data = dict[str, Any]
 
 
-def claude_catalog(init: Data) -> Data:
-    if any(s.get("status") != "connected" for s in init["mcp_servers"]):
+class HearthStartupError(ValueError):
+    def __init__(self, tag: str) -> None:
+        super().__init__(f"hearth inventory failure ({tag})")
+        self.tag = tag
+
+
+def claude_catalog(init: Data, *, hearth_arm: bool = False) -> Data:
+    disconnected = [s["name"] for s in init["mcp_servers"] if s.get("status") != "connected"]
+    if disconnected and not (hearth_arm and disconnected == ["hearth"]):
         raise ValueError("disconnected MCP server in agent initialization")
     if any(p.get("path") != "builtin" for p in init["plugins"]):
         raise ValueError("external Claude plugin")
     return {
+        **({"disconnected": disconnected} if disconnected else {}),
         "tools": sorted(init["tools"]),
         "skills": sorted(init["skills"]),
         "plugins": sorted(p["name"] for p in init["plugins"]),
@@ -69,16 +77,36 @@ async def mcp_inventory(conf: Data, env: dict[str, str]) -> list[str]:
     ):
         await session.initialize()
         tools = sorted(t.name for t in (await session.list_tools()).tools)
-        if tools != sorted(CORE):
-            raise ValueError("pinned MCP server did not advertise exactly the five core tools")
-        return tools
+    if set(tools) - set(CORE):
+        raise InvalidRun("inventory", "MCP server advertised extra tools")
+    if tools != sorted(CORE):
+        raise HearthStartupError("hearth_tools_missing")
+    return tools
 
 
 def assert_catalog(arm: str, actual: Data, init_context: str, *, model: str, expected: str) -> None:
     manifests = json.loads(MANIFEST.read_bytes())
-    if actual != manifests[arm] or not actual["tools"]:
+    if model != expected or (arm.startswith("cc_") and model != SONNET):
+        raise InvalidRun("model", "agent model differs from its pin")
+    pinned = manifests[arm]
+    if arm in {"cc_hearth", "cx_hearth"} and actual != pinned:
+        # Only missing Hearth tools/servers belong to the product. Other catalog drift is invalid.
+        available = {
+            **pinned,
+            "tools": [
+                t
+                for t in pinned["tools"]
+                if not t.startswith("mcp__hearth__") or t in actual.get("tools", [])
+            ],
+            "servers": [name for name in pinned["servers"] if name in actual.get("servers", [])],
+        }
+        if actual.get("disconnected") == ["hearth"]:
+            available["disconnected"] = ["hearth"]
+        if actual == available:
+            raise HearthStartupError(
+                "hearth_mcp_disconnected" if actual.get("disconnected") else "hearth_tools_missing"
+            )
+    if actual != pinned or not actual["tools"]:
         raise InvalidRun("inventory", f"{arm} tool, plugin, skill or server inventory changed")
     if "hearth" not in arm and re.search(r"\bhearth\b|mcp__hearth", init_context, re.I):
         raise InvalidRun("isolation", "baseline initialization names the reader")
-    if model != expected or (arm.startswith("cc_") and model != SONNET):
-        raise InvalidRun("model", "agent model differs from its pin")

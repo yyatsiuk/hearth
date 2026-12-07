@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -22,16 +23,32 @@ def trace_payload(folder: Path, ref: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def request_steps(trace: Path) -> tuple[int, int]:
-    total = exempt = 0
+def available_payload(folder: Path, ref: dict[str, Any], *, partial: bool) -> dict[str, Any] | None:
+    try:
+        return trace_payload(folder, ref)
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
+        if not partial:
+            raise
+        return None  # A client that failed may never complete its last payload.
+
+
+def trace_rows(trace: Path, *, complete_lines: bool) -> Iterator[dict[str, Any]]:
     for line in trace.read_bytes().splitlines(keepends=True):
-        if not line.endswith(b"\n"):
-            continue  # The watchdog reads the same file as the running client appends.
-        event = json.loads(line)["payload"]
+        if complete_lines and not line.endswith(b"\n"):
+            continue  # The watchdog and a failed client both leave unfinished last lines.
+        yield json.loads(line)
+
+
+def request_steps(trace: Path, *, partial: bool = False) -> tuple[int, int]:
+    total = exempt = 0
+    for row in trace_rows(trace, complete_lines=True):
+        event = row["payload"]
         total += event["type"] == "inference_started"
         if exempt or event["type"] != "inference_completed" or "response_payload" not in event:
             continue
-        response = trace_payload(trace.parent, event["response_payload"])
+        response = available_payload(trace.parent, event["response_payload"], partial=partial)
+        if response is None:
+            continue
         calls = [
             item
             for item in response.get("output_items", [])

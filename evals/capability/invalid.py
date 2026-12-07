@@ -8,26 +8,48 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from evals.capability.tasks import Invoke, Record
 
 PAUSE = 21
 
 
+type Cause = Literal["vendor", "harness"]
+
+
 class InvalidRun(ValueError):
-    def __init__(self, step: str, reason: str) -> None:
+    def __init__(self, step: str, reason: str, *, cause: Cause | None = None) -> None:
         super().__init__(reason)
         self.step = step
         self.reason = reason
+        self.cause: Cause = cause or ("vendor" if step in {"login", "vendor"} else "harness")
 
 
 class StopPass(RuntimeError):
-    """Stop this invocation. An explicit resume starts a fresh retry window."""
+    """Stop this invocation. A resumed pass keeps completed outcomes and the runner attempt journal."""
 
 
-def record(folder: Path, task: str, arm: str, step: str, reason: str, **extra: object) -> None:
+def record(
+    folder: Path,
+    task: str,
+    arm: str,
+    step: str,
+    reason: str,
+    *,
+    cause: Cause,
+    origin: Literal["runner", "role"],
+    **extra: object,
+) -> None:
     row = dict(
-        task=task, arm=arm, step=step, reason=reason, time=datetime.now(UTC).isoformat(), **extra
+        task=task,
+        arm=arm,
+        step=step,
+        reason=reason,
+        cause=cause,
+        origin=origin,
+        time=datetime.now(UTC).isoformat(),
+        **extra,
     )
     with (folder / "invalid-runs.jsonl").open("a", encoding="utf-8") as journal:
         journal.write(json.dumps(row) + "\n")
@@ -90,6 +112,8 @@ class Checked:
                     self.arm,
                     self.step,
                     error.reason,
+                    cause=error.cause,
+                    origin="role",
                     check=error.step,
                     vendor=vendor,
                     attempt=attempt,
@@ -108,39 +132,86 @@ class Checked:
         raise AssertionError("two attempts exhausted")
 
 
-def check_vendor(vendor: str, events: list[Record], code: int, capped: bool) -> None:
+def client_failure(
+    vendor: str,
+    events: list[Record],
+    code: int,
+    capped: bool,
+    *,
+    stderr: str = "",
+    hearth_server: bool = False,
+) -> str | None:
+    """Raise for known vendor failures. Return a publishable tag for other client errors."""
     errors = []
     for event in events:
         kind = event.get("type")
         if kind in {"error", "turn.failed"} or (
             kind == "result" and event.get("is_error") and event.get("subtype") != "error_max_turns"
         ):
-            errors.append(
-                str(
-                    event.get("error")
-                    or event.get("message")
-                    or event.get("result")
-                    or event.get("errors")
-                    or "failed"
-                )
+            detail = (
+                event.get("error")
+                or event.get("message")
+                or event.get("result")
+                or event.get("errors")
+                or "failed"
             )
+            if isinstance(detail, dict):
+                errors.append(str(detail.get("message", "")))
+            errors.append(str(detail))
+    if not errors and code and not capped and stderr:
+        errors.append(stderr)
     if errors:
-        message = " ".join(errors).casefold()
+        message = "\n".join(errors).casefold()
+        if re.search(
+            r"\b(enospc|edquot|emfile|enfile)\b|no space left on device|disk quota exceeded",
+            message,
+        ):
+            raise InvalidRun("disk", "local storage or file descriptor limit reached")
+        # A token count such as "504 tokens" is not an HTTP status.
+        status = (
+            r"(?:^|\b(?:http(?:/\d(?:\.\d)?)?|status(?:[ _]code)?|api error)[:=\s]+"
+            r"|['\"](?:status|code|status_code)['\"]:\s*['\"]?)"
+        )
         for reason, pattern in (
             (
                 "login error",
-                r"\b(401|403)\b|authenticat|unauthoriz|forbidden|log[ -]?in|oauth"
-                r"|refresh.token|invalid.token",
+                status + r"(?:401|403)\b|authentication (?:error|fail|required)|unauthorized"
+                r"|not logged in|log[ -]?in required|oauth|refresh.token|invalid.token"
+                r"|token (?:has |is )?expired|expired (?:access )?token|invalid api key",
             ),
             (
                 "rate limit",
-                r"\b429\b|rate.limit|usage.limit|quota|too many requests|hit your limit",
+                status + r"429\b|rate.limit|usage.limit|(?:exceeded|insufficient)[ _]quota"
+                r"|too many requests|hit your limit|out of extra usage",
             ),
-            ("server error", r"\b5\d\d\b|overload|service unavailable|internal.server"),
+            ("server error", status + r"5\d\d\b|overload|service unavailable|internal.server"),
         ):
-            if re.search(pattern, message):
-                raise InvalidRun("vendor", f"{vendor} {reason}")
+            if re.search(pattern, message, re.M):
+                raise InvalidRun("vendor", f"{vendor} {reason}", cause="vendor")
+        if hearth_server and re.search(
+            r"required mcp servers? failed to initialize:\s*hearth\b"
+            r"|mcp client for [`'\"]hearth[`'\"] failed to start",
+            message,
+        ):
+            return "hearth_mcp_start"
         if not capped:
-            raise InvalidRun("vendor", f"{vendor} client reported a failure")
+            for tag, pattern in (
+                ("invalid_prompt", r"invalid[ _-]prompt"),
+                (
+                    "prompt_too_long",
+                    r"prompt.{0,8}too long|context[ _-](?:window|length).{0,12}exceed",
+                ),
+                ("content_policy", r"content[ _-](?:policy|filter)"),
+            ):
+                if re.search(pattern, message):
+                    return tag
+            return "unclassified"
     if code and not capped:
-        raise InvalidRun("vendor", f"{vendor} client exited unsuccessfully")
+        return "unclassified"
+    return None
+
+
+def check_vendor(vendor: str, events: list[Record], code: int, capped: bool) -> None:
+    # Tool-free roles retry every failed invocation, including an invalid response or refusal.
+    if client_failure(vendor, events, code, capped):
+        raise InvalidRun("vendor", f"{vendor} client invocation failed", cause="harness")

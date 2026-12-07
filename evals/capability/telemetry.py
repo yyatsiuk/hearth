@@ -7,8 +7,39 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from evals.capability.invalid import InvalidRun
 from evals.capability.inventory import Data, claude_catalog, codex_catalog
-from evals.capability.steps import request_steps, trace_payload
+from evals.capability.steps import available_payload, request_steps, trace_rows
+
+
+def unavailable_usage() -> Data:
+    return {
+        "calls": [],
+        "turns": None,
+        "total_tokens": None,
+        "model_usage": {},
+        "cost_usd": None,
+        "retry_browser": None,
+        "archived_copy": None,
+    }
+
+
+def measured_events(raw: str) -> tuple[list[Data], bool]:
+    events: list[Data] = []
+    malformed = False
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            malformed = True
+        else:
+            if isinstance(event, dict) and isinstance(event.get("type"), str):
+                events.append(event)
+            else:
+                malformed = True
+    return events, malformed
 
 
 def host(obj: object) -> str | None:
@@ -68,7 +99,7 @@ def recovery(values: list[tuple[str, str | None]]) -> Data:
     }
 
 
-def claude(events: list[Data]) -> Data:
+def claude(events: list[Data], *, hearth_arm: bool = False) -> Data:
     starts = {}
     calls: dict[str, Data] = {}
     values: list[tuple[str, str | None]] = []
@@ -103,7 +134,7 @@ def claude(events: list[Data]) -> Data:
     usage = result.get("modelUsage") or {}
     tokens = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
     return {
-        "catalog": claude_catalog(init) if init else {},
+        "catalog": claude_catalog(init, hearth_arm=hearth_arm) if init else {},
         "model": init.get("model"),
         "cwd": init.get("cwd"),
         "init_context": json.dumps(init),
@@ -119,47 +150,56 @@ def claude(events: list[Data]) -> Data:
     }
 
 
-def codex(events: list[Data], folder: Path) -> Data:
+def first_request(meta: Data, request: Data) -> Data:
+    return {
+        **meta,
+        "catalog": codex_catalog(request),
+        "init_context": json.dumps(
+            [
+                item
+                for item in request.get("input", [])
+                if item.get("role") in {"system", "developer"}
+            ]
+        ),
+        "model": request["model"],
+        "effort": request.get("reasoning", {}).get("effort"),
+    }
+
+
+def codex_trace(folder: Path) -> Path:
     traces = list(folder.glob("*/trace.jsonl"))
     if len(traces) != 1:
         raise ValueError("expected one isolated Codex trace")
-    trace = traces[0]
+    return traces[0]
+
+
+def codex(events: list[Data], folder: Path, *, partial: bool = False) -> Data:
+    trace = codex_trace(folder)
     meta: Data = {}
     starts: dict[str, tuple[Data, int]] = {}
     values: list[tuple[str, str | None]] = []
     private_tool_results = []
     cells: dict[str, str] = {}
     envelopes: set[str] = set()
-    turns = 0
-    for line in trace.read_bytes().splitlines():
-        row = json.loads(line)
+    for row in trace_rows(trace, complete_lines=partial):
         p = row["payload"]
         if p["type"] == "protocol_event_observed" and p.get("event_type") == "session_configured":
-            config = trace_payload(trace.parent, p["event_payload"])
-            meta["cwd"] = config.get("cwd")
+            config = available_payload(trace.parent, p["event_payload"], partial=partial)
+            if config is not None:
+                meta["cwd"] = config.get("cwd")
         if p["type"] == "inference_started":
-            request = trace_payload(trace.parent, p["request_payload"])
-            turns += 1
-            if turns == 1:
-                meta.update(
-                    catalog=codex_catalog(request),
-                    init_context=json.dumps(
-                        [
-                            item
-                            for item in request.get("input", [])
-                            if item.get("role") in {"system", "developer"}
-                        ]
-                    ),
-                    model=request["model"],
-                    effort=request.get("reasoning", {}).get("effort"),
-                )
+            request = available_payload(trace.parent, p["request_payload"], partial=partial)
+            if request is not None and "catalog" not in meta:
+                meta = first_request(meta, request)
         if p["type"] == "code_cell_started":
             cells[p["runtime_cell_id"]] = p["model_visible_call_id"]
         if p["type"] == "tool_call_started":
             parent = cells.get(p.get("requester", {}).get("runtime_cell_id", ""))
             if parent:
                 envelopes.add(parent)
-            inv = trace_payload(trace.parent, p["invocation_payload"])
+            inv = available_payload(trace.parent, p["invocation_payload"], partial=partial)
+            if inv is None:
+                continue
             name = str(inv.get("tool_namespace") or "") + "." + inv["tool_name"]
             # exec is the orchestration envelope around the actual nested calls.
             starts[p["tool_call_id"]] = (
@@ -167,10 +207,17 @@ def codex(events: list[Data], folder: Path) -> Data:
                 row["wall_time_unix_ms"],
             )
         if p["type"] == "tool_call_ended":
+            if partial and p["tool_call_id"] not in starts:
+                continue
             c, start = starts[p["tool_call_id"]]
             result = (
-                trace_payload(trace.parent, p["result_payload"]) if p.get("result_payload") else {}
+                available_payload(trace.parent, p["result_payload"], partial=partial)
+                if p.get("result_payload")
+                else {}
             )
+            if result is None:
+                c["status"] = p["status"]
+                continue
             t = visible(result.get("value"))
             if t is None:
                 t = visible(result.get("response_item", {}).get("output"))
@@ -195,7 +242,7 @@ def codex(events: list[Data], folder: Path) -> Data:
         for e in events
         if e.get("type") == "item.completed" and e["item"]["type"] == "agent_message"
     ]
-    raw_turns, exempt = request_steps(trace)
+    raw_turns, exempt = request_steps(trace, partial=partial)
     meta.update(
         answer=answers[-1] if answers else "",
         calls=[c for k, (c, _) in starts.items() if k not in envelopes],
@@ -215,3 +262,13 @@ def codex(events: list[Data], folder: Path) -> Data:
         **recovery(values),
     )
     return meta
+
+
+def scored_codex(events: list[Data], folder: Path, *, failed: bool) -> Data:
+    completed = any(e["type"] == "turn.completed" for e in events)
+    if not completed and not any(folder.glob("*/trace.jsonl")):
+        return {**unavailable_usage(), "call_failed": True, "answer": ""}
+    data = codex(events, folder, partial=failed or not completed)
+    if not data["call_failed"] and "catalog" not in data:
+        raise InvalidRun("inventory", "successful client result lacks its catalog")
+    return data

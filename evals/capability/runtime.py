@@ -1,6 +1,7 @@
 """Run a pinned CLI in a clean directory and retain only authenticated, isolated evidence."""
 
 import asyncio
+import errno
 import json
 import os
 import signal
@@ -11,8 +12,14 @@ from pathlib import Path
 from evals.capability import telemetry
 from evals.capability.client_lifetime import guarded
 from evals.capability.commands import CC, CX, Pins, command, server, settings
-from evals.capability.invalid import InvalidRun, check_vendor
-from evals.capability.inventory import MANIFEST, Data, assert_catalog, mcp_inventory
+from evals.capability.invalid import InvalidRun, check_vendor, client_failure
+from evals.capability.inventory import (
+    MANIFEST,
+    Data,
+    HearthStartupError,
+    assert_catalog,
+    mcp_inventory,
+)
 from evals.capability.isolation import (
     CLAUDE,
     CODEX,
@@ -49,10 +56,15 @@ def env_for(s: Session, arm: str) -> dict[str, str]:
 
 def limit_reached(trace: Path) -> bool:
     for path in trace.glob("*/trace.jsonl"):
-        if path.read_bytes().count(b'"inference_started"') > REQUEST_CAP:
-            total, exempt = request_steps(path)
-            if total - exempt > REQUEST_CAP:
-                return True
+        try:
+            raw = path.read_bytes()
+            if raw.endswith(b"\n") and raw.count(b'"inference_started"') > REQUEST_CAP:
+                total, exempt = request_steps(path)
+                if total - exempt > REQUEST_CAP:
+                    return True
+        except (OSError, ValueError, KeyError, TypeError):
+            # The live trace can name a payload before the client finishes writing it.
+            continue
     return False
 
 
@@ -218,6 +230,82 @@ def load_pins(runtime: Path) -> Pins:
     return Pins(pin["codex_model"], pin["codex_effort"], pin["image"], pin.get("mode", "live"))
 
 
+def failed_arm(tag: str) -> Data:
+    return {
+        "valid": True,
+        "answer": "",
+        "call_failed": True,
+        "failure_tag": tag,
+        "failure_cause": "arm",
+        "budget_hit": False,
+    }
+
+
+def harness_io(exc: BaseException) -> bool:
+    if isinstance(exc, BaseExceptionGroup):
+        return any(harness_io(e) for e in exc.exceptions)
+    return isinstance(exc, OSError) and exc.errno in {
+        errno.ENOENT,
+        errno.EACCES,
+        errno.ENOEXEC,
+        errno.ENOTDIR,
+        errno.ENOMEM,
+        errno.ENOSPC,
+        errno.EDQUOT,
+        errno.ENFILE,
+        errno.EMFILE,
+        errno.EROFS,
+        errno.EIO,
+    }
+
+
+def check_hearth(runtime: Path, hh: Path, s: Session, arm: str) -> Data | None:
+    conf, env = server(runtime, hh), env_for(s, arm)
+    start = time.monotonic()
+    try:
+        asyncio.run(mcp_inventory(conf, env))
+    except InvalidRun:
+        raise
+    except (ExceptionGroup, TimeoutError, OSError, ValueError, RuntimeError) as exc:
+        if harness_io(exc):
+            raise InvalidRun("MCP inventory", "local I/O failed during MCP startup") from None
+        return {
+            **telemetry.unavailable_usage(),
+            **failed_arm(exc.tag if isinstance(exc, HearthStartupError) else "hearth_mcp_start"),
+            "seconds": round(time.monotonic() - start, 3),
+        }
+    return None
+
+
+def check_client_evidence(arm: str, data: Data, cwd: Path, pins: Pins) -> str | None:
+    codex = arm.startswith("cx")
+    expected_cwd = "/work" if arm == "cc_shell" else str(cwd)
+    actual_cwd = data.pop("cwd", None)
+    if actual_cwd != expected_cwd and (actual_cwd is not None or "catalog" in data):
+        raise InvalidRun("cwd", "client initialization reports a different working directory")
+    if "catalog" not in data:
+        return None  # An initialized Codex client may fail before its first inference.
+    if codex and data.get("effort") != pins.effort:
+        raise InvalidRun("effort", "Codex inference effort differs from its pin")
+    try:
+        assert_catalog(
+            arm,
+            data["catalog"],
+            "\n".join([data.pop("init_context", ""), *(c["tool"] for c in data["calls"])]),
+            model=data["model"],
+            expected=pins.model if codex else SONNET,
+        )
+    except HearthStartupError as exc:
+        return exc.tag
+    return None
+
+
+def check_credentials(s: Session, text: str) -> None:
+    tokens = json.loads((s.home / ".codex/auth.json").read_bytes()).get("tokens", {})
+    if any(t and t in text for t in tokens.values() if isinstance(t, str)):
+        raise InvalidRun("credential", "credential in client output; run discarded")
+
+
 def measure(arm: str, runtime: Path, hh: Path, pins: Pins, prompt: str, path: Path) -> Data:
     vendor = "docker" if arm == "cc_shell" else "gpt" if arm.startswith("cx") else "claude"
     with session(vendor) as s:
@@ -226,53 +314,60 @@ def measure(arm: str, runtime: Path, hh: Path, pins: Pins, prompt: str, path: Pa
             vendor == "gpt" and argv[0] != str(CODEX)
         ):
             raise InvalidRun("executable", "wrong executable")
-        if arm == "cx_hearth":
-            try:
-                asyncio.run(mcp_inventory(server(runtime, hh), env_for(s, arm)))
-            except (ExceptionGroup, TimeoutError, OSError, ValueError, RuntimeError) as exc:
-                raise InvalidRun(
-                    "MCP inventory", f"MCP initialization failed ({type(exc).__name__})"
-                ) from None
-        raw, _, seconds, cap, code = invoke(argv, s, arm, batch=path.parent.parent)
-        events = parse_lines(raw)
+        if arm == "cx_hearth" and (failure := check_hearth(runtime, hh, s, arm)):
+            return failure
+        raw, stderr, seconds, cap, code = invoke(argv, s, arm, batch=path.parent.parent)
+        if vendor == "gpt":
+            check_credentials(s, raw + "\n" + stderr)
+        events, malformed = telemetry.measured_events(raw)
         budget = cap or any(e.get("subtype") == "error_max_turns" for e in events)
-        check_vendor(vendor, events, code, budget)
-        data = (
-            telemetry.codex(events, s.root / "trace")
-            if vendor == "gpt"
-            else telemetry.claude(events)
+        init = any(
+            (
+                e["type"] == "thread.started"
+                if vendor == "gpt"
+                else e["type"] == "system" and e.get("subtype") == "init"
+            )
+            for e in events
         )
+        # Docker errors before Claude starts belong to our container, even a Docker HTTP 500.
+        tag = client_failure(
+            vendor,
+            events,
+            code,
+            budget,
+            stderr=stderr if vendor != "docker" or init else "",
+            hearth_server=arm == "cx_hearth",
+        )
+        if not init and tag == "hearth_mcp_start":
+            return {
+                **telemetry.unavailable_usage(),
+                **failed_arm(tag),
+                "seconds": round(seconds, 3),
+            }
+        if not init:
+            raise InvalidRun("init", "client did not emit its initialization event")
         if vendor == "gpt":
-            budget |= data["turns"] > REQUEST_CAP
-        if data["call_failed"] and not budget:
-            raise InvalidRun("vendor", "missing successful client result")
-        actual_model = data["model"]
-        expected_cwd = "/work" if arm == "cc_shell" else str(s.cwd)
-        if data.pop("cwd", None) != expected_cwd:
-            raise InvalidRun("cwd", "client initialization reports a different working directory")
-        assert_catalog(
-            arm,
-            data["catalog"],
-            "\n".join([data.pop("init_context", ""), *(c["tool"] for c in data["calls"])]),
-            model=actual_model,
-            expected=pins.model if vendor == "gpt" else SONNET,
-        )
-        if vendor == "gpt" and data.get("effort") != pins.effort:
-            raise InvalidRun("effort", "Codex inference effort differs from its pin")
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            data = telemetry.scored_codex(events, s.root / "trace", failed=bool(tag or malformed))
+            budget |= (data["turns"] or 0) > REQUEST_CAP
+        else:
+            data = telemetry.claude(events, hearth_arm=arm == "cc_hearth")
+        startup_tag = check_client_evidence(arm, data, s.cwd, pins)
+        if malformed or data["call_failed"]:
+            tag = tag or "unclassified"
+
         nested = data.pop("private_tool_results", [])
-        contents = raw.rstrip() + "\n" + "".join(json.dumps(e) + "\n" for e in nested)
-        if vendor == "gpt":
-            tokens = json.loads((s.home / ".codex/auth.json").read_bytes()).get("tokens", {})
-            if any(t and t in contents for t in tokens.values() if isinstance(t, str)):
-                raise InvalidRun("credential", "credential in client output; run discarded")
+        # A crashed client can leave a partial JSON line. Retain complete transcript events.
+        contents = (
+            "".join(json.dumps(e) + "\n" for e in events) if malformed else raw.rstrip() + "\n"
+        ) + "".join(json.dumps(e) + "\n" for e in nested)
+        if vendor == "gpt" and nested:
+            check_credentials(s, contents)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         path.write_text(contents, encoding="utf-8")
         path.chmod(0o600)
-        return {
-            **data,
-            "valid": True,
-            "call_failed": False,
-            "budget_hit": budget,
-            "seconds": round(seconds, 3),
-            "transcript_path": str(path),
-        }
+        status = {"valid": True, "call_failed": False, "budget_hit": budget}
+        if startup_tag:
+            status = failed_arm(startup_tag)
+        elif tag and not budget:
+            status = failed_arm(tag)
+        return {**data, **status, "seconds": round(seconds, 3), "transcript_path": str(path)}
