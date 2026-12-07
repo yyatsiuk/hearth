@@ -259,7 +259,9 @@ class Network:
             if page.status in (404, 410):
                 raise Reject("gone")
             if page.status != 200:
-                raise PoolError("PDF download failed; inspect its logged-out view")
+                # A refused PDF is never cached, so stopping the draw would stop every resume
+                # too; like a B3 data file, a PDF that does not download fails qualification.
+                raise Reject("PDF not downloadable", plain_status=page.status)
             self.rules.check(original)
             return output
         raise Reject("redirect loop")
