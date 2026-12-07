@@ -173,7 +173,7 @@ def draw(  # noqa: PLR0912, PLR0915
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--seed", required=True, help="pilot or first 16 lowercase block hash digits")
+    p.add_argument("--seed", required=True, help="pilot or the last 16 lowercase block hash digits")
     p.add_argument(
         "--as-of", required=True, help="ISO 8601 block time or pilot draw time with UTC offset"
     )
@@ -192,6 +192,9 @@ def main() -> None:
     args = p.parse_args()
     if args.seed != "pilot" and not re.fullmatch("[0-9a-f]{16}", args.seed):
         p.error("invalid seed")
+    # A block hash begins with zeroes at current difficulty; its last digits carry the entropy.
+    if args.seed == "0" * 16:
+        p.error("an all-zero seed is the start of a block hash; use its last 16 digits")
     instant = datetime.fromisoformat(args.as_of)
     if instant.tzinfo is None:
         p.error("as-of needs a UTC offset")
