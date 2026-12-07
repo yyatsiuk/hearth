@@ -14,7 +14,7 @@ from evals.capability.pools import LiveSource
 from evals.capability.sample import Data, Source, _rng
 from evals.neutral.sample import external, write_private
 
-# Fourteen source/format checks, plus the shared frames used for other task types.
+# Fourteen independent source and format checks.
 # Never substitute another provider for an exhausted trial frame.
 SOURCES = {
     "B1": ("tranco",),
@@ -23,14 +23,6 @@ SOURCES = {
     "B4": ("rfc", "w3c", "man7"),
     "B6": ("pypi", "github"),
     "B7": ("video",),
-}
-REUSED = {
-    "A1": ("docs",),
-    "A2": ("shared",),
-    "B1": ("js-primary",),
-    "B5": ("docs",),
-    "C1": ("docs",),
-    "C2": ("mixed",),
 }
 
 
@@ -59,45 +51,32 @@ def trial_gold(row: str, evidence: Data) -> Data:
     return {"locator": locator, "kind": kind, "gold": gold}
 
 
-def _one_source(
-    source: Source, seed: str, n: int, entry: Data, log: Callable[[Data], None]
-) -> None:
-    row, family = entry["row"], entry["source"]
-    candidates = source.stream(family, _rng(seed, row, family, "trial-pool"))
-    # Bound rejected candidates on sparse eligibility frames (notably B1).
-    for attempt in range(1, 1501):
-        candidate = next(candidates, None)
-        if candidate is None:
-            raise PoolError("trial source exhausted")
-        try:
-            source.check(candidate.url)
-            url, evidence = source.capture(
-                row, n, candidate, _rng(seed, row, family, attempt, "trial-capture")
-            )
-            source.check(url)
-            gold = trial_gold(row, evidence)
-        except Reject as reason:
-            log(entry | {"attempt": attempt, "decision": "rejected", "reason": str(reason)})
-            continue
-        log(entry | {"attempt": attempt, "decision": "captured", "url": url, **gold})
-        return
-    raise PoolError("trial candidate limit reached")
-
-
 def run(source: Source, seed: str, log: Callable[[Data], None]) -> bool:
     complete = True
-    for group, plan in (("source", SOURCES), ("reused", REUSED)):
-        for row, families in plan.items():
-            for n, family in enumerate(families, start=1):
-                entry = {"row": row, "source": family, "group": group}
-                try:
-                    _one_source(source, seed, n, entry, log)
-                except PoolError as error:
-                    log(entry | {"decision": "failed", "reason": str(error)})
-                    # Quotas apply across frames. A missing source need not hide other failures.
-                    if isinstance(error, QuotaError):
-                        return False
-                    complete = False
+    for row, families in SOURCES.items():
+        for n, family in enumerate(families, start=1):
+            entry = {"row": row, "source": family, "attempt": 1}
+            try:
+                candidates = source.stream(family, _rng(seed, row, family, "trial-pool"))
+                candidate = next(candidates, None)
+                if candidate is None:
+                    raise PoolError("trial source exhausted")
+                source.check(candidate.url)
+                url, evidence = source.capture(
+                    row, n, candidate, _rng(seed, row, family, 1, "trial-capture")
+                )
+                source.check(url)
+                gold = trial_gold(row, evidence)
+            except Reject as error:
+                log(entry | {"decision": "rejected", "reason": str(error)})
+                complete = False
+            except PoolError as error:
+                log(entry | {"decision": "failed", "reason": str(error)})
+                if isinstance(error, QuotaError):
+                    return False
+                complete = False
+            else:
+                log(entry | {"decision": "captured", "url": url, **gold})
     return complete
 
 

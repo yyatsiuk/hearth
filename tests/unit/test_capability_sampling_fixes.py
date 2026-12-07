@@ -190,7 +190,7 @@ def test_headingless_code_question_names_only_the_prefix() -> None:
     assert snippet[:30] in ev["question"].replace("\\n", "\n")
 
 
-def test_trial_cli_builds_gold_on_fourteen_sources_and_reused_rows(
+def test_trial_cli_captures_one_candidate_per_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = FixtureSource(frozenset())
@@ -203,7 +203,7 @@ def test_trial_cli_builds_gold_on_fourteen_sources_and_reused_rows(
         json.loads(line) for line in (tmp_path / "trial-journal.jsonl").read_text().splitlines()
     ]
     assert all(e["decision"] == "captured" and e["gold"] and e["locator"] for e in events)
-    assert [e["source"] for e in events if e["group"] == "source"] == [
+    assert [e["source"] for e in events] == [
         "tranco",
         "arxiv",
         "nist",
@@ -219,7 +219,7 @@ def test_trial_cli_builds_gold_on_fourteen_sources_and_reused_rows(
         "github",
         "video",
     ]
-    assert {e["row"] for e in events} == sample.FULL.keys()
+    assert all(e["attempt"] == 1 for e in events)
     assert not source.kept_ids and not list(tmp_path.glob("tasks*"))
 
 
@@ -236,6 +236,24 @@ def test_trial_detects_missing_provider_without_substituting_rfc(
     assert [(e["source"], e["reason"]) for e in log if e["decision"] == "failed"] == [
         ("w3c", "trial source exhausted")
     ]
+
+
+def test_trial_does_not_redraw_a_rejected_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = FixtureSource(frozenset())
+    capture = source.capture
+    calls = []
+
+    def reject_one(row, n, candidate, rng):
+        calls.append(row)
+        if row == "B1":
+            raise Reject("plain HTML did not return 200")
+        return capture(row, n, candidate, rng)
+
+    monkeypatch.setattr(source, "capture", reject_one)
+    log: list[Data] = []
+    assert not trial.run(source, "seed", log.append)
+    assert len(calls) == len(log) == 14
+    assert [e["source"] for e in log if e["decision"] == "rejected"] == ["tranco"]
 
 
 def test_refresh_normalizes_reader_agreement_and_verifies_evidence(tmp_path: Path) -> None:

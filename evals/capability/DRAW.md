@@ -1,6 +1,6 @@
 # Drawing and rechecking pages
 
-Run a draw only at the corresponding stage of the protocol. The fixture command in the kit README uses invented inputs. Before freeze, run the source trial and inspect its private journal. It captures one qualifying candidate per source. It never launches an agent.
+Run a draw only at the corresponding stage of the protocol. The fixture command in the kit README uses invented inputs. Before freeze, run the source trial and inspect its private journal. It attempts exactly one candidate per source and records the qualification outcome. A rejection ends that source’s trial. It never launches an agent.
 
 ```sh
 uv run playwright install chromium
@@ -8,7 +8,7 @@ uv run --with pandas==3.1.2 --with pdfplumber==0.11.10 python -m evals.capabilit
   --as-of "$TRIAL_TIME_UTC" --private "$BENCH/source-trial"
 ```
 
-The 14 source and format checks cover Tranco, five PDF sources, CSV and XLSX, three long-page indexes, PyPI and GitHub releases, and HN-linked YouTube captions. Six more checks exercise shared frames for A1, A2, B1’s package/shared pool, B5, C1 and C2. Each runs its own qualifier and records a locator with an exact value, a code hash, a wall cause, or the first twelve words of a captured prose block. The trial writes `trial-journal.jsonl` privately. A failed source makes the command exit unsuccessfully. Quota failures stop it immediately. Repeating the command with the same timestamp replays available captures and regenerates the journal. Keep the trial directory separate from all task draws.
+The 14 source and format checks cover Tranco, five PDF sources, CSV and XLSX, three long-page indexes, PyPI and GitHub releases, and HN-linked YouTube captions. Offline fixtures also exercise the reused package and shared-link frames. Each runs its own qualifier and records a locator with an exact value, a code hash, a wall cause, or the first twelve words of a captured prose block. The trial writes `trial-journal.jsonl` privately. A failed source makes the command exit unsuccessfully. Quota failures stop it immediately. Repeating the command with the same timestamp replays available captures and regenerates the journal. Keep the trial directory separate from all task draws.
 
 The pilot command acquires real pages and invokes the task authors and checker. Readable tasks also receive two memory screens.
 
