@@ -268,7 +268,7 @@ def main() -> None:
         return {"grade": grades[0], "blind": pending}
 
     identity = {
-        "grade_revision": 3,
+        "grade_revision": 4,
         "tasks": file_digest(args.tasks),
         "runs": file_digest(args.runs),
         "pin": file_digest(args.runtime / "pin.json"),
