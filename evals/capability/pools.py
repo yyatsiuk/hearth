@@ -105,25 +105,22 @@ class LiveSource:
             }:
                 raise Reject("not a W3C Recommendation")
             return str(latest["uri"])
-        if c.kind.endswith("-detail"):
+        if c.kind == "nist-detail":
             page = self.net.get(c.url)
             options = sorted(
                 {
                     u
                     for u, _ in links(page)
                     if urlsplit(u).path.lower().endswith(".pdf")
-                    or (c.kind == "nist-detail" and "get_pdf.cfm" in urlsplit(u).path.lower())
+                    or "get_pdf.cfm" in urlsplit(u).path.lower()
                 }
             )
-            if c.kind == "nist-detail":
-                options = [
-                    u
-                    for u in options
-                    if host(u) in {"nvlpubs.nist.gov", "tsapps.nist.gov", "www.nist.gov"}
-                ]
-            else:
-                options = [u for u in options if "/assets/" in u and "highlights" not in u.lower()]
-            if not options and c.kind == "nist-detail":
+            options = [
+                u
+                for u in options
+                if host(u) in {"nvlpubs.nist.gov", "tsapps.nist.gov", "www.nist.gov"}
+            ]
+            if not options:
                 options = sorted(
                     {
                         u

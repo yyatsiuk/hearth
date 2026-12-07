@@ -28,7 +28,7 @@ FULL = {
     "A1": ("docs",) * 50,
     "A2": ("shared",) * 50,
     "B1": ("js",) * 10,
-    "B2": ("arxiv", "nist", "gao", "scotus", "rfc-pdf") * 2,
+    "B2": ("arxiv", "nist", "osti", "scotus", "rfc-pdf") * 2,
     "B3": ("csv", "xlsx") * 5,
     "B4": ("rfc", "w3c", "man7") * 3 + ("rfc",),
     "B5": ("docs",) * 10,

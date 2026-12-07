@@ -207,7 +207,7 @@ def test_trial_cli_captures_one_candidate_per_source(
         "tranco",
         "arxiv",
         "nist",
-        "gao",
+        "osti",
         "scotus",
         "rfc-pdf",
         "csv",
@@ -305,8 +305,9 @@ def test_trial_source_indexes_parse_provider_shaped_responses(
             body = b"<feed><totalResults>1</totalResults><entry><id>/abs/001</id></entry></feed>"
         elif path == "/publications/search":
             body = b'<a href="/publications/invented">Publication</a>'
-        elif path == "/reports-testimonies":
-            body = b'<a href="/products/gao-invented">Report</a>'
+        elif path == "/api/v1/records":
+            record = {"links": [{"rel": "fulltext", "href": "https://reports.example/purl/1"}]}
+            return Page(url, 200, {"x-total-count": "1"}, json.dumps([record]).encode())
         elif "/opinions/slipopinion/" in path:
             body = b'<a href="/opinions/29pdf/invented.pdf">Opinion</a>'
         elif path == "/rfc-index.xml":
@@ -325,7 +326,9 @@ def test_trial_source_indexes_parse_provider_shaped_responses(
         if path.endswith("top-pypi-packages.min.json"):
             return {"rows": [{"project": f"tile-{n}"} for n in range(1000)]}
         if path.startswith("/api/lists/date/"):
-            return {"list_id": "invented"}
+            # Each day's list is created at 22:00 UTC that day, after the midnight as-of time.
+            day = path.rsplit("/", 1)[1]
+            return {"list_id": "invented", "available": True, "created_on": f"{day}T22:00:02"}
         if path == "/specifications":
             return {"_links": {"specifications": [{"href": "https://w3c.example/spec"}]}}
         if path == "/api/v1/search_by_date":
@@ -358,7 +361,7 @@ def test_trial_source_indexes_parse_provider_shaped_responses(
         "tranco": "tranco",
         "arxiv": "pdf",
         "nist": "nist-detail",
-        "gao": "gao-detail",
+        "osti": "pdf",
         "scotus": "pdf",
         "rfc-pdf": "pdf",
         "csv": "csv",
