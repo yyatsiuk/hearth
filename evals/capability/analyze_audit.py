@@ -78,7 +78,7 @@ def failure_accounting(trials: list[Trial], invalid: list[InvalidAttempt]) -> di
 
 def accounting(trials: list[Trial], invalid: list[InvalidAttempt]) -> dict[str, Table]:
     paired = [t.grade.votes for t in trials if len(t.grade.votes) == 2]
-    agreed = sum(v[0].grade == v[1].grade for v in paired)
+    agreed = sum(v[0].agrees(v[1]) for v in paired)
     usage: Table = []
     attempts = Counter(row.arm for row in invalid if row.role is None)
     for arm in ARMS:
@@ -145,7 +145,7 @@ def accounting(trials: list[Trial], invalid: list[InvalidAttempt]) -> dict[str, 
             }
             for t in trials
             if len(t.grade.votes) == 2
-            and t.grade.votes[0].grade == t.grade.votes[1].grade
+            and t.grade.votes[0].agrees(t.grade.votes[1])
             and t.grade.script is not None
             and t.grade.script != t.grade.outcome
             and not adjudicated(t)

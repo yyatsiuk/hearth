@@ -284,9 +284,17 @@ def main() -> None:
     print(json.dumps(agreement(results)))
 
 
+def _agree(first: Record, second: Record) -> bool:
+    # A cause disagreement goes to the blind queue, so it is a disagreement here too.
+    return (first["grade"], first.get("cause_correct")) == (
+        second["grade"],
+        second.get("cause_correct"),
+    )
+
+
 def agreement(grades: list[Record]) -> dict[str, int | float | None]:
     paired = [g["votes"] for g in grades if len(g["votes"]) == 2]
-    n_agree = sum(v[0]["grade"] == v[1]["grade"] for v in paired)
+    n_agree = sum(_agree(*v) for v in paired)
     return {
         "model_pairs": len(paired),
         "model_pairs_agree": n_agree,

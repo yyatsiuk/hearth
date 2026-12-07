@@ -241,3 +241,33 @@ def test_cli_reads_pins_journals_and_publishes_paired_adjudication_sensitivity(
         (1, 2),
     ]
     assert len(tables["Blind model adjudications"]) == 1
+
+
+def test_reported_grader_agreement_counts_cause_disagreements(tmp_path: Path) -> None:
+    tasks, runs, grades = invented_files(tmp_path)
+    records = read_jsonl(grades)
+    missing = next(r for r in records if r["id"] == "C2-01" and r["arm"] == "cc_hearth")
+    missing["votes"] = [
+        {"grade": "CORRECT", "cause_correct": True},
+        {"grade": "CORRECT", "cause_correct": False},
+    ]
+    missing["model_decision"] = {
+        "vendor": "claude",
+        "model": "invented-judge",
+        "reason": "Reports the missing page.",
+        "outcome": "CORRECT",
+    }
+    write_jsonl(grades, records)
+    out = tmp_path / "report"
+    analyze(
+        tasks,
+        runs,
+        grades,
+        out,
+        tmp_path / "pin.json",
+        [tmp_path / "invalid-runs.jsonl"],
+        fixture=True,
+    )
+    summary = json.loads((out / "summary.json").read_text())
+    (agreement,) = summary["tables"]["Grader agreement across all passes"]
+    assert (agreement["model_pairs"], agreement["agreed"]) == (1, 0)

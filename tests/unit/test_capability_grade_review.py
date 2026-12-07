@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from evals.capability.grade import grade_runs
+from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import validate_queue
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
@@ -108,3 +108,19 @@ def test_blind_case_without_its_recorded_digest_is_refused(tmp_path: Path) -> No
     swapped = [queue[0] | {"gold": "oak"}]
     with pytest.raises(ValueError, match="does not match"):
         validate_queue(unbound, swapped)
+
+
+def test_cause_disagreement_is_not_counted_as_grader_agreement(tmp_path: Path) -> None:
+    task = make_task("C2", gold="The page does not exist.", cause="not found")
+
+    def causes(vendor: str, prompt: str, runtime: Path) -> str:
+        return json.dumps({"grade": "CORRECT", "cause_correct": vendor == "gpt"})
+
+    run = run_record(task, answer="ANSWER: NOT READ. The address returns HTTP 404.")
+    pending, queue = grade_runs({task.id: task}, [run], causes, tmp_path)
+    assert pending[0]["outcome"] is None and len(queue) == 1
+    decision = {"review_id": queue[0]["review_id"], "outcome": "CORRECT", "reason": "Says 404."}
+    final = adjudicate(pending, [decision | {"cause_correct": True}])
+    counts = agreement(final)
+    assert (counts["model_pairs"], counts["model_pairs_agree"]) == (1, 0)
+    assert counts["model_agreement_rate"] == 0
