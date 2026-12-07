@@ -4,12 +4,13 @@ import argparse
 import json
 import secrets
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
 from evals.capability.failure import failure_tag, result_text, validate_client_failure
 from evals.capability.grade_adjudicator import digest, model_vote, validate_queue
-from evals.capability.grade_model import VERDICTS, Decision, Headings, decide
+from evals.capability.grade_model import VERDICTS, Decision, Headings, Sleep, decide
 from evals.capability.grade_rules import fenced_hashes
 from evals.capability.invalid import Checked
 from evals.capability.isolation import OPUS
@@ -99,6 +100,8 @@ def grade_runs(
     invoke: Invoke,
     runtime: Path,
     headings: Headings | None = None,
+    *,
+    sleep: Sleep = time.sleep,
 ) -> tuple[list[Record], list[Record]]:
     _validate_runs(tasks, runs)
     grades, queue = [], []
@@ -113,6 +116,7 @@ def grade_runs(
                 Checked(invoke, task.id, run["arm"], "grader"),
                 runtime,
                 headings,
+                sleep=sleep,
             )
         grade: Record = {
             **{k: run[k] for k in PUBLIC_RUN if k in run},
@@ -124,6 +128,8 @@ def grade_runs(
         }
         if verdict.exhausted_vendor is not None:
             grade["exhausted_grader"] = verdict.exhausted_vendor
+        if verdict.heading_capture is not None:
+            grade["heading_capture"] = verdict.heading_capture
         if task.row == "B5":
             # An agent may reproduce the entire third-party block. Publish comparable
             # hashes for that answer and keep its original text in the private run file.
