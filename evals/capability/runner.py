@@ -8,7 +8,7 @@ import os
 import shlex
 import subprocess
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
@@ -128,7 +128,7 @@ def stop_own(runtime: Path, home: Path) -> None:
             cwd=s.cwd,
             capture_output=True,
             check=True,
-            timeout=30,
+            timeout=75,
         )
 
 
@@ -178,7 +178,7 @@ def run(args: argparse.Namespace) -> None:
     await_client_exit(batch)
     recover_services(batch)
     records = read_jsonl(batch / "runs.jsonl")
-    checkpoint.recover(batch, records, partial(stop_own, runtime))
+    finish_attempt(runtime, batch, records)
     keys = [(t.id, a) for t, a in picks]
     done = {(r["id"], r["arm"]) for r in records}
     if len(done) != len(records) or not done.issubset(keys):
@@ -207,6 +207,103 @@ def pause_between_runs() -> None:
         time.sleep(max(0, 21 - (time.time() - float(pace.read_text()))))
 
 
+def finish_attempt(runtime: Path, batch: Path, records: list[Record]) -> None:
+    checkpoint.recover(batch, records, partial(stop_own, runtime))
+    if (batch / "operator-attention.json").exists():
+        raise invalid.StopPass("daemon shutdown needs operator attention; resume to retry cleanup")
+
+
+def exhausted(reason: str) -> Record:
+    # There was no valid measurement. Leave its duration and usage unknown in the public data.
+    return {
+        "valid": True,
+        "call_failed": True,
+        "budget_hit": False,
+        "answer": "",
+        "failure_cause": "invalid_exhausted",
+        "failure_tag": reason,
+        "seconds": None,
+        "calls": [],
+        "turns": None,
+        "total_tokens": None,
+        "retry_browser": None,
+        "archived_copy": None,
+    }
+
+
+def measure_attempt(
+    task: Task,
+    name: str,
+    runtime: Path,
+    batch: Path,
+    pins: Pins,
+    number: int,
+    attempt: int,
+) -> Record | invalid.InvalidRun:
+    arm = "cx_builtin" if name == "cx_cached" else name
+    item = None
+    try:
+        item = checkpoint.begin(batch, task.id, name, attempt=attempt, number=number)
+        return measure(
+            arm,
+            runtime,
+            batch / arm,
+            pins,
+            PROMPT + "\n\n" + task.question,
+            batch / "transcripts" / f"{task.id}-{name}.jsonl",
+        )
+    except (
+        ValueError,
+        RuntimeError,
+        OSError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+        ExceptionGroup,
+    ) as exc:
+        # Only sanitized diagnostics may leave the private transcript.
+        problem = (
+            exc
+            if isinstance(exc, invalid.InvalidRun)
+            else invalid.InvalidRun("per-run check", f"failed run check ({type(exc).__name__})")
+        )
+        invalid.record(
+            batch,
+            task.id,
+            name,
+            problem.step,
+            problem.reason,
+            cause=problem.cause,
+            origin="runner",
+            attempt=attempt,
+            **({"attempt_id": item["attempt_id"]} if item is not None else {}),
+            **{"pass": number},
+        )
+        return problem
+
+
+def save_run(
+    batch: Path,
+    records: list[Record],
+    task: Task,
+    name: str,
+    number: int,
+    data: Record,
+    started: str,
+) -> None:
+    entry = {
+        **data,
+        "id": task.id,
+        "row": task.row,
+        "arm": name,
+        "pass": number,
+        "started_at": started,
+        "finished_at": datetime.now(UTC).isoformat(),
+    }
+    write_jsonl(batch / "runs.jsonl", [*records, entry])
+    records.append(entry)
+
+
 def run_pairs(
     picks: list[tuple[Task, str]],
     runtime: Path,
@@ -216,77 +313,40 @@ def run_pairs(
     pilot: bool,
     records: list[Record],
 ) -> None:
-    streak = 0
-    deferred = 0
+    attempts: dict[tuple[str, str], list[Record]] = defaultdict(list)
+    for row in read_jsonl(batch / "invalid-runs.jsonl"):
+        if row.get("origin", "runner") == "runner":
+            attempts[row["task"], row["arm"]].append(row)
+    streak = deferred = 0
     for task, name in picks:
-        arm = "cx_builtin" if name == "cx_cached" else name
+        history = attempts[task.id, name]
+        if len(history) >= 3:
+            # The prior driver journaled its third invalid but stopped before publishing the result.
+            last = history[-1]
+            save_run(batch, records, task, name, number, exhausted(last["reason"]), last["time"])
+            continue
         pin = replace(pins, mode="cached" if name == "cx_cached" else "live") if pilot else pins
-        home = batch / arm
-        for attempt in (1, 2):
+        for _ in range(2):
             pause_between_runs()
-            item = checkpoint.begin(batch, task.id, name)
             started = datetime.now(UTC).isoformat()
-            try:
-                data = measure(
-                    arm,
-                    runtime,
-                    home,
-                    pin,
-                    PROMPT + "\n\n" + task.question,
-                    batch / "transcripts" / f"{task.id}-{name}.jsonl",
-                )
-                if arm in {"cc_hearth", "cx_hearth"}:
-                    stop_own(runtime, home)
-            except (
-                ValueError,
-                RuntimeError,
-                OSError,
-                KeyError,
-                TypeError,
-                subprocess.SubprocessError,
-                ExceptionGroup,
-            ) as exc:
-                # Only deliberately sanitized diagnostics are safe outside private transcripts.
-                phase, reason = (
-                    (exc.step, exc.reason)
-                    if isinstance(exc, invalid.InvalidRun)
-                    else ("per-run check", f"failed run check ({type(exc).__name__})")
-                )
-                invalid.record(
-                    batch,
-                    task.id,
-                    name,
-                    phase,
-                    reason,
-                    attempt=attempt,
-                    attempt_id=item["attempt_id"],
-                    **{"pass": number},
-                )
-                checkpoint.recover(batch, records, partial(stop_own, runtime))
+            result = measure_attempt(task, name, runtime, batch, pin, number, len(history) + 1)
+            if isinstance(result, invalid.InvalidRun):
+                history.append({"reason": result.reason})
                 streak += 1
-                if streak >= 3:
-                    raise invalid.StopPass(
-                        "three consecutive invalid runs; resume after recovery"
-                    ) from None
-                if attempt == 2:
-                    deferred += 1
-                continue
-            finally:
-                (BENCH / ".capability-last-end").write_text(str(time.time()))
-            entry = {
-                **data,
-                "id": task.id,
-                "row": task.row,
-                "arm": name,
-                "pass": number,
-                "started_at": started,
-                "finished_at": datetime.now(UTC).isoformat(),
-            }
-            write_jsonl(batch / "runs.jsonl", [*records, entry])
-            records.append(entry)
-            checkpoint.clear(batch)
-            streak = 0
-            break
+                data = exhausted(result.reason) if len(history) == 3 else None
+            else:
+                data = result
+                streak = streak + 1 if data.get("failure_cause") == "arm" else 0
+            if data is not None:
+                save_run(batch, records, task, name, number, data, started)
+            (BENCH / ".capability-last-end").write_text(str(time.time()))
+            finish_attempt(runtime, batch, records)
+            if streak >= 3:
+                raise invalid.StopPass("three consecutive failed attempts; resume after recovery")
+            if data is not None:
+                break
+        else:
+            deferred += 1
     if deferred:
         raise invalid.StopPass(
             f"{deferred} task-arm pairs still invalid after a retry; resume after recovery"

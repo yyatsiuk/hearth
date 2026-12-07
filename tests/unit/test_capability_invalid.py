@@ -200,11 +200,14 @@ def test_scored_interrupt_invalid_restore_and_resume(tmp_path, monkeypatch):
         runner.run_pairs([(task, arm), (other, "cc_builtin")], tmp_path, batch, pins, 1, False, [])
     assert calls == [arm, arm, "cc_builtin"]
     assert not (batch / "in-flight.json").exists()
-    assert read_jsonl(batch / "runs.jsonl") == []
+    settled = read_jsonl(batch / "runs.jsonl")
+    assert [(r["id"], r["arm"], r["failure_cause"]) for r in settled] == [
+        (task.id, arm, "invalid_exhausted")
+    ]
     journal = read_jsonl(batch / "invalid-runs.jsonl")
     assert [r["step"] for r in journal] == ["interrupted", "inventory", "inventory", "inventory"]
     monkeypatch.setattr(runner, "measure", lambda *args: {"valid": True, "call_failed": False})
-    runner.run_pairs([(task, arm), (other, "cc_builtin")], tmp_path, batch, pins, 1, False, [])
+    runner.run_pairs([(other, "cc_builtin")], tmp_path, batch, pins, 1, False, settled)
     assert len(read_jsonl(batch / "runs.jsonl")) == 2
     assert read_jsonl(batch / "invalid-runs.jsonl") == journal
 
