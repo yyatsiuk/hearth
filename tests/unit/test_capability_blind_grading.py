@@ -293,3 +293,41 @@ def test_person_adjudication_is_bound_to_the_blind_queue(
     run_cli(monkeypatch, *args)
     (final,) = read_jsonl(files["final"])
     assert final["outcome"] == "CORRECT" and final["human_decision"]["reason"] == "Birch."
+
+
+CODEX_AND_MCP_NAMES = (
+    "web_search",
+    "web.run",
+    "web__run",
+    "mcp__hearth__scrape",
+    "mcp__docs-server__read_page",
+)
+
+
+def test_graders_and_adjudicator_never_see_the_tool_names_an_answer_mentions(
+    tmp_path: Path,
+) -> None:
+    task = make_task()
+    answer = (
+        "Searching first.\nANSWER: The recorded tree is a birch. I found the page with "
+        "web_search, opened it through web.run (the trace logs it as web__run), and both "
+        "mcp__hearth__scrape and mcp__docs-server__read_page returned the same table; the "
+        "curl output agreed."
+    )
+    shown: list[str] = []
+
+    def graders(vendor: str, prompt: str, runtime: Path) -> str:
+        shown.append(json.loads(prompt.splitlines()[-1])["answer"])
+        return split_vote(vendor, prompt, runtime)
+
+    _, queue = grade_runs({task.id: task}, [run_record(task, answer=answer)], graders, tmp_path)
+    for text in (*shown, queue[0]["answer"]):
+        assert not [name for name in CODEX_AND_MCP_NAMES if name in text]
+        assert text.count("[tool]") == 5
+        assert "birch" in text and "curl output" in text
+    # A question about the named tool keeps the name, as it does for WebFetch and WebSearch.
+    about = make_task(question="Which tool type enables web_search in the invented API?")
+    _, queue = grade_runs(
+        {about.id: about}, [run_record(about, answer="ANSWER: web_search")], split_vote, tmp_path
+    )
+    assert queue[0]["answer"] == "web_search"
