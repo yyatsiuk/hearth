@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-from evals.capability import network
+from evals.capability import capture, network
 from evals.capability.capture import captions
 from evals.capability.capture_video import video_failure
 from evals.capability.network import Network, PoolError, QuotaError, Reject, Rules
@@ -325,3 +325,59 @@ def test_block_a_still_rejects_a_video_request_the_harness_refuses(
     monkeypatch.setattr(source, "_snap", _visible_text)
     with pytest.raises(Reject, match="unsupported video request"):
         source.capture("A1", 1, Candidate(VIDEO, "page"), random.Random(1))
+
+
+# A German video whose only English captions are YouTube's machine translation (tlang=en).
+GERMAN = {
+    "playerCaptionsTracklistRenderer": {
+        "captionTracks": [
+            {
+                "baseUrl": f"https://www.youtube.com/api/timedtext?v={VIDEO_ID}&lang=de&kind=asr",
+                "languageCode": "de",
+                "kind": "asr",
+                "vssId": "a.de",
+            }
+        ],
+        "translationLanguages": [{"languageCode": "en", "languageName": {"simpleText": "English"}}],
+    }
+}
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    slept: list[float] = []
+    monkeypatch.setattr(capture, "_sleep", slept.append, raising=False)
+    return slept
+
+
+def test_a_translated_caption_track_waits_a_minute_after_the_player_reply(
+    tmp_path: Path, youtube: Any, waits: list[float]
+) -> None:
+    # YouTube answers 429 to a translated track fetched right after extraction and serves it
+    # after at least 60 s (yt-dlp issue 13831). A replay reads the cache and does not wait.
+    fake = youtube(player("OK", captions=GERMAN))
+    net = Network(tmp_path, Rules((), frozenset()))
+    assert captions(net, VIDEO)["events"] == [(0.0, "hello")]
+    assert len(waits) == 1 and waits[0] >= 60
+    assert captions(net, VIDEO)["events"] == [(0.0, "hello")]
+    assert len(waits) == 1
+    assert fake.requests.count(("GET", "/api/timedtext")) == 1
+
+
+def test_an_original_english_track_does_not_wait(
+    tmp_path: Path, youtube: Any, waits: list[float]
+) -> None:
+    youtube(player("OK", captions=CAPTIONS))
+    assert captions(Network(tmp_path, Rules((), frozenset())), VIDEO)["events"] == [(0.0, "hello")]
+    assert waits == []
+
+
+@pytest.mark.parametrize(("tracks", "kind"), [(GERMAN, "translated"), (CAPTIONS, "original")])
+def test_a_caption_track_429_says_which_kind_of_track_and_still_pauses(
+    tmp_path: Path, youtube: Any, waits: list[float], tracks: dict[str, Any], kind: str
+) -> None:
+    youtube(player("OK", captions=tracks), (429, ""))
+    net = Network(tmp_path, Rules((), frozenset()))
+    with pytest.raises(network.TooManyRequests, match=f"{kind} caption track answered HTTP 429"):
+        captions(net, VIDEO)
+    assert _cached(tmp_path) == []
