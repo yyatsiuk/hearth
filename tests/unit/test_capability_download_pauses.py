@@ -4,21 +4,36 @@ A 5xx, a timeout or a failed transfer on a candidate's own file paused the draw,
 gave up after twelve resumes, so one file that kept failing halted the whole draw. Each such
 pause is now recorded against the candidate beside the journal; after at least four pauses
 spanning at least 30 minutes the draw rejects the candidate and moves on with the same seed.
+
+A candidate page that answers HTTP 429 is its own failed download too. Its render's 429 was stored
+and replayed at every resume, and a quota pause is never counted, so the scored draw stalled on
+one page for 90 minutes (2026-12-07). A provider's or index's 429 still pauses as a quota.
 """
 
+import json
 import random
 import subprocess
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from contextlib import nullcontext
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.capability import network, sample
+from evals.capability import capture, network, sample
 from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
-from evals.capability.network import DownloadFailed, Network, PoolError, QuotaError, Reject, Rules
-from evals.capability.pools import data_file
-from evals.capability.pools_index import Candidate
+from evals.capability.network import (
+    DownloadFailed,
+    Network,
+    Page,
+    PoolError,
+    QuotaError,
+    Reject,
+    Rules,
+)
+from evals.capability.pools import LiveSource, checked_file, data_file
+from evals.capability.pools_index import Candidate, Index
+from evals.neutral.sample import write_private
 
 from tests.unit.test_capability_stop_replies import Server
 
@@ -63,16 +78,17 @@ def write(row: str, n: int, url: str, evidence: Data, rng: random.Random) -> Dat
 class Driver:
     """Resumes one draw the way the pilot driver does: same seed, journal replayed."""
 
-    def __init__(self, root: Path, source: Files) -> None:
+    def __init__(self, root: Path, source: sample.Source, plan: sample.Plan = PLAN) -> None:
         self.sidecar = root / "draw-pauses.jsonl"
         self.source = source
+        self.plan = plan
         self.journal: list[Data] = []
 
     def resume(self, minutes: float) -> list[Data]:
         clock = lambda: START + timedelta(minutes=minutes)  # noqa: E731
         return sample.draw(
             "pilot",
-            PLAN,
+            self.plan,
             self.source,
             write,
             self.journal.append,
@@ -187,4 +203,160 @@ def test_a_server_error_is_a_download_failure_and_429_is_not(
     offline.setattr(network.subprocess, "run", Server(lambda _url, _n: (429, {}, b"")))
     with pytest.raises(QuotaError) as caught:
         data_file(Network(tmp_path, Rules((), frozenset())), FLAKY, False)
+    assert not isinstance(caught.value, DownloadFailed)
+
+
+BUSY = "https://pages.example/busy"
+CALM = "https://pages.example/calm"
+FACT = "The invented quarry bridge opened in 1931 and spans 412 metres across the old pit."
+RECORD = "https://registry.example/pypi/tiles/json"
+LANDING = "https://docs.example/tiles/"
+
+
+def network_server(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[[str, int], tuple[int, dict[str, str], bytes]],
+) -> Server:
+    server = Server(handler)
+    monkeypatch.setattr(network.subprocess, "run", server)
+    return server
+
+
+def _html(_url: str, _n: int) -> tuple[int, dict[str, str], bytes]:
+    return 200, {"content-type": "text/html"}, b"<html><body><p>plain</p></body></html>"
+
+
+def _chromium(monkeypatch: pytest.MonkeyPatch, busy: set[str]) -> list[str]:
+    """Chromium replaced by a render that answers 429 for the busy pages; never a real browser.
+
+    It stores its manifest as the real render does, so a later read finds the stored reply.
+    """
+    renders: list[str] = []
+
+    async def render(
+        net: Network, url: str, initial: Page, path: Path, proxy: str, fetched: datetime
+    ) -> Data:
+        renders.append(url)
+        status = 429 if url in busy else 200
+        snap = {
+            "url": url,
+            "status": status,
+            "title": "Invented",
+            "heading": "",
+            "text": "Too Many Requests" if status == 429 else FACT,
+            "plain": capture.plain_text(initial.body),
+            "code": [],
+            "links": [],
+        }
+        write_private(path.with_suffix(".json"), json.dumps(snap).encode())
+        return snap
+
+    monkeypatch.setattr(capture, "_render", render)
+    monkeypatch.setattr(capture, "browser_proxy", lambda _rules: nullcontext("http://127.0.0.1:9"))
+    return renders
+
+
+def _source(root: Path) -> LiveSource:
+    return LiveSource(Network(root, Rules((), frozenset())), date(2030, 1, 1), no_manual=True)
+
+
+def test_a_candidate_page_that_keeps_answering_429_is_rejected_after_thirty_minutes(
+    tmp_path: Path, offline: pytest.MonkeyPatch
+) -> None:
+    server = network_server(offline, _html)
+    renders = _chromium(offline, {BUSY})
+    source = _source(tmp_path / "draw")
+    offline.setattr(source, "stream", lambda _family, _rng: iter(map(Candidate, (BUSY, CALM))))
+    driver = Driver(tmp_path, source, {"A2": ("shared",)})
+    driver.pauses(0, 10, 20)
+    tasks = driver.resume(30)
+    first = driver.journal[0]
+    assert (first["decision"], first["reason"], first["source_url"]) == (
+        "rejected",
+        KEPT_FAILING,
+        BUSY,
+    )
+    assert [t["url"] for t in tasks] == [CALM]
+    # Each resume rendered the page again instead of replaying its stored 429.
+    assert renders.count(BUSY) == 4
+    assert server.urls.count(BUSY) == 1  # its plain HTTP 200 is cached and replayed
+    pauses = [json.loads(line) for line in driver.sidecar.read_bytes().splitlines()]
+    assert len(pauses) == 4 and all("HTTP 429" in p["reason"] for p in pauses)
+
+
+@pytest.mark.parametrize("redirected", [False, True])
+def test_a_candidate_pages_own_plain_429_is_its_failed_download(
+    tmp_path: Path, offline: pytest.MonkeyPatch, redirected: bool
+) -> None:
+    # The plain HTTP read made for the render answers 429: the page itself, or a page it
+    # redirects to. That is the candidate's own reply, not a provider's quota.
+    moved = BUSY + "/moved"
+
+    def reply(url: str, _n: int) -> tuple[int, dict[str, str], bytes]:
+        if redirected and url == BUSY:
+            return 301, {"location": moved}, b""
+        return 429, {"retry-after": "120"}, b"Too Many Requests"
+
+    server = network_server(offline, reply)
+    renders = _chromium(offline, set())
+    source = _source(tmp_path)
+    for _ in range(2):  # never cached: each resume asks again
+        with pytest.raises(DownloadFailed, match="HTTP 429") as caught:
+            source._snap(BUSY, False)
+        assert not isinstance(caught.value, QuotaError)
+    assert server.urls.count(moved if redirected else BUSY) == 2
+    assert renders == []
+
+
+def test_a_candidate_pages_exhausted_quota_still_pauses_as_a_quota(
+    tmp_path: Path, offline: pytest.MonkeyPatch
+) -> None:
+    network_server(offline, lambda _url, _n: (403, {"x-ratelimit-remaining": "0"}, b""))
+    _chromium(offline, set())
+    with pytest.raises(QuotaError, match="provider quota exhausted") as caught:
+        _source(tmp_path)._snap(BUSY, False)
+    assert not isinstance(caught.value, DownloadFailed)
+
+
+def test_a_package_record_429_is_a_quota_and_its_landing_page_429_is_a_download(
+    tmp_path: Path, offline: pytest.MonkeyPatch
+) -> None:
+    candidate = Candidate(RECORD, "docs")
+    network_server(offline, lambda _url, _n: (429, {}, b""))
+    _chromium(offline, set())
+    source = _source(tmp_path)
+    with pytest.raises(QuotaError) as quota:
+        source.capture("A1", 1, candidate, random.Random(1))
+    assert not isinstance(quota.value, DownloadFailed)
+    record = {"info": {"project_urls": {"Documentation": LANDING}}}
+
+    def landing_busy(url: str, _n: int) -> tuple[int, dict[str, str], bytes]:
+        if url == RECORD:
+            return 200, {"content-type": "application/json"}, json.dumps(record).encode()
+        return 429, {}, b""
+
+    network_server(offline, landing_busy)
+    with pytest.raises(DownloadFailed, match="HTTP 429"):
+        source.capture("A1", 1, candidate, random.Random(1))
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        lambda index, _net: index.hn(90),
+        lambda index, _net: index.github(),
+        lambda index, _net: index.tranco_list(),
+        lambda index, _net: index._arxiv_window("202612060000", "202612070000"),
+        lambda index, _net: next(index.datasets("csv", random.Random(1))),
+        lambda _index, net: checked_file(net, RECORD, False),
+    ],
+    ids=["hn", "github", "tranco", "arxiv", "ckan", "pypi-record"],
+)
+def test_a_provider_or_index_429_still_pauses_as_a_quota(
+    tmp_path: Path, offline: pytest.MonkeyPatch, ask: Callable[[Index, Network], object]
+) -> None:
+    network_server(offline, lambda _url, _n: (429, {}, b""))
+    net = Network(tmp_path, Rules((), frozenset()))
+    with pytest.raises(QuotaError) as caught:
+        ask(Index(net, datetime(2026, 12, 7, 10, 25, tzinfo=UTC)), net)
     assert not isinstance(caught.value, DownloadFailed)

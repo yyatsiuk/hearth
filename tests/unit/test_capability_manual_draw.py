@@ -11,7 +11,15 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from evals.capability import capture, capture_manual, sample, trial
-from evals.capability.network import Network, Page, PoolError, QuotaError, Reject, Rules
+from evals.capability.network import (
+    DownloadFailed,
+    Network,
+    Page,
+    PoolError,
+    QuotaError,
+    Reject,
+    Rules,
+)
 from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate
 from playwright.async_api import TimeoutError
@@ -114,13 +122,15 @@ def test_unattended_public_render_reason_omits_echoed_url(tmp_path: Path) -> Non
     )
 
 
-def test_unattended_draw_stops_on_rendered_quota(
+def test_unattended_draw_pauses_on_a_rendered_429_as_the_candidates_failed_download(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A quota pause is never counted, so a page that kept answering 429 halted the draw.
     source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2030, 1, 1), no_manual=True)
     monkeypatch.setattr(capture, "webpage", lambda *args, **kw: {"status": 429})
-    with pytest.raises(QuotaError, match="HTTP 429"):
+    with pytest.raises(DownloadFailed, match="HTTP 429") as caught:
         source._snap(SITE, False)
+    assert not isinstance(caught.value, QuotaError)
 
 
 def test_unattended_block_a_document_with_wall_marker_refills(

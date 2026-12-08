@@ -12,12 +12,14 @@ from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
 from evals.capability import capture, capture_manual, overlap, qualify
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.network import (
+    DownloadFailed,
     Network,
     Page,
     PoolError,
     QuotaError,
     Reject,
     Rules,
+    TooManyRequests,
     rate_limited,
 )
 from evals.capability.pools_flags import WORDS, has_adapter
@@ -42,6 +44,10 @@ def host(url: str) -> str:
 
 # Refusals that are the candidate's own property unless the reply reports a rate limit.
 NOT_PUBLIC = frozenset({401, 403, 451})
+
+# A candidate page's own HTTP 429 (its render, or the plain read made for the render), recorded
+# as a pause against the candidate (draw_pauses.py).
+CANDIDATE_429 = "answered HTTP 429; pause and retry with the same seed"
 
 
 def checked_page(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> Page:
@@ -229,12 +235,18 @@ class LiveSource:
     ) -> Data:
         try:
             snap = capture.webpage(self.net, url, refresh=fresh, comparison=comparison)
+        except TooManyRequests as error:
+            # webpage's only plain request is this page and its redirects, so the 429 is the
+            # candidate's own. Another quota reply (an exhausted quota) still pauses the draw.
+            raise DownloadFailed(f"page {CANDIDATE_429}") from error
         except QuotaError:
             raise
         except PoolError as error:
             return self._observe(url, fresh, str(error))
         if snap["status"] == 429:
-            raise QuotaError("HTTP 429; pause before resuming the same draw")
+            # A quota pause is never counted, so a page that kept answering 429 halted the
+            # draw (2026-12-07); its own failed download is rejected after a bounded wait.
+            raise DownloadFailed(f"render {CANDIDATE_429}")
         if not allow_missing and qualify.needs_manual(snap):
             reason = (
                 f"render returned HTTP {snap['status']}"

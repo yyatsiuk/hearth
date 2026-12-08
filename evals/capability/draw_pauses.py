@@ -4,8 +4,11 @@ The journal holds one record per attempt and its replay refuses any other record
 is written to `draw-pauses.jsonl` next to it instead. A 5xx, a timeout or a failed transfer may
 recover, so the draw pauses and resumes with the same seed; a file that keeps failing would
 otherwise halt the whole draw. Once one candidate has paused this way on at least four attempts
-spanning at least 30 minutes, the draw rejects it. Quota, rate-limit, bot-check and vendor pauses
-raise other errors and are never recorded here.
+spanning at least 30 minutes, the draw rejects it. A candidate page whose render answers HTTP 429
+is recorded here too (pools.LiveSource._snap): the 429 is the page's own reply, and a quota pause
+that never counts halted the draw on one such page. Every other quota and rate-limit pause (a
+provider's or index's 429, an exhausted quota), bot checks and vendor pauses raise other errors and
+are never recorded here.
 """
 
 import json
