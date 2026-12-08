@@ -1,6 +1,7 @@
 """Locate hearth processes by their executable, arguments and private data directory."""
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -9,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psutil
+
+logger = logging.getLogger(__name__)
 
 _BROWSER_NAMES = {
     "chrome",
@@ -58,20 +61,49 @@ def identify(process: psutil.Process, custom_executable: Path | None = None) -> 
     return None
 
 
-def find_processes(pattern: str, custom_executable: Path | None = None) -> list[OwnedProcess]:
-    # Filter by UID and argument before opening any PID. Never read a process environment.
+def _pgrep(pattern: str) -> list[int] | None:
+    """PIDs of this user's processes whose arguments match, or None if pgrep cannot list."""
     result = subprocess.run(  # noqa: S603
         ["/usr/bin/pgrep", "-U", str(os.getuid()), "-f", "--", pattern],
         capture_output=True,
         timeout=5,
         check=False,
     )
-    if result.returncode not in (0, 1):
-        raise OSError(f"pgrep failed with status {result.returncode}")
+    if result.returncode in (0, 1):
+        return [int(pid) for pid in result.stdout.split()]
+    # pgrep asks sysmond for the process list. A daemon that outlived its login session
+    # cannot reach it ("sysmond service not found", status 3), yet must still find its
+    # browsers to stop cleanly for its replacement (hearth.daemon.login_session).
+    logger.warning(
+        {"operation": "diagnostic", "event": "pgrep_failed", "reason": result.returncode}
+    )
+    return None
+
+
+def _matching(pattern: str) -> list[int]:
+    """The same selection as pgrep -U -f, read from the kernel through psutil."""
+    expression = re.compile(pattern)
     found = []
-    for pid in result.stdout.split():
+    for process in psutil.process_iter():
         try:
-            process = psutil.Process(int(pid))
+            if process.uids().real == os.getuid() and expression.search(
+                " ".join(process.cmdline())
+            ):
+                found.append(process.pid)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    return found
+
+
+def find_processes(pattern: str, custom_executable: Path | None = None) -> list[OwnedProcess]:
+    # Filter by UID and argument before opening any PID. Never read a process environment.
+    pids = _pgrep(pattern)
+    if pids is None:
+        pids = _matching(pattern)
+    found = []
+    for pid in pids:
+        try:
+            process = psutil.Process(pid)
             if process.uids().real == os.getuid() and (
                 match := identify(process, custom_executable)
             ):

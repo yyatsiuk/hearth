@@ -31,6 +31,7 @@ from hearth.daemon.evidence_answer import register as register_evidence_answer
 from hearth.daemon.jobs import JobFailed, Jobs
 from hearth.daemon.legacy_notice import LegacyNotices
 from hearth.daemon.logging import configure_logging, log_request
+from hearth.daemon.login_session import ENDED, HEADER, SessionWatch
 from hearth.daemon.replies import register as register_replies
 from hearth.daemon.scrape_call import Reads
 from hearth.daemon.search_sources import SearchSources
@@ -135,6 +136,7 @@ class Service:
         self.unwinding_reads: set[asyncio.Task[object]] = set()
         self.last_used = time.monotonic()
         self.active_requests = 0
+        self.login_session = SessionWatch()
 
     async def close(self) -> None:
         async with AsyncExitStack() as resources:
@@ -300,7 +302,9 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     @app.get("/v1/health")
-    async def health() -> Health:
+    async def health(response: Response) -> Health:
+        if await service.login_session.ended():
+            response.headers[HEADER] = ENDED
         return await service.health(identity)
 
     @app.get("/v1/github/auth")
@@ -363,6 +367,7 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
             ),
             installed_build=await asyncio.to_thread(build_id),
             policy_error=service.gate.policy_error,
+            login_session_ended=await service.login_session.ended(),
         )
         if reason is None:
             # A client with older code than this daemon: it would start a daemon it
