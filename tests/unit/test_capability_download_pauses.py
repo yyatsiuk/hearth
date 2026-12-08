@@ -256,8 +256,8 @@ def _chromium(monkeypatch: pytest.MonkeyPatch, busy: set[str]) -> list[str]:
     return renders
 
 
-def _source(root: Path) -> LiveSource:
-    return LiveSource(Network(root, Rules((), frozenset())), date(2030, 1, 1), no_manual=True)
+def _source(root: Path, *, no_manual: bool = True) -> LiveSource:
+    return LiveSource(Network(root, Rules((), frozenset())), date(2030, 1, 1), no_manual=no_manual)
 
 
 def test_a_candidate_page_that_keeps_answering_429_is_rejected_after_thirty_minutes(
@@ -315,6 +315,71 @@ def test_a_candidate_pages_exhausted_quota_still_pauses_as_a_quota(
     _chromium(offline, set())
     with pytest.raises(QuotaError, match="provider quota exhausted") as caught:
         _source(tmp_path)._snap(BUSY, False)
+    assert not isinstance(caught.value, DownloadFailed)
+
+
+def test_a_block_a_page_whose_first_plain_read_keeps_answering_429_is_rejected(
+    tmp_path: Path, offline: pytest.MonkeyPatch
+) -> None:
+    # The sampler's first plain read of the page answers 429, before any render. It pauses and
+    # counts like the render's 429; it is never sent to a person as a manual observation.
+    server = network_server(
+        offline, lambda url, n: (429, {}, b"") if url == BUSY else _html(url, n)
+    )
+    renders = _chromium(offline, set())
+    root = tmp_path / "draw"
+    source = _source(root, no_manual=False)
+    offline.setattr(source, "stream", lambda _family, _rng: iter(map(Candidate, (BUSY, CALM))))
+    driver = Driver(tmp_path, source, {"A1": ("docs",)})
+    driver.pauses(0, 10, 20)
+    tasks = driver.resume(30)
+    first = driver.journal[0]
+    assert (first["decision"], first["reason"], first["source_url"]) == (
+        "rejected",
+        KEPT_FAILING,
+        BUSY,
+    )
+    assert [t["url"] for t in tasks] == [CALM]
+    assert server.urls.count(BUSY) == 4  # never cached: each resume asks again
+    assert BUSY not in renders and not (root / "manual").exists()
+    pauses = [json.loads(line) for line in driver.sidecar.read_bytes().splitlines()]
+    assert [p["reason"] for p in pauses] == [
+        "page answered HTTP 429; pause and retry with the same seed"
+    ] * 4
+
+
+def test_a_c2_missing_page_whose_plain_read_answers_429_is_a_failed_download(
+    tmp_path: Path, offline: pytest.MonkeyPatch
+) -> None:
+    # The original page renders; the invented missing address beside it answers 429.
+    network_server(offline, lambda url, n: _html(url, n) if url == BUSY else (429, {}, b""))
+    renders = _chromium(offline, set())
+    source = _source(tmp_path)
+    with pytest.raises(DownloadFailed, match="HTTP 429") as caught:
+        source.capture("C2", 1, Candidate(BUSY), random.Random(1))
+    assert not isinstance(caught.value, QuotaError)
+    assert renders == [BUSY]
+
+
+@pytest.mark.parametrize(
+    ("reply", "outcome", "message"),
+    [
+        ((503, {}, b""), Reject, "manual observation unavailable: HTTP 503"),
+        ((403, {"retry-after": "60"}, b""), QuotaError, "provider quota exhausted"),
+    ],
+    ids=["5xx-goes-to-a-person", "exhausted-quota-pauses"],
+)
+def test_a_block_a_first_plain_read_keeps_its_other_failures(
+    tmp_path: Path,
+    offline: pytest.MonkeyPatch,
+    reply: tuple[int, dict[str, str], bytes],
+    outcome: type[Exception],
+    message: str,
+) -> None:
+    network_server(offline, lambda _url, _n: reply)
+    _chromium(offline, set())
+    with pytest.raises(outcome, match=message) as caught:
+        _source(tmp_path).capture("A1", 1, Candidate(BUSY), random.Random(1))
     assert not isinstance(caught.value, DownloadFailed)
 
 

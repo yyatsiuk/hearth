@@ -45,8 +45,8 @@ def host(url: str) -> str:
 # Refusals that are the candidate's own property unless the reply reports a rate limit.
 NOT_PUBLIC = frozenset({401, 403, 451})
 
-# A candidate page's own HTTP 429 (its render, or the plain read made for the render), recorded
-# as a pause against the candidate (draw_pauses.py).
+# A candidate page's own HTTP 429, from its render or its own plain read, recorded as a pause
+# against the candidate (draw_pauses.py). A provider's or index's 429 stays a quota pause.
 CANDIDATE_429 = "answered HTTP 429; pause and retry with the same seed"
 
 
@@ -284,7 +284,10 @@ class LiveSource:
             headers, rows = capture.table(blob, c.kind)
             return qualify.data_file(headers, rows, url, rng, recipe)
         if row == "C2":
-            page = self.net.get(url, cache=not fresh)
+            try:
+                page = self.net.get(url, cache=not fresh)
+            except TooManyRequests as error:
+                raise DownloadFailed(f"page {CANDIDATE_429}") from error
             snap = self._snap(url, fresh, allow_missing=True)
             snap["plain_missing"] = bool(
                 re.search(r"not found|\b404\b|\b410\b", snap["plain"][:600], re.I)
@@ -308,6 +311,9 @@ class LiveSource:
             return self._pdf(url, n, rng, recipe, fresh)
         try:
             page = self.net.get(url, cache=not fresh, browser_ua=row == "B1")
+        except TooManyRequests as error:
+            # The page's own 429 counts against it in every row, before Block A's manual branch.
+            raise DownloadFailed(f"page {CANDIDATE_429}") from error
         except (Reject, PoolError) as error:
             if (
                 row not in {"A1", "A2"}
