@@ -7,6 +7,7 @@ import math
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, nullcontext
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
@@ -28,6 +29,9 @@ from hearth.reading.request_budget import RequestBudget, current_budget, network
 
 logger = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+# A PDF is billed per parsed page: a 29-page file cost 29 credits against a 1-credit
+# reservation (2026-12-08), so the cap did not hold. A read may spend up to a tenth of the cap.
+_PDF_SHARE_OF_CAP = 10
 
 
 class _Boundary(BaseModel):
@@ -51,6 +55,9 @@ class _Metadata(_Boundary):
     url: str | None = Field(default=None, max_length=8192)
     title: str | None = Field(default=None, max_length=4000)
     statusCode: int | None = Field(default=None, ge=100, le=599)
+    # Page counts only label the reply; an unexpected type must not discard a paid read.
+    numPages: object = None
+    totalPages: object = None
 
 
 class _Data(_Boundary):
@@ -79,6 +86,43 @@ class _CreditRefused(PermissionError):
     """Accounting changed while this request was queued."""
 
 
+def _names_pdf(document: Document) -> bool:
+    return any(
+        urlsplit(url).path.casefold().endswith(".pdf") for url in (document.url, document.final_url)
+    )
+
+
+def page_bound(document: Document, cap: int) -> int:
+    """The PDF pages a request may be charged for, which is also its reservation."""
+    # Any URL can serve a PDF; one that does not name a file keeps the one-credit reservation.
+    return max(1, cap // _PDF_SHARE_OF_CAP) if _names_pdf(document) else 1
+
+
+def _cap_refusal(pages: int) -> str:
+    if pages == 1:
+        return "credit cap reached or credit accounting unavailable."
+    return (
+        f"credit cap reached: a PDF read can cost up to {pages} credits ({pages} pages), "
+        "more than this month has left, or credit accounting is unavailable."
+    )
+
+
+def _count(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value <= 1_000_000 else None
+
+
+def _page_note(metadata: _Metadata, pages: int, pdf: bool) -> tuple[str, ...]:
+    read, total = _count(metadata.numPages), _count(metadata.totalPages)
+    if read is not None and total is not None and total > read:
+        return (
+            f"Firecrawl read {read} of {total} PDF pages; requests are capped at {pages} "
+            "pages to bound credits.",
+        )
+    if pdf:
+        return (f"Firecrawl read the PDF's text layer only, at most {pages} pages.",)
+    return ()
+
+
 def _reported_credits(body: bytes) -> int | None:
     try:
         parsed = _ChargeEnvelope.model_validate_json(body)
@@ -104,7 +148,7 @@ def _failed(document: Document, reason: str) -> Document:
 
 
 def _recovered(
-    original: Document, status: int, body: bytes, credits: int | None, key: SecretStr
+    original: Document, status: int, body: bytes, credits: int | None, key: SecretStr, pages: int
 ) -> Document:
     if credits is None:
         return _failed(original, "valid credit usage was not reported.")
@@ -150,7 +194,11 @@ def _recovered(
         requested_url=original.url,
     )
     markdown = data.markdown if verdict.status == "ok" else ""
-    warnings = (*original.diagnostics.warnings, *verdict.warnings)
+    warnings = (
+        *original.diagnostics.warnings,
+        *verdict.warnings,
+        *_page_note(metadata, pages, _names_pdf(original)),
+    )
     if verdict.status != "ok":
         warnings += (
             f"Firecrawl fallback returned {verdict.status}; reported credits were recorded.",
@@ -254,11 +302,11 @@ class FirecrawlClient:
         key = await load_api_key(self.settings.credentials)
         if key is None:
             return _failed(document, "credentials are unavailable; no request sent.")
-        budget = current_budget.get()
-        with budget.queued() if budget else nullcontext():
-            reservation = await self.ledger.reserve(self.settings.monthly_credit_cap)
+        pages = page_bound(document, self.settings.monthly_credit_cap)
+        reservation = await self._reserve(pages)
         if reservation is None:
-            return _failed(document, "credit cap reached or credit accounting unavailable.")
+            return _failed(document, _cap_refusal(pages))
+        budget = current_budget.get()
         reported: int | None = 0  # Policy refusal/cancellation before dispatch has known zero cost.
         result = document
         sent = False
@@ -289,13 +337,13 @@ class FirecrawlClient:
                     document.final_url, key, timeout_s, admit, sending, reservation
                 )
                 reported = _reported_credits(body)
-                result = _recovered(document, status, body, reported, key)
+                result = _recovered(document, status, body, reported, key, pages)
         except _PolicyRefused:
             reported, sent = 0, False
             result = _failed(document, "policy refused the request after pacing.")
         except _CreditRefused:
             reported, sent = 0, False
-            result = _failed(document, "credit cap reached or credit accounting unavailable.")
+            result = _failed(document, _cap_refusal(pages))
         except CreditLedgerError:
             result = _failed(
                 document,
@@ -338,6 +386,11 @@ class FirecrawlClient:
                 )
             }
         )
+
+    async def _reserve(self, pages: int) -> CreditReservation | None:
+        budget = current_budget.get()
+        with budget.queued() if budget else nullcontext():
+            return await self.ledger.reserve(self.settings.monthly_credit_cap, credits=pages)
 
     async def _reconcile(
         self,
@@ -478,6 +531,12 @@ class FirecrawlClient:
                     "formats": ["markdown"],
                     "onlyMainContent": True,
                     "storeInCache": False,
+                    # The reservation covers one credit a page. Text extraction only: the
+                    # default parser turned a report's charts into tables of guessed values.
+                    "parsers": [
+                        {"type": "pdf", "mode": "fast", "maxPages": authorized.credits},
+                        "image",
+                    ],
                 },
                 headers={
                     "Authorization": "Bearer " + key.get_secret_value(),
