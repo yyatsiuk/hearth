@@ -14,6 +14,7 @@ import time
 from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import BinaryIO, Literal
 
@@ -24,7 +25,7 @@ from hearth import __version__
 from hearth.config import PolicyIdentity, Settings
 from hearth.config.child import child_context
 from hearth.config.private_files import private_file_opener
-from hearth.daemon import shutdown_receipt, sockets, stale
+from hearth.daemon import login_session, shutdown_receipt, sockets, stale
 from hearth.daemon.build import LOADED_BUILD, build_id
 from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity
 from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
@@ -34,6 +35,10 @@ from hearth.tools.requests import Health
 from hearth.tools.service_errors import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
 
 logger = logging.getLogger(__name__)
+
+# Whether the daemon that last answered health in this task outlived its login session. It
+# travels in a header beside the reply, because clients reject unknown health fields.
+_daemon_session_ended: ContextVar[bool] = ContextVar("daemon_session_ended", default=False)
 
 
 class DaemonBusy(DaemonUnavailable):
@@ -55,6 +60,7 @@ def lifecycle_action(
     expected_version: str,
     expected_policy: tuple[PolicyIdentity, ...] = (),
     expected_policy_hash: str = "",
+    outlived_session: bool = False,
 ) -> Literal["connect", "start", "replace", "remove_stale"]:
     if health is not None:
         return (
@@ -63,6 +69,7 @@ def lifecycle_action(
             and health.policy_identity == expected_policy
             and health.policy_hash == expected_policy_hash
             and health.policy_error is None
+            and not outlived_session
             else "replace"
         )
     return "remove_stale" if socket_exists else "start"
@@ -76,6 +83,7 @@ async def probe_health(socket: Path | None = None) -> Health | None:
                 if health := await probe_health(address):
                     return health
         return health
+    _daemon_session_ended.set(False)
     transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(socket), verify=False))
     async with httpx.AsyncClient(
         transport=transport, base_url="http://hearth", timeout=1
@@ -83,7 +91,11 @@ async def probe_health(socket: Path | None = None) -> Health | None:
         try:
             response = await client.get("/v1/health")
             response.raise_for_status()
-            return Health.model_validate(response.json())
+            health = Health.model_validate(response.json())
+            _daemon_session_ended.set(
+                response.headers.get(login_session.HEADER) == login_session.ENDED
+            )
+            return health
         except httpx.ReadTimeout as exc:
             raise DaemonBusy("Daemon health check connected; listener is busy") from exc
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
@@ -92,6 +104,17 @@ async def probe_health(socket: Path | None = None) -> Health | None:
             raise DaemonUnavailable(
                 f"Daemon health check failed ({type(exc).__name__}); socket left intact"
             ) from exc
+
+
+async def _outlived(health: Health | None) -> bool:
+    """Whether the daemon that just answered outlived its login session and this client did not.
+
+    A replacement inherits this client's session, so only a client in a live session can
+    start one that reaches Chrome; any other client keeps the daemon it found.
+    """
+    return (
+        health is not None and _daemon_session_ended.get() and await login_session.ended() is False
+    )
 
 
 def _no_listener(error: BaseException) -> bool:
@@ -373,7 +396,13 @@ async def _ensure_running(
         if (
             health is not None
             and lifecycle_action(
-                True, health, expected, __version__, expected_policy, expected_policy_hash
+                True,
+                health,
+                expected,
+                __version__,
+                expected_policy,
+                expected_policy_hash,
+                await _outlived(health),
             )
             == "connect"
         ):
@@ -387,6 +416,7 @@ async def _ensure_running(
                 __version__,
                 expected_policy,
                 expected_policy_hash,
+                await _outlived(health),
             )
             if action == "connect":
                 assert health is not None
