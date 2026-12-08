@@ -109,6 +109,17 @@ async def test_pdf_read_names_its_page_bound_and_reserves_it(tmp_path: Path) -> 
     assert (await credits.usage()).used == 20
 
 
+async def test_unexpected_page_counts_do_not_discard_a_paid_read(tmp_path: Path) -> None:
+    credits = ledger(tmp_path)
+    reply = response(credits=2)
+    reply["data"]["metadata"].update({"numPages": "2", "totalPages": None})
+    with fake_firecrawl(Reply(reply)) as fake:
+        async with FirecrawlClient(settings(fake.url), credits) as client:
+            result = await client.recover(blocked_pdf())
+    assert result.ok and result.markdown
+    assert any("text layer only, at most 20 pages" in w for w in result.diagnostics.warnings)
+
+
 async def test_pdf_read_that_cannot_fit_its_page_bound_is_never_sent(tmp_path: Path) -> None:
     credits = ledger(tmp_path)
     await spend(credits, 185)

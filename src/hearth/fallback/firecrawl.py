@@ -55,8 +55,9 @@ class _Metadata(_Boundary):
     url: str | None = Field(default=None, max_length=8192)
     title: str | None = Field(default=None, max_length=4000)
     statusCode: int | None = Field(default=None, ge=100, le=599)
-    numPages: int | None = Field(default=None, ge=0, le=1_000_000)
-    totalPages: int | None = Field(default=None, ge=0, le=1_000_000)
+    # Page counts only label the reply; an unexpected type must not discard a paid read.
+    numPages: object = None
+    totalPages: object = None
 
 
 class _Data(_Boundary):
@@ -106,8 +107,12 @@ def _cap_refusal(pages: int) -> str:
     )
 
 
+def _count(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value <= 1_000_000 else None
+
+
 def _page_note(metadata: _Metadata, pages: int, pdf: bool) -> tuple[str, ...]:
-    read, total = metadata.numPages, metadata.totalPages
+    read, total = _count(metadata.numPages), _count(metadata.totalPages)
     if read is not None and total is not None and total > read:
         return (
             f"Firecrawl read {read} of {total} PDF pages; requests are capped at {pages} "
