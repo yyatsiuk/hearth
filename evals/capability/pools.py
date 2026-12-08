@@ -12,12 +12,14 @@ from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
 from evals.capability import capture, capture_manual, overlap, qualify
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.network import (
+    DownloadFailed,
     Network,
     Page,
     PoolError,
     QuotaError,
     Reject,
     Rules,
+    TooManyRequests,
     rate_limited,
 )
 from evals.capability.pools_flags import WORDS, has_adapter
@@ -42,6 +44,10 @@ def host(url: str) -> str:
 
 # Refusals that are the candidate's own property unless the reply reports a rate limit.
 NOT_PUBLIC = frozenset({401, 403, 451})
+
+# A candidate page's own HTTP 429, from its render or its own plain read, recorded as a pause
+# against the candidate (draw_pauses.py). A provider's or index's 429 stays a quota pause.
+CANDIDATE_429 = "answered HTTP 429; pause and retry with the same seed"
 
 
 def checked_page(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> Page:
@@ -229,12 +235,18 @@ class LiveSource:
     ) -> Data:
         try:
             snap = capture.webpage(self.net, url, refresh=fresh, comparison=comparison)
+        except TooManyRequests as error:
+            # webpage's only plain request is this page and its redirects, so the 429 is the
+            # candidate's own. Another quota reply (an exhausted quota) still pauses the draw.
+            raise DownloadFailed(f"page {CANDIDATE_429}") from error
         except QuotaError:
             raise
         except PoolError as error:
             return self._observe(url, fresh, str(error))
         if snap["status"] == 429:
-            raise QuotaError("HTTP 429; pause before resuming the same draw")
+            # A quota pause is never counted, so a page that kept answering 429 halted the
+            # draw (2026-12-07); its own failed download is rejected after a bounded wait.
+            raise DownloadFailed(f"render {CANDIDATE_429}")
         if not allow_missing and qualify.needs_manual(snap):
             reason = (
                 f"render returned HTTP {snap['status']}"
@@ -272,7 +284,10 @@ class LiveSource:
             headers, rows = capture.table(blob, c.kind)
             return qualify.data_file(headers, rows, url, rng, recipe)
         if row == "C2":
-            page = self.net.get(url, cache=not fresh)
+            try:
+                page = self.net.get(url, cache=not fresh)
+            except TooManyRequests as error:
+                raise DownloadFailed(f"page {CANDIDATE_429}") from error
             snap = self._snap(url, fresh, allow_missing=True)
             snap["plain_missing"] = bool(
                 re.search(r"not found|\b404\b|\b410\b", snap["plain"][:600], re.I)
@@ -296,6 +311,9 @@ class LiveSource:
             return self._pdf(url, n, rng, recipe, fresh)
         try:
             page = self.net.get(url, cache=not fresh, browser_ua=row == "B1")
+        except TooManyRequests as error:
+            # The page's own 429 counts against it in every row, before Block A's manual branch.
+            raise DownloadFailed(f"page {CANDIDATE_429}") from error
         except (Reject, PoolError) as error:
             if (
                 row not in {"A1", "A2"}

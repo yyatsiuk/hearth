@@ -66,12 +66,16 @@ def webpage(
     if refresh:
         path = net.root / "refreshed" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f") / path.name
     manifest = path.with_suffix(".json")
-    if not refresh and manifest.exists():
-        result: dict[str, Any] = json.loads(manifest.read_bytes())
-        net.rules.check(result["url"])
-        stamp = result.pop(FETCHED_AT, None)
+    stored: dict[str, Any] | None = (
+        json.loads(manifest.read_bytes()) if not refresh and manifest.exists() else None
+    )
+    # A stored 429 is a pause, not the page: replaying it stalled every resume of the scored
+    # draw on one page (2026-12-07), so the page is rendered again under the same key.
+    if stored is not None and stored.get("status") != 429:
+        net.rules.check(stored["url"])
+        stamp = stored.pop(FETCHED_AT, None)
         net.saw(datetime.fromisoformat(stamp) if stamp else modified(manifest))
-        return result
+        return stored
     initial = comparison or net.get(url, cache=not refresh)
     fetched = net.clock()
     with browser_proxy(net.rules) as proxy:

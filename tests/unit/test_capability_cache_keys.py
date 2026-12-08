@@ -7,7 +7,10 @@ reply into a live request, so these digests are the values the cache uses today.
 
 import json
 from collections.abc import Callable
+from contextlib import nullcontext
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from evals.capability import capture, network
@@ -82,3 +85,36 @@ def test_a_rendered_page_keeps_its_cache_key(
     comparison = Page(PAGE, 200, {}, b"") if folder == "browser-ua-rendered" else None
     assert capture.webpage(net, PAGE, comparison=comparison) == snap
     assert server.urls == []
+
+
+@pytest.mark.parametrize("folder", ["rendered", "browser-ua-rendered"])
+def test_a_stored_429_render_is_never_replayed(
+    tmp_path: Path,
+    serve: Callable[[Handler], Server],
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+) -> None:
+    # Every resume of the scored draw replayed one page's stored 429 render without a request,
+    # so waiting could never help (2026-12-07). The page is rendered again under the same key.
+    serve(_reply)
+    manifest = tmp_path / folder / (PAGE_KEY + ".json")
+    manifest.parent.mkdir(parents=True)
+    limited = {"url": PAGE, "status": 429, "title": "Too Many Requests", "text": "", "plain": ""}
+    manifest.write_text(json.dumps(limited))
+    renders: list[str] = []
+
+    async def render(
+        net: Network, url: str, initial: Page, path: Path, proxy: str, fetched: datetime
+    ) -> dict[str, Any]:
+        renders.append(path.name)
+        snap = {"url": url, "status": 200, "title": "Invented", "text": "invented", "plain": ""}
+        path.with_suffix(".json").write_text(json.dumps(snap))
+        return snap
+
+    monkeypatch.setattr(capture, "_render", render)
+    monkeypatch.setattr(capture, "browser_proxy", lambda _rules: nullcontext("http://127.0.0.1:9"))
+    net = Network(tmp_path, Rules((), frozenset()))
+    comparison = Page(PAGE, 200, {}, b"") if folder == "browser-ua-rendered" else None
+    for _ in range(2):  # the second read replays the new render
+        assert capture.webpage(net, PAGE, comparison=comparison)["status"] == 200
+    assert renders == [PAGE_KEY]

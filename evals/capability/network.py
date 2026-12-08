@@ -54,6 +54,11 @@ class QuotaError(PoolError):
     """The request host asked the run to pause."""
 
 
+class TooManyRequests(QuotaError):
+    """The host answered HTTP 429. A provider or index reply pauses the draw as a quota; a
+    candidate page's own 429 counts as its failed download (pools.LiveSource._snap)."""
+
+
 class DownloadFailed(PoolError):
     """A transfer failed, timed out or met a server error. It may recover, so the draw pauses;
     a candidate whose own download keeps failing is rejected after a bounded wait (sample.py)."""
@@ -502,7 +507,7 @@ class Network:
                 raise DownloadFailed("HTTP transfer failed; pause and retry with the same seed")
             status = int(proc.stdout)
             if status == 429:
-                raise QuotaError("HTTP 429; pause before resuming the same draw")
+                raise TooManyRequests("HTTP 429; pause before resuming the same draw")
             if status >= 500:
                 raise DownloadFailed(f"HTTP {status}; pause and retry with the same seed")
             headers = {
