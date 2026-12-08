@@ -344,6 +344,11 @@ class Network:
         self.saw(fetched_at(record, meta))
         return Page(url, record[0], record[1], body)
 
+    def has(self, url: str) -> bool:
+        """Whether a plain get of url would replay a cached reply instead of fetching it."""
+        path = self.root / "http" / hashlib.sha256(url.encode()).hexdigest()
+        return path.with_suffix(".json").is_file()
+
     def get(
         self,
         url: str,

@@ -8,16 +8,25 @@ import io
 import json
 import os
 import re
+import time
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from evals.capability.capture_routes import Routes
 from evals.capability.capture_video import video_failure
-from evals.capability.network import Network, Page, PoolError, Reject, RenderFailed, modified
+from evals.capability.network import (
+    Network,
+    Page,
+    PoolError,
+    Reject,
+    RenderFailed,
+    TooManyRequests,
+    modified,
+)
 from evals.capability.network_browser import browser_proxy
 from evals.neutral.sample import write_private
 from lxml import etree, html
@@ -306,8 +315,25 @@ def _english_captions(net: Network, info: dict[str, Any], refresh: bool) -> dict
     raise Reject("no English captions")
 
 
+# YouTube answers HTTP 429 to a machine-translated caption track (one with tlang) requested soon
+# after the player reply, and serves it after a wait of at least 60 s; original tracks are not
+# affected (yt-dlp maintainer, issue 13831, 2025-11-23 and 2026-01-06). The wait changes when such
+# a track is read, never which video is kept, and a replay reads the cache without waiting.
+TRANSLATED_TRACK_WAIT_S = 65.0
+_sleep = time.sleep
+
+
 def _caption_track(net: Network, url: str, refresh: bool) -> dict[str, Any]:
-    page = net.get(url, cache=not refresh)
+    translated = "tlang" in parse_qs(urlsplit(url).query)
+    if translated and (refresh or not net.has(url)):
+        _sleep(TRANSLATED_TRACK_WAIT_S)
+    try:
+        page = net.get(url, cache=not refresh)
+    except TooManyRequests as error:
+        kind = "translated" if translated else "original"
+        raise TooManyRequests(
+            f"{kind} caption track answered HTTP 429; pause before resuming the same draw"
+        ) from error
     try:
         data = page.json() if page.status == 200 else None
     except ValueError:
