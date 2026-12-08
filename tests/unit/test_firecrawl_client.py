@@ -14,6 +14,7 @@ import pytest
 from hearth.config import PolicySettings, Settings
 from hearth.fallback.credits import CreditLedger
 from hearth.fallback.firecrawl import FirecrawlClient
+from hearth.models import Document
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.ports import DispatchLease
@@ -58,6 +59,7 @@ async def test_success_uses_exact_scrape_contract_and_records_actual_charge(tmp_
             "formats": ["markdown"],
             "onlyMainContent": True,
             "storeInCache": False,
+            "parsers": [{"type": "pdf", "mode": "fast", "maxPages": 1}, "image"],
         }
         usage = await credits.usage()
         assert usage.used == 3 and usage.reserved == 0 and usage.uncertain == 0
@@ -76,6 +78,57 @@ async def test_charged_failures_count_as_attempts_without_recoveries(tmp_path: P
         assert len(fake.requests) == 2
     usage = await credits.usage()
     assert (usage.measured_calls, usage.recovered, usage.measured_credits) == (2, 0, 5)
+
+
+PDF_URL = "https://example.com/reports/annual.pdf"
+
+
+def blocked_pdf() -> Document:
+    return blocked().model_copy(update={"url": PDF_URL, "final_url": PDF_URL})
+
+
+async def spend(credits: CreditLedger, amount: int) -> None:
+    reservation = await credits.reserve(200, credits=amount)
+    assert reservation is not None
+    await credits.finish(reservation, amount)
+
+
+async def test_pdf_read_names_its_page_bound_and_reserves_it(tmp_path: Path) -> None:
+    # A 29-page PDF was charged 29 credits against a 1-credit reservation (2026-12-08), so
+    # the monthly cap did not hold. The request now bounds the pages it can be charged for.
+    credits = ledger(tmp_path)
+    reply = response(credits=20)
+    reply["data"]["metadata"].update({"numPages": 20, "totalPages": 29})
+    with fake_firecrawl(Reply(reply)) as fake:
+        async with FirecrawlClient(settings(fake.url), credits) as client:
+            result = await client.recover(blocked_pdf())
+        body = json.loads(fake.requests[0].body)
+    assert body["parsers"] == [{"type": "pdf", "mode": "fast", "maxPages": 20}, "image"]
+    assert result.ok and result.tier == "fallback"
+    assert any("20 of 29 PDF pages" in warning for warning in result.diagnostics.warnings)
+    assert (await credits.usage()).used == 20
+
+
+async def test_pdf_read_that_cannot_fit_its_page_bound_is_never_sent(tmp_path: Path) -> None:
+    credits = ledger(tmp_path)
+    await spend(credits, 185)
+    with fake_firecrawl(Reply(response(credits=1))) as fake:
+        async with FirecrawlClient(settings(fake.url), credits) as client:
+            refused = await client.recover(blocked_pdf())
+            assert refused.status == "blocked" and not fake.requests
+            assert "20 credits" in render_document(refused)
+            assert (await client.recover(blocked())).ok  # one page still fits
+        assert len(fake.requests) == 1
+    assert (await credits.usage()).used == 186
+
+
+async def test_page_bound_is_a_tenth_of_a_small_cap(tmp_path: Path) -> None:
+    credits = ledger(tmp_path)
+    with fake_firecrawl(Reply(response(credits=3))) as fake:
+        async with FirecrawlClient(settings(fake.url, cap=30), credits) as client:
+            assert (await client.recover(blocked_pdf())).ok
+        body = json.loads(fake.requests[0].body)
+    assert body["parsers"][0]["maxPages"] == 3
 
 
 @pytest.mark.parametrize(

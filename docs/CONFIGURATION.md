@@ -770,8 +770,11 @@ Credentials are references, never inline values: `firecrawl-cli` reads `apiKey` 
 Firecrawl CLI's credentials file (`~/Library/Application Support/firecrawl-cli/credentials.json`),
 `env:NAME` reads an environment variable, and `keychain:SERVICE` reads a macOS
 generic-password item. Keys never reach documents, cache, logs or diagnostics. The request
-body contains only `url`, `formats=["markdown"]`, `onlyMainContent=true` and
-`storeInCache=false`. `api_url` (default `https://api.firecrawl.dev/v2/scrape`) can point at a self-hosted HTTPS endpoint, or at an HTTP one on a loopback address.
+body contains only `url`, `formats=["markdown"]`, `onlyMainContent=true`,
+`storeInCache=false` and a PDF page bound. Firecrawl bills a PDF per page, so a read of a URL
+ending in `.pdf` asks for at most a tenth of `monthly_credit_cap` in pages (20 of 200) from
+the PDF's text layer and reserves that many credits; any other URL reserves one credit and
+reads at most one PDF page. `api_url` (default `https://api.firecrawl.dev/v2/scrape`) can point at a self-hosted HTTPS endpoint, or at an HTTP one on a loopback address.
 
 Paid calls are spaced at least 7.5 seconds apart. The cache database records each call's
 reported `metadata.creditsUsed` by UTC month, including charges on unsuccessful responses.

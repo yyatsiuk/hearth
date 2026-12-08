@@ -184,6 +184,38 @@ class FakeFirecrawl:
             self.active -= 1
 
 
+_SCRAPE_FIELDS = {"url", "formats", "onlyMainContent", "storeInCache", "parsers"}
+_PDF_FIELDS = {"type", "mode", "maxPages"}
+
+
+def _valid_parser(parser: object) -> bool:
+    # The documented v2 shapes: "pdf", "image" or {"type": "pdf", "mode": ..., "maxPages": n}.
+    if parser in ("pdf", "image"):
+        return True
+    if not isinstance(parser, dict) or parser.get("type") != "pdf" or set(parser) - _PDF_FIELDS:
+        return False
+    pages = parser.get("maxPages", 1)
+    return parser.get("mode", "auto") in {"fast", "auto", "ocr"} and (
+        type(pages) is int and pages > 0
+    )
+
+
+def valid_scrape_body(body: bytes) -> bool:
+    try:
+        request = json.loads(body)
+    except ValueError:
+        return False
+    parsers = request.get("parsers", ["pdf", "image"]) if isinstance(request, dict) else None
+    return (
+        isinstance(request, dict)
+        and not set(request) - _SCRAPE_FIELDS
+        and isinstance(request.get("url"), str)
+        and request.get("formats") == ["markdown"]
+        and isinstance(parsers, list)
+        and all(_valid_parser(parser) for parser in parsers)
+    )
+
+
 def _handler(fake: FakeFirecrawl) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -211,6 +243,8 @@ def _handler(fake: FakeFirecrawl) -> type[BaseHTTPRequestHandler]:
                 self.headers.get("Authorization"),
             )
             reply = fake.reply(request)
+            if not valid_scrape_body(request.body):
+                reply = Reply({"success": False, "error": "Bad Request"}, 400)
             try:
                 if reply.disconnect:
                     self.close_connection = True

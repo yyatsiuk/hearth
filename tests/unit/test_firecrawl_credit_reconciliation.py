@@ -28,7 +28,9 @@ async def test_default_provider_engines_recover_a_blocked_page(tmp_path: Path) -
         def receive(request: RecordedRequest) -> Reply:
             reply = original(request)
             payload = json.loads(request.body)
-            if "parsers" in payload or "proxy" in payload:
+            # A live run failed with proxy="basic", parsers=[] and blockAds=false (2026-11-15).
+            # The PDF page bound keeps Firecrawl's default parser and engine selection.
+            if {"proxy", "blockAds"} & set(payload) or payload.get("parsers") == []:
                 return Reply({"success": False, "error": "Synthetic engine selection failure"}, 500)
             return reply
 

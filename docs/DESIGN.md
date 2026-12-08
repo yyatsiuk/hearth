@@ -235,9 +235,22 @@ entirely to public addresses, and admission is repeated after any wait.
 
 Credentials are references: the Firecrawl CLI's credentials file, `env:NAME` or
 `keychain:SERVICE`. Secret values never enter documents or logs. The client posts to
-`/v2/scrape` with only `url`, `formats=["markdown"]`, `onlyMainContent=true` and
-`storeInCache=false`: no actions, no identity overrides. `api_url` accepts trusted HTTPS
-endpoints and literal loopback HTTP for fixtures; redirects are refused.
+`/v2/scrape` with only `url`, `formats=["markdown"]`, `onlyMainContent=true`,
+`storeInCache=false` and a PDF parser bound: no actions, no identity overrides, no proxy
+choice (a live run failed with `proxy="basic"`, `parsers=[]` and `blockAds=false`). `api_url`
+accepts trusted HTTPS endpoints and literal loopback HTTP for fixtures; redirects are refused.
+
+A PDF is billed per parsed page: on 2026-12-08 a 29-page report cost 29 credits against a
+one-credit reservation, so the monthly cap did not hold. Every
+request therefore sends `parsers=[{"type": "pdf", "mode": "fast", "maxPages": N}, "image"]`
+and reserves N credits. N is a tenth of the monthly cap (20 of 200) when the URL's path
+ends in `.pdf`, otherwise 1, so a page that turns out to be a PDF costs one credit and
+returns its first page. A PDF read that cannot fit N credits in what is left of the month is
+refused before the request with the amount it needed. `fast` takes the text layer only: the
+default parser had turned that report's charts into tables of values read off the images,
+with nothing marking them as estimates. A scanned PDF therefore comes back empty. A PDF read
+says how many pages it covered, and when Firecrawl reports the file's page count, how many
+pages it has.
 
 Accounting is durable and conservative: at most eight call starts a minute (a 7.5-second
 floor) across processes; atomic SQLite reservations that survive cache clearing and settle
