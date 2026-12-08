@@ -38,6 +38,32 @@ def test_item13_truncated_pdf_is_error_with_parser_reason(tmp_path, monkeypatch)
     assert "truncated" in document.error.lower()
 
 
+@pytest.mark.parametrize(
+    "ending",
+    [b"startxref\n{offset}\n%%EO", b"startxref\n{offset}\n%%EO\n", b"startxref\n{offset}\n"],
+)
+def test_complete_pdf_with_a_damaged_end_marker_is_read(tmp_path, monkeypatch, ending) -> None:
+    # A publisher's factsheets (2026-12-08) arrive whole, matching Content-Length, but end
+    # "%%EO": the trailer and startxref are intact, so nothing after them was lost.
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    complete = PdfBuilder().page().text(72, 72, "A complete factsheet page.").build()
+    start = complete.rindex(b"startxref")
+    offset = complete[start:].split()[1]
+    damaged = complete[:start] + ending.replace(b"{offset}", offset)
+    document = read_pdf(resource(damaged))
+    assert document.status == "ok", document.error
+    assert "A complete factsheet page." in document.markdown
+
+
+def test_pdf_cut_inside_its_trailer_is_still_truncated(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    complete = PdfBuilder().page().text(72, 72, "A complete page of text.").build()
+    cut = complete[: complete.rindex(b"startxref") - 3]
+    document = read_pdf(resource(cut))
+    assert document.status == "error"
+    assert document.error and "truncated" in document.error.lower()
+
+
 def test_html_served_as_pdf_is_invalid(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     document = read_pdf(resource(b"<!doctype html><title>Not found</title><p>Gone</p>"))
