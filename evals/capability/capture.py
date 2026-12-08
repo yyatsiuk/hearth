@@ -323,6 +323,10 @@ TRANSLATED_TRACK_WAIT_S = 65.0
 _sleep = time.sleep
 
 
+class TranslatedCaptionRefused(TooManyRequests):
+    """YouTube answered HTTP 429 to a machine-translated caption track (pools counts it)."""
+
+
 def _caption_track(net: Network, url: str, refresh: bool) -> dict[str, Any]:
     translated = "tlang" in parse_qs(urlsplit(url).query)
     if translated and (refresh or not net.has(url)):
@@ -330,9 +334,12 @@ def _caption_track(net: Network, url: str, refresh: bool) -> dict[str, Any]:
     try:
         page = net.get(url, cache=not refresh)
     except TooManyRequests as error:
-        kind = "translated" if translated else "original"
+        if translated:
+            raise TranslatedCaptionRefused(
+                "translated caption track answered HTTP 429; pause before resuming the same draw"
+            ) from error
         raise TooManyRequests(
-            f"{kind} caption track answered HTTP 429; pause before resuming the same draw"
+            "original caption track answered HTTP 429; pause before resuming the same draw"
         ) from error
     try:
         data = page.json() if page.status == 200 else None

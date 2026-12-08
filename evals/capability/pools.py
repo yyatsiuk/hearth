@@ -263,6 +263,15 @@ class LiveSource:
                 raise Reject("not a PDF")
         return qualify.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
 
+    def _captions(self, url: str, fresh: bool) -> dict[str, Any]:
+        try:
+            return capture.captions(self.net, url, refresh=fresh)
+        except capture.TranslatedCaptionRefused as error:
+            # Amended during the scored draw (PROTOCOL.md item 5): YouTube refuses a
+            # machine-translated track while it serves original tracks, so the refusal is the
+            # video's own failed download, rejected after a bounded wait like a page's 429.
+            raise DownloadFailed(f"translated caption track {CANDIDATE_429}") from error
+
     def _capture(  # noqa: PLR0911, PLR0912
         self,
         row: str,
@@ -299,7 +308,7 @@ class LiveSource:
         video = host(url) in {"youtu.be", "www.youtube.com", "youtube.com", "m.youtube.com"}
         if row == "B7" or (row in {"A1", "A2"} and video):
             try:
-                info = capture.captions(self.net, url, refresh=fresh)
+                info = self._captions(url, fresh)
                 return qualify.video(info, rng, recipe, enforce_duration=row == "B7")
             except Reject as exc:
                 if row == "B7" or str(exc) not in VISIBLE_FALLBACK:

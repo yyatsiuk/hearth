@@ -18,7 +18,14 @@ import pytest
 from evals.capability import capture, network
 from evals.capability.capture import captions
 from evals.capability.capture_video import video_failure
-from evals.capability.network import Network, PoolError, QuotaError, Reject, Rules
+from evals.capability.network import (
+    DownloadFailed,
+    Network,
+    PoolError,
+    QuotaError,
+    Reject,
+    Rules,
+)
 from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate
 from yt_dlp import YoutubeDL
@@ -381,3 +388,25 @@ def test_a_caption_track_429_says_which_kind_of_track_and_still_pauses(
     with pytest.raises(network.TooManyRequests, match=f"{kind} caption track answered HTTP 429"):
         captions(net, VIDEO)
     assert _cached(tmp_path) == []
+
+
+def test_b7_counts_a_translated_caption_429_against_the_video(
+    tmp_path: Path, youtube: Any, waits: list[float]
+) -> None:
+    # Amendment (PROTOCOL.md item 5): YouTube refuses a machine-translated track while it serves
+    # original tracks, so the refusal is the video's own failed download and is bounded.
+    youtube(player("OK", captions=GERMAN), (429, ""))
+    source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2030, 1, 1))
+    with pytest.raises(DownloadFailed, match="translated caption track answered HTTP 429"):
+        source.capture("B7", 1, Candidate(VIDEO, "video"), random.Random(1))
+    assert _cached(tmp_path) == []
+
+
+def test_b7_still_pauses_uncounted_on_an_original_caption_429(
+    tmp_path: Path, youtube: Any, waits: list[float]
+) -> None:
+    youtube(player("OK", captions=CAPTIONS), (429, ""))
+    source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2030, 1, 1))
+    with pytest.raises(network.TooManyRequests, match="original caption track") as raised:
+        source.capture("B7", 1, Candidate(VIDEO, "video"), random.Random(1))
+    assert not isinstance(raised.value, DownloadFailed)
