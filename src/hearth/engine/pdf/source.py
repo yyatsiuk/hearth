@@ -5,6 +5,7 @@ PDFium is not thread-safe; callers run this inside the dedicated parser subproce
 
 import ctypes
 import logging
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -29,6 +30,9 @@ logger = logging.getLogger(__name__)
 
 _HEAD = 1024  # The header may follow up to 1 KiB of junk, as readers allow.
 _TAIL = 2048  # A complete file ends with %%EOF; readers look for it near the end.
+# The trailer's startxref clause is the last thing before %%EOF, so a file that ends in it, or
+# in a damaged marker ("%%EO" on a publisher's factsheets, 2026-12-08), lost nothing.
+_TRAILER_END = re.compile(rb"startxref\s+\d+\s*(?:%(?:%(?:E(?:OF?)?)?)?)?\s*\Z")
 # A scan stamped with a text line (a court filing header, a Bates number) still has a text
 # layer; this few words over an image covering half the page reads as a scanned page.
 _THIN_WORDS = 20
@@ -266,7 +270,7 @@ def sample_raster(text: str, dpi: float) -> Raster:
 def _precheck(body: bytes) -> Rejected | None:
     if b"%PDF-" not in body[:_HEAD]:
         return Rejected("invalid_pdf", "Invalid PDF: no %PDF- header")
-    if b"%%EOF" not in body[-_TAIL:]:
+    if b"%%EOF" not in body[-_TAIL:] and not _TRAILER_END.search(body[-_TAIL:]):
         # PDFium rebuilds a damaged cross-reference table, but a file cut short loses whatever
         # followed the cut, so a truncated download is refused rather than read in part.
         return Rejected("invalid_pdf", "Invalid PDF: file is truncated (no %%EOF end marker)")
