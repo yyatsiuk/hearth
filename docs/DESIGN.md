@@ -756,8 +756,9 @@ An update during process startup, before that first identity is recorded, can es
   Clients that omit those fields must still recognize the same daemon.
 - The daemon decides who may stop it (`daemon/stopping.py`): the user (`hearth daemon
   stop`), the daemon's own staleness, or a client running the daemon's own code with another
-  fingerprint. Other stop requests get 409. An older client never starts or stops the daemon
-  itself. A child running the installed code brings it up and returns the fingerprint (`daemon/stale.py`).
+  fingerprint or after the daemon outlived its login session (section 9). Other stop requests
+  get 409. An older client never starts or stops the daemon itself. A child running the
+  installed code brings it up and returns the fingerprint (`daemon/stale.py`).
 
 A test pins the health fields because clients reject unknown fields. When health is slow,
 the client waits up to 12 s and leaves the busy daemon running.
@@ -1115,6 +1116,15 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - A starter takes the home lock and passes it to the detached daemon through exit. It waits for
   `/v1/health`, which carries the code version, build and policy identity (section 7, Daemon
   identity). It drains on socket loss or after 30 idle minutes.
+- A daemon that outlives its macOS login session cannot launch Chrome: on 2026-12-08, after a
+  login-session restart, every launch failed with `kLSNoExecutableErr` (-10827) until the daemon
+  was replaced by hand. The daemon compares its audit session with the live GUI sessions in the
+  system configuration store and reports the result in an `X-Hearth-Login-Session` header on
+  `/v1/health` (checked at most every 2 s; `daemon/login_session.py`). A client that makes the
+  same check for itself and finds its own session live replaces such a daemon before it sends
+  the request, as it would after an update. A client in an ended session keeps the daemon,
+  because a daemon it started would inherit that session. When `pgrep` cannot list processes
+  there, the daemon finds its browsers through psutil so that it can still stop cleanly.
 - `/v1/reply/tools/{name}` returns finished text and the CLI failure flag. `/v1/reply/catalog/{tool_set}`
   returns definitions. The raw routes, models and health reply stay compatible. A legacy MCP peer can get
   one restart reminder from a raw scrape, batch or batch-search reply.

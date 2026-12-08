@@ -126,6 +126,7 @@ Production modules may import their own layer and lower layers.
 | `tools/service_errors.py` | Startup, transport and request errors shared by the daemon clients |
 | `setup/` | Installation plans, packaged search settings, and doctor checks |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
+| `daemon/login_session.py` | Whether a process outlived its macOS login session, so a client replaces a daemon that can no longer launch Chrome |
 | `daemon/offer_*.py` | The offer families’ daemon-side readers, under one public read budget |
 | `offers/` | Priced offers and their tool definition and dispatch, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |
 | `offers/schema.py` | Offer kinds, topics and schema vocabulary shared by the CLI and tool |
