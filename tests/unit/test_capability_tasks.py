@@ -6,17 +6,18 @@ from pathlib import Path
 
 import pytest
 from evals.capability.authors import CHECK, MEMORY, WRITER, prepare
+from evals.capability.capture_manual import ObservationPending, observe
 from evals.capability.failure import failure_tag, result_text
 from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import validate_queue
 from evals.capability.grade_rules import code_hashes, exact_code, exact_url, exact_value
 from evals.capability.invalid import InvalidRun
-from evals.capability.network import Reject
+from evals.capability.network import PoolError, Reject
 from evals.capability.refresh import check, reconcile
 from evals.capability.refresh_review import resolve
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
-from evals.capability.tasks_progress import completed
+from evals.capability.tasks_progress import InputsPending, completed
 
 
 @pytest.mark.parametrize(
@@ -477,3 +478,54 @@ def test_successful_page_body_cannot_supply_a_failure_tag() -> None:
         tag({"type": "capability.tool_result", "result": {"value": page}})
         == "page read but answer wrong"
     )
+
+
+def test_a_pending_observation_does_not_stop_the_inputs_after_it(tmp_path: Path) -> None:
+    # The before check collects every page that needs a person in one pass, so the person
+    # observes them in one sitting instead of one per resume.
+    measured: list[str] = []
+    waiting = {"A1-01", "A1-03"}
+    inputs = [{"id": f"A1-0{n}"} for n in (1, 2, 3, 4)]
+    output = tmp_path / "before.jsonl"
+
+    def read(row: Record) -> Record:
+        measured.append(row["id"])
+        if row["id"] in waiting:
+            raise ObservationPending("ordinary logged-out observation required")
+        return row | {"valid": True}
+
+    with pytest.raises(InputsPending, match="2 of 4 inputs wait") as raised:
+        completed(tmp_path, output, {"phase": "before"}, inputs, read, defer=(ObservationPending,))
+    assert isinstance(raised.value.__cause__, ObservationPending)
+    assert measured == ["A1-01", "A1-02", "A1-03", "A1-04"]
+    waiting.clear()
+    rows = completed(
+        tmp_path, output, {"phase": "before"}, inputs, read, defer=(ObservationPending,)
+    )
+    assert [r["id"] for r in rows] == ["A1-01", "A1-02", "A1-03", "A1-04"]
+    assert measured[4:] == ["A1-01", "A1-03"]
+
+
+def test_an_error_that_is_not_deferred_still_stops_at_once(tmp_path: Path) -> None:
+    measured: list[str] = []
+
+    def read(row: Record) -> Record:
+        measured.append(row["id"])
+        raise PoolError("index answered HTTP 503; retry with the same seed")
+
+    with pytest.raises(PoolError, match="503"):
+        completed(
+            tmp_path,
+            tmp_path / "before.jsonl",
+            {"phase": "before"},
+            [{"id": "A1-01"}, {"id": "A1-02"}],
+            read,
+            defer=(ObservationPending,),
+        )
+    assert measured == ["A1-01"]
+
+
+def test_a_missing_manual_response_is_a_pending_observation(tmp_path: Path) -> None:
+    with pytest.raises(ObservationPending, match="ordinary logged-out observation required"):
+        observe(tmp_path, "https://draw.example/article", True)
+    assert issubclass(ObservationPending, PoolError)

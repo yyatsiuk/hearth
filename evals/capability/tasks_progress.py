@@ -10,13 +10,25 @@ from evals.capability.tasks import Record, read_jsonl, write_jsonl
 from evals.neutral.sample import external
 
 
+class InputsPending(Exception):
+    """Some inputs raised a deferred error; every other input was measured and saved."""
+
+
 def completed(
     private: Path,
     output: Path,
     identity: Record,
     inputs: Iterable[Record],
     measure: Callable[[Record], Record],
+    *,
+    defer: tuple[type[Exception], ...] = (),
 ) -> list[Record]:
+    """Measure each input once, resuming saved rows.
+
+    An error in `defer` (a page waiting for a person) skips that input and the loop goes on,
+    so one resume gathers every such wait; InputsPending then reports them. Any other error
+    stops at once.
+    """
     # Output names identify one measurement; a later refresh uses a new output name.
     name = hashlib.sha256(str(output.resolve()).encode()).hexdigest()
     folder = external(private / "progress" / name)
@@ -29,14 +41,24 @@ def completed(
             raise ValueError("inputs for a resumed measurement changed; use a new output path")
         write_jsonl(manifest, [identity])
         rows = []
+        waiting: list[Exception] = []
         for index, item in enumerate(inputs):
             path = folder / f"{index}.jsonl"
             if path.exists():
                 (saved,) = read_jsonl(path)
             else:
-                saved = measure(item)
+                try:
+                    saved = measure(item)
+                except defer as error:
+                    waiting.append(error)
+                    continue
                 write_jsonl(path, [saved])
             rows.append(saved)
+        if waiting:
+            total = len(rows) + len(waiting)
+            raise InputsPending(
+                f"{len(waiting)} of {total} inputs wait: {waiting[0]}"
+            ) from waiting[0]
         return rows
 
 

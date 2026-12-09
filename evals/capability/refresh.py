@@ -239,6 +239,9 @@ def main() -> None:
             parser.error("keep the original observation and frozen tasks")
         write_jsonl(args.out, resolve(tasks, read_jsonl(args.snapshot), read_jsonl(args.decisions)))
     elif args.verb == "check":
+        from evals.capability.capture_manual import (  # noqa: PLC0415 -- live command only
+            ObservationPending,
+        )
         from evals.capability.pools import LiveSource  # noqa: PLC0415 -- live command only
         from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
 
@@ -255,7 +258,12 @@ def main() -> None:
             return check({task.id: task}, source.refresh, no_tools, args.runtime, args.phase)[0]
 
         observations = completed(
-            args.private, args.out, identity, ({"id": key} for key in tasks), recapture
+            args.private,
+            args.out,
+            identity,
+            ({"id": key} for key in tasks),
+            recapture,
+            defer=(ObservationPending,),
         )
         write_jsonl(args.out, observations)
         print(json.dumps(Counter(row["status"] for row in observations)))
