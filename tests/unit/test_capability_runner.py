@@ -11,9 +11,10 @@ from evals.capability.container_lease import LABEL
 from evals.capability.inventory import MANIFEST, READER_NAME, assert_catalog, codex_catalog
 from evals.capability.isolation import SONNET, Session
 from evals.capability.pilot import projection
-from evals.capability.runner import reserve
+from evals.capability.runner import pending, plan, reserve
 from evals.capability.runtime import guarded_cwd
 from evals.capability.steps import REQUEST_CAP
+from evals.capability.tasks import Task
 from evals.capability.telemetry import claude
 
 PINS = Pins("example-model", "low", "sha256:" + "f" * 64)
@@ -214,3 +215,30 @@ def test_every_host_arm_is_stopped_at_the_wall_budget(tmp_path, monkeypatch, arm
     s = Session(tmp_path, tmp_path / "work", tmp_path, {"PATH": os.environ["PATH"]})
     _, _, seconds, capped, _ = runtime.invoke(["sleep", "30"], s, arm)
     assert capped and seconds < 10
+
+
+def test_held_arms_keep_their_pairs_for_later_and_the_rest_run_in_order() -> None:
+    tasks = [
+        Task.model_validate(
+            {
+                "id": f"A1-0{n}",
+                "row": "A1",
+                "url": "https://quarry.example.test/doc",
+                "question": "Which tree was recorded?",
+                "gold": "birch",
+                "locator": "char 0",
+                "valid_as_of": "2024-01-01",
+            }
+        )
+        for n in (1, 2, 3)
+    ]
+    picks = plan(tasks, 1)
+    done = [{"id": t.id, "arm": a} for t, a in picks[:2]]
+    held = frozenset({"cx_builtin", "cx_hearth"})
+    left = pending(picks, done, None, held)
+    expected = [(t.id, a) for t, a in picks[2:] if a not in held]
+    assert [(t.id, a) for t, a in left] == expected
+    assert {a for _, a in left} == {"cc_builtin", "cc_hearth", "cc_shell"}
+    later = pending(picks, done, None)
+    assert [(t.id, a) for t, a in later] == [(t.id, a) for t, a in picks[2:]]
+    assert {t.id for t, _ in pending(picks, done, 1, held)} == {"A1-01"}
