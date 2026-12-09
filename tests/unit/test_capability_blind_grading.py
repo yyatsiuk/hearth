@@ -11,6 +11,7 @@ from evals.capability.commands import ARMS
 from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import model_vote, validate_queue
+from evals.capability.grader_votes import Panel, VoteBook
 from evals.capability.invalid import Checked
 from evals.capability.network import PoolError, Reject
 from evals.capability.pilot import main as pilot_main
@@ -402,3 +403,30 @@ def test_grades_record_the_task_file_they_were_graded_against(
         for case in read_jsonl(files["blind"])
     ]
     assert {row["tasks_sha256"] for row in adjudicate(grades, decisions)} == {stamp}
+
+
+def test_claude_votes_first_and_the_full_grade_reuses_the_saved_vote(tmp_path: Path) -> None:
+    task = make_task()
+    asked: list[str] = []
+
+    def graders(vendor: str, prompt: str, runtime: Path) -> str:
+        asked.append(vendor)
+        return split_vote(vendor, prompt, runtime)
+
+    votes = tmp_path / "votes.jsonl"
+    early = Panel(("claude",), VoteBook(votes, "pin"))
+    preview, queue = grade_runs({task.id: task}, [run_record(task)], graders, tmp_path, panel=early)
+    assert asked == ["claude"] and queue == []
+    assert preview[0]["outcome"] == grade_model.VERDICTS["INCORRECT"]
+    assert preview[0]["preview_graders"] == ["claude"]
+
+    later = Panel(book=VoteBook(votes, "pin"))
+    final, queue = grade_runs({task.id: task}, [run_record(task)], graders, tmp_path, panel=later)
+    assert asked == ["claude", "gpt"]
+    assert [vote["grade"] for vote in final[0]["votes"]] == ["INCORRECT", "CORRECT"]
+    assert final[0]["outcome"] is None and len(queue) == 1
+    assert "preview_graders" not in final[0]
+
+    other_pin = Panel(book=VoteBook(votes, "another pin"))
+    grade_runs({task.id: task}, [run_record(task)], graders, tmp_path, panel=other_pin)
+    assert asked == ["claude", "gpt", "claude", "gpt"]
