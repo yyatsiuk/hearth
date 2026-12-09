@@ -13,8 +13,8 @@ from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import validate_queue
 from evals.capability.grade_rules import code_hashes, exact_code, exact_url, exact_value
 from evals.capability.invalid import InvalidRun
-from evals.capability.network import PoolError, Reject
-from evals.capability.refresh import check, reconcile
+from evals.capability.network import DownloadFailed, PoolError, Reject, TooManyRequests
+from evals.capability.refresh import check, reconcile, set_aside
 from evals.capability.refresh_review import resolve
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
 from evals.capability.tasks_progress import InputsPending, completed
@@ -529,3 +529,27 @@ def test_a_missing_manual_response_is_a_pending_observation(tmp_path: Path) -> N
     with pytest.raises(ObservationPending, match="ordinary logged-out observation required"):
         observe(tmp_path, "https://draw.example/article", True)
     assert issubclass(ObservationPending, PoolError)
+
+
+def test_a_failed_download_is_set_aside_while_a_quota_pause_still_stops(tmp_path: Path) -> None:
+    measured: list[str] = []
+
+    def read(row: Record) -> Record:
+        measured.append(row["id"])
+        if row["id"] == "B7-01":
+            raise DownloadFailed("translated caption track answered HTTP 429")
+        if row["id"] == "B7-03":
+            raise TooManyRequests("original caption track answered HTTP 429")
+        return row | {"valid": True}
+
+    inputs = [{"id": f"B7-0{n}"} for n in (1, 2, 3, 4)]
+    with pytest.raises(TooManyRequests):
+        completed(
+            tmp_path,
+            tmp_path / "before.jsonl",
+            {"phase": "before"},
+            inputs,
+            read,
+            defer=set_aside(),
+        )
+    assert measured == ["B7-01", "B7-02", "B7-03"]

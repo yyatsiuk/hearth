@@ -10,7 +10,7 @@ from pathlib import Path
 
 from evals.capability.grade_rules import code_hashes, unwrapped
 from evals.capability.invalid import Checked, InvalidRun
-from evals.capability.network import Reject
+from evals.capability.network import DownloadFailed, Reject
 from evals.capability.refresh_review import matches_gold, resolve
 from evals.capability.tasks import (
     Invoke,
@@ -216,6 +216,21 @@ def reconcile(
     return output, changes
 
 
+def set_aside() -> tuple[type[Exception], ...]:
+    """Errors that set one task aside while the check measures every other task.
+
+    A page waiting for a person's observation, and a task's own failed download (a 5xx, a
+    timeout, the page's own HTTP 429 or a refused machine-translated caption track), stop only
+    that task; the next resume reads it again. A provider's or index's 429, an original caption
+    track's 429 and an exhausted quota still pause the whole check.
+    """
+    from evals.capability.capture_manual import (  # noqa: PLC0415 -- live command only
+        ObservationPending,
+    )
+
+    return (ObservationPending, DownloadFailed)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="verb", required=True)
@@ -239,9 +254,6 @@ def main() -> None:
             parser.error("keep the original observation and frozen tasks")
         write_jsonl(args.out, resolve(tasks, read_jsonl(args.snapshot), read_jsonl(args.decisions)))
     elif args.verb == "check":
-        from evals.capability.capture_manual import (  # noqa: PLC0415 -- live command only
-            ObservationPending,
-        )
         from evals.capability.pools import LiveSource  # noqa: PLC0415 -- live command only
         from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
 
@@ -263,7 +275,7 @@ def main() -> None:
             identity,
             ({"id": key} for key in tasks),
             recapture,
-            defer=(ObservationPending,),
+            defer=set_aside(),
         )
         write_jsonl(args.out, observations)
         print(json.dumps(Counter(row["status"] for row in observations)))
