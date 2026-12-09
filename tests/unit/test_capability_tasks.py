@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from evals.capability.authors import CHECK, MEMORY, WRITER, prepare
 from evals.capability.capture_manual import ObservationPending, observe
+from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
 from evals.capability.failure import failure_tag, result_text
 from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
@@ -553,3 +554,28 @@ def test_a_failed_download_is_set_aside_while_a_quota_pause_still_stops(tmp_path
             defer=set_aside(),
         )
     assert measured == ["B7-01", "B7-02", "B7-03"]
+
+
+def test_a_gold_check_marks_a_task_unverified_once_its_download_kept_failing(
+    tmp_path: Path,
+) -> None:
+    task = make_task("B7")
+    moments = iter(
+        datetime(2024, 1, 1, 12, tzinfo=UTC) + timedelta(minutes=m) for m in (0, 30, 60, 90)
+    )
+    pauses = DownloadPauses(tmp_path / "gold-check-pauses.jsonl", clock=lambda: next(moments))
+
+    def refused(_task: Record) -> Record:
+        raise DownloadFailed("translated caption track answered HTTP 429")
+
+    def recheck() -> list[Record]:
+        return check({task.id: task}, refused, never_called, tmp_path, "before", pauses=pauses)
+
+    for _ in range(3):
+        with pytest.raises(DownloadFailed):
+            recheck()
+    (record,) = recheck()
+    assert record["status"] == "unverified"
+    assert record["reason"].startswith(KEPT_FAILING)
+    with pytest.raises(DownloadFailed):
+        check({task.id: task}, refused, never_called, tmp_path, "before")

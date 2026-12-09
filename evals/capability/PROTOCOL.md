@@ -48,7 +48,7 @@ A script chooses the block. A writer from one vendor with all tools disabled get
 
 Claude Sonnet answers each readable fact question twice with no tools. C2 and walled tasks skip the memory screen because a tool-free refusal cannot demonstrate recall of a page’s current state. Replace it if both answers are correct. Report the replacement count. Remove exact URL overlaps with hearth’s development panels and evals, and publish the count only. Keep shared hosts. Flag tasks on hosts with a hearth adapter and report the totals excluding those tasks.
 
-Recheck gold within 24 hours before and after the scored run. If a value changes, accept both documented values for every arm. Mark a page that disappears. For later refreshes, report how many tasks remain valid.
+Recheck gold within 24 hours before and after the scored run. If a value changes, accept both documented values for every arm. Mark a page that disappears. Amended during the before check, before any scored answer: a task whose own download fails (a 5xx, a timeout, the page's own HTTP 429 or a refused machine-translated caption track), or whose page waits for a person, is set aside while the check reads every other task, and is read again at the next resume. A task whose own download fails on at least four resumes spanning at least 30 minutes, the draw's rule, is recorded as unverified, the status a gold check already gives a value it cannot re-read, and goes to review with the others. The before check had stalled on one B7 video's translated caption track; no task or answer changed. For later refreshes, report how many tasks remain valid.
 
 ## Arms and budget
 
