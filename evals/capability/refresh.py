@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
 from evals.capability.grade_rules import code_hashes, unwrapped
 from evals.capability.invalid import Checked, InvalidRun
 from evals.capability.network import DownloadFailed, Reject
@@ -110,6 +111,7 @@ def check(
     runtime: Path,
     phase: str,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    pauses: DownloadPauses | None = None,
 ) -> list[Record]:
     if phase not in {"before", "after", "later"}:
         raise ValueError("unknown gold check phase")
@@ -131,6 +133,13 @@ def check(
             result = _read_gold(task, evidence, invoke, runtime)
         except InvalidRun as error:
             result = {"status": "unverified", "reason": str(error)}
+        except DownloadFailed as error:
+            # The task's own failed download pauses only this task (set_aside); once it has kept
+            # failing under the draw's rule it is unverified like any gold that cannot be re-read.
+            event = {"row": task.row, "ordinal": task.id, "attempt": phase, "pool": "gold check"}
+            if pauses is None or not pauses.exhausted(event, str(error)):
+                raise
+            result = {"status": "unverified", "reason": f"{KEPT_FAILING}: {error}"}
         except Reject as error:
             # A rejected locator is not sufficient evidence that the page disappeared.
             result = {
@@ -258,6 +267,7 @@ def main() -> None:
         from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
 
         source = LiveSource.open(args.private, args.as_of)
+        pauses = DownloadPauses(args.private / f"gold-check-pauses-{args.out.stem}.jsonl")
         identity = {
             "tasks": file_digest(args.tasks),
             "phase": args.phase,
@@ -267,7 +277,9 @@ def main() -> None:
 
         def recapture(row: Record) -> Record:
             task = tasks[row["id"]]
-            return check({task.id: task}, source.refresh, no_tools, args.runtime, args.phase)[0]
+            return check(
+                {task.id: task}, source.refresh, no_tools, args.runtime, args.phase, pauses=pauses
+            )[0]
 
         observations = completed(
             args.private,
