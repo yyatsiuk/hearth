@@ -149,6 +149,28 @@ def preview(name: str, arm: str, runtime: Path, home: Path, pin: Pins, prompt: s
         print(f"{name} (cwd {scratch.cwd})\n{shlex.join(argv)}")
 
 
+def pending(
+    picks: list[tuple[Task, str]],
+    records: list[Record],
+    task_limit: int | None,
+    held: frozenset[str] = frozenset(),
+) -> list[tuple[Task, str]]:
+    """Scheduled pairs without a saved run, in schedule order, skipping held arms.
+
+    A held arm's pairs keep their place in the schedule and run in a later session without the
+    hold (PROTOCOL.md: the Codex arms were held after the subscription's weekly limit).
+    """
+    keys = [(t.id, a) for t, a in picks]
+    done = {(r["id"], r["arm"]) for r in records}
+    if len(done) != len(records) or not done.issubset(keys):
+        raise ValueError("checkpoint differs from scheduled task-arm pairs")
+    remaining = [(t, a) for t, a in picks if (t.id, a) not in done and a not in held]
+    if task_limit:
+        ids = list(dict.fromkeys(task.id for task, _ in remaining))[:task_limit]
+        remaining = [pair for pair in remaining if pair[0].id in ids]
+    return remaining
+
+
 def run(args: argparse.Namespace) -> None:
     runtime, batch = external(args.runtime), external(args.batch)
     pins = load_pins(runtime)
@@ -179,14 +201,7 @@ def run(args: argparse.Namespace) -> None:
     recover_services(batch)
     records = read_jsonl(batch / "runs.jsonl")
     finish_attempt(runtime, batch, records)
-    keys = [(t.id, a) for t, a in picks]
-    done = {(r["id"], r["arm"]) for r in records}
-    if len(done) != len(records) or not done.issubset(keys):
-        raise ValueError("checkpoint differs from scheduled task-arm pairs")
-    remaining = [(t, a) for t, a in picks if (t.id, a) not in done]
-    if args.task_limit:
-        ids = list(dict.fromkeys(task.id for task, _ in remaining))[: args.task_limit]
-        remaining = [pair for pair in remaining if pair[0].id in ids]
+    remaining = pending(picks, records, args.task_limit, frozenset(args.hold_arms))
     if not remaining:
         return
     with pass_services(runtime, meta["pin"], batch) as network:
@@ -366,6 +381,13 @@ def main() -> None:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument(
         "--task-limit", type=int, help="complete this many task blocks this night, then checkpoint"
+    )
+    p.add_argument(
+        "--hold-arms",
+        nargs="+",
+        default=[],
+        choices=sorted({*ARMS, "cx_cached"}),
+        help="leave these arms' pairs for a later session; every other pair runs in order",
     )
     args = p.parse_args()
     if args.task_limit is not None and args.task_limit < 1:
