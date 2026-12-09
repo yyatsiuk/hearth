@@ -14,6 +14,10 @@ from evals.neutral.sample import write_private
 UNAVAILABLE = "manual observation unavailable: "
 
 
+class ObservationPending(PoolError):
+    """A page waits for a person's ordinary logged-out observation under `manual/`."""
+
+
 def _public_reason(reason: str) -> str:
     # Chromium errors may echo a URL or page text. Only publish the operation and error code.
     if not reason.startswith("render failed: "):
@@ -52,7 +56,7 @@ def observe(
         req["reason"] = reason
         write_private(request, json.dumps(req).encode())
     if not response.is_file():
-        raise PoolError(
+        raise ObservationPending(
             "ordinary logged-out observation required; see private manual/*.pending.json"
         )
     record = json.loads(response.read_text())
