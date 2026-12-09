@@ -46,6 +46,7 @@ def batch_run(tmp_path, monkeypatch):
         dry_run=False,
         task_limit=None,
         resume=False,
+        hold_arms=[],
     )
     monkeypatch.setattr(isolation, "BENCH", tmp_path)
     monkeypatch.setattr(runner, "BENCH", tmp_path)
