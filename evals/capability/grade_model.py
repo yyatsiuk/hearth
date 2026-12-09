@@ -19,6 +19,7 @@ from evals.capability.grade_rules import (
     plain_value,
     without_citations,
 )
+from evals.capability.grader_votes import FULL_PANEL, Panel
 from evals.capability.invalid import Checked, InvalidRun, json_prompt
 from evals.capability.network import DownloadFailed, Reject, RenderFailed
 from evals.capability.tasks import Outcome, Record, Task
@@ -228,6 +229,7 @@ def decide(
     headings: Headings | None = None,
     *,
     sleep: Sleep = time.sleep,
+    panel: Panel = FULL_PANEL,
 ) -> Decision:
     text = final_text(answer if task.row == "B5" else without_citations(answer))
     if not text and not (task.row == "B5" and answer.strip()):
@@ -253,7 +255,7 @@ def decide(
     failed: list[str] = []
     page = captured(headings, attempts=TRANSFER_ATTEMPTS, sleep=sleep, failed=failed)
     instruction, data = model_data(task, answer, page, locator=False)
-    decision = grader_votes(task, script, instruction, data, invoke, runtime)
+    decision = grader_votes(task, script, instruction, data, invoke, runtime, panel)
     # The grade row, not the grader payload, records a proposed page that was never captured.
     return replace(decision, heading_capture="failed") if failed else decision
 
@@ -265,21 +267,28 @@ def grader_votes(
     data: Record,
     invoke: Checked,
     runtime: Path,
+    panel: Panel = FULL_PANEL,
 ) -> Decision:
+    book = panel.book
+
+    def check(reply: Record) -> Vote:
+        return Vote.model_validate(reply, context={"unreadable": task.unreadable})
+
     completed_votes: list[Vote] = []
-    for vendor in ("claude", "gpt"):
+    for vendor in panel.vendors:
+        key = book.key(vendor, instruction, data) if book else ""
+        saved = book.get(key) if book else None
         try:
-            vote = invoke.model_json(
-                vendor,
-                instruction,
-                data,
-                runtime,
-                lambda reply: Vote.model_validate(reply, context={"unreadable": task.unreadable}),
-            )
+            if saved is not None:
+                vote = check(saved)
+            else:
+                vote = invoke.model_json(vendor, instruction, data, runtime, check)
         except InvalidRun:
             return Decision(
                 None, script, tuple(completed_votes), evidence=data, exhausted_vendor=vendor
             )
+        if book and saved is None:
+            book.put(key, vendor, vote.model_dump())
         completed_votes.append(vote)
     votes = tuple(completed_votes)
     outcomes = {VERDICTS[vote.grade] for vote in votes}

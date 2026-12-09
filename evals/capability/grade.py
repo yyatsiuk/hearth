@@ -13,6 +13,7 @@ from evals.capability.failure import failure_tag, result_text, validate_client_f
 from evals.capability.grade_adjudicator import digest, model_vote, validate_queue
 from evals.capability.grade_model import VERDICTS, Decision, Headings, Sleep, decide
 from evals.capability.grade_rules import fenced_hashes
+from evals.capability.grader_votes import FULL_PANEL, GRADERS, Panel, VoteBook
 from evals.capability.invalid import Checked
 from evals.capability.isolation import OPUS
 from evals.capability.tasks import (
@@ -103,7 +104,9 @@ def grade_runs(
     headings: Headings | None = None,
     *,
     sleep: Sleep = time.sleep,
+    panel: Panel = FULL_PANEL,
 ) -> tuple[list[Record], list[Record]]:
+    """Grade valid runs. With fewer graders than GRADERS the grades are a labelled preview."""
     _validate_runs(tasks, runs)
     grades, queue = [], []
     for run in runs:
@@ -118,6 +121,7 @@ def grade_runs(
                 runtime,
                 headings,
                 sleep=sleep,
+                panel=panel,
             )
         grade: Record = {
             **{k: run[k] for k in PUBLIC_RUN if k in run},
@@ -129,6 +133,8 @@ def grade_runs(
         }
         if verdict.exhausted_vendor is not None:
             grade["exhausted_grader"] = verdict.exhausted_vendor
+        if panel.preview:
+            grade["preview_graders"] = list(panel.vendors)
         if verdict.heading_capture is not None:
             grade["heading_capture"] = verdict.heading_capture
         if task.row == "B5":
@@ -259,7 +265,20 @@ def main() -> None:
     sources.add_argument("--headings", type=Path, help="independent JSONL: url,title,heading")
     sources.add_argument("--private", type=Path, help="independent collector working directory")
     parser.add_argument("--as-of", type=date.fromisoformat)
+    parser.add_argument(
+        "--graders",
+        nargs="+",
+        choices=GRADERS,
+        default=list(GRADERS),
+        help="fewer than all graders writes a labelled preview, never a final grade",
+    )
+    parser.add_argument(
+        "--votes",
+        type=Path,
+        help="saved grader votes, reused instead of asking the same grader again",
+    )
     args = parser.parse_args()
+    vendors = tuple(vendor for vendor in GRADERS if vendor in args.graders)
     if args.out.resolve() == args.queue.resolve():
         parser.error("blind queue and public grades must use different files")
     from evals.capability.runtime import NO_TOOLS_PREFIX, no_tools  # noqa: PLC0415 -- live command only
@@ -280,8 +299,11 @@ def main() -> None:
     tasks, runs = read_tasks(args.tasks), read_jsonl(args.runs)
     _validate_runs(tasks, runs)
 
+    saved = VoteBook(args.votes, file_digest(args.runtime / "pin.json")) if args.votes else None
+    panel = Panel(vendors, saved)
+
     def measure(run: Record) -> Record:
-        grades, pending = grade_runs(tasks, [run], no_tools, args.runtime, headings)
+        grades, pending = grade_runs(tasks, [run], no_tools, args.runtime, headings, panel=panel)
         return {"grade": grades[0], "blind": pending}
 
     identity = {
@@ -293,6 +315,7 @@ def main() -> None:
         "headings": file_digest(args.headings) if args.headings else None,
         "private": str(args.private.resolve()) if args.private else None,
         "as_of": str(args.as_of),
+        **({"preview_graders": list(vendors)} if panel.preview else {}),
     }
     rows = completed(args.runtime, args.out, identity, runs, measure)
     results = bind_tasks([row["grade"] for row in rows], args.tasks)
