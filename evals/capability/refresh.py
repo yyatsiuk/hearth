@@ -10,6 +10,7 @@ from pathlib import Path
 
 from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
 from evals.capability.grade_rules import code_hashes, unwrapped
+from evals.capability.held_readers import HeldReader, ReplyBook, reading
 from evals.capability.invalid import Checked, InvalidRun
 from evals.capability.network import DownloadFailed, Reject
 from evals.capability.refresh_review import matches_gold, resolve
@@ -131,6 +132,9 @@ def check(
             if date.fromisoformat(str(evidence["valid_as_of"])) != start.astimezone(UTC).date():
                 raise ValueError("gold check needs a capture from the current UTC date")
             result = _read_gold(task, evidence, invoke, runtime)
+        except HeldReader as held:
+            # The capture is taken now; `finish` reads it once the held vendor's limit resets.
+            result = {"status": "pending", "reason": str(held), "evidence": evidence}
         except InvalidRun as error:
             result = {"status": "unverified", "reason": str(error)}
         except DownloadFailed as error:
@@ -146,12 +150,37 @@ def check(
                 "status": "gone" if str(error) == "gone" else "unverified",
                 "reason": str(error),
             }
-        if "status" not in result:
-            result["status"] = (
-                "valid" if matches_gold(task, result["gold"], task.forms) else "changed"
-            )
-        records.append({**base, **result})
+        records.append({**base, **_settled(task, result)})
     return records
+
+
+def _settled(task: Task, result: Record) -> Record:
+    if "status" not in result:
+        result["status"] = "valid" if matches_gold(task, result["gold"], task.forms) else "changed"
+    return result
+
+
+def finish(
+    tasks: dict[str, Task], records: list[Record], invoke: Invoke, runtime: Path
+) -> list[Record]:
+    """Read pending captures with every reader; other rows pass through unchanged."""
+    finished = []
+    for row in records:
+        if row["status"] != "pending":
+            finished.append(row)
+            continue
+        task = tasks[row["id"]]
+        if row["frozen_sha256"] != fingerprint(task):
+            raise ValueError(f"pending capture for {task.id} belongs to another frozen task")
+        base = {key: row[key] for key in ("id", "phase", "frozen_sha256", "checked_at")}
+        try:
+            result = _read_gold(task, row["evidence"], invoke, runtime)
+        except InvalidRun as error:
+            if error.cause == "vendor":
+                raise  # A vendor limit is not a gold verdict: stop, keep the pending check.
+            result = {"status": "unverified", "reason": str(error)}
+        finished.append({**base, **_settled(task, result)})
+    return finished
 
 
 def _index(
@@ -248,6 +277,17 @@ def main() -> None:
         checker.add_argument("--" + key, required=True, type=Path)
     checker.add_argument("--as-of", required=True, type=date.fromisoformat)
     checker.add_argument("--phase", required=True, choices=["before", "after", "later"])
+    checker.add_argument(
+        "--hold-readers",
+        nargs="+",
+        default=[],
+        choices=["claude", "gpt"],
+        help="record captures these readers cannot read yet as pending; needs --replies",
+    )
+    checker.add_argument("--replies", type=Path, help="saved reader replies, reused by finish")
+    closer = sub.add_parser("finish", help="read pending captures once held readers are back")
+    for key in ("tasks", "runtime", "check", "replies", "out"):
+        closer.add_argument("--" + key, required=True, type=Path)
     review = sub.add_parser("resolve", help="record independent human capture for unverified gold")
     for key in ("tasks", "snapshot", "decisions", "out"):
         review.add_argument("--" + key, required=True, type=Path)
@@ -262,6 +302,15 @@ def main() -> None:
         if args.out.resolve() in {args.snapshot.resolve(), args.tasks.resolve()}:
             parser.error("keep the original observation and frozen tasks")
         write_jsonl(args.out, resolve(tasks, read_jsonl(args.snapshot), read_jsonl(args.decisions)))
+    elif args.verb == "finish":
+        from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
+
+        if args.out.resolve() == args.check.resolve():
+            parser.error("keep the pending check and write the finished one separately")
+        book = ReplyBook(args.replies, file_digest(args.runtime / "pin.json"))
+        rows = finish(tasks, read_jsonl(args.check), reading(no_tools, book), args.runtime)
+        write_jsonl(args.out, rows)
+        print(json.dumps(Counter(row["status"] for row in rows)))
     elif args.verb == "check":
         from evals.capability.pools import LiveSource  # noqa: PLC0415 -- live command only
         from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
@@ -273,12 +322,24 @@ def main() -> None:
             "phase": args.phase,
             "as_of": str(args.as_of),
             "pin": file_digest(args.runtime / "pin.json"),
+            **({"held_readers": sorted(args.hold_readers)} if args.hold_readers else {}),
         }
+        if args.hold_readers and not args.replies:
+            parser.error("--hold-readers needs --replies so finish can reuse the first answers")
+        readers = (
+            reading(
+                no_tools,
+                ReplyBook(args.replies, file_digest(args.runtime / "pin.json")),
+                frozenset(args.hold_readers),
+            )
+            if args.replies
+            else no_tools
+        )
 
         def recapture(row: Record) -> Record:
             task = tasks[row["id"]]
             return check(
-                {task.id: task}, source.refresh, no_tools, args.runtime, args.phase, pauses=pauses
+                {task.id: task}, source.refresh, readers, args.runtime, args.phase, pauses=pauses
             )[0]
 
         observations = completed(

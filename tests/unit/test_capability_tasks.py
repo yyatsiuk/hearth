@@ -13,9 +13,10 @@ from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import validate_queue
 from evals.capability.grade_rules import code_hashes, exact_code, exact_url, exact_value
+from evals.capability.held_readers import ReplyBook, reading
 from evals.capability.invalid import InvalidRun
 from evals.capability.network import DownloadFailed, PoolError, Reject, TooManyRequests
-from evals.capability.refresh import check, reconcile, set_aside
+from evals.capability.refresh import check, finish, reconcile, set_aside
 from evals.capability.refresh_review import resolve
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
 from evals.capability.tasks_progress import InputsPending, completed
@@ -579,3 +580,45 @@ def test_a_gold_check_marks_a_task_unverified_once_its_download_kept_failing(
     assert record["reason"].startswith(KEPT_FAILING)
     with pytest.raises(DownloadFailed):
         check({task.id: task}, refused, never_called, tmp_path, "before")
+
+
+def test_a_held_reader_leaves_the_capture_pending_and_finish_reuses_the_first_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("evals.capability.invalid.PAUSE", 0)
+    task = make_task()
+    when = datetime(2024, 1, 1, 12, tzinfo=UTC)
+
+    def capture(row: Record) -> Record:
+        return {
+            "valid_as_of": "2024-01-01",
+            "locator": "char 0",
+            "blocks": ["The tree recorded that spring was a birch."],
+            "title": "Trees",
+        }
+
+    asked: list[str] = []
+    limited = {"gpt": True}
+
+    def readers(vendor: str, prompt: str, runtime: Path) -> str:
+        asked.append(vendor)
+        if vendor == "gpt" and limited["gpt"]:
+            raise InvalidRun("vendor", "gpt rate limit")
+        return '{"gold":"birch"}'
+
+    replies = tmp_path / "replies.jsonl"
+    held = reading(readers, ReplyBook(replies, "pin"), frozenset({"gpt"}))
+    rows = check({task.id: task}, capture, held, tmp_path, "after", lambda: when)
+    assert asked == ["claude"]
+    assert rows[0]["status"] == "pending" and rows[0]["evidence"]["blocks"]
+    pending = json.loads(json.dumps(rows))
+
+    with pytest.raises(InvalidRun):
+        finish({task.id: task}, pending, reading(readers, ReplyBook(replies, "pin")), tmp_path)
+    assert asked == ["claude", "gpt", "gpt"]
+
+    limited["gpt"] = False
+    done = finish({task.id: task}, pending, reading(readers, ReplyBook(replies, "pin")), tmp_path)
+    assert asked == ["claude", "gpt", "gpt", "gpt"]
+    assert done[0]["status"] == "valid" and done[0]["gold"] == "birch"
+    assert done[0]["checked_at"] == when.isoformat() and "evidence" not in done[0]
