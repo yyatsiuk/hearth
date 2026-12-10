@@ -18,6 +18,7 @@ from evals.neutral.sample import write_private
 # The scan is the file whose format is Image Container PDF. Additional Text PDF is
 # the Archive's own OCR layer and is not the task file.
 ARCHIVE_SEARCH = "https://archive.org/advancedsearch.php"
+SEARCH_LIMIT = 10_000
 ARCHIVE_QUERY = 'format:"Image-Only PDF Metadata JSON"'
 IMAGE_PDF = "Image Container PDF"
 SCAN_MAX_CHARS = 50
@@ -139,7 +140,9 @@ def scanned_candidates(
     """Seeded pages of the Archive search. One metadata read names the image PDF."""
     first = _search(source, 1)
     total = _total(first)
-    order = list(range(1, total + 1))
+    # The search answers HTTP 507 past its 10,000th result, so the frame is the first 10,000
+    # by identifier (checked 2026-12-10). The order owes nothing to any arm.
+    order = list(range(1, min(total, SEARCH_LIMIT) + 1))
     rng.shuffle(order)
     if on_order is not None:
         on_order(order)

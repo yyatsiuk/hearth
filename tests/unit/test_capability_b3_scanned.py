@@ -41,8 +41,9 @@ def test_the_image_pdf_is_chosen_and_the_text_layer_is_not() -> None:
 
 
 class Archive:
-    def __init__(self) -> None:
+    def __init__(self, total: int = 2) -> None:
         self.urls: list[str] = []
+        self.total = total
 
     def source(self, url: str, *, expect_json: bool = False) -> Page:
         self.urls.append(url)
@@ -52,7 +53,12 @@ class Archive:
             if "page=2" in url:
                 page = "2"
             ident = "scan-one" if page == "1" else "scan-two"
-            body = {"response": {"numFound": 2, "docs": [{"identifier": ident, "title": ident}]}}
+            body = {
+                "response": {
+                    "numFound": self.total,
+                    "docs": [{"identifier": ident, "title": ident}],
+                }
+            }
         else:
             ident = url.rsplit("/", 1)[-1]
             body = {
@@ -83,3 +89,13 @@ def test_the_frame_downloads_the_image_pdf_in_seed_order() -> None:
     assert all("archive.org/download/" in item.url for item in found)
     assert search_url(1).startswith("https://archive.org/advancedsearch.php?")
     assert OPEN_GOLD == "scanned gold needs the two image readers"
+
+
+def test_the_frame_stops_at_the_archive_search_limit() -> None:
+    # archive.org's search answers HTTP 507 past its 10,000th result (checked 2026-12-10).
+    orders: list[list[int]] = []
+    source = Archive(total=571_355)
+    candidates = scanned_candidates(source, random.Random(0), on_order=orders.append)
+    next(candidates, None)
+    assert len(orders[0]) == 10_000
+    assert max(orders[0]) == 10_000
