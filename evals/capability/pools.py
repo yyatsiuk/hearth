@@ -4,7 +4,7 @@ import json
 import os
 import random
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +35,13 @@ from evals.capability.network import (
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
 from evals.capability.scanned_b3 import assess
+from evals.capability.shops_b3 import (
+    BILLIONS_CSV,
+    PageView,
+    catalog_text,
+    choose,
+    shop_candidates,
+)
 from evals.capability.tasks import DIAL_ROW, TASK_ID, VERY_HARD, Tier
 from evals.neutral.sample import write_private
 
@@ -108,6 +115,8 @@ class LiveSource:
         self.index = Index(net, as_of)
         self.as_of = self.index.day
         self.pending: Data = {}
+        # Item 7 assigns the signed-out window. Until then a shop page is rejected.
+        self.page_view: Callable[[str], PageView] | None = None
 
     @classmethod
     def open(
@@ -122,7 +131,40 @@ class LiveSource:
         return cls(Network(root, rules), as_of, no_manual=no_manual)
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+        if family == "shop":
+            return self._shops(rng)
         return self.index.stream(family, rng)
+
+    def _shops(self, rng: random.Random) -> Iterator[Candidate]:
+        sheet = self.net.get(BILLIONS_CSV, browser_ua=True).body.decode()
+
+        def fetch(url: str) -> str:
+            page = self.net.get(url, browser_ua=True)
+            if page.status != 200:
+                raise Reject("product sitemap refused")
+            return page.body.decode()
+
+        def blocked(host: str) -> bool:
+            try:
+                self.net.rules.check(f"https://{host}/")
+            except Reject:
+                return True
+            return False
+
+        return shop_candidates(fetch, sheet, catalog_text(), blocked, rng)
+
+    def _shop_page(self, url: str, rng: random.Random) -> Data:
+        if self.page_view is None:
+            raise Reject("shop capture is not wired")
+        chosen = choose(self.page_view(url), rng)
+        return {
+            "blocks": [chosen.value],
+            "question": chosen.question,
+            "answer": chosen.value,
+            "price_question": chosen.price_question,
+            "price_gold": chosen.price,
+            "locator": f"spec {chosen.label}",
+        }
 
     def check(self, url: str) -> None:
         self.net.rules.check(url)
@@ -333,6 +375,8 @@ class LiveSource:
             return self._scanned(url, fresh)
         if row == "W3":
             return self._wall(url, fresh)
+        if row == "W1":
+            return self._shop_page(url, rng)
         if recipe.get("manual_a"):
             return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":

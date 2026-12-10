@@ -151,6 +151,8 @@ def _public(data: Record, evidence: Record, draft: Draft, key: str, ordinal: int
                 "page",
                 "start_second",
                 "tier",
+                "price_question",
+                "price_gold",
             )
             if k in evidence
         },

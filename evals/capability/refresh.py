@@ -50,7 +50,10 @@ class FreshAnswer(BaseModel):
 def fingerprint(task: Task) -> str:
     # A task without a tier hashes as it did before the field existed, so benchmark 1's
     # recorded checks still match their frozen tasks.
-    absent = {"tier"} if task.tier is None else set()
+    # Price fields are benchmark 3 only. Omitting them when empty keeps benchmark 1 hashes.
+    absent = {
+        name for name in ("tier", "price_question", "price_gold") if getattr(task, name) is None
+    }
     raw = json.dumps(task.model_dump(mode="json", exclude=absent), sort_keys=True).encode()
     return hashlib.sha256(raw).hexdigest()
 

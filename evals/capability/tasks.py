@@ -89,6 +89,8 @@ class Task(BaseModel):
     page_types: tuple[str, ...] = ()
     manual_gold: bool = False
     tier: Tier | None = None
+    price_question: str | None = Field(default=None, max_length=500)
+    price_gold: ShortText | None = None
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
