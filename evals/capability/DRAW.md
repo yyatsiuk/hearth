@@ -80,7 +80,7 @@ Benchmark 3 asks what a default harness cannot read. `--design b3` draws 360 tas
 |---|---|---:|---|
 | R1 | JavaScript pages | 30 | B1 very hard |
 | R2 | Long PDFs | 30 | B2 very hard: NIST, OSTI.GOV and the Court, ten apiece |
-| R3 | Scanned PDFs | 20 | Internet Archive items with an Image-Only PDF Metadata JSON record. The task file is the Image Container PDF. Every page must have under 50 extractable characters. The draw saves the page image and tesseract text. The two image readers run at the gold step |
+| R3 | Scanned PDFs | 20 | Internet Archive items with an Image-Only PDF Metadata JSON record. The frame is the first 10,000 search results by identifier, because the search answers HTTP 507 past its 10,000th result. The task file is the Image Container PDF. Every page must have under 50 extractable characters. The draw saves the page image and tesseract text. The two image readers run at the gold step |
 | R4 | Data files | 30 | B3 very hard |
 | R5 | Long pages | 30 | B4 very hard |
 | R6 | Exact code | 20 | B5 very hard |
