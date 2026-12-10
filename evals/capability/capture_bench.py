@@ -1,7 +1,8 @@
-"""Read a page from the owner's ordinary capbench Chrome window.
+"""Read a page from the owner's ordinary capbench-gold Chrome window.
 
 The script talks to Google Chrome with AppleScript. It does not launch Chrome, attach a
-debugger, or import the hearth reader. See CAPTURE-B3.md for the one click the owner makes.
+debugger, or import the hearth reader. It opens the asked URL in a new tab of the front
+window, and only after that window's profile is capbench-gold. See CAPTURE-B3.md.
 """
 
 from __future__ import annotations
@@ -17,9 +18,26 @@ from evals.capability.shops_b3 import PageView, SpecRow
 
 Runner = Callable[[str], str]
 
-# JavaScript with no double quotes, so it can sit inside an AppleScript string.
+_PROFILE = "capbench-gold"
+_RETRY = frozenset({"wrong tab", "no window", "wrong profile", "bench window did not answer"})
+
+# The price is the structured offer only. A banner amount is not the item price.
 _JS = r"""
 (function () {
+  function offerOf(node) {
+    if (!node || typeof node !== 'object') return null;
+    if (Object.prototype.toString.call(node) === '[object Array]') {
+      for (var i = 0; i < node.length; i++) {
+        var found = offerOf(node[i]);
+        if (found) return found;
+      }
+      return null;
+    }
+    var kind = node['@type'];
+    var offer = kind === 'Offer' || (typeof kind === 'string' && kind.indexOf('Offer') >= 0);
+    if (offer && node.price != null && node.priceCurrency) return node;
+    return node.offers ? offerOf(node.offers) : null;
+  }
   var specs = [];
   var rows = document.querySelectorAll('tr');
   for (var i = 0; i < rows.length; i++) {
@@ -35,32 +53,49 @@ _JS = r"""
       specs.push({label: terms[j].innerText.trim(), value: next.innerText.trim()});
     }
   }
-  var text = document.body ? document.body.innerText : '';
-  var money = text.match(/(?:USD|EUR|GBP|\$|€|£)\s?\d[\d,]*(?:\.\d{2})?/);
   var price = null;
   var currency = null;
-  if (money) {
-    var raw = money[0];
-    if (raw.indexOf('$') >= 0 || raw.indexOf('USD') >= 0) currency = 'USD';
-    else if (raw.indexOf('€') >= 0 || raw.indexOf('EUR') >= 0) currency = 'EUR';
-    else if (raw.indexOf('£') >= 0 || raw.indexOf('GBP') >= 0) currency = 'GBP';
-    var number = raw.match(/\d[\d,]*(?:\.\d{2})?/);
-    price = number ? number[0].replace(/,/g, '') : null;
+  var scripts = document.querySelectorAll('script[type="application/ld+json"]');
+  for (var s = 0; s < scripts.length && !price; s++) {
+    try {
+      var offer = offerOf(JSON.parse(scripts[s].textContent || 'null'));
+      if (offer) {
+        price = String(offer.price).replace(/,/g, '');
+        currency = String(offer.priceCurrency);
+      }
+    } catch (ignore) {}
   }
+  if (!price) {
+    var node = document.querySelector('[itemprop="price"]');
+    var unit = document.querySelector('[itemprop="priceCurrency"]');
+    if (node && unit) {
+      price = node.getAttribute('content') || node.innerText.trim();
+      currency = unit.getAttribute('content') || unit.innerText.trim();
+    }
+  }
+  var text = document.body ? document.body.innerText : '';
   var lower = text.toLowerCase();
+  var links = [];
+  var anchors = document.querySelectorAll('a[href]');
+  for (var a = 0; a < anchors.length && links.length < 80; a++) links.push(anchors[a].href);
   var ranged = /(?:\$|€|£)\s?\d[\d,]*(?:\.\d{2})?\s+-\s+(?:\$|€|£)/.test(text);
+  var visitor = lower.indexOf('just a moment') >= 0 || lower.indexOf('verify you are human') >= 0
+    || lower.indexOf('checking your browser') >= 0
+    || lower.indexOf('enable javascript and cookies') >= 0;
   return JSON.stringify({
     url: location.href,
     title: document.title,
     text: text.slice(0, 20000),
     specs: specs.slice(0, 40),
+    links: links,
     price: price,
     currency: currency,
     needsZip: lower.indexOf('zip code') >= 0 || lower.indexOf('postal code') >= 0,
     needsLogin: lower.indexOf('sign in to read') >= 0 || lower.indexOf('sign in to continue') >= 0
       || lower.indexOf('log in to read') >= 0 || lower.indexOf('log in to continue') >= 0,
     multiVariant: lower.indexOf('select a size') >= 0 || lower.indexOf('select a color') >= 0,
-    priceRange: ranged
+    priceRange: ranged,
+    visitorCheck: visitor
   });
 })()
 """.strip()
@@ -75,16 +110,34 @@ class PriceBracket:
 
 
 def applescript(url: str) -> str:
-    """Ask the front Chrome window to run the reader. The window is one the person opened."""
+    """Open the URL in a new tab of the front window, after checking its profile."""
     asked = url.replace("\\", "\\\\").replace('"', '\\"')
     script = _JS.replace("\\", "\\\\").replace('"', '\\"')
     return (
         'tell application "Google Chrome"\n'
         'if (count of windows) is 0 then return "{\\"error\\":\\"no window\\"}"\n'
-        "set theTab to active tab of front window\n"
-        f'set seen to URL of theTab\nif seen does not start with "{asked}" then\n'
+        "end tell\n"
+        'tell application "System Events" to tell process "Google Chrome"\n'
+        'set marked to name of (menu items of menu 1 of menu bar item "Profiles" '
+        'of menu bar 1 whose value of attribute "AXMenuItemMarkChar" is "✓")\n'
+        "end tell\n"
+        f'if marked does not contain "{_PROFILE}" then '
+        'return "{\\"error\\":\\"wrong profile\\"}"\n'
+        'tell application "Google Chrome"\n'
+        "set theTab to make new tab at end of tabs of front window\n"
+        f'set URL of theTab to "{asked}"\n'
+        "set spins to 0\n"
+        "repeat while loading of theTab is true and spins < 20\n"
+        "delay 0.5\n"
+        "set spins to spins + 1\n"
+        "end repeat\n"
+        "set seen to URL of theTab\n"
+        f'if seen does not start with "{asked}" then\n'
+        "close theTab\n"
         'return "{\\"error\\":\\"wrong tab\\"}"\nend if\n'
-        f'return execute theTab javascript "{script}"\n'
+        f'set payload to execute theTab javascript "{script}"\n'
+        "close theTab\n"
+        "return payload\n"
         "end tell\n"
     )
 
@@ -95,6 +148,19 @@ def capture_page(url: str) -> PageView:
 
 
 def read_page(url: str, run: Runner) -> PageView:
+    """Read twice at most. A wrong tab or a failed read rejects the candidate."""
+    reason = "bench window did not answer"
+    for _attempt in range(2):
+        try:
+            return _read_once(url, run)
+        except Reject as error:
+            reason = str(error)
+            if reason not in _RETRY:
+                raise
+    raise Reject(reason)
+
+
+def _read_once(url: str, run: Runner) -> PageView:
     raw = run(applescript(url))
     try:
         data = json.loads(raw)
@@ -103,21 +169,25 @@ def read_page(url: str, run: Runner) -> PageView:
     if not isinstance(data, dict):
         raise Reject("bench window did not answer")
     if data.get("error"):
-        raise ValueError(str(data["error"]))
+        raise Reject(str(data["error"]))
+    if data.get("visitorCheck"):
+        raise Reject("visitor check")
     seen = str(data.get("url") or "")
     if not _same_page(url, seen):
-        raise ValueError("wrong tab")
+        raise Reject("wrong tab")
     return PageView(
         url=url,
         title=str(data.get("title") or ""),
         text=str(data.get("text") or ""),
         specs=_specs(data.get("specs")),
+        links=_links(data.get("links")),
         price=_text(data.get("price")),
         currency=_text(data.get("currency")),
         needs_zip=bool(data.get("needsZip")),
         needs_login=bool(data.get("needsLogin")),
         multi_variant=bool(data.get("multiVariant")),
         price_range=bool(data.get("priceRange")),
+        visitor_check=bool(data.get("visitorCheck")),
     )
 
 
@@ -151,6 +221,12 @@ def osascript(script: str) -> str:
 def _same_page(asked: str, seen: str) -> bool:
     left, right = urlsplit(asked), urlsplit(seen)
     return left.netloc == right.netloc and left.path.rstrip("/") == right.path.rstrip("/")
+
+
+def _links(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+    return tuple(str(item) for item in value if isinstance(item, str) and item)
 
 
 def _specs(value: object) -> tuple[SpecRow, ...]:

@@ -18,7 +18,7 @@ from evals.capability.grade_rules import (
 )
 from evals.capability.invalid import Checked, InvalidRun
 from evals.capability.network import PoolError, Reject
-from evals.capability.tasks import Invoke, Record, ShortText, Task, behaves_as
+from evals.capability.tasks import Invoke, Record, ShortText, Task, graded_as
 from evals.capability.vendors import FIRST, PAIR, SECOND
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -73,6 +73,11 @@ def capture_parts(evidence: Record) -> Iterator[str]:
         yield context[max(0, start - 1200) : start + 48000]
 
 
+def _source_row(data: Record) -> str | None:
+    value = data.get("source_row")
+    return value if isinstance(value, str) else None
+
+
 def _draft(data: Record, writer: str, invoke: Checked, runtime: Path) -> Draft | None:
     packet = data | {"exclude": data["exclude"][:12000]}
     draft = invoke.model_json(
@@ -96,12 +101,10 @@ def _draft(data: Record, writer: str, invoke: Checked, runtime: Path) -> Draft |
     else:
         gold = " ".join(draft.gold.casefold().split())
         clues = (data["url"], data["title"], data["exclude"], draft.question)
+        rules = graded_as(str(data["row"]), _source_row(data))
         valid = (
             not re.search(r"https?://", draft.question, re.I)
-            and not (
-                behaves_as(data["row"]) == "B2"
-                and re.search(r"\b(?:page|p\.)\s*\d+", draft.question, re.I)
-            )
+            and not (rules == "B2" and re.search(r"\b(?:page|p\.)\s*\d+", draft.question, re.I))
             and len(draft.gold) <= 500
             and gold in " ".join(data["block"].casefold().split())
             and not any(
@@ -153,12 +156,16 @@ def _public(data: Record, evidence: Record, draft: Draft, key: str, ordinal: int
                 "tier",
                 "price_question",
                 "price_gold",
+                "catalog_host",
+                "price_unavailable",
+                "source_row",
             )
             if k in evidence
         },
     )
     question = draft.question
-    if behaves_as(data["row"]) == "B2" and ordinal % 2:
+    rules = graded_as(str(data["row"]), _source_row(evidence))
+    if rules == "B2" and ordinal % 2:
         question = f"On page {evidence['page']}, {question}"
     if data["row"] == "T1":
         question = t1_question(question, data["url"], str(evidence["document_label"]))
@@ -168,14 +175,14 @@ def _public(data: Record, evidence: Record, draft: Draft, key: str, ordinal: int
         question = f"Read {data['url']}. {question}"
     if data["row"] == "C1":
         values.update(title=data["title"], heading=evidence.get("heading"))
-    long_page = behaves_as(data["row"]) == "B4"
+    long_page = rules == "B4"
     if long_page and key != evidence.get("locator") and key.startswith("char "):
         values["position"] = int(key[5:])
     gold, accepted = draft.gold, draft.accepted
     if data["row"] == "C1" and data["url"] != gold:
         # The posted URL and its observed canonical destination identify the same page.
         accepted = tuple(dict.fromkeys((*accepted, data["url"])))
-    if behaves_as(data["row"]) == "B5":
+    if rules == "B5":
         gold, loose = code_hashes(gold)
         values.update(lenient_hashes=[loose])
         accepted = ()
@@ -192,9 +199,10 @@ def _memory_correct(
     text = final_text(answer)
     if text.strip().lower().rstrip(".") in {"i do not know", "i don't know", "not found", ""}:
         return False
-    if behaves_as(task.row) == "B5":
+    rules = graded_as(task.row, task.source_row)
+    if rules == "B5":
         return exact_code(answer, task.forms, task.lenient_hashes)[0]
-    if behaves_as(task.row) in {"B3", "B6"}:
+    if rules in {"B3", "B6"}:
         return exact_task_value(task, text)
     if task.row == "C1" and exact_url(text, task.forms):
         return True
@@ -249,6 +257,8 @@ def _prepare(  # noqa: PLR0913 -- callback signature shared with the seeded samp
             "fixed": fixed,
             "walled": evidence.get("walled", False),
         }
+        if row == "T1":
+            data["source_row"] = evidence.get("source_row")
         draft = _draft(data, writer, write, runtime)
         if draft is None:
             continue
@@ -280,7 +290,13 @@ def _prepare(  # noqa: PLR0913 -- callback signature shared with the seeded samp
             ]
             if all(correct):
                 raise Reject("memory screen")
-        return task.model_dump(mode="json", exclude_none=True)
+        public = task.model_dump(mode="json", exclude_none=True)
+        # Default-off fields would change benchmark 1's task bytes. They appear only when set.
+        if not task.catalog_host:
+            public.pop("catalog_host", None)
+        if not task.price_unavailable:
+            public.pop("price_unavailable", None)
+        return public
     raise Reject("cross-vendor check failed" if rejected else "no checkable fact")
 
 

@@ -3,22 +3,24 @@
 import io
 import random
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 
 from evals.capability.authors import prepare
 from evals.capability.find_b3 import (
     DocumentName,
-    SearchHit,
     dial_for,
+    index_name,
     name_is_unique,
     pdf_identity,
     t1_question,
 )
 from evals.capability.fixture import FixtureModels
+from evals.capability.grade_model import decide
 from evals.capability.network import Reject
 from evals.capability.pools_index import Candidate
 from evals.capability.sample import draw
-from evals.capability.tasks import Record
+from evals.capability.tasks import Record, Task
 from pypdf import PdfWriter
 
 NAME = DocumentName("Tile notes", "Example Press", "1999")
@@ -35,13 +37,12 @@ def test_the_prompt_names_the_document_and_not_its_url() -> None:
     assert t1_question(f"See https://other.example/x and {url}", url, LABEL) == ""
 
 
-def test_one_search_must_find_that_document_and_no_other() -> None:
-    own = SearchHit("Tile notes", "https://osti.example/a.pdf")
-    assert name_is_unique(NAME, [own], "https://osti.example/a.pdf")
-    other = SearchHit("Tile notes", "https://mirror.example/a.pdf")
-    assert not name_is_unique(NAME, [own, other], "https://osti.example/a.pdf")
-    assert not name_is_unique(NAME, [], "https://osti.example/a.pdf")
-    assert not name_is_unique(NAME, [SearchHit("Unrelated", "https://osti.example/a.pdf")], own.url)
+def test_uniqueness_is_the_frame_and_does_not_ask_a_search_engine() -> None:
+    assert name_is_unique(NAME, [])
+    same = DocumentName("Tile notes", "Example Press", "1999")
+    assert not name_is_unique(NAME, [same])
+    other = DocumentName("Other notes", "Example Press", "1999")
+    assert name_is_unique(NAME, [other])
 
 
 def test_each_source_keeps_its_very_hard_dial() -> None:
@@ -92,8 +93,8 @@ def test_the_authored_fact_is_unchanged(tmp_path: Path) -> None:
 
 
 class Named:
-    def __init__(self, hits: list[SearchHit]) -> None:
-        self.hits = hits
+    def __init__(self, frame: list[DocumentName]) -> None:
+        self.frame = frame
         self.queries: list[str] = []
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
@@ -121,9 +122,12 @@ class Named:
             "question": "Which marker?",
         }
 
-    def search(self, query: str) -> list[SearchHit]:
+    def frame_names(self, url: str) -> list[DocumentName]:
+        return [name for name in self.frame if name.label not in url]
+
+    def search(self, query: str) -> list[DocumentName]:
         self.queries.append(query)
-        return self.hits
+        return []
 
     def kept(self, task: Record) -> None:
         pass
@@ -140,10 +144,9 @@ def write(row: str, n: int, url: str, evidence: Record, rng: random.Random) -> R
 
 
 def test_a_shared_name_is_rejected_and_a_unique_name_is_kept() -> None:
-    own = SearchHit("Tile notes", "https://osti.example/a.pdf")
-    shared = Named([own, SearchHit("Tile notes", "https://mirror.example/notes")])
+    shared = Named([NAME])
     log: list[Record] = []
-    # The only candidate's name is shared, so the row cannot be filled.
+    # The only candidate's name is already in the frame, so the row cannot be filled.
     try:
         draw("seed", {"T1": ("osti",)}, shared, write, log.append)
     except Exception as error:
@@ -151,9 +154,106 @@ def test_a_shared_name_is_rejected_and_a_unique_name_is_kept() -> None:
     else:
         raise AssertionError("a shared name was kept")
     assert log[-1]["reason"] == "document name is not unique"
-    assert len(shared.queries) == 1
-    unique = Named([own])
+    assert shared.queries == []
+    unique = Named([])
     tasks = draw("seed", {"T1": ("osti",)}, unique, write, lambda _: None)
     assert tasks[0]["gold"] == "cobalt"
     assert tasks[0]["question"] == LABEL
-    assert len(unique.queries) == 1
+    assert unique.queries == []
+
+
+def test_a_reject_inside_the_generator_is_a_row_rejection() -> None:
+    class Boom:
+        def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+            raise Reject("product sitemap refused")
+            yield Candidate("https://shop.example/a", "page")
+
+        def check(self, url: str) -> None:
+            return None
+
+        def capture(self, *args: object, **kwargs: object) -> tuple[str, Record]:
+            raise AssertionError("capture ran")
+
+        def kept(self, task: Record) -> None:
+            return None
+
+    log: list[Record] = []
+    try:
+        draw("seed", {"W1": ("shop",)}, Boom(), write, log.append)
+    except Exception as error:
+        assert type(error).__name__ == "PoolError"
+        assert "W1" in str(error)
+    else:
+        raise AssertionError("the draw aborted without a row error")
+    assert log[0]["decision"] == "rejected"
+    assert log[0]["reason"] == "product sitemap refused"
+
+
+def test_a_row_that_cannot_fill_stops_at_the_attempt_cap() -> None:
+    class Endless:
+        def __init__(self) -> None:
+            self.attempts = 0
+
+        def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+            number = 0
+            while True:
+                number += 1
+                yield Candidate(f"https://shop.example/{number}", "page")
+
+        def check(self, url: str) -> None:
+            return None
+
+        def capture(
+            self, row: str, n: int, c: Candidate, rng: random.Random, *, tier: str | None = None
+        ) -> tuple[str, Record]:
+            self.attempts += 1
+            raise Reject("multi-variant page")
+
+        def kept(self, task: Record) -> None:
+            return None
+
+    source = Endless()
+    try:
+        draw("seed", {"W1": ("shop",)}, source, write, lambda _event: None)
+    except Exception as error:
+        assert type(error).__name__ == "PoolError"
+        assert "W1 attempt limit exceeded" in str(error)
+    else:
+        raise AssertionError("the row did not stop")
+    assert source.attempts == 200
+
+
+def test_a_t1_table_fact_uses_script_comparison(tmp_path: Path) -> None:
+    task = Task(
+        id="T1-01",
+        row="T1",
+        url="https://data.example/rows.csv",
+        question="In Tile notes (Example Press, 1999), what is the marker?",
+        gold="42",
+        locator="row 9",
+        valid_as_of=date(2030, 1, 1),
+        source_row="B3",
+    )
+
+    class Boom:
+        def model_json(self, *_args: object, **_kwargs: object) -> object:
+            raise AssertionError("a grader was called")
+
+    decision = decide(task, "42", Boom(), tmp_path)  # type: ignore[arg-type]
+    assert decision.outcome == "CORRECT"
+    assert decision.script == "CORRECT"
+
+
+def test_an_index_name_beats_pdf_metadata() -> None:
+    kept = index_name(
+        {"title": "Index title", "publisher": "Index Press", "year": "2001"},
+        {"title": "Microsoft Word - Tile notes", "publisher": "Word", "year": "2010"},
+    )
+    assert kept["title"] == "Index title"
+    assert kept["publisher"] == "Index Press"
+    filled = index_name(
+        {"title": "", "publisher": "", "year": ""},
+        {"title": "Tile notes", "publisher": "Example Press", "year": "1999"},
+    )
+    assert filled["title"] == "Tile notes"
+    assert filled["year"] == "1999"

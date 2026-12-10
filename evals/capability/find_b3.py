@@ -1,9 +1,8 @@
-"""T1 names a document instead of its URL. One search must show that name on one host."""
+"""T1 names a document instead of its URL. The name is unique inside the frame."""
 
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from evals.capability.network import Reject
 from evals.capability.pools_index import Candidate
@@ -78,16 +77,31 @@ def t1_question(question: str, url: str, label: str) -> str:
     return text
 
 
-def name_is_unique(name: DocumentName, hits: list[SearchHit], task_url: str) -> bool:
-    """True when the hits that name this document are all on the task's host."""
-    title = name.title.casefold()
-    matched = [
-        hit for hit in hits if title in hit.title.casefold() or hit.title.casefold() in title
-    ]
-    if not matched:
-        return False
-    hosts = {_host(hit.url) for hit in matched}
-    return hosts == {_host(task_url)}
+def name_is_unique(name: DocumentName, frame: list[DocumentName]) -> bool:
+    """True when no other document in the frame carries this title, publisher and year.
+
+    The frame is the qualified pool and the index records the candidate came from.
+    A search engine is not part of the check.
+    """
+    own = _key(name)
+    return all(_key(other) != own for other in frame)
+
+
+def index_name(evidence: dict[str, object], meta: dict[str, str]) -> dict[str, object]:
+    """Index records supply the name. PDF metadata fills only a part they omit."""
+    filled = dict(evidence)
+    for key in ("title", "publisher", "year"):
+        current = filled.get(key)
+        if isinstance(current, str) and current.strip():
+            continue
+        fallback = meta.get(key, "").strip()
+        if fallback:
+            filled[key] = fallback
+    return filled
+
+
+def _key(name: DocumentName) -> tuple[str, str, str]:
+    return (name.title.casefold(), name.publisher.casefold(), name.year)
 
 
 def pdf_identity(path: Path) -> dict[str, str]:
@@ -115,7 +129,3 @@ def _year(value: object) -> str:
 def _year_in(title: str) -> str:
     found = re.search(r"\b(1[89]\d{2}|20\d{2})\b", title)
     return found[1] if found else ""
-
-
-def _host(url: str) -> str:
-    return (urlsplit(url).hostname or "").removeprefix("www.")

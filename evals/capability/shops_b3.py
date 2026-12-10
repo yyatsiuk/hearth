@@ -2,14 +2,15 @@
 
 The blog https://billions.network/blog/us-retailers-ai-shopping-agents-audit links the sheet
 whose CSV export is BILLIONS_CSV. Checked 2026-12-10: 51 retailer rows. Seven of those hosts
-are in shops.toml (amazon, walmart, target, bestbuy, ebay, homedepot, newegg), so a live
-draw that asks for ten inside the catalog stops with PoolError. The selector still requires
-ten and ten.
+are in shops.toml. The catalog stratum keeps every one that survives machine policy, and the
+other stratum fills 20 minus that count.
 """
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import gzip
 import io
 import random
 import tomllib
@@ -38,6 +39,22 @@ class Retailer:
 
 
 @dataclass(frozen=True)
+class ShopDraw:
+    retailers: tuple[Retailer, ...]
+    catalog: int
+    other: int
+
+
+@dataclass(frozen=True)
+class ShopRun:
+    """Mutable kept-count shared with the draw, plus the category fallback."""
+
+    category: Callable[[str], list[str]] | None = None
+    kept: dict[str, int] | None = None
+    report: dict[str, int] | None = None
+
+
+@dataclass(frozen=True)
 class SpecRow:
     label: str
     value: str
@@ -57,6 +74,8 @@ class PageView:
     needs_login: bool = False
     multi_variant: bool = False
     price_range: bool = False
+    links: tuple[str, ...] = ()
+    visitor_check: bool = False
 
 
 @dataclass(frozen=True)
@@ -66,6 +85,7 @@ class ShopQuestion:
     question: str
     price_question: str
     price: str
+    price_available: bool = True
 
 
 def host_key(host: str) -> str:
@@ -108,31 +128,50 @@ def draw_retailers(
     *,
     blocked: Callable[[str], bool],
     rng: random.Random,
-    n: int = 10,
-) -> tuple[Retailer, ...]:
-    """Ten hosts that shops.toml names and ten that it does not. Denied hosts are out."""
+) -> ShopDraw:
+    """Every surviving catalog host, then enough others to make 20. Denied hosts are out."""
     eligible = [item for item in retailers if not blocked(item.host)]
     inside = [item for item in eligible if item.host in known]
     outside = [item for item in eligible if item.host not in known]
-    if len(inside) < n or len(outside) < n:
+    catalog = min(len(inside), 20)
+    other = 20 - catalog
+    if len(outside) < other:
         raise PoolError(
             f"shop stratum short: {len(inside)} in shops.toml, "
-            f"{len(outside)} outside, need {n} each"
+            f"{len(outside)} outside, need {catalog} and {other}"
         )
     rng.shuffle(inside)
     rng.shuffle(outside)
-    return tuple(inside[:n] + outside[:n])
+    return ShopDraw(tuple(inside[:catalog] + outside[:other]), catalog, other)
 
 
 def product_urls(xml: str) -> list[str]:
+    """Pages in a urlset. A sitemap index's children are sitemaps, not pages."""
+    if _root(xml) == "sitemapindex":
+        return []
     kept = [url for url in _locs(xml) if _product_page(url)]
     return sorted(set(kept))
 
 
-def pick_pages(urls: list[str], rng: random.Random, n: int = 3) -> list[str]:
-    if len(urls) < n:
-        raise Reject("fewer than 3 product pages")
-    return sorted(rng.sample(urls, n))
+def child_sitemaps(xml: str) -> list[str]:
+    if _root(xml) != "sitemapindex":
+        return []
+    return [url for url in _locs(xml) if url]
+
+
+def robots_sitemaps(text: str) -> list[str]:
+    found: list[str] = []
+    for line in text.splitlines():
+        name, _, value = line.partition(":")
+        if name.strip().lower() == "sitemap" and value.strip():
+            found.append(value.strip())
+    return found
+
+
+def decode_sitemap(body: bytes) -> str:
+    if body[:2] == b"\x1f\x8b":
+        body = gzip.decompress(body)
+    return body.decode()
 
 
 def choose(page: PageView, rng: random.Random) -> ShopQuestion:
@@ -144,8 +183,7 @@ def choose(page: PageView, rng: random.Random) -> ShopQuestion:
         raise Reject("multi-variant page")
     if page.price_range or _ranged(page.price):
         raise Reject("price range")
-    if not page.price or not page.currency:
-        raise Reject("no single price")
+    priced = bool(page.price and page.currency)
     eligible = [row for row in page.specs if _spec_ok(row, page)]
     if not eligible:
         raise Reject("no specification row outside the url and title")
@@ -155,7 +193,8 @@ def choose(page: PageView, rng: random.Random) -> ShopQuestion:
         value=row.value,
         question=f"What is the {row.label} of the item on this page?",
         price_question="What is the price shown for this item?",
-        price=page.price,
+        price=page.price or "",
+        price_available=priced,
     )
 
 
@@ -165,13 +204,32 @@ def shop_candidates(
     catalog: str,
     blocked: Callable[[str], bool],
     rng: random.Random,
+    run: ShopRun | None = None,
 ) -> Iterator[Candidate]:
-    """Three product URLs from each drawn retailer's published sitemap."""
-    drawn = draw_retailers(parse_retailers(sheet), shop_hosts(catalog), blocked=blocked, rng=rng)
-    for retailer in drawn:
-        urls = _retailer_pages(fetch, retailer.host)
-        for url in pick_pages(urls, rng):
-            yield Candidate(url, "page", retailer.name)
+    """Product URLs for each drawn retailer. A reject of one page draws the next."""
+    options = run or ShopRun()
+    known = shop_hosts(catalog)
+    drawn = draw_retailers(parse_retailers(sheet), known, blocked=blocked, rng=rng)
+    if options.report is not None:
+        options.report["catalog"] = drawn.catalog
+        options.report["other"] = drawn.other
+    state = options.kept if options.kept is not None else {"n": 0}
+    for retailer in drawn.retailers:
+        try:
+            urls = retailer_pages(fetch, retailer.host, options.category)
+        except Reject:
+            continue
+        if len(urls) < 3:
+            continue
+        start = state["n"]
+        order = list(urls)
+        rng.shuffle(order)
+        for url in order:
+            if state["n"] - start >= 3:
+                break
+            yield Candidate(url, "page", retailer.name, catalog=retailer.host in known)
+        if state["n"] - start < 3:
+            raise PoolError(f"W1 {retailer.host} exhausted before 3 pages")
 
 
 def _hosts(node: object, found: set[str]) -> None:
@@ -200,13 +258,26 @@ def _locs(xml: str) -> list[str]:
 
 def _product_page(url: str) -> bool:
     path = urlsplit(url).path.casefold()
-    return bool(path) and not any(part in path for part in _SKIP)
+    if not path or path.endswith((".xml", ".xml.gz", ".gz")):
+        return False
+    return not any(part in path for part in _SKIP)
+
+
+def _root(xml: str) -> str:
+    try:
+        root = fromstring(xml)
+    except ParseError as exc:
+        raise Reject("product sitemap is not XML") from exc
+    return str(root.tag).rsplit("}", 1)[-1].casefold()
+
+
+_EXCLUDED = ("price", "stock", "availability", "delivery")
 
 
 def _spec_ok(row: SpecRow, page: PageView) -> bool:
     label = row.label.casefold()
     value = row.value.casefold()
-    if not label or not value or label in {"price", "sale price"}:
+    if not label or not value or any(part in label for part in _EXCLUDED):
         return False
     haystack = f"{page.url} {page.title}".casefold()
     return value not in haystack and label not in haystack
@@ -219,15 +290,41 @@ def _ranged(price: str | None) -> bool:
     return " - " in text or text.startswith("from ") or " to " in text
 
 
-def _retailer_pages(fetch: Fetch, host: str) -> list[str]:
-    xml = fetch(f"https://{host}/sitemap.xml")
-    pages = product_urls(xml)
+def retailer_pages(
+    fetch: Fetch, host: str, category: Callable[[str], list[str]] | None = None
+) -> list[str]:
+    """Product pages from the sitemap, robots.txt and one index level, else a category page."""
+    pages = _collected(fetch, host)
     if pages:
         return pages
-    children = [url for url in _locs(xml) if "product" in url.casefold()]
-    gathered: list[str] = []
-    for url in children:
-        gathered.extend(product_urls(fetch(url)))
-    if not gathered:
+    if category is None:
         raise Reject("no product sitemap")
-    return sorted(set(gathered))
+    found = [url for url in category(host) if _product_page(url)]
+    if len(found) < 3:
+        raise Reject("no product sitemap")
+    return sorted(set(found))
+
+
+def _collected(fetch: Fetch, host: str) -> list[str]:
+    seeds = [f"https://{host}/sitemap.xml", f"https://{host}/sitemap.xml.gz"]
+    with contextlib.suppress(Reject):
+        seeds.extend(robots_sitemaps(fetch(f"https://{host}/robots.txt")))
+    pages: list[str] = []
+    seen: set[str] = set()
+    pending = list(dict.fromkeys(seeds))
+    depth = dict.fromkeys(pending, 0)
+    while pending:
+        url = pending.pop(0)
+        if url in seen:
+            continue
+        seen.add(url)
+        try:
+            xml = fetch(url)
+            pages.extend(product_urls(xml))
+            children = child_sitemaps(xml) if depth[url] == 0 else []
+        except Reject:
+            continue
+        for child in children:
+            depth.setdefault(child, 1)
+            pending.append(child)
+    return sorted(set(pages))

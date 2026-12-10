@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import gzip
 import random
+from urllib.parse import urlsplit
 
 import pytest
 from evals.capability.network import PoolError, Reject
 from evals.capability.shops_b3 import (
     BILLIONS_CSV,
     PageView,
+    ShopRun,
     SpecRow,
     choose,
+    decode_sitemap,
     draw_retailers,
     parse_retailers,
     product_urls,
+    retailer_pages,
+    shop_candidates,
     shop_hosts,
 )
 
@@ -42,18 +48,19 @@ def test_the_billions_sheet_is_the_named_source() -> None:
 
 
 def test_retailers_are_split_ten_and_ten_and_denied_hosts_are_out() -> None:
-    rows = [f"Shop {i},shop-{i}.example,Accessible" for i in range(12)] + [
-        f"Other {i},other-{i}.example,Blocked" for i in range(12)
+    rows = [f"Shop {i},shop-{i}.example,Accessible" for i in range(4)] + [
+        f"Other {i},other-{i}.example,Blocked" for i in range(20)
     ]
     text = "Retailer,Domain,Classification\n" + "\n".join(rows)
     retailers = parse_retailers(text)
-    known = frozenset(f"shop-{i}.example" for i in range(12))
+    known = frozenset(f"shop-{i}.example" for i in range(4))
     drawn = draw_retailers(
         retailers, known, blocked=lambda host: host == "shop-0.example", rng=random.Random(1)
     )
-    assert len(drawn) == 20
-    assert sum(item.host in known for item in drawn) == 10
-    assert all(item.host != "shop-0.example" for item in drawn)
+    assert (drawn.catalog, drawn.other) == (3, 17)
+    assert len(drawn.retailers) == 20
+    assert sum(item.host in known for item in drawn.retailers) == 3
+    assert all(item.host != "shop-0.example" for item in drawn.retailers)
 
 
 def test_a_short_shop_stratum_stops_the_draw() -> None:
@@ -65,6 +72,18 @@ def test_a_short_shop_stratum_stops_the_draw() -> None:
             blocked=lambda _host: False,
             rng=random.Random(0),
         )
+
+
+INDEX = """<?xml version="1.0"?>
+<sitemapindex>
+  <sitemap><loc>https://alpha.example/products.xml</loc></sitemap>
+  <sitemap><loc>https://alpha.example/pages.xml</loc></sitemap>
+</sitemapindex>
+"""
+
+
+def test_a_sitemap_index_is_not_a_list_of_product_pages() -> None:
+    assert product_urls(INDEX) == []
 
 
 def test_product_urls_are_sorted_and_deduped() -> None:
@@ -96,6 +115,37 @@ def test_the_question_is_a_spec_row_and_price_is_separate() -> None:
     assert chosen.price == "40.00"
 
 
+def test_stock_and_delivery_rows_are_not_the_stable_fact() -> None:
+    page = PageView(
+        url="https://alpha.example/products/a",
+        title="Wool coat",
+        specs=(
+            SpecRow("Stock", "12"),
+            SpecRow("Availability", "In stock"),
+            SpecRow("Delivery", "Tuesday"),
+            SpecRow("Price", "40.00"),
+            SpecRow("Material", "merino"),
+        ),
+        price="40.00",
+        currency="USD",
+    )
+    labels = {choose(page, random.Random(seed)).label for seed in range(12)}
+    assert labels == {"Material"}
+
+
+def test_a_page_without_a_structured_price_keeps_its_spec() -> None:
+    page = PageView(
+        url="https://alpha.example/products/a",
+        title="Wool coat",
+        specs=(SpecRow("Material", "merino"),),
+        price=None,
+        currency=None,
+    )
+    chosen = choose(page, random.Random(0))
+    assert chosen.label == "Material"
+    assert chosen.price_available is False
+
+
 def test_a_page_that_needs_a_zip_or_a_login_is_rejected() -> None:
     page = PageView(
         url="https://alpha.example/products/a",
@@ -107,6 +157,72 @@ def test_a_page_that_needs_a_zip_or_a_login_is_rejected() -> None:
     )
     with pytest.raises(Reject, match="ZIP"):
         choose(page, random.Random(0))
+
+
+def test_gzip_sitemap_bytes_decode_to_product_pages() -> None:
+    assert product_urls(decode_sitemap(gzip.compress(SITEMAP.encode()))) == [
+        "https://alpha.example/products/a",
+        "https://alpha.example/products/b",
+        "https://alpha.example/products/c",
+    ]
+
+
+def test_an_index_is_followed_one_level_and_a_grandchild_is_not() -> None:
+    calls: list[str] = []
+
+    def fetch(url: str) -> str:
+        calls.append(url)
+        if url.endswith("/sitemap.xml"):
+            return (
+                "<sitemapindex><sitemap>"
+                "<loc>https://alpha.example/child.xml</loc></sitemap></sitemapindex>"
+            )
+        if url.endswith("child.xml"):
+            return (
+                "<sitemapindex><sitemap>"
+                "<loc>https://alpha.example/grand.xml</loc></sitemap></sitemapindex>"
+            )
+        raise Reject("product sitemap refused")
+
+    with pytest.raises(Reject, match="no product sitemap"):
+        retailer_pages(fetch, "alpha.example", None)
+    assert "https://alpha.example/child.xml" in calls
+    assert "https://alpha.example/grand.xml" not in calls
+
+
+def test_a_refused_sitemap_uses_the_category_page() -> None:
+    def fetch(_url: str) -> str:
+        raise Reject("product sitemap refused")
+
+    links = [f"https://alpha.example/products/{name}" for name in "abcd"]
+    assert retailer_pages(fetch, "alpha.example", lambda _host: links) == sorted(links)
+
+
+def test_a_rejected_page_draws_the_next_url_from_that_retailer() -> None:
+    rows = [f"Shop {i},shop-{i}.example,x" for i in range(20)]
+    text = "Retailer,Domain\n" + "\n".join(rows)
+    state = {"n": 0}
+
+    def fetch(url: str) -> str:
+        if not url.endswith("/sitemap.xml"):
+            raise Reject("product sitemap refused")
+        host = urlsplit(url).hostname
+        locs = "".join(f"<url><loc>https://{host}/products/{i}</loc></url>" for i in range(4))
+        return f"<urlset>{locs}</urlset>"
+
+    found = shop_candidates(
+        fetch, text, "# none\n", lambda _host: False, random.Random(0), ShopRun(kept=state)
+    )
+    first = next(found)
+    second = next(found)
+    assert urlsplit(first.url).hostname == urlsplit(second.url).hostname
+    state["n"] += 1
+    third = next(found)
+    state["n"] += 1
+    _fourth = next(found)
+    state["n"] += 1
+    later = next(found)
+    assert urlsplit(later.url).hostname != urlsplit(third.url).hostname
 
 
 def test_shop_hosts_match_without_www() -> None:

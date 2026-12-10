@@ -41,6 +41,7 @@ class Candidate:
     title: str = ""
     publisher: str = ""
     year: str = ""
+    catalog: bool = False
 
 
 def in_repository(landing: str, link: str) -> bool:
@@ -132,6 +133,24 @@ def _created_year(value: object) -> str:
     return text[:4] if len(text) >= 4 and text[:4].isdigit() else ""
 
 
+def _year_in(text: str) -> str:
+    found = re.search(r"\b(1[89]\d{2}|20\d{2})\b", text)
+    return found.group(1) if found else ""
+
+
+def _record_name(record: dict[str, Any]) -> tuple[str, str, str]:
+    """Title, publisher and year from an index record. Empty when the record omits them."""
+    raw = record.get("title")
+    title = raw.strip() if isinstance(raw, str) else ""
+    publisher = _publisher(record.get("organization"))
+    if not publisher:
+        authors = record.get("authors")
+        if isinstance(authors, list) and authors and isinstance(authors[0], str):
+            publisher = authors[0].strip()
+    year = _created_year(record.get("publication_date") or record.get("entry_date"))
+    return title, publisher, year
+
+
 def wikipedia_article(title: str) -> str:
     # The characters MediaWiki's own wfUrlencode leaves unescaped in an article path.
     path = quote(title.replace(" ", "_"), safe=";@$!*(),/~:")
@@ -148,6 +167,7 @@ def links(page: Page) -> list[tuple[str, str]]:
 class Index:
     def __init__(self, net: Network, as_of: date | datetime) -> None:
         self.net = net
+        self.on_archive: Callable[[list[int]], None] | None = None
         self.instant = (
             as_of.astimezone(UTC)
             if isinstance(as_of, datetime)
@@ -221,7 +241,18 @@ class Index:
                     "youtube.com",
                 }:
                     continue
-                result.append(Candidate(url, "video" if videos else "page"))
+                kind = "video" if videos else "page"
+                title = str(item.get("title") or "") if videos else ""
+                year = _created_year(item.get("created_at")) if videos else ""
+                result.append(
+                    Candidate(
+                        url,
+                        kind,
+                        title=title,
+                        publisher="YouTube" if videos else "",
+                        year=year,
+                    )
+                )
         return result
 
     @cached_property
@@ -256,7 +287,15 @@ class Index:
             resume = data.get("continue") or {}
             if not resume:
                 break
-        return [Candidate(wikipedia_article(t)) for t in list(titles)[:WIKIPEDIA_TITLES]]
+        return [
+            Candidate(
+                wikipedia_article(title),
+                title=title,
+                publisher="Wikipedia",
+                year=_year_in(title),
+            )
+            for title in list(titles)[:WIKIPEDIA_TITLES]
+        ]
 
     @cached_property
     def shared(self) -> list[Candidate]:
@@ -526,7 +565,10 @@ class Index:
             if not fulltext:
                 yield Candidate(at(offset), "missing-resource")
                 continue
-            yield Candidate(rng.choice(fulltext), "pdf")
+            title, publisher, year = _record_name(records[0])
+            yield Candidate(
+                rng.choice(fulltext), "pdf", title=title, publisher=publisher, year=year
+            )
 
     def datasets(self, fmt: str, rng: random.Random) -> Iterator[Candidate]:
         # CKAN's resource-format filter scopes the random offset to this format. catalog.data.gov
@@ -569,9 +611,8 @@ class Index:
             "wikipedia": lambda: self.wikipedia,
         }
         if family == "scanned":
-            yield from (
-                Candidate(hit.url, hit.kind, hit.label) for hit in scanned_candidates(self, rng)
-            )
+            hits = scanned_candidates(self, rng, on_order=self.on_archive)
+            yield from (Candidate(hit.url, hit.kind, hit.label) for hit in hits)
             return
         if family == "nist":
             yield from self.government(family, rng)

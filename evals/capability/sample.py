@@ -130,6 +130,13 @@ def prior_pages(paths: list[Path]) -> frozenset[bytes]:
     return frozenset(key(url) for url in urls)
 
 
+def _attempt_cap(row: str) -> int:
+    """Benchmark 3 stops a row that cannot fill. Earlier draws keep the long cap."""
+    if row[:1] in {"R", "T", "W"}:
+        return 200
+    return 1_000_000
+
+
 def _rng(seed: str, *parts: object) -> random.Random:
     digest = hashlib.sha256(json.dumps([seed, *parts]).encode()).digest()
     return random.Random(digest)  # noqa: S311 - reproducible public draws
@@ -192,10 +199,25 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
             )
             queue = iter([primary, *fallback])
             family = next(queue)
-            for attempt in range(1, 1_000_001):
+            for attempt in range(1, _attempt_cap(row) + 1):
                 if (name, family) not in streams:
                     streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
-                candidate = next(streams[name, family], None)
+                try:
+                    candidate = next(streams[name, family], None)
+                except Reject as cause:
+                    # A refusal while the stream is still producing candidates is that
+                    # candidate's rejection. It must not abort the draw.
+                    rejected: Data = {
+                        "row": row,
+                        "ordinal": n,
+                        "attempt": attempt,
+                        "pool": family,
+                    }
+                    if tier:
+                        rejected["tier"] = tier
+                    log(rejected | {"decision": "rejected", "reason": str(cause)})
+                    streams[name, family] = iter(())
+                    continue
                 if candidate is None:
                     replacement = next(queue, None)
                     if replacement is None:
@@ -255,12 +277,10 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                             raise Reject("duplicate control host")
                         if row == "T1":
                             evidence = bind_name(evidence, candidate)
-                            search = getattr(source, "search", None)
-                            if search is None:
-                                raise PoolError("T1 needs a one-search uniqueness check")
-                            hits = search(str(evidence["name_query"]))
                             named = document_name(evidence, candidate)
-                            if not name_is_unique(named, hits, url):
+                            names = getattr(source, "frame_names", None)
+                            frame = list(names(url)) if names is not None else []
+                            if not name_is_unique(named, frame):
                                 raise Reject("document name is not unique")
                         event["qualified"] = True
                         task = _prepare(source, prepare, seed, name, event, url, evidence)
@@ -288,7 +308,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                 result.append(task)
                 break
             else:
-                raise PoolError("draw attempt limit exceeded")
+                raise PoolError(f"{row} attempt limit exceeded")
     if next(history, None) is not None:
         raise ValueError("draw journal has extra records")
     return result
@@ -398,6 +418,16 @@ def main() -> None:
         pauses=DownloadPauses(private / "draw-pauses.jsonl"),
         excluded=excluded,
     )
+    _publish(args, tasks, prior, plan, source)
+
+
+def _publish(
+    args: argparse.Namespace,
+    tasks: list[Data],
+    prior: list[Data],
+    plan: Plan,
+    source: Source,
+) -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     entries = [{k: v for k, v in e.items() if k != "task"} for e in prior]
     for fname, records in (("tasks.jsonl", tasks), ("draw.jsonl", entries)):
@@ -422,6 +452,12 @@ def main() -> None:
     }
     if args.no_manual or unavailable:
         summary["manual_unavailable_by_row"] = {name: unavailable[name] for name in plan}
+    report = getattr(source, "shop_report", None)
+    if report:
+        summary["shop_strata"] = dict(report)
+    freeze = getattr(source, "freeze", None)
+    if freeze is not None and freeze.record():
+        summary["inputs"] = freeze.record()
     print(json.dumps(summary, sort_keys=True))
 
 

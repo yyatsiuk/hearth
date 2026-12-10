@@ -20,6 +20,7 @@ from evals.capability.tasks import (
     ShortText,
     Task,
     behaves_as,
+    graded_as,
     read_jsonl,
     read_tasks,
     write_jsonl,
@@ -52,8 +53,14 @@ def fingerprint(task: Task) -> str:
     # recorded checks still match their frozen tasks.
     # Price fields are benchmark 3 only. Omitting them when empty keeps benchmark 1 hashes.
     absent = {
-        name for name in ("tier", "price_question", "price_gold") if getattr(task, name) is None
+        name
+        for name in ("tier", "price_question", "price_gold", "source_row")
+        if getattr(task, name) is None
     }
+    if not task.catalog_host:
+        absent.add("catalog_host")
+    if not task.price_unavailable:
+        absent.add("price_unavailable")
     raw = json.dumps(task.model_dump(mode="json", exclude=absent), sort_keys=True).encode()
     return hashlib.sha256(raw).hexdigest()
 
@@ -71,7 +78,7 @@ def _typed_gold(task: Task, ev: Record) -> Record:
 def _read_gold(
     task: Task, ev: Record, invoke: Invoke, runtime: Path, readers: tuple[str, ...] = PAIR
 ) -> Record:
-    if behaves_as(task.row) in {"B3", "B5", "B6"}:
+    if graded_as(task.row, task.source_row) in {"B3", "B5", "B6"}:
         return _typed_gold(task, ev)
     if task.unreadable:
         if ev.get("walled") or (task.row in {"C2", "W3"} and ev.get("cause")):

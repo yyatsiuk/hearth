@@ -1,13 +1,18 @@
-"""Image-only PDFs. The dial is extractable text; the image readers are open."""
+"""Image-only PDFs. The draw qualifies the file and saves one page image plus tesseract text."""
 
+import io
 import random
 import shutil
-from collections.abc import Iterator
+import subprocess
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote, urlencode
 
-from evals.capability.network import Page, PoolError
+import pypdfium2 as pdfium
+from evals.capability.network import Page, PoolError, Reject
+from evals.neutral.sample import write_private
 
 # format:"Image-Only PDF Metadata JSON" matched 571078 public items on 2026-12-10.
 # The scan is the file whose format is Image Container PDF. Additional Text PDF is
@@ -78,22 +83,66 @@ def dial(pages: list[str]) -> str | None:
     return None
 
 
-def assess(pages: list[str]) -> str:
-    """Why this PDF cannot yet be a task. The dial fails closed on real text."""
-    failed = dial(pages)
-    if failed:
-        return failed
+def assess(pages: list[str]) -> str | None:
+    """None when every page is image-only. Image readers run at the gold step, not here."""
+    return dial(pages)
+
+
+def save_scan(
+    pdf: Path, folder: Path, ocr: Callable[[Path], str] | None = None
+) -> tuple[Path, Path]:
+    """Write the first page as a PNG and the tesseract text beside it."""
+    image = folder / "page.png"
+    text = folder / "page.txt"
+    _write_page_image(pdf, image)
+    body = (ocr or tesseract_text)(image)
+    write_private(text, body.encode())
+    return image, text
+
+
+def tesseract_text(image: Path) -> str:
     if shutil.which(OCR_ENGINE) is None:
-        return "tesseract is not installed"
-    return OPEN_GOLD
+        raise Reject("tesseract is not installed")
+    proc = subprocess.run(  # noqa: S603 - tesseract is the fixed OCR binary, not a caller path
+        [OCR_ENGINE, str(image), "stdout"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise Reject("tesseract could not read the page")
+    return proc.stdout.strip()
 
 
-def scanned_candidates(source: _Source, rng: random.Random) -> Iterator[ScannedHit]:
+def _write_page_image(pdf: Path, dest: Path) -> None:
+    document = pdfium.PdfDocument(str(pdf))
+    try:
+        if len(document) < 1:
+            raise Reject("empty PDF")
+        page = document[0]
+        bitmap = page.render(scale=2)
+        image = bitmap.to_pil()
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        write_private(dest, buffer.getvalue())
+        page.close()
+        bitmap.close()
+    finally:
+        document.close()
+
+
+def scanned_candidates(
+    source: _Source,
+    rng: random.Random,
+    on_order: Callable[[list[int]], None] | None = None,
+) -> Iterator[ScannedHit]:
     """Seeded pages of the Archive search. One metadata read names the image PDF."""
     first = _search(source, 1)
     total = _total(first)
     order = list(range(1, total + 1))
     rng.shuffle(order)
+    if on_order is not None:
+        on_order(order)
     for number in order:
         payload = first if number == 1 else _search(source, number)
         doc = _doc(payload)

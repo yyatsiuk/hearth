@@ -63,7 +63,7 @@ B3_PILOT = {
     "W2": ("shared",),
     "W3": ("walled",),
 }
-B3_PILOT_SEED = "pilot-b3"
+B3_PILOT_SEED = "pilot-3"
 
 
 def tier_for(row: str, tier: Tier | None) -> Tier | None:

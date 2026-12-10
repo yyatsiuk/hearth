@@ -2,16 +2,23 @@
 
 import json
 import random
+from pathlib import Path
 
+from evals.capability.freeze_b3 import InputFreeze
 from evals.capability.network import Page
 from evals.capability.scanned_b3 import (
     IMAGE_PDF,
     OPEN_GOLD,
+    assess,
     dial,
     image_pdf,
     scanned_candidates,
     search_url,
 )
+
+
+def test_an_image_only_file_is_not_held_for_later_readers() -> None:
+    assert assess(["short"]) is None
 
 
 def test_the_dial_rejects_a_page_with_extractable_text() -> None:
@@ -55,6 +62,16 @@ class Archive:
                 ]
             }
         return Page(url, 200, {}, json.dumps(body).encode())
+
+
+def test_fetched_inputs_are_saved_with_their_sha256(tmp_path: Path) -> None:
+    frozen = InputFreeze(tmp_path)
+    body = b"Retailer,Domain\nAlpha,alpha.example\n"
+    digest = frozen.add("retailers.csv", body)
+    assert frozen.record() == {"retailers.csv": digest}
+    assert (tmp_path / "retailers.csv").read_bytes() == body
+    order = frozen.add("archive-order.json", b"[2, 1]")
+    assert frozen.record()["archive-order.json"] == order
 
 
 def test_the_frame_downloads_the_image_pdf_in_seed_order() -> None:

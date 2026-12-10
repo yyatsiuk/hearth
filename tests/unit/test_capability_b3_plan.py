@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from evals.capability import sample
-from evals.capability.design_b3 import B3, B3_PILOT, LABELS, behaves_as, tier_for
+from evals.capability.design_b3 import B3, B3_PILOT, B3_PILOT_SEED, LABELS, behaves_as, tier_for
 from evals.capability.pools_index import Candidate
 from evals.capability.tasks import Record, Task
 
@@ -74,11 +74,12 @@ def test_reused_rows_keep_benchmark_2_very_hard_families() -> None:
 
 
 def test_b3_plan_selection() -> None:
-    assert sample.plan_for("pilot-b3", "b3", block_a_80=False) == B3_PILOT
+    assert B3_PILOT_SEED == "pilot-3"
+    assert sample.plan_for("pilot-3", "b3", block_a_80=False) == B3_PILOT
     assert sample.plan_for("0123456789abcdef", "b3", block_a_80=False) == B3
     assert sum(map(len, B3_PILOT.values())) == 12
     assert [sample.stratum(key) for key in B3_PILOT] == [(row, None) for row in B3]
-    for seed, design in (("pilot", "b3"), ("pilot-b3", "full"), ("pilot-hard", "b3")):
+    for seed, design in (("pilot", "b3"), ("pilot-3", "full"), ("pilot-hard", "b3")):
         try:
             sample.plan_for(seed, design, block_a_80=False)
         except ValueError as error:

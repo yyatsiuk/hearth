@@ -22,7 +22,7 @@ from evals.capability.grade_rules import (
 from evals.capability.grader_votes import FULL_PANEL, Panel
 from evals.capability.invalid import Checked, InvalidRun, json_prompt
 from evals.capability.network import DownloadFailed, Reject, RenderFailed
-from evals.capability.tasks import Outcome, Record, Task, behaves_as
+from evals.capability.tasks import Outcome, Record, Task, graded_as
 from evals.neutral.model import GRADE
 from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 
@@ -231,7 +231,7 @@ def decide(
     sleep: Sleep = time.sleep,
     panel: Panel = FULL_PANEL,
 ) -> Decision:
-    row = behaves_as(task.row)
+    row = graded_as(task.row, task.source_row)
     text = final_text(answer if row == "B5" else without_citations(answer))
     if not text and not (row == "B5" and answer.strip()):
         return Decision("NO ANSWER", "NO ANSWER")

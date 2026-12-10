@@ -58,6 +58,13 @@ def behaves_as(row: str) -> str:
     return DIAL_ROW.get(row, row)
 
 
+def graded_as(row: str, source_row: str | None = None) -> str:
+    """T1 is graded by the row its document was drawn from. Other rows use behaves_as."""
+    if row == "T1" and source_row in set(DIAL_ROW.values()):
+        return source_row
+    return behaves_as(row)
+
+
 type Outcome = Literal["CORRECT", "WRONG", "NO ANSWER"]
 type Invoke = Callable[[str, str, Path], str]
 type Record = dict[str, Any]
@@ -91,6 +98,9 @@ class Task(BaseModel):
     tier: Tier | None = None
     price_question: str | None = Field(default=None, max_length=500)
     price_gold: ShortText | None = None
+    catalog_host: bool = False
+    price_unavailable: bool = False
+    source_row: str | None = None
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
