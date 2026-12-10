@@ -99,16 +99,15 @@ def scanned_candidates(source: _Source, rng: random.Random) -> Iterator[ScannedH
         doc = _doc(payload)
         if doc is None:
             raise PoolError("archive search changed during the draw; retry with the same seed")
+        ident, label = doc
         meta = source.source(
-            f"https://archive.org/metadata/{quote(doc['identifier'])}", expect_json=True
+            f"https://archive.org/metadata/{quote(ident)}", expect_json=True
         ).json()
         name = image_pdf(meta if isinstance(meta, dict) else {})
         if name is None:
-            ident = quote(str(doc["identifier"]))
-            yield ScannedHit(f"https://archive.org/metadata/{ident}", "missing-resource")
+            yield ScannedHit(f"https://archive.org/metadata/{quote(ident)}", "missing-resource")
             continue
-        label = str(doc.get("title") or "")
-        yield ScannedHit(download_url(doc["identifier"], name), "pdf", label)
+        yield ScannedHit(download_url(ident, name), "pdf", label)
 
 
 def _search(source: _Source, page: int) -> dict[str, object]:
@@ -120,20 +119,22 @@ def _search(source: _Source, page: int) -> dict[str, object]:
 
 def _total(payload: dict[str, object]) -> int:
     response = payload.get("response")
-    if not isinstance(response, dict) or not isinstance(response.get("numFound"), int):
+    total = response.get("numFound") if isinstance(response, dict) else None
+    if not isinstance(total, int):
         raise PoolError("archive search has no result count; retry with the same seed")
-    total = response["numFound"]
     if total < 1:
         raise PoolError("archive search returned no image-only PDFs")
     return total
 
 
-def _doc(payload: dict[str, object]) -> dict[str, object] | None:
+def _doc(payload: dict[str, object]) -> tuple[str, str] | None:
     response = payload.get("response")
     docs = response.get("docs") if isinstance(response, dict) else None
     if not isinstance(docs, list) or not docs:
         return None
     doc = docs[0]
-    if not isinstance(doc, dict) or not isinstance(doc.get("identifier"), str):
+    ident = doc.get("identifier")
+    if not isinstance(doc, dict) or not isinstance(ident, str):
         return None
-    return doc
+    title = doc.get("title")
+    return ident, str(title or "")
