@@ -175,7 +175,8 @@ enabled = false              # keep a startup-opted-in profile connected while C
 idle_minutes = 15            # minutes a connected profile stays connected without an explicit connected read (1 to 1440)
 
 [unlock]
-timeout_s = 180               # seconds `hearth unlock` waits for you to pass a check; above 0, at most 1800
+timeout_s = 600               # seconds the unlock window waits for you to pass a check; above 0, at most 1800
+notify = true                 # a notification with a sound when an agent's `unlock` call opens the window
 
 [settle]
 max_s = 8.0
@@ -327,15 +328,15 @@ second DNS lookup cannot bypass admission.
 
 ## MCP tool sets
 
-`hearth mcp` lists the five `core` tools by default, and `hearth setup --register` writes
+`hearth mcp` lists the six `core` tools by default, and `hearth setup --register` writes
 no `--tools`, so a registration follows the home's `[mcp] tools`.
 
 | Set | Tools | Input tokens a turn |
 |---|---|---:|
-| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape` | 2,980 |
+| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape`, `unlock` | 2,980 before `unlock` |
 | `small` | `evidence`, `scrape`, `search`, `changes` | 2,733 |
-| `research` | the `core` tools and `batch_search` | 3,319 |
-| `all` | all fifteen: also `outline`, `map`, `crawl`, `crawl_status`, the four library tools and `offers` | 6,052 |
+| `research` | the `core` tools and `batch_search` | 3,319 before `unlock` |
+| `all` | all sixteen: also `outline`, `map`, `crawl`, `crawl_status`, the four library tools and `offers` | 6,052 before `unlock` |
 
 Tokens are what a turn costs with the set loaded and no tool called (Sonnet 5.5 in Claude
 Code's print mode, 2026-11-30; 590 with no server).

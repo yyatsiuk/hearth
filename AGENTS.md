@@ -115,6 +115,7 @@ Production modules may import their own layer and lower layers.
 | `mcp/session_build.py` | Pins the stdio client build and loads its call, recovery and catalog paths after initialization |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
 | `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
+| `unlock/agent.py`, `daemon/unlock_tool.py` | The `unlock` tool: the daemon opens that window for an agent, notifies the person and keeps it open across calls |
 | `engine/browser/passes.py`, `engine/browser/pass_use.py` | Store passes and apply them to a driven browser context |
 | `tools/` | Tool sets, schemas, reply types and error messages shared by clients and the daemon |
 | `tools/requests.py`, `tools/catalog.py` | The shared daemon wire schemas and tool catalog revision |
@@ -209,7 +210,8 @@ prohibited packages and imports, and personal paths in tracked files.
 - **Chrome must never take focus.** Pages open as background targets, and
   `tests/browser/test_focus.py` guards it. Run the browser suite after touching how Chrome
   is launched or how a page is opened. The one exception is the ordinary Chrome window
-  `hearth unlock` opens, because the person asked for it; the test that shows it runs only
+  `hearth unlock` and the `unlock` tool open, because the person asked for it or is asked
+  to act in it (with a notification); the test that shows it runs only
   with `HEARTH_VISIBLE_TESTS=1`.
 - **Check the shape of API requests.** A fake that accepts any body can pass when the
   real API rejects that body. Make fakes validate requests and check the real shape once.

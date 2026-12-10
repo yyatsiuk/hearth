@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hearth.models import BlockInfo
-from hearth.tools.caller import arg, command, scrape_step, sizing, words
+from hearth.tools.caller import arg, command, scrape_step, sizing, unlock_step, words
 
 if TYPE_CHECKING:
     from hearth.models import Document
@@ -197,6 +197,7 @@ def timeout_hint(*, outline: bool = False) -> str:
 
 def render_step(suggestion: str, *, outline: bool) -> str:
     # These are hearth's generated BlockInfo suggestions, also found in older cache entries.
+    suggestion = unlock_step(suggestion)
     lead, unlock, rest = suggestion.partition("`hearth unlock ")
     if unlock:
         cli = lead.replace("ask the user to run ", "run ").replace("Ask the user to run ", "Run ")

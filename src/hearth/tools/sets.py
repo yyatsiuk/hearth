@@ -11,8 +11,10 @@ DEFAULT_TOOL_SET: ToolSet = "core"
 # tool that returns URLs rather than passages, the step an agent takes when evidence misses.
 # `batch_scrape` (one call in 208) is left out: its definition costs as much as `changes`.
 SMALL_TOOLS: tuple[str, ...] = ("evidence", "scrape", "changes", "search")
-# The small set and batch_scrape, which reads several known pages in one call.
-CORE_TOOLS = (*SMALL_TOOLS, "batch_scrape")
+# The small set, batch_scrape, which reads several known pages in one call, and unlock,
+# which a blocked reply names: without it agents stopped at a check the user could pass
+# (2026-12-10).
+CORE_TOOLS = (*SMALL_TOOLS, "batch_scrape", "unlock")
 # Every tool called across the 203 sessions in the 2026-11-23 graded panel comparison, but
 # `offers`: its definition costs about 1,200 tokens and is available in `all`.
 RESEARCH_TOOLS = (*CORE_TOOLS, "batch_search")
