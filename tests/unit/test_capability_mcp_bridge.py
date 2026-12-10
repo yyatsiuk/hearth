@@ -2,10 +2,21 @@
 
 import asyncio
 import os
+import socket
+import subprocess
 import sys
+import threading
+import time
 
 import pytest
-from evals.capability.mcp_bridge import MCP_ALIAS, StdioSpec, container_url, relay_plan, serve
+from evals.capability.mcp_bridge import (
+    MCP_ALIAS,
+    StdioSpec,
+    container_url,
+    relay_plan,
+    relay_source,
+    serve,
+)
 from mcp import Client
 
 FAKE = """
@@ -14,7 +25,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 
 Path(os.environ["CAPBENCH_PID_FILE"]).write_text(str(os.getpid()))
-server = MCPServer("fixture")
+server = MCPServer("fixture", instructions="read the named page")
 
 @server.tool()
 def echo(text: str) -> str:
@@ -36,18 +47,69 @@ def test_bridge_forwards_a_tool_call_and_exits_with_the_stdio_server(tmp_path):
         assert endpoint.container_url == container_url(endpoint.port)
         assert endpoint.container_url.startswith(f"http://{MCP_ALIAS}:")
 
-        async def call() -> tuple[list[str], str]:
+        async def call() -> tuple[list[str], str, str | None, str | None]:
             async with Client(endpoint.url, mode="legacy") as client:
                 listed = await client.list_tools()
                 result = await client.call_tool("echo", {"text": "pine"})
-            return [tool.name for tool in listed.tools], result.content[0].text
+                info = client.server_info
+                name = info.name if info is not None else None
+                return (
+                    [tool.name for tool in listed.tools],
+                    result.content[0].text,
+                    name,
+                    client.instructions,
+                )
 
-        names, text = asyncio.run(call())
+        names, text, server_name, instructions = asyncio.run(call())
         pid = int(pid_file.read_text())
     assert names == ["echo"]
     assert text == "echo:pine"
+    assert server_name == "fixture"
+    assert instructions == "read the named page"
     with pytest.raises(OSError):
         os.kill(pid, 0)
+
+
+def _echo(server: socket.socket, ready: threading.Event) -> None:
+    ready.set()
+    conn, _ = server.accept()
+    with conn:
+        while block := conn.recv(65536):
+            conn.sendall(block)
+
+
+def test_relay_copies_bytes_to_a_different_local_port():
+    echo = socket.socket()
+    echo.bind(("127.0.0.1", 0))
+    echo.listen(1)
+    target = echo.getsockname()[1]
+    ready = threading.Event()
+    threading.Thread(target=_echo, args=(echo, ready), daemon=True).start()
+    ready.wait(2)
+    listen = socket.socket()
+    listen.bind(("127.0.0.1", 0))
+    port = listen.getsockname()[1]
+    listen.close()
+    proc = subprocess.Popen(
+        [sys.executable, "-c", relay_source(), str(port), "127.0.0.1", str(target)]
+    )
+    try:
+        client = None
+        for _ in range(50):
+            try:
+                client = socket.create_connection(("127.0.0.1", port), timeout=0.2)
+                break
+            except OSError:
+                time.sleep(0.05)
+        assert client is not None
+        with client:
+            client.sendall(b"pine")
+            client.settimeout(2)
+            assert client.recv(16) == b"pine"
+    finally:
+        proc.kill()
+        proc.wait(timeout=5)
+        echo.close()
 
 
 def test_relay_joins_the_existing_shell_network_without_a_new_image():

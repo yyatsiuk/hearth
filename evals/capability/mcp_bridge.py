@@ -28,7 +28,9 @@ _HOST = "127.0.0.1"
 # One TCP connection at a time is enough for one arm. The relay does not parse HTTP.
 _RELAY = """
 import socket, sys, threading
-port, host = int(sys.argv[1]), "host.docker.internal"
+port = int(sys.argv[1])
+host = sys.argv[2] if len(sys.argv) > 2 else "host.docker.internal"
+target = int(sys.argv[3]) if len(sys.argv) > 3 else port
 
 def copy(src, dst):
     try:
@@ -45,7 +47,7 @@ def copy(src, dst):
 
 def handle(client):
     try:
-        remote = socket.create_connection((host, port), timeout=10)
+        remote = socket.create_connection((host, target), timeout=10)
     except OSError:
         client.close()
         return
@@ -92,25 +94,34 @@ def _endpoint(port: int) -> Endpoint:
 
 
 class _Proxy(MCPServer[dict[str, object]]):
-    """Forward tools/list and tools/call to the stdio server started with the HTTP app."""
+    """Forward tools/list and tools/call, keeping the stdio server's own name and instructions."""
 
-    def __init__(self, spec: StdioSpec) -> None:
-        self._spec = spec
-        self._client: Client | None = None
-        super().__init__("capbench-bridge", lifespan=self._open, log_level="ERROR")
+    def __init__(
+        self,
+        client: Client,
+        *,
+        name: str,
+        version: str,
+        title: str | None,
+        instructions: str | None,
+    ) -> None:
+        self._client: Client | None = client
+        super().__init__(
+            name,
+            title=title,
+            instructions=instructions,
+            version=version,
+            lifespan=self._open,
+            log_level="ERROR",
+        )
 
     @asynccontextmanager
     async def _open(self, server: MCPServer[dict[str, object]]) -> AsyncIterator[dict[str, object]]:
         del server
-        params = StdioServerParameters(
-            command=self._spec.command, args=list(self._spec.args), env=dict(self._spec.env)
-        )
-        async with Client(params) as client:
-            self._client = client
-            try:
-                yield {}
-            finally:
-                self._client = None
+        try:
+            yield {}
+        finally:
+            self._client = None
 
     def _remote(self) -> Client:
         if self._client is None:
@@ -176,8 +187,28 @@ async def _wait_until_bound(server: uvicorn.Server, task: asyncio.Task[None]) ->
     return int(sockets[0].getsockname()[1])
 
 
+def _proxy(client: Client) -> _Proxy:
+    info = client.server_info
+    return _Proxy(
+        client,
+        name=info.name if info is not None and info.name else "capbench-bridge",
+        version=info.version if info is not None else "",
+        title=getattr(info, "title", None) if info is not None else None,
+        instructions=client.instructions,
+    )
+
+
 async def _run(spec: StdioSpec, port: int, run: _Run) -> None:
-    proxy = _Proxy(spec)
+    params = StdioServerParameters(command=spec.command, args=list(spec.args), env=dict(spec.env))
+    client = Client(params)
+    await client.__aenter__()
+    try:
+        await _serve(port, run, _proxy(client))
+    finally:
+        await client.__aexit__(None, None, None)
+
+
+async def _serve(port: int, run: _Run, proxy: _Proxy) -> None:
     app = proxy.streamable_http_app(transport_security=_security(), host=_HOST)
     config = uvicorn.Config(
         app, host=_HOST, port=port, log_level="error", access_log=False, proxy_headers=False
@@ -223,6 +254,11 @@ def serve(spec: StdioSpec, port: int = 0) -> Iterator[Endpoint]:
     finally:
         run.stop.set()
         thread.join(5)
+
+
+def relay_source() -> str:
+    """The relay program. argv is listen port, then optional target host and target port."""
+    return _RELAY
 
 
 def relay_plan(image: str, token: str, port: int) -> tuple[tuple[str, ...], ...]:

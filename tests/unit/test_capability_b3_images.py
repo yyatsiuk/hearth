@@ -13,7 +13,10 @@ def _text(name: str) -> str:
 
 def test_wigolo_image_pins_version_and_leaves_evasion_off():
     text = _text("Dockerfile.wigolo")
-    assert text.startswith(f"FROM {SHELL_TAG}\n")
+    assert "ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\n" in text
+    assert "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" in text
+    assert "chmod -R a+rX /ms-playwright" in text
+    assert f"FROM {SHELL_TAG}" not in text
     assert "wigolo@0.3.6" in text
     assert "playwright@1.60.0" in text
     assert "WIGOLO_STEALTH=off" in text
@@ -28,7 +31,10 @@ def test_wigolo_image_pins_version_and_leaves_evasion_off():
 
 def test_playwright_image_pins_mcp_and_its_chromium():
     text = _text("Dockerfile.playwright")
-    assert text.startswith(f"FROM {SHELL_TAG}\n")
+    assert "ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\n" in text
+    assert "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" in text
+    assert "chmod -R a+rX /ms-playwright" in text
+    assert f"FROM {SHELL_TAG}" not in text
     assert "@playwright/mcp@0.0.86" in text
     assert "playwright@1.66.0-alpha-2026-11-18" in text
     assert "install --with-deps chromium" in text

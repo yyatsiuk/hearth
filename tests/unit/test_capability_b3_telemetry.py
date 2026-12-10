@@ -97,6 +97,58 @@ def test_ungrounded_when_the_tool_text_is_another_host():
     assert claude_extra(events, PROMPT)["grounded"] is False
 
 
+def test_search_and_errors_do_not_count_as_grounded():
+    search = _claude(("WebSearch", f"hit {HOST}", {"decision": "accept"}, {"query": "shop"}))
+    assert claude_extra(search, PROMPT)["grounded"] is False
+    failed = _claude(("WebFetch", f"page {HOST}", {"decision": "accept"}, {"url": HOST}))
+    failed[2]["message"]["content"][0]["is_error"] = True
+    assert claude_extra(failed, PROMPT)["grounded"] is False
+
+
+def test_crawl4ai_stealth_is_a_tool_field_not_prose():
+    flagged = _claude(
+        ("mcp__crawl4ai__crawl", "ok", {"decision": "accept"}, {"enable_stealth": True})
+    )
+    assert claude_extra(flagged, PROMPT)["crawl4ai_stealth"] is True
+    prose = _claude(
+        ("Bash", "enable_stealth true", {"decision": "accept"}, {"command": "echo enable_stealth"})
+    )
+    assert claude_extra(prose, PROMPT)["crawl4ai_stealth"] is False
+    off = _claude(
+        ("mcp__crawl4ai__crawl", "ok", {"decision": "accept"}, {"user_agent_mode": "off"})
+    )
+    assert claude_extra(off, PROMPT)["crawl4ai_stealth"] is False
+
+
+def test_grok_fetch_is_grounded_and_search_is_not():
+    search = [
+        {
+            "type": "tool_call",
+            "subtype": "completed",
+            "tool_call": {"webSearchToolCall": {"args": {"query": HOST}, "result": HOST}},
+        }
+    ]
+    fetch = [
+        {
+            "type": "tool_call",
+            "subtype": "completed",
+            "tool_call": {"webFetchToolCall": {"args": {"url": HOST}, "result": "model 1"}},
+        }
+    ]
+    denied = [
+        {
+            "type": "tool_call",
+            "subtype": "completed",
+            "tool_call": {
+                "webFetchToolCall": {"args": {"url": HOST}, "result": {"error": "rejected"}}
+            },
+        }
+    ]
+    assert grok_extra(search, approval="auto-review", prompt=PROMPT)["grounded"] is False
+    assert grok_extra(fetch, approval="auto-review", prompt=PROMPT)["grounded"] is True
+    assert grok_extra(denied, approval="auto-review", prompt=PROMPT)["grounded"] is False
+
+
 def test_claude_auto_mode_is_required():
     events = _claude()
     assert require_auto(events) == "auto"

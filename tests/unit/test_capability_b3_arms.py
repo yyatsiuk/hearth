@@ -25,9 +25,11 @@ PINS = Pins(
     IMAGE,
     network="capbench-shell-" + TOKEN,
     mcp_url="http://capbench-mcp:44123/mcp",
-    mcp_token=TOKEN,
+    mcp_token="ef" * 16,
     wigolo_image="sha256:" + "ef" * 32,
     playwright_image="sha256:" + "12" * 32,
+    mcp_config="/secrets/crawl4ai-mcp.json",
+    mcp_env="/secrets/crawl4ai.env",
 )
 RUNTIME = Path("/bench/runtime")
 HOME = Path("/bench/home")
@@ -71,9 +73,36 @@ def test_claude_arms_use_auto_mode_in_the_benchmark_container(arm, monkeypatch):
     if arm == "cc_playwright":
         assert PINS.playwright_image in argv
     if arm == "cc_crawl4ai":
-        config = json.loads(argv[argv.index("--mcp-config") + 1])
-        assert config["mcpServers"]["crawl4ai"]["url"].endswith("/mcp/sse")
-        assert config["mcpServers"]["crawl4ai"]["headers"]["Authorization"] == f"Bearer {TOKEN}"
+        assert PINS.mcp_token not in argv and PINS.mcp_token not in " ".join(argv)
+        assert argv[argv.index("--mcp-config") + 1] == "/run/secrets/crawl4ai-mcp.json"
+        assert "--env-file" in argv
+
+
+def _comparable(argv: list[str]) -> list[str]:
+    """MCP config, the image id and the harness NO_PROXY route are not the model."""
+    out: list[str] = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg in {"--allowedTools", "--mcp-config", "--env-file", "--mount"}:
+            index += 2
+            continue
+        if arg.startswith(("--env=NO_PROXY=", "--env=no_proxy=")):
+            index += 1
+            continue
+        out.append("IMAGE" if arg.startswith("sha256:") else arg)
+        index += 1
+    return out
+
+
+def test_claude_arms_share_model_prompt_turns_and_budget(monkeypatch):
+    monkeypatch.setattr(
+        "evals.capability.commands.machine_policy", lambda: Path("/policy/policy.toml")
+    )
+    base = _comparable(_argv("cc_default"))
+    for arm in B3_ARMS:
+        if arm.startswith("cc_"):
+            assert _comparable(_argv(arm)) == base
 
 
 def test_hearth_bridge_env_is_any_site_or_public(monkeypatch):
@@ -97,12 +126,13 @@ def test_playwright_extension_token_stays_out_of_argv(tmp_path, monkeypatch):
     token_file = tmp_path / "token"
     token_file.write_text(secret + "\n")
     monkeypatch.setenv("CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE", str(token_file))
-    argv = extension_argv(8931)
+    argv = extension_argv("Profile 1")
     env = extension_env()
     assert secret not in argv and secret not in " ".join(argv)
-    assert "--port" in argv and "8931" in argv
-    assert "--extension" in argv
-    assert "capbench" in argv
+    assert "--port" not in argv
+    assert "--extension" in argv and "--profile-dir-name" in argv
+    assert argv[argv.index("--profile-dir-name") + 1] == "Profile 1"
+    assert "capbench-mcp" in " ".join(argv) and "--background" in argv
     assert env == {"PLAYWRIGHT_MCP_EXTENSION_TOKEN": secret}
     docker = _argv("cc_playwright_ext")
     assert secret not in docker

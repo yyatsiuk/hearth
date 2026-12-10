@@ -1,17 +1,20 @@
 """Argument vectors shared by pre-freeze probes, dry runs, and the five arms."""
 
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from evals.capability.container_lease import LABEL
 from evals.capability.containers import shell_flags
-from evals.capability.crawl4ai import mcp_server
 from evals.capability.grok import GROK, MODEL
 from evals.capability.isolation import CLAUDE, CODEX, SONNET, machine_policy
 from evals.capability.mcp_bridge import StdioSpec
+from evals.capability.playwright_arm import (  # noqa: F401 -- re-exported for arm tests
+    extension_argv,
+    extension_env,
+    playwright_launch_args,
+)
 
 ARMS = ("cc_builtin", "cc_hearth", "cc_shell", "cx_builtin", "cx_hearth")
 B3_ARMS = (
@@ -27,9 +30,6 @@ B3_ARMS = (
     "cx_default",
     "cx_hearth3",
 )
-EXTENSION_TOKEN_FILE = "CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE"  # noqa: S105
-_HOST_ARMS = frozenset({"cc_hearth3", "cc_hearth_public", "cc_playwright_ext", "cc_crawl4ai"})
-_PROXY_BYPASS = "capbench-mcp,capbench-crawl4ai"
 CORE = ("batch_scrape", "changes", "evidence", "scrape", "search")
 PROMPT = (
     "Answer using the web tools you have. Do not answer from memory. End with one line "
@@ -84,6 +84,8 @@ class Pins:
     mcp_token: str = field(default="", repr=False)
     wigolo_image: str = ""
     playwright_image: str = ""
+    mcp_config: str = ""
+    mcp_env: str = ""
 
 
 def server(runtime: Path, home: Path) -> dict[str, object]:
@@ -210,33 +212,6 @@ def hearth_stdio(runtime: Path, home: Path, *, connected: bool) -> StdioSpec:
     return StdioSpec(str(conf["command"]), tuple(args), {str(k): str(v) for k, v in env.items()})
 
 
-def extension_argv(port: int) -> list[str]:
-    if port not in range(1, 65536):
-        raise ValueError("expected a TCP port")
-    return [
-        "npx",
-        "--yes",
-        "@playwright/mcp@0.0.86",
-        "--extension",
-        "--port",
-        str(port),
-        "--profile-dir-name",
-        "capbench",
-        "--background",
-    ]
-
-
-def extension_env(source: dict[str, str] | None = None) -> dict[str, str]:
-    env = os.environ if source is None else source
-    path = env.get(EXTENSION_TOKEN_FILE, "")
-    if not path:
-        raise ValueError("Playwright extension token file is not configured")
-    token = Path(path).read_text().strip()
-    if not token or any(char in token for char in "\n\r\x00"):
-        raise ValueError("Playwright extension token file must hold one line")
-    return {"PLAYWRIGHT_MCP_EXTENSION_TOKEN": token}
-
-
 def grok_approval_label(pins: Pins) -> str:
     if pins.grok_approval == "auto-review":
         return "auto-review"
@@ -250,83 +225,6 @@ def write_grok_mcp(home: Path, runtime: Path, hearth_home: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     conf = hearth_server(runtime, hearth_home, connected=True)
     (folder / "mcp.json").write_text(json.dumps({"mcpServers": {"hearth": conf}}) + "\n")
-
-
-def _image(arm: str, pins: Pins) -> str:
-    image = {"cc_wigolo": pins.wigolo_image, "cc_playwright": pins.playwright_image}.get(
-        arm, pins.image
-    )
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
-        raise ValueError("pin the built Docker image by its immutable image ID")
-    return image
-
-
-def _mcp_flags(servers: dict[str, object]) -> list[str]:
-    if not servers:
-        return []
-    allowed = ",".join(f"mcp__{name}__*" for name in servers)
-    return ["--allowedTools", allowed, "--mcp-config", json.dumps({"mcpServers": servers})]
-
-
-def _bridge_url(pins: Pins) -> str:
-    if not pins.mcp_url.startswith("http://capbench-mcp:"):
-        raise ValueError("host MCP URL must use the capbench-mcp alias")
-    return pins.mcp_url
-
-
-def _claude_servers(arm: str, pins: Pins) -> dict[str, object]:
-    if arm == "cc_default":
-        return {}
-    if arm in {"cc_hearth3", "cc_hearth_public"}:
-        return {"hearth": {"type": "http", "url": _bridge_url(pins)}}
-    if arm == "cc_playwright_ext":
-        return {"playwright": {"type": "sse", "url": _bridge_url(pins)}}
-    if arm == "cc_wigolo":
-        return {
-            "wigolo": {
-                "command": "wigolo",
-                "args": [],
-                "env": {"WIGOLO_STEALTH": "off", "WIGOLO_TLS_TIER": "off"},
-            }
-        }
-    if arm == "cc_playwright":
-        return {"playwright": {"command": "playwright-mcp", "args": ["--headless"]}}
-    if arm == "cc_crawl4ai":
-        return {"crawl4ai": mcp_server(pins.mcp_token)}
-    raise ValueError(f"unknown arm {arm}")
-
-
-def _claude_docker(arm: str, pins: Pins, prompt: str, shared: Path | None) -> list[str]:
-    bypass: tuple[str, ...] = ()
-    if arm in _HOST_ARMS:
-        bypass = (f"--env=NO_PROXY={_PROXY_BYPASS}", f"--env=no_proxy={_PROXY_BYPASS}")
-    mount: tuple[str, ...] = ()
-    if shared is not None:
-        path = str(shared.resolve())
-        mount = ("--mount", f"type=bind,src={path},dst={path}")
-    return [
-        "docker",
-        "run",
-        "--rm",
-        "-i",
-        "--init",
-        "--name",
-        pins.network.replace("capbench-shell", "capbench-arm", 1),
-        "--label",
-        f"{LABEL}={pins.network.removeprefix('capbench-shell-')}",
-        *shell_flags(pins.network),
-        *bypass,
-        *mount,
-        _image(arm, pins),
-        *CC,
-        "--tools",
-        "default",
-        "--permission-mode",
-        "auto",
-        *_mcp_flags(_claude_servers(arm, pins)),
-        "--",
-        prompt,
-    ]
 
 
 def _grok(arm: str, pins: Pins, workspace: Path | None) -> list[str]:
@@ -393,7 +291,9 @@ def _benchmark3(
     shared: Path | None,
 ) -> list[str]:
     if arm.startswith("cc_"):
-        return _claude_docker(arm, pins, prompt, shared)
+        from evals.capability.b3_claude import claude_docker  # noqa: PLC0415
+
+        return claude_docker(arm, pins, prompt, shared)
     if arm.startswith("gk_"):
         return _grok(arm, pins, shared)
     return _codex3(arm, runtime, home, pins, prompt)

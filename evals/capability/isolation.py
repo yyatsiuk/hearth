@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -176,6 +177,15 @@ def session(vendor: str) -> Iterator[Session]:
                 CLAUDE_CODE_OAUTH_TOKEN=subscription(),
                 DISABLE_AUTOUPDATER="1",
             )
+        elif vendor == "grok":
+            (home / "Library").mkdir()
+            (home / "Library" / "Keychains").symlink_to(OWNER / "Library" / "Keychains")
+            cursor = home / ".cursor"
+            cursor.mkdir()
+            settings = OWNER / ".cursor" / "cli-config.json"
+            if settings.is_file():
+                shutil.copyfile(settings, cursor / "cli-config.json")
+            env.update(CURSOR_CLI_COMPAT="1", PATH="/usr/bin:/bin:/usr/sbin:/sbin", TERM="dumb")
         elif vendor != "docker":
             raise ValueError("unknown client")
         yield Session(root, cwd, home, env)

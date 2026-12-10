@@ -55,14 +55,22 @@ def test_sidecar_uses_the_pinned_image_token_and_sse_path(tmp_path):
     token = "cd" * 16
     config = tmp_path / "crawl4ai-config.yml"
     config.write_text("simulate_user: false\n")
+    env = tmp_path / "crawl4ai.env"
+    env.write_text(f"CRAWL4AI_API_TOKEN={token}\n")
+    env.chmod(0o600)
+    dns = tmp_path / "sitecustomize.py"
+    dns.write_text("# fixture\n")
     network = f"capbench-shell-{LEASE}"
-    argv = server_plan(LEASE, token, config, network)
+    argv = server_plan(LEASE, env, config, network, dns)
+    joined = " ".join(argv)
     assert argv[0] == "docker"
     assert NAME in argv
     assert IMAGE in argv
     assert network in argv
-    assert f"CRAWL4AI_API_TOKEN={token}" in argv
+    assert token not in argv and token not in joined
+    assert "--env-file" in argv and str(env) in argv
     assert f"type=bind,src={config},dst=/app/config.yml,readonly" in argv
+    assert "sitecustomize.py" in joined
     assert "docker pull" not in " ".join(argv)
     server = mcp_server(token)
     assert server["url"] == "http://capbench-crawl4ai:11235/mcp/sse"

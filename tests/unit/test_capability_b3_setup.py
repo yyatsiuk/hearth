@@ -11,6 +11,8 @@ def test_home_disables_fallback_and_leaves_policy_outside(tmp_path: Path) -> Non
     text = (tmp_path / "home" / "config.toml").read_text()
     assert "enabled = false" in text
     assert "fallback" in text
+    assert "min_interval_s = 21" in text
+    assert 'searxng_url = "http://127.0.0.1:18182"' in text
     assert not (tmp_path / "home" / "policy.toml").exists()
 
 

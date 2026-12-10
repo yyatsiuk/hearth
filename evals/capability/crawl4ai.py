@@ -5,6 +5,7 @@ labelled deviation from the shipped server config. The API token is generated pe
 """
 
 import difflib
+import json
 import re
 import secrets
 from collections.abc import Callable, Iterator
@@ -14,7 +15,8 @@ from pathlib import Path
 from evals.capability.container_lease import LABEL, docker
 from evals.capability.containers import PROXY
 
-_DIGEST = "50c6d7d2ab296572dfd5295dec2f4b877e35ed9a45de3644c134b7eedc7df11a"
+# Repository digest. The image ID sha256:50c6d7d2… does not resolve as a repository reference.
+_DIGEST = "4603d7c4d69769673dfa1214fa9abbcac2a874d4d9af07d784782af528b65c68"
 IMAGE = f"unclecode/crawl4ai@sha256:{_DIGEST}"
 NAME = "capbench-crawl4ai"
 CONFIG_READER = "capbench-crawl4ai-config"
@@ -79,15 +81,49 @@ def shipped_argv(lease: str) -> tuple[str, ...]:
     )
 
 
-def server_plan(lease: str, token: str, config: Path, network: str) -> tuple[str, ...]:
+def write_env_file(directory: Path, token: str) -> Path:
+    """0600 env file. Docker reads it; the token is not a process argument."""
+    _token(token)
+    path = directory / "crawl4ai.env"
+    path.write_text(f"CRAWL4AI_API_TOKEN={token}\n")
+    path.chmod(0o600)
+    return path
+
+
+def write_mcp_config(directory: Path) -> Path:
+    """MCP config whose header refers to the env var. The token is not in this file."""
+    body = {
+        "mcpServers": {
+            "crawl4ai": {
+                "type": "sse",
+                "url": f"http://{NAME}:{PORT}/mcp/sse",
+                "headers": {"Authorization": "Bearer ${CRAWL4AI_API_TOKEN}"},
+            }
+        }
+    }
+    path = directory / "crawl4ai-mcp.json"
+    path.write_text(json.dumps(body) + "\n")
+    path.chmod(0o600)
+    return path
+
+
+def _private_file(path: Path, label: str) -> None:
+    if not path.is_absolute() or path.stat().st_mode & 0o077:
+        raise ValueError(f"{label} must be an absolute mode 0600 file")
+
+
+def server_plan(
+    lease: str, env_file: Path, config: Path, network: str, dns_file: Path
+) -> tuple[str, ...]:
     """Create the sidecar. The caller starts it and removes it with remove_plan."""
     _lease(lease)
-    _token(token)
+    _private_file(env_file, "Crawl4AI env file")
     if network != f"capbench-shell-{lease}":
         raise ValueError("Crawl4AI joins the run's shell network")
-    if not config.is_absolute():
-        raise ValueError("mount an absolute Crawl4AI config path")
+    if not config.is_absolute() or not dns_file.is_absolute():
+        raise ValueError("mount absolute Crawl4AI config and DNS paths")
     mount = f"type=bind,src={config},dst={CONFIG_PATH},readonly"
+    dns = f"type=bind,src={dns_file},dst=/opt/capbench/sitecustomize.py,readonly"
     names = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
     proxy = tuple(f"--env={name}={PROXY}" for name in names)
     return (
@@ -101,10 +137,16 @@ def server_plan(lease: str, token: str, config: Path, network: str) -> tuple[str
         network,
         "--shm-size=1g",
         "--log-driver=none",
+        "--env-file",
+        str(env_file),
         "--env",
-        f"CRAWL4AI_API_TOKEN={token}",
+        f"CRAWL4AI_UPSTREAM_PROXY={PROXY}",
+        "--env",
+        "PYTHONPATH=/opt/capbench",
         "--mount",
         mount,
+        "--mount",
+        dns,
         *proxy,
         IMAGE,
     )
@@ -137,7 +179,10 @@ def running(
     invoke = docker if run is None else run
     config = write_config(_call(shipped_argv(lease), invoke), directory)
     token = secrets.token_hex(16)
-    _call(server_plan(lease, token, config, network), invoke)
+    write_env_file(directory, token)
+    write_mcp_config(directory)
+    dns = Path(__file__).with_name("crawl4ai_dns.py").resolve()
+    _call(server_plan(lease, directory / "crawl4ai.env", config, network, dns), invoke)
     try:
         _call(("docker", "start", NAME), invoke)
         yield token

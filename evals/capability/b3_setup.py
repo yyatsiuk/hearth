@@ -8,6 +8,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from evals.capability.b3_home import SEARCH_CONFIG
 from evals.capability.isolation import OWNER, REPO, machine_policy
 from evals.capability.pin import install
 
@@ -16,7 +17,6 @@ RUNTIME = BENCH / "runtime"
 HOME = BENCH / "home"
 TOKEN_FILE = BENCH / "playwright-extension-token"
 CHROME = OWNER / "Library/Application Support/Google/Chrome"
-_CONFIG = "[fallback.firecrawl]\nenabled = false\n"
 
 
 def write_home(home: Path) -> None:
@@ -26,7 +26,7 @@ def write_home(home: Path) -> None:
         raise ValueError("benchmark home needs a directory outside the repo and ~/.hearth")
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = target / "config.toml"
-    config.write_text(_CONFIG)
+    config.write_text(SEARCH_CONFIG)
     config.chmod(0o600)
 
 
