@@ -37,6 +37,10 @@ RECHECK = (
 type Capture = Callable[[Record], Record]
 
 
+DISAGREED = "readers could not verify one fresh answer"
+TIE_BREAKER = "opus"
+
+
 class FreshAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     gold: ShortText
@@ -57,17 +61,30 @@ def _typed_gold(task: Task, ev: Record) -> Record:
     return {"gold": answer}
 
 
-def _read_gold(task: Task, ev: Record, invoke: Invoke, runtime: Path) -> Record:
+def _read_gold(
+    task: Task, ev: Record, invoke: Invoke, runtime: Path, readers: tuple[str, ...] = PAIR
+) -> Record:
     if task.row in {"B3", "B5", "B6"}:
         return _typed_gold(task, ev)
     if task.unreadable:
         if ev.get("walled") or (task.row == "C2" and ev.get("cause")):
             return {"gold": task.gold, "cause": ev["cause"]}
         return {"status": "unverified", "reason": "page access state changed"}
-    return _block_gold(task, ev, invoke, runtime)
+    return _block_gold(task, ev, invoke, runtime, readers)
 
 
-def _block_gold(task: Task, ev: Record, invoke: Invoke, runtime: Path) -> Record:
+def _agreed(task: Task, values: list[str]) -> list[str]:
+    """The first value at least two readers gave, with every reading that matches it."""
+    for value in values:
+        same = [other for other in values if matches_gold(task, value, [other])]
+        if len(same) >= 2:
+            return same
+    return []
+
+
+def _block_gold(
+    task: Task, ev: Record, invoke: Invoke, runtime: Path, readers: tuple[str, ...] = PAIR
+) -> Record:
     if "locators" in ev and task.locator in ev["locators"]:
         block = ev["blocks"][ev["locators"].index(task.locator)]
     elif task.row == "C1":
@@ -81,7 +98,7 @@ def _block_gold(task: Task, ev: Record, invoke: Invoke, runtime: Path) -> Record
         data["url"] = ev["answer"]
     reader = Checked(invoke, task.id, "refresh", "recheck")
     values = []
-    for vendor in PAIR:
+    for vendor in readers:
         answer = reader.model_json(
             vendor,
             RECHECK,
@@ -91,15 +108,16 @@ def _block_gold(task: Task, ev: Record, invoke: Invoke, runtime: Path) -> Record
         )
         if answer is not None and answer.gold.strip():
             values.append(answer.gold)
-    if len(values) != 2 or not matches_gold(task, values[0], [values[1]]):
-        return {"status": "unverified", "reason": "readers could not verify one fresh answer"}
-    gold = values[0]
+    agreed = _agreed(task, values)
+    if not agreed:
+        return {"status": "unverified", "reason": DISAGREED}
+    gold = agreed[0]
     if task.row == "C1":
         if gold != ev.get("answer"):
             return {"status": "unverified", "reason": "official URL unverified"}
     else:
         body = " ".join(block.casefold().split())
-        literal = next((v for v in values if unwrapped(v) and unwrapped(v) in body), None)
+        literal = next((v for v in agreed if unwrapped(v) and unwrapped(v) in body), None)
         if literal is None:
             return {"status": "unverified", "reason": "answer absent from the fresh block"}
         gold = literal
@@ -184,11 +202,52 @@ def finish(
     return finished
 
 
+def tiebreak(
+    tasks: dict[str, Task],
+    pending: list[Record],
+    finished: list[Record],
+    invoke: Invoke,
+    runtime: Path,
+) -> list[Record]:
+    """A third reader, blind to the arms, reads the same saved capture where two readers disagreed.
+
+    The first two readers' saved replies are reused, so only the third is asked. Gold settles when
+    two of the three agree; otherwise the task stays unverified.
+    """
+    saved = {row["id"]: row for row in pending if "evidence" in row}
+    settled = []
+    for row in finished:
+        if (
+            row["status"] != "unverified"
+            or row.get("reason") != DISAGREED
+            or row["id"] not in saved
+        ):
+            settled.append(row)
+            continue
+        task = tasks[row["id"]]
+        if (
+            row["frozen_sha256"] != fingerprint(task)
+            or saved[task.id]["checked_at"] != row["checked_at"]
+        ):
+            raise ValueError(f"tie-break for {task.id} does not match its saved capture")
+        base = {key: row[key] for key in ("id", "phase", "frozen_sha256", "checked_at")}
+        readers = (*PAIR, TIE_BREAKER)
+        try:
+            result = _read_gold(task, saved[task.id]["evidence"], invoke, runtime, readers)
+        except InvalidRun as error:
+            if error.cause == "vendor":
+                raise
+            result = {"status": "unverified", "reason": str(error)}
+        settled.append({**base, **_settled(task, result), "tie_break": TIE_BREAKER})
+    return settled
+
+
 def _index(
     tasks: dict[str, Task],
     records: list[Record],
     phase: str,
     anchor: datetime,
+    keep_unconfirmed: bool = False,
 ) -> dict[str, Record]:
     if anchor.utcoffset() is None:
         raise ValueError("run boundary needs an explicit timezone")
@@ -203,9 +262,8 @@ def _index(
         age = anchor - checked if phase == "before" else checked - anchor
         if not timedelta() <= age <= timedelta(hours=24):
             raise ValueError(f"{task.id} {phase} check outside its 24-hour window")
-        if obs["status"] not in {"valid", "changed"} and not (
-            phase == "after" and obs["status"] == "gone"
-        ):
+        allowed = {"valid", "changed", "unverified"} if keep_unconfirmed else {"valid", "changed"}
+        if obs["status"] not in allowed and not (phase == "after" and obs["status"] == "gone"):
             raise ValueError(f"{task.id} has unverified {phase} gold; retain and resolve it")
     return indexed
 
@@ -216,14 +274,27 @@ def reconcile(
     after: list[Record],
     start: datetime,
     end: datetime,
+    keep_unconfirmed: bool = False,
 ) -> tuple[list[Record], list[Record]]:
+    """Merge both checks into grading tasks.
+
+    With keep_unconfirmed, a check that could not confirm a task's gold leaves it out of the merge:
+    the task keeps the values the other check confirmed, or its drawn values when neither did,
+    and its change record names the unverified check so the report can leave it out.
+    """
     if end < start:
         raise ValueError("scored run ends before it starts")
-    pre, post = _index(tasks, before, "before", start), _index(tasks, after, "after", end)
+    pre = _index(tasks, before, "before", start, keep_unconfirmed)
+    post = _index(tasks, after, "after", end, keep_unconfirmed)
     output, changes = [], []
     for task in tasks.values():
         left, right = pre[task.id], post[task.id]
         observations = [left] if right["status"] == "gone" else [left, right]
+        observations = [o for o in observations if o["status"] != "unverified"]
+        if not observations:
+            output.append(task.model_dump(mode="json", exclude_none=True))
+            changes.append({"id": task.id, "before": left, "after": right})
+            continue
         forms = list(dict.fromkeys(o["gold"] for o in observations))
         # An obsolete frozen value never remains accepted merely because it was in tasks.jsonl.
         if any(matches_gold(task, value, task.forms) for value in forms):
@@ -270,7 +341,7 @@ def set_aside() -> tuple[type[Exception], ...]:
     return (ObservationPending, DownloadFailed)
 
 
-def main() -> None:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="verb", required=True)
     checker = sub.add_parser("check")
@@ -297,21 +368,73 @@ def main() -> None:
         merge.add_argument("--" + key, required=True, type=Path)
     for key in ("run-start", "run-end"):
         merge.add_argument("--" + key, required=True, type=datetime.fromisoformat)
+    merge.add_argument(
+        "--keep-unconfirmed",
+        action="store_true",
+        help="keep tasks a check could not confirm; their change records name that check",
+    )
+    merge.add_argument("--confirmed-out", type=Path, help="also write only the confirmed tasks")
+    breaker = sub.add_parser("tiebreak", help="settle reader disagreements with a third reader")
+    for key in ("tasks", "runtime", "pending", "finished", "replies", "out"):
+        breaker.add_argument("--" + key, required=True, type=Path)
+    return parser
+
+
+def _reread(
+    args: argparse.Namespace, tasks: dict[str, Task], parser: argparse.ArgumentParser
+) -> None:
+    """finish and tiebreak: read saved captures again, reusing every saved reply."""
+    from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
+
+    earlier = {args.check} if args.verb == "finish" else {args.finished, args.pending}
+    if args.out.resolve() in {path.resolve() for path in earlier}:
+        parser.error("keep the earlier checks and write this one separately")
+    invoke = reading(no_tools, ReplyBook(args.replies, file_digest(args.runtime / "pin.json")))
+    if args.verb == "finish":
+        rows = finish(tasks, read_jsonl(args.check), invoke, args.runtime)
+    else:
+        rows = tiebreak(
+            tasks, read_jsonl(args.pending), read_jsonl(args.finished), invoke, args.runtime
+        )
+    write_jsonl(args.out, rows)
+    print(json.dumps(Counter(row["status"] for row in rows)))
+
+
+def _reconcile(
+    args: argparse.Namespace, tasks: dict[str, Task], parser: argparse.ArgumentParser
+) -> None:
+    if args.out.resolve() == args.tasks.resolve():
+        parser.error("write reconciled grading tasks separately from the frozen file")
+    public, changes = reconcile(
+        tasks,
+        read_jsonl(args.before),
+        read_jsonl(args.after),
+        args.run_start,
+        args.run_end,
+        args.keep_unconfirmed,
+    )
+    write_jsonl(args.changes, changes)
+    write_jsonl(args.out, public)
+    if args.confirmed_out:
+        unconfirmed = {
+            c["id"]
+            for c in changes
+            if "unverified" in {c["before"]["status"], c["after"]["status"]}
+        }
+        write_jsonl(args.confirmed_out, [t for t in public if t["id"] not in unconfirmed])
+        print(json.dumps({"tasks": len(public), "unconfirmed": len(unconfirmed)}))
+
+
+def main() -> None:
+    parser = _parser()
     args = parser.parse_args()
     tasks = read_tasks(args.tasks)
     if args.verb == "resolve":
         if args.out.resolve() in {args.snapshot.resolve(), args.tasks.resolve()}:
             parser.error("keep the original observation and frozen tasks")
         write_jsonl(args.out, resolve(tasks, read_jsonl(args.snapshot), read_jsonl(args.decisions)))
-    elif args.verb == "finish":
-        from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
-
-        if args.out.resolve() == args.check.resolve():
-            parser.error("keep the pending check and write the finished one separately")
-        book = ReplyBook(args.replies, file_digest(args.runtime / "pin.json"))
-        rows = finish(tasks, read_jsonl(args.check), reading(no_tools, book), args.runtime)
-        write_jsonl(args.out, rows)
-        print(json.dumps(Counter(row["status"] for row in rows)))
+    elif args.verb in {"finish", "tiebreak"}:
+        _reread(args, tasks, parser)
     elif args.verb == "check":
         from evals.capability.pools import LiveSource  # noqa: PLC0415 -- live command only
         from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
@@ -354,13 +477,7 @@ def main() -> None:
         write_jsonl(args.out, observations)
         print(json.dumps(Counter(row["status"] for row in observations)))
     else:
-        if args.out.resolve() == args.tasks.resolve():
-            parser.error("write reconciled grading tasks separately from the frozen file")
-        public, changes = reconcile(
-            tasks, read_jsonl(args.before), read_jsonl(args.after), args.run_start, args.run_end
-        )
-        write_jsonl(args.changes, changes)
-        write_jsonl(args.out, public)
+        _reconcile(args, tasks, parser)
 
 
 if __name__ == "__main__":

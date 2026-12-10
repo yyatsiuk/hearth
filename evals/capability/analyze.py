@@ -21,6 +21,7 @@ from evals.capability.analyze_stats import (
     wrong_words,
 )
 from evals.capability.chart import ChartRow, Count, Rows, description, write_charts
+from evals.capability.tasks import read_jsonl
 
 type Table = list[dict[str, object]]
 CLAUDE = ("cc_hearth", "cc_builtin")
@@ -104,7 +105,16 @@ def repeat_results(trials: list[Trial]) -> tuple[Table, tuple[int, int]]:
     return result, (deltas[1], deltas[2])
 
 
-def sensitivities(first: list[Trial]) -> Table:
+def unconfirmed_gold(changes: Path) -> set[str]:
+    """Tasks whose before or after gold check stayed unverified, from reconcile's changes file."""
+    return {
+        row["id"]
+        for row in read_jsonl(changes)
+        if "unverified" in {row["before"]["status"], row["after"]["status"]}
+    }
+
+
+def sensitivities(first: list[Trial], unconfirmed: set[str] | None = None) -> Table:
     # Exclude each affected task from all arms, preserving the paired comparison.
     groups: list[tuple[str, set[str], set[str]]] = []
     for field in ("retry_browser", "archived_copy"):
@@ -119,6 +129,8 @@ def sensitivities(first: list[Trial]) -> Table:
         ("either recovery route", groups[0][1] | groups[1][1], groups[0][2] | groups[1][2])
     )
     groups.append(("adapter host", {t.task.id for t in first if t.task.adapter}, set()))
+    if unconfirmed is not None:
+        groups.append(("unconfirmed gold", {t.task.id for t in first} & unconfirmed, set()))
     result = []
     for name, excluded, unknown in groups:
         for arm, count in counts([t for t in first if t.task.id not in excluded | unknown]).items():
@@ -184,7 +196,11 @@ def diagnostics(first: list[Trial]) -> dict[str, Table]:
 
 
 def make_report(
-    trials: list[Trial], fixture: bool, pin: Freeze, invalid: list[InvalidAttempt]
+    trials: list[Trial],
+    fixture: bool,
+    pin: Freeze,
+    invalid: list[InvalidAttempt],
+    unconfirmed: set[str] | None = None,
 ) -> tuple[Rows, dict[str, Table], list[str]]:
     first = [t for t in trials if t.run.pass_number == 1]
     a, b = group(first, "A"), group(first, "B")
@@ -238,7 +254,7 @@ def make_report(
         "Cost on tasks both arms answered correctly": [
             item for left, right in (CLAUDE, CODEX, SHELL) for item in costs(first, left, right)
         ],
-        "Totals after excluding flagged tasks": sensitivities(first),
+        "Totals after excluding flagged tasks": sensitivities(first, unconfirmed),
         **diagnostics(first),
         "Primary sensitivity to adjudication (first pass, Block A)": adjudication_sensitivity(
             a, CLAUDE
@@ -329,13 +345,15 @@ def analyze(  # noqa: PLR0913 -- frozen input paths and declared cut
     *,
     cut: Cut = "none",
     fixture: bool = False,
+    gold_changes: Path | None = None,
 ) -> None:
     trials = load(tasks, runs, grades, cut, fixture)
     if not invalid_runs or len({path.resolve() for path in invalid_runs}) != len(invalid_runs):
         raise ValueError("supply each invalid-attempt journal exactly once")
     invalid = [row for path in invalid_runs for row in InvalidAttempt.read(path)]
     pin = Freeze.model_validate_json(pin_path.read_bytes())
-    rows, tables, words = make_report(trials, fixture, pin, invalid)
+    unconfirmed = unconfirmed_gold(gold_changes) if gold_changes else None
+    rows, tables, words = make_report(trials, fixture, pin, invalid, unconfirmed)
     out.mkdir(parents=True, exist_ok=True)
     title = "Invented fixture — no benchmark results" if fixture else "Capability benchmark"
     report = [
@@ -386,6 +404,11 @@ def main() -> None:
         "--fixture", action="store_true", help="invented data only, watermark outputs"
     )
     parser.add_argument("--cut", choices=["none", "codex-50", "a-80"], default="none")
+    parser.add_argument(
+        "--gold-changes",
+        type=Path,
+        help="reconcile's changes file; also total without tasks a gold check left unverified",
+    )
     args = parser.parse_args()
     try:
         analyze(
@@ -397,6 +420,7 @@ def main() -> None:
             args.invalid_runs,
             cut=args.cut,
             fixture=args.fixture,
+            gold_changes=args.gold_changes,
         )
     except (OSError, ValueError) as error:
         parser.exit(2, f"Analysis stopped: {error}\n")
