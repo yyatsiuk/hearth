@@ -104,6 +104,7 @@ class Recording:
 
     def __init__(self) -> None:
         self.captures: list[tuple[str, int, str | None]] = []
+        self.draws: list[float] = []
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
         for number in rng.sample(range(10_000), 200):
@@ -116,6 +117,7 @@ class Recording:
         self, row: str, n: int, c: Candidate, rng: random.Random, *, tier: str | None = None
     ) -> tuple[str, Record]:
         self.captures.append((row, n, tier))
+        self.draws.append(rng.random())
         return c.url, {"blocks": [str(rng.randrange(1000))]} | ({"tier": tier} if tier else {})
 
     def kept(self, task: Record) -> None:
@@ -153,16 +155,26 @@ def test_hard_and_very_hard_strata_share_a_row() -> None:
         sample.draw("seed", plan, Recording(), write, lambda _: None, restored=tampered)
 
 
+class Fixed(Recording):
+    """The same candidates whatever the pool stream, so only the other streams can differ."""
+
+    def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+        return iter([Candidate("https://draw.example/fixed/1")])
+
+
 def test_very_hard_stratum_streams_are_independent_of_the_hard_ones() -> None:
-    hard, very = Recording(), Recording()
-    sample.draw("seed", {"B7": ("video-730",)}, hard, write, lambda _: None)
-    sample.draw("seed", {"B7 very hard": ("video-730",)}, very, write, lambda _: None)
-    assert hard.captures[0][1] == very.captures[0][1] == 1
     first = sample.draw("seed", {"B7": ("video-730",)}, Recording(), write, lambda _: None)
     other = sample.draw(
         "seed", {"B7 very hard": ("video-730",)}, Recording(), write, lambda _: None
     )
-    assert first[0]["url"] != other[0]["url"]
+    assert first[0]["id"] == other[0]["id"] == "B7-01"
+    assert first[0]["url"] != other[0]["url"]  # the pool stream
+    hard, very = Fixed(), Fixed()
+    plain = sample.draw("seed", {"B7": ("video-730",)}, hard, write, lambda _: None)
+    tiered = sample.draw("seed", {"B7 very hard": ("video-730",)}, very, write, lambda _: None)
+    assert plain[0]["url"] == tiered[0]["url"]
+    assert hard.draws != very.draws  # the capture stream
+    assert plain[0]["gold"] != tiered[0]["gold"]  # the author stream
 
 
 def test_strata_and_plans() -> None:

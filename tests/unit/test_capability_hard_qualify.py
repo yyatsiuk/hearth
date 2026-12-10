@@ -166,7 +166,7 @@ def test_b7_duration_and_start() -> None:
     for seed in range(300):
         recipe = dict(VERY)
         evidence = qualify_extreme.video(info(3_700), random.Random(seed), recipe)
-        assert qualify_extreme.VIDEO_MIN_START <= evidence["start_second"] <= 3_700 - 60
+        assert 1_800 <= evidence["start_second"] <= 3_700 - 60
         starts.add(evidence["start_second"])
     assert min(starts) < 1_850 and max(starts) > 3_550
     assert qualify_extreme.video(info(14_400), random.Random(1), dict(VERY))["blocks"]
