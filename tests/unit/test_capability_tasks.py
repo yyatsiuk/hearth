@@ -1,6 +1,7 @@
 import json
 import random
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from evals.capability.grade_rules import code_hashes, exact_code, exact_url, exa
 from evals.capability.held_readers import ReplyBook, reading
 from evals.capability.invalid import InvalidRun
 from evals.capability.network import DownloadFailed, PoolError, Reject, TooManyRequests
-from evals.capability.refresh import check, finish, reconcile, set_aside
+from evals.capability.refresh import check, finish, reconcile, set_aside, tiebreak
 from evals.capability.refresh_review import resolve
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
 from evals.capability.tasks_progress import InputsPending, completed
@@ -622,3 +623,70 @@ def test_a_held_reader_leaves_the_capture_pending_and_finish_reuses_the_first_an
     assert asked == ["claude", "grok", "grok", "grok"]
     assert done[0]["status"] == "valid" and done[0]["gold"] == "birch"
     assert done[0]["checked_at"] == when.isoformat() and "evidence" not in done[0]
+
+
+def test_a_third_reader_settles_two_disagreeing_readers_on_the_same_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("evals.capability.invalid.PAUSE", 0)
+    birch, pine = make_task(), make_task(id="A1-02", question="Which other tree was recorded?")
+    tasks = {birch.id: birch, pine.id: pine}
+    when = datetime(2024, 1, 1, 12, tzinfo=UTC)
+
+    def capture(row: Record) -> Record:
+        return {
+            "valid_as_of": "2024-01-01",
+            "locator": "char 0",
+            "blocks": ["The tree recorded that spring was a birch, not a pine."],
+            "title": "Trees",
+        }
+
+    asked: list[str] = []
+
+    def readers(vendor: str, prompt: str, runtime: Path) -> str:
+        asked.append(vendor)
+        return '{"gold":"birch"}' if vendor == "claude" else '{"gold":"oak"}'
+
+    replies = tmp_path / "replies.jsonl"
+    held = reading(readers, ReplyBook(replies, "pin"), frozenset({"grok"}))
+    pending = json.loads(json.dumps(check(tasks, capture, held, tmp_path, "after", lambda: when)))
+    done = finish(tasks, pending, reading(readers, ReplyBook(replies, "pin")), tmp_path)
+    assert [row["status"] for row in done] == ["unverified", "unverified"]
+    asked.clear()
+
+    def opus(vendor: str, prompt: str, runtime: Path) -> str:
+        asked.append(vendor)
+        assert vendor == "opus"
+        return '{"gold":"birch"}' if len(asked) == 1 else '{"gold":"pine"}'
+
+    settled = tiebreak(tasks, pending, done, reading(opus, ReplyBook(replies, "pin")), tmp_path)
+    assert asked == ["opus", "opus"]
+    assert settled[0]["status"] == "valid" and settled[0]["tie_break"] == "opus"
+    assert settled[0]["checked_at"] == when.isoformat()
+    assert settled[1]["status"] == "unverified" and settled[1]["tie_break"] == "opus"
+
+
+def test_unconfirmed_gold_is_kept_only_when_asked_and_named_in_its_change() -> None:
+    first, second = make_task("B3", gold="quartz"), make_task("B6", gold="77")
+    tasks = {first.id: first, second.id: second}
+    start = datetime(2024, 1, 1, 12, tzinfo=UTC)
+    end = start + timedelta(hours=15)
+
+    def fresh(day: str) -> Callable[[Record], Record]:
+        return lambda task: {
+            "valid_as_of": day,
+            "answer": "quartz" if task["row"] == "B3" else "77",
+        }
+
+    before = check(tasks, fresh("2024-01-01"), never_called, Path(), "before", lambda: start)
+    after = check(tasks, fresh("2024-01-02"), never_called, Path(), "after", lambda: end)
+    unverified = {"status": "unverified", "reason": "readers could not verify one fresh answer"}
+    before[0] = {k: v for k, v in before[0].items() if k != "gold"} | unverified
+    for rows in (before, after):
+        rows[1] = {k: v for k, v in rows[1].items() if k != "gold"} | unverified
+    with pytest.raises(ValueError, match="unverified before gold"):
+        reconcile(tasks, before, after, start, end)
+    merged, changes = reconcile(tasks, before, after, start, end, keep_unconfirmed=True)
+    assert merged[0]["gold"] == "quartz" and merged[0]["valid_as_of"] == after[0]["checked_at"][:10]
+    assert merged[1] == second.model_dump(mode="json", exclude_none=True)
+    assert [c["id"] for c in changes] == [first.id, second.id]
