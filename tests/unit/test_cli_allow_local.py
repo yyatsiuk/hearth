@@ -13,7 +13,12 @@ from tests.support.reply_service import installed_replies
 
 
 def test_allow_local_help_names_the_file_scheme_and_private_host_setting() -> None:
-    result = CliRunner().invoke(app, ["scrape", "--help"], env={"COLUMNS": "160"})
+    # Rich treats TERM=dumb as 80 columns and ellipsizes this setting name.
+    result = CliRunner().invoke(
+        app,
+        ["scrape", "--help"],
+        env={"COLUMNS": "160", "TERM": "xterm-256color"},
+    )
     assert result.exit_code == 0
     assert "file://" in result.stdout and "policy_defaults.allow_private_hosts" in result.stdout
 
