@@ -61,6 +61,8 @@ def resources(token: str, *, networks: bool) -> dict[str, str]:
         if networks
         else {
             "capbench-searxng",
+            "capbench-crawl4ai",
+            "capbench-crawl4ai-config",
             *(f"capbench-{role}-{token}" for role in ("arm", "probe", "proxy", "mcp")),
         }
     )
