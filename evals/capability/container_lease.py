@@ -61,7 +61,7 @@ def resources(token: str, *, networks: bool) -> dict[str, str]:
         if networks
         else {
             "capbench-searxng",
-            *(f"capbench-{role}-{token}" for role in ("arm", "probe", "proxy")),
+            *(f"capbench-{role}-{token}" for role in ("arm", "probe", "proxy", "mcp")),
         }
     )
     names = "{{.Name}}" if networks else "{{.Names}}"
