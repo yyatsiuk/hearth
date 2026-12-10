@@ -8,12 +8,20 @@ The script prints one command and does not run it. Run that printed command your
 It sets `HEARTH_HOME` to the bench home, so the native host is registered for that
 home and not for `~/.hearth`.
 
-## Chrome profile
+## Chrome profiles
 
-In Google Chrome, add a signed-out profile named `capbench`. Use the existing Chrome
-user-data directory (`~/Library/Application Support/Google/Chrome`). Do not point
+In Google Chrome, add two signed-out profiles, `capbench` and `capbench-gold`, in
+the existing Chrome user-data directory
+(`~/Library/Application Support/Google/Chrome`). Do not point
 `--chrome-user-data-dir` at a new directory: the printed command passes the parent
 of Profile Path from `chrome://version`.
+
+`capbench` is the arms profile: hearth's connected browser and the Playwright
+extension. `capbench-gold` is only for gold capture and the W2 person check, so a
+check completed for gold cannot help an arm. On W tasks the two browser arms
+alternate who goes first: an even draw position runs hearth first, an odd one runs
+the Playwright extension first. Gold capture refuses to read unless the front
+window is `capbench-gold`.
 
 ## Hearth extension
 
