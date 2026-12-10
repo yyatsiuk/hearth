@@ -17,6 +17,7 @@ from evals.capability.grade_rules import (
 from evals.capability.invalid import Checked, InvalidRun
 from evals.capability.network import PoolError, Reject
 from evals.capability.tasks import Invoke, Record, ShortText, Task
+from evals.capability.vendors import FIRST, PAIR, SECOND
 from pydantic import BaseModel, ConfigDict, Field
 
 WRITER = (
@@ -190,7 +191,7 @@ def _memory_correct(
     # demonstrated recall, so it neither throws the candidate away nor stops the draw.
     rubric, data = model_data(task, answer, captured(headings))
     vote = invoke.model_json(
-        "gpt",
+        SECOND,
         rubric,
         data,
         runtime,
@@ -215,8 +216,8 @@ def _prepare(  # noqa: PLR0913 -- callback signature shared with the seeded samp
     check_draft = Checked(invoke, ident, "checker", "check")
     recall = Checked(invoke, ident, "memory", "answer")
     grade_recall = Checked(invoke, ident, "memory-grader", "grade")
-    writer = rng.choice(("claude", "gpt"))
-    checker = "gpt" if writer == "claude" else "claude"
+    writer = rng.choice(PAIR)
+    checker = SECOND if writer == FIRST else FIRST
     fixed = _fixed(row, url, evidence)
     rejected = 0
     for index, block in enumerate(evidence["blocks"]):

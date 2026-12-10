@@ -22,6 +22,7 @@ from evals.capability.refresh import RECHECK, check, reconcile
 from evals.capability.runner import plan
 from evals.capability.sample import PILOT, draw
 from evals.capability.tasks import Record, Task, read_tasks, write_jsonl
+from evals.capability.vendors import SECOND
 
 DAY = date(2001, 4, 5)
 START = datetime(2001, 4, 5, 12, tzinfo=UTC)
@@ -178,7 +179,7 @@ class FixtureModels:
             text = final_text(data["answer"])
             correct = text == data["gold"] or text in data["accepted"]
             if text == "The marker is cobalt.":
-                correct = vendor == "gpt"
+                correct = vendor == SECOND
             outcome = "CORRECT" if correct else "INCORRECT"
             if text.startswith("NOT READ") and "cause" not in data:
                 outcome = "NOT_ATTEMPTED"
