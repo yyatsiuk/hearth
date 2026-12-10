@@ -1,0 +1,41 @@
+# Benchmark 3, one-time owner setup
+
+Run `uv run python -m evals.capability.b3_setup` from this checkout. It freezes the
+current commit under `~/.hearth-bench/capability/b3/runtime` and writes
+`~/.hearth-bench/capability/b3/home/config.toml` with `[fallback.firecrawl] enabled = false`.
+The machine policy stays `~/.config/hearth/policy.toml`; the script does not copy it.
+The script prints one command and does not run it. Run that printed command yourself.
+It sets `HEARTH_HOME` to the bench home, so the native host is registered for that
+home and not for `~/.hearth`.
+
+## Chrome profiles
+
+In Google Chrome, add two signed-out profiles, `capbench` and `capbench-gold`, in
+the existing Chrome user-data directory
+(`~/Library/Application Support/Google/Chrome`). Do not point
+`--chrome-user-data-dir` at a new directory: the printed command passes the parent
+of Profile Path from `chrome://version`.
+
+`capbench` is the arms profile: hearth's connected browser and the Playwright
+extension. `capbench-gold` is only for gold capture and the W2 person check, so a
+check completed for gold cannot help an arm. On W tasks the two browser arms
+alternate who goes first: an even draw position runs hearth first, an odd one runs
+the Playwright extension first. Gold capture refuses to read unless the front
+window is `capbench-gold`.
+
+## Hearth extension
+
+After the printed `browser access on` command, Chrome shows the unpacked extension
+directory. In the `capbench` profile:
+
+1. Open `chrome://extensions` and turn on Developer mode.
+2. Click Load unpacked and select the directory the command printed.
+3. Open the Hearth extension and click Connect.
+
+## Playwright extension
+
+In the same `capbench` profile, install the Playwright MCP browser extension that
+`@playwright/mcp@0.0.86 --extension` drives. Copy the extension token it shows into
+`~/.hearth-bench/capability/b3/playwright-extension-token`, one line, mode `0600`.
+Point `CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE` at that file. The token is read at
+run time and is not an argument and not a log line.

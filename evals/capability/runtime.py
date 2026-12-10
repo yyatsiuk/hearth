@@ -10,14 +10,25 @@ import time
 from pathlib import Path
 
 from evals.capability import grok, telemetry
+from evals.capability.b3_finish import Transcript, finish
+from evals.capability.b3_invoke import invoke_capped
 from evals.capability.client_lifetime import guarded
-from evals.capability.commands import CC, CX, Pins, command, server, settings
-from evals.capability.invalid import InvalidRun, check_vendor, client_failure
+from evals.capability.commands import (
+    B3_ARMS,
+    CC,
+    CX,
+    Pins,
+    command,
+    server,
+    settings,
+    write_grok_mcp,
+)
+from evals.capability.grok import GROK
+from evals.capability.invalid import InvalidRun, check_vendor
 from evals.capability.inventory import (
     MANIFEST,
     Data,
     HearthStartupError,
-    assert_catalog,
     mcp_inventory,
 )
 from evals.capability.isolation import (
@@ -35,6 +46,7 @@ from evals.capability.steps import REQUEST_CAP, request_steps
 
 NO_TOOLS_PREFIX = "Use no tools.\n"
 WALL_SECONDS = 300  # The protocol's wall budget for every arm's run.
+DOCKER_ARMS = frozenset(arm for arm in B3_ARMS if arm.startswith("cc_"))
 
 
 def guarded_cwd(cwd: Path) -> None:
@@ -46,7 +58,7 @@ def env_for(s: Session, arm: str) -> dict[str, str]:
     env = dict(s.env)
     if arm.startswith("cx"):
         env["CODEX_ROLLOUT_TRACE_ROOT"] = str(s.root / "trace")
-    if arm == "cc_shell":
+    if arm == "cc_shell" or arm in DOCKER_ARMS:
         endpoint = subprocess.check_output(
             ["docker", "context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}'],  # noqa: S607
             text=True,
@@ -80,7 +92,7 @@ def invoke(
     batch: Path | None = None,
 ) -> tuple[str, str, float, bool, int]:
     guarded_cwd(s.cwd)
-    shell = arm == "cc_shell"
+    shell = arm == "cc_shell" or arm in DOCKER_ARMS
     if shell:
         argv = [*argv[:2], "--cidfile", str(s.root / "cid"), *argv[2:]]
     env = env_for(s, arm)
@@ -282,97 +294,81 @@ def check_hearth(runtime: Path, hh: Path, s: Session, arm: str) -> Data | None:
     return None
 
 
-def check_client_evidence(arm: str, data: Data, cwd: Path, pins: Pins) -> str | None:
-    codex = arm.startswith("cx")
-    expected_cwd = "/work" if arm == "cc_shell" else str(cwd)
-    actual_cwd = data.pop("cwd", None)
-    if actual_cwd != expected_cwd and (actual_cwd is not None or "catalog" in data):
-        raise InvalidRun("cwd", "client initialization reports a different working directory")
-    if "catalog" not in data:
-        return None  # An initialized Codex client may fail before its first inference.
-    if codex and data.get("effort") != pins.effort:
-        raise InvalidRun("effort", "Codex inference effort differs from its pin")
-    try:
-        assert_catalog(
-            arm,
-            data["catalog"],
-            "\n".join([data.pop("init_context", ""), *(c["tool"] for c in data["calls"])]),
-            model=data["model"],
-            expected=pins.model if codex else SONNET,
-        )
-    except HearthStartupError as exc:
-        return exc.tag
-    return None
-
-
 def check_credentials(s: Session, text: str) -> None:
     tokens = json.loads((s.home / ".codex/auth.json").read_bytes()).get("tokens", {})
     if any(t and t in text for t in tokens.values() if isinstance(t, str)):
         raise InvalidRun("credential", "credential in client output; run discarded")
 
 
-def measure(arm: str, runtime: Path, hh: Path, pins: Pins, prompt: str, path: Path) -> Data:
-    vendor = "docker" if arm == "cc_shell" else "gpt" if arm.startswith("cx") else "claude"
+def _vendor(arm: str) -> str:
+    if arm == "cc_shell" or arm in DOCKER_ARMS:
+        return "docker"
+    if arm.startswith("cx"):
+        return "gpt"
+    if arm.startswith("gk_"):
+        return "grok"
+    return "claude"
+
+
+def _check_executable(arm: str, vendor: str, argv: list[str]) -> None:
+    host_claude = arm.startswith("cc_") and arm not in DOCKER_ARMS and arm != "cc_shell"
+    grok_arm = arm.startswith("gk_") and argv[0] != str(GROK)
+    claude_arm = host_claude and argv[0] != str(CLAUDE)
+    codex_arm = vendor == "gpt" and argv[0] != str(CODEX)
+    docker_arm = (arm == "cc_shell" or arm in DOCKER_ARMS) and argv[0] != "docker"
+    if grok_arm or claude_arm or codex_arm or docker_arm:
+        raise InvalidRun("executable", "wrong executable")
+
+
+def _invoke(
+    arm: str, vendor: str, argv: list[str], s: Session, prompt: str, path: Path
+) -> tuple[str, str, float, bool, int, bool]:
+    if vendor != "grok":
+        raw, stderr, seconds, cap, code = invoke(argv, s, arm, batch=path.parent.parent)
+        return raw, stderr, seconds, cap, code, False
+    done = invoke_capped(argv, s, prompt.encode())
+    return done.text, done.errors, done.seconds, done.capped, done.code, done.tool_cap
+
+
+def measure(
+    arm: str,
+    runtime: Path,
+    hh: Path,
+    pins: Pins,
+    prompt: str,
+    path: Path,
+    shared: Path | None = None,
+) -> Data:
+    vendor = _vendor(arm)
     with session(vendor) as s:
-        argv = command(arm, runtime, hh, pins, prompt)
-        if (arm.startswith("cc_") and arm != "cc_shell" and argv[0] != str(CLAUDE)) or (
-            vendor == "gpt" and argv[0] != str(CODEX)
-        ):
-            raise InvalidRun("executable", "wrong executable")
+        if arm == "gk_hearth":
+            write_grok_mcp(s.home, runtime, hh)
+        argv = command(arm, runtime, hh, pins, prompt, shared)
+        _check_executable(arm, vendor, argv)
         if arm == "cx_hearth" and (failure := check_hearth(runtime, hh, s, arm)):
             return failure
-        raw, stderr, seconds, cap, code = invoke(argv, s, arm, batch=path.parent.parent)
+        raw, stderr, seconds, cap, code, tool_cap = _invoke(arm, vendor, argv, s, prompt, path)
         if vendor == "gpt":
             check_credentials(s, raw + "\n" + stderr)
         events, malformed = telemetry.measured_events(raw)
-        budget = cap or any(e.get("subtype") == "error_max_turns" for e in events)
-        init = any(
-            (
-                e["type"] == "thread.started"
-                if vendor == "gpt"
-                else e["type"] == "system" and e.get("subtype") == "init"
+        folder = shared if vendor == "grok" and shared is not None else s.cwd
+        return finish(
+            Transcript(
+                arm,
+                vendor,
+                events,
+                malformed,
+                raw,
+                stderr,
+                seconds,
+                cap,
+                code,
+                path,
+                pins,
+                folder,
+                prompt,
+                s.root / "trace",
+                s.home,
+                tool_cap,
             )
-            for e in events
         )
-        # Docker errors before Claude starts belong to our container, even a Docker HTTP 500.
-        tag = client_failure(
-            vendor,
-            events,
-            code,
-            budget,
-            stderr=stderr if vendor != "docker" or init else "",
-            hearth_server=arm == "cx_hearth",
-        )
-        if not init and tag == "hearth_mcp_start":
-            return {
-                **telemetry.unavailable_usage(),
-                **failed_arm(tag),
-                "seconds": round(seconds, 3),
-            }
-        if not init:
-            raise InvalidRun("init", "client did not emit its initialization event")
-        if vendor == "gpt":
-            data = telemetry.scored_codex(events, s.root / "trace", failed=bool(tag or malformed))
-            budget |= (data["turns"] or 0) > REQUEST_CAP
-        else:
-            data = telemetry.claude(events, hearth_arm=arm == "cc_hearth")
-        startup_tag = check_client_evidence(arm, data, s.cwd, pins)
-        if malformed or data["call_failed"]:
-            tag = tag or "unclassified"
-
-        nested = data.pop("private_tool_results", [])
-        # A crashed client can leave a partial JSON line. Retain complete transcript events.
-        contents = (
-            "".join(json.dumps(e) + "\n" for e in events) if malformed else raw.rstrip() + "\n"
-        ) + "".join(json.dumps(e) + "\n" for e in nested)
-        if vendor == "gpt" and nested:
-            check_credentials(s, contents)
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path.write_text(contents, encoding="utf-8")
-        path.chmod(0o600)
-        status = {"valid": True, "call_failed": False, "budget_hit": budget}
-        if startup_tag:
-            status = failed_arm(startup_tag)
-        elif tag and not budget:
-            status = failed_arm(tag)
-        return {**data, **status, "seconds": round(seconds, 3), "transcript_path": str(path)}
