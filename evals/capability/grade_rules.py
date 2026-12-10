@@ -7,7 +7,7 @@ from decimal import Decimal
 from hashlib import sha256
 from urllib.parse import urlsplit
 
-from evals.capability.tasks import Task
+from evals.capability.tasks import Task, behaves_as
 
 DATE_FORMATS = ("%Y-%m-%d", "%B %d, %Y", "%b %d, %Y", "%d %B %Y", "%d %b %Y", "%Y/%m/%d")
 NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
@@ -150,14 +150,15 @@ def exact_value(answer: str, gold: Sequence[str], *, row: str | None = None) -> 
 
 def exact_task_value(task: Task, answer: str, forms: Sequence[str] | None = None) -> bool:
     gold = task.forms if forms is None else forms
+    row = behaves_as(task.row)
     # GitHub release tags are case-sensitive identifiers, including tags such as 1.10.
     # The fixed tag question also identifies replayed tasks using an invented source URL.
-    if task.row == "B6" and (
+    if row == "B6" and (
         urlsplit(task.url).hostname in {"github.com", "www.github.com", "api.github.com"}
         or task.question.endswith("Give its tag.")
     ):
         return any(candidate in gold for candidate in answer_forms(answer, identifiers=gold))
-    return exact_value(answer, gold, row=task.row)
+    return exact_value(answer, gold, row=row)
 
 
 def code_hashes(text: str) -> tuple[str, str]:

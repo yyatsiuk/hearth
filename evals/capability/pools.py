@@ -31,7 +31,7 @@ from evals.capability.network import (
 )
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
-from evals.capability.tasks import Tier
+from evals.capability.tasks import DIAL_ROW, TASK_ID, VERY_HARD, Tier
 from evals.neutral.sample import write_private
 
 type Data = dict[str, Any]
@@ -285,7 +285,7 @@ class LiveSource:
             # video's own failed download, rejected after a bounded wait like a page's 429.
             raise DownloadFailed(f"translated caption track {CANDIDATE_429}") from error
 
-    def _capture(  # noqa: PLR0911, PLR0912
+    def _capture(  # noqa: PLR0911, PLR0912, PLR0915
         self,
         row: str,
         n: int,
@@ -295,6 +295,9 @@ class LiveSource:
         recipe: Data,
         fresh: bool,
     ) -> Data:
+        dial = recipe.get("dial")
+        if isinstance(dial, str) and dial != row:
+            return self._capture(dial, n, c, url, rng, recipe, fresh)
         if recipe.get("manual_a"):
             return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":
@@ -485,6 +488,11 @@ class LiveSource:
     ) -> tuple[str, Data]:
         # A very hard recipe carries its tier, so a recheck reads the frozen locator the same way.
         recipe: Data = {"tier": tier} if tier else {}
+        if row in DIAL_ROW:
+            # The public row is R1; the recipe's dial is the benchmark 2 row the
+            # very hard rules key on. A recheck reads this frozen dial.
+            recipe["dial"] = DIAL_ROW[row]
+            recipe["tier"] = VERY_HARD
         url = self._resolve(c, rng, recipe)
         self.check(url)
         if row == "C2":
@@ -509,8 +517,8 @@ class LiveSource:
         }
         if recipe.get("github_homepage_fallback"):
             evidence["github_homepage_fallback"] = True
-        if tier:
-            evidence["tier"] = tier
+        if recipe.get("tier"):
+            evidence["tier"] = recipe["tier"]
         return url, self._describe(evidence, url, seen)
 
     def _manual_a(
@@ -551,7 +559,7 @@ class LiveSource:
 
     def kept(self, task: Data) -> None:
         ident = task["id"]
-        if not re.fullmatch(r"[ABC][1-7]-\d+", ident):
+        if not re.fullmatch(TASK_ID, ident):
             raise ValueError("unsafe task id")
         write_private(
             self.net.root / "recipes" / f"{ident}.json", json.dumps(self.pending).encode()
@@ -559,7 +567,7 @@ class LiveSource:
 
     def refresh(self, task: Data) -> Data:
         ident = task["id"]
-        if not re.fullmatch(r"[ABC][1-7]-\d+", ident):
+        if not re.fullmatch(TASK_ID, ident):
             raise ValueError("unsafe task id")
         rec = json.loads((self.net.root / "recipes" / f"{ident}.json").read_text())
         if task["row"] != rec["row"] or task["url"] != rec["url"]:

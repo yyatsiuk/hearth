@@ -1,0 +1,73 @@
+"""Benchmark 3 row registry and plan.
+
+R1, R2 and R4-R8 are benchmark 2's very hard strata at the sizes in the design memo.
+Their dials stay in qualify_extreme.py. Capture stores the benchmark 2 row as the
+recipe's dial and the very hard tier, and the public task keeps the R name.
+"""
+
+from evals.capability.tasks import DIAL_ROW, VERY_HARD, Tier, behaves_as
+
+__all__ = ["B3", "B3_PILOT", "B3_PILOT_SEED", "LABELS", "behaves_as", "tier_for"]
+
+LABELS = {
+    "R1": "JavaScript pages",
+    "R2": "Long PDFs",
+    "R3": "Scanned PDFs",
+    "R4": "Data files",
+    "R5": "Long pages",
+    "R6": "Exact code",
+    "R7": "Release history",
+    "R8": "Video captions",
+    "T1": "Find, then read",
+    "W1": "Shop product pages",
+    "W2": "Pages that refuse automated readers",
+    "W3": "Unreadable pages",
+}
+
+# T1 is drawn from the R2, R4, R5 and R8 frames. Thirty tasks do not divide by
+# four: the first two frames take eight and the last two take seven.
+_T1 = (
+    tuple(("nist", "osti", "scotus")[i % 3] for i in range(8))
+    + tuple(("csv", "xlsx")[i % 2] for i in range(8))
+    + ("wikipedia",) * 7
+    + ("video-long",) * 7
+)
+
+B3 = {
+    "R1": ("js",) * 30,
+    "R2": ("nist", "osti", "scotus") * 10,
+    "R3": ("scanned",) * 20,
+    "R4": ("csv", "xlsx") * 15,
+    "R5": ("wikipedia",) * 30,
+    "R6": ("docs",) * 20,
+    "R7": ("pypi", "github") * 15,
+    "R8": ("video-long",) * 30,
+    "T1": _T1,
+    "W1": ("shop",) * 60,
+    "W2": ("docs", "shared", "tranco") * 10,
+    "W3": ("missing",) * 10 + ("walled",) * 10,
+}
+# One slot per row. A row whose families differ takes the second, so the pilot
+# reaches the sheet, GitHub and wall paths.
+B3_PILOT = {
+    "R1": ("js",),
+    "R2": ("osti",),
+    "R3": ("scanned",),
+    "R4": ("xlsx",),
+    "R5": ("wikipedia",),
+    "R6": ("docs",),
+    "R7": ("github",),
+    "R8": ("video-long",),
+    "T1": ("nist",),
+    "W1": ("shop",),
+    "W2": ("shared",),
+    "W3": ("walled",),
+}
+B3_PILOT_SEED = "pilot-b3"
+
+
+def tier_for(row: str, tier: Tier | None) -> Tier | None:
+    """R and T rows are the very hard dials; every other row keeps the tier it was given."""
+    if row in DIAL_ROW or row == "T1":
+        return VERY_HARD
+    return tier

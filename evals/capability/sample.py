@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from evals.capability.authors import prepare as write_task
 from evals.capability.capture_manual import UNAVAILABLE
+from evals.capability.design_b3 import B3, B3_PILOT, B3_PILOT_SEED, tier_for
 from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
 from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.overlap import key
@@ -103,14 +104,17 @@ def stratum(name: str) -> tuple[str, Tier | None]:
 
 
 def plan_for(seed: str, design: str, *, block_a_80: bool) -> Plan:
+    pilots = {"pilot": "full", HARD_PILOT_SEED: "hard", B3_PILOT_SEED: "b3"}
+    if seed in pilots and pilots[seed] != design:
+        raise ValueError(f"seed {seed} pilots the {pilots[seed]} design")
     if design == "hard":
         if block_a_80:
             raise ValueError("the Block A cut belongs to the full design")
-        if seed == "pilot":
-            raise ValueError(f"the hard design's pilot seed is {HARD_PILOT_SEED}")
         return HARD_PILOT if seed == HARD_PILOT_SEED else HARD
-    if seed == HARD_PILOT_SEED:
-        raise ValueError(f"seed {HARD_PILOT_SEED} pilots the hard design")
+    if design == "b3":
+        if block_a_80:
+            raise ValueError("the Block A cut belongs to the full design")
+        return B3_PILOT if seed == B3_PILOT_SEED else B3
     if seed == "pilot":
         return PILOT
     return {k: v[:40] if block_a_80 and k.startswith("A") else v for k, v in FULL.items()}
@@ -217,10 +221,11 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         source.check(candidate.url)
                         event["source_url"] = candidate.url
                         rng = _rng(seed, name, n, attempt, "capture")
+                        chosen = tier_for(row, tier)
                         try:
                             url, evidence = (
-                                source.capture(row, n, candidate, rng, tier=tier)
-                                if tier
+                                source.capture(row, n, candidate, rng, tier=chosen)
+                                if chosen
                                 else source.capture(row, n, candidate, rng)
                             )
                         except DownloadFailed as failure:
@@ -275,7 +280,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--seed",
         required=True,
-        help=f"pilot, {HARD_PILOT_SEED} or the last 16 lowercase block hash digits",
+        help=f"pilot, {HARD_PILOT_SEED}, {B3_PILOT_SEED} or the last 16 block-hash digits",
     )
     p.add_argument(
         "--as-of", required=True, help="ISO 8601 block time or pilot draw time with UTC offset"
@@ -294,9 +299,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--block-a-80", action="store_true", help="predeclared size cut before scoring")
     p.add_argument(
         "--design",
-        choices=["full", "hard"],
+        choices=["full", "hard", "b3"],
         default="full",
-        help="full: benchmark 1's rows; hard: hard and very hard strata of B1-B7",
+        help="full: benchmark 1; hard: benchmark 2; b3: benchmark 3",
     )
     p.add_argument(
         "--exclude-tasks",
@@ -311,7 +316,8 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> None:
     p = _parser()
     args = p.parse_args()
-    if args.seed not in {"pilot", HARD_PILOT_SEED} and not re.fullmatch("[0-9a-f]{16}", args.seed):
+    pilots = {"pilot", HARD_PILOT_SEED, B3_PILOT_SEED}
+    if args.seed not in pilots and not re.fullmatch("[0-9a-f]{16}", args.seed):
         p.error("invalid seed")
     # A block hash begins with zeroes at current difficulty; its last digits carry the entropy.
     if args.seed == "0" * 16:
@@ -319,7 +325,7 @@ def main() -> None:
     instant = datetime.fromisoformat(args.as_of)
     if instant.tzinfo is None:
         p.error("as-of needs a UTC offset")
-    if args.seed in {"pilot", HARD_PILOT_SEED} and args.block_a_80:
+    if args.seed in pilots and args.block_a_80:
         p.error("pilot size is fixed")
     private = external(args.private)
     if (private / "trial.json").exists():

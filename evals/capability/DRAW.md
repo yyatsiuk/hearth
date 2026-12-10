@@ -72,6 +72,32 @@ uv run --with pandas==3.1.2 --with pdfplumber==0.11.10 python -m evals.capabilit
   "$BENCH/pilot-hard-draw"
 ```
 
+## Benchmark 3 (design b3)
+
+Benchmark 3 asks what a default harness cannot read. `--design b3` draws 360 tasks. The seed `pilot-b3` takes one task from each of the twelve rows. Pass benchmark 1's and benchmark 2's public `tasks.jsonl` files with `--exclude-tasks`. R1, R2 and R4-R8 are benchmark 2's very hard strata at the sizes below; their dials are unchanged. A captured recipe records the benchmark 2 row as `dial` and the tier `very hard`. The public task row is the R name, and grading follows that dial.
+
+| Row | Label | Tasks | Frame |
+|---|---|---:|---|
+| R1 | JavaScript pages | 30 | B1 very hard |
+| R2 | Long PDFs | 30 | B2 very hard: NIST, OSTI.GOV and the Court, ten apiece |
+| R3 | Scanned PDFs | 20 | Image-only PDFs |
+| R4 | Data files | 30 | B3 very hard |
+| R5 | Long pages | 30 | B4 very hard |
+| R6 | Exact code | 20 | B5 very hard |
+| R7 | Release history | 30 | B6 very hard |
+| R8 | Video captions | 30 | B7 very hard |
+| T1 | Find, then read | 30 | Eight from the R2 frame, eight from R4, seven from R5, seven from R8 |
+| W1 | Shop product pages | 60 | Twenty retailers, three pages each |
+| W2 | Pages that refuse automated readers | 30 | Ten each from the A1, A2 and Tranco frames |
+| W3 | Unreadable pages | 20 | Ten missing pages by the C2 rule, ten login or paywall pages |
+
+```sh
+uv run --with pandas==3.1.2 --with pdfplumber==0.11.10 python -m evals.capability.sample \
+  --design b3 --seed pilot-b3 --as-of "$PILOT_TIME_UTC" \
+  --exclude-tasks "$BENCHMARK_1/tasks.jsonl" --exclude-tasks "$BENCHMARK_2/tasks.jsonl" \
+  --private "$BENCH/pilot-b3-draw" --out "$BENCH/pilot-b3-tasks" --runtime "$BENCH/runtime"
+```
+
 ## Private inputs and manual checks
 
 The overlap loader reads public cases and development panel manifests under `~/.hearth/evals/panels`. Override the eval root with `--private-evals` for a portable copy. Missing panels stop the draw. The standalone check emits only the number of matches.

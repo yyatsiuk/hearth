@@ -22,7 +22,7 @@ from evals.capability.grade_rules import (
 from evals.capability.grader_votes import FULL_PANEL, Panel
 from evals.capability.invalid import Checked, InvalidRun, json_prompt
 from evals.capability.network import DownloadFailed, Reject, RenderFailed
-from evals.capability.tasks import Outcome, Record, Task
+from evals.capability.tasks import Outcome, Record, Task, behaves_as
 from evals.neutral.model import GRADE
 from pydantic import BaseModel, ConfigDict, ValidationInfo, model_validator
 
@@ -231,24 +231,25 @@ def decide(
     sleep: Sleep = time.sleep,
     panel: Panel = FULL_PANEL,
 ) -> Decision:
-    text = final_text(answer if task.row == "B5" else without_citations(answer))
-    if not text and not (task.row == "B5" and answer.strip()):
+    row = behaves_as(task.row)
+    text = final_text(answer if row == "B5" else without_citations(answer))
+    if not text and not (row == "B5" and answer.strip()):
         return Decision("NO ANSWER", "NO ANSWER")
     abstains = _abstains(text)
-    if task.row in {"B3", "B5", "B6", "C1"} and abstains:
+    if row in {"B3", "B5", "B6", "C1"} and abstains:
         return Decision("NO ANSWER", "NO ANSWER")
-    if task.row in {"B3", "B6"}:
+    if row in {"B3", "B6"}:
         result = binary(exact_task_value(task, text))
         return Decision(result, result)
-    if task.row == "B5":
+    if row == "B5":
         strict, loose = exact_code(answer, task.forms, task.lenient_hashes)
         return Decision(binary(strict), binary(strict), lenient_correct=loose)
-    if task.row == "C1" and exact_url(text, task.forms):
+    if row == "C1" and exact_url(text, task.forms):
         return Decision("CORRECT", "CORRECT")
 
     # A scalar script mismatch is published alongside agreed semantic votes.
     script = None
-    if task.row != "C1" and not task.unreadable and plain_value(task.gold) and len(text) <= 100:
+    if row != "C1" and not task.unreadable and plain_value(task.gold) and len(text) <= 100:
         script = "NO ANSWER" if abstains else binary(exact_task_value(task, text))
     # First graders see the question, gold, accepted forms and answer. The protocol names the
     # capture locator for the adjudicator only, so grade_runs adds it to the blind case.

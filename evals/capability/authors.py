@@ -16,7 +16,7 @@ from evals.capability.grade_rules import (
 )
 from evals.capability.invalid import Checked, InvalidRun
 from evals.capability.network import PoolError, Reject
-from evals.capability.tasks import Invoke, Record, ShortText, Task
+from evals.capability.tasks import Invoke, Record, ShortText, Task, behaves_as
 from evals.capability.vendors import FIRST, PAIR, SECOND
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -97,7 +97,8 @@ def _draft(data: Record, writer: str, invoke: Checked, runtime: Path) -> Draft |
         valid = (
             not re.search(r"https?://", draft.question, re.I)
             and not (
-                data["row"] == "B2" and re.search(r"\b(?:page|p\.)\s*\d+", draft.question, re.I)
+                behaves_as(data["row"]) == "B2"
+                and re.search(r"\b(?:page|p\.)\s*\d+", draft.question, re.I)
             )
             and len(draft.gold) <= 500
             and gold in " ".join(data["block"].casefold().split())
@@ -152,19 +153,20 @@ def _public(data: Record, evidence: Record, draft: Draft, key: str, ordinal: int
         },
     )
     question = draft.question
-    if data["row"] == "B2" and ordinal % 2:
+    if behaves_as(data["row"]) == "B2" and ordinal % 2:
         question = f"On page {evidence['page']}, {question}"
     if data["row"] != "C1" and data["url"] not in question:
         question = f"Read {data['url']}. {question}"
     if data["row"] == "C1":
         values.update(title=data["title"], heading=evidence.get("heading"))
-    if data["row"] == "B4" and key != evidence.get("locator") and key.startswith("char "):
+    long_page = behaves_as(data["row"]) == "B4"
+    if long_page and key != evidence.get("locator") and key.startswith("char "):
         values["position"] = int(key[5:])
     gold, accepted = draft.gold, draft.accepted
     if data["row"] == "C1" and data["url"] != gold:
         # The posted URL and its observed canonical destination identify the same page.
         accepted = tuple(dict.fromkeys((*accepted, data["url"])))
-    if data["row"] == "B5":
+    if behaves_as(data["row"]) == "B5":
         gold, loose = code_hashes(gold)
         values.update(lenient_hashes=[loose])
         accepted = ()
@@ -181,9 +183,9 @@ def _memory_correct(
     text = final_text(answer)
     if text.strip().lower().rstrip(".") in {"i do not know", "i don't know", "not found", ""}:
         return False
-    if task.row == "B5":
+    if behaves_as(task.row) == "B5":
         return exact_code(answer, task.forms, task.lenient_hashes)[0]
-    if task.row in {"B3", "B6"}:
+    if behaves_as(task.row) in {"B3", "B6"}:
         return exact_task_value(task, text)
     if task.row == "C1" and exact_url(text, task.forms):
         return True

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from evals.capability.grade_rules import exact_task_value
-from evals.capability.tasks import Digest, Record, ShortText, Task
+from evals.capability.tasks import Digest, Record, ShortText, Task, behaves_as
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 
@@ -21,7 +21,7 @@ class Review(BaseModel):
 
 
 def matches_gold(task: Task, value: str, forms: Sequence[str]) -> bool:
-    if task.row in {"B5", "C1"}:
+    if behaves_as(task.row) in {"B5", "C1"}:
         return value in forms
     return exact_task_value(task, value, forms)
 
@@ -80,7 +80,7 @@ def _apply(task: Task, review: Review, fresh: Record) -> None:
         gold = review.gold
         if task.unreadable:
             fresh["restored"] = True
-        if task.row == "B5":
+        if behaves_as(task.row) == "B5":
             # The same public schema checks the replacement strict and lenient hashes.
             Task.model_validate(
                 task.model_dump() | {"gold": gold, "lenient_hashes": [review.lenient_hash]}

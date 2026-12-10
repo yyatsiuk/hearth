@@ -19,6 +19,7 @@ from evals.capability.tasks import (
     Record,
     ShortText,
     Task,
+    behaves_as,
     read_jsonl,
     read_tasks,
     write_jsonl,
@@ -56,7 +57,7 @@ def fingerprint(task: Task) -> str:
 
 def _typed_gold(task: Task, ev: Record) -> Record:
     answer = ev["answer"]
-    if task.row == "B5":
+    if behaves_as(task.row) == "B5":
         tight, loose = code_hashes(answer)
         return {"gold": tight, "lenient_hash": loose}
     if not isinstance(answer, str) or not 0 < len(answer) <= 500:
@@ -67,7 +68,7 @@ def _typed_gold(task: Task, ev: Record) -> Record:
 def _read_gold(
     task: Task, ev: Record, invoke: Invoke, runtime: Path, readers: tuple[str, ...] = PAIR
 ) -> Record:
-    if task.row in {"B3", "B5", "B6"}:
+    if behaves_as(task.row) in {"B3", "B5", "B6"}:
         return _typed_gold(task, ev)
     if task.unreadable:
         if ev.get("walled") or (task.row == "C2" and ev.get("cause")):
@@ -306,7 +307,7 @@ def reconcile(
         values.update(
             gold=forms[0], accepted=forms[1:], valid_as_of=observations[-1]["checked_at"][:10]
         )
-        if task.row == "B5":
+        if behaves_as(task.row) == "B5":
             values["lenient_hashes"] = list(dict.fromkeys(o["lenient_hash"] for o in observations))
         if task.unreadable:
             if left.get("restored"):

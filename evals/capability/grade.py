@@ -21,6 +21,7 @@ from evals.capability.tasks import (
     Outcome,
     Record,
     Task,
+    behaves_as,
     read_jsonl,
     read_tasks,
     write_jsonl,
@@ -137,7 +138,7 @@ def grade_runs(
             grade["preview_graders"] = list(panel.vendors)
         if verdict.heading_capture is not None:
             grade["heading_capture"] = verdict.heading_capture
-        if task.row == "B5":
+        if behaves_as(task.row) == "B5":
             # An agent may reproduce the entire third-party block. Publish comparable
             # hashes for that answer and keep its original text in the private run file.
             hashes = fenced_hashes(grade.pop("answer"))
