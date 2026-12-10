@@ -1,0 +1,61 @@
+"""Freeze the benchmark 3 runtime and prepare its Hearth home.
+
+Running this module installs the current commit with pin.install and prints the
+browser-access command. It does not turn access on and does not read Chrome.
+"""
+
+import shlex
+import subprocess
+from pathlib import Path
+
+from evals.capability.isolation import OWNER, REPO, machine_policy
+from evals.capability.pin import install
+
+BENCH = OWNER / ".hearth-bench" / "capability" / "b3"
+RUNTIME = BENCH / "runtime"
+HOME = BENCH / "home"
+TOKEN_FILE = BENCH / "playwright-extension-token"
+CHROME = OWNER / "Library/Application Support/Google/Chrome"
+_CONFIG = "[fallback.firecrawl]\nenabled = false\n"
+
+
+def write_home(home: Path) -> None:
+    """Create the bench home with the paid fallback off. Policy stays on the machine."""
+    target = home.expanduser().resolve()
+    if target.is_relative_to(REPO) or target.is_relative_to(OWNER / ".hearth"):
+        raise ValueError("benchmark home needs a directory outside the repo and ~/.hearth")
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    config = target / "config.toml"
+    config.write_text(_CONFIG)
+    config.chmod(0o600)
+
+
+def access_command(hearth: Path, home: Path, chrome: Path) -> str:
+    """The exact command the owner runs once, against this home, not ~/.hearth."""
+    binary = shlex.quote(str(hearth))
+    return (
+        f"HEARTH_HOME={shlex.quote(str(home))} {binary} browser access on "
+        f"--chrome-user-data-dir {shlex.quote(str(chrome))}"
+    )
+
+
+def current_commit(repo: Path) -> str:
+    commit = subprocess.check_output(  # noqa: S603 -- fixed git invocation, no shell
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],  # noqa: S607
+        text=True,
+    ).strip()
+    if len(commit) != 40:
+        raise ValueError("expected the full commit")
+    return commit
+
+
+def main() -> None:
+    if machine_policy() is None:
+        raise SystemExit("machine policy ~/.config/hearth/policy.toml is missing")
+    hearth = install(RUNTIME, current_commit(REPO))
+    write_home(HOME)
+    print(access_command(hearth, HOME, CHROME))
+
+
+if __name__ == "__main__":
+    main()
