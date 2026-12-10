@@ -94,7 +94,8 @@ async def test_read_with_a_pass_after_a_cached_puzzle(
         assert result.block and result.block.kind == "verification_widget"
         store.remove.assert_called_once_with(HOST, item.created)
         for source, instruction in (("cli", "Run"), ("mcp", "Ask the user to run")):
-            with replying(source, "scrape"):
+            # The command is named where the connection does not list the unlock tool.
+            with replying(source, "scrape", "small"):
                 assert render_document(result).splitlines()[-1] == (
                     f"Next step: The pass for {HOST} did not get through and was removed. "
                     f"{instruction} `hearth unlock {URL}` again, then retry once."

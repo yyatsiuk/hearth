@@ -27,7 +27,7 @@ from hearth.output.warning_text import UNFILLED_VALUES, explanation
 from hearth.reading.continuation import next_read
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
-from hearth.tools.caller import arg, command, sizing, words
+from hearth.tools.caller import arg, command, sizing, unlock_step, words
 
 
 def _read_instead(doc: Document) -> str | None:
@@ -113,10 +113,13 @@ def _head(
         lines.append(_plain_note(doc, outline))
     lines = [_bounded(line) for line in lines]
     if doc.diagnostics.warnings:
-        lines.append(_bounded("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings)))
+        warnings = ", ".join(_line(w) for w in doc.diagnostics.warnings)
+        # A remembered check's step travels with a copy as a warning (recent_checks.py).
+        lines.append(_bounded(unlock_step(f"Warnings: {warnings}")))
         lines.extend(_warning_notes(doc, outline=outline))
     if "archived_copy" in doc.diagnostics.warnings and (unlock := doc.meta.get("live_unlock")):
-        lines.append(_bounded(f"To read the live page, ask the user to run `{_line(unlock)}`."))
+        live = f"To read the live page, ask the user to run `{_line(unlock)}`."
+        lines.append(_bounded(unlock_step(live)))
     return [*lines, *_image_references(doc)]
 
 

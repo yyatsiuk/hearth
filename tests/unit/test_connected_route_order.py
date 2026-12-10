@@ -150,7 +150,7 @@ async def test_both_checks_shortcut_later_reads_of_the_same_origin(
     assert again.url == again.final_url == SIBLING
     text = render_document(again)
     assert "Both readers met a check here less than a minute ago" in text
-    assert "Chrome" in text and f"hearth unlock {SIBLING}" in text
+    assert "Chrome" in text and f'Call unlock(url="{SIBLING}")' in text
     assert public.calls == opened == [PAGE, OTHER]
     assert services.requests == [_availability(PAGE), _availability(OTHER)]
 

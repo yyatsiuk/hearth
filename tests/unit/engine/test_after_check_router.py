@@ -28,6 +28,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.reading import steps as read_steps
 from hearth.request_context import glance, live_only, request_scope
 from hearth.tools.caller import Surface, replying
+from hearth.tools.sets import ToolSet
 from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
 from tests.support.shop_page import reading
@@ -415,10 +416,11 @@ async def test_any_site_reads_a_loading_shell_once_and_keeps_the_fuller_reading(
 
 
 @pytest.mark.parametrize(
-    ("source", "instruction"), [("cli", "run"), ("mcp", "ask the user to run")]
+    ("source", "tool_set", "instruction"),
+    [("cli", "all", "run"), ("mcp", "small", "ask the user to run")],
 )
 async def test_puzzle_notice_is_terminal_even_for_a_listed_origin(
-    monkeypatch: pytest.MonkeyPatch, source: Surface, instruction: str
+    monkeypatch: pytest.MonkeyPatch, source: Surface, tool_set: ToolSet, instruction: str
 ) -> None:
     wall = reading("<title>Captcha Interception</title><footer>© Example</footer>", url=PAGE)
     spy, services, order = Spy(), Services(captures={PAGE: RECENT}), list[str]()
@@ -431,7 +433,7 @@ async def test_puzzle_notice_is_terminal_even_for_a_listed_origin(
         order=order,
         unlock_available=True,
     )
-    with replying(source, "scrape"):
+    with replying(source, "scrape", tool_set):
         reply = render_document(result)
     assert "Status: BLOCKED (verification_widget)" in reply
     assert reply.splitlines()[-1] == (

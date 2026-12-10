@@ -623,7 +623,7 @@ async def test_archive_shows_product_facts_at_capture_and_live_unlock(monkeypatc
     doc = await _scrape(monkeypatch, url, services, browser, unlock_available=True)
     assert services.requests == [_availability(url)] and browser.calls == [url, capture]
     assert "archived_copy" in doc.diagnostics.warnings
-    assert f"hearth unlock {url}" in render_document(doc)
+    assert f'To read the live page, call unlock(url="{url}")' in render_document(doc)
     assert "Amazon product page" in doc.meta["product_source"]
     assert "**Availability** In stock (as of 2026-11-16)" in doc.markdown
     assert ("product_price_missing" in doc.diagnostics.warnings) is not has_price
