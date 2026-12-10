@@ -34,6 +34,7 @@ from evals.capability.network import (
 )
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
+from evals.capability.refusing_b3 import admit
 from evals.capability.scanned_b3 import assess
 from evals.capability.shops_b3 import (
     BILLIONS_CSV,
@@ -155,7 +156,7 @@ class LiveSource:
 
     def _shop_page(self, url: str, rng: random.Random) -> Data:
         if self.page_view is None:
-            raise Reject("shop capture is not wired")
+            raise Reject("bench capture is not wired")
         chosen = choose(self.page_view(url), rng)
         return {
             "blocks": [chosen.value],
@@ -165,6 +166,14 @@ class LiveSource:
             "price_gold": chosen.price,
             "locator": f"spec {chosen.label}",
         }
+
+    def _refusing(self, url: str, rng: random.Random, recipe: Data) -> Data:
+        if self.page_view is None:
+            raise Reject("bench capture is not wired")
+        page = self.net.get(url, browser_ua=True)
+        text = admit(page, self.page_view(url))
+        snap: Data = {"text": text, "plain": "", "title": "", "status": 200, "url": url}
+        return qualify.visible("W2", snap, rng, recipe) | {"page_types": ["visitor check"]}
 
     def check(self, url: str) -> None:
         self.net.rules.check(url)
@@ -377,6 +386,8 @@ class LiveSource:
             return self._wall(url, fresh)
         if row == "W1":
             return self._shop_page(url, rng)
+        if row == "W2":
+            return self._refusing(url, rng, recipe)
         if recipe.get("manual_a"):
             return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":
