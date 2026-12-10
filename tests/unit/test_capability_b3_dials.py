@@ -11,4 +11,5 @@ def test_the_long_page_dial_is_the_value_fixed_at_the_pilot() -> None:
 def test_github_searches_stay_under_the_unauthenticated_minute_limit() -> None:
     # GitHub allows 10 unauthenticated searches a minute (403 with a rate-limit header past it).
     # The R7 frame partitions its search, so back-to-back pages must stay under that rate.
-    assert 60 / plain_interval("api.github.com", Rules.read(())) < 10
+    # Other clients on the same address share the limit (2 of 10 were in use on 2026-12-10).
+    assert 60 / plain_interval("api.github.com", Rules.read(())) <= 8
