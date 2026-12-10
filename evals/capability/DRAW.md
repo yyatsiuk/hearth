@@ -74,7 +74,7 @@ uv run --with pandas==3.1.2 --with pdfplumber==0.11.10 python -m evals.capabilit
 
 ## Benchmark 3 (design b3)
 
-Benchmark 3 asks what a default harness cannot read. `--design b3` draws 360 tasks. The seed `pilot-b3` takes one task from each of the twelve rows. Pass benchmark 1's and benchmark 2's public `tasks.jsonl` files with `--exclude-tasks`. R1, R2 and R4-R8 are benchmark 2's very hard strata at the sizes below; their dials are unchanged. A captured recipe records the benchmark 2 row as `dial` and the tier `very hard`. The public task row is the R name, and grading follows that dial.
+Benchmark 3 asks what a default harness cannot read. `--design b3` draws 360 tasks. The seed `pilot-b3` takes one task from each of the twelve rows. Pass benchmark 1's and benchmark 2's public `tasks.jsonl` files with `--exclude-tasks`. R1, R2 and R4-R8 are benchmark 2's very hard strata at the sizes below; their dials are unchanged. A captured recipe records the benchmark 2 row as `dial` and the tier `very hard`. The public task row is the R name, and grading follows that dial. Shop and refusing pages are read from the capbench window by the script in CAPTURE-B3.md.
 
 | Row | Label | Tasks | Frame |
 |---|---|---:|---|

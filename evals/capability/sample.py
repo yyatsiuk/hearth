@@ -14,6 +14,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from evals.capability.authors import prepare as write_task
+from evals.capability.capture_bench import capture_page
 from evals.capability.capture_manual import UNAVAILABLE
 from evals.capability.design_b3 import B3, B3_PILOT, B3_PILOT_SEED, tier_for
 from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
@@ -246,8 +247,10 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                             raise Reject("page used by a prior benchmark")
                         if key(url) in seen:
                             raise Reject("duplicate draw")
-                        if row in {"C2", "W3"} and family in {"mixed", "missing"} and (
-                            urlsplit(url).hostname in hosts
+                        if (
+                            row in {"C2", "W3"}
+                            and family in {"mixed", "missing"}
+                            and (urlsplit(url).hostname in hosts)
                         ):
                             raise Reject("duplicate control host")
                         if row == "T1":
@@ -329,6 +332,16 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> LiveSource:
+    source = LiveSource.open(
+        private, instant, private_evals=args.private_evals, no_manual=args.no_manual
+    )
+    if args.design == "b3":
+        # Shop and refusing pages are read from the capbench window, not from the driven browser.
+        source.page_view = capture_page
+    return source
+
+
 def main() -> None:
     p = _parser()
     args = p.parse_args()
@@ -352,9 +365,7 @@ def main() -> None:
         p.error(str(error))
     excluded = prior_pages(args.exclude_tasks)
 
-    source = LiveSource.open(
-        private, instant, private_evals=args.private_evals, no_manual=args.no_manual
-    )
+    source = _open_source(args, private, instant)
     meta: Data = {"seed": args.seed, "time": instant.isoformat(), "plan": plan}
     # Only a hard draw or an exclusion adds keys, so a benchmark 1 manifest is unchanged.
     if args.design != "full":
