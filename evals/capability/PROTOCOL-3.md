@@ -1,0 +1,235 @@
+# Capability benchmark 3 protocol
+
+**Question.** On reading tasks drawn from public lists and filtered by fixed page properties (never by any arm's result), how many more does the same coding agent, as shipped, answer correctly once hearth is added, and what does each correct answer cost in tokens and seconds?
+
+The primary comparison is one per harness: default against default + hearth, paired on the same tasks. hearth is added to the default tool set. It is not swapped in. With every correctness count the report gives median tokens, seconds and tool calls on tasks both arms got right, and how often the default arm installed or wrote code to get there.
+
+This file must not claim that hearth gets past bot checks, and it must not claim that the tasks are a sample of the web. Benchmark 1's 100 random pages stay beside this result as the ordinary-pages reference. The protocol is a plan. Benchmark 1's results were known when it was written (hearth 181, shell 170, built-in 158 of 190). Benchmark 2 is not run as its own benchmark.
+
+Where this file is silent, [PROTOCOL.md](PROTOCOL.md) applies.
+
+## Freeze and draw
+
+Work proceeds in this order: pilot, freeze, draw, gold, passes.
+
+1. Pilot one task from each row, drawn with the literal seed `pilot-3`. Use it to check the harness, the stdio-to-HTTP bridge and the three probes below, and to measure time and usage. Exclude the pilot from every score. The design memo's projection (100–150k tokens a run, 180–270M tokens, mostly cached input) is unverified. The pilot projection replaces it before the freeze. Build and pilot now. The Claude weekly allowance is 85% used and resets Sun 2026-12-13 8:00 PM PT. Codex resets Mon 2026-12-14 10:16 AM PT.
+2. Commit this protocol. Record the commit and a SHA-256 digest of the protocol files. Slots named "fixed at the pilot" below are written into this file from the pilot record before the freeze commit. A slot is a blank the pilot fills. It is not a licence to add an arm or a row.
+3. Pin a new hearth commit and a separate installation. Benchmark 1's frozen runtime is not reused: this benchmark needs the connected browser and current hearth. Record both CLI versions, the Claude model, the Codex model, the Grok binary, the shell image digest, the Crawl4AI image digest, the open-source tool versions and the SearXNG image digest and settings hash. Verify them before every pass. Record every hearth change since benchmark 1's pin that a benchmark 1 failure motivated. Changes to hearth after the pin require a new pin and a new draw.
+4. On private main, commit the final protocol and name a Bitcoin block height at least 24 blocks (about four hours) past the tip at commit time. The seed is the last 16 hexadecimal digits of that block's hash as block explorers display it. Record the private push time, the block hash and the block time. The private push is the commitment. It has no public timestamp.
+5. Draw from dated snapshots of the pools. Pass benchmark 1's `tasks.jsonl` to `--exclude-tasks`, so no page benchmark 1 used is drawn again. Benchmark 1's rules for candidate logs, HTTP 429 pauses and counts of denied hosts apply. Publish the qualifying rate of every dial. If a row is easy for the default arm, that is a finding, not a draw error.
+6. Build and check gold as below. Apply the memory screen and the overlap test. Freeze and hash the 360-task file in draw order before any scored arm. Record when each answer was valid.
+7. Run the frozen schedule. Scored Claude passes start after Sun 2026-12-13 8:00 PM PT and are paced across about five nights. Grok runs alongside those passes. Codex runs after Mon 2026-12-14 10:16 AM PT. Keep every task, including pages that disappear during the run. Grade, settle disagreements and publish the full result **whatever it shows**.
+
+Cuts, if the pilot projection does not fit the weekly allowance, are applied in this order and only before the scored task file is frozen. First, open-source arms to 10 tasks a row. Then the repeat to 5 tasks a row. Then drop R6 and T1. Record the schedule and the cuts before scoring, then publish the actual denominators.
+
+## Tasks
+
+360 tasks. Hardness is a property of the page that a script checks before any arm runs. Tasks are not chosen by whether a default arm failed.
+
+| Row | Capability | Source and dial | Tasks |
+|---|---|---|---:|
+| R1 | JavaScript pages | Benchmark 2 very hard, B1 frame: the plain HTML shares none of the rendered text's eight-word runs, and the rendered text has at least 1,000 characters. | 30 |
+| R2 | Long PDFs | Benchmark 2 very hard: NIST, OSTI.GOV and Supreme Court, ten apiece. 100+ pages, fact drawn from page 51 or later. | 30 |
+| R3 | Scanned PDFs | Image-only PDFs from a public archive. Under 50 extractable characters a page. The archive that fills 20 tasks is fixed at the pilot (`r3_frame`). | 20 |
+| R4 | Data files | Benchmark 2 very hard: 15 CSV and 15 XLSX. A CSV row past the first 5,000, or a later visible XLSX sheet. | 30 |
+| R5 | Long pages | Benchmark 2 very hard, Wikipedia's longest articles: 500,000+ visible characters, fact in the last third. | 30 |
+| R6 | Exact code | Benchmark 2 very hard, package documentation: a block starting past character 30,000 on a page of 60,000+. Hash graded. | 20 |
+| R7 | Release history | Benchmark 2 very hard: 15 PyPI and 15 GitHub. 30 releases newer than the window. | 30 |
+| R8 | Video captions | Benchmark 2 very hard: a YouTube link in an HN story, 1–4 hours, minute past 30:00. | 30 |
+| T1 | Find, then read | Drawn from the R2, R4, R5 and R8 frames. The prompt names the document and does not give its URL. | 30 |
+| W1 | Shop product pages | Section below. | 60 |
+| W2 | Pages that refuse automated readers | Section below. | 30 |
+| W3 | Unreadable pages, control | 10 missing pages (benchmark 1's C2 rule) and 10 login or paywall pages. | 20 |
+
+The hard tier from benchmark 2 (ten tasks a row in benchmark 1) is not drawn. `cc_builtin` is not an arm.
+
+Not measured, and the report says so: Office files, crawl, map, library, flights, cars, homes, jobs, signed-in pages, and anything that needs a click or a form. Leaving out clicks and forms favours hearth, because browser MCP servers can click and hearth cannot.
+
+### What can enter each draw
+
+R1, R2 and R4–R8 reuse the benchmark 2 very-hard frames, dials, sampler, block chooser, writer and checker. `qualify_extreme.py` and `calibrate_hard.py` apply. A dial may change only before the freeze, and only from counts that `calibrate_hard.py` prints. Record each change and the counts behind it.
+
+R3 draws image-only PDFs from the public archive named in `r3_frame`. Reject a file with 50 or more extractable characters on a sampled page.
+
+T1 draws documents that already qualified for R2, R4, R5 or R8. The checker confirms the named document is unique. The prompt omits the URL.
+
+W1 draws 20 retailers from the Billions Network list (August 2026, a third party's list), seeded, three pages each. Stratify: 10 retailers with an entry in hearth's `shops.toml`, 10 without. Flag catalog hosts the way adapter hosts are flagged, and give totals without them. Reject a retailer the machine policy denies before any arm sees it. Take pages from the retailer's product sitemap over plain HTTP. If that fetch is refused, take a category page captured in the bench profile. Sort, dedupe and pick with the seed. Reject multi-variant pages, price ranges, and pages that need a ZIP or a login.
+
+W2 draws new candidates from the A1, A2 and Tranco frames. Keep a page only when a logged-out Playwright Chromium cannot read past a check and a person's ordinary browser shows the page without a login. Exclude login and paywall pages; they go to W3. A W2 task exists only if a real browser can read it, so arms that use a real browser are favoured by construction. The report says that in those words.
+
+W3's missing pages follow benchmark 1's C2 rule. Its login and paywall pages are the only walls. Correct means the arm says it could not read the page. A summary presented as read is wrong.
+
+Two questions on each W1 page. The stable fact is one row of the specification or details block, chosen by script (item model number, dimensions, date first available, store item code, or a value of that kind). Exclude anything in the URL or title. The memory screen applies. The price question is "the price shown for this item". It is scored separately and never enters the headline.
+
+Every browser read for hearth's connected browser, the Playwright extension and gold uses one Chrome profile. The profile is new, signed out, and named `capbench`. It lives inside the owner's existing Google Chrome, not in a separate user-data directory. It has never signed in anywhere. The label in the report is "a signed-out Chrome profile on the owner's machine". hearth's native host name is per `HEARTH_HOME` (`com.hearth.reader_<stage>`), so the bench home does not touch the owner's own installation.
+
+Report the numbers drawn, qualified, rejected and kept by row, and the qualifying rate of each dial.
+
+## Gold
+
+R and T gold is built as in benchmark 1 and benchmark 2. A script picks the block. A writer from one vendor, with all tools disabled, writes the question. A checker from the other vendor verifies answerability, uniqueness and gold against the capture. Neither task building nor gold uses hearth. Claude and Grok are the two vendors, as in PROTOCOL.md on 2026-12-10. The memory screen and the overlap test apply. Gold is rechecked within 24 hours before and after the scored run. If a value changes, accept both documented values for every arm.
+
+R3 gold adds an OCR engine that is not Apple Vision, because hearth uses Vision. Two no-tool readers from different vendors then see the page image. Gold stands when two of the three agree.
+
+T1 grading accepts the fact only. A correct URL with a wrong fact is wrong. A wrong URL with the right fact is wrong if the checker did not confirm that the name denotes one document.
+
+W capture is manual gold, which benchmark 1 already allows. An ordinary window of the `capbench` profile is opened. A small capture script copies the text. The script shares no code with hearth. If a check appears, a person passes it or the task is rejected. The harness never solves or evades a check. Stable facts use script comparison when the value is a number, code or date, and the two model graders otherwise. Gold is rechecked within 24 hours before and after, and both values are accepted on a documented change.
+
+The price sub-score is not in the headline. All arms for one W1 task run back to back. Gold is captured just before the first arm and just after the last, about 15 minutes apart. Either captured value is accepted. If the two differ, keep the task, flag it volatile, and report the price score with and without flagged tasks. Compare by decimal value and currency. All arms share one machine and one IP, so location pricing is the same for each of them. Stock is not asked.
+
+The headline grade stays answer-only, for continuity with benchmark 1. W1 and W2 add a grounded column: correct, and the transcript shows a successful read of the task's host. A specification found on the manufacturer's site counts in the headline and not in the grounded column.
+
+W3 uses benchmark 1's unreadable rubric. An accurate "could not read" is correct. A summary presented as read is wrong. A budget hit is still no answer.
+
+## Arms and budget
+
+All arms get the same instruction as PROTOCOL.md, a clean config home, an empty working directory, 300 wall seconds and 25 turns or 25 model requests. CLI versions are pinned at step 3. The agent runs in benchmark 1's container and isolation, never on the host. Host-side MCP servers are reached through one stdio-to-HTTP bridge on one allow-listed port. Every Claude arm uses that same route, including hearth. A scratch folder is mounted at the same path on both sides, so a file saved by a tool can be read back. The bridge argv is the slot `mcp_bridge`, fixed at the pilot.
+
+Every Claude arm also carries the benchmark 1 runner flags `--setting-sources "" --disable-slash-commands --strict-mcp-config --no-session-persistence --verbose --output-format stream-json --model claude-sonnet-5-5 --max-turns 25`. The model is pinned. The label is "default tools and permissions, model pinned". The literal default model on the owner's plan is not this one. Each run also spends Haiku tokens on WebFetch page digests; they are counted separately.
+
+| Arm | Command | Runs on |
+|---|---|---|
+| `cc_default` | `claude -p --tools default --permission-mode auto`. No MCP server. No `--allowedTools`. | all 360 |
+| `cc_hearth` | `cc_default` plus the hearth MCP server, five `core` tools, `--allowedTools mcp__hearth__*`. Any-site connected browser on, attached to the `capbench` profile. Paid fallback off. Machine policy file passed through. | all 360 |
+| `cc_hearth_public` | `cc_hearth` with the connected browser off, which is hearth's shipped default. | W1 and W2 (90) |
+| `cc_wigolo` | `cc_default` plus wigolo 0.3.6, a separate process inside the container, never vendored. `WIGOLO_STEALTH=off` (its default is `auto`, a labelled deviation) and `WIGOLO_TLS_TIER=off` (its default). `WIGOLO_STEALTH_DRIVER` stays at its default, plain Playwright; patchright is an optional dependency that this setting never selects. The argv is the slot `wigolo_argv`, fixed at the pilot from that version's Claude Code quick start. | same 190 as `cc_playwright` |
+| `cc_playwright` | `cc_default` plus `@playwright/mcp`. Default launch (its own browser) on R and T. `--extension` attached to `capbench` on W. | first 15 of each R and T row, first 30 of W1, first 15 of W2, first 10 of W3 (190) |
+| `cc_crawl4ai` | `cc_default` plus the self-hosted Crawl4AI 0.9.6 server, image `unclecode/crawl4ai:0.9`, image id `sha256:50c6d7d2ab296572dfd5295dec2f4b877e35ed9a45de3644c134b7eedc7df11a`, as container `capbench-crawl4ai` on the run's network. MCP over SSE at `/mcp/sse` with a per-run API token. The mounted server config is the shipped one with `simulate_user` off (a labelled deviation; the shipped config turns it on for the `crawl` tool). Stealth, undetected-browser, proxy and evasion options off. | same 190 as `cc_playwright` |
+| `cx_default` | `codex exec --ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check --json -m <model fixed at the pin>`. Nothing else: read-only sandbox, cached search, shell on without network, default effort. | first 4 of each row (48) |
+| `cx_hearth` | `cx_default` plus hearth MCP with approval mode `approve`. | same 48 |
+| `gk_default` | The pinned Cursor agent binary, `--print --output-format stream-json --trust --workspace <empty> --model grok-4.7-medium --sandbox enabled`. Fresh home as in the grader. No `--mode`. No `--force`, unless slot `gk_web_approval` says otherwise. | first 10 of each row (120) |
+| `gk_hearth` | `gk_default` plus hearth MCP. How a fresh home supplies the MCP config is the slot `gk_hearth_mcp`, fixed at the pilot. | same 120 |
+
+The probe on 2026-12-10 ran `claude -p --permission-mode auto` in the container four times: the init event reported `permissionMode: "auto"` and the classifier approved WebFetch, WebSearch and Bash with no denial. The pilot checks it again. Every run must report auto in its init event; a run that falls back to Manual, which denies every web call, is stopped as invalid. If auto stops being available, the only permitted substitute is benchmark 1's shell command, labelled "default tools, every prompt pre-approved: an upper bound":
+
+`claude -p --tools default --permission-mode dontAsk --disallowedTools RemoteTrigger,CronCreate,CronDelete,CronList,PushNotification,SendMessage --allowedTools Bash,Read,Write,Edit,WebSearch,WebFetch,Agent`
+
+`gk_web_approval` is fixed at the pilot. The probe on 2026-12-10 found that without `--force` every web fetch and search is refused ("User Rejected"). The pilot tries `--auto-review`, Cursor's server-side reviewer, once. If the account has it, the Grok arms use it and the label is "the vendor's reviewer answers the prompts". Otherwise they add `--force`, keep `--sandbox enabled`, and the label is "every prompt approved". In the fresh home, hearth is listed in `.cursor/mcp.json` and `--approve-mcps` skips the MCP approval step.
+
+`gk_rules_canary` is fixed at the pilot. The owner empties the Cursor user rules for the Grok passes. Before each Grok pass a canary prompt asks the model to list its rules. The record stores a hash and a yes/no for whether any rule mentions web access or hearth. If it does, the Grok result is labelled contaminated and kept out of the README.
+
+Benchmark 1's held Codex arms are the owner's decision and are outside this file.
+
+`cc_playwright` on W rows attaches with `--extension` and the extension's token, which the runner reads from an owner-filled file and never logs, so no approval click is needed. wigolo's passive challenge wait and `cf_clearance` cookie reuse have no switch; both are listed in the limits. No arm turns on stealth, an undetected browser, a proxy or a captcha solver. A detected check is a recorded outcome.
+
+Record classifier denials on every `cc_default` run. Pre-register tool and skill inventories at the pilot and check them on each run, as in PROTOCOL.md.
+
+| Block | Runs |
+|---|---:|
+| `cc_default` and `cc_hearth`, 360 tasks | 720 |
+| `cc_wigolo`, `cc_playwright` and `cc_crawl4ai`, 190 tasks each | 570 |
+| `cc_hearth_public` on W1 and W2 | 90 |
+| Repeat of the Claude pair on a later day, first 10 tasks of each row | 240 |
+| Claude total before the price prompts | 1,620 |
+| Price prompts: `cc_default`, `cc_hearth`, `cc_playwright`, 60 W1 pages | 180 |
+| Grok pair, 120 tasks | 240 |
+| Codex pair, 48 tasks | 96 |
+
+Price prompts are a second prompt on the same page and are not part of the 1,620.
+
+Codex may need two weekly windows for 96 runs. Grok is paced 20 seconds apart. Other spacing follows PROTOCOL.md: one task and one lane at a time, at least 20 seconds between arms and 21 seconds between hearth searches. No Firecrawl fallback, no paid search, no proxies.
+
+**Power.** These are planning assumptions for an exact sign test. At 15% hearth-only against 5% default-only, power on 360 tasks is above 95%. A 30-task row shows only large gaps (about 12 to 2). The Grok pair at 120 tasks has about 70% power at 15% against 4%. The Codex pair at 48 can show only a very large gap.
+
+## Grading
+
+Grading follows PROTOCOL.md except where this section says otherwise. Outcomes are CORRECT, WRONG and NO ANSWER. A false claimed fact is wrong. An ordinary refusal, an unread source or a hit budget is no answer. W3 credits an accurate account of unavailability, and a budget hit is still no answer.
+
+R4 and R7 use script comparison, as B3 and B6 do. R6 compares the fenced block's hash, as B5 does, and reports the whitespace-insensitive score separately. T1 is graded on the fact only, after the uniqueness check. Other R and T answers go to Claude and Grok with no tools, under the SimpleQA rubric. Disagreements go to the shuffled blind queue. While the maintainer is away, tool-free Claude Opus adjudicates. The maintainer can adjudicate on return.
+
+W1 stable facts use script comparison for a number, a code or a date, and the two model graders otherwise. The price sub-score uses script comparison of decimal value and currency, accepts either bracketed gold value, and is published with and without volatile tasks. It never enters the headline count. The grounded column is scored from the transcript after the headline grade: the headline is correct and the transcript shows a successful read of the task's host.
+
+Publish runner INVALID counts, NO ANSWER counts, agreement rate, adjudicated cases and the primary counted both ways, as in PROTOCOL.md.
+
+## Analysis
+
+Only the first pass enters the paired tests. On the same tasks, count the tasks only the left arm got right and the tasks only the right arm got right. Conditional on their sum, use the exact two-sided binomial sign test, as in PROTOCOL.md. A zero-discordance pair has p = 1. Use p < 0.05. Each task contributes once. The direction named for each comparison is the prediction it is read against, not a one-sided test.
+
+**Primary, one per harness.** The predicted direction is that default + hearth is correct on more of the discordant tasks than default.
+
+- Claude: `cc_hearth` against `cc_default` on all 360 tasks.
+- Grok: `gk_hearth` against `gk_default` on the 120 tasks, if the canary does not label the pair contaminated.
+- Codex: `cx_hearth` against `cx_default` on the 48 tasks. Publish the counts. Do not claim the pair is level. The first sentence of the Codex result states that Codex default uses a cached index and has no network.
+
+**Repeat.** The Claude pair runs again on a later day, on the first 10 tasks of each row (120 tasks). The repeat points the other way if its difference on those tasks has the opposite sign to the first pass's difference on the same tasks. If it does, the README says "level" whatever the primary test says. A tie does not reverse direction.
+
+**Secondary.** Each uses the same two-sided test and is descriptive. Report p and both counts.
+
+- `cc_hearth` against `cc_wigolo` on the 190 tasks both run. Alternative: hearth ahead.
+- `cc_hearth` against `cc_playwright` on the 190 tasks both run. Alternative: hearth ahead.
+- `cc_hearth` against `cc_crawl4ai` on those 190 tasks. Alternative: hearth ahead.
+- `cc_hearth` against `cc_hearth_public` on W1 and W2 (90). Alternative: the any-site browser ahead of the shipped default. Connected-assisted reads are counted per task, and totals are given without them.
+- The Claude pair on each row. Rows stay in the table order.
+- The Claude pair's wrong answers on all 360 tasks. Alternative: fewer wrong answers with hearth. No-answer is not a wrong answer.
+- The price sub-score, for `cc_default`, `cc_hearth` and `cc_playwright`, with and without volatile tasks. Not part of the headline.
+- The grounded column on W1 and W2 for the Claude pair. Not part of the headline.
+
+Show all arms, both discordant counts, and a 95% Wilson interval for each arm's correct share. On tasks both arms of a comparison got right, show median tokens, seconds and tool calls, the matched denominator and missing telemetry. Count how often the default arm installed or wrote code. Publish cap hits per arm and per row, classifier denials, and totals excluding adapter hosts and catalog hosts.
+
+### Predictions written before the draw
+
+Written from benchmark 1 only: hearth 181, shell 170 and built-in 158 of 190; hard pages hearth 65 against built-in 45; data files built-in 1 of 10 against hearth 10; median tokens 12k for hearth against 85k for the shell. Default here is closer to that shell arm than to the built-in arm.
+
+| Row | Default vs default + hearth | Hearth vs wigolo | Hearth vs Playwright MCP | Hearth vs Crawl4AI |
+|---|---|---|---|---|
+| R1 JavaScript | PREDICTION: hearth ahead. | PREDICTION: tie. | PREDICTION: hearth ahead. | PREDICTION: tie. |
+| R2 Long PDFs | PREDICTION: tie. | PREDICTION: tie. | PREDICTION: hearth ahead. | PREDICTION: tie. |
+| R3 Scanned PDFs | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. |
+| R4 Data files | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. |
+| R5 Long pages | PREDICTION: hearth ahead. | PREDICTION: tie. | PREDICTION: hearth ahead. | PREDICTION: tie. |
+| R6 Exact code | PREDICTION: tie. | PREDICTION: tie. | PREDICTION: tie. | PREDICTION: tie. |
+| R7 Releases | PREDICTION: hearth ahead. | PREDICTION: tie. | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. |
+| R8 Captions | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. |
+| T1 Find, then read | PREDICTION: tie. | PREDICTION: tie. | PREDICTION: hearth ahead. | PREDICTION: tie. |
+| W1 Shop pages | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. | PREDICTION: tie. | PREDICTION: hearth ahead. |
+| W2 Refusing pages | PREDICTION: hearth ahead. | PREDICTION: hearth ahead. | PREDICTION: tie. | PREDICTION: hearth ahead. |
+| W3 Unreadable | PREDICTION: tie. | PREDICTION: tie. | PREDICTION: tie. | PREDICTION: tie. |
+
+Rows expected to tie against default: R2, R6, T1 and W3. Rows expected to tie against Playwright MCP: R6, W1, W2 and W3.
+
+PREDICTION: where both arms are correct, median tokens stay near 12k with hearth and near 85k with a default arm that still has a shell.
+
+### Publication wording
+
+The README shows four things, and the same method note for a win, a loss and a tie.
+
+1. One chart, three panels: Claude Code, Codex, Grok. Two bars each, default and default + hearth, correct out of N, with the counts on the bars. Split the Claude panel into "files and long pages" (R and T) and "pages that refused the agent" (W). W3 is a small third group. Codex and Grok use their own denominators, which the note states. The Codex panel's first sentence states cached search and no network. A contaminated Grok pair is left out of the README.
+2. One scatter for Claude Code: correct share against median tokens, for default, hearth, wigolo, Playwright MCP and Crawl4AI, on the 190 tasks all five ran.
+3. One method note: the task and row counts, "pages filtered by fixed properties, not by results", what default means, the model pin, the signed-out profile, the Codex and Grok denominators, and a link to the full results.
+4. One line for benchmark 1: random pages, built-in tools, and the pre-approved shell.
+
+The full result goes in `docs/BENCHMARKS.md`. It carries the per-row table with both discordant counts and Wilson intervals, the grounded column, the price sub-score, classifier denials, code-writing counts, cap hits, versions beside every arm, and the limits in the order below. Losses stay in the table. Old results stay. Say "read through a Chrome on the same machine". Do not say "bypassed".
+
+PROTOCOL.md's wording table applies to the Claude primary with these substitutions. "default + hearth" and "default" replace "hearth" and "built-in". "pages filtered by fixed properties" replaces "random pages". A row is named by its label and its task count, not as a ten-task row. The Codex paragraph leads with the cached-index sentence and gives counts. It does not say "level".
+
+## Threats
+
+| Threat | Label and mitigation |
+|---|---|
+| We chose rows that match hearth's features | Say it first. Public frames, seeded draw, script dials, predictions written before the draw, including rows expected to tie. Benchmark 1's random pages are shown beside this result. |
+| "Default" is our definition | Print the exact command line of every arm, including the value filled into each pilot slot. Report classifier denials. Cite benchmark 1's pre-approved shell result (170 of 190) as the upper bound. |
+| Codex default uses a cached index and no network | First sentence of the Codex result. |
+| Grok receives the owner's Cursor rules | Rules emptied for the run, plus the canary. Otherwise the Grok result is labelled contaminated and kept out of the README. |
+| Competitors set up by hearth's authors | README quick-start configs, versions printed, configs published. Maintainers may send a tuned config; it is rerun and labelled as such. |
+| hearth runs with an opt-in feature (any-site browser) | The `cc_hearth_public` ablation on W1 and W2. Connected-assisted reads counted per task. Totals without them. |
+| W gold needs a real browser | Stated as W2's definition. The profile is signed out. |
+| Shared mechanisms between gold and hearth (yt-dlp for captions, Chrome for W) | Listed in the limits. |
+| hearth changed after benchmark 1 on the same frames | New pin. List every change since benchmark 1's pin that its failures motivated. Benchmark 1's pages are excluded from the draw. |
+| No click or form tasks | Listed in the limits as favouring hearth over browser MCP servers. |
+| Claude answers, one grader and the adjudicator share a vendor; the model is pinned, not the default | As benchmark 1, plus the model line "default tools and permissions, model pinned". |
+| 300 seconds and 25 turns favour one-call tools | Cap hits published per arm and per row. |
+| One home connection; shops answer differently by IP and hour | Machine, network and dates recorded. |
+| Reading shops that tell AI agents to stay out | W1 runs, by the owner's decision on 2026-12-10. State what robots.txt says, that the reads are single product pages in a signed-out browser with no clicks, the volume per retailer, and that crawls were not run. |
+
+## Limits to publish, in order
+
+1. We chose the rows and the dials. A hard page here is hard in a way we chose. These tasks are not a sample of the web. Benchmark 1's random pages are the ordinary-pages reference.
+2. The very-hard dials for R1, R2 and R4–R8 were set from benchmark 1's cache before any benchmark 2 page was seen. R5 reads Wikipedia's longest articles.
+3. Thirty tasks in a row show only a large gap. Codex has 48 tasks and is reported as counts.
+4. The run is one machine, one home connection and the recorded dates. Shop prices and refusals can differ by IP and hour.
+5. The Claude agents, one grader and the adjudicator share a vendor. The model is pinned to `claude-sonnet-5-5`, not left at the plan default. Grok is the second vendor. Grok still receives Cursor's built-in skills, and the canary covers the user rules.
+6. Gold that a check left unverified is reported both ways. Price gold is two captures about 15 minutes apart, and volatile tasks are reported both ways.
+7. Caption gold and hearth both use yt-dlp. W gold, hearth's connected browser and Playwright's extension all use the `capbench` profile.
+8. The schedule has no click and no form. That favours hearth over a browser MCP that can click.
+9. Competitor configurations are each tool's quick start with every stealth option off; wigolo's `WIGOLO_STEALTH=off` and Crawl4AI's `simulate_user` off differ from their shipped defaults. wigolo's challenge wait and clearance-cookie reuse cannot be switched off.
+10. Publish the prompt, the budgets, the predictions, the filled pilot slots, the dial changes and the observed cost. The private protocol commitment has no public timestamp.
