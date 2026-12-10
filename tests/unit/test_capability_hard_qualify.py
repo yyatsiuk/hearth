@@ -60,9 +60,9 @@ def long_text(lines: int) -> str:
 def test_b4_length_last_third_and_whole_page_context() -> None:
     with pytest.raises(Reject, match="very hard length"):
         qualify_extreme.visible(
-            "B4", {"status": 200, "text": long_text(4_900)}, random.Random(1), dict(VERY)
+            "B4", {"status": 200, "text": long_text(1_950)}, random.Random(1), dict(VERY)
         )
-    text = long_text(6_000)
+    text = long_text(2_400)
     cut = len(text) - len(text) // 3
     snap = {"status": 200, "text": text}
     for seed in range(20):

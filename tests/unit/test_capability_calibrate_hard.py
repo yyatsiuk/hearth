@@ -91,7 +91,7 @@ def test_calibration_reports_numbers_only(
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
     pages = report["rendered"]["rendered"]["characters"]
     assert pages["n"] == 2 and pages["at_least"]["60000"] == 1
-    assert pages["at_least"]["500000"] == 0
+    assert pages["at_least"]["200000"] == 0
     js = report["rendered"]["browser-ua-rendered"]
     assert js["plain_share"]["min"] == 0 and js["plain_share"]["max"] == 1
     assert js["very_hard_javascript"] == 1
