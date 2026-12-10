@@ -130,8 +130,14 @@ def test_xlsx_fact_comes_from_a_later_visible_sheet() -> None:
         assert f"on sheet {sheet!r}" in evidence["question"]
         assert evidence["locator"].startswith(f"sheet {sheet}; ")
     assert chosen == {"Stock", "Prices"}
-    with pytest.raises(Reject, match="no qualifying later sheet"):
-        qualify_extreme.data_file(workbook(SHEETS[:3]), "xlsx", URL, random.Random(1), dict(VERY))
+    for sheets in (SHEETS[:3], SHEETS[:1]):
+        with pytest.raises(Reject, match="no qualifying later sheet"):
+            qualify_extreme.data_file(workbook(sheets), "xlsx", URL, random.Random(1), dict(VERY))
+    # An empty later sheet is passed over, not taken as an unreadable workbook.
+    blank = workbook([SHEETS[0], ("Blank", "visible", []), SHEETS[3]])
+    recipe = dict(VERY)
+    qualify_extreme.data_file(blank, "xlsx", URL, random.Random(1), recipe)
+    assert recipe["sheet"] == "Stock"
 
 
 def test_sheet_recheck_follows_its_name_after_a_reorder(

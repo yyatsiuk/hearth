@@ -146,18 +146,15 @@ def data_file(blob: bytes, fmt: str, url: str, rng: random.Random, recipe: Data)
 
 
 def _later_sheet(blob: bytes, url: str, rng: random.Random, recipe: Data) -> Data:
-    tables = {}
-    for name in capture_hard.later_sheets(blob):
-        try:
-            headers, rows = capture_hard.sheet_table(blob, name)
-        except Reject:
-            continue  # an empty or unreadable later sheet is not the workbook's only table
-        if (
-            len(rows) >= TABLE_MIN_ROWS
-            and qualify.headers_fit(headers)
-            and qualify.unique_columns(headers, rows)
-        ):
-            tables[name] = headers, rows
+    tables = {
+        name: (headers, rows)
+        for name, (headers, rows) in capture_hard.sheet_tables(
+            blob, capture_hard.later_sheets(blob)
+        ).items()
+        if len(rows) >= TABLE_MIN_ROWS
+        and qualify.headers_fit(headers)
+        and qualify.unique_columns(headers, rows)
+    }
     if not tables:
         raise Reject("no qualifying later sheet")
     recipe["sheet"] = rng.choice(list(tables))

@@ -57,15 +57,20 @@ def later_sheets(data: bytes) -> list[str]:
     return [name for name, state in sheets(data)[1:] if state == "visible"]
 
 
-def sheet_table(data: bytes, name: str) -> tuple[list[str], list[list[str]]]:
-    """One named sheet read as the hard rule reads the first: row 1 holds the header."""
-    if name not in {title for title, _ in sheets(data)}:
+def sheet_tables(data: bytes, names: list[str]) -> dict[str, tuple[list[str], list[list[str]]]]:
+    """Named sheets, read in one pass as the hard rule reads the first: row 1 is the header.
+
+    An empty sheet is left out. A missing name rejects the file's frozen locator.
+    """
+    if not set(names) <= {title for title, _ in sheets(data)}:
         raise Reject("sheet locator missing")
+    if not names:
+        return {}  # pandas refuses an empty sheet list
     pd = importlib.import_module("pandas")
     try:
-        frame = pd.read_excel(
+        frames = pd.read_excel(
             io.BytesIO(data),
-            sheet_name=name,
+            sheet_name=names,
             engine="openpyxl",
             header=None,
             dtype=str,
@@ -73,6 +78,15 @@ def sheet_table(data: bytes, name: str) -> tuple[list[str], list[list[str]]]:
         )
     except (*UNREADABLE, UnicodeError, etree.XMLSyntaxError):
         raise Reject("unreadable data file") from None
-    if frame.empty:
+    return {
+        name: (list(map(str, frame.iloc[0])), frame.iloc[1:].values.tolist())
+        for name, frame in frames.items()
+        if not frame.empty
+    }
+
+
+def sheet_table(data: bytes, name: str) -> tuple[list[str], list[list[str]]]:
+    table = sheet_tables(data, [name]).get(name)
+    if table is None:
         raise Reject("empty data file")
-    return list(map(str, frame.iloc[0])), frame.iloc[1:].values.tolist()
+    return table

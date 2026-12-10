@@ -265,7 +265,11 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--seed", required=True, help="pilot or the last 16 lowercase block hash digits")
+    p.add_argument(
+        "--seed",
+        required=True,
+        help=f"pilot, {HARD_PILOT_SEED} or the last 16 lowercase block hash digits",
+    )
     p.add_argument(
         "--as-of", required=True, help="ISO 8601 block time or pilot draw time with UTC offset"
     )
