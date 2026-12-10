@@ -16,6 +16,7 @@ from defusedxml.ElementTree import fromstring
 from evals.capability.controls_b3 import frame_family
 from evals.capability.network import Network, Page, PoolError
 from evals.capability.qualify_extreme import VIDEO_FRAMES
+from evals.capability.scanned_b3 import scanned_candidates
 from lxml import html
 
 TRANCO_LOOKBACK_DAYS = 7
@@ -560,13 +561,18 @@ class Index:
                 year=_created_year(records[0].get("metadata_created")),
             )
 
-    def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+    def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:  # noqa: PLR0912
         family = frame_family(family)
         listed: dict[str, Callable[[], list[Candidate]]] = {
             "github": self.github,
             "arxiv": self.arxiv,
             "wikipedia": lambda: self.wikipedia,
         }
+        if family == "scanned":
+            yield from (
+                Candidate(hit.url, hit.kind, hit.label) for hit in scanned_candidates(self, rng)
+            )
+            return
         if family == "nist":
             yield from self.government(family, rng)
             return

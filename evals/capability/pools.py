@@ -34,6 +34,7 @@ from evals.capability.network import (
 )
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
+from evals.capability.scanned_b3 import assess
 from evals.capability.tasks import DIAL_ROW, TASK_ID, VERY_HARD, Tier
 from evals.neutral.sample import write_private
 
@@ -267,6 +268,13 @@ class LiveSource:
             return self._observe(url, fresh, reason) | {"plain": snap["plain"]}
         return snap
 
+    def _scanned(self, url: str, fresh: bool) -> Data:
+        file = self.net.pdf(url, fresh)
+        with file.open("rb") as stream:
+            if stream.read(5) != b"%PDF-":
+                raise Reject("not a PDF")
+        raise Reject(assess(capture.pdf_text(file, born_digital=False)))
+
     def _wall(self, url: str, fresh: bool) -> Data:
         """A W3 login or paywall. A visitor check is rejected so it can be drawn for W2."""
         snap = self._snap(url, fresh, allow_missing=True)
@@ -321,6 +329,8 @@ class LiveSource:
         dial = recipe.get("dial")
         if isinstance(dial, str) and dial != row:
             return self._capture(dial, n, c, url, rng, recipe, fresh)
+        if row == "R3":
+            return self._scanned(url, fresh)
         if row == "W3":
             return self._wall(url, fresh)
         if recipe.get("manual_a"):
