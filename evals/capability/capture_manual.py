@@ -7,7 +7,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from evals.capability.network import PoolError, Reject
+from evals.capability.capture import plain_text
+from evals.capability.network import Page, PoolError, Reject
 from evals.capability.overlap import key
 from evals.neutral.sample import write_private
 
@@ -28,6 +29,21 @@ def _public_reason(reason: str) -> str:
         reason,
     )
     return match[0] if match else "render failed"
+
+
+def visitor_check(page: Page) -> bool:
+    """A logged-out browser is on an interstitial. Same signals as qualify.browser_html."""
+    text = plain_text(page.body) if page.body else ""
+    return bool(
+        page.headers.get("cf-mitigated", "").lower() == "challenge"
+        or re.search(rb"/cdn-cgi/challenge-platform/", page.body[:8000], re.I)
+        or re.search(
+            r"verify (?:that |you.re )?(?:you are )?(?:a )?human|checking your browser|"
+            r"enable javascript and cookies to continue|just a moment\s*(?:\.{3}|…)",
+            text[:2000],
+            re.I,
+        )
+    )
 
 
 def observe(

@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from evals.capability.capture import chunks, plain_text
+from evals.capability.capture_manual import visitor_check
 from evals.capability.network import Page, PoolError, Reject
 
 type Data = dict[str, Any]
@@ -25,16 +26,7 @@ def browser_html(page: Page) -> str:
     if mime not in {"text/html", "application/xhtml+xml"} or not page.body.strip():
         raise Reject("no plain HTML", plain_status=page.status)
     text = plain_text(page.body)
-    if (
-        page.headers.get("cf-mitigated", "").lower() == "challenge"
-        or re.search(rb"/cdn-cgi/challenge-platform/", page.body[:8000], re.I)
-        or re.search(
-            r"verify (?:that |you.re )?(?:you are )?(?:a )?human|checking your browser|"
-            r"enable javascript and cookies to continue|just a moment\s*(?:\.{3}|…)",
-            text[:2000],
-            re.I,
-        )
-    ):
+    if visitor_check(page):
         raise Reject("visitor check in plain HTML", plain_status=page.status)
     return text
 
@@ -315,7 +307,7 @@ def video(info: Data, rng: random.Random, recipe: Data, *, enforce_duration: boo
     transcript = " ".join(body for t, body in info["events"] if start <= t < start + 60)
     if not transcript.strip():
         raise Reject("no captions in window")
-    return {
+    result = {
         "blocks": [transcript],
         "title": info["title"],
         "start_second": start,
@@ -324,6 +316,11 @@ def video(info: Data, rng: random.Random, recipe: Data, *, enforce_duration: boo
         "page_types": ["video"],
         "context_blocks": [f"{t:g} seconds: {body}" for t, body in info["events"]],
     }
+    if info.get("publisher"):
+        result["publisher"] = info["publisher"]
+    if info.get("year"):
+        result["year"] = info["year"]
+    return result
 
 
 def missing(snap: Data, plain_status: int, plain_url: str) -> Data:

@@ -1,0 +1,253 @@
+"""Read a page from the owner's ordinary capbench-gold Chrome window.
+
+The script talks to Google Chrome with AppleScript. It does not launch Chrome, attach a
+debugger, or import the hearth reader. It opens the asked URL in a new tab of the front
+window, and only after that window's profile is capbench-gold. See CAPTURE-B3.md.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from evals.capability.network import Reject
+from evals.capability.shops_b3 import PageView, SpecRow
+
+Runner = Callable[[str], str]
+
+_PROFILE = "capbench-gold"
+_RETRY = frozenset({"wrong tab", "no window", "wrong profile", "bench window did not answer"})
+
+# The price is the structured offer only. A banner amount is not the item price.
+_JS = r"""
+(function () {
+  function offerOf(node) {
+    if (!node || typeof node !== 'object') return null;
+    if (Object.prototype.toString.call(node) === '[object Array]') {
+      for (var i = 0; i < node.length; i++) {
+        var found = offerOf(node[i]);
+        if (found) return found;
+      }
+      return null;
+    }
+    var kind = node['@type'];
+    var offer = kind === 'Offer' || (typeof kind === 'string' && kind.indexOf('Offer') >= 0);
+    if (offer && node.price != null && node.priceCurrency) return node;
+    return node.offers ? offerOf(node.offers) : null;
+  }
+  var specs = [];
+  var rows = document.querySelectorAll('tr');
+  for (var i = 0; i < rows.length; i++) {
+    var cells = rows[i].querySelectorAll('th,td');
+    if (cells.length >= 2) {
+      specs.push({label: cells[0].innerText.trim(), value: cells[1].innerText.trim()});
+    }
+  }
+  var terms = document.querySelectorAll('dt');
+  for (var j = 0; j < terms.length; j++) {
+    var next = terms[j].nextElementSibling;
+    if (next && next.tagName === 'DD') {
+      specs.push({label: terms[j].innerText.trim(), value: next.innerText.trim()});
+    }
+  }
+  var price = null;
+  var currency = null;
+  var scripts = document.querySelectorAll('script[type="application/ld+json"]');
+  for (var s = 0; s < scripts.length && !price; s++) {
+    try {
+      var offer = offerOf(JSON.parse(scripts[s].textContent || 'null'));
+      if (offer) {
+        price = String(offer.price).replace(/,/g, '');
+        currency = String(offer.priceCurrency);
+      }
+    } catch (ignore) {}
+  }
+  if (!price) {
+    var node = document.querySelector('[itemprop="price"]');
+    var unit = document.querySelector('[itemprop="priceCurrency"]');
+    if (node && unit) {
+      price = node.getAttribute('content') || node.innerText.trim();
+      currency = unit.getAttribute('content') || unit.innerText.trim();
+    }
+  }
+  var text = document.body ? document.body.innerText : '';
+  var lower = text.toLowerCase();
+  var links = [];
+  var anchors = document.querySelectorAll('a[href]');
+  for (var a = 0; a < anchors.length && links.length < 80; a++) links.push(anchors[a].href);
+  var ranged = /(?:\$|€|£)\s?\d[\d,]*(?:\.\d{2})?\s+-\s+(?:\$|€|£)/.test(text);
+  var visitor = lower.indexOf('just a moment') >= 0 || lower.indexOf('verify you are human') >= 0
+    || lower.indexOf('checking your browser') >= 0
+    || lower.indexOf('enable javascript and cookies') >= 0;
+  return JSON.stringify({
+    url: location.href,
+    title: document.title,
+    text: text.slice(0, 20000),
+    specs: specs.slice(0, 40),
+    links: links,
+    price: price,
+    currency: currency,
+    needsZip: lower.indexOf('zip code') >= 0 || lower.indexOf('postal code') >= 0,
+    needsLogin: lower.indexOf('sign in to read') >= 0 || lower.indexOf('sign in to continue') >= 0
+      || lower.indexOf('log in to read') >= 0 || lower.indexOf('log in to continue') >= 0,
+    multiVariant: lower.indexOf('select a size') >= 0 || lower.indexOf('select a color') >= 0,
+    priceRange: ranged,
+    visitorCheck: visitor
+  });
+})()
+""".strip()
+
+
+@dataclass(frozen=True)
+class PriceBracket:
+    before: str
+    after: str
+    currency: str
+    volatile: bool
+
+
+def applescript(url: str) -> str:
+    """Open the URL in a new tab of the front window, after checking its profile."""
+    asked = url.replace("\\", "\\\\").replace('"', '\\"')
+    script = _JS.replace("\\", "\\\\").replace('"', '\\"')
+    return (
+        'tell application "Google Chrome"\n'
+        'if (count of windows) is 0 then return "{\\"error\\":\\"no window\\"}"\n'
+        "end tell\n"
+        'tell application "System Events" to tell process "Google Chrome"\n'
+        'set marked to name of (menu items of menu 1 of menu bar item "Profiles" '
+        'of menu bar 1 whose value of attribute "AXMenuItemMarkChar" is "✓")\n'
+        "end tell\n"
+        f'if marked does not contain "{_PROFILE}" then '
+        'return "{\\"error\\":\\"wrong profile\\"}"\n'
+        'tell application "Google Chrome"\n'
+        "set theTab to make new tab at end of tabs of front window\n"
+        f'set URL of theTab to "{asked}"\n'
+        "set spins to 0\n"
+        "repeat while loading of theTab is true and spins < 20\n"
+        "delay 0.5\n"
+        "set spins to spins + 1\n"
+        "end repeat\n"
+        "set seen to URL of theTab\n"
+        f'if seen does not start with "{asked}" then\n'
+        "close theTab\n"
+        'return "{\\"error\\":\\"wrong tab\\"}"\nend if\n'
+        f'set payload to execute theTab javascript "{script}"\n'
+        "close theTab\n"
+        "return payload\n"
+        "end tell\n"
+    )
+
+
+def capture_page(url: str) -> PageView:
+    """The draw's capture. Tests call read_page with a stand-in runner instead."""
+    return read_page(url, osascript)
+
+
+def read_page(url: str, run: Runner) -> PageView:
+    """Read twice at most. A wrong tab or a failed read rejects the candidate."""
+    reason = "bench window did not answer"
+    for _attempt in range(2):
+        try:
+            return _read_once(url, run)
+        except Reject as error:
+            reason = str(error)
+            if reason not in _RETRY:
+                raise
+    raise Reject(reason)
+
+
+def _read_once(url: str, run: Runner) -> PageView:
+    raw = run(applescript(url))
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise Reject("bench window did not answer") from exc
+    if not isinstance(data, dict):
+        raise Reject("bench window did not answer")
+    if data.get("error"):
+        raise Reject(str(data["error"]))
+    if data.get("visitorCheck"):
+        raise Reject("visitor check")
+    seen = str(data.get("url") or "")
+    if not _same_page(url, seen):
+        raise Reject("wrong tab")
+    return PageView(
+        url=url,
+        title=str(data.get("title") or ""),
+        text=str(data.get("text") or ""),
+        specs=_specs(data.get("specs")),
+        links=_links(data.get("links")),
+        price=_text(data.get("price")),
+        currency=_text(data.get("currency")),
+        needs_zip=bool(data.get("needsZip")),
+        needs_login=bool(data.get("needsLogin")),
+        multi_variant=bool(data.get("multiVariant")),
+        price_range=bool(data.get("priceRange")),
+        visitor_check=bool(data.get("visitorCheck")),
+    )
+
+
+def bracket(before: PageView, after: PageView) -> PriceBracket:
+    """Prices taken just before the first arm and just after the last."""
+    currency = before.currency or after.currency or ""
+    changed = _amount(before) != _amount(after) or (before.currency or "") != (after.currency or "")
+    return PriceBracket(before.price or "", after.price or "", currency, changed)
+
+
+def accepted(marked: PriceBracket) -> frozenset[str]:
+    """Either captured decimal and currency stands. A difference is flagged, not dropped."""
+    first = f"{marked.before} {marked.currency}".strip()
+    second = f"{marked.after} {marked.currency}".strip()
+    return frozenset({first, second})
+
+
+def osascript(script: str) -> str:
+    result = subprocess.run(
+        ["osascript", "-"],  # noqa: S607 - the system AppleScript runner, not a project binary
+        input=script,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        raise Reject("bench window did not answer")
+    return result.stdout.strip()
+
+
+def _same_page(asked: str, seen: str) -> bool:
+    left, right = urlsplit(asked), urlsplit(seen)
+    return left.netloc == right.netloc and left.path.rstrip("/") == right.path.rstrip("/")
+
+
+def _links(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+    return tuple(str(item) for item in value if isinstance(item, str) and item)
+
+
+def _specs(value: object) -> tuple[SpecRow, ...]:
+    if not isinstance(value, list):
+        return ()
+    rows: list[SpecRow] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        label, cell = str(item.get("label") or "").strip(), str(item.get("value") or "").strip()
+        if label and cell:
+            rows.append(SpecRow(label, cell))
+    return tuple(rows)
+
+
+def _text(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _amount(page: PageView) -> str:
+    return f"{page.price or ''} {page.currency or ''}".strip()

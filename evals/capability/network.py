@@ -59,6 +59,19 @@ class TooManyRequests(QuotaError):
     candidate page's own 429 counts as its failed download (pools.LiveSource._snap)."""
 
 
+# HTTP 403 whose headers say the host is rate limiting. The page's own reply uses this
+# exact text; pools turns that reply into the candidate's pause and leaves any other
+# QuotaError as a provider pause.
+PAGE_RATE_LIMIT = "provider quota exhausted; wait for its reset before resuming"
+
+
+def page_rate_limit(error: BaseException) -> bool:
+    """The candidate page answered 429, or 403 with rate-limit headers."""
+    return isinstance(error, TooManyRequests) or (
+        isinstance(error, QuotaError) and str(error) == PAGE_RATE_LIMIT
+    )
+
+
 class DownloadFailed(PoolError):
     """A transfer failed, timed out or met a server error. It may recover, so the draw pauses;
     a candidate whose own download keeps failing is rejected after a bounded wait (sample.py)."""
@@ -532,7 +545,7 @@ class Network:
             # rate limit for other reasons; only record pages, small API replies, read it
             # (pools.checked_page).
             if status == 403 and rate_limited(headers):
-                raise QuotaError("provider quota exhausted; wait for its reset before resuming")
+                raise QuotaError(PAGE_RATE_LIMIT)
             if sink is not None:
                 if status == 200:
                     body.chmod(0o600)
