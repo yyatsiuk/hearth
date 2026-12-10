@@ -12,7 +12,7 @@ import pytest
 from evals.capability import overlap, sample
 from evals.capability.authors import prepare
 from evals.capability.fixture import SEED, FixtureModels, FixtureSource
-from evals.capability.network import Reject
+from evals.capability.network import PoolError, Reject
 from evals.capability.pools_index import Candidate
 from evals.capability.refresh import check, fingerprint, reconcile
 from evals.capability.sample import PILOT, draw
@@ -186,8 +186,10 @@ def test_strata_and_plans() -> None:
     assert rows == [row for row in ("B1", "B2", "B3", "B4", "B5", "B6", "B7") for _ in (0, 1)]
     assert [sample.stratum(key)[1] for key in sample.HARD] == [None, "very hard"] * 7
     assert all(len(families) == 30 for families in sample.HARD.values())
-    assert sample.HARD["B2 very hard"].count("arxiv") == 10
-    assert "man7" not in sample.HARD["B4 very hard"] and sample.HARD["B4"].count("man7") == 10
+    assert sample.HARD["B2"] == ("arxiv", "nist", "osti", "scotus", "rfc-pdf") * 6
+    assert sample.HARD["B2 very hard"] == ("nist", "osti", "scotus") * 10
+    assert sample.HARD["B4"] == sample.HARD["B4 very hard"] == ("wikipedia",) * 30
+    assert sample.HARD_PILOT["B2 very hard"] == ("osti",)
     assert set(sample.HARD["B7"]) == {"video-730"} and set(sample.HARD["B7 very hard"]) == {
         "video-long"
     }
@@ -253,3 +255,29 @@ def test_tier_survives_the_fixture_end_to_end(tmp_path: Path) -> None:
     verified, changes = reconcile(tasks, before, after, start, later)
     assert not changes
     assert [v.get("tier") for v in verified] == [t.get("tier") for t in drawn]
+
+
+class Exhausted(Recording):
+    """Every family but the listed ones yields nothing."""
+
+    def __init__(self, *live: str) -> None:
+        super().__init__()
+        self.live = live
+        self.asked: list[str] = []
+
+    def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+        self.asked.append(family)
+        return super().stream(family, rng) if family in self.live else iter([])
+
+
+def test_only_benchmark_1_b4_frames_fall_back_to_each_other() -> None:
+    # Benchmark 1's B4 still falls back from an empty frame to the next of rfc, w3c and man7.
+    rfc = Exhausted("man7")
+    drawn = sample.draw("seed", {"B4": ("rfc",)}, rfc, write, lambda _: None)
+    assert rfc.asked == ["rfc", "w3c", "man7"] and "/man7/" in drawn[0]["url"]
+    # Wikipedia, benchmark 2's B4 frame for both tiers, has no fallback: an empty frame stops.
+    for name in ("B4", "B4 very hard"):
+        wiki = Exhausted("rfc", "w3c", "man7")
+        with pytest.raises(PoolError, match="B4 wikipedia exhausted"):
+            sample.draw("seed", {name: ("wikipedia",)}, wiki, write, lambda _: None)
+        assert wiki.asked == ["wikipedia"]

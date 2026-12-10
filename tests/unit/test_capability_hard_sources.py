@@ -65,21 +65,21 @@ def test_pdf_pages_are_counted_before_text_is_read(
     file = tmp_path / "invented.pdf"
     file.write_bytes(b"%PDF-1.7 invented")
     monkeypatch.setattr(live.net, "pdf", lambda url, fresh: file)
-    monkeypatch.setattr(capture_hard, "pdf_pages", lambda path: 150)
+    monkeypatch.setattr(capture_hard, "pdf_pages", lambda path: 99)
     read: list[Path] = []
 
     def text(path: Path, *, born_digital: bool) -> list[str]:
         read.append(path)
-        return [f"Page body {n}" for n in range(260)]
+        return [f"Page body {n}" for n in range(150)]
 
     monkeypatch.setattr(capture, "pdf_text", text)
     with pytest.raises(Reject, match="too few PDF pages"):
         live._pdf("https://papers.example/a.pdf", 31, random.Random(1), dict(VERY), False)
     assert not read
-    monkeypatch.setattr(capture_hard, "pdf_pages", lambda path: 260)
+    monkeypatch.setattr(capture_hard, "pdf_pages", lambda path: 150)
     recipe = dict(VERY)
     evidence = live._pdf("https://papers.example/a.pdf", 31, random.Random(1), recipe, False)
-    assert read and recipe["page"] >= 101 and evidence["page"] == recipe["page"]
+    assert read and recipe["page"] >= 51 and evidence["page"] == recipe["page"]
     # A hard PDF never counts pages first.
     monkeypatch.setattr(capture_hard, "pdf_pages", lambda path: pytest.fail("counted"))
     live._pdf("https://papers.example/a.pdf", 1, random.Random(1), {}, False)

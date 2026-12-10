@@ -41,25 +41,30 @@ FULL = {
 }
 PILOT = {row: seq[: 2 if row == "A1" else 1] for row, seq in FULL.items()}
 
+# Benchmark 1's B4 frames, which stand in for each other when one runs out.
+B4_FRAMES = ("rfc", "w3c", "man7")
 # Benchmark 2 takes hard pages only. A hard stratum is named after its row, so its streams are
 # the ones benchmark 1's row of that name would draw; its very hard stratum follows it, so the
 # draw's duplicate check keeps a page shared by both in the hard stratum. Hard rows mix benchmark
-# 1's families three times over; B7 reads two years of stories instead of one.
+# 1's families three times over, with two exceptions. B7 reads two years of stories instead of
+# one. B4 reads Wikipedia's longest articles: benchmark 1's B4 frames held about 43 pages of
+# 200,000 or more visible characters in about 11,000, and benchmark 1 used 10 of them.
 _HARD = {
     "B1": ("js",) * 30,
     "B2": ("arxiv", "nist", "osti", "scotus", "rfc-pdf") * 6,
     "B3": ("csv", "xlsx") * 15,
-    "B4": ("rfc", "w3c", "man7") * 10,
+    "B4": ("wikipedia",) * 30,
     "B5": ("docs",) * 30,
     "B6": ("pypi", "github") * 15,
     "B7": ("video-730",) * 30,
 }
-# Very hard families are those whose documents can reach the dials in qualify_extreme.py.
+# Very hard families are those whose documents can reach the dials in qualify_extreme.py. No
+# arXiv PDF in benchmark 1's cache reached 200 pages; the B2 dial is now 100 pages.
 _VERY_HARD = {
     "B1": ("js",) * 30,
-    "B2": ("arxiv", "nist", "osti") * 10,
+    "B2": ("nist", "osti", "scotus") * 10,
     "B3": ("csv", "xlsx") * 15,
-    "B4": ("rfc", "w3c") * 15,
+    "B4": ("wikipedia",) * 30,
     "B5": ("docs",) * 30,
     "B6": ("pypi", "github") * 15,
     "B7": ("video-long",) * 30,
@@ -70,7 +75,7 @@ HARD = {
     for name, families in ((row, _HARD[row]), (f"{row} {VERY_HARD}", _VERY_HARD[row]))
 }
 # One slot per stratum; the very hard slot takes the row's second family where it has one, so
-# the pilot reaches every new qualification path (XLSX sheets, GitHub windows, W3C pages).
+# the pilot reaches every new qualification path (XLSX sheets, GitHub windows, OSTI PDFs).
 HARD_PILOT = {
     name: (families[0],) if name in _HARD else (families[min(1, len(families) - 1)],)
     for name, families in HARD.items()
@@ -173,10 +178,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
         row, tier = stratum(name)
         first = taken[row] + 1
         taken[row] += len(families)
-        # A man7 page never reaches the very hard length, so it is no very hard fallback.
-        b4 = ("rfc", "w3c") if tier else ("rfc", "w3c", "man7")
         for n, primary in enumerate(families, first):
-            fallback = [f for f in b4 if f != primary] if row == "B4" else []
+            fallback = (
+                [f for f in B4_FRAMES if f != primary]
+                if row == "B4" and primary in B4_FRAMES
+                else []
+            )
             queue = iter([primary, *fallback])
             family = next(queue)
             for attempt in range(1, 1_000_001):

@@ -3,7 +3,9 @@
 A very hard candidate's recipe carries its tier. Every dial below runs only on a fresh draw,
 behind the same guard as the hard rules: a recheck whose recipe already holds the frozen locator
 (offset, page, code prefix, cell key, release window, start second or sheet) reads it as a hard
-recheck does. The values are provisional until calibrate_hard.py has measured a private draw.
+recheck does. B2 and B5 were lowered after calibrate_hard.py measured benchmark 1's private
+cache (2026-12-10): no arXiv or NIST PDF there reached 200 pages, 1 of 15 OSTI PDFs did and the
+longest Supreme Court opinion had 164.
 """
 
 import random
@@ -23,8 +25,8 @@ type Releases = list[tuple[str, date, str]]
 JS_MAX_SHARE = 0.0
 JS_MIN_RENDERED_CHARS = 1_000
 # B2: the fewest pages, and the first page a task may be drawn from (one-based).
-PDF_MIN_PAGES = 200
-PDF_FIRST_PAGE = 101
+PDF_MIN_PAGES = 100
+PDF_FIRST_PAGE = 51
 # B3: a CSV's fewest data rows, and how many leading data rows the drawn row lies beyond. An XLSX
 # fact comes from a visible sheet after the workbook's first.
 CSV_MIN_ROWS = 5_000
@@ -34,8 +36,8 @@ TABLE_MIN_ROWS = 50  # the hard rule's floor, applied to each later sheet
 LONG_PAGE_MIN_CHARS = 500_000
 LONG_PAGE_TAIL = 1 / 3
 # B5: the fewest visible characters, and where the code block's single text match may start.
-CODE_PAGE_MIN_CHARS = 100_000
-CODE_MIN_OFFSET = 50_000
+CODE_PAGE_MIN_CHARS = 60_000
+CODE_MIN_OFFSET = 30_000
 # B6: releases that must be published (by date) after the window's last day.
 NEWER_RELEASES = 30
 # B7: the HN frame of each video family (days back, minimum points); benchmark 1's "video" keeps

@@ -40,17 +40,17 @@ def test_b1_needs_plain_html_to_share_no_run() -> None:
 
 def test_b2_page_bounds() -> None:
     with pytest.raises(Reject, match="too few PDF pages"):
-        qualify_extreme.pdf([f"Page {n}" for n in range(199)], 31, random.Random(1), dict(VERY))
-    pages = [f"Page content {n}" for n in range(250)]
+        qualify_extreme.pdf([f"Page {n}" for n in range(99)], 31, random.Random(1), dict(VERY))
+    pages = [f"Page content {n}" for n in range(150)]
     drawn = set()
-    for seed in range(400):
+    for seed in range(600):
         evidence = qualify_extreme.pdf(pages, 31, random.Random(seed), dict(VERY))
         assert evidence["blocks"][0] == pages[evidence["page"] - 1]
         drawn.add(evidence["page"])
-    assert min(drawn) == 101 and max(drawn) == 250
+    assert min(drawn) == 51 and max(drawn) == 150
     # A recheck reads the frozen page even if the PDF has since shrunk below the dial.
-    frozen = qualify_extreme.pdf(pages[:120], 32, random.Random(9), VERY | {"page": 110})
-    assert frozen["page"] == 110 and not frozen["name_page"]
+    frozen = qualify_extreme.pdf(pages[:60], 32, random.Random(9), VERY | {"page": 55})
+    assert frozen["page"] == 55 and not frozen["name_page"]
 
 
 def long_text(lines: int) -> str:
@@ -85,8 +85,10 @@ def code(name: str) -> str:
 
 def test_b5_code_depth_and_ambiguity() -> None:
     shallow, deep, twice = code("shallow"), code("deep"), code("twice")
-    text = "s" * 20_000 + shallow + "a" * 40_000 + deep + "b" * 20_000 + twice + "c" * 5_000
-    text += twice + "d" * 30_000
+    # The shallow block starts just short of character 30,000 and the deep one just past it.
+    text = "s" * 29_950 + shallow + "a" * 50 + deep + "b" * 10_000 + twice + "c" * 5_000
+    text += twice + "d" * 16_000
+    assert text.index(shallow) < 30_000 <= text.index(deep) and len(text) >= 60_000
     snap = {
         "status": 200,
         "text": text,
@@ -102,7 +104,7 @@ def test_b5_code_depth_and_ambiguity() -> None:
             "B5", snap | {"code": snap["code"][:1]}, random.Random(1), dict(VERY)
         )
     with pytest.raises(Reject, match="very hard length"):
-        qualify_extreme.visible("B5", snap | {"text": text[:99_999]}, random.Random(1), dict(VERY))
+        qualify_extreme.visible("B5", snap | {"text": text[:59_999]}, random.Random(1), dict(VERY))
     # A recheck matches the frozen heading and prefix wherever the block now sits.
     recipe = dict(VERY)
     qualify_extreme.visible("B5", snap, random.Random(1), recipe)

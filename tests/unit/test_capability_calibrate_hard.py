@@ -90,7 +90,7 @@ def test_calibration_reports_numbers_only(
     assert not any(key(url) in out for url in URLS.values())
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
     pages = report["rendered"]["rendered"]["characters"]
-    assert pages["n"] == 2 and pages["at_least"]["100000"] == 1
+    assert pages["n"] == 2 and pages["at_least"]["60000"] == 1
     assert pages["at_least"]["500000"] == 0
     js = report["rendered"]["browser-ua-rendered"]
     assert js["plain_share"]["min"] == 0 and js["plain_share"]["max"] == 1
@@ -99,7 +99,7 @@ def test_calibration_reports_numbers_only(
     assert code["pages"] == code["pages_with_a_deep_block"] == 1
     assert (code["unmatched_blocks"], code["ambiguous_blocks"]) == (1, 1)
     assert code["single_match_offsets"]["n"] == 2
-    assert code["single_match_offsets"]["at_least"]["50000"] == 1
+    assert code["single_match_offsets"]["at_least"]["30000"] == 1
     data = report["data_files"]
     assert data["xlsx_visible_sheets"]["max"] == 2
     assert data["xlsx_later_visible_sheets"]["max"] == 1
@@ -110,7 +110,7 @@ def test_calibration_reports_numbers_only(
         assert report["pdf"] == {"unavailable": "pdfplumber is not installed"}
     else:
         arxiv = report["pdf"]["pages_by_family"]["arxiv"]
-        assert arxiv["max"] == 205 and arxiv["at_least"]["200"] == 1
+        assert arxiv["max"] == 205 and arxiv["at_least"]["100"] == 1
 
 
 def test_distribution_uses_nearest_rank() -> None:
