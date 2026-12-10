@@ -14,10 +14,8 @@ from pathlib import Path
 from evals.capability.container_lease import LABEL, docker
 from evals.capability.containers import PROXY
 
-IMAGE = (
-    "unclecode/crawl4ai@sha256:"
-    "50c6d7d2ab296572dfd5295dec2f4b877e35ed9a45de3644c134b7eedc7df11a"
-)
+_DIGEST = "50c6d7d2ab296572dfd5295dec2f4b877e35ed9a45de3644c134b7eedc7df11a"
+IMAGE = f"unclecode/crawl4ai@sha256:{_DIGEST}"
 NAME = "capbench-crawl4ai"
 CONFIG_READER = "capbench-crawl4ai-config"
 CONFIG_PATH = "/app/config.yml"
