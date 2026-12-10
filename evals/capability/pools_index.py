@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin, urlsplit
 
 from defusedxml.ElementTree import fromstring
+from evals.capability.controls_b3 import frame_family
 from evals.capability.network import Network, Page, PoolError
 from evals.capability.qualify_extreme import VIDEO_FRAMES
 from lxml import html
@@ -33,6 +34,9 @@ class Candidate:
     url: str
     kind: str = "page"
     label: str = ""
+    # Set on a copy for one capture. Empty for every candidate a frame yields, so
+    # shuffling and equality of frame candidates are unchanged.
+    frame: str = ""
 
 
 def in_repository(landing: str, link: str) -> bool:
@@ -537,6 +541,7 @@ class Index:
             yield Candidate(rng.choice(resources), fmt)
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+        family = frame_family(family)
         listed: dict[str, Callable[[], list[Candidate]]] = {
             "github": self.github,
             "arxiv": self.arxiv,
@@ -568,6 +573,9 @@ class Index:
             )
         elif family in {"shared", "mixed"}:
             items = self.shared if family == "shared" else self.shared + self.pypi
+        elif family == "walled":
+            # Login and paywall controls come from the same public pages as A2 and B1's list.
+            items = self.shared + self.tranco()
         elif family in VIDEO_FRAMES:
             days, points = VIDEO_FRAMES[family]
             items = self.hn(days, videos=True, points=points)

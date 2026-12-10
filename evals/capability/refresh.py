@@ -71,7 +71,7 @@ def _read_gold(
     if behaves_as(task.row) in {"B3", "B5", "B6"}:
         return _typed_gold(task, ev)
     if task.unreadable:
-        if ev.get("walled") or (task.row == "C2" and ev.get("cause")):
+        if ev.get("walled") or (task.row in {"C2", "W3"} and ev.get("cause")):
             return {"gold": task.gold, "cause": ev["cause"]}
         return {"status": "unverified", "reason": "page access state changed"}
     return _block_gold(task, ev, invoke, runtime, readers)

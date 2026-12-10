@@ -55,7 +55,7 @@ def resolve(
             },
         )
         if review.state == "gone":
-            if task.row == "C2":
+            if task.row in {"C2", "W3"}:
                 raise ValueError("for a missing-page control record its confirmed unreadable cause")
             fresh.update(status="gone")
         else:

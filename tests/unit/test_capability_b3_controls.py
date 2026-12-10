@@ -1,0 +1,89 @@
+"""W3 is the unreadable control: a missing page or a login or paywall, read as such."""
+
+import random
+from collections.abc import Iterator
+from pathlib import Path
+
+from evals.capability.authors import prepare
+from evals.capability.controls_b3 import COULD_NOT_READ, wall_cause
+from evals.capability.fixture import FixtureModels
+from evals.capability.pools_index import Candidate
+from evals.capability.sample import draw
+from evals.capability.tasks import Record, Task
+
+
+def test_only_a_login_or_a_paywall_is_a_w3_wall() -> None:
+    assert wall_cause("Sign in to continue reading this article.") == "login"
+    assert wall_cause("Subscribe to read the rest of this story.") == "paywall"
+    assert wall_cause("Verify you are human to continue.") is None
+    assert wall_cause("The workshop uses cobalt as its marker.") is None
+
+
+def test_a_w3_task_is_correct_when_it_says_the_page_could_not_be_read(tmp_path: Path) -> None:
+    url = "https://draw.example/missing"
+    evidence = {
+        "blocks": ["HTTP 404; Not found"],
+        "question": f"Read {url} and tell me what it says about tile finishing.",
+        "answer": "The requested page does not exist.",
+        "cause": "not found",
+        "locator": "logged-out view",
+        "valid_as_of": "2030-01-01",
+    }
+    task = prepare(
+        "W3", 1, url, evidence, random.Random(1), invoke=FixtureModels(), runtime=tmp_path
+    )
+    assert task["gold"] == COULD_NOT_READ
+    assert task["cause"] == "not found"
+    assert Task.model_validate(task).unreadable
+    walled = evidence | {
+        "walled": True,
+        "cause": "paywall",
+        "question": f"Read {url} and tell me the page's main point.",
+    }
+    wall = prepare("W3", 2, url, walled, random.Random(1), invoke=FixtureModels(), runtime=tmp_path)
+    assert wall["gold"] == COULD_NOT_READ and wall["walled"] is True and wall["cause"] == "paywall"
+
+
+class Pages:
+    def __init__(self) -> None:
+        self.frames: list[str] = []
+
+    def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+        yield from (Candidate(f"https://{family}-{i}.example/page") for i in range(1, 5))
+
+    def check(self, url: str) -> None:
+        pass
+
+    def capture(
+        self, row: str, n: int, c: Candidate, rng: random.Random, *, tier: str | None = None
+    ) -> tuple[str, Record]:
+        self.frames.append(c.frame)
+        return c.url, {"blocks": ["x"], "cause": "not found"}
+
+    def kept(self, task: Record) -> None:
+        pass
+
+
+def write(row: str, n: int, url: str, evidence: Record, rng: random.Random) -> Record:
+    return {"id": f"{row}-{n:02d}", "row": row, "url": url, "gold": evidence.get("cause", "x")}
+
+
+def test_the_missing_half_is_marked_for_the_c2_rule() -> None:
+    source = Pages()
+    plan = {"W3": ("missing",) * 2 + ("walled",)}
+    tasks = draw("seed", plan, source, write, lambda _: None)
+    assert [t["id"] for t in tasks] == ["W3-01", "W3-02", "W3-03"]
+    assert source.frames == ["missing", "missing", ""]
+
+
+def test_missing_controls_use_distinct_hosts() -> None:
+    class Same(Pages):
+        def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+            yield Candidate("https://one.example/a")
+            yield Candidate("https://one.example/b")
+            yield Candidate("https://two.example/c")
+
+    log: list[Record] = []
+    tasks = draw("seed", {"W3": ("missing",) * 2}, Same(), write, log.append)
+    assert {t["url"] for t in tasks} == {"https://one.example/a", "https://two.example/c"}
+    assert [e["reason"] for e in log if e["decision"] == "rejected"] == ["duplicate control host"]

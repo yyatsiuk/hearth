@@ -222,6 +222,10 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         event["source_url"] = candidate.url
                         rng = _rng(seed, name, n, attempt, "capture")
                         chosen = tier_for(row, tier)
+                        if row == "W3" and family == "missing":
+                            candidate = Candidate(
+                                candidate.url, candidate.kind, candidate.label, "missing"
+                            )
                         try:
                             url, evidence = (
                                 source.capture(row, n, candidate, rng, tier=chosen)
@@ -241,7 +245,9 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                             raise Reject("page used by a prior benchmark")
                         if key(url) in seen:
                             raise Reject("duplicate draw")
-                        if row == "C2" and urlsplit(url).hostname in hosts:
+                        if row in {"C2", "W3"} and family in {"mixed", "missing"} and (
+                            urlsplit(url).hostname in hosts
+                        ):
                             raise Reject("duplicate control host")
                         event["qualified"] = True
                         task = _prepare(source, prepare, seed, name, event, url, evidence)
@@ -264,7 +270,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         | {"decision": "kept", "reason": "verified and screened", "task": task}
                     )
                 seen.add(key(task["url"]))
-                if row == "C2":
+                if row == "C2" or (row == "W3" and family == "missing"):
                     hosts.add(urlsplit(task["url"]).hostname)
                 result.append(task)
                 break

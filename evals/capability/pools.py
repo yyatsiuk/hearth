@@ -18,6 +18,7 @@ from evals.capability import (
     qualify_extreme,
 )
 from evals.capability.capture_video import UNPLAYABLE
+from evals.capability.controls_b3 import wall_cause
 from evals.capability.network import (
     DownloadFailed,
     Network,
@@ -264,6 +265,22 @@ class LiveSource:
             return self._observe(url, fresh, reason) | {"plain": snap["plain"]}
         return snap
 
+    def _wall(self, url: str, fresh: bool) -> Data:
+        """A W3 login or paywall. A visitor check is rejected so it can be drawn for W2."""
+        snap = self._snap(url, fresh, allow_missing=True)
+        cause = wall_cause(snap["text"])
+        if cause is None:
+            raise Reject("not a login or paywall")
+        text = snap["text"][:2000] or cause
+        return {
+            "blocks": [text],
+            "walled": True,
+            "cause": cause,
+            "locator": "logged-out view",
+            "title": snap.get("title", ""),
+            "page_types": ["logged-out view"],
+        }
+
     def _pdf(self, url: str, n: int, rng: random.Random, recipe: Data, fresh: bool) -> Data:
         file = self.net.pdf(url, fresh)
         with file.open("rb") as stream:
@@ -298,6 +315,8 @@ class LiveSource:
         dial = recipe.get("dial")
         if isinstance(dial, str) and dial != row:
             return self._capture(dial, n, c, url, rng, recipe, fresh)
+        if row == "W3":
+            return self._wall(url, fresh)
         if recipe.get("manual_a"):
             return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":
@@ -493,9 +512,11 @@ class LiveSource:
             # very hard rules key on. A recheck reads this frozen dial.
             recipe["dial"] = DIAL_ROW[row]
             recipe["tier"] = VERY_HARD
+        if row == "W3" and c.frame == "missing":
+            recipe["dial"] = "C2"
         url = self._resolve(c, rng, recipe)
         self.check(url)
-        if row == "C2":
+        if row == "C2" or recipe.get("dial") == "C2":
             snap = self._snap(url, False)
             topic = snap.get("heading") or snap.get("title")
             if not topic:

@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
+from evals.capability.controls_b3 import COULD_NOT_READ
 from evals.capability.grade_model import Headings, Vote, captured, model_data
 from evals.capability.grade_rules import (
     code_hashes,
@@ -125,7 +126,8 @@ def _fixed(row: str, url: str, evidence: Record) -> Record | None:
             "gold": evidence["answer"],
         }
     if "question" in evidence:
-        return {"question": evidence["question"], "gold": evidence["answer"]}
+        gold = COULD_NOT_READ if row == "W3" else evidence["answer"]
+        return {"question": evidence["question"], "gold": gold}
     return None
 
 
