@@ -32,7 +32,7 @@ Cuts, if the pilot projection does not fit the weekly allowance, are applied in 
 | R2 | Long PDFs | Benchmark 2 very hard: NIST, OSTI.GOV and Supreme Court, ten apiece. 100+ pages, fact drawn from page 51 or later. | 30 |
 | R3 | Scanned PDFs | Image-only PDFs from a public archive. Under 50 extractable characters a page. The archive that fills 20 tasks is fixed at the pilot (`r3_frame`). | 20 |
 | R4 | Data files | Benchmark 2 very hard: 15 CSV and 15 XLSX. A CSV row past the first 5,000, or a later visible XLSX sheet. | 30 |
-| R5 | Long pages | Benchmark 2 very hard, Wikipedia's longest articles: 500,000+ visible characters, fact in the last third. | 30 |
+| R5 | Long pages | Wikipedia's longest articles: 200,000+ visible characters, fact in the last third. Changed at the pilot from benchmark 2's 500,000: none of 163 rendered articles from the frame reached it (longest 363,129); 33 reached 200,000. | 30 |
 | R6 | Exact code | Benchmark 2 very hard, package documentation: a block starting past character 30,000 on a page of 60,000+. Hash graded. | 20 |
 | R7 | Release history | Benchmark 2 very hard: 15 PyPI and 15 GitHub. 30 releases newer than the window. | 30 |
 | R8 | Video captions | Benchmark 2 very hard: a YouTube link in an HN story, 1–4 hours, minute past 30:00. | 30 |
