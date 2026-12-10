@@ -17,6 +17,7 @@ from evals.capability.authors import prepare as write_task
 from evals.capability.capture_manual import UNAVAILABLE
 from evals.capability.design_b3 import B3, B3_PILOT, B3_PILOT_SEED, tier_for
 from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
+from evals.capability.find_b3 import bind_name, document_name, name_is_unique
 from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.overlap import key
 from evals.capability.pools import LiveSource
@@ -249,6 +250,15 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                             urlsplit(url).hostname in hosts
                         ):
                             raise Reject("duplicate control host")
+                        if row == "T1":
+                            evidence = bind_name(evidence, candidate)
+                            search = getattr(source, "search", None)
+                            if search is None:
+                                raise PoolError("T1 needs a one-search uniqueness check")
+                            hits = search(str(evidence["name_query"]))
+                            named = document_name(evidence, candidate)
+                            if not name_is_unique(named, hits, url):
+                                raise Reject("document name is not unique")
                         event["qualified"] = True
                         task = _prepare(source, prepare, seed, name, event, url, evidence)
                         source.kept(task)

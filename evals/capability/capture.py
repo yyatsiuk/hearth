@@ -310,6 +310,8 @@ def _english_captions(net: Network, info: dict[str, Any], refresh: bool) -> dict
                         "title": info.get("title", ""),
                         "description": info.get("description", ""),
                         "chapters": [c.get("title", "") for c in info.get("chapters") or []],
+                        "publisher": info.get("channel") or info.get("uploader") or "",
+                        "year": str(info.get("upload_date") or ""),
                         "events": events,
                     }
     raise Reject("no English captions")

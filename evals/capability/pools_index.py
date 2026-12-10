@@ -37,6 +37,9 @@ class Candidate:
     # Set on a copy for one capture. Empty for every candidate a frame yields, so
     # shuffling and equality of frame candidates are unchanged.
     frame: str = ""
+    title: str = ""
+    publisher: str = ""
+    year: str = ""
 
 
 def in_repository(landing: str, link: str) -> bool:
@@ -115,6 +118,17 @@ def full_text_pdf(link: dict[str, Any]) -> bool:
         return "pdf" in declared.lower()
     path = urlsplit(str(link.get("href", ""))).path
     return path.lower().endswith(".pdf") or OSTI_FULLTEXT.fullmatch(path) is not None
+
+
+def _publisher(org: object) -> str:
+    if not isinstance(org, dict):
+        return ""
+    return str(org.get("title") or org.get("name") or "")
+
+
+def _created_year(value: object) -> str:
+    text = str(value or "")
+    return text[:4] if len(text) >= 4 and text[:4].isdigit() else ""
 
 
 def wikipedia_article(title: str) -> str:
@@ -538,7 +552,13 @@ class Index:
             if not resources:
                 yield Candidate(url + "?" + urlencode({"start": offset}), "missing-resource")
                 continue
-            yield Candidate(rng.choice(resources), fmt)
+            yield Candidate(
+                rng.choice(resources),
+                fmt,
+                title=str(records[0].get("title") or ""),
+                publisher=_publisher(records[0].get("organization")),
+                year=_created_year(records[0].get("metadata_created")),
+            )
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
         family = frame_family(family)

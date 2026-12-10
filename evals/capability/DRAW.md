@@ -86,7 +86,7 @@ Benchmark 3 asks what a default harness cannot read. `--design b3` draws 360 tas
 | R6 | Exact code | 20 | B5 very hard |
 | R7 | Release history | 30 | B6 very hard |
 | R8 | Video captions | 30 | B7 very hard |
-| T1 | Find, then read | 30 | Eight from the R2 frame, eight from R4, seven from R5, seven from R8 |
+| T1 | Find, then read | 30 | Eight from the R2 frame, eight from R4, seven from R5, seven from R8. The prompt names the title, publisher and year, and one search must show that name on the task's host only |
 | W1 | Shop product pages | 60 | Twenty retailers, three pages each |
 | W2 | Pages that refuse automated readers | 30 | Ten each from the A1, A2 and Tranco frames |
 | W3 | Unreadable pages | 20 | Ten missing pages by the C2 rule, ten login or paywall pages |

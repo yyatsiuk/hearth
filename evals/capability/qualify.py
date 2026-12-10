@@ -315,7 +315,7 @@ def video(info: Data, rng: random.Random, recipe: Data, *, enforce_duration: boo
     transcript = " ".join(body for t, body in info["events"] if start <= t < start + 60)
     if not transcript.strip():
         raise Reject("no captions in window")
-    return {
+    result = {
         "blocks": [transcript],
         "title": info["title"],
         "start_second": start,
@@ -324,6 +324,11 @@ def video(info: Data, rng: random.Random, recipe: Data, *, enforce_duration: boo
         "page_types": ["video"],
         "context_blocks": [f"{t:g} seconds: {body}" for t, body in info["events"]],
     }
+    if info.get("publisher"):
+        result["publisher"] = info["publisher"]
+    if info.get("year"):
+        result["year"] = info["year"]
+    return result
 
 
 def missing(snap: Data, plain_status: int, plain_url: str) -> Data:

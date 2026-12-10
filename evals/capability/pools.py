@@ -1,13 +1,14 @@
 """Resolve an index entry and construct its independently captured evidence."""
 
 import json
+import os
 import random
 import re
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urldefrag, urlencode, urlsplit, urlunsplit
 
 from evals.capability import (
     capture,
@@ -19,6 +20,7 @@ from evals.capability import (
 )
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.controls_b3 import wall_cause
+from evals.capability.find_b3 import SearchHit, dial_for, pdf_identity
 from evals.capability.network import (
     DownloadFailed,
     Network,
@@ -287,11 +289,15 @@ class LiveSource:
             if stream.read(5) != b"%PDF-":
                 raise Reject("not a PDF")
         if not qualify_extreme.very_hard(recipe):
-            return qualify.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
-        if "page" not in recipe:
-            # Most PDFs are far below the very hard length; count pages before reading text.
-            qualify_extreme.enough_pages(capture_hard.pdf_pages(file))
-        return qualify_extreme.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
+            data = qualify.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
+        else:
+            if "page" not in recipe:
+                # Most PDFs are far below the very hard length; count pages before reading text.
+                qualify_extreme.enough_pages(capture_hard.pdf_pages(file))
+            data = qualify_extreme.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
+        if recipe.get("named"):
+            data = data | {key: value for key, value in pdf_identity(file).items() if value}
+        return data
 
     def _captions(self, url: str, fresh: bool) -> dict[str, Any]:
         try:
@@ -514,6 +520,10 @@ class LiveSource:
             recipe["tier"] = VERY_HARD
         if row == "W3" and c.frame == "missing":
             recipe["dial"] = "C2"
+        if row == "T1":
+            recipe["dial"] = dial_for(c.kind)
+            recipe["tier"] = VERY_HARD
+            recipe["named"] = True
         url = self._resolve(c, rng, recipe)
         self.check(url)
         if row == "C2" or recipe.get("dial") == "C2":
@@ -577,6 +587,22 @@ class LiveSource:
             "adapter": has_adapter(host(url)),
             "valid_as_of": observed.astimezone(UTC).date().isoformat(),
         }
+
+    def search(self, query: str) -> list[SearchHit]:
+        """One request. A failure pauses the draw; it is not a rejected document."""
+        base = os.environ.get("CAPABILITY_SEARCH", "http://127.0.0.1:8081/search")
+        page = self.net.get(f"{base}?{urlencode({'q': query, 'format': 'json'})}", expect_json=True)
+        if page.status != 200:
+            raise PoolError("name search failed; retry with the same seed")
+        body = page.json()
+        results = body.get("results") if isinstance(body, dict) else None
+        if not isinstance(results, list):
+            raise PoolError("name search returned no result list; retry with the same seed")
+        return [
+            SearchHit(str(item.get("title") or ""), str(item.get("url") or ""))
+            for item in results
+            if isinstance(item, dict)
+        ]
 
     def kept(self, task: Data) -> None:
         ident = task["id"]

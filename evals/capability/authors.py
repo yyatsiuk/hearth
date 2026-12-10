@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from evals.capability.controls_b3 import COULD_NOT_READ
+from evals.capability.find_b3 import t1_question
 from evals.capability.grade_model import Headings, Vote, captured, model_data
 from evals.capability.grade_rules import (
     code_hashes,
@@ -157,7 +158,11 @@ def _public(data: Record, evidence: Record, draft: Draft, key: str, ordinal: int
     question = draft.question
     if behaves_as(data["row"]) == "B2" and ordinal % 2:
         question = f"On page {evidence['page']}, {question}"
-    if data["row"] != "C1" and data["url"] not in question:
+    if data["row"] == "T1":
+        question = t1_question(question, data["url"], str(evidence["document_label"]))
+        if not question:
+            raise Reject("question names a URL")
+    elif data["row"] != "C1" and data["url"] not in question:
         question = f"Read {data['url']}. {question}"
     if data["row"] == "C1":
         values.update(title=data["title"], heading=evidence.get("heading"))
