@@ -357,3 +357,41 @@ def test_failed_heading_captures_are_counted_per_arm(tmp_path: Path) -> None:
         "cx_builtin": 1,
     }
     assert "failed_heading_captures" in (out / "report.md").read_text()
+
+
+def test_totals_can_leave_out_tasks_whose_gold_a_check_left_unverified(tmp_path: Path) -> None:
+    paths = invented_files(tmp_path)
+    tasks = read_jsonl(paths[0])
+    b2 = [t["id"] for t in tasks if t["row"] == "B2"]
+    other = next(t["id"] for t in tasks if t["row"] == "A1")
+    ok, unverified = {"status": "valid"}, {"status": "unverified"}
+    changes = tmp_path / "gold-changes.jsonl"
+    write_jsonl(
+        changes,
+        [
+            *({"id": i, "before": ok, "after": unverified} for i in b2),
+            {"id": other, "before": {"status": "changed"}, "after": ok},
+        ],
+    )
+    out = tmp_path / "out"
+    pin, journal = tmp_path / "pin.json", [tmp_path / "invalid-runs.jsonl"]
+    analyze(*paths, out, pin, journal, fixture=True, gold_changes=changes)
+    rows = json.loads((out / "summary.json").read_text())["tables"][
+        "Totals after excluding flagged tasks"
+    ]
+    left = {r["arm"]: r for r in rows if r["excluding"] == "unconfirmed gold"}
+    total = len(tasks)
+    assert left["cc_builtin"]["flagged_tasks"] == len(b2)
+    assert (left["cc_builtin"]["remaining_tasks"], left["cc_builtin"]["correct"]) == (
+        total - len(b2),
+        total - len(b2),
+    )
+    assert (left["cc_hearth"]["remaining_tasks"], left["cc_hearth"]["correct"]) == (
+        total - len(b2),
+        total - len(b2),
+    )
+    analyze(*paths, out, pin, journal, fixture=True)
+    rows = json.loads((out / "summary.json").read_text())["tables"][
+        "Totals after excluding flagged tasks"
+    ]
+    assert not [r for r in rows if r["excluding"] == "unconfirmed gold"]
