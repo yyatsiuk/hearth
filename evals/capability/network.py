@@ -192,8 +192,9 @@ class Rules:
 
 # Documented API limits that are stricter than the default plain-HTTP floor. arXiv's API terms
 # ask for one request every three seconds; at two seconds the draw met HTTP 429 (2026-12-07).
-# GitHub allows 10 unauthenticated searches a minute; the R7 frame pages through its search.
-API_INTERVALS: dict[str, float] = {"export.arxiv.org": 3.0, "api.github.com": 6.5}
+# GitHub allows 10 unauthenticated searches a minute per address, shared with other clients on
+# that address; the R7 frame pages through its search, so it takes at most 8.
+API_INTERVALS: dict[str, float] = {"export.arxiv.org": 3.0, "api.github.com": 7.5}
 
 
 def plain_interval(host: str, rules: Rules) -> float:
