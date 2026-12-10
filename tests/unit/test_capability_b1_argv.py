@@ -19,6 +19,9 @@ def test_benchmark_1_arm_vectors_stay_byte_for_byte(monkeypatch):
     monkeypatch.setattr(
         "evals.capability.commands.machine_policy", lambda: Path("/policy/policy.toml")
     )
+    # The pin records the argument vector, not this machine's home directory.
+    monkeypatch.setattr("evals.capability.commands.CLAUDE", Path("/opt/bench/claude"))
+    monkeypatch.setattr("evals.capability.commands.CODEX", Path("/opt/bench/codex"))
     expected = json.loads(FIXTURE.read_text())
     assert set(expected) == set(ARMS)
     for arm, vector in expected.items():

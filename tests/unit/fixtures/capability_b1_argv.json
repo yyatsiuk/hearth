@@ -1,6 +1,6 @@
 {
   "cc_builtin": [
-    "/Users/yyatsiuk/.local/bin/claude",
+    "/opt/bench/claude",
     "-p",
     "--setting-sources",
     "",
@@ -27,7 +27,7 @@
     "Read the page."
   ],
   "cc_hearth": [
-    "/Users/yyatsiuk/.local/bin/claude",
+    "/opt/bench/claude",
     "-p",
     "--setting-sources",
     "",
@@ -103,7 +103,7 @@
     "Read the page."
   ],
   "cx_builtin": [
-    "/Users/yyatsiuk/.local/bin/codex",
+    "/opt/bench/codex",
     "exec",
     "--ignore-user-config",
     "--ignore-rules",
@@ -130,7 +130,7 @@
     "Read the page."
   ],
   "cx_hearth": [
-    "/Users/yyatsiuk/.local/bin/codex",
+    "/opt/bench/codex",
     "exec",
     "--ignore-user-config",
     "--ignore-rules",
