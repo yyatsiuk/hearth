@@ -39,10 +39,16 @@ def browser_html(page: Page) -> str:
     return text
 
 
-def javascript(rendered: str, plain: str) -> bool:
+def shared_runs(rendered: str, plain: str) -> tuple[int, int]:
+    """How many of the rendered text's eight-word runs the plain HTML also has, of how many."""
     seen = set(runs(plain))
     seq = runs(rendered)
-    return len(rendered) >= 1000 and bool(seq) and sum(run in seen for run in seq) < len(seq) / 5
+    return sum(run in seen for run in seq), len(seq)
+
+
+def javascript(rendered: str, plain: str) -> bool:
+    shared, total = shared_runs(rendered, plain)
+    return len(rendered) >= 1000 and bool(total) and shared < total / 5
 
 
 def _ordered(blocks: list[tuple[int, str]], index: int) -> Data:
@@ -54,11 +60,13 @@ def _ordered(blocks: list[tuple[int, str]], index: int) -> Data:
     }
 
 
+def code_fits(code: str) -> bool:
+    return 2 <= len(code.splitlines()) <= 40 and 40 <= len(code) <= 2000
+
+
 def _code(snap: Data, rng: random.Random, recipe: Data) -> Data:
     eligible = [
-        (i, h, c)
-        for i, (h, c) in enumerate(snap["code"])
-        if "pre" in recipe or (2 <= len(c.splitlines()) <= 40 and 40 <= len(c) <= 2000)
+        (i, h, c) for i, (h, c) in enumerate(snap["code"]) if "pre" in recipe or code_fits(c)
     ]
     if not eligible:
         raise Reject("no qualifying code")
@@ -182,20 +190,24 @@ def pdf(
     }
 
 
+def headers_fit(headers: list[str]) -> bool:
+    return len(headers) >= 2 and all(headers) and len(set(headers)) == len(headers)
+
+
+def unique_columns(headers: list[str], rows: list[list[str]]) -> list[int]:
+    """Columns populated in every row with a different value in each."""
+    return [
+        i for i in range(len(headers)) if len({r[i] for r in rows if r[i].strip()}) == len(rows)
+    ]
+
+
 def data_file(
     headers: list[str], rows: list[list[str]], url: str, rng: random.Random, recipe: Data
 ) -> Data:
-    if (
-        ("key_column" not in recipe and len(rows) < 50)
-        or len(headers) < 2
-        or not all(headers)
-        or len(set(headers)) != len(headers)
-    ):
+    if ("key_column" not in recipe and len(rows) < 50) or not headers_fit(headers):
         raise Reject("unsuitable table")
     if "key_column" not in recipe:
-        unique = [
-            i for i in range(len(headers)) if len({r[i] for r in rows if r[i].strip()}) == len(rows)
-        ]
+        unique = unique_columns(headers, rows)
         if not unique:
             raise Reject("no unique key")
         k = rng.choice(unique)

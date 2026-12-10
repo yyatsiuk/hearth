@@ -7,11 +7,14 @@ import tempfile
 from collections.abc import Callable, Iterable
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 type Row = Literal["A1", "A2", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "C1", "C2"]
+# Benchmark 2 draws each hard row twice: hard tasks carry no tier, very hard tasks this one.
+type Tier = Literal["very hard"]
+VERY_HARD: Final = "very hard"
 type Outcome = Literal["CORRECT", "WRONG", "NO ANSWER"]
 type Invoke = Callable[[str, str, Path], str]
 type Record = dict[str, Any]
@@ -42,6 +45,7 @@ class Task(BaseModel):
     restored_answers: tuple[ShortText, ...] = ()
     page_types: tuple[str, ...] = ()
     manual_gold: bool = False
+    tier: Tier | None = None
 
     @model_validator(mode="after")
     def consistent(self) -> Self:

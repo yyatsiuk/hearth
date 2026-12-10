@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin
 
 from defusedxml.ElementTree import fromstring
 from evals.capability.network import Network, Page, PoolError
+from evals.capability.qualify_extreme import VIDEO_FRAMES
 from lxml import html
 
 TRANCO_LOOKBACK_DAYS = 7
@@ -158,7 +159,7 @@ class Index:
             for r in rows[:1000]
         ]
 
-    def hn(self, days: int, videos: bool = False) -> list[Candidate]:
+    def hn(self, days: int, videos: bool = False, points: int = 200) -> list[Candidate]:
         end = int(self.instant.timestamp())
         bounds = [(end - days * 86400, end)]
         result: list[Candidate] = []
@@ -167,7 +168,7 @@ class Index:
             data = self.api(
                 "https://hn.algolia.com/api/v1/search_by_date",
                 tags="story",
-                numericFilters=f"points>=200,created_at_i>={lo},created_at_i<{hi}",
+                numericFilters=f"points>={points},created_at_i>={lo},created_at_i<{hi}",
                 hitsPerPage=1000,
             )
             if data["nbHits"] > len(data["hits"]):
@@ -515,8 +516,9 @@ class Index:
             )
         elif family in {"shared", "mixed"}:
             items = self.shared if family == "shared" else self.shared + self.pypi
-        elif family == "video":
-            items = self.hn(365, videos=True)
+        elif family in VIDEO_FRAMES:
+            days, points = VIDEO_FRAMES[family]
+            items = self.hn(days, videos=True, points=points)
         elif family == "github":
             items = self.github()
         elif family == "arxiv":

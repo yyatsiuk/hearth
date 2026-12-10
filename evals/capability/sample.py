@@ -20,6 +20,7 @@ from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.overlap import key
 from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate
+from evals.capability.tasks import VERY_HARD, Tier, read_jsonl
 from evals.neutral.sample import external, write_private
 
 type Data = dict[str, Any]
@@ -40,12 +41,82 @@ FULL = {
 }
 PILOT = {row: seq[: 2 if row == "A1" else 1] for row, seq in FULL.items()}
 
+# Benchmark 2 takes hard pages only. A hard stratum is named after its row, so its streams are
+# the ones benchmark 1's row of that name would draw; its very hard stratum follows it, so the
+# draw's duplicate check keeps a page shared by both in the hard stratum. Hard rows mix benchmark
+# 1's families three times over; B7 reads two years of stories instead of one.
+_HARD = {
+    "B1": ("js",) * 30,
+    "B2": ("arxiv", "nist", "osti", "scotus", "rfc-pdf") * 6,
+    "B3": ("csv", "xlsx") * 15,
+    "B4": ("rfc", "w3c", "man7") * 10,
+    "B5": ("docs",) * 30,
+    "B6": ("pypi", "github") * 15,
+    "B7": ("video-730",) * 30,
+}
+# Very hard families are those whose documents can reach the dials in qualify_extreme.py.
+_VERY_HARD = {
+    "B1": ("js",) * 30,
+    "B2": ("arxiv", "nist", "osti") * 10,
+    "B3": ("csv", "xlsx") * 15,
+    "B4": ("rfc", "w3c") * 15,
+    "B5": ("docs",) * 30,
+    "B6": ("pypi", "github") * 15,
+    "B7": ("video-long",) * 30,
+}
+HARD = {
+    name: families
+    for row in _HARD
+    for name, families in ((row, _HARD[row]), (f"{row} {VERY_HARD}", _VERY_HARD[row]))
+}
+# One slot per stratum; the very hard slot takes the row's second family where it has one, so
+# the pilot reaches every new qualification path (XLSX sheets, GitHub windows, W3C pages).
+HARD_PILOT = {
+    name: (families[0],) if name in _HARD else (families[min(1, len(families) - 1)],)
+    for name, families in HARD.items()
+}
+HARD_PILOT_SEED = "pilot-hard"
+
 
 class Source(Protocol):
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]: ...
     def check(self, url: str) -> None: ...
-    def capture(self, row: str, n: int, c: Candidate, rng: random.Random) -> tuple[str, Data]: ...
+    def capture(
+        self, row: str, n: int, c: Candidate, rng: random.Random, *, tier: Tier | None = None
+    ) -> tuple[str, Data]: ...
     def kept(self, task: Data) -> None: ...
+
+
+def stratum(name: str) -> tuple[str, Tier | None]:
+    """A plan key is a row ("B2") or a row and its tier ("B2 very hard")."""
+    row, _, tier = name.partition(" ")
+    if not tier:
+        return row, None
+    if tier != VERY_HARD:
+        raise ValueError(f"unknown stratum {name!r}")
+    return row, VERY_HARD
+
+
+def plan_for(seed: str, design: str, *, block_a_80: bool) -> Plan:
+    if design == "hard":
+        if block_a_80:
+            raise ValueError("the Block A cut belongs to the full design")
+        if seed == "pilot":
+            raise ValueError(f"the hard design's pilot seed is {HARD_PILOT_SEED}")
+        return HARD_PILOT if seed == HARD_PILOT_SEED else HARD
+    if seed == HARD_PILOT_SEED:
+        raise ValueError(f"seed {HARD_PILOT_SEED} pilots the hard design")
+    if seed == "pilot":
+        return PILOT
+    return {k: v[:40] if block_a_80 and k.startswith("A") else v for k, v in FULL.items()}
+
+
+def prior_pages(paths: list[Path]) -> frozenset[bytes]:
+    """The task pages of earlier benchmarks; a later benchmark never draws them again."""
+    urls = [record["url"] for path in paths for record in read_jsonl(path)]
+    if not all(isinstance(url, str) and url for url in urls):
+        raise ValueError("a prior task file has a task without a URL")
+    return frozenset(key(url) for url in urls)
 
 
 def _rng(seed: str, *parts: object) -> random.Random:
@@ -54,11 +125,11 @@ def _rng(seed: str, *parts: object) -> random.Random:
 
 
 def _prepare(
-    source: Source, prepare: Prepare, seed: str, event: Data, url: str, evidence: Data
+    source: Source, prepare: Prepare, seed: str, name: str, event: Data, url: str, evidence: Data
 ) -> Data:
     row, n, attempt = event["row"], event["ordinal"], event["attempt"]
     try:
-        return prepare(row, n, url, evidence, _rng(seed, row, n, attempt, "author"))
+        return prepare(row, n, url, evidence, _rng(seed, name, n, attempt, "author"))
     except Reject as exc:
         if not (
             str(exc) == "no checkable fact" and row in {"A1", "A2"} and evidence.get("_suppressed")
@@ -67,11 +138,11 @@ def _prepare(
         review = getattr(source, "review_questionless", None)
         if review is None:
             raise PoolError("missing ordinary-browser review facility") from exc
-        manual = review(url, _rng(seed, row, n, attempt, "manual"))
-        return prepare(row, n, url, manual, _rng(seed, row, n, attempt, "author"))
+        manual = review(url, _rng(seed, name, n, attempt, "manual"))
+        return prepare(row, n, url, manual, _rng(seed, name, n, attempt, "author"))
 
 
-def draw(  # noqa: PLR0912, PLR0915
+def draw(  # noqa: PLR0912, PLR0913, PLR0915
     seed: str,
     plan: Plan,
     source: Source,
@@ -80,26 +151,38 @@ def draw(  # noqa: PLR0912, PLR0915
     *,
     restored: list[Data] | None = None,
     pauses: DownloadPauses | None = None,
+    excluded: frozenset[bytes] = frozenset(),
 ) -> list[Data]:
     """A journal can resume an interrupted draw with previously checked tasks and rejections.
 
     `pauses` records each pause for a candidate's own failed download and rejects a candidate
     whose download keeps failing (draw_pauses.py); without it every such failure pauses.
+    `excluded` holds the page keys of earlier benchmarks' tasks (prior_pages).
+
+    A plan key names a stratum (stratum). Its seeded streams are keyed by that name and its
+    ordinals continue the row's, so a row's very hard tasks follow its hard ones. A key that is
+    only a row draws exactly as before strata existed.
     """
     streams: dict[tuple[str, str], Iterator[Candidate]] = {}
     history = iter(restored or [])
     seen: set[bytes] = set()
     hosts: set[str | None] = set()
+    taken: Counter[str] = Counter()
     result = []
-    for row, families in plan.items():
-        for n, primary in enumerate(families, 1):
-            fallback = [f for f in ("rfc", "w3c", "man7") if f != primary] if row == "B4" else []
+    for name, families in plan.items():
+        row, tier = stratum(name)
+        first = taken[row] + 1
+        taken[row] += len(families)
+        # A man7 page never reaches the very hard length, so it is no very hard fallback.
+        b4 = ("rfc", "w3c") if tier else ("rfc", "w3c", "man7")
+        for n, primary in enumerate(families, first):
+            fallback = [f for f in b4 if f != primary] if row == "B4" else []
             queue = iter([primary, *fallback])
             family = next(queue)
             for attempt in range(1, 1_000_001):
-                if (row, family) not in streams:
-                    streams[row, family] = source.stream(family, _rng(seed, row, family, "pool"))
-                candidate = next(streams[row, family], None)
+                if (name, family) not in streams:
+                    streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
+                candidate = next(streams[name, family], None)
                 if candidate is None:
                     replacement = next(queue, None)
                     if replacement is None:
@@ -107,9 +190,13 @@ def draw(  # noqa: PLR0912, PLR0915
                     family = replacement
                     continue
                 event: Data = {"row": row, "ordinal": n, "attempt": attempt, "pool": family}
+                if tier:
+                    event["tier"] = tier
                 prior = next(history, None)
                 if prior is not None:
-                    if any(prior[k] != value for k, value in event.items()):
+                    if prior.get("tier") != tier or any(
+                        prior[k] != value for k, value in event.items()
+                    ):
                         raise ValueError("draw journal disagrees with the replayed pool")
                     task = prior.get("task")
                     if task is None:
@@ -122,9 +209,12 @@ def draw(  # noqa: PLR0912, PLR0915
                             )
                         source.check(candidate.url)
                         event["source_url"] = candidate.url
+                        rng = _rng(seed, name, n, attempt, "capture")
                         try:
-                            url, evidence = source.capture(
-                                row, n, candidate, _rng(seed, row, n, attempt, "capture")
+                            url, evidence = (
+                                source.capture(row, n, candidate, rng, tier=tier)
+                                if tier
+                                else source.capture(row, n, candidate, rng)
                             )
                         except DownloadFailed as failure:
                             if pauses is None or not pauses.exhausted(event, str(failure)):
@@ -135,12 +225,14 @@ def draw(  # noqa: PLR0912, PLR0915
                                 event[field] = evidence[field]
                         source.check(url)
                         event["url"] = url
+                        if key(url) in excluded:
+                            raise Reject("page used by a prior benchmark")
                         if key(url) in seen:
                             raise Reject("duplicate draw")
                         if row == "C2" and urlsplit(url).hostname in hosts:
                             raise Reject("duplicate control host")
                         event["qualified"] = True
-                        task = _prepare(source, prepare, seed, event, url, evidence)
+                        task = _prepare(source, prepare, seed, name, event, url, evidence)
                         source.kept(task)
                     except Reject as cause:
                         if cause.plain_status is not None:
@@ -171,7 +263,7 @@ def draw(  # noqa: PLR0912, PLR0915
     return result
 
 
-def main() -> None:
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--seed", required=True, help="pilot or the last 16 lowercase block hash digits")
     p.add_argument(
@@ -189,8 +281,26 @@ def main() -> None:
         help="log and reject candidates that need a new manual observation",
     )
     p.add_argument("--block-a-80", action="store_true", help="predeclared size cut before scoring")
+    p.add_argument(
+        "--design",
+        choices=["full", "hard"],
+        default="full",
+        help="full: benchmark 1's rows; hard: hard and very hard strata of B1-B7",
+    )
+    p.add_argument(
+        "--exclude-tasks",
+        type=Path,
+        action="append",
+        default=[],
+        help="a prior benchmark's tasks.jsonl whose pages this draw never takes (repeatable)",
+    )
+    return p
+
+
+def main() -> None:
+    p = _parser()
     args = p.parse_args()
-    if args.seed != "pilot" and not re.fullmatch("[0-9a-f]{16}", args.seed):
+    if args.seed not in {"pilot", HARD_PILOT_SEED} and not re.fullmatch("[0-9a-f]{16}", args.seed):
         p.error("invalid seed")
     # A block hash begins with zeroes at current difficulty; its last digits carry the entropy.
     if args.seed == "0" * 16:
@@ -198,21 +308,28 @@ def main() -> None:
     instant = datetime.fromisoformat(args.as_of)
     if instant.tzinfo is None:
         p.error("as-of needs a UTC offset")
-    if args.seed == "pilot" and args.block_a_80:
+    if args.seed in {"pilot", HARD_PILOT_SEED} and args.block_a_80:
         p.error("pilot size is fixed")
     private = external(args.private)
     if (private / "trial.json").exists():
         p.error("use a separate private directory for the task draw")
-    plan = (
-        PILOT
-        if args.seed == "pilot"
-        else {k: v[:40] if args.block_a_80 and k.startswith("A") else v for k, v in FULL.items()}
-    )
+    try:
+        plan = plan_for(args.seed, args.design, block_a_80=args.block_a_80)
+    except ValueError as error:
+        p.error(str(error))
+    excluded = prior_pages(args.exclude_tasks)
 
     source = LiveSource.open(
         private, instant, private_evals=args.private_evals, no_manual=args.no_manual
     )
-    meta = {"seed": args.seed, "time": instant.isoformat(), "plan": plan}
+    meta: Data = {"seed": args.seed, "time": instant.isoformat(), "plan": plan}
+    # Only a hard draw or an exclusion adds keys, so a benchmark 1 manifest is unchanged.
+    if args.design != "full":
+        meta["design"] = args.design
+    if args.exclude_tasks:
+        meta["excluded_tasks"] = sorted(
+            hashlib.sha256(path.read_bytes()).hexdigest() for path in args.exclude_tasks
+        )
     manifest = private / "draw.json"
     content = json.dumps(meta, sort_keys=True).encode()
     if manifest.exists() and manifest.read_bytes() != content:
@@ -235,6 +352,7 @@ def main() -> None:
         record,
         restored=prior.copy(),
         pauses=DownloadPauses(private / "draw-pauses.jsonl"),
+        excluded=excluded,
     )
     args.out.mkdir(parents=True, exist_ok=True)
     entries = [{k: v for k, v in e.items() if k != "task"} for e in prior]
@@ -245,7 +363,7 @@ def main() -> None:
             raise ValueError("existing public output differs; choose a new output directory")
         path.write_text(payload)
     unavailable = Counter(
-        e["row"]
+        e["row"] + (f" {e['tier']}" if e.get("tier") else "")
         for e in entries
         if e["decision"] == "rejected" and e["reason"].startswith(UNAVAILABLE)
     )
@@ -259,7 +377,7 @@ def main() -> None:
         "rejections": dict(Counter(e["reason"] for e in entries if e["decision"] == "rejected")),
     }
     if args.no_manual or unavailable:
-        summary["manual_unavailable_by_row"] = {row: unavailable[row] for row in plan}
+        summary["manual_unavailable_by_row"] = {name: unavailable[name] for name in plan}
     print(json.dumps(summary, sort_keys=True))
 
 
