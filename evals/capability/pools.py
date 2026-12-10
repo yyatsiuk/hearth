@@ -9,7 +9,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
 
-from evals.capability import capture, capture_manual, overlap, qualify
+from evals.capability import (
+    capture,
+    capture_hard,
+    capture_manual,
+    overlap,
+    qualify,
+    qualify_extreme,
+)
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.network import (
     DownloadFailed,
@@ -24,6 +31,7 @@ from evals.capability.network import (
 )
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
+from evals.capability.tasks import Tier
 from evals.neutral.sample import write_private
 
 type Data = dict[str, Any]
@@ -261,7 +269,12 @@ class LiveSource:
         with file.open("rb") as stream:
             if stream.read(5) != b"%PDF-":
                 raise Reject("not a PDF")
-        return qualify.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
+        if not qualify_extreme.very_hard(recipe):
+            return qualify.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
+        if "page" not in recipe:
+            # Most PDFs are far below the very hard length; count pages before reading text.
+            qualify_extreme.enough_pages(capture_hard.pdf_pages(file))
+        return qualify_extreme.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
 
     def _captions(self, url: str, fresh: bool) -> dict[str, Any]:
         try:
@@ -285,13 +298,12 @@ class LiveSource:
         if recipe.get("manual_a"):
             return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":
-            return qualify.releases(
-                self._records(c, fresh), c.kind, c.label, self.as_of, rng, recipe
+            releases = (
+                qualify_extreme.releases if qualify_extreme.very_hard(recipe) else qualify.releases
             )
+            return releases(self._records(c, fresh), c.kind, c.label, self.as_of, rng, recipe)
         if row == "B3":
-            blob = data_file(self.net, url, fresh, 50_000_000)
-            headers, rows = capture.table(blob, c.kind)
-            return qualify.data_file(headers, rows, url, rng, recipe)
+            return self._table(c, url, rng, recipe, fresh)
         if row == "C2":
             try:
                 page = self.net.get(url, cache=not fresh)
@@ -309,6 +321,8 @@ class LiveSource:
         if row == "B7" or (row in {"A1", "A2"} and video):
             try:
                 info = self._captions(url, fresh)
+                if row == "B7" and qualify_extreme.very_hard(recipe):
+                    return qualify_extreme.video(info, rng, recipe)
                 return qualify.video(info, rng, recipe, enforce_duration=row == "B7")
             except Reject as exc:
                 if row == "B7" or str(exc) not in VISIBLE_FALLBACK:
@@ -371,6 +385,14 @@ class LiveSource:
             return self._file_text(row, url, text, "data file", rng, recipe, fresh)
         return self._visible(row, c, self._snap(url, fresh), url, rng, recipe, fresh)
 
+    def _table(self, c: Candidate, url: str, rng: random.Random, recipe: Data, fresh: bool) -> Data:
+        blob = data_file(self.net, url, fresh, 50_000_000)
+        # A cell frozen on a named sheet is rechecked there; others read the first sheet.
+        if "sheet" in recipe or qualify_extreme.very_hard(recipe):
+            return qualify_extreme.data_file(blob, c.kind, url, rng, recipe)
+        headers, rows = capture.table(blob, c.kind)
+        return qualify.data_file(headers, rows, url, rng, recipe)
+
     def _file_text(
         self,
         row: str,
@@ -419,7 +441,8 @@ class LiveSource:
                 else "suppressed requests and no qualifying JavaScript text"
             )
             snap = self._observe(url, fresh, reason) | {"plain": snap["plain"]}
-        data = qualify.visible(row, snap, rng, recipe)
+        visible = qualify_extreme.visible if qualify_extreme.very_hard(recipe) else qualify.visible
+        data = visible(row, snap, rng, recipe)
         if row == "C1":
             data["answer"] = url
         types = ["plain HTML"]
@@ -457,8 +480,11 @@ class LiveSource:
                 raise
             return self._manual_a(row, url, rng, recipe, fresh, reason=str(error))
 
-    def capture(self, row: str, n: int, c: Candidate, rng: random.Random) -> tuple[str, Data]:
-        recipe: Data = {}
+    def capture(
+        self, row: str, n: int, c: Candidate, rng: random.Random, *, tier: Tier | None = None
+    ) -> tuple[str, Data]:
+        # A very hard recipe carries its tier, so a recheck reads the frozen locator the same way.
+        recipe: Data = {"tier": tier} if tier else {}
         url = self._resolve(c, rng, recipe)
         self.check(url)
         if row == "C2":
@@ -483,6 +509,8 @@ class LiveSource:
         }
         if recipe.get("github_homepage_fallback"):
             evidence["github_homepage_fallback"] = True
+        if tier:
+            evidence["tier"] = tier
         return url, self._describe(evidence, url, seen)
 
     def _manual_a(

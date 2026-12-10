@@ -357,7 +357,9 @@ class Network:
         limit: int = 150_000_000,
         browser_ua: bool = False,
         expect_json: bool = False,
+        agent: str | None = None,
     ) -> Page:
+        """agent names the client to an API that asks for it; the cache entry ignores it."""
         # A JSON request names its format, so it is a different cache entry from the plain URL.
         asked = {"Accept": JSON} if expect_json else {}
         for _ in range(11):
@@ -370,7 +372,8 @@ class Network:
                 page = self._cached(url, path, meta, limit)
             else:
                 fetched = self.clock()
-                page = self._curl(url, host, limit, browser_ua=browser_ua, headers=asked)
+                named = asked | ({"User-Agent": agent} if agent else {})
+                page = self._curl(url, host, limit, browser_ua=browser_ua, headers=named)
                 if expect_json and not redirected(page) and not json_reply(page):
                     raise PoolError(
                         f"index answered HTTP {page.status} without JSON; retry with the same seed"
@@ -487,8 +490,12 @@ class Network:
                     "45",
                     *(["--max-filesize", str(limit)] if limit is not None else []),
                     "--compressed",
-                    "-A",
-                    BROWSER_UA if browser_ua else "CapabilityBenchmark/1.0",
+                    # A caller's own User-Agent header names the client instead.
+                    *(
+                        []
+                        if any(k.lower() == "user-agent" for k in headers or {})
+                        else ["-A", BROWSER_UA if browser_ua else "CapabilityBenchmark/1.0"]
+                    ),
                     "-D",
                     str(head),
                     "-o",

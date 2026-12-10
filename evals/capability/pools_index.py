@@ -5,7 +5,7 @@ import io
 import random
 import re
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from functools import cached_property
@@ -14,10 +14,18 @@ from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin
 
 from defusedxml.ElementTree import fromstring
 from evals.capability.network import Network, Page, PoolError
+from evals.capability.qualify_extreme import VIDEO_FRAMES
 from lxml import html
 
 TRANCO_LOOKBACK_DAYS = 7
 OSTI_RECORDS = "https://www.osti.gov/api/v1/records"
+WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
+# Benchmark 2's B4 frame: the first titles of Special:LongPages, articles (namespace 0) only.
+WIKIPEDIA_TITLES = 5_000
+# Wikimedia's User-Agent policy asks API clients to name themselves and what they do.
+WIKIPEDIA_AGENT = (
+    "CapabilityBenchmark/1.0 (hearth capability benchmark; lists Special:LongPages once a draw)"
+)
 
 
 @dataclass(frozen=True, order=True)
@@ -105,6 +113,12 @@ def full_text_pdf(link: dict[str, Any]) -> bool:
     return path.lower().endswith(".pdf") or OSTI_FULLTEXT.fullmatch(path) is not None
 
 
+def wikipedia_article(title: str) -> str:
+    # The characters MediaWiki's own wfUrlencode leaves unescaped in an article path.
+    path = quote(title.replace(" ", "_"), safe=";@$!*(),/~:")
+    return f"https://en.wikipedia.org/wiki/{path}"
+
+
 def links(page: Page) -> list[tuple[str, str]]:
     return [
         (urljoin(page.url, a.get("href")), " ".join(a.itertext()).strip())
@@ -158,7 +172,7 @@ class Index:
             for r in rows[:1000]
         ]
 
-    def hn(self, days: int, videos: bool = False) -> list[Candidate]:
+    def hn(self, days: int, videos: bool = False, points: int = 200) -> list[Candidate]:
         end = int(self.instant.timestamp())
         bounds = [(end - days * 86400, end)]
         result: list[Candidate] = []
@@ -167,7 +181,7 @@ class Index:
             data = self.api(
                 "https://hn.algolia.com/api/v1/search_by_date",
                 tags="story",
-                numericFilters=f"points>=200,created_at_i>={lo},created_at_i<{hi}",
+                numericFilters=f"points>={points},created_at_i>={lo},created_at_i<{hi}",
                 hitsPerPage=1000,
             )
             if data["nbHits"] > len(data["hits"]):
@@ -190,6 +204,40 @@ class Index:
                     continue
                 result.append(Candidate(url, "video" if videos else "page"))
         return result
+
+    @cached_property
+    def wikipedia(self) -> list[Candidate]:
+        """Special:LongPages in the API's order, cut at WIKIPEDIA_TITLES articles.
+
+        Only the rendered page's visible characters qualify a B4 candidate. The wikitext byte
+        count the list ranks by filters nothing: templates can render far more text than their
+        source bytes, so no byte floor is known never to exclude a qualifying article.
+        """
+        titles: dict[str, None] = {}
+        resume: dict[str, Any] = {}
+        while len(titles) < WIKIPEDIA_TITLES:
+            query = {
+                "action": "query",
+                "list": "querypage",
+                "qppage": "Longpages",
+                "qplimit": 500,
+                "format": "json",
+            } | resume
+            # An error reply is never cached, so a resumed draw asks again.
+            with self.net.held():
+                page = self.net.get(
+                    f"{WIKIPEDIA_API}?{urlencode(query)}", expect_json=True, agent=WIKIPEDIA_AGENT
+                )
+                data = page.json() if page.status == 200 else {}
+                if "query" not in data:  # an error reply carries "error" instead
+                    raise PoolError("Wikipedia's long-page list failed; retry with the same seed")
+            for item in data["query"]["querypage"]["results"]:
+                if item.get("ns") == 0:
+                    titles.setdefault(item["title"])
+            resume = data.get("continue") or {}
+            if not resume:
+                break
+        return [Candidate(wikipedia_article(t)) for t in list(titles)[:WIKIPEDIA_TITLES]]
 
     @cached_property
     def shared(self) -> list[Candidate]:
@@ -489,6 +537,11 @@ class Index:
             yield Candidate(rng.choice(resources), fmt)
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+        listed: dict[str, Callable[[], list[Candidate]]] = {
+            "github": self.github,
+            "arxiv": self.arxiv,
+            "wikipedia": lambda: self.wikipedia,
+        }
         if family == "nist":
             yield from self.government(family, rng)
             return
@@ -515,12 +568,11 @@ class Index:
             )
         elif family in {"shared", "mixed"}:
             items = self.shared if family == "shared" else self.shared + self.pypi
-        elif family == "video":
-            items = self.hn(365, videos=True)
-        elif family == "github":
-            items = self.github()
-        elif family == "arxiv":
-            items = self.arxiv()
+        elif family in VIDEO_FRAMES:
+            days, points = VIDEO_FRAMES[family]
+            items = self.hn(days, videos=True, points=points)
+        elif family in listed:
+            items = listed[family]()
         elif family in {"rfc", "rfc-pdf"}:
             items = self.rfcs(pdf=family == "rfc-pdf")
         else:

@@ -47,7 +47,10 @@ class FreshAnswer(BaseModel):
 
 
 def fingerprint(task: Task) -> str:
-    raw = json.dumps(task.model_dump(mode="json"), sort_keys=True).encode()
+    # A task without a tier hashes as it did before the field existed, so benchmark 1's
+    # recorded checks still match their frozen tasks.
+    absent = {"tier"} if task.tier is None else set()
+    raw = json.dumps(task.model_dump(mode="json", exclude=absent), sort_keys=True).encode()
     return hashlib.sha256(raw).hexdigest()
 
 

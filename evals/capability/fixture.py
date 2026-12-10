@@ -21,7 +21,7 @@ from evals.capability.pools_index import Candidate
 from evals.capability.refresh import RECHECK, check, reconcile
 from evals.capability.runner import plan
 from evals.capability.sample import PILOT, draw
-from evals.capability.tasks import Record, Task, read_tasks, write_jsonl
+from evals.capability.tasks import Record, Task, Tier, read_tasks, write_jsonl
 from evals.capability.vendors import SECOND
 
 DAY = date(2001, 4, 5)
@@ -65,12 +65,14 @@ class FixtureSource:
         if overlap.key(url) in self.blocked:
             raise Reject("overlap")
 
-    def capture(self, row: str, n: int, c: Candidate, rng: random.Random) -> tuple[str, Record]:
+    def capture(
+        self, row: str, n: int, c: Candidate, rng: random.Random, *, tier: Tier | None = None
+    ) -> tuple[str, Record]:
         url = f"{c.url}/{row.lower()}"
-        recipe: Record = {}
+        recipe: Record = {"tier": tier} if tier else {}
         evidence = self.evidence(row, n, url, c.kind, rng, recipe)
         self.recipes[url] = row, n, c.kind, recipe
-        return url, evidence
+        return url, evidence | ({"tier": tier} if tier else {})
 
     def kept(self, task: Record) -> None:
         self.kept_ids.append(task["id"])
