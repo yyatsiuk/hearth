@@ -22,12 +22,15 @@ def installed_replies(
     *,
     settings: Settings | None = None,
     connected: Any = None,
+    unlocks: Any = None,
     **operations: Any,
 ) -> None:
     settings = settings or Settings()
     service = SimpleNamespace(gate=SimpleNamespace(settings=settings), unwinding_reads=set())
     if connected is not None:
         service.connected = connected
+    if unlocks is not None:
+        service.unlocks = unlocks
     reads = SimpleNamespace(service=service)
 
     def operation(name: str, handler: Any) -> Any:

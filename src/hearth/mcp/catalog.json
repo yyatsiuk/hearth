@@ -508,6 +508,21 @@
         "properties": {},
         "type": "object"
       }
+    },
+    {
+      "name": "unlock",
+      "description": "For a page whose blocked reply names this tool: opens it in an ordinary Chrome window and alerts the user to pass the check there; hearth never clicks or solves it. Returns the page once passed, or says the window is still waiting: call again with the same url.",
+      "inputSchema": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      }
     }
   ],
   "optional": {

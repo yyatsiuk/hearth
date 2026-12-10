@@ -13,11 +13,12 @@ from datetime import UTC, datetime
 import pytest
 from tests.browser.test_focus import _state
 
-from hearth.config import Settings
+from hearth.config import Settings, UnlockSettings
 from hearth.engine import Engine
 from hearth.engine.browser.passes import PassStore, StoredCookie
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
+from hearth.unlock.agent import Unlocks
 from hearth.unlock.plain_window import plain_window
 from hearth.unlock.session import UnlockDeps, unlock
 
@@ -38,9 +39,11 @@ def _store_pass(value: str) -> None:
     PassStore().save("127.0.0.1", [], [cookie])
 
 
-async def _read_hidden(engine: Engine, url: str) -> tuple[Document, list[dict[str, object]]]:
+async def _read_hidden(
+    engine: Engine, url: str, options: ScrapeOptions | None = None
+) -> tuple[Document, list[dict[str, object]]]:
     """Read the page while sampling the reader's Chrome: it must never show or take focus."""
-    task = asyncio.create_task(engine.scrape(url))
+    task = asyncio.create_task(engine.scrape(url, options))
     states: list[dict[str, object]] = []
     while not task.done():
         pid = engine.browser._pid
@@ -107,4 +110,27 @@ async def test_unlock_in_an_ordinary_window_stores_a_pass_the_reader_uses(
         document, states = await _read_hidden(engine, next_url)
     assert document.status == "ok"
     assert f"Gated article {gate.removesuffix('auto')}next" in document.markdown
+    assert all(state == HIDDEN for state in states), states
+
+
+@visible
+async def test_an_agent_unlock_opens_the_window_and_its_pass_reads_the_site(
+    fixture_server: str,
+) -> None:
+    # The daemon's side of the `unlock` tool, with the real window and no notification. The
+    # fixture's cookie is no check vendor's, so the window ends by its time limit.
+    settings = Settings(unlock=UnlockSettings(timeout_s=6, notify=False))
+    unlocks = Unlocks(PolicyGate(settings))
+    url = f"{fixture_server}/gate/auto"
+    job = await unlocks.start(url, "127.0.0.1")
+    assert not isinstance(job, str), job
+    assert await unlocks.wait(job, 0.5) is None and unlocks.running  # still open: call again
+    finished = await unlocks.wait(job, 60)
+    assert finished is not None and finished.made is not None, finished
+    assert [c.name for c in finished.made.cookies] == ["fixture_clearance"]
+    assert not unlocks.running
+    async with Engine() as engine:
+        options = ScrapeOptions(fresh=True, browser_recovery=False)
+        document, states = await _read_hidden(engine, f"{fixture_server}/gate/next", options)
+    assert document.status == "ok" and "Gated article /gate/next" in document.markdown
     assert all(state == HIDDEN for state in states), states
