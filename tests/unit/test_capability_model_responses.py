@@ -31,12 +31,12 @@ def test_invalid_json_and_inconsistent_cause_exhaust_grader_without_publishing_b
         return next(replies)
 
     grades, queue = grade_runs({task.id: task}, [run_record(task)], grade, tmp_path)
-    assert grades[0]["outcome"] is None and grades[0]["exhausted_grader"] == "gpt"
+    assert grades[0]["outcome"] is None and grades[0]["exhausted_grader"] == "grok"
     assert len(grades[0]["votes"]) == len(queue) == 1 and pauses == [21]
     rows = read_jsonl(tmp_path / "invalid-runs.jsonl")
     assert [(r["vendor"], r["check"], r["attempt"]) for r in rows] == [
-        ("gpt", "response", 1),
-        ("gpt", "response", 2),
+        ("grok", "response", 1),
+        ("grok", "response", 2),
     ]
     assert "private text" not in json.dumps([grades, queue, rows])
 

@@ -46,7 +46,7 @@ def measured(task: Task, arm: str, number: int, transcript: Path) -> Record:
 def graders(vendor: str, prompt: str, runtime: Path) -> str:
     data = json.loads(prompt.splitlines()[-1])
     disputed = "squares" in data["answer"]
-    grade = "INCORRECT" if disputed and vendor == "gpt" else "CORRECT"
+    grade = "INCORRECT" if disputed and vendor == "grok" else "CORRECT"
     return json.dumps({"grade": grade, "cause_correct": True if "cause" in data else None})
 
 

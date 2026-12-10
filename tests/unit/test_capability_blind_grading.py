@@ -48,7 +48,7 @@ def run_record(task: Task, **changes: object) -> Record:
 
 def split_vote(vendor: str, prompt: str, runtime: Path) -> str:
     return json.dumps(
-        {"grade": "CORRECT" if vendor == "gpt" else "INCORRECT", "cause_correct": None}
+        {"grade": "CORRECT" if vendor == "grok" else "INCORRECT", "cause_correct": None}
     )
 
 
@@ -155,7 +155,7 @@ def test_cause_disagreement_is_not_counted_as_grader_agreement(tmp_path: Path) -
     task = make_task("C2", gold="The page does not exist.", cause="not found")
 
     def causes(vendor: str, prompt: str, runtime: Path) -> str:
-        return json.dumps({"grade": "CORRECT", "cause_correct": vendor == "gpt"})
+        return json.dumps({"grade": "CORRECT", "cause_correct": vendor == "grok"})
 
     run = run_record(task, answer="ANSWER: NOT READ. The address returns HTTP 404.")
     pending, queue = grade_runs({task.id: task}, [run], causes, tmp_path)
@@ -189,7 +189,7 @@ def test_pilot_projection_includes_the_model_adjudicator(
 ) -> None:
     grades, usage = tmp_path / "final.jsonl", tmp_path / "no-tool-usage.jsonl"
     write_jsonl(grades, pilot_grades())
-    rows = [("claude", 2.0, 100, 0.5), ("gpt", 3.0, 200, None), ("opus", 7.0, 300, 1.25)]
+    rows = [("claude", 2.0, 100, 0.5), ("grok", 3.0, 200, None), ("opus", 7.0, 300, 1.25)]
     write_jsonl(
         usage,
         [
@@ -200,7 +200,7 @@ def test_pilot_projection_includes_the_model_adjudicator(
     monkeypatch.setattr(sys, "argv", ["pilot", str(grades), "--no-tool-usage", str(usage)])
     pilot_main()
     roles = json.loads(capsys.readouterr().out)["pilot_no_tool_usage"]
-    assert set(roles) == {"claude", "gpt", "opus"}
+    assert set(roles) == {"claude", "grok", "opus"}
     assert roles["opus"] | {"dispositions": None} == {
         "calls": 1,
         "dispositions": None,
@@ -244,10 +244,10 @@ def test_adjudicator_applies_the_graders_rubric(
 
     def models(vendor: str, prompt: str, runtime: Path) -> str:
         prompts[vendor] = prompt
-        cause = None if row != "C2" else vendor == "gpt"
+        cause = None if row != "C2" else vendor == "grok"
         if vendor == "opus":
             return json.dumps({"grade": "CORRECT", "cause_correct": cause, "reason": "Fits."})
-        grade = "CORRECT" if vendor == "gpt" else "INCORRECT"
+        grade = "CORRECT" if vendor == "grok" else "INCORRECT"
         return json.dumps({"grade": grade, "cause_correct": cause})
 
     def headings(url: str) -> dict[str, str]:
@@ -422,11 +422,11 @@ def test_claude_votes_first_and_the_full_grade_reuses_the_saved_vote(tmp_path: P
 
     later = Panel(book=VoteBook(votes, "pin"))
     final, queue = grade_runs({task.id: task}, [run_record(task)], graders, tmp_path, panel=later)
-    assert asked == ["claude", "gpt"]
+    assert asked == ["claude", "grok"]
     assert [vote["grade"] for vote in final[0]["votes"]] == ["INCORRECT", "CORRECT"]
     assert final[0]["outcome"] is None and len(queue) == 1
     assert "preview_graders" not in final[0]
 
     other_pin = Panel(book=VoteBook(votes, "another pin"))
     grade_runs({task.id: task}, [run_record(task)], graders, tmp_path, panel=other_pin)
-    assert asked == ["claude", "gpt", "claude", "gpt"]
+    assert asked == ["claude", "grok", "claude", "grok"]

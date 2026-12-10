@@ -24,6 +24,7 @@ from evals.capability.tasks import (
     write_jsonl,
 )
 from evals.capability.tasks_progress import completed, file_digest
+from evals.capability.vendors import PAIR
 from pydantic import BaseModel, ConfigDict
 
 RECHECK = (
@@ -80,7 +81,7 @@ def _block_gold(task: Task, ev: Record, invoke: Invoke, runtime: Path) -> Record
         data["url"] = ev["answer"]
     reader = Checked(invoke, task.id, "refresh", "recheck")
     values = []
-    for vendor in ("claude", "gpt"):
+    for vendor in PAIR:
         answer = reader.model_json(
             vendor,
             RECHECK,
@@ -281,7 +282,7 @@ def main() -> None:
         "--hold-readers",
         nargs="+",
         default=[],
-        choices=["claude", "gpt"],
+        choices=["claude", "gpt", "grok"],
         help="record captures these readers cannot read yet as pending; needs --replies",
     )
     checker.add_argument("--replies", type=Path, help="saved reader replies, reused by finish")

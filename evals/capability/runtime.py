@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from evals.capability import telemetry
+from evals.capability import grok, telemetry
 from evals.capability.client_lifetime import guarded
 from evals.capability.commands import CC, CX, Pins, command, server, settings
 from evals.capability.invalid import InvalidRun, check_vendor, client_failure
@@ -193,6 +193,8 @@ def _no_tools(vendor: str, prompt: str, runtime: Path) -> str:
 
 def no_tools(vendor: str, prompt: str, runtime: Path) -> str:
     try:
+        if vendor == "grok":
+            return grok.ask(prompt, runtime)
         return _no_tools(vendor, prompt, runtime)
     except InvalidRun:
         raise

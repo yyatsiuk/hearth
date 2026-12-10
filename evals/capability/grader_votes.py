@@ -12,8 +12,9 @@ from pathlib import Path
 
 from evals.capability.invalid import json_prompt
 from evals.capability.tasks import Record, read_jsonl
+from evals.capability.vendors import PAIR
 
-GRADERS = ("claude", "gpt")
+GRADERS = PAIR
 
 
 class VoteBook:

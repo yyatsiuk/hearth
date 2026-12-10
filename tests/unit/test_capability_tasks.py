@@ -197,7 +197,7 @@ def test_blind_disagreement_decisions_are_complete_and_auditable(tmp_path: Path)
     def grade(vendor: str, prompt: str, runtime: Path) -> str:
         assert "cc_hearth" not in prompt and "transcript" not in prompt
         return json.dumps(
-            {"grade": "CORRECT" if vendor == "gpt" else "INCORRECT", "cause_correct": None}
+            {"grade": "CORRECT" if vendor == "grok" else "INCORRECT", "cause_correct": None}
         )
 
     results, queue = grade_runs({task.id: task}, [run], grade, tmp_path)
@@ -270,7 +270,7 @@ def test_official_page_uses_headings_and_keeps_other_urls_blind(tmp_path: Path) 
         tmp_path,
         lambda url: {"title": "Dictionary", "heading": "Glossary"},
     )
-    assert not queue and results[0]["outcome"] == "WRONG" and observed == ["claude", "gpt"]
+    assert not queue and results[0]["outcome"] == "WRONG" and observed == ["claude", "grok"]
 
 
 def test_public_code_grade_contains_only_hashes(tmp_path: Path) -> None:
@@ -369,7 +369,7 @@ def test_pinned_model_resolves_only_blind_queue_and_discloses_decision(
         {task.id: task},
         [run_record(task, answer="ANSWER: a birch tree")],
         lambda vendor, *_: json.dumps(
-            {"grade": "CORRECT" if vendor == "gpt" else "INCORRECT", "cause_correct": None}
+            {"grade": "CORRECT" if vendor == "grok" else "INCORRECT", "cause_correct": None}
         ),
         tmp_path,
     )
@@ -450,17 +450,17 @@ def test_exhausted_grader_submits_only_verified_evidence_to_blind_queue(
     task = make_task()
 
     def vote(vendor: str, prompt: str, runtime: Path) -> str:
-        if vendor == "gpt":
+        if vendor == "grok":
             raise InvalidRun("zero calls", "non-isolated grader")
         return '{"grade":"CORRECT","cause_correct":null}'
 
     grade_rows, queue = grade_runs({task.id: task}, [run_record(task)], vote, tmp_path)
-    assert grade_rows[0]["outcome"] is None and grade_rows[0]["exhausted_grader"] == "gpt"
+    assert grade_rows[0]["outcome"] is None and grade_rows[0]["exhausted_grader"] == "grok"
     assert len(grade_rows[0]["votes"]) == 1
     assert queue[0]["locator"] == task.locator and "arm" not in queue[0]
     attempts = read_jsonl(tmp_path / "invalid-runs.jsonl")
     assert [(r["task"], r["arm"], r["step"], r["vendor"], r["attempt"]) for r in attempts] == [
-        (task.id, "cc_hearth", "grader", "gpt", attempt) for attempt in (1, 2)
+        (task.id, "cc_hearth", "grader", "grok", attempt) for attempt in (1, 2)
     ]
 
 
@@ -598,16 +598,16 @@ def test_a_held_reader_leaves_the_capture_pending_and_finish_reuses_the_first_an
         }
 
     asked: list[str] = []
-    limited = {"gpt": True}
+    limited = {"grok": True}
 
     def readers(vendor: str, prompt: str, runtime: Path) -> str:
         asked.append(vendor)
-        if vendor == "gpt" and limited["gpt"]:
+        if vendor == "grok" and limited["grok"]:
             raise InvalidRun("vendor", "gpt rate limit")
         return '{"gold":"birch"}'
 
     replies = tmp_path / "replies.jsonl"
-    held = reading(readers, ReplyBook(replies, "pin"), frozenset({"gpt"}))
+    held = reading(readers, ReplyBook(replies, "pin"), frozenset({"grok"}))
     rows = check({task.id: task}, capture, held, tmp_path, "after", lambda: when)
     assert asked == ["claude"]
     assert rows[0]["status"] == "pending" and rows[0]["evidence"]["blocks"]
@@ -615,10 +615,10 @@ def test_a_held_reader_leaves_the_capture_pending_and_finish_reuses_the_first_an
 
     with pytest.raises(InvalidRun):
         finish({task.id: task}, pending, reading(readers, ReplyBook(replies, "pin")), tmp_path)
-    assert asked == ["claude", "gpt", "gpt"]
+    assert asked == ["claude", "grok", "grok"]
 
-    limited["gpt"] = False
+    limited["grok"] = False
     done = finish({task.id: task}, pending, reading(readers, ReplyBook(replies, "pin")), tmp_path)
-    assert asked == ["claude", "gpt", "gpt", "gpt"]
+    assert asked == ["claude", "grok", "grok", "grok"]
     assert done[0]["status"] == "valid" and done[0]["gold"] == "birch"
     assert done[0]["checked_at"] == when.isoformat() and "evidence" not in done[0]
