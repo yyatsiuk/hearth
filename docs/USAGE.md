@@ -84,11 +84,12 @@ tool_timeout_sec = 150
 
 **Claude Code** (`~/.claude.json`) takes the same entry with `"type": "stdio"` added.
 
-`hearth mcp` lists the `core` set by default: `evidence`, `scrape`, `search`, `changes` and
-`batch_scrape`, about 2,980 input tokens a turn. `--tools small` leaves out `batch_scrape`
-(about 2,730), `--tools research` adds `batch_search` (about 3,320), and `--tools all` lists
-all fifteen tools, `offers` included (about 6,050). [BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
-has the measurement. `[mcp] tools` in `config.toml` selects a set for every registration
+`hearth mcp` lists the `core` set by default: `evidence`, `scrape`, `search`, `changes`,
+`batch_scrape` and `unlock`, about 2,980 input tokens a turn before `unlock` joined it.
+`--tools small` leaves out `batch_scrape` and `unlock` (about 2,730), `--tools research` adds
+`batch_search` (about 3,320), and `--tools all` lists all sixteen tools, `offers` included
+(about 6,050). [BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) has the
+measurement, taken before `unlock` added 516 characters of definition to each set but `small`. `[mcp] tools` in `config.toml` selects a set for every registration
 without `--tools`. Set `[mcp] tools = "all"` for every tool. [MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
 
 ## Linux setup
@@ -152,7 +153,7 @@ Hidden-window mode, scanned-PDF OCR and the interactive unlock window require ma
 
 ## Tools
 
-An agent connected over MCP gets the five `core` tools by default and fifteen in the full
+An agent connected over MCP gets the six `core` tools by default and sixteen in the full
 set (`all`). Each tool's description is written for the agent and is the only documentation
 it sees. Page content in every result sits between delimiters that mark it as untrusted.
 
@@ -166,6 +167,7 @@ it sees. Page content in every result sits between delimiters that mark it as un
 | `search` | Searches the web through the local SearXNG and reports engine health. For explicit three-item comparisons it searches each item. `deep` checks readability and shows a matching page passage with its publication date when available. `scrape_top` requests longer passages. |
 | `batch_search` | Runs one to ten searches at once, each with its own engine health. |
 | `changes` | Lists the releases of a PyPI, npm or GitHub project since a date, newest first, with the project's own release notes. When the notes do not fit, breaking changes and deprecations are kept first. |
+| `unlock` | Opens a page whose read met a check a person can pass in an ordinary Chrome window, notifies you, and returns the page once you have passed the check. [Pages behind a check](#pages-behind-a-check) |
 | `map` | Lists URLs from sitemaps and the rendered start page, including links revealed by scrolling. The requested folder comes first. |
 | `crawl` | Crawls a site into numbered Markdown files and respects `robots.txt`. Without `include` it stays in the start URL's folder and says how many links outside it were left. |
 | `crawl_status` | Shows the progress or the final index of a crawl that outlived its call. |
@@ -526,7 +528,18 @@ daily records. Try `hearth reads --by client` for activity by agent session or
 
 Some sites show a “Just a moment...” check, a consent dialog, or a slider or puzzle in
 place of the content. A puzzle screen appears as `blocked (verification_widget)`. When
-unlock is available and policy allows it, the reply gives you the command to run:
+unlock is available and policy allows it, the reply says how to pass it.
+
+**From an agent.** An agent connected with the `unlock` tool (the default `core` set and
+`all`) is told to call it. hearth opens an ordinary Chrome window on the page and posts a
+notification with a sound; pass the check in that window. The agent's call waits about a
+minute and a half, then calls again while the window stays open, up to `unlock.timeout_s`
+(ten minutes by default). Once you have passed, the agent gets the page, and later reads of
+the site carry the pass. The window opens only for a check hearth detected that a person can
+pass, one window at a time. `[unlock] notify = false` turns the notification off.
+
+**From a terminal.** On the command line, or for an agent without the tool, the reply names
+the command:
 
 ```bash
 hearth unlock 'https://example.com/article'
@@ -538,7 +551,8 @@ minute), or close it yourself when the page shows. hearth then keeps the cookies
 set as a *pass* and reads the page the normal way. Later reads of that site carry the pass
 for as long as the site honours it: Cloudflare remembers a passed check for 30 minutes by
 default, so on many sites a pass is short-lived, and when one stops working hearth removes
-it and says to run unlock again. Ctrl-C cancels, and nothing is kept.
+it and says to run unlock again. Ctrl-C cancels, and nothing is kept. The command opens the
+window for any page you name, including one hearth did not recognise as a check.
 
 ```bash
 hearth passes                        # sites with a pass: created, expires, last used

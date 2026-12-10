@@ -51,6 +51,8 @@ Sources: https://pypi.org/simple/fastapi/ · … · read 2026-12-02 20:06 UTC
 * ✨ Add configurable form parsing limits. …
 ```
 
+- **Get past a check with you.** When a read meets a check a person can pass, such as Cloudflare's "Just a moment...", the reply tells the agent to call `unlock`. hearth opens the page in an ordinary Chrome window, notifies you, and returns the page once you have passed the check; later reads of the site reuse it. hearth never clicks or solves the check. [Pages behind a check](docs/USAGE.md#pages-behind-a-check)
+
 These are the default MCP tools. The CLI also lets you mirror documentation, crawl a site, or find offers for travel, cars, homes, products and jobs. To give an agent those tools, run `hearth mcp --tools all`. [Tools and examples](docs/USAGE.md#tools)
 
 ## Motivation
@@ -85,7 +87,7 @@ hearth was built to close that gap for any agent harness: one local MCP server t
 
 ### Input tokens added by the tool list
 
-On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input tokens with no MCP server. The bars show what each list added with no tool called. The default is `core`. [Measurement and baseline](docs/BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
+On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input tokens with no MCP server. The bars show what each list added with no tool called. The default is `core`. The measurement predates `unlock`, which adds 516 characters of definition to `core` and `all`. [Measurement and baseline](docs/BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
 
 <p align="center">
   <picture>
@@ -115,7 +117,7 @@ An ordinary scrape uses Chrome that announces automation. After each Chrome read
 |---|---|---|
 | Retry in a second browser | On | Use `--no-browser-recovery` or disable the retry in [browser recovery settings](docs/BROWSER_RECOVERY.md). |
 | Look up archived or open copies | On | Set `archive` and `open_copy` to `false` in [copy settings](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages). |
-| Reuse cookies after you pass a check in an ordinary Chrome window | On request | Skip `hearth unlock` or [forget the saved pass](docs/USAGE.md#pages-behind-a-check). |
+| Reuse cookies after you pass a check in an ordinary Chrome window | On request: yours, or an agent's `unlock` call | Close the window, use `--tools small`, or [forget the saved pass](docs/USAGE.md#pages-behind-a-check). |
 | Read through your signed-in Chrome on granted sites, or unprotected sites in any-site mode | Off | Disconnect in the extension or [turn off browser access](docs/CONNECTED_BROWSER.md). |
 | Compare with and then prefer plain HTTP (`hearth/<version>`) on hosts that read the same | On | Set `enabled = false` under `[http_first]` in [HTTP first](docs/CONFIGURATION.md#http-first). |
 | Send eligible blocked pages to Firecrawl within a credit cap | Off | Use `--no-fallback` or disable [paid recovery](docs/CONFIGURATION.md#firecrawl-recovery-optional). |
