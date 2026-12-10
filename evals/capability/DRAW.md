@@ -74,28 +74,28 @@ uv run --with pandas==3.1.2 --with pdfplumber==0.11.10 python -m evals.capabilit
 
 ## Benchmark 3 (design b3)
 
-Benchmark 3 asks what a default harness cannot read. `--design b3` draws 360 tasks. The seed `pilot-b3` takes one task from each of the twelve rows. Pass benchmark 1's and benchmark 2's public `tasks.jsonl` files with `--exclude-tasks`. R1, R2 and R4-R8 are benchmark 2's very hard strata at the sizes below; their dials are unchanged. A captured recipe records the benchmark 2 row as `dial` and the tier `very hard`. The public task row is the R name, and grading follows that dial. Shop and refusing pages are read from the capbench window by the script in CAPTURE-B3.md.
+Benchmark 3 asks what a default harness cannot read. `--design b3` draws 360 tasks. The seed `pilot-3` takes one task from each of the twelve rows. Pass benchmark 1's and benchmark 2's public `tasks.jsonl` files with `--exclude-tasks`. R1, R2 and R4-R8 are benchmark 2's very hard strata at the sizes below; their dials are unchanged. A captured recipe records the benchmark 2 row as `dial` and the tier `very hard`. The public task row is the R name, and grading follows that dial. T1 is graded by the source row. Shop pages and the gold window are the capbench-gold profile, read by the script in CAPTURE-B3.md. W2 first asks a logged-out Playwright Chromium.
 
 | Row | Label | Tasks | Frame |
 |---|---|---:|---|
 | R1 | JavaScript pages | 30 | B1 very hard |
 | R2 | Long PDFs | 30 | B2 very hard: NIST, OSTI.GOV and the Court, ten apiece |
-| R3 | Scanned PDFs | 20 | Internet Archive items with an Image-Only PDF Metadata JSON record. The task file is the Image Container PDF. Every page must have under 50 extractable characters. Gold is tesseract plus two image readers; the image readers are an open question |
+| R3 | Scanned PDFs | 20 | Internet Archive items with an Image-Only PDF Metadata JSON record. The task file is the Image Container PDF. Every page must have under 50 extractable characters. The draw saves the page image and tesseract text. The two image readers run at the gold step |
 | R4 | Data files | 30 | B3 very hard |
 | R5 | Long pages | 30 | B4 very hard |
 | R6 | Exact code | 20 | B5 very hard |
 | R7 | Release history | 30 | B6 very hard |
 | R8 | Video captions | 30 | B7 very hard |
-| T1 | Find, then read | 30 | Eight from the R2 frame, eight from R4, seven from R5, seven from R8. The prompt names the title, publisher and year, and one search must show that name on the task's host only |
-| W1 | Shop product pages | 60 | Twenty retailers from the Billions sheet, ten in shops.toml and ten outside it, three sitemap pages each. The fact is a specification row; the price is a separate question |
-| W2 | Pages that refuse automated readers | 30 | Ten each from the docs, shared and Tranco frames. A logged-out browser sees a visitor check and the ordinary window still shows the page. Logins and paywalls are W3 |
+| T1 | Find, then read | 30 | Eight from the R2 frame, eight from R4, seven from R5, seven from R8. The prompt names the title, publisher and year. The name is unique when no other document in that frame shares it. No search engine takes part. Names come from the index record, and PDF metadata fills only a missing part |
+| W1 | Shop product pages | 60 | Twenty retailers from the Billions sheet. Every shops.toml host that survives machine policy, then 20 minus that count from outside it. Three product pages each, with further pages kept so a rejection can draw the next. Catalog hosts are flagged. The fact is a specification row. The price is the structured offer, and a page with none keeps the fact with the price sub-score unavailable |
+| W2 | Pages that refuse automated readers | 30 | Ten each from the docs, shared and Tranco frames. A logged-out Playwright Chromium cannot read past a check, and the capbench-gold window shows the page without a login. Logins and paywalls are W3 |
 | W3 | Unreadable pages | 20 | Ten missing pages by the C2 rule, ten login or paywall pages |
 
 ```sh
 uv run --with pandas==3.1.2 --with pdfplumber==0.11.10 python -m evals.capability.sample \
-  --design b3 --seed pilot-b3 --as-of "$PILOT_TIME_UTC" \
+  --design b3 --seed pilot-3 --as-of "$PILOT_TIME_UTC" \
   --exclude-tasks "$BENCHMARK_1/tasks.jsonl" --exclude-tasks "$BENCHMARK_2/tasks.jsonl" \
-  --private "$BENCH/pilot-b3-draw" --out "$BENCH/pilot-b3-tasks" --runtime "$BENCH/runtime"
+  --private "$BENCH/pilot-3-draw" --out "$BENCH/pilot-3-tasks" --runtime "$BENCH/runtime"
 ```
 
 ## Private inputs and manual checks
