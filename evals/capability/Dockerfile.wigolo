@@ -1,0 +1,9 @@
+FROM capbench-claude:2.1.318
+# Optional dependencies are omitted so the unused hardened browser driver is not
+# installed. The two ENV lines are the only wigolo settings; a passive challenge
+# wait and cookie reuse have no switch.
+USER root
+RUN npm install -g --omit=optional wigolo@0.3.6 playwright@1.60.0 \
+    && playwright install --with-deps chromium
+ENV WIGOLO_STEALTH=off WIGOLO_TLS_TIER=off
+USER node
