@@ -94,7 +94,7 @@ def single_unlock() -> Iterator[bool]:
         os.close(descriptor)
 
 
-def _minutes(seconds: float) -> str:
+def minutes(seconds: float) -> str:
     minutes = max(1, round(seconds / 60))
     return f"{minutes} min" if minutes < 120 else f"{round(minutes / 60)} h"
 
@@ -113,11 +113,12 @@ def pass_line(made: Pass, now: float | None = None) -> str:
             "minutes); when it stops working hearth removes it and says so."
         )
     when = datetime.fromtimestamp(made.expires).astimezone().strftime("%Y-%m-%d %H:%M")
-    return f"Pass stored for {made.site}; it expires {when} (in {_minutes(made.expires - now)})."
+    return f"Pass stored for {made.site}; it expires {when} (in {minutes(made.expires - now)})."
 
 
-async def _refusal(url: str, deps: UnlockDeps) -> str | None:
-    admission = await deps.gate.allows(url)
+async def refusal(url: str, gate: Gatekeeper) -> str | None:
+    """Why host policy forbids an unlock of ``url``, or None."""
+    admission = await gate.allows(url)
     if not admission.allowed:
         return f"Refused: {(admission.reason or 'denied by host policy').rstrip('.')}."
     if not admission.retry_on_block:
@@ -128,7 +129,8 @@ async def _refusal(url: str, deps: UnlockDeps) -> str | None:
     return None
 
 
-def _not_passable(document: Document) -> str | None:
+def not_passable(document: Document) -> str | None:
+    """Why a fresh read shows nothing a person could pass, or None."""
     if document.status == "login_wall":
         return "Refused: this page needs a login; unlock is for checks and consent dialogs."
     if document.status in _NOTHING_TO_PASS:
@@ -140,7 +142,7 @@ def _not_passable(document: Document) -> str | None:
 
 async def unlock(url: str, timeout_s: float, deps: UnlockDeps) -> int:
     """Run one unlock and return the exit code. Every outcome is said in one line or two."""
-    if refused := await _refusal(url, deps):
+    if refused := await refusal(url, deps.gate):
         deps.say(refused)
         return 1
     with single_unlock() as mine:
@@ -149,16 +151,16 @@ async def unlock(url: str, timeout_s: float, deps: UnlockDeps) -> int:
             return 1
         first = await deps.read(url)
         # A copy read in its place means the page itself was blocked or gone.
-        if first.ok and not _is_copy(first):
+        if first.ok and not is_copy(first):
             deps.say(f"{url} reads fine; nothing to unlock.")
             return 0
-        if reason := _not_passable(first):
+        if reason := not_passable(first):
             deps.say(reason)
             return 1
         return await _in_window(url, timeout_s, deps)
 
 
-def _is_copy(document: Document) -> bool:
+def is_copy(document: Document) -> bool:
     return bool(_COPY_WARNINGS.intersection(document.diagnostics.warnings))
 
 
@@ -169,13 +171,13 @@ async def _in_window(url: str, timeout_s: float, deps: UnlockDeps) -> int:
             f"An ordinary Chrome window opened on {site}; hearth does not control it.\n"
             "Pass the check there. The window closes by itself once the site has cleared "
             "you (it can take half a minute); if it stays open with the page showing, close "
-            f"it yourself. It waits up to {_minutes(timeout_s)}. Press Ctrl-C to cancel."
+            f"it yourself. It waits up to {minutes(timeout_s)}. Press Ctrl-C to cancel."
         )
         outcome = await window.wait_done(timeout_s)
         if outcome == "passed":
             deps.say("The site cleared you; closing the window.")
         elif outcome == "timeout":
-            deps.say(f"The window was still open after {_minutes(timeout_s)}; closing it.")
+            deps.say(f"The window was still open after {minutes(timeout_s)}; closing it.")
         cookies = await window.cookies()
     return await _store_and_read(url, site, cookies, deps)
 
@@ -200,4 +202,4 @@ async def _store_and_read(
         deps.say("The pass did not work in hearth's reader and was removed.")
         return 1
     deps.say(pass_line(mine))
-    return 0 if document.ok and not _is_copy(document) else 1
+    return 0 if document.ok and not is_copy(document) else 1

@@ -21,6 +21,7 @@ def load_tools() -> None:
     # Keep catalog order stable. These modules register without loading the engine.
     importlib.import_module("hearth.daemon.tool_handlers")
     importlib.import_module("hearth.daemon.library_tools")
+    importlib.import_module("hearth.daemon.unlock_tool")
 
 
 @cache

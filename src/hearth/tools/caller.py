@@ -1,5 +1,8 @@
 """Spell hearth's own hints at their point of origin, leaving page text untouched."""
 
+import json
+import re
+import shlex
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -72,6 +75,39 @@ def arg(name: str, value: int | str | None = None) -> str:
 def scrape_step(mcp: str, cli: str) -> str:
     """An explicit switch to the single-page reader for options an aggregate lacks."""
     return words(f"scrape(url, {mcp})", f"hearth scrape URL {cli}")
+
+
+# The unlock advice as the reader stores it for every caller (engine/detect/checks.py and
+# engine/ladder/recent_checks.py), also in cached results.
+_UNLOCK_ADVICE = re.compile(
+    r"(?P<lead>person can pass this check once in a Chrome window hearth opens: )?"
+    r"[Aa]sk the user to (?:open the page once in Chrome or )?run "
+    r"`hearth unlock (?P<quoted>[^`]+)`(?P<again> again)?"
+    r"(?:, then (?:retry once|try a fresh read))?\."
+)
+_TOOL_DOES = "It opens a Chrome window, alerts the user and returns the page once they pass."
+
+
+def unlock_step(text: str) -> str:
+    """Name the unlock tool where the connection lists it; elsewhere the command stays.
+
+    2026-12-10: agents told to ask the user to run `hearth unlock` reported the page blocked.
+    """
+    if words("mcp", "cli") == "cli" or not available("unlock"):
+        return text
+    return _UNLOCK_ADVICE.sub(_unlock_call, text)
+
+
+def _unlock_call(match: re.Match[str]) -> str:
+    try:
+        (url,) = shlex.split(match["quoted"])
+    except ValueError:
+        return match[0]
+    call = f"unlock(url={json.dumps(url)})"
+    if match["lead"]:
+        return f"person can pass this check: call {call}. {_TOOL_DOES}"
+    verb = "Call" if match[0][0] == "A" else "call"
+    return f"{verb} {call}{match['again'] or ''}. {_TOOL_DOES}"
 
 
 def data_body(xml: bool = False) -> str:

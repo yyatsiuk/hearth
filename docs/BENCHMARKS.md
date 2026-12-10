@@ -131,7 +131,9 @@ turn's result event. The same turn with no server cost 590 tokens.
 | Tavily (`tavily-mcp` 0.2.22) | 3,819 | 3,229 |
 
 The table uses the same 590-token baseline for every tool list. For `core` and `research`,
-the total is the list's measured share plus that baseline.
+the total is the list's measured share plus that baseline. The lists were measured before
+`unlock` joined `core`, `research` and `all` on 2026-12-10; its definition adds 516
+characters of JSON to each and has not been measured in tokens.
 
 **Repeat.** The first command recounts the recorded measurements offline. The second
 uses an authenticated Claude Code CLI, the selected hearth executable and one model turn

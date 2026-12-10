@@ -60,6 +60,7 @@ from hearth.tools.requests import (
     ScrapeRequest,
     validation_settings,
 )
+from hearth.unlock.agent import Unlocks
 
 _READ_SHUTDOWN_S = 5
 
@@ -132,6 +133,8 @@ class Service:
             gate=self.gate,
         )
         self.jobs = Jobs(self.engine, self.reader, settings, operation=self.engine.operation)
+        # The window an agent's `unlock` opened, waiting for the person.
+        self.unlocks = Unlocks(self.gate)
         self.batch_tasks: BatchTasks = set()
         self.unwinding_reads: set[asyncio.Task[object]] = set()
         self.last_used = time.monotonic()
@@ -147,6 +150,7 @@ class Service:
             resources.push_async_callback(self.search_sources.close)
             resources.push_async_callback(self.search.close)
             resources.push_async_callback(self.jobs.close)
+            resources.push_async_callback(self.unlocks.close)
             resources.push_async_callback(self.connected.close, transport_lost=True)
             for task in self.batch_tasks:
                 task.cancel()
@@ -183,6 +187,7 @@ class Service:
             if (
                 not self.active_requests
                 and not self.jobs.running
+                and not self.unlocks.running
                 and time.monotonic() - self.last_used >= self.settings.daemon.idle_exit_s
             ):
                 shutdown()

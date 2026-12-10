@@ -308,14 +308,16 @@ def test_a_candidate_pages_own_plain_429_is_its_failed_download(
     assert renders == []
 
 
-def test_a_candidate_pages_exhausted_quota_still_pauses_as_a_quota(
+def test_a_candidate_pages_rate_limited_403_counts_as_its_own_pause(
     tmp_path: Path, offline: pytest.MonkeyPatch
 ) -> None:
+    # A 403 with rate-limit headers is the page's own reply. Counting it as a provider
+    # quota retried one candidate for the whole seeded draw (2026-12-10).
     network_server(offline, lambda _url, _n: (403, {"x-ratelimit-remaining": "0"}, b""))
     _chromium(offline, set())
-    with pytest.raises(QuotaError, match="provider quota exhausted") as caught:
+    with pytest.raises(DownloadFailed, match="answered HTTP 429") as caught:
         _source(tmp_path)._snap(BUSY, False)
-    assert not isinstance(caught.value, DownloadFailed)
+    assert not isinstance(caught.value, QuotaError)
 
 
 def test_a_block_a_page_whose_first_plain_read_keeps_answering_429_is_rejected(
@@ -365,9 +367,9 @@ def test_a_c2_missing_page_whose_plain_read_answers_429_is_a_failed_download(
     ("reply", "outcome", "message"),
     [
         ((503, {}, b""), Reject, "manual observation unavailable: HTTP 503"),
-        ((403, {"retry-after": "60"}, b""), QuotaError, "provider quota exhausted"),
+        ((403, {"retry-after": "60"}, b""), DownloadFailed, "answered HTTP 429"),
     ],
-    ids=["5xx-goes-to-a-person", "exhausted-quota-pauses"],
+    ids=["5xx-goes-to-a-person", "rate-limited-403-is-the-pages-pause"],
 )
 def test_a_block_a_first_plain_read_keeps_its_other_failures(
     tmp_path: Path,
@@ -380,7 +382,8 @@ def test_a_block_a_first_plain_read_keeps_its_other_failures(
     _chromium(offline, set())
     with pytest.raises(outcome, match=message) as caught:
         _source(tmp_path).capture("A1", 1, Candidate(BUSY), random.Random(1))
-    assert not isinstance(caught.value, DownloadFailed)
+    if outcome is not DownloadFailed:
+        assert not isinstance(caught.value, DownloadFailed)
 
 
 def test_a_package_record_429_is_a_quota_and_its_landing_page_429_is_a_download(

@@ -6,8 +6,11 @@ recover, so the draw pauses and resumes with the same seed; a file that keeps fa
 otherwise halt the whole draw. Once one candidate has paused this way on at least four attempts
 spanning at least 30 minutes, the draw rejects it. A candidate page that answers HTTP 429, to its
 render or its own plain read, is recorded here too (pools.LiveSource): the 429 is the page's own
-reply, and a quota pause that never counts halted the draw on one such page. So is a video whose
-machine-translated caption track answers HTTP 429: YouTube serves original tracks meanwhile, so
+reply, and a quota pause that never counts halted the draw on one such page. So is that page's
+own HTTP 403 when the headers report a rate limit: the plain client raises QuotaError, and
+counting it as a provider pause retried one candidate for the whole seeded draw (2026-12-10).
+So is a video whose machine-translated caption track answers HTTP 429: YouTube serves original
+tracks meanwhile, so
 the refusal belongs to the video (yt-dlp issue 13831) and halted B7 for over an hour. Every other
 quota and rate-limit pause (a provider's or index's 429, including a data file's or PDF's host,
 an original caption track's 429 and an exhausted quota), bot checks and vendor pauses raise other

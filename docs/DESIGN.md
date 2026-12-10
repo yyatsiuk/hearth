@@ -82,8 +82,8 @@ in seconds.
   listings; the core runs without them (section 8, The offer kinds are optional).
 - Per-host policy: deny rules, pacing, concurrency, the private-network guard (section 7).
 - Fixed named egress routes for every fetch path.
-- `hearth unlock <url>`: a person passes a site's check once in an ordinary Chrome window;
-  the cookies the site sets become a pass later reads carry.
+- `unlock` (MCP) and `hearth unlock <url>`: a person passes a site's check once in an
+  ordinary Chrome window; the cookies the site sets become a pass later reads carry.
 - A browser-recovery retry after a detected bot check, on by default.
 - Reads through the user's own signed-in browser, for origins the user grants
   (connected browser; MCP needs a separate opt-in).
@@ -495,6 +495,22 @@ The cookies the site sets are stored in `$HEARTH_HOME/passes.json` (mode 0600) a
 to that site's fresh contexts on the direct route until the check cookie expires; a read that
 meets the check again removes the pass. Values never reach a document, the cache or a log.
 
+An agent opens the same window with the `unlock` tool (`daemon/unlock_tool.py`,
+`unlock/agent.py`). On 2026-12-10 agents met Cloudflare checks on three sites, were told to ask
+the user to run `hearth unlock`, and reported the pages blocked; the same unlock, run by hand,
+read all three. The tool reads the page fresh with the ordinary reader alone (no recovery, no
+paid fallback) and opens the window only for a check hearth detected that a person can pass:
+the passable kinds, a consent wall, or an archived copy of such a check. A misjudged page stays
+the person's own `hearth unlock`. The daemon opens the window, posts a notification with a sound
+(`unlock.notify`), and keeps the window for up to `unlock.timeout_s` (600 s) while the agent's
+calls come and go: a call waits about 75 s (110 s in all, inside the client's 130 s), then
+says the window is still open and asks for another call with the same URL. Once the window ends
+the daemon stores the pass, reads the page again and returns it, or says what happened: closed
+before the site set a cookie, nobody passed in time, or the reader met the check again, in which
+case the pass is removed and the reply tells the agent not to call `unlock` again. One window at
+a time per home: a call for another site, or a terminal `hearth unlock` in progress, is refused.
+The daemon does not exit idle while the window is open.
+
 ### Settle
 
 Sample text length every 100 ms by default (250 ms during a check). Once loaded or after 2.5 s,
@@ -588,7 +604,9 @@ jobs than were read says so (`board_list_not_read`).
 A wall's body is empty. A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
 An error screen drawn by scripts over a 2xx page is answered from the served HTML
 (`engine/direct/served_html.py`). Blocks and a site's own 404 cache 10 minutes. A passable check
-names `hearth unlock '<url>'`. The cache key holds a hash of the reader's source.
+names `unlock(url="<url>")` on an MCP connection that lists the tool, and `hearth unlock
+'<url>'` elsewhere (the advice is stored once and spelled for the caller,
+`tools/caller.py`). The cache key holds a hash of the reader's source.
 
 ## 6. Adapters
 
@@ -789,7 +807,7 @@ What hearth does past an ordinary read, its default, and what supports it:
 | Public HTML over identified HTTP | Off | Works through CLI and MCP; no verified new recovery of a blocked page ([study](evals/public-html-http.md)). |
 | Browser-like HTTP/TLS (`browser-http` extra) | Off | Functional tests pass; a small public pilot found no gain ([pilot](evals/browser-http-2026-11-17.md)). |
 | Signed-in browser reads and login fallback | Off; MCP needs `allow_mcp` | Verified on local fixtures and a stock Django login; external account and subscription coverage is untested, as is setup with branded Chrome on Linux. |
-| `hearth unlock` passes | Per use | A person passes the check; hearth never clicks or solves. |
+| `unlock` and `hearth unlock` passes | Per use | A person passes the check; hearth never clicks or solves. An agent's call opens the window and notifies the person. |
 | Open and archived copies | On | Always labelled and dated; the open-copy route has not yet answered a live paper. |
 | Paid Firecrawl recovery | Off | Monthly credit cap; stats and doctor show credits per recovered read. A real-world cost per recovery on blocked pages needs paired reads with recorded charges. |
 
@@ -819,6 +837,7 @@ left alone, because it is a file name and a registrable domain at once.
 | `crawl`, `crawl_status` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude`; `job_id` | Index of written files, or a job id after 100 s, with the scope line |
 | `changes` | `target`, `since`, `max_chars=6000` (1,500–30,000) | Releases since a date with their notes (Package changes) |
 | `library_add`, `library_search`, `library_list`, `library_sync` | see Docs library | Mirrors and ranked sections |
+| `unlock` | `url` | Opens the page in an ordinary Chrome window for the user to pass its check, then the page (8,000 characters, paging through `scrape`), or that the window is still waiting (section 5, Unlock and passes) |
 
 A batch fails (CLI exit 1) only when no URL was read. A batch reply that does not fit gives
 each page in order an equal part of the room left and says that `out_dir` writes them whole.
@@ -843,14 +862,16 @@ refreshes its catalog, and a reply notes once when the catalog changed.
 
 | Set | Tools |
 |---|---|
-| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape` |
+| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape`, `unlock` |
 | `small` | `evidence`, `scrape`, `search`, `changes` |
 | `research` | `core` and `batch_search` |
-| `all` | all fifteen, `outline`, `map`, `crawl`, `crawl_status`, the library tools and `offers` included |
+| `all` | all sixteen, `outline`, `map`, `crawl`, `crawl_status`, the library tools and `offers` included |
 
 The default is lean because the listing is paid on every turn, and on public questions the
 small sets answered as well as `all` at about half the input tokens. `offers` is the largest
-definition and is listed only in `all`; `hearth offers` on the command line is unaffected. A
+definition and is listed only in `all`; `hearth offers` on the command line is unaffected.
+`unlock` is in `core` and `research` because a blocked reply names it (section 5, Unlock and
+passes); `small` leaves it out and its replies name `hearth unlock` instead. A
 known tool outside a connection's set returns a one-line error naming the command that
 reconnects with all tools, and a tool has one definition in every set. Selection: `--tools`,
 then `HEARTH_MCP__TOOLS`, then `[mcp] tools`, then `core`; setup writes no `--tools`, and
@@ -1086,8 +1107,8 @@ several homes in different places pass the per-call read cap.
 
 `hearth scrape | outline | search | evidence | batch-search | batch-scrape | changes | map |
 crawl | crawl-status | mcp | setup | doctor | stats | reads | unlock | passes | eval | daemon | library
-| cache | browser | recovery | offers`. `unlock` and `passes` have no MCP tool: a window opens
-only when a person asks for it. `outline`, `evidence`, `batch-scrape`, `map`, `crawl` and `changes` accept `--no-fallback --browser public` to exclude paid and signed-in reads.
+| cache | browser | recovery | offers`. `passes` has no MCP tool. The `unlock` tool opens the
+window for an agent; `hearth unlock` opens it for a person who asked, for any page. `outline`, `evidence`, `batch-scrape`, `map`, `crawl` and `changes` accept `--no-fallback --browser public` to exclude paid and signed-in reads.
 
 ### Library
 
@@ -1128,7 +1149,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   deep for a Unix socket path keeps only the socket in a user-owned `/tmp/hearth-<uid>/`.
 - A starter takes the home lock and passes it to the detached daemon through exit. It waits for
   `/v1/health`, which carries the code version, build and policy identity (section 7, Daemon
-  identity). It drains on socket loss or after 30 idle minutes.
+  identity). It drains on socket loss or after 30 idle minutes, never while a crawl runs or an
+  unlock window is open.
 - A daemon that outlives its macOS login session cannot launch Chrome: on 2026-12-08, after a
   login-session restart, every launch failed with `kLSNoExecutableErr` (-10827) until the daemon
   was replaced by hand. The daemon compares its audit session with the live GUI sessions in the

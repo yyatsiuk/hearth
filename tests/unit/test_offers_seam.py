@@ -108,9 +108,9 @@ def absent() -> dict[str, Any]:
 
 
 @pytest.mark.slow
-def test_without_the_offer_kinds_all_lists_the_fourteen_core_tools(absent: dict[str, Any]) -> None:
+def test_without_the_offer_kinds_all_lists_the_fifteen_core_tools(absent: dict[str, Any]) -> None:
     assert absent["present"] is False
-    assert len(absent["all"]) == 14
+    assert len(absent["all"]) == 15
     assert {"offers", "availability", "cars"}.isdisjoint(absent["all"])
 
 

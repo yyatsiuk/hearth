@@ -398,8 +398,12 @@ class DaemonSettings(_Section):
 
 
 class UnlockSettings(_Section):
-    # How long `hearth unlock` waits for a person to pass a check in its window.
-    timeout_s: float = Field(default=180, gt=0, le=1800)
+    # How long the unlock window waits for a person to pass a check. An agent's `unlock`
+    # opens it while the person may be away from the screen (on 2026-12-10 it was run by
+    # hand with --timeout 900 for that reason), so the default leaves ten minutes.
+    timeout_s: float = Field(default=600, gt=0, le=1800)
+    # A notification with a sound when an agent's `unlock` opens the window.
+    notify: bool = True
 
 
 class RedditSettings(_Section):

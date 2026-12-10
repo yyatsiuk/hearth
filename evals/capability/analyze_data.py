@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Self
 
 from evals.capability.failure import validate_client_failure
 from evals.capability.grade_rules import fenced_hashes
-from evals.capability.tasks import Digest, Outcome, Task, read_tasks
+from evals.capability.tasks import Digest, Outcome, Task, behaves_as, read_tasks
 from evals.capability.tasks_progress import file_digest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -218,11 +218,13 @@ def schedule(tasks: list[Task], cut: Cut, fixture: bool) -> set[Key]:
 
 
 def check_answer(run: Run, grade: Grade) -> None:
-    if run.answer is None and (run.row != "B5" or "answer_hashes" not in run.model_fields_set):
+    if run.answer is None and (
+        behaves_as(run.row) != "B5" or "answer_hashes" not in run.model_fields_set
+    ):
         raise ValueError(f"missing final answer at {run.key}")
     if grade.answer is not None and grade.answer != run.answer:
         raise ValueError(f"grade and run have different answers at {run.key}")
-    if run.row == "B5" and "answer_hashes" in grade.model_fields_set:
+    if behaves_as(run.row) == "B5" and "answer_hashes" in grade.model_fields_set:
         hashes = run.answer_hashes
         if run.answer is not None:
             pair = fenced_hashes(run.answer)

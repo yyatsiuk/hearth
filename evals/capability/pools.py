@@ -1,13 +1,16 @@
 """Resolve an index entry and construct its independently captured evidence."""
 
+import hashlib
+import importlib
 import json
+import os
 import random
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, quote, urldefrag, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urldefrag, urlencode, urlsplit, urlunsplit
 
 from evals.capability import (
     capture,
@@ -18,6 +21,9 @@ from evals.capability import (
     qualify_extreme,
 )
 from evals.capability.capture_video import UNPLAYABLE
+from evals.capability.controls_b3 import wall_cause
+from evals.capability.find_b3 import DocumentName, SearchHit, dial_for, index_name, pdf_identity
+from evals.capability.freeze_b3 import InputFreeze
 from evals.capability.network import (
     DownloadFailed,
     Network,
@@ -25,13 +31,25 @@ from evals.capability.network import (
     PoolError,
     QuotaError,
     Reject,
+    RenderFailed,
     Rules,
-    TooManyRequests,
+    page_rate_limit,
     rate_limited,
 )
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
-from evals.capability.tasks import Tier
+from evals.capability.refusing_b3 import automated_blocked, gold_text
+from evals.capability.scanned_b3 import dial, save_scan
+from evals.capability.shops_b3 import (
+    BILLIONS_CSV,
+    PageView,
+    ShopRun,
+    catalog_text,
+    choose,
+    decode_sitemap,
+    shop_candidates,
+)
+from evals.capability.tasks import DIAL_ROW, TASK_ID, VERY_HARD, Tier
 from evals.neutral.sample import write_private
 
 type Data = dict[str, Any]
@@ -56,6 +74,26 @@ NOT_PUBLIC = frozenset({401, 403, 451})
 # A candidate page's own HTTP 429, from its render or its own plain read, recorded as a pause
 # against the candidate (draw_pauses.py). A provider's or index's 429 stays a quota pause.
 CANDIDATE_429 = "answered HTTP 429; pause and retry with the same seed"
+# Families whose index records carry the document name T1 compares.
+_NAMED_FAMILIES = frozenset(
+    {"nist", "osti", "scotus", "csv", "xlsx", "wikipedia", "video-long", "video", "video-730"}
+)
+
+
+def candidate_pause(error: QuotaError) -> DownloadFailed:
+    """A candidate page's own 429, or its own 403 that carries rate-limit headers.
+
+    network._curl raises QuotaError for that 403 before a Page exists. A provider or
+    index request is not read here, so its quota pause is unchanged.
+    """
+    if not isinstance(error, QuotaError):
+        raise TypeError("candidate pause is a quota reply from the page itself")
+    return DownloadFailed(f"page {CANDIDATE_429}")
+
+
+def _pause_if_page(error: QuotaError) -> None:
+    if page_rate_limit(error):
+        raise candidate_pause(error) from error
 
 
 def checked_page(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> Page:
@@ -104,6 +142,16 @@ class LiveSource:
         self.index = Index(net, as_of)
         self.as_of = self.index.day
         self.pending: Data = {}
+        # The gold window and the logged-out Chromium reader. Tests replace either.
+        self.page_view: Callable[[str], PageView] | None = None
+        self.chromium: Callable[[str], Data] | None = None
+        self.ocr: Callable[[Path], str] | None = None
+        self._index_names: list[tuple[str, DocumentName]] = []
+        self._shop_kept: dict[str, int] = {"n": 0}
+        self._sitemaps: dict[str, str] = {}
+        self.shop_report: dict[str, int] = {}
+        self.freeze = InputFreeze(net.root / "freeze")
+        self.index.on_archive = self._archive_order
 
     @classmethod
     def open(
@@ -118,7 +166,111 @@ class LiveSource:
         return cls(Network(root, rules), as_of, no_manual=no_manual)
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
-        return self.index.stream(family, rng)
+        if family == "shop":
+            return self._shops(rng)
+        found = self.index.stream(family, rng)
+        if family not in _NAMED_FAMILIES:
+            return found
+        return self._note_names(found)
+
+    def _shops(self, rng: random.Random) -> Iterator[Candidate]:
+        page = self.net.get(BILLIONS_CSV, browser_ua=True)
+        if page.status != 200:
+            raise PoolError(f"retailer sheet returned HTTP {page.status}")
+        self.freeze.add("retailers.csv", page.body)
+        return shop_candidates(
+            self._sitemap,
+            page.body.decode(),
+            catalog_text(),
+            self._blocked,
+            rng,
+            ShopRun(self._category_links, self._shop_kept, self.shop_report),
+        )
+
+    def _sitemap(self, url: str) -> str:
+        page = self.net.get(url, browser_ua=True)
+        if page.status != 200:
+            raise Reject("product sitemap refused")
+        text = decode_sitemap(page.body)
+        if url.endswith("robots.txt") or "sitemap" in url:
+            self._sitemaps[url] = text
+            body = json.dumps(self._sitemaps, sort_keys=True).encode()
+            self.freeze.add("sitemaps.json", body)
+        return text
+
+    def _category_links(self, host: str) -> list[str]:
+        if self.page_view is None:
+            raise Reject("bench capture is not wired")
+        view = self.page_view(f"https://{host}/")
+        if view.visitor_check:
+            raise Reject("visitor check")
+        return list(view.links)
+
+    def _blocked(self, host: str) -> bool:
+        try:
+            self.net.rules.check(f"https://{host}/")
+        except Reject:
+            return True
+        return False
+
+    def _note_names(self, found: Iterator[Candidate]) -> Iterator[Candidate]:
+        for candidate in found:
+            self._remember(candidate)
+            yield candidate
+
+    def _remember(self, candidate: Candidate) -> None:
+        if candidate.title and candidate.publisher and len(candidate.year) == 4:
+            name = DocumentName(candidate.title, candidate.publisher, candidate.year)
+            self._index_names.append((candidate.url, name))
+
+    def frame_names(self, url: str) -> list[DocumentName]:
+        """Names of other index records already seen. The candidate itself is left out."""
+        return [name for seen, name in self._index_names if seen != url]
+
+    def _archive_order(self, order: list[int]) -> None:
+        self.freeze.add("archive-order.json", json.dumps(order).encode())
+
+    def _shop_page(self, candidate: Candidate, url: str, rng: random.Random) -> Data:
+        if self.page_view is None:
+            raise Reject("bench capture is not wired")
+        view = self.page_view(url)
+        if view.visitor_check:
+            raise Reject("visitor check")
+        chosen = choose(view, rng)
+        data: Data = {
+            "blocks": [chosen.value],
+            "question": chosen.question,
+            "answer": chosen.value,
+            "price_question": chosen.price_question,
+            "locator": f"spec {chosen.label}",
+            "catalog_host": candidate.catalog,
+        }
+        if chosen.price_available:
+            data["price_gold"] = chosen.price
+        else:
+            data["price_unavailable"] = True
+        return data
+
+    def _refusing(self, url: str, rng: random.Random, recipe: Data) -> Data:
+        snap = self._automated(url)
+        blocked = bool(snap.get("blocked")) or automated_blocked(str(snap.get("text") or ""))
+        if not blocked:
+            raise Reject("not a visitor check")
+        if self.page_view is None:
+            raise Reject("bench capture is not wired")
+        text = gold_text(self.page_view(url))
+        shown: Data = {"text": text, "plain": "", "title": "", "status": 200, "url": url}
+        return qualify.visible("W2", shown, rng, recipe) | {"page_types": ["visitor check"]}
+
+    def _automated(self, url: str) -> Data:
+        if self.chromium is not None:
+            return self.chromium(url)
+        if importlib.util.find_spec("playwright") is None:
+            raise PoolError("W2 needs Playwright Chromium and this environment has none")
+        try:
+            return capture.webpage(self.net, url)
+        except RenderFailed:
+            return {"text": "", "status": 0, "url": url, "blocked": True}
 
     def check(self, url: str) -> None:
         self.net.rules.check(url)
@@ -243,11 +395,10 @@ class LiveSource:
     ) -> Data:
         try:
             snap = capture.webpage(self.net, url, refresh=fresh, comparison=comparison)
-        except TooManyRequests as error:
-            # webpage's only plain request is this page and its redirects, so the 429 is the
-            # candidate's own. Another quota reply (an exhausted quota) still pauses the draw.
-            raise DownloadFailed(f"page {CANDIDATE_429}") from error
-        except QuotaError:
+        except QuotaError as error:
+            # webpage's plain request is this page. A 429 or a 403 with rate-limit headers
+            # is the page's own reply, counted in draw_pauses, not a provider quota pause.
+            _pause_if_page(error)
             raise
         except PoolError as error:
             return self._observe(url, fresh, str(error))
@@ -264,17 +415,57 @@ class LiveSource:
             return self._observe(url, fresh, reason) | {"plain": snap["plain"]}
         return snap
 
+    def _scanned(self, url: str, fresh: bool) -> Data:
+        file = self.net.pdf(url, fresh)
+        with file.open("rb") as stream:
+            if stream.read(5) != b"%PDF-":
+                raise Reject("not a PDF")
+        reason = dial(capture.pdf_text(file, born_digital=False))
+        if reason:
+            raise Reject(reason)
+        folder = self.net.root / "scans" / hashlib.sha256(url.encode()).hexdigest()
+        image, text_path = save_scan(file, folder, self.ocr)
+        shown = text_path.read_text() or "image-only page"
+        return {
+            "blocks": [shown],
+            "question": "What does the scanned page show?",
+            "answer": shown,
+            "locator": "page 1",
+            "page_image": image.name,
+            "title": "",
+        }
+
+    def _wall(self, url: str, fresh: bool) -> Data:
+        """A W3 login or paywall. A visitor check is rejected so it can be drawn for W2."""
+        snap = self._snap(url, fresh, allow_missing=True)
+        cause = wall_cause(snap["text"])
+        if cause is None:
+            raise Reject("not a login or paywall")
+        text = snap["text"][:2000] or cause
+        return {
+            "blocks": [text],
+            "walled": True,
+            "cause": cause,
+            "locator": "logged-out view",
+            "title": snap.get("title", ""),
+            "page_types": ["logged-out view"],
+        }
+
     def _pdf(self, url: str, n: int, rng: random.Random, recipe: Data, fresh: bool) -> Data:
         file = self.net.pdf(url, fresh)
         with file.open("rb") as stream:
             if stream.read(5) != b"%PDF-":
                 raise Reject("not a PDF")
         if not qualify_extreme.very_hard(recipe):
-            return qualify.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
-        if "page" not in recipe:
-            # Most PDFs are far below the very hard length; count pages before reading text.
-            qualify_extreme.enough_pages(capture_hard.pdf_pages(file))
-        return qualify_extreme.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
+            data = qualify.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
+        else:
+            if "page" not in recipe:
+                # Most PDFs are far below the very hard length; count pages before reading text.
+                qualify_extreme.enough_pages(capture_hard.pdf_pages(file))
+            data = qualify_extreme.pdf(capture.pdf_text(file, born_digital=True), n, rng, recipe)
+        if recipe.get("named"):
+            data = index_name(data, pdf_identity(file))
+        return data
 
     def _captions(self, url: str, fresh: bool) -> dict[str, Any]:
         try:
@@ -285,7 +476,7 @@ class LiveSource:
             # video's own failed download, rejected after a bounded wait like a page's 429.
             raise DownloadFailed(f"translated caption track {CANDIDATE_429}") from error
 
-    def _capture(  # noqa: PLR0911, PLR0912
+    def _capture(  # noqa: PLR0911, PLR0912, PLR0915
         self,
         row: str,
         n: int,
@@ -295,6 +486,17 @@ class LiveSource:
         recipe: Data,
         fresh: bool,
     ) -> Data:
+        dial = recipe.get("dial")
+        if isinstance(dial, str) and dial != row:
+            return self._capture(dial, n, c, url, rng, recipe, fresh)
+        if row == "R3":
+            return self._scanned(url, fresh)
+        if row == "W3":
+            return self._wall(url, fresh)
+        if row == "W1":
+            return self._shop_page(c, url, rng)
+        if row == "W2":
+            return self._refusing(url, rng, recipe)
         if recipe.get("manual_a"):
             return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":
@@ -307,8 +509,9 @@ class LiveSource:
         if row == "C2":
             try:
                 page = self.net.get(url, cache=not fresh)
-            except TooManyRequests as error:
-                raise DownloadFailed(f"page {CANDIDATE_429}") from error
+            except QuotaError as error:
+                _pause_if_page(error)
+                raise
             snap = self._snap(url, fresh, allow_missing=True)
             snap["plain_missing"] = bool(
                 re.search(r"not found|\b404\b|\b410\b", snap["plain"][:600], re.I)
@@ -334,9 +537,11 @@ class LiveSource:
             return self._pdf(url, n, rng, recipe, fresh)
         try:
             page = self.net.get(url, cache=not fresh, browser_ua=row == "B1")
-        except TooManyRequests as error:
-            # The page's own 429 counts against it in every row, before Block A's manual branch.
-            raise DownloadFailed(f"page {CANDIDATE_429}") from error
+        except QuotaError as error:
+            # The page's own 429, and its own 403 with rate-limit headers, count against it
+            # before Block A's manual branch. Any other quota stays a provider pause.
+            _pause_if_page(error)
+            raise
         except (Reject, PoolError) as error:
             if (
                 row not in {"A1", "A2"}
@@ -485,9 +690,20 @@ class LiveSource:
     ) -> tuple[str, Data]:
         # A very hard recipe carries its tier, so a recheck reads the frozen locator the same way.
         recipe: Data = {"tier": tier} if tier else {}
+        if row in DIAL_ROW:
+            # The public row is R1; the recipe's dial is the benchmark 2 row the
+            # very hard rules key on. A recheck reads this frozen dial.
+            recipe["dial"] = DIAL_ROW[row]
+            recipe["tier"] = VERY_HARD
+        if row == "W3" and c.frame == "missing":
+            recipe["dial"] = "C2"
+        if row == "T1":
+            recipe["dial"] = dial_for(c.kind)
+            recipe["tier"] = VERY_HARD
+            recipe["named"] = True
         url = self._resolve(c, rng, recipe)
         self.check(url)
-        if row == "C2":
+        if row == "C2" or recipe.get("dial") == "C2":
             snap = self._snap(url, False)
             topic = snap.get("heading") or snap.get("title")
             if not topic:
@@ -509,8 +725,10 @@ class LiveSource:
         }
         if recipe.get("github_homepage_fallback"):
             evidence["github_homepage_fallback"] = True
-        if tier:
-            evidence["tier"] = tier
+        if recipe.get("tier"):
+            evidence["tier"] = recipe["tier"]
+        if row == "T1" and isinstance(recipe.get("dial"), str):
+            evidence["source_row"] = recipe["dial"]
         return url, self._describe(evidence, url, seen)
 
     def _manual_a(
@@ -549,17 +767,35 @@ class LiveSource:
             "valid_as_of": observed.astimezone(UTC).date().isoformat(),
         }
 
+    def search(self, query: str) -> list[SearchHit]:
+        """One request. A failure pauses the draw; it is not a rejected document."""
+        base = os.environ.get("CAPABILITY_SEARCH", "http://127.0.0.1:8081/search")
+        page = self.net.get(f"{base}?{urlencode({'q': query, 'format': 'json'})}", expect_json=True)
+        if page.status != 200:
+            raise PoolError("name search failed; retry with the same seed")
+        body = page.json()
+        results = body.get("results") if isinstance(body, dict) else None
+        if not isinstance(results, list):
+            raise PoolError("name search returned no result list; retry with the same seed")
+        return [
+            SearchHit(str(item.get("title") or ""), str(item.get("url") or ""))
+            for item in results
+            if isinstance(item, dict)
+        ]
+
     def kept(self, task: Data) -> None:
         ident = task["id"]
-        if not re.fullmatch(r"[ABC][1-7]-\d+", ident):
+        if not re.fullmatch(TASK_ID, ident):
             raise ValueError("unsafe task id")
         write_private(
             self.net.root / "recipes" / f"{ident}.json", json.dumps(self.pending).encode()
         )
+        if task.get("row") == "W1":
+            self._shop_kept["n"] += 1
 
     def refresh(self, task: Data) -> Data:
         ident = task["id"]
-        if not re.fullmatch(r"[ABC][1-7]-\d+", ident):
+        if not re.fullmatch(TASK_ID, ident):
             raise ValueError("unsafe task id")
         rec = json.loads((self.net.root / "recipes" / f"{ident}.json").read_text())
         if task["row"] != rec["row"] or task["url"] != rec["url"]:

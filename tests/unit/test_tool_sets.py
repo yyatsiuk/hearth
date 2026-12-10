@@ -47,7 +47,7 @@ async def test_core_is_the_default_and_all_still_lists_every_tool_exactly_as_bef
     assert Settings().mcp.tools == "core"
     server.use_tools("all")
     before = await _listing()
-    assert len(before) == 15
+    assert len(before) == 16
     assert "offers" in {tool["name"] for tool in before}
     assert {"availability", "cars"}.isdisjoint(tool["name"] for tool in before)
     assert server.instructions == ALL_INSTRUCTIONS
@@ -77,8 +77,8 @@ async def test_a_lean_set_lists_its_tools_with_their_full_set_definitions(
     assert len(server.instructions or "") < len(ALL_INSTRUCTIONS)
 
 
-def test_core_adds_batch_scrape_to_small_and_research_adds_batch_search_to_core() -> None:
-    assert set(CORE_TOOLS) == {"evidence", "scrape", "search", "changes", "batch_scrape"}
+def test_core_adds_batch_scrape_and_unlock_to_small_and_research_adds_batch_search() -> None:
+    assert set(CORE_TOOLS) == {"evidence", "scrape", "search", "changes", "batch_scrape", "unlock"}
     assert set(RESEARCH_TOOLS) == {*CORE_TOOLS, "batch_search"}
 
 

@@ -1,3 +1,5 @@
+Superseded on 2026-12-10 by [PROTOCOL-3.md](PROTOCOL-3.md). Benchmark 2 is not run as its own benchmark. What carries over is the very-hard dial for each of B1–B7, the hard draw and qualification code, gold checked by two readers with a blind third reader when they disagree, results reported with and without unverified gold, Grok as the second vendor, and the exclusion of benchmark 1's pages from the draw. The hard tier, the built-in web-tool arm and the plan to reuse benchmark 1's frozen runtime do not carry over.
+
 # Capability benchmark 2 protocol: hard pages
 
 **Question.** On pages chosen to be hard to read, does Claude Code answer more questions correctly with hearth than with its built-in web tools? That is the one primary comparison. The tier, row, wrong-answer, shell, repeat and Codex comparisons show where the result holds. Benchmark 1 ([PROTOCOL.md](PROTOCOL.md)) measured random pages and ten tasks per hard row. This benchmark measures only the hard rows, at two levels, with 60 tasks in each row. The protocol is a plan. Benchmark 1's results were known when it was written. Its pilot has not run.

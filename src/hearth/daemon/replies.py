@@ -27,6 +27,8 @@ from hearth.tools.sets import ToolSet
 log = logging.getLogger(__name__)
 _DISCONNECT_SENSITIVE = {
     "batch_scrape",
+    # A caller that leaves stops waiting; the window stays open for its next call.
+    "unlock",
     "library_sync",
     "cli_library_sync",
     "cli_library_refresh",

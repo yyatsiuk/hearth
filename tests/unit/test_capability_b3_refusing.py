@@ -1,0 +1,79 @@
+"""W2 keeps a visitor check the ordinary browser can read, and sends walls to W3."""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+from evals.capability.capture_manual import visitor_check
+from evals.capability.network import Page, Reject
+from evals.capability.pools import LiveSource
+from evals.capability.refusing_b3 import admit, automated_blocked
+from evals.capability.shops_b3 import PageView
+
+CHECK = Page(
+    "https://draw.example/item",
+    200,
+    {"cf-mitigated": "challenge", "content-type": "text/html"},
+    b"<html>Just a moment...</html>",
+)
+PLAIN = Page(
+    "https://draw.example/item",
+    200,
+    {"content-type": "text/html"},
+    b"<html><p>The bolt is grade 8 and the length is 40 mm.</p></html>",
+)
+LOGIN = Page(
+    "https://draw.example/item",
+    200,
+    {"content-type": "text/html"},
+    b"<html>Sign in to read this article. Just a moment...</html>",
+)
+
+
+def _view(text: str, *, login: bool = False) -> PageView:
+    return PageView(
+        url=CHECK.url,
+        title="Bolt",
+        specs=(),
+        price=None,
+        currency=None,
+        text=text,
+        needs_login=login,
+    )
+
+
+def test_a_challenge_header_is_a_visitor_check() -> None:
+    assert visitor_check(CHECK)
+    assert not visitor_check(PLAIN)
+
+
+def test_a_readable_challenge_page_is_kept() -> None:
+    text = admit(CHECK, _view("The bolt is grade 8 and the length is 40 mm."))
+    assert "grade 8" in text
+
+
+def test_a_login_page_is_not_a_refusing_task() -> None:
+    with pytest.raises(Reject, match="login or paywall"):
+        admit(LOGIN, _view("Sign in to read this article.", login=True))
+
+
+def test_a_page_chromium_can_read_never_opens_the_gold_window() -> None:
+    assert automated_blocked("Just a moment...")
+    assert not automated_blocked("The bolt is grade 8 and the length is 40 mm.")
+    source = LiveSource.__new__(LiveSource)
+    source.chromium = lambda _url: {"text": "The bolt is grade 8 and the length is 40 mm."}
+
+    def _window(_url: str) -> PageView:
+        raise AssertionError("gold window opened")
+
+    source.page_view = _window
+    with pytest.raises(Reject, match="not a visitor check"):
+        source._refusing("https://draw.example/item", random.Random(0), {})
+
+
+def test_a_page_without_a_check_is_rejected() -> None:
+    with pytest.raises(Reject, match="not a visitor check"):
+        admit(PLAIN, _view("The bolt is grade 8 and the length is 40 mm."))
+    with pytest.raises(Reject, match="ordinary browser"):
+        admit(CHECK, _view("  "))

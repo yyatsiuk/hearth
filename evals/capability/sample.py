@@ -14,8 +14,11 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from evals.capability.authors import prepare as write_task
+from evals.capability.capture_bench import capture_page
 from evals.capability.capture_manual import UNAVAILABLE
+from evals.capability.design_b3 import B3, B3_PILOT, B3_PILOT_SEED, tier_for
 from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
+from evals.capability.find_b3 import bind_name, document_name, name_is_unique
 from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.overlap import key
 from evals.capability.pools import LiveSource
@@ -103,14 +106,17 @@ def stratum(name: str) -> tuple[str, Tier | None]:
 
 
 def plan_for(seed: str, design: str, *, block_a_80: bool) -> Plan:
+    pilots = {"pilot": "full", HARD_PILOT_SEED: "hard", B3_PILOT_SEED: "b3"}
+    if seed in pilots and pilots[seed] != design:
+        raise ValueError(f"seed {seed} pilots the {pilots[seed]} design")
     if design == "hard":
         if block_a_80:
             raise ValueError("the Block A cut belongs to the full design")
-        if seed == "pilot":
-            raise ValueError(f"the hard design's pilot seed is {HARD_PILOT_SEED}")
         return HARD_PILOT if seed == HARD_PILOT_SEED else HARD
-    if seed == HARD_PILOT_SEED:
-        raise ValueError(f"seed {HARD_PILOT_SEED} pilots the hard design")
+    if design == "b3":
+        if block_a_80:
+            raise ValueError("the Block A cut belongs to the full design")
+        return B3_PILOT if seed == B3_PILOT_SEED else B3
     if seed == "pilot":
         return PILOT
     return {k: v[:40] if block_a_80 and k.startswith("A") else v for k, v in FULL.items()}
@@ -122,6 +128,13 @@ def prior_pages(paths: list[Path]) -> frozenset[bytes]:
     if not all(isinstance(url, str) and url for url in urls):
         raise ValueError("a prior task file has a task without a URL")
     return frozenset(key(url) for url in urls)
+
+
+def _attempt_cap(row: str) -> int:
+    """Benchmark 3 stops a row that cannot fill. Earlier draws keep the long cap."""
+    if row[:1] in {"R", "T", "W"}:
+        return 200
+    return 1_000_000
 
 
 def _rng(seed: str, *parts: object) -> random.Random:
@@ -186,10 +199,25 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
             )
             queue = iter([primary, *fallback])
             family = next(queue)
-            for attempt in range(1, 1_000_001):
+            for attempt in range(1, _attempt_cap(row) + 1):
                 if (name, family) not in streams:
                     streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
-                candidate = next(streams[name, family], None)
+                try:
+                    candidate = next(streams[name, family], None)
+                except Reject as cause:
+                    # A refusal while the stream is still producing candidates is that
+                    # candidate's rejection. It must not abort the draw.
+                    rejected: Data = {
+                        "row": row,
+                        "ordinal": n,
+                        "attempt": attempt,
+                        "pool": family,
+                    }
+                    if tier:
+                        rejected["tier"] = tier
+                    log(rejected | {"decision": "rejected", "reason": str(cause)})
+                    streams[name, family] = iter(())
+                    continue
                 if candidate is None:
                     replacement = next(queue, None)
                     if replacement is None:
@@ -217,10 +245,15 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         source.check(candidate.url)
                         event["source_url"] = candidate.url
                         rng = _rng(seed, name, n, attempt, "capture")
+                        chosen = tier_for(row, tier)
+                        if row == "W3" and family == "missing":
+                            candidate = Candidate(
+                                candidate.url, candidate.kind, candidate.label, "missing"
+                            )
                         try:
                             url, evidence = (
-                                source.capture(row, n, candidate, rng, tier=tier)
-                                if tier
+                                source.capture(row, n, candidate, rng, tier=chosen)
+                                if chosen
                                 else source.capture(row, n, candidate, rng)
                             )
                         except DownloadFailed as failure:
@@ -236,8 +269,19 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                             raise Reject("page used by a prior benchmark")
                         if key(url) in seen:
                             raise Reject("duplicate draw")
-                        if row == "C2" and urlsplit(url).hostname in hosts:
+                        if (
+                            row in {"C2", "W3"}
+                            and family in {"mixed", "missing"}
+                            and (urlsplit(url).hostname in hosts)
+                        ):
                             raise Reject("duplicate control host")
+                        if row == "T1":
+                            evidence = bind_name(evidence, candidate)
+                            named = document_name(evidence, candidate)
+                            names = getattr(source, "frame_names", None)
+                            frame = list(names(url)) if names is not None else []
+                            if not name_is_unique(named, frame):
+                                raise Reject("document name is not unique")
                         event["qualified"] = True
                         task = _prepare(source, prepare, seed, name, event, url, evidence)
                         source.kept(task)
@@ -259,12 +303,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         | {"decision": "kept", "reason": "verified and screened", "task": task}
                     )
                 seen.add(key(task["url"]))
-                if row == "C2":
+                if row == "C2" or (row == "W3" and family == "missing"):
                     hosts.add(urlsplit(task["url"]).hostname)
                 result.append(task)
                 break
             else:
-                raise PoolError("draw attempt limit exceeded")
+                raise PoolError(f"{row} attempt limit exceeded")
     if next(history, None) is not None:
         raise ValueError("draw journal has extra records")
     return result
@@ -275,7 +319,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--seed",
         required=True,
-        help=f"pilot, {HARD_PILOT_SEED} or the last 16 lowercase block hash digits",
+        help=f"pilot, {HARD_PILOT_SEED}, {B3_PILOT_SEED} or the last 16 block-hash digits",
     )
     p.add_argument(
         "--as-of", required=True, help="ISO 8601 block time or pilot draw time with UTC offset"
@@ -294,9 +338,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--block-a-80", action="store_true", help="predeclared size cut before scoring")
     p.add_argument(
         "--design",
-        choices=["full", "hard"],
+        choices=["full", "hard", "b3"],
         default="full",
-        help="full: benchmark 1's rows; hard: hard and very hard strata of B1-B7",
+        help="full: benchmark 1; hard: benchmark 2; b3: benchmark 3",
     )
     p.add_argument(
         "--exclude-tasks",
@@ -308,10 +352,21 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> LiveSource:
+    source = LiveSource.open(
+        private, instant, private_evals=args.private_evals, no_manual=args.no_manual
+    )
+    if args.design == "b3":
+        # Shop and refusing pages are read from the capbench window, not from the driven browser.
+        source.page_view = capture_page
+    return source
+
+
 def main() -> None:
     p = _parser()
     args = p.parse_args()
-    if args.seed not in {"pilot", HARD_PILOT_SEED} and not re.fullmatch("[0-9a-f]{16}", args.seed):
+    pilots = {"pilot", HARD_PILOT_SEED, B3_PILOT_SEED}
+    if args.seed not in pilots and not re.fullmatch("[0-9a-f]{16}", args.seed):
         p.error("invalid seed")
     # A block hash begins with zeroes at current difficulty; its last digits carry the entropy.
     if args.seed == "0" * 16:
@@ -319,7 +374,7 @@ def main() -> None:
     instant = datetime.fromisoformat(args.as_of)
     if instant.tzinfo is None:
         p.error("as-of needs a UTC offset")
-    if args.seed in {"pilot", HARD_PILOT_SEED} and args.block_a_80:
+    if args.seed in pilots and args.block_a_80:
         p.error("pilot size is fixed")
     private = external(args.private)
     if (private / "trial.json").exists():
@@ -330,9 +385,7 @@ def main() -> None:
         p.error(str(error))
     excluded = prior_pages(args.exclude_tasks)
 
-    source = LiveSource.open(
-        private, instant, private_evals=args.private_evals, no_manual=args.no_manual
-    )
+    source = _open_source(args, private, instant)
     meta: Data = {"seed": args.seed, "time": instant.isoformat(), "plan": plan}
     # Only a hard draw or an exclusion adds keys, so a benchmark 1 manifest is unchanged.
     if args.design != "full":
@@ -365,6 +418,16 @@ def main() -> None:
         pauses=DownloadPauses(private / "draw-pauses.jsonl"),
         excluded=excluded,
     )
+    _publish(args, tasks, prior, plan, source)
+
+
+def _publish(
+    args: argparse.Namespace,
+    tasks: list[Data],
+    prior: list[Data],
+    plan: Plan,
+    source: Source,
+) -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     entries = [{k: v for k, v in e.items() if k != "task"} for e in prior]
     for fname, records in (("tasks.jsonl", tasks), ("draw.jsonl", entries)):
@@ -389,6 +452,12 @@ def main() -> None:
     }
     if args.no_manual or unavailable:
         summary["manual_unavailable_by_row"] = {name: unavailable[name] for name in plan}
+    report = getattr(source, "shop_report", None)
+    if report:
+        summary["shop_strata"] = dict(report)
+    freeze = getattr(source, "freeze", None)
+    if freeze is not None and freeze.record():
+        summary["inputs"] = freeze.record()
     print(json.dumps(summary, sort_keys=True))
 
 
