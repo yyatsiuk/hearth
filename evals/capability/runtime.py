@@ -10,8 +10,9 @@ import time
 from pathlib import Path
 
 from evals.capability import grok, telemetry
+from evals.capability.b3_telemetry import claude_extra, require_auto
 from evals.capability.client_lifetime import guarded
-from evals.capability.commands import CC, CX, Pins, command, server, settings
+from evals.capability.commands import B3_ARMS, CC, CX, Pins, command, server, settings
 from evals.capability.invalid import InvalidRun, check_vendor, client_failure
 from evals.capability.inventory import (
     MANIFEST,
@@ -35,6 +36,7 @@ from evals.capability.steps import REQUEST_CAP, request_steps
 
 NO_TOOLS_PREFIX = "Use no tools.\n"
 WALL_SECONDS = 300  # The protocol's wall budget for every arm's run.
+DOCKER_ARMS = frozenset(arm for arm in B3_ARMS if arm.startswith("cc_"))
 
 
 def guarded_cwd(cwd: Path) -> None:
@@ -46,7 +48,7 @@ def env_for(s: Session, arm: str) -> dict[str, str]:
     env = dict(s.env)
     if arm.startswith("cx"):
         env["CODEX_ROLLOUT_TRACE_ROOT"] = str(s.root / "trace")
-    if arm == "cc_shell":
+    if arm == "cc_shell" or arm in DOCKER_ARMS:
         endpoint = subprocess.check_output(
             ["docker", "context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}'],  # noqa: S607
             text=True,
@@ -80,7 +82,7 @@ def invoke(
     batch: Path | None = None,
 ) -> tuple[str, str, float, bool, int]:
     guarded_cwd(s.cwd)
-    shell = arm == "cc_shell"
+    shell = arm == "cc_shell" or arm in DOCKER_ARMS
     if shell:
         argv = [*argv[:2], "--cidfile", str(s.root / "cid"), *argv[2:]]
     env = env_for(s, arm)
@@ -284,7 +286,7 @@ def check_hearth(runtime: Path, hh: Path, s: Session, arm: str) -> Data | None:
 
 def check_client_evidence(arm: str, data: Data, cwd: Path, pins: Pins) -> str | None:
     codex = arm.startswith("cx")
-    expected_cwd = "/work" if arm == "cc_shell" else str(cwd)
+    expected_cwd = "/work" if arm == "cc_shell" or arm in DOCKER_ARMS else str(cwd)
     actual_cwd = data.pop("cwd", None)
     if actual_cwd != expected_cwd and (actual_cwd is not None or "catalog" in data):
         raise InvalidRun("cwd", "client initialization reports a different working directory")
@@ -292,6 +294,13 @@ def check_client_evidence(arm: str, data: Data, cwd: Path, pins: Pins) -> str | 
         return None  # An initialized Codex client may fail before its first inference.
     if codex and data.get("effort") != pins.effort:
         raise InvalidRun("effort", "Codex inference effort differs from its pin")
+    if arm not in json.loads(MANIFEST.read_bytes()):
+        # Benchmark 3 arms are pinned by their command, not by benchmark 1's inventory.
+        data.pop("init_context", None)
+        expected_model = pins.model if arm.startswith(("cx", "gk")) else SONNET
+        if data.get("model") != expected_model:
+            raise InvalidRun("model", "agent model differs from its pin")
+        return None
     try:
         assert_catalog(
             arm,
@@ -312,12 +321,19 @@ def check_credentials(s: Session, text: str) -> None:
 
 
 def measure(arm: str, runtime: Path, hh: Path, pins: Pins, prompt: str, path: Path) -> Data:
-    vendor = "docker" if arm == "cc_shell" else "gpt" if arm.startswith("cx") else "claude"
+    vendor = (
+        "docker"
+        if arm == "cc_shell" or arm in DOCKER_ARMS
+        else "gpt"
+        if arm.startswith("cx")
+        else "claude"
+    )
     with session(vendor) as s:
         argv = command(arm, runtime, hh, pins, prompt)
-        if (arm.startswith("cc_") and arm != "cc_shell" and argv[0] != str(CLAUDE)) or (
-            vendor == "gpt" and argv[0] != str(CODEX)
-        ):
+        host_claude = arm.startswith("cc_") and arm not in DOCKER_ARMS and arm != "cc_shell"
+        if (host_claude and argv[0] != str(CLAUDE)) or (vendor == "gpt" and argv[0] != str(CODEX)):
+            raise InvalidRun("executable", "wrong executable")
+        if (arm == "cc_shell" or arm in DOCKER_ARMS) and argv[0] != "docker":
             raise InvalidRun("executable", "wrong executable")
         if arm == "cx_hearth" and (failure := check_hearth(runtime, hh, s, arm)):
             return failure
@@ -356,6 +372,9 @@ def measure(arm: str, runtime: Path, hh: Path, pins: Pins, prompt: str, path: Pa
             budget |= (data["turns"] or 0) > REQUEST_CAP
         else:
             data = telemetry.claude(events, hearth_arm=arm == "cc_hearth")
+            if arm in DOCKER_ARMS:
+                require_auto(events)
+                data.update(claude_extra(events, prompt))
         startup_tag = check_client_evidence(arm, data, s.cwd, pins)
         if malformed or data["call_failed"]:
             tag = tag or "unclassified"
