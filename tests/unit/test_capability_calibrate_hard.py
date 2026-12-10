@@ -118,3 +118,23 @@ def test_distribution_uses_nearest_rank() -> None:
     assert (result["p10"], result["p50"], result["p90"], result["max"]) == (1, 5, 9, 10)
     assert result["at_least"] == {"5": 6}
     assert calibrate_hard.distribution([]) == {"n": 0}
+
+
+def test_csv_rows_count_bare_carriage_returns_and_skip_unreadable_files(tmp_path: Path) -> None:
+    # Real CSVs ended lines with a bare \r, which csv.reader refuses unless the stream keeps
+    # newlines untranslated; an oversized field stays unreadable and is counted, not raised.
+    bodies = {
+        "https://tables.example/carriage.csv": "id,city\r"
+        + "".join(f"r{i},t{i}\r" for i in range(60)),
+        "https://tables.example/plain.csv": "id,city\n"
+        + "".join(f"r{i},t{i}\n" for i in range(70)),
+        "https://tables.example/huge.csv": "id,note\n1," + "x" * 200_000 + "\n",
+    }
+    for url, body in bodies.items():
+        write(tmp_path / "http" / key(url), body.encode())
+        write(tmp_path / "http" / f"{key(url)}.json", b'[200, {}, "2030-01-01T00:00:00"]')
+    families = {key(url): ("B3", "csv") for url in bodies}
+    data = calibrate_hard.data_files(tmp_path, families)
+    assert (data["csv_data_rows"]["n"], data["csv_data_rows"]["min"]) == (2, 60)
+    assert data["csv_data_rows"]["max"] == 70
+    assert (data["csv_unreadable"], data["xlsx_unreadable"]) == (1, 0)

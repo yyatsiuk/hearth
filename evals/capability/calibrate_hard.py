@@ -151,7 +151,7 @@ def _cached(root: Path, key: str) -> bytes | None:
 
 def data_files(root: Path, families: dict[str, tuple[str, str]]) -> Data:
     sheets, later, rows = [], [], []
-    unreadable = 0
+    unreadable = {"xlsx": 0, "csv": 0}
     for key, (row, family) in sorted(families.items()):
         blob = _cached(root, key) if row == "B3" and family in {"csv", "xlsx"} else None
         if blob is None:
@@ -160,17 +160,24 @@ def data_files(root: Path, families: dict[str, tuple[str, str]]) -> Data:
             try:
                 states = capture_hard.sheets(blob)
             except Reject:
-                unreadable += 1
+                unreadable["xlsx"] += 1
                 continue
             sheets.append(sum(state == "visible" for _, state in states))
             later.append(sum(state == "visible" for _, state in states[1:]))
         else:
             text = blob.decode("utf-8", errors="replace")
-            rows.append(sum(1 for record in csv.reader(io.StringIO(text)) if record) - 1)
+            try:
+                rows.append(
+                    sum(1 for record in csv.reader(io.StringIO(text, newline="")) if record) - 1
+                )
+            except csv.Error:
+                # An oversized field, for one; a bare \r line end is read since newline="".
+                unreadable["csv"] += 1
     return {
         "xlsx_visible_sheets": distribution(sheets, (2,)),
         "xlsx_later_visible_sheets": distribution(later, (1,)),
-        "xlsx_unreadable": unreadable,
+        "xlsx_unreadable": unreadable["xlsx"],
+        "csv_unreadable": unreadable["csv"],
         "csv_data_rows": distribution(
             rows, (50, qualify_extreme.CSV_MIN_ROWS, qualify_extreme.CSV_SKIPPED_ROWS + 1)
         ),
