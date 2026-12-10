@@ -33,7 +33,7 @@ CSV_MIN_ROWS = 5_000
 CSV_SKIPPED_ROWS = 5_000
 TABLE_MIN_ROWS = 50  # the hard rule's floor, applied to each later sheet
 # B4: the fewest visible characters, and the trailing share of them the fact comes from.
-LONG_PAGE_MIN_CHARS = 500_000
+LONG_PAGE_MIN_CHARS = 200_000
 LONG_PAGE_TAIL = 1 / 3
 # B5: the fewest visible characters, and where the code block's single text match may start.
 CODE_PAGE_MIN_CHARS = 60_000
