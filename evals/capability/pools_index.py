@@ -229,7 +229,7 @@ class Index:
                     f"{WIKIPEDIA_API}?{urlencode(query)}", expect_json=True, agent=WIKIPEDIA_AGENT
                 )
                 data = page.json() if page.status == 200 else {}
-                if "query" not in data or "error" in data:
+                if "query" not in data:  # an error reply carries "error" instead
                     raise PoolError("Wikipedia's long-page list failed; retry with the same seed")
             for item in data["query"]["querypage"]["results"]:
                 if item.get("ns") == 0:
