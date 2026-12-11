@@ -246,9 +246,11 @@ def test_a_sitemap_that_answers_a_server_error_is_skipped() -> None:
     assert "https://alpha.example/products/a" in pages
 
 
-def test_a_transfer_failure_still_pauses_the_draw() -> None:
+def test_a_retailer_whose_sitemaps_stall_falls_back_to_its_category_page() -> None:
+    # Pilot 2026-12-10: rei.com sent no byte for 45 s to robots.txt and both sitemap URLs, on
+    # every retry, so the draw paused every three minutes with no end.
     def fetch(url: str) -> str:
         raise DownloadFailed("HTTP transfer failed; pause and retry with the same seed")
 
-    with pytest.raises(DownloadFailed):
-        retailer_pages(fetch, "alpha.example", None)
+    links = [f"https://alpha.example/products/{name}" for name in "abcd"]
+    assert retailer_pages(fetch, "alpha.example", lambda _host: links) == sorted(links)

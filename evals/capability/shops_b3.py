@@ -306,15 +306,14 @@ def retailer_pages(
 
 
 def _fetched(fetch: Fetch, url: str) -> str:
-    """One sitemap or robots.txt. A server error skips this URL like a refusal does: retrying
-    a broken sitemap paused the pilot draw every three minutes (2026-12-10). A transfer
-    failure still pauses the draw."""
+    """One sitemap or robots.txt. A server error or a stalled transfer skips this URL like a
+    refusal does, so the retailer falls back to its category page. In the pilot draw
+    (2026-12-10) one sitemap answered HTTP 500 and rei.com sent no byte to any sitemap URL;
+    retrying either paused the draw every three minutes with no end."""
     try:
         return fetch(url)
     except DownloadFailed as failure:
-        if str(failure).startswith("HTTP 5"):
-            raise Reject("product sitemap refused") from failure
-        raise
+        raise Reject("product sitemap refused") from failure
 
 
 def _collected(fetch: Fetch, host: str) -> list[str]:
