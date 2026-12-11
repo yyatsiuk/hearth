@@ -628,11 +628,9 @@ class Index:
             hits = scanned_candidates(self, rng, on_order=self.on_archive)
             yield from (Candidate(hit.url, hit.kind, hit.label) for hit in hits)
             return
-        if family == "nist":
-            yield from self.government(family, rng)
-            return
-        if family == "nist-sp":
-            yield from self.government("nist", rng, NIST_SPECIAL_PUBLICATIONS)
+        if family in {"nist", "nist-sp"}:
+            series = NIST_SPECIAL_PUBLICATIONS if family == "nist-sp" else None
+            yield from self.government("nist", rng, series)
             return
         if family == "osti":
             yield from self.osti(rng)
