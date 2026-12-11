@@ -7,7 +7,7 @@ import random
 from urllib.parse import urlsplit
 
 import pytest
-from evals.capability.network import PoolError, Reject
+from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.shops_b3 import (
     BILLIONS_CSV,
     PageView,
@@ -228,3 +228,27 @@ def test_a_rejected_page_draws_the_next_url_from_that_retailer() -> None:
 def test_shop_hosts_match_without_www() -> None:
     text = 'hosts = ["www.alpha.example", "beta.example"]\n'
     assert shop_hosts(text) == frozenset({"alpha.example", "beta.example"})
+
+
+def test_a_sitemap_that_answers_a_server_error_is_skipped() -> None:
+    # Pilot 2026-12-10: one retailer's sitemap answered HTTP 500 on every retry, and the draw
+    # paused every three minutes instead of trying the retailer's other sitemaps.
+    def fetch(url: str) -> str:
+        if url.endswith("/sitemap.xml"):
+            raise DownloadFailed("HTTP 500; pause and retry with the same seed")
+        if url.endswith("/robots.txt"):
+            return "Sitemap: https://alpha.example/products.xml"
+        if url.endswith("/products.xml"):
+            return SITEMAP
+        raise Reject("product sitemap refused")
+
+    pages = retailer_pages(fetch, "alpha.example", None)
+    assert "https://alpha.example/products/a" in pages
+
+
+def test_a_transfer_failure_still_pauses_the_draw() -> None:
+    def fetch(url: str) -> str:
+        raise DownloadFailed("HTTP transfer failed; pause and retry with the same seed")
+
+    with pytest.raises(DownloadFailed):
+        retailer_pages(fetch, "alpha.example", None)

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from xml.etree.ElementTree import ParseError
 
 from defusedxml.ElementTree import fromstring
-from evals.capability.network import PoolError, Reject
+from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.pools_index import Candidate
 
 BILLIONS_CSV = (
@@ -305,10 +305,22 @@ def retailer_pages(
     return sorted(set(found))
 
 
+def _fetched(fetch: Fetch, url: str) -> str:
+    """One sitemap or robots.txt. A server error skips this URL like a refusal does: retrying
+    a broken sitemap paused the pilot draw every three minutes (2026-12-10). A transfer
+    failure still pauses the draw."""
+    try:
+        return fetch(url)
+    except DownloadFailed as failure:
+        if str(failure).startswith("HTTP 5"):
+            raise Reject("product sitemap refused") from failure
+        raise
+
+
 def _collected(fetch: Fetch, host: str) -> list[str]:
     seeds = [f"https://{host}/sitemap.xml", f"https://{host}/sitemap.xml.gz"]
     with contextlib.suppress(Reject):
-        seeds.extend(robots_sitemaps(fetch(f"https://{host}/robots.txt")))
+        seeds.extend(robots_sitemaps(_fetched(fetch, f"https://{host}/robots.txt")))
     pages: list[str] = []
     seen: set[str] = set()
     pending = list(dict.fromkeys(seeds))
@@ -319,7 +331,7 @@ def _collected(fetch: Fetch, host: str) -> list[str]:
             continue
         seen.add(url)
         try:
-            xml = fetch(url)
+            xml = _fetched(fetch, url)
             pages.extend(product_urls(xml))
             children = child_sitemaps(xml) if depth[url] == 0 else []
         except Reject:
