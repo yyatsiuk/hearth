@@ -13,13 +13,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from evals.capability.network import Reject
+from evals.capability.network import PoolError, Reject
 from evals.capability.shops_b3 import PageView, SpecRow
 
 Runner = Callable[[str], str]
 
 _PROFILE = "capbench-gold"
-_RETRY = frozenset({"wrong tab", "no window", "wrong profile", "bench window did not answer"})
+# A missing or wrong window says nothing about the page, so it stops the draw instead of
+# rejecting the candidate: a resumed draw replays every rejection (pilot 2026-12-10).
+_WINDOW = frozenset({"no window", "wrong profile", "bench window did not answer"})
+_RETRY = _WINDOW | {"wrong tab"}
 
 # The price is the structured offer only. A banner amount is not the item price.
 _JS = r"""
@@ -148,7 +151,7 @@ def capture_page(url: str) -> PageView:
 
 
 def read_page(url: str, run: Runner) -> PageView:
-    """Read twice at most. A wrong tab or a failed read rejects the candidate."""
+    """Read twice at most. A wrong tab rejects the candidate; a window problem stops the draw."""
     reason = "bench window did not answer"
     for _attempt in range(2):
         try:
@@ -157,7 +160,34 @@ def read_page(url: str, run: Runner) -> PageView:
             reason = str(error)
             if reason not in _RETRY:
                 raise
+    if reason in _WINDOW and not _window_answers(run):
+        raise PoolError(f"{_PROFILE} window: {reason}; open it and resume the same draw")
     raise Reject(reason)
+
+
+def _window_answers(run: Runner) -> bool:
+    """The gold window answers a check that opens no page, so a failed read was the page's."""
+    try:
+        data = json.loads(run(window_check()))
+    except (Reject, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and data.get("window") == "ok"
+
+
+def window_check() -> str:
+    """The profile check from applescript(), without opening a tab."""
+    return (
+        'tell application "Google Chrome"\n'
+        'if (count of windows) is 0 then return "{\\"error\\":\\"no window\\"}"\n'
+        "end tell\n"
+        'tell application "System Events" to tell process "Google Chrome"\n'
+        'set marked to name of (menu items of menu 1 of menu bar item "Profiles" '
+        'of menu bar 1 whose value of attribute "AXMenuItemMarkChar" is "✓")\n'
+        "end tell\n"
+        f'if marked does not contain "{_PROFILE}" then '
+        'return "{\\"error\\":\\"wrong profile\\"}"\n'
+        'return "{\\"window\\":\\"ok\\"}"\n'
+    )
 
 
 def _read_once(url: str, run: Runner) -> PageView:

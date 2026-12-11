@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from evals.capability.capture_bench import accepted, applescript, bracket, read_page
-from evals.capability.network import Reject
+from evals.capability.network import PoolError, Reject
 from evals.capability.shops_b3 import PageView, SpecRow
 
 
@@ -69,3 +69,25 @@ def test_the_script_checks_the_gold_profile_and_opens_the_tab() -> None:
 def test_the_same_price_is_not_volatile() -> None:
     marked = bracket(_view("40.00"), _view("40.00"))
     assert not marked.volatile
+
+
+@pytest.mark.parametrize(
+    "reply",
+    ['{"error":"no window"}', '{"error":"wrong profile"}', "not json"],
+)
+def test_a_missing_gold_window_stops_the_draw_instead_of_rejecting(reply: str) -> None:
+    # Pilot 2026-12-10: with no capbench-gold window, all 200 W1 attempts were logged as
+    # rejected candidates. A resumed draw replays those rejections, so the row could never fill.
+    with pytest.raises(PoolError, match="capbench-gold"):
+        read_page("https://shop.example/item", lambda _script: reply)
+
+
+def test_a_page_that_hangs_a_live_window_is_rejected_not_stopped() -> None:
+    # The window answers the check script, so the failed read belongs to this page.
+    def run(script: str) -> str:
+        if "make new tab" in script:
+            return "not json"
+        return '{"window":"ok"}'
+
+    with pytest.raises(Reject, match="bench window did not answer"):
+        read_page("https://shop.example/item", run)
