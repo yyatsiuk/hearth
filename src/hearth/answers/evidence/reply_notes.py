@@ -11,13 +11,52 @@ from hearth.answers.passages.blocks import blocks, without_captions
 from hearth.answers.passages.literal import absent_terms, asked_terms
 from hearth.answers.passages.ranking import lexical_matcher
 from hearth.answers.passages.scripts import missing_script_terms
+from hearth.engine.detect.checks import unlock_command
 from hearth.models import Document, SearchResponse
 from hearth.output.reply_text import _delimiters
 from hearth.search.result_copies import page_key
-from hearth.tools.caller import words
+from hearth.tools.caller import unlock_step, words
+
+
+def behind_check(doc: Document) -> bool:
+    """An unread page whose reader named the unlock step (engine/detect/checks.py)."""
+    return not doc.ok and doc.block is not None and "`hearth unlock " in doc.block.suggestion
+
+
+def unlock_note(response: SearchResponse, docs: Sequence[Document]) -> str:
+    """The step that reads an unread page behind a check a person can pass.
+
+    2026-12-10: evidence showed such pages only as `unread: [2] … blocked`, with no step,
+    while scrape named the unlock tool. One window opens at a time, so one page is named.
+    """
+    locked = [
+        (i, result.url)
+        for i, (result, doc) in enumerate(zip(response.results, docs, strict=False), 1)
+        if behind_check(doc)
+    ]
+    if not locked:
+        return ""
+    (first, url), rest = locked[0], locked[1:]
+    run = words("ask the user to run", "run")
+    note = unlock_step(f"[{first}] has a check a person can pass: {run} `{unlock_command(url)}`.")
+    if rest:
+        note += " Also behind checks: " + ", ".join(f"[{i}]" for i, _ in rest) + "."
+    return note
 
 
 def _advice(
+    response: SearchResponse,
+    docs: Sequence[Document],
+    question: str,
+    items: Sequence[Source],
+    index_results: bool,
+) -> str:
+    # The page-specific step leads: a generic follow-up after it may be replaced.
+    step = _next_step(response, docs, question, items, index_results)
+    return " ".join(filter(None, (unlock_note(response, docs), step)))
+
+
+def _next_step(
     response: SearchResponse,
     docs: Sequence[Document],
     question: str,

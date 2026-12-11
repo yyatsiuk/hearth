@@ -606,7 +606,9 @@ An error screen drawn by scripts over a 2xx page is answered from the served HTM
 (`engine/direct/served_html.py`). Blocks and a site's own 404 cache 10 minutes. A passable check
 names `unlock(url="<url>")` on an MCP connection that lists the tool, and `hearth unlock
 '<url>'` elsewhere (the advice is stored once and spelled for the caller,
-`tools/caller.py`). The cache key holds a hash of the reader's source.
+`tools/caller.py`). An evidence reply's advice line names that step for the first unread
+result behind such a check and lists the others; a page the call named gets the step instead
+of a scrape retry, which would meet the check again. The cache key holds a hash of the reader's source.
 
 ## 6. Adapters
 
