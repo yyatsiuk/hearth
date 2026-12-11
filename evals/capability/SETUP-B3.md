@@ -39,3 +39,15 @@ In the same `capbench` profile, install the Playwright MCP browser extension tha
 `~/.hearth-bench/capability/b3/playwright-extension-token`, one line, mode `0600`.
 Point `CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE` at that file. The token is read at
 run time and is not an argument and not a log line.
+
+## Gold capture permissions
+
+Gold capture drives the `capbench-gold` window with AppleScript (see CAPTURE-B3.md).
+
+1. In the `capbench-gold` profile, choose View → Developer → Allow JavaScript from Apple
+   Events.
+2. In System Settings → Privacy & Security → Accessibility, allow the app that runs the
+   draw: the terminal, or the Claude app when an agent runs it. The capture reads Chrome's
+   Profiles menu through System Events to confirm the front window is `capbench-gold`.
+   Without this, macOS answers "osascript is not allowed assistive access" (-1719) and the
+   draw stops at the first W row with a `capbench-gold window` error.
