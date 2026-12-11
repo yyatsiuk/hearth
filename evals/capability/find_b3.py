@@ -9,7 +9,15 @@ from evals.capability.pools_index import Candidate
 from pypdf import PdfReader
 
 # The candidate kind each T1 frame yields, and the very hard row whose dial it keeps.
-_KIND = {"pdf": "B2", "csv": "B3", "xlsx": "B3", "page": "B4", "video": "B7"}
+# A NIST candidate is the publication's record page; the draw resolves it to the PDF.
+_KIND = {
+    "pdf": "B2",
+    "nist-detail": "B2",
+    "csv": "B3",
+    "xlsx": "B3",
+    "page": "B4",
+    "video": "B7",
+}
 
 
 @dataclass(frozen=True)
