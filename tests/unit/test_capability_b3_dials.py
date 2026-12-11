@@ -1,4 +1,4 @@
-from evals.capability import qualify_extreme
+from evals.capability import network, qualify_extreme
 from evals.capability.network import Rules, plain_interval
 
 
@@ -13,3 +13,13 @@ def test_github_searches_stay_under_the_unauthenticated_minute_limit() -> None:
     # The R7 frame partitions its search, so back-to-back pages must stay under that rate.
     # Other clients on the same address share the limit (2 of 10 were in use on 2026-12-10).
     assert 60 / plain_interval("api.github.com", Rules.read(())) <= 8
+
+
+def test_a_slow_but_steady_file_download_finishes() -> None:
+    # Pilot 2026-12-10: a 7,467,700-byte NIST PDF arrived at 78,616 bytes a second (95 s). With a
+    # 45 s cap every long NIST PDF failed, the very files the 100-page dial looks for.
+    seconds = 7_467_700 / 78_616
+    assert 2 * seconds <= network.MAX_TRANSFER_S
+    assert network.MIN_SPEED_BPS < 78_616
+    # A stalled transfer still fails quickly.
+    assert network.STALL_S <= 45
