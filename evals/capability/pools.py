@@ -76,7 +76,18 @@ NOT_PUBLIC = frozenset({401, 403, 451})
 CANDIDATE_429 = "answered HTTP 429; pause and retry with the same seed"
 # Families whose index records carry the document name T1 compares.
 _NAMED_FAMILIES = frozenset(
-    {"nist", "osti", "scotus", "csv", "xlsx", "wikipedia", "video-long", "video", "video-730"}
+    {
+        "nist",
+        "nist-sp",
+        "osti",
+        "scotus",
+        "csv",
+        "xlsx",
+        "wikipedia",
+        "video-long",
+        "video",
+        "video-730",
+    }
 )
 
 

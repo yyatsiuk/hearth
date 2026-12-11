@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from evals.capability.network import Network, Page, Rules
-from evals.capability.pools_index import Index
+from evals.capability.pools_index import NIST_SPECIAL_PUBLICATIONS, Index
 
 BASE = "https://www.nist.gov/publications/search"
 
@@ -63,3 +63,33 @@ def test_a_listing_without_a_results_line_is_still_walked(tmp_path: Path) -> Non
     found = {c.url for c in index.government("nist", random.Random(2))}
     assert len(found) == 60
     assert index.requested[:4] == [0, 1, 2, 3]
+
+
+class SeriesNist(FakeNist):
+    """Also records the series filter each request carried."""
+
+    def __init__(self, root: Path, total: int, size: int) -> None:
+        super().__init__(root, total, size)
+        self.series: list[list[str]] = []
+
+    def source(self, url: str) -> Page:
+        self.series.append(parse_qs(urlsplit(url).query).get("ps", []))
+        return super().source(url)
+
+
+def test_the_special_publication_frame_filters_every_request_to_that_series(
+    tmp_path: Path,
+) -> None:
+    # Pilot 2026-12-10: 20% of Special Publications had 100+ pages against about 3% of the
+    # whole publication search, which is mostly journal articles.
+    index = SeriesNist(tmp_path, total=101, size=25)
+    found = list(index.stream("nist-sp", random.Random(2)))
+    assert len({c.url for c in found}) == 101
+    assert {c.kind for c in found} == {"nist-detail"}
+    assert index.series and all(ps == [NIST_SPECIAL_PUBLICATIONS] for ps in index.series)
+
+
+def test_the_benchmark_two_frame_keeps_the_whole_search(tmp_path: Path) -> None:
+    index = SeriesNist(tmp_path, total=101, size=25)
+    list(index.stream("nist", random.Random(2)))
+    assert index.series and all(ps == [] for ps in index.series)

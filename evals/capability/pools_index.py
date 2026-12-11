@@ -96,6 +96,12 @@ def osti_records(page: Page) -> list[Any]:
 DISPLAYED = re.compile(r"Displaying\s+([\d,]+)\s*-\s*([\d,]+)\s+of\s+([\d,]+)")
 
 
+# Benchmark 3's NIST frame is the Special Publication series (the search's ps filter). On
+# 2026-12-10, 4 of 20 Special Publications had 100+ pages against about 2 of 73 records from
+# the whole search, which is mostly journal articles; benchmark 2 keeps the whole search.
+NIST_SPECIAL_PUBLICATIONS = "8681"
+
+
 def displayed_last_page(page: Page) -> int | None:
     """The last zero-based page number implied by a "Displaying 1 - 25 of N" results line."""
     found = DISPLAYED.search(" ".join(html.fromstring(page.body).itertext()))
@@ -478,11 +484,15 @@ class Index:
             ]
         raise ValueError("unknown index")
 
-    def government(self, kind: str, rng: random.Random) -> Iterator[Candidate]:
+    def government(
+        self, kind: str, rng: random.Random, series: str | None = None
+    ) -> Iterator[Candidate]:
+        """NIST's publication search, or one publication series of it (its ps filter)."""
         if kind != "nist":
             raise ValueError("unknown index")
         base = "https://www.nist.gov/publications/search"
-        first = self.source(base)
+        scope = {"ps": series} if series else {}
+        first = self.source(base + "?" + urlencode(scope) if scope else base)
         nav = links(first)
         has_pager = any("page" in parse_qs(urlsplit(u).query) for u, _ in nav)
         last = [
@@ -512,7 +522,11 @@ class Index:
         pages = list(range(max(last, default=0) + 1))
         rng.shuffle(pages)
         for number in pages:
-            page = first if number == 0 else self.source(base + "?" + urlencode({"page": number}))
+            page = (
+                first
+                if number == 0
+                else self.source(base + "?" + urlencode(scope | {"page": number}))
+            )
             rows = []
             for u, _ in links(page):
                 parts = urlsplit(u)
@@ -614,8 +628,9 @@ class Index:
             hits = scanned_candidates(self, rng, on_order=self.on_archive)
             yield from (Candidate(hit.url, hit.kind, hit.label) for hit in hits)
             return
-        if family == "nist":
-            yield from self.government(family, rng)
+        if family in {"nist", "nist-sp"}:
+            series = NIST_SPECIAL_PUBLICATIONS if family == "nist-sp" else None
+            yield from self.government("nist", rng, series)
             return
         if family == "osti":
             yield from self.osti(rng)

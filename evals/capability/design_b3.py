@@ -27,7 +27,7 @@ LABELS = {
 # T1 is drawn from the R2, R4, R5 and R8 frames. Thirty tasks do not divide by
 # four: the first two frames take eight and the last two take seven.
 _T1 = (
-    tuple(("nist", "osti", "scotus")[i % 3] for i in range(8))
+    tuple(("nist-sp", "osti", "scotus")[i % 3] for i in range(8))
     + tuple(("csv", "xlsx")[i % 2] for i in range(8))
     + ("wikipedia",) * 7
     + ("video-long",) * 7
@@ -35,7 +35,7 @@ _T1 = (
 
 B3 = {
     "R1": ("js",) * 30,
-    "R2": ("nist", "osti", "scotus") * 10,
+    "R2": ("nist-sp", "osti", "scotus") * 10,
     "R3": ("scanned",) * 20,
     "R4": ("csv", "xlsx") * 15,
     "R5": ("wikipedia",) * 30,
@@ -58,7 +58,7 @@ B3_PILOT = {
     "R6": ("docs",),
     "R7": ("github",),
     "R8": ("video-long",),
-    "T1": ("nist",),
+    "T1": ("nist-sp",),
     "W1": ("shop",),
     "W2": ("shared",),
     "W3": ("walled",),

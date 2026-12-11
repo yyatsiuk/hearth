@@ -29,7 +29,7 @@ Cuts, if the pilot projection does not fit the weekly allowance, are applied in 
 | Row | Capability | Source and dial | Tasks |
 |---|---|---|---:|
 | R1 | JavaScript pages | Benchmark 2 very hard, B1 frame: the plain HTML shares none of the rendered text's eight-word runs, and the rendered text has at least 1,000 characters. | 30 |
-| R2 | Long PDFs | Benchmark 2 very hard: NIST, OSTI.GOV and Supreme Court, ten apiece. 100+ pages, fact drawn from page 51 or later. | 30 |
+| R2 | Long PDFs | Benchmark 2 very hard: NIST, OSTI.GOV and Supreme Court, ten apiece. 100+ pages, fact drawn from page 51 or later. NIST is its Special Publication series, changed at the pilot from benchmark 2's whole publication search: 4 of 20 Special Publications had 100+ pages against about 2 of 73 search records, mostly journal articles. | 30 |
 | R3 | Scanned PDFs | Image-only PDFs from a public archive. Under 50 extractable characters a page. The archive that fills 20 tasks is fixed at the pilot (`r3_frame`). | 20 |
 | R4 | Data files | Benchmark 2 very hard: 15 CSV and 15 XLSX. A CSV row past the first 5,000, or a later visible XLSX sheet. | 30 |
 | R5 | Long pages | Wikipedia's longest articles: 200,000+ visible characters, fact in the last third. Changed at the pilot from benchmark 2's 500,000: none of 163 rendered articles from the frame reached it (longest 363,129); 33 reached 200,000. | 30 |
