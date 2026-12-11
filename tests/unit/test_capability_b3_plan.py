@@ -50,7 +50,8 @@ def test_b3_rows_sizes_and_labels() -> None:
 
 def test_reused_rows_keep_benchmark_2_very_hard_families() -> None:
     assert B3["R1"] == ("js",) * 30
-    assert B3["R2"] == ("nist", "osti", "scotus") * 10
+    # Except NIST, narrowed at the pilot to its Special Publication series (PROTOCOL-3, R2).
+    assert B3["R2"] == ("nist-sp", "osti", "scotus") * 10
     assert B3["R4"] == ("csv", "xlsx") * 15
     assert B3["R5"] == ("wikipedia",) * 30
     assert B3["R6"] == ("docs",) * 20
@@ -60,7 +61,7 @@ def test_reused_rows_keep_benchmark_2_very_hard_families() -> None:
     assert tier_for("R2", None) == "very hard" and tier_for("B2", None) is None
     # T1 takes the R2, R4, R5 and R8 frames, eight then eight then seven then seven.
     assert Counter(B3["T1"]) == {
-        "nist": 3,
+        "nist-sp": 3,
         "osti": 3,
         "scotus": 2,
         "csv": 4,
