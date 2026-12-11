@@ -21,5 +21,6 @@ def test_a_slow_but_steady_file_download_finishes() -> None:
     seconds = 7_467_700 / 78_616
     assert 2 * seconds <= network.MAX_TRANSFER_S
     assert network.MIN_SPEED_BPS < 78_616
-    # A stalled transfer still fails quickly.
-    assert network.STALL_S <= 45
+    # tsapps.nist.gov sent a PDF's first byte after 61 s, then all 1.3 MB in 11 s (2026-12-10).
+    # A stalled transfer still fails well inside the 300 s cap.
+    assert 2 * 61 <= network.STALL_S <= 180
