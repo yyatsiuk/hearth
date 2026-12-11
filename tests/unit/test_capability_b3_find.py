@@ -47,6 +47,9 @@ def test_uniqueness_is_the_frame_and_does_not_ask_a_search_engine() -> None:
 
 def test_each_source_keeps_its_very_hard_dial() -> None:
     assert dial_for("pdf") == "B2"
+    # The NIST frame yields record pages that the draw resolves to their PDF (pilot 2026-12-10:
+    # all 200 T1 attempts were rejected before this kind had a dial).
+    assert dial_for("nist-detail") == "B2"
     assert dial_for("csv") == "B3" and dial_for("xlsx") == "B3"
     assert dial_for("page") == "B4"
     assert dial_for("video") == "B7"
