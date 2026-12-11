@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.reply_notes import behind_check, unlock_note
 from hearth.answers.evidence.sources import receipt, usable
 from hearth.models import Document, SearchResponse
 from hearth.tools.reply import Reply
@@ -38,7 +39,10 @@ def named_reply(
 ) -> Reply:
     docs = usable(documents, named=True)
     urls = [r.url for r in response.results]
-    unread = [url for url, doc in zip(urls, docs, strict=True) if not doc.ok]
+    # A page behind a check is named with its unlock step; a plain retry meets the check again.
+    unread = [
+        url for url, doc in zip(urls, docs, strict=True) if not doc.ok and not behind_check(doc)
+    ]
     # Reserve space for a retry without allowing a long question to crowd out good readings.
     retry = _retries(unread, response.query, source, max_chars // 3) if unread else ""
     text = render(response, docs, response.query, max_chars - len(retry) - bool(retry), named=True)
@@ -49,6 +53,8 @@ def named_reply(
         if any(doc.ok for doc in docs)
         else "No passages from the named pages."
     )
-    status = reason + "\n" + receipt(response, docs)
-    retry = _retries(urls, response.query, source, max_chars - len(status) - 1)
-    return Reply(text=f"{status}\n{retry}", failed=True, tool_error=source == "mcp")
+    status = "\n".join(filter(None, (reason, receipt(response, docs), unlock_note(response, docs))))
+    others = [url for url, doc in zip(urls, docs, strict=True) if not behind_check(doc)]
+    retry = _retries(others, response.query, source, max_chars - len(status) - 1) if others else ""
+    text = "\n".join(filter(None, (status, retry)))
+    return Reply(text=text, failed=True, tool_error=source == "mcp")

@@ -531,7 +531,8 @@ place of the content. A puzzle screen appears as `blocked (verification_widget)`
 unlock is available and policy allows it, the reply says how to pass it.
 
 **From an agent.** An agent connected with the `unlock` tool (the default `core` set and
-`all`) is told to call it. hearth opens an ordinary Chrome window on the page and posts a
+`all`) is told to call it, by a `scrape` reply or, for one unread page, by an `evidence`
+reply's first line. hearth opens an ordinary Chrome window on the page and posts a
 notification with a sound; pass the check in that window. The agent's call waits about a
 minute and a half, then calls again while the window stays open, up to `unlock.timeout_s`
 (ten minutes by default). Once you have passed, the agent gets the page, and later reads of
