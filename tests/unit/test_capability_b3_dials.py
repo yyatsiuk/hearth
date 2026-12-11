@@ -19,7 +19,7 @@ def test_a_slow_but_steady_file_download_finishes() -> None:
     # Pilot 2026-12-10: a 7,467,700-byte NIST PDF arrived at 78,616 bytes a second (95 s). With a
     # 45 s cap every long NIST PDF failed, the very files the 100-page dial looks for.
     seconds = 7_467_700 / 78_616
-    assert network.MAX_TRANSFER_S >= 2 * seconds
+    assert 2 * seconds <= network.MAX_TRANSFER_S
     assert network.MIN_SPEED_BPS < 78_616
     # A stalled transfer still fails quickly.
     assert network.STALL_S <= 45
