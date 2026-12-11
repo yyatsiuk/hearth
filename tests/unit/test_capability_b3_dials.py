@@ -1,5 +1,7 @@
 from evals.capability import network, qualify_extreme
+from evals.capability.design_b3 import B3, B3_PILOT
 from evals.capability.network import Rules, plain_interval
+from evals.capability.sample import FULL, HARD
 
 
 def test_the_long_page_dial_is_the_value_fixed_at_the_pilot() -> None:
@@ -24,3 +26,12 @@ def test_a_slow_but_steady_file_download_finishes() -> None:
     # tsapps.nist.gov sent a PDF's first byte after 61 s, then all 1.3 MB in 11 s (2026-12-10).
     # A stalled transfer still fails well inside the 300 s cap.
     assert 2 * 61 <= network.STALL_S <= 180
+
+
+def test_benchmark_three_draws_nist_special_publications_and_benchmark_two_does_not() -> None:
+    for plan in (B3, B3_PILOT):
+        families = {f for row in ("R2", "T1") for f in plan[row]}
+        assert "nist" not in families
+    assert "nist-sp" in set(B3["R2"]) and "nist-sp" in set(B3["T1"])
+    for plan in (FULL, HARD):
+        assert all("nist-sp" not in families for families in plan.values())
