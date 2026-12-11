@@ -190,6 +190,12 @@ class Rules:
         return host
 
 
+# A slow server that keeps sending finishes; one that stalls fails fast. NIST served a
+# 7.5 MB PDF at 78 KB/s (95 s) on 2026-12-10, and the old 45 s cap failed every long one.
+MAX_TRANSFER_S = 300
+MIN_SPEED_BPS = 10_000
+STALL_S = 30
+
 # Documented API limits that are stricter than the default plain-HTTP floor. arXiv's API terms
 # ask for one request every three seconds; at two seconds the draw met HTTP 429 (2026-12-07).
 # GitHub allows 10 unauthenticated searches a minute per address, shared with other clients on
@@ -502,7 +508,11 @@ class Network:
                     "--resolve",
                     pin,
                     "--max-time",
-                    "45",
+                    str(MAX_TRANSFER_S),
+                    "--speed-limit",
+                    str(MIN_SPEED_BPS),
+                    "--speed-time",
+                    str(STALL_S),
                     *(["--max-filesize", str(limit)] if limit is not None else []),
                     "--compressed",
                     # A caller's own User-Agent header names the client instead.
@@ -524,7 +534,7 @@ class Network:
                 ],
                 capture_output=True,
                 input=data,
-                timeout=50,
+                timeout=MAX_TRANSFER_S + 10,
                 check=False,
             )
             if proc.returncode == 63:
