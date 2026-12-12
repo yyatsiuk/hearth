@@ -3,8 +3,9 @@
 The pinned agent binary runs directly, without the grok-build wrapper, which would install or
 update the agent. Each call gets a new home folder holding only a link to the owner's keychain,
 where the CLI keeps its login, and a copy of the CLI settings, so the owner's own skills and
-plugins stay out. The owner's Cursor user rules and Cursor's built-in skills still reach the model;
-none of them concerns web pages or grading. Each call also gets a new empty workspace, a minimal
+plugins stay out. Cursor's built-in skills still reach the model, and so do the owner's Cursor user
+rules unless he has emptied them; benchmark 3 empties them for every Grok call and b3_canary checks
+that none is visible. Each call also gets a new empty workspace, a minimal
 PATH, read-only ask mode (which refuses web search and fetch) and a pinned model. The reply counts
 only if the CLI reports the pinned model and the stream holds no tool call.
 """

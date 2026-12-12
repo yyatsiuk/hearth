@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from evals.capability import b3_canary
 from evals.capability.b3_codex import require_effort
 from evals.capability.b3_plan import BenchTask, arms_for, number_tasks, plan
 from evals.capability.b3_services import Service, arm_services
@@ -213,6 +214,7 @@ def main() -> None:
         return
     if args.snapshot is None or args.batch is None:
         raise SystemExit("a live run needs --snapshot and --batch")
+    b3_canary.guard(args.batch, tasks, args.pass_number, "before")
     for task in tasks:
         pause_between_runs()
         run_task(
@@ -227,6 +229,7 @@ def main() -> None:
                 args.local_state,
             )
         )
+    b3_canary.guard(args.batch, tasks, args.pass_number, "after")
 
 
 if __name__ == "__main__":
