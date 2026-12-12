@@ -243,13 +243,14 @@ class LiveSource:
     def _archive_order(self, order: list[int]) -> None:
         self.freeze.add("archive-order.json", json.dumps(order).encode())
 
-    def _shop_page(self, candidate: Candidate, url: str, rng: random.Random) -> Data:
+    def _shop_page(self, candidate: Candidate, url: str, rng: random.Random, recipe: Data) -> Data:
         if self.page_view is None:
             raise Reject("bench capture is not wired")
         view = self.page_view(url)
         if view.visitor_check:
             raise Reject("visitor check")
-        chosen = choose(view, rng)
+        chosen = choose(view, rng, label=recipe.get("spec_label"))
+        recipe["spec_label"] = chosen.label
         data: Data = {
             "blocks": [chosen.value],
             "question": chosen.question,
@@ -264,32 +265,58 @@ class LiveSource:
             data["price_unavailable"] = True
         return data
 
-    def _refusing(self, url: str, rng: random.Random, recipe: Data) -> Data:
-        try:
-            snap = self._automated(url)
-        except TooManyRequests:
-            # A 429 to the automated reader's first request is a refusal, not our quota.
-            snap = {"text": "", "status": 429, "url": url, "blocked": True}
-        blocked = bool(snap.get("blocked")) or automated_blocked(
-            str(snap.get("text") or ""), int(snap.get("status") or 200)
-        )
-        if not blocked:
-            raise Reject("not a visitor check")
+    def _refusing(self, url: str, rng: random.Random, recipe: Data, *, fresh: bool = False) -> Data:
+        # The transport tests admit a page at draw time. Recheck only the frozen gold.
+        if not fresh:
+            try:
+                snap = self._automated(url)
+            except TooManyRequests:
+                # A 429 to the automated reader's first request is a refusal, not our quota.
+                snap = {"text": "", "status": 429, "url": url, "blocked": True}
+            rendered = str(snap.get("text") or "")
+            status = int(snap.get("status", 200))
+            if not snap.get("blocked") and not automated_blocked(rendered, status):
+                raise Reject("not a visitor check")
         if self.page_view is None:
             raise Reject("bench capture is not wired")
         text = gold_text(self.page_view(url))
-        shown: Data = {"text": text, "plain": "", "title": "", "status": 200, "url": url}
-        return qualify.visible("W2", shown, rng, recipe) | {"page_types": ["visitor check"]}
+        data = qualify.visible("W2", {"text": text, "status": 200}, rng, recipe)
+        data["page_types"] = ["visitor check"]
+        if fresh:
+            return data
+        plain = snap.get("plain")
+        if not isinstance(plain, str):
+            raise DownloadFailed("missing plain HTTP comparison")
+        # As in R1, even one shared eight-word run reveals page text. Check short pages too.
+        whole = " ".join(text.casefold().split())
+        for reader, body in (("Chromium", rendered), ("plain HTTP", plain)):
+            if whole in " ".join(body.casefold().split()) or qualify.shared_runs(text, body)[0]:
+                raise Reject(f"{reader} shares page text", plain_status=snap.get("plain_status"))
+        outcomes = {
+            "chromium_status": status,
+            "chromium_chars": len(rendered),
+            "plain_status": snap.get("plain_status"),
+            "plain_chars": len(plain),
+        }
+        recipe.update(outcomes)
+        # The answer is chosen later. The writer's literal-answer check sees both full texts.
+        exclude = "\n".join(" ".join(s.split()) for s in (rendered, plain, snap.get("title", "")))
+        return data | outcomes | {"exclude": exclude}
 
     def _automated(self, url: str) -> Data:
-        if self.chromium is not None:
-            return self.chromium(url)
-        if importlib.util.find_spec("playwright") is None:
-            raise PoolError("W2 needs Playwright Chromium and this environment has none")
         try:
+            if self.chromium is not None:
+                return self.chromium(url)
+            if importlib.util.find_spec("playwright") is None:
+                raise PoolError("W2 needs Playwright Chromium and this environment has none")
             return capture.webpage(self.net, url)
-        except RenderFailed:
-            return {"text": "", "status": 0, "url": url, "blocked": True}
+        except QuotaError as error:
+            # curl runs before Chromium. Its 429 means we have no render to compare.
+            if self.chromium is None:
+                _pause_if_page(error)
+            raise
+        except RenderFailed as error:
+            raise DownloadFailed("Chromium render failed; retry with the same seed") from error
 
     def check(self, url: str) -> None:
         self.net.rules.check(url)
@@ -530,9 +557,9 @@ class LiveSource:
         if row == "W3":
             return self._wall(url, fresh)
         if row == "W1":
-            return self._shop_page(c, url, rng)
+            return self._shop_page(c, url, rng, recipe)
         if row == "W2":
-            return self._refusing(url, rng, recipe)
+            return self._refusing(url, rng, recipe, fresh=fresh)
         if recipe.get("manual_a"):
             return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":
@@ -840,6 +867,9 @@ class LiveSource:
         rec = json.loads((self.net.root / "recipes" / f"{ident}.json").read_text())
         if task["row"] != rec["row"] or task["url"] != rec["url"]:
             raise ValueError("frozen task and recipe disagree")
+        if rec["row"] == "W1" and "spec_label" not in rec["recipe"]:
+            # Older recipes kept the label only in the frozen task's locator.
+            rec["recipe"]["spec_label"] = task["locator"].removeprefix("spec ")
         self.check(rec["url"])
         with self.net.observing() as seen:
             data = self._evidence(
