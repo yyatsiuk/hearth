@@ -54,3 +54,5 @@ Gold capture drives the `capbench-gold` window with AppleScript (see CAPTURE-B3.
    brings Chrome forward.
    The draw stops with a `capbench-gold` error if the setting is off in `capbench-gold` or on
    in any other profile. No macOS Accessibility permission is needed.
+3. Start Chrome with `--disable-backgrounding-occluded-windows` (see CAPTURE-B3.md), so the
+   gold window reads while it is covered or the screen is locked.
