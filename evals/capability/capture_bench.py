@@ -185,6 +185,31 @@ _JS = r"""
       specs.push({label: label, value: rest});
     }
   }
+  // Plain "Label: value" list items under a Specifications heading (Academy, 2026-12-12).
+  function underSpecHeading(node) {
+    for (var up = 0; node && up < 5; up++, node = node.parentElement) {
+      var prev = node.previousElementSibling;
+      for (var back = 0; prev && back < 3; back++, prev = prev.previousElementSibling) {
+        var head = (prev.innerText || '').trim();
+        if (head.length <= 60 && /specification/i.test(head)) return true;
+      }
+    }
+    return false;
+  }
+  var lists = document.querySelectorAll('ul,ol');
+  for (var m = 0; m < lists.length; m++) {
+    if (!underSpecHeading(lists[m])) continue;
+    var items = lists[m].children;
+    for (var n = 0; n < items.length; n++) {
+      if (items[n].tagName !== 'LI' || items[n].querySelector('b,strong')) continue;
+      var line = (items[n].innerText || '').trim();
+      var cut = line.indexOf(':');
+      if (cut < 1 || cut > 60 || line.indexOf('\n') >= 0) continue;
+      var name = line.slice(0, cut).trim();
+      var val = line.slice(cut + 1).trim();
+      if (name && val && val.length <= 200) specs.push({label: name, value: val});
+    }
+  }
   var price = null;
   var currency = null;
   var scripts = document.querySelectorAll('script[type="application/ld+json"]');

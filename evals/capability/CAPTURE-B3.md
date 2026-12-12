@@ -6,7 +6,7 @@ The profile is the signed-out profile named capbench-gold, in the owner's existi
 
 ## Reading the specifications
 
-Before reading, the capture scrolls to the bottom twice, because shops load specification tables only when scrolled into view (Home Depot showed 0 table rows on load and 21 after scrolling). It then opens at most three collapsed controls whose label names specifications, as a person would to read them: Target keeps its specification rows in an accordion that is empty until opened. Specification rows are read from table rows, definition lists and bold label rows (`<b>Label</b>: value`, Target's form).
+Before reading, the capture scrolls to the bottom twice, because shops load specification tables only when scrolled into view (Home Depot showed 0 table rows on load and 21 after scrolling). It then opens at most three collapsed controls whose label names specifications, as a person would to read them: Target keeps its specification rows in an accordion that is empty until opened. Specification rows are read from table rows, definition lists, bold label rows (`<b>Label</b>: value`, Target's form) and plain `Label: value` list items under a heading that names specifications (Academy's form, 2026-12-12).
 
 ## Covered and locked windows
 
