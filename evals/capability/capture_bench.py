@@ -63,6 +63,15 @@ _SCROLL = (
     'execute theTab javascript "window.scrollTo(0, document.body.scrollHeight)"\n'
     "delay 1.5\n"
 )
+# A person opens a collapsed Specifications section to read it. Target keeps its rows in an
+# accordion that is empty until opened (2026-12-11), so the capture clicks at most three
+# collapsed controls whose label names specifications, and waits for them to open.
+_OPEN_SPECS = (
+    "(function(){var n=0;var c=document.querySelectorAll('[aria-expanded=false]');"
+    "for(var i=0;i<c.length&&n<3;i++){if(/specification/i.test(c[i].innerText||'')){"
+    "c[i].click();n++}}return n})()"
+)
+_EXPAND = f'execute theTab javascript "{_OPEN_SPECS}"\ndelay 1.5\n'
 _RETRY = _WINDOW | {"wrong tab"}
 
 # The price is the structured offer only. A banner amount is not the item price.
@@ -95,6 +104,25 @@ _JS = r"""
     var next = terms[j].nextElementSibling;
     if (next && next.tagName === 'DD') {
       specs.push({label: terms[j].innerText.trim(), value: next.innerText.trim()});
+    }
+  }
+  // Bold label rows: <b>Label</b>: value and <b>Label:</b> value (Target, 2026-12-11).
+  var bolds = document.querySelectorAll('b,strong');
+  for (var k = 0; k < bolds.length; k++) {
+    var holder = bolds[k].parentElement;
+    var label = (bolds[k].innerText || '').trim();
+    var whole = holder ? (holder.innerText || '').trim() : '';
+    if (!label || label.length > 60 || whole.indexOf(label) !== 0) continue;
+    var rest = whole.slice(label.length).trim();
+    if (label.charAt(label.length - 1) === ':') {
+      label = label.slice(0, -1).trim();
+    } else if (rest.charAt(0) === ':') {
+      rest = rest.slice(1).trim();
+    } else {
+      continue;
+    }
+    if (label && rest && rest.length <= 200 && rest.indexOf('\n') < 0) {
+      specs.push({label: label, value: rest});
     }
   }
   var price = null;
@@ -177,6 +205,7 @@ def applescript(url: str, window: int) -> str:
         + _BLANK
         + 'return "{\\"error\\":\\"wrong tab\\"}"\nend if\n'
         + _SCROLL
+        + _EXPAND
         + _VISIBLE.format(blank=_BLANK)
         + f'set payload to execute theTab javascript "{script}"\n'
         + _BLANK

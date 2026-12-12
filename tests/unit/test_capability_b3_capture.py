@@ -279,3 +279,15 @@ def test_gold_reads_of_one_shop_wait_a_persons_pace() -> None:
     pace("other.example", lambda: now["t"], sleep)
     assert waits == [GOLD_PACE_S - 4.0]
     _LAST_READ.clear()
+
+
+def test_the_read_opens_collapsed_specifications_after_scrolling() -> None:
+    script = applescript("https://shop.example/p/1", 7)
+    opened = script.index("specification")
+    assert script.index("window.scrollTo") < opened < script.index("set payload")
+    assert "[aria-expanded=false]" in script
+
+
+def test_the_extractor_reads_bold_label_rows() -> None:
+    script = applescript("https://shop.example/p/1", 7)
+    assert "querySelectorAll('b,strong')" in script
