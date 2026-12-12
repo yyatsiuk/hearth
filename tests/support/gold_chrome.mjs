@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-const {find, read, url} = JSON.parse(readFileSync(0, 'utf8'));
+const {find, restore, read, url} = JSON.parse(readFileSync(0, 'utf8'));
 
-function simulate(script, {pid, broken, denied, hidden, blank, closed, redirect} = {}) {
+function simulate(script, {pid, broken, denied, hidden, blank, closed, redirect, minimized} = {}) {
   const events = [];
   const location = {
     current: 'about:blank',
@@ -16,7 +16,8 @@ function simulate(script, {pid, broken, denied, hidden, blank, closed, redirect}
   const document = {
     get visibilityState() {
       events.push('visibility');
-      return hidden === (location.href === 'about:blank' ? 'before' : 'after') ? 'hidden' : 'visible';
+      return minimized || hidden === (location.href === 'about:blank' ? 'before' : 'after')
+        ? 'hidden' : 'visible';
     },
     get title() { events.push('extract'); return 'Coat'; },
     body: {innerText: 'Wool', scrollHeight: 500},
@@ -37,6 +38,10 @@ function simulate(script, {pid, broken, denied, hidden, blank, closed, redirect}
     return runInNewContext(source, {document, location, window});
   }
   const ids = closed ? [4, 5] : [4, 5, 7];
+  function restore(id, value) {
+    events.push(['minimized', id, value]);
+    minimized = value;
+  }
   const mode = id => id === 5 ? 'incognito' : 'normal';
   const currentURL = () => blank ? 'about:blank' : location.href;
   let pending = Boolean(redirect);
@@ -49,6 +54,8 @@ function simulate(script, {pid, broken, denied, hidden, blank, closed, redirect}
     id: () => ids.map(String),
     byId: id => ({
       mode: () => mode(id),
+      get minimized() { return () => Boolean(minimized); },
+      set minimized(value) { restore(id, value); },
       activeTab: {
         execute: ({javascript}) => execute('name', id, javascript),
         url: currentURL, loading,
@@ -62,7 +69,13 @@ function simulate(script, {pid, broken, denied, hidden, blank, closed, redirect}
         executeJavascript: source => execute('pid', id, source),
         valueForKey: key => ({URL: currentURL, loading})[key](),
       };
-      return {valueForKey: key => ({activeTab: tab, mode: mode(id)})[key]};
+      return {
+        valueForKey: key => ({activeTab: tab, mode: mode(id), minimized: Boolean(minimized)})[key],
+        setValueForKey(value, key) {
+          assert.equal(key, 'minimized');
+          restore(id, value);
+        },
+      };
     },
   };
   const $ = value => value;
@@ -86,6 +99,16 @@ for (const pid of [false, true]) {
   assert.deepEqual(simulate(find, {pid}), {
     reply: {window: 7}, events: [[route, 4], [route, 7]],
   });
+  // A minimized gold window is left alone unless the caller waited for the owner to be idle.
+  const left = simulate(find, {pid, minimized: true});
+  assert.deepEqual(left.reply, {error: 'minimized'});
+  assert.ok(!left.events.some(event => event[0] === 'minimized'));
+  assert.deepEqual(simulate(restore, {pid, minimized: true}), {
+    reply: {window: 7}, events: [[route, 4], [route, 7], ['minimized', 7, false], 'visibility'],
+  });
+  const cached = simulate(read, {pid, minimized: true});
+  assert.equal(cached.reply.error, 'minimized');
+  assert.ok(!cached.events.some(event => event[0] === 'minimized'));
   const {events, reply} = simulate(read, {pid});
   assert.deepEqual(events, [
     [route, 7], 'visibility', url, 0.5, [0, 500], 1.5, [0, 500], 1.5,
