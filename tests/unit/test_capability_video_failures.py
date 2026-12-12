@@ -411,3 +411,11 @@ def test_b7_still_pauses_uncounted_on_an_original_caption_429(
     with pytest.raises(network.TooManyRequests, match="original caption track") as raised:
         source.capture("B7", 1, Candidate(VIDEO, "video"), random.Random(1))
     assert not isinstance(raised.value, DownloadFailed)
+
+
+def test_an_unavailable_live_stream_recording_rejects_the_video() -> None:
+    # The scored draw stopped on this message on 2026-12-12; it is the video's own state.
+    cause = ExtractorError("This live stream recording is not available.", expected=True)
+    error = DownloadError("ERROR: [youtube] inventedVid: recording", (ExtractorError, cause, None))
+    failure = video_failure(error)
+    assert isinstance(failure, Reject) and str(failure) == "video unavailable"
