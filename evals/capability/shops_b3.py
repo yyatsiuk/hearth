@@ -69,6 +69,7 @@ _NOT_PRODUCT_PARTS = (
     "/categories",
     "/brand/",
     "/brands/",
+    "/collection/",
     "/collections/",
     "/pages/",
     "/blog",
@@ -364,19 +365,34 @@ def _ranged(price: str | None) -> bool:
 def retailer_pages(
     fetch: Fetch, host: str, category: Callable[[str], list[str]] | None = None
 ) -> list[str]:
-    """Product pages from the sitemap, robots.txt and one index level, else a category page."""
-    pages = product_pages(_collected(fetch, host))
-    if len(pages) >= 3:
-        return pages
-    if category is None:
-        raise Reject("no product sitemap")
-    home = category(host)
+    """Product pages, real product links first: the sitemap's, then those on the home page and
+    up to three category pages, and only then the sitemap's other item pages. Home Depot's
+    sitemaps held store, browse and collection pages while its home page linked products
+    (overnight pilot, 2026-12-11)."""
+    listed = _collected(fetch, host)
+    shaped = sorted({url for url in listed if looks_like_product(url)})
+    if len(shaped) >= 3:
+        return shaped
+    if category is not None:
+        linked = _linked_products(category, host)
+        if len(linked) >= 3:
+            return linked
+    items = product_pages(listed)
+    if len(items) >= 3:
+        return items
+    raise Reject("no product sitemap")
+
+
+def _linked_products(category: Callable[[str], list[str]], host: str) -> list[str]:
+    try:
+        home = category(host)
+    except Reject:
+        return []
     found = {url for url in home if looks_like_product(url)}
     if len(found) < 3:
         for hub in _hubs(home, host):
-            found |= {url for url in category(hub) if looks_like_product(url)}
-    if len(found) < 3:
-        raise Reject("no product sitemap")
+            with contextlib.suppress(Reject):
+                found |= {url for url in category(hub) if looks_like_product(url)}
     return sorted(found)
 
 

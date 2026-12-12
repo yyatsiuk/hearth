@@ -377,3 +377,39 @@ def test_a_sitemap_with_too_few_products_falls_back_to_the_category_page() -> No
 
     links = [f"https://alpha.example/products/{name}" for name in "abc"]
     assert retailer_pages(fetch, "alpha.example", lambda _host: links) == sorted(links)
+
+
+def test_home_page_products_come_before_sitemap_pages_without_a_product_marker() -> None:
+    # Overnight pilot 2026-12-11: Home Depot's sitemaps gave collection pages; its home page
+    # linked real /p/ products.
+    def fetch(url: str) -> str:
+        if url.endswith("/sitemap.xml"):
+            locs = "".join(
+                f"<url><loc>https://alpha.example/collection/Set-{n}/{n}</loc></url>"
+                f"<url><loc>https://alpha.example/item-{n}</loc></url>"
+                for n in range(3)
+            )
+            return f"<urlset>{locs}</urlset>"
+        raise Reject("product sitemap refused")
+
+    home = [f"https://alpha.example/p/Drill/{n}" for n in range(3)]
+    assert retailer_pages(fetch, "alpha.example", lambda _where: home) == home
+
+
+def test_sitemap_item_pages_are_the_last_resort() -> None:
+    def fetch(url: str) -> str:
+        if url.endswith("/sitemap.xml"):
+            locs = "".join(
+                f"<url><loc>https://alpha.example/collection/Set-{n}/{n}</loc></url>"
+                f"<url><loc>https://alpha.example/item-{n}</loc></url>"
+                for n in range(3)
+            )
+            return f"<urlset>{locs}</urlset>"
+        raise Reject("product sitemap refused")
+
+    def nothing(_where: str) -> list[str]:
+        raise Reject("visitor check")
+
+    assert retailer_pages(fetch, "alpha.example", nothing) == [
+        f"https://alpha.example/item-{n}" for n in range(3)
+    ]
