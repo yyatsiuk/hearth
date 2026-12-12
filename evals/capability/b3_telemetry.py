@@ -3,6 +3,7 @@
 import re
 from typing import Any
 
+from evals.capability.grok_stream import tool_input, tool_name
 from evals.capability.invalid import InvalidRun
 from evals.capability.telemetry import claude, host, visible
 
@@ -260,13 +261,12 @@ def _grok_grounded(events: list[dict[str, Any]], page: str | None) -> bool:
         for key, value in body.items():
             if not str(key).endswith("ToolCall") or not isinstance(value, dict):
                 continue
-            name = str(key).removesuffix("ToolCall")
-            if not _read_name(name):
+            if not _read_name(tool_name(str(key), value)):
                 continue
             result = value.get("result")
             if isinstance(result, dict) and (result.get("error") or result.get("isError")):
                 continue
-            if page in _input_hosts(value.get("args")) or page in _hosts_of(result):
+            if page in _input_hosts(tool_input(str(key), value)) or page in _hosts_of(result):
                 return True
     return False
 
@@ -345,9 +345,9 @@ def grok_extra(events: list[dict[str, Any]], *, approval: str, prompt: str) -> d
             and isinstance(body, dict)
         ):
             for key, value in body.items():
-                if not str(key).endswith("ToolCall"):
+                if not str(key).endswith("ToolCall") or not isinstance(value, dict):
                     continue
-                names.append(str(key).removesuffix("ToolCall"))
+                names.append(tool_name(str(key), value))
                 if _INSTALL.search(_grok_command(value)):
                     installs += 1
     result = _result(events)

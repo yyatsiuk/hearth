@@ -110,6 +110,8 @@ class Transcript:
     trace: Path
     home: Path
     tool_cap: bool = False
+    # The MCP servers the agent CLI listed as ready; Grok's stream names none.
+    servers: tuple[str, ...] | None = None
 
 
 def _record(item: Transcript) -> Data:
@@ -117,6 +119,9 @@ def _record(item: Transcript) -> Data:
         data = grok_run(item.events)
         approval = grok_approval_label(item.pins)
         data.update(grok_extra(item.events, approval=approval, prompt=item.prompt))
+        if item.servers is not None:
+            listed = set(data["catalog"]["servers"]) | set(item.servers)
+            data["catalog"] = data["catalog"] | {"servers": sorted(listed)}
         if item.tool_cap:
             data["grok_tool_cap"] = True
         return data
