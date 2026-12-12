@@ -58,7 +58,8 @@ def test_b3_rows_sizes_and_labels() -> None:
 
 
 def test_reused_rows_keep_benchmark_2_very_hard_families() -> None:
-    assert B3["R1"] == ("js",) * 30
+    # Except R1, whose B1 frame drops PyPI project pages after the trial (PROTOCOL-3, R1).
+    assert B3["R1"] == ("js-web",) * 30
     # Except NIST, narrowed at the pilot to its Special Publication series (PROTOCOL-3, R2).
     assert B3["R2"] == ("nist-sp", "osti", "scotus") * 10
     assert B3["R4"] == ("csv", "xlsx") * 15

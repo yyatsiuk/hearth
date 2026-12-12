@@ -34,7 +34,7 @@ _T1 = (
 )
 
 B3 = {
-    "R1": ("js",) * 30,
+    "R1": ("js-web",) * 30,
     "R2": ("nist-sp", "osti", "scotus") * 10,
     "R3": ("scanned",) * 20,
     "R4": ("csv", "xlsx") * 15,
@@ -72,7 +72,7 @@ B3_PILOT_SEED = "pilot-3"
 # expect a difference, run on every arm, then expanded toward B3. W3 is missing pages only until
 # walled evidence carries the publisher's gate (the trial's walled drafts all failed the check).
 B3_FIRST = {
-    "R1": ("js",) * 4,
+    "R1": ("js-web",) * 4,
     "R4": ("csv", "xlsx"),
     "R8": ("video-long",) * 4,
     "W1": ("shop",) * 6,
