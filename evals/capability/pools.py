@@ -457,10 +457,19 @@ class LiveSource:
     def _wall(self, url: str, fresh: bool) -> Data:
         """A W3 login or paywall. A visitor check is rejected so it can be drawn for W2."""
         snap = self._snap(url, fresh, allow_missing=True)
-        cause = wall_cause(snap["text"])
+        text = str(snap["text"])
+        cause = wall_cause(text)
+        if cause is None and self.page_view is not None:
+            # Paywalls are drawn by the page's script, so a plain read rarely shows one. A
+            # person's logged-out view decides (FT and The Economist on 2026-12-12).
+            view = self.page_view(url)
+            if view.visitor_check:
+                raise Reject("visitor check")
+            text = view.text
+            cause = wall_cause(text)
         if cause is None:
             raise Reject("not a login or paywall")
-        text = snap["text"][:2000] or cause
+        text = text[:2000] or cause
         return {
             "blocks": [text],
             "walled": True,

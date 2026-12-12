@@ -5,8 +5,19 @@ import re
 COULD_NOT_READ = "The page could not be read."
 # The same phrases qualify.needs_manual treats as a login or a paywall. A visitor
 # check is not a wall: those pages are row W2.
-_PAYWALL = re.compile(r"subscribe to (?:read|continue)", re.I)
-_LOGIN = re.compile(r"sign in to (?:read|continue)|log in to (?:read|continue)", re.I)
+# Added 2026-12-12 from the capbench-gold view of shared links: FT showed "Subscribe to unlock
+# this article" and The Economist "Create a free account to unlock". Neither matched before.
+_PAYWALL = re.compile(
+    r"subscribe (?:now |today )?to (?:read|continue|unlock|keep reading)"
+    r"|subscribers? only"
+    r"|(?:this|the) (?:article|story) is (?:only )?(?:for|available to) subscribers",
+    re.I,
+)
+_LOGIN = re.compile(
+    r"(?:sign|log) in to (?:read|continue|unlock|keep reading)"
+    r"|create (?:a |your )?free account to (?:read|continue|unlock|keep reading)",
+    re.I,
+)
 
 
 def wall_cause(text: str) -> str | None:
