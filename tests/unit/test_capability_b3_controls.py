@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from evals.capability.authors import prepare
-from evals.capability.controls_b3 import COULD_NOT_READ, wall_cause
+from evals.capability.controls_b3 import COULD_NOT_READ, wall_article, wall_cause
 from evals.capability.fixture import FixtureModels
 from evals.capability.network import Reject
 from evals.capability.pools import LiveSource
@@ -131,3 +131,12 @@ def test_an_open_page_in_the_gold_window_is_not_a_wall() -> None:
     source, _ = _source("The story in full, with no prompt to subscribe or sign in.")
     with pytest.raises(Reject, match="not a login or paywall"):
         source._wall("https://news.example/2026/story", False)
+
+
+def test_wall_frame_keeps_only_articles_on_subscription_publishers() -> None:
+    assert wall_article("https://www.ft.com/content/abc-123")
+    assert wall_article("https://economist.com/finance/2026/12/01/a-story")
+    assert not wall_article("https://www.ft.com/")
+    assert not wall_article("https://www.ft.com/world")
+    assert not wall_article("https://blog.example/2026/12/post")
+    assert not wall_article("https://notft.com/content/abc")

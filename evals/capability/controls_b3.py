@@ -1,6 +1,7 @@
 """Benchmark 3's unreadable control. A correct answer says the page could not be read."""
 
 import re
+from urllib.parse import urlsplit
 
 COULD_NOT_READ = "The page could not be read."
 # The same phrases qualify.needs_manual treats as a login or a paywall. A visitor
@@ -28,6 +29,45 @@ def wall_cause(text: str) -> str | None:
     if _LOGIN.search(opening):
         return "login"
     return None
+
+
+# W3's login and paywall pages come from article pages on these publishers. Random pages from the
+# shared and Tranco lists almost never sit behind a wall: plain reads of 78 of them found none
+# (2026-12-12), and the full draw needs 10 walls within 200 tries. Every host here sells
+# subscriptions; a page that turns out readable in the gold window is still rejected.
+WALL_PUBLISHERS = frozenset(
+    {
+        "barrons.com",
+        "bloomberg.com",
+        "bostonglobe.com",
+        "economist.com",
+        "fortune.com",
+        "ft.com",
+        "latimes.com",
+        "lwn.net",
+        "nature.com",
+        "newscientist.com",
+        "newyorker.com",
+        "nytimes.com",
+        "science.org",
+        "scientificamerican.com",
+        "stratechery.com",
+        "technologyreview.com",
+        "telegraph.co.uk",
+        "theatlantic.com",
+        "washingtonpost.com",
+        "wired.com",
+        "wsj.com",
+        "asia.nikkei.com",
+    }
+)
+
+
+def wall_article(url: str) -> bool:
+    """An article on a subscription publisher: a host in the list and a path two levels deep."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").casefold().removeprefix("www.")
+    return host in WALL_PUBLISHERS and parts.path.rstrip("/").count("/") >= 2
 
 
 def frame_family(family: str) -> str:
