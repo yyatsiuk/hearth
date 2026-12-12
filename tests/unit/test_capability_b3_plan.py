@@ -4,8 +4,17 @@ import random
 from collections import Counter
 from collections.abc import Iterator
 
+import pytest
 from evals.capability import sample
-from evals.capability.design_b3 import B3, B3_PILOT, B3_PILOT_SEED, LABELS, behaves_as, tier_for
+from evals.capability.design_b3 import (
+    B3,
+    B3_FIRST,
+    B3_PILOT,
+    B3_PILOT_SEED,
+    LABELS,
+    behaves_as,
+    tier_for,
+)
 from evals.capability.pools_index import Candidate
 from evals.capability.tasks import Record, Task
 
@@ -162,3 +171,11 @@ def test_an_r6_task_is_a_code_task() -> None:
         pass
     else:
         raise AssertionError("R6 accepted prose gold")
+
+
+def test_the_first_scored_plan_is_24_questions_with_a_fresh_seed() -> None:
+    assert sum(map(len, B3_FIRST.values())) == 24
+    assert sample.plan_for("0123456789abcdef", "b3-first", block_a_80=False) == B3_FIRST
+    assert all(frame in set(B3[row]) for row, frames in B3_FIRST.items() for frame in frames)
+    with pytest.raises(ValueError):
+        sample.plan_for("pilot-3", "b3-first", block_a_80=False)

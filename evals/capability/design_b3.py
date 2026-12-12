@@ -68,6 +68,18 @@ B3_PILOT = {
 }
 B3_PILOT_SEED = "pilot-3"
 
+# The first scored release (2026-12-12): 24 questions on the rows where the trial and benchmark 1
+# expect a difference, run on every arm, then expanded toward B3. W3 is missing pages only until
+# walled evidence carries the publisher's gate (the trial's walled drafts all failed the check).
+B3_FIRST = {
+    "R1": ("js",) * 4,
+    "R4": ("csv", "xlsx"),
+    "R8": ("video-long",) * 4,
+    "W1": ("shop",) * 6,
+    "W2": ("docs", "shared", "tranco") * 2,
+    "W3": ("missing",) * 2,
+}
+
 
 def tier_for(row: str, tier: Tier | None) -> Tier | None:
     """R and T rows are the very hard dials; every other row keeps the tier it was given."""

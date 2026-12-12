@@ -162,6 +162,7 @@ class LiveSource:
         self._shop_kept: dict[str, int] = {"n": 0}
         self._sitemaps: dict[str, str] = {}
         self.shop_report: dict[str, int] = {}
+        self.shop_per_retailer = 3
         self.freeze = InputFreeze(net.root / "freeze")
         self.index.on_archive = self._archive_order
 
@@ -196,7 +197,12 @@ class LiveSource:
             catalog_text(),
             self._blocked,
             rng,
-            ShopRun(self._category_links, self._shop_kept, self.shop_report),
+            ShopRun(
+                self._category_links,
+                self._shop_kept,
+                self.shop_report,
+                per_retailer=self.shop_per_retailer,
+            ),
         )
 
     def _sitemap(self, url: str) -> str:

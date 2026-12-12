@@ -515,3 +515,30 @@ def test_seeded_reserves_fill_only_missing_slots_and_reach_sixty(
         return kept
 
     assert draw(23) == draw(23) != draw(24)
+
+
+def test_a_small_plan_takes_one_page_per_retailer() -> None:
+    rows = [f"Shop {i},shop-{i}.example,x" for i in range(20)]
+    text = "Retailer,Domain\n" + "\n".join(rows)
+    state = {"n": 0}
+
+    def fetch(url: str) -> str:
+        if not url.endswith("/sitemap.xml"):
+            raise Reject("product sitemap refused")
+        host = urlsplit(url).hostname
+        locs = "".join(f"<url><loc>https://{host}/products/{i}</loc></url>" for i in range(4))
+        return f"<urlset>{locs}</urlset>"
+
+    found = shop_candidates(
+        fetch,
+        text,
+        "# none\n",
+        lambda _host: False,
+        random.Random(0),
+        ShopRun(kept=state, per_retailer=1),
+    )
+    hosts = []
+    for _ in range(3):
+        hosts.append(urlsplit(next(found).url).hostname)
+        state["n"] += 1
+    assert len(set(hosts)) == 3
