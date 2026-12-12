@@ -34,6 +34,8 @@ REJECTS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"video unavailable|video is (?:unavailable|not available)|isn't available anymore"
             r"|no longer available|has been removed|does not exist"
+            # A past live stream whose recording YouTube does not serve (2026-12-12).
+            r"|recording is not available"
         ),
     ),
 )
