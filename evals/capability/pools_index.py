@@ -669,10 +669,14 @@ class Index:
         if family == "tranco":
             yield from shuffle(self.tranco(), rng)
             return
-        if family in {"js", "js-primary"}:
-            combined = shuffle(self.shared + self.pypi, rng)
+        if family in {"js", "js-primary", "js-web"}:
+            # js-web is benchmark 3's: PyPI project pages are server-rendered. In its first
+            # scored draw all 30 of 78 candidates from pypi.org were rejected, and two pypi.org
+            # 429s paused the draw (2026-12-12).
+            pool = self.shared if family == "js-web" else self.shared + self.pypi
+            combined = shuffle(pool, rng)
             yield from combined[:1500]
-            if family == "js":
+            if family in {"js", "js-web"}:
                 yield from shuffle(self.tranco(), rng)
             return
         if family in {"csv", "xlsx"}:
