@@ -1,9 +1,13 @@
 """The benchmark 3 home turns fallback off and only prints the browser command."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
 from evals.capability.b3_setup import CHROME, HOME, access_command, write_home
+
+from hearth.config import Settings
+from hearth.tools.sets import CORE_TOOLS
 
 
 def test_home_disables_fallback_and_leaves_policy_outside(tmp_path: Path) -> None:
@@ -28,3 +32,15 @@ def test_access_command_names_the_bench_home_and_chrome_dir() -> None:
     assert "Library/Application Support/Google/Chrome" in command
     assert str(HOME) in command
     assert "HEARTH_HOME=" in command
+
+
+def test_the_bench_home_keeps_unlock_listed_with_no_alert(tmp_path: Path) -> None:
+    # Arms run hearth as shipped, so the core set keeps `unlock`. Nobody passes a check during an
+    # unattended run: a call waits about 75 s and says the window is still waiting, and the
+    # run's daemon stop closes the window. The alert's sound stays off on the owner's Mac.
+    write_home(tmp_path / "home")
+    settings = Settings.model_validate(
+        tomllib.loads((tmp_path / "home" / "config.toml").read_text())
+    )
+    assert settings.mcp.tools == "core" and "unlock" in CORE_TOOLS
+    assert settings.unlock.notify is False
