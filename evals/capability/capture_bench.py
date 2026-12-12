@@ -1,15 +1,14 @@
 """Read a page from the owner's ordinary capbench-gold Chrome window.
 
-The script talks to Google Chrome with AppleScript. It does not launch Chrome, attach a
-debugger, or import the hearth reader. It opens the asked URL in a new tab of the
-capbench-gold window, and only after Chrome proves that window's profile. See CAPTURE-B3.md.
+The script uses JavaScript for Automation (JXA) to talk to an existing Chrome window.
+It does not launch Chrome, attach a debugger, or import the hearth reader. See CAPTURE-B3.md.
 
 Chrome keeps "Allow JavaScript from Apple Events" per profile. The draw requires it on in
 capbench-gold and off in every other profile. A one-word script run in each window's active
 tab finds the window where Chrome runs it, and every read runs it again first. Chrome
 refuses it in any other profile, so the page opens only in capbench-gold.
 
-The capture never opens a tab or sets a URL through AppleScript: on 2026-12-11 both brought
+The capture never opens a tab or sets a URL through Apple events. On 2026-12-11 both brought
 Chrome to the front over the owner's work, while running a page script did not. The page
 script navigates the gold tab itself, and the tab returns to about:blank after each read.
 """
@@ -24,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import psutil
 from evals.capability.isolation import OWNER
 from evals.capability.network import PoolError, Reject
 from evals.capability.shops_b3 import PageView, SpecRow
@@ -32,12 +32,56 @@ Runner = Callable[[str], str]
 
 _PROFILE = "capbench-gold"
 CHROME = OWNER / "Library/Application Support/Google/Chrome"
-# Runs in the gold window's active tab before anything else. Chrome answers error 12,
-# "Executing JavaScript through AppleScript is turned off", in any profile where the
-# setting is off (seen 2026-12-11: one of five windows ran it, four refused).
-_PROBE = 'set probe to ""\ntry\nset probe to execute {tab} javascript "\'gold\'"\nend try\n'
-_REFUSE = 'if probe is not "gold" then return "{\\"error\\":\\"wrong profile\\"}"\n'
-_BLANK = "try\nexecute theTab javascript \"location.replace('about:blank')\"\nend try\n"
+# Two Chrome instances on 2026-12-12: AppleScript by name, bundle id and path all saw
+# 0 windows. Scripting Bridge saw 5 by main PID and couldn't resolve the second PID.
+# Prefer that PID if it can execute the probe. JXA by name saw 5 and returned "gold",
+# so it is also the fallback. Never switch applications after starting navigation.
+_PROBE = """
+function probe(pid, wanted) {
+  let windows, ids;
+  if (pid) {
+    ObjC.import("ScriptingBridge");
+    const chrome = $.SBApplication.applicationWithProcessIdentifier(pid);
+    windows = chrome.valueForKey("windows");
+    ids = ObjC.deepUnwrap(windows.valueForKey("id"));
+  } else {
+    const chrome = Application("Google Chrome");
+    if (!chrome.running()) return {error: "no window"};
+    windows = chrome.windows;
+    ids = windows.id();
+  }
+  for (const key of ids) {
+    const id = Number(key);
+    if (wanted !== undefined && id !== wanted) continue;
+    try {
+      const win = pid ? windows.objectWithID($(key)) : windows.byId(id);
+      const mode = pid ? ObjC.unwrap(win.valueForKey("mode")) : win.mode();
+      if (mode !== "normal") continue;
+      const tab = pid ? win.valueForKey("activeTab") : win.activeTab;
+      const execute = pid
+        ? source => ObjC.unwrap(tab.executeJavascript(source))
+        : source => tab.execute({javascript: source});
+      if (execute("'gold'") === "gold") return {id, pid, tab, execute};
+    } catch (error) {
+      // Chrome refuses the probe in profiles with JavaScript from Apple Events off.
+    }
+    if (wanted !== undefined) return {error: "wrong profile"};
+  }
+  return {error: "no window"};
+}
+
+function goldTab(argv, wanted) {
+  if (argv.length) {
+    try {
+      const result = probe(Number(argv[0]), wanted);
+      if (!result.error) return result;
+    } catch (error) {
+      // The PID can disappear or fail to resolve through Scripting Bridge.
+    }
+  }
+  return probe(null, wanted);
+}
+"""
 # Chrome's own "front window" is not the window the owner last clicked: on 2026-12-11 it
 # stayed a full-screen window after capbench-gold was clicked, and the draw stopped. The
 # capture therefore names its window by id and never depends on what is in front.
@@ -50,19 +94,9 @@ _WINDOW = frozenset({"no window", "wrong profile", "bench window did not answer"
 # was on screen. Reading hidden would log those error pages as rejected candidates. Chrome
 # started with --disable-backgrounding-occluded-windows keeps a covered or locked window visible.
 _HIDDEN = "gold window hidden"
-_VISIBLE = (
-    'if (execute theTab javascript "document.visibilityState") is not "visible" then\n'
-    + "{blank}"
-    + 'return "{{\\"error\\":\\"gold window hidden\\"}}"\nend if\n'
-)
 # Shops load specification tables and offers only when scrolled into view: a Home Depot
 # product page showed 0 table rows on load and 21 after two scrolls to the bottom.
-_SCROLL = (
-    'execute theTab javascript "window.scrollTo(0, document.body.scrollHeight)"\n'
-    "delay 1.5\n"
-    'execute theTab javascript "window.scrollTo(0, document.body.scrollHeight)"\n'
-    "delay 1.5\n"
-)
+_SCROLL = "window.scrollTo(0, document.body.scrollHeight)"
 # A person opens a collapsed Specifications section to read it. Target keeps its rows in an
 # accordion that is empty until opened (2026-12-11), so the capture clicks at most three
 # collapsed controls whose label names specifications, and waits for them to open.
@@ -71,7 +105,6 @@ _OPEN_SPECS = (
     "for(var i=0;i<c.length&&n<3;i++){if(/specification/i.test(c[i].innerText||'')){"
     "c[i].click();n++}}return n})()"
 )
-_EXPAND = f'execute theTab javascript "{_OPEN_SPECS}"\ndelay 1.5\n'
 _RETRY = _WINDOW | {"wrong tab"}
 
 # The price is the structured offer only. A banner amount is not the item price.
@@ -181,35 +214,43 @@ class PriceBracket:
     volatile: bool
 
 
-def applescript(url: str, window: int) -> str:
+def read_script(url: str, window: int) -> str:
     """Navigate the gold window's tab by page script, read it, and leave it on about:blank."""
-    navigate = f"location.href = {json.dumps(url)}".replace("\\", "\\\\").replace('"', '\\"')
-    script = _JS.replace("\\", "\\\\").replace('"', '\\"')
+    navigate = f"location.href = {json.dumps(url)}"
     return (
-        'tell application "Google Chrome"\n'
-        + _gone(window)
-        + f"set theTab to active tab of window id {window}\n"
-        + _PROBE.format(tab="theTab")
-        + _REFUSE
-        + _VISIBLE.format(blank="")
-        + f'execute theTab javascript "{navigate}"\n'
-        "set spins to 0\n"
-        "repeat while spins < 40\n"
-        "delay 0.5\n"
-        "set spins to spins + 1\n"
-        'if URL of theTab is not "about:blank" and loading of theTab is false then exit repeat\n'
-        "end repeat\n"
-        "set seen to URL of theTab\n"
-        'if seen is "about:blank" then\n'
-        + _BLANK
-        + 'return "{\\"error\\":\\"wrong tab\\"}"\nend if\n'
-        + _SCROLL
-        + _EXPAND
-        + _VISIBLE.format(blank=_BLANK)
-        + f'set payload to execute theTab javascript "{script}"\n'
-        + _BLANK
-        + "return payload\n"
-        "end tell\n"
+        _PROBE
+        + f"""
+function run(argv) {{
+  const match = goldTab(argv, {window});
+  if (match.error) return JSON.stringify(match);
+  const {{pid, tab, execute}} = match;
+  const url = () => pid ? ObjC.unwrap(tab.valueForKey("URL")) : tab.url();
+  const loading = () => pid ? ObjC.unwrap(tab.valueForKey("loading")) : tab.loading();
+  if (execute("document.visibilityState") !== "visible") {{
+    return JSON.stringify({{error: "{_HIDDEN}"}});
+  }}
+  function finish(reply) {{
+    try {{ execute("location.replace('about:blank')"); }} catch (error) {{}}
+    return reply;
+  }}
+  execute({json.dumps(navigate)});
+  for (let spins = 0; spins < 40; spins++) {{
+    delay(0.5);
+    if (url() !== "about:blank" && !loading()) break;
+  }}
+  if (url() === "about:blank") return finish(JSON.stringify({{error: "wrong tab"}}));
+  for (let i = 0; i < 2; i++) {{
+    execute({json.dumps(_SCROLL)});
+    delay(1.5);
+  }}
+  execute({json.dumps(_OPEN_SPECS)});
+  delay(1.5);
+  if (execute("document.visibilityState") !== "visible") {{
+    return finish(JSON.stringify({{error: "{_HIDDEN}"}}));
+  }}
+  return finish(execute({json.dumps(_JS)}));
+}}
+"""
     )
 
 
@@ -241,7 +282,7 @@ def pace(
 
 
 def require_only_gold(chrome: Path) -> None:
-    """Stop the draw unless capbench-gold is the one profile that lets AppleScript run pages.
+    """Stop unless only capbench-gold allows JavaScript from Apple Events.
 
     Profiles are named by folder, not display name, so the log carries no personal name.
     """
@@ -331,26 +372,18 @@ def find_gold() -> str:
     profiles refuse the probe without running it, and no tab is opened anywhere.
     """
     return (
-        'tell application "Google Chrome"\n'
-        "set ids to id of every window\n"
-        "repeat with wid in ids\n"
-        "set wid to contents of wid\n"
-        'if mode of window id wid is "normal" then\n'
-        + _PROBE.format(tab="active tab of window id wid")
-        + 'if probe is "gold" then return "{\\"window\\":" & wid & "}"\n'
-        "end if\n"
-        "end repeat\n"
-        'return "{\\"error\\":\\"no window\\"}"\n'
-        "end tell\n"
+        _PROBE
+        + """
+function run(argv) {
+  const match = goldTab(argv);
+  return JSON.stringify(match.error ? match : {window: match.id});
+}
+"""
     )
 
 
-def _gone(window: int) -> str:
-    return f'if not (exists window id {window}) then return "{{\\"error\\":\\"no window\\"}}"\n'
-
-
 def _read_once(url: str, window: int, run: Runner, follow: bool = False) -> PageView:
-    raw = run(applescript(url, window))
+    raw = run(read_script(url, window))
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -394,9 +427,32 @@ def accepted(marked: PriceBracket) -> frozenset[str]:
     return frozenset({first, second})
 
 
-def osascript(script: str) -> str:
+def _main_pid() -> int | None:
+    """Only disambiguate multiple instances when exactly one uses Chrome's default data."""
     result = subprocess.run(
-        ["osascript", "-"],  # noqa: S607 - the system AppleScript runner, not a project binary
+        ["/usr/bin/pgrep", "-x", "Google Chrome"], text=True, capture_output=True, check=False
+    )
+    pids = result.stdout.split()
+    if result.returncode or len(pids) < 2:
+        return None
+    candidates = []
+    for pid in map(int, pids):
+        try:
+            args = psutil.Process(pid).cmdline()
+        except (psutil.Error, OSError):
+            return None
+        if not args:
+            return None
+        if not any(arg.partition("=")[0] == "--user-data-dir" for arg in args[1:]):
+            candidates.append(pid)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def osascript(script: str) -> str:
+    pid = _main_pid()
+    args = [] if pid is None else [str(pid)]
+    result = subprocess.run(  # noqa: S603 - the only variable argument is a numeric PID
+        ["osascript", "-l", "JavaScript", "-", *args],  # noqa: S607 - system JXA runner
         input=script,
         text=True,
         capture_output=True,
