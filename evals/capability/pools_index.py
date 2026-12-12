@@ -170,6 +170,42 @@ def links(page: Page) -> list[tuple[str, str]]:
     ]
 
 
+# T1 names a Supreme Court opinion by its slip-opinion row: the opinions' PDFs carry no title or
+# author (0 of 40 in the benchmark 3 pilot, 2026-12-11).
+SUPREME_COURT = "Supreme Court of the United States"
+_SLIP_PDF = re.compile(r"/opinions/\d{2}pdf/[^?#]+\.pdf$", re.I)
+
+
+def slip_opinions(page: Page) -> list[Candidate]:
+    """Each opinion PDF a term's page links to, once, named by its row's case name and the
+    year it was decided. A link outside a dated row, or a name two opinions of one year share,
+    stays unnamed, so T1 rejects it."""
+    named: dict[str, tuple[str, str]] = {}
+    for anchor in html.fromstring(page.body).xpath("//a[@href]"):
+        url = urljoin(page.url, anchor.get("href"))
+        if not _SLIP_PDF.search(url) or url in named:
+            continue
+        cells = [" ".join(c.itertext()).strip() for c in anchor.xpath("ancestor::tr[1]/td")]
+        name = " ".join(" ".join(anchor.itertext()).split())
+        named[url] = (name, next(filter(None, map(_decided_year, cells)), ""))
+    counts: dict[tuple[str, str], int] = {}
+    for key in named.values():
+        counts[key] = counts.get(key, 0) + 1
+    return [
+        Candidate(url, "pdf", title=name, publisher=SUPREME_COURT, year=year)
+        if name and year and counts[name, year] == 1
+        else Candidate(url, "pdf")
+        for url, (name, year) in named.items()
+    ]
+
+
+def _decided_year(cell: str) -> str:
+    try:
+        return str(datetime.strptime(cell, "%m/%d/%y").year)
+    except ValueError:
+        return ""
+
+
 class Index:
     def __init__(self, net: Network, as_of: date | datetime) -> None:
         self.net = net
@@ -460,12 +496,7 @@ class Index:
                 f"https://www.supremecourt.gov/opinions/slipopinion/{y % 100:02}"
                 for y in (term, term - 1)
             ]
-            return [
-                Candidate(u, "pdf")
-                for idx in urls
-                for u, _ in links(self.source(idx))
-                if re.search(r"/opinions/\d{2}pdf/[^?#]+\.pdf$", u, re.I)
-            ]
+            return [c for idx in urls for c in slip_opinions(self.source(idx))]
         if kind == "w3c":
             out: list[Candidate] = []
             page = "https://api.w3.org/specifications?items=100"

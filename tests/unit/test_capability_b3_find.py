@@ -10,6 +10,7 @@ from evals.capability.authors import prepare
 from evals.capability.find_b3 import (
     DocumentName,
     dial_for,
+    document_name,
     index_name,
     name_is_unique,
     pdf_identity,
@@ -248,15 +249,20 @@ def test_a_t1_table_fact_uses_script_comparison(tmp_path: Path) -> None:
 
 
 def test_an_index_name_beats_pdf_metadata() -> None:
-    kept = index_name(
-        {"title": "Index title", "publisher": "Index Press", "year": "2001"},
+    # PDF evidence carries no name of its own, so the metadata must not stand in for one: the
+    # index record names the document and the metadata fills only what the record omits.
+    pdf = index_name(
+        {"blocks": ["text"]},
         {"title": "Microsoft Word - Tile notes", "publisher": "Word", "year": "2010"},
     )
-    assert kept["title"] == "Index title"
-    assert kept["publisher"] == "Index Press"
-    filled = index_name(
-        {"title": "", "publisher": "", "year": ""},
-        {"title": "Tile notes", "publisher": "Example Press", "year": "1999"},
+    record = Candidate(
+        "https://reports.example/1.pdf", "pdf", "", "", "Index title", "Index Press", "2001"
     )
-    assert filled["title"] == "Tile notes"
-    assert filled["year"] == "1999"
+    assert document_name(pdf, record) == DocumentName("Index title", "Index Press", "2001")
+    bare = Candidate("https://reports.example/2.pdf", "pdf")
+    filled = index_name(
+        {"blocks": ["text"]}, {"title": "Tile notes", "publisher": "Example Press", "year": "1999"}
+    )
+    assert document_name(filled, bare) == DocumentName("Tile notes", "Example Press", "1999")
+    partial = Candidate("https://reports.example/3.pdf", "pdf", "", "", "Index title", "", "2001")
+    assert document_name(pdf, partial) == DocumentName("Index title", "Word", "2001")
