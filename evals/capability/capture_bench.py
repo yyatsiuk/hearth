@@ -1,13 +1,14 @@
 """Read a page from the owner's ordinary capbench-gold Chrome window.
 
 The script talks to Google Chrome with AppleScript. It does not launch Chrome, attach a
-debugger, or import the hearth reader. It opens the asked URL in a new tab of the front
-window, and only after that window's profile is capbench-gold. See CAPTURE-B3.md.
+debugger, or import the hearth reader. It opens the asked URL in a new tab of the
+capbench-gold window, and only after Chrome proves that window's profile. See CAPTURE-B3.md.
 
 Chrome keeps "Allow JavaScript from Apple Events" per profile. The draw requires it on in
-capbench-gold and off in every other profile, then runs a one-word script in a blank tab of
-the front window. Chrome refuses that script in any other profile, so the asked page opens
-only in capbench-gold, and no macOS Accessibility permission is needed.
+capbench-gold and off in every other profile. A one-word script in a blank tab finds the
+window where Chrome runs it, wherever that window is, and every read runs it again before
+the asked page opens. Chrome refuses it in any other profile, so the page opens only in
+capbench-gold. The owner keeps using the Mac; no window has to stay in front.
 """
 
 from __future__ import annotations
@@ -27,12 +28,12 @@ Runner = Callable[[str], str]
 
 _PROFILE = "capbench-gold"
 CHROME = OWNER / "Library/Application Support/Google/Chrome"
-# A blank tab of the front window runs this before the asked URL loads. Chrome answers
-# error 12, "Executing JavaScript through AppleScript is turned off", in any profile where
-# the setting is off (seen 2026-12-11: one of five windows ran it, four refused).
+# A blank tab runs this before the asked URL loads. Chrome answers error 12, "Executing
+# JavaScript through AppleScript is turned off", in any profile where the setting is off
+# (seen 2026-12-11: one of five windows ran it, four refused).
 _PROBE = (
-    "set theTab to make new tab at end of tabs of front window with properties "
-    '{URL:"about:blank"}\n'
+    "set theTab to make new tab at end of tabs of {window} with properties "
+    '{{URL:"about:blank"}}\n'
     "set spins to 0\n"
     "repeat while loading of theTab is true and spins < 10\n"
     "delay 0.2\n"
@@ -42,11 +43,15 @@ _PROBE = (
     "try\n"
     "set probe to execute theTab javascript \"'gold'\"\n"
     "end try\n"
-    'if probe is not "gold" then\n'
-    "close theTab\n"
-    'return "{\\"error\\":\\"wrong profile\\"}"\n'
-    "end if\n"
 )
+_REFUSE = (
+    'if probe is not "gold" then\nclose theTab\n'
+    'return "{\\"error\\":\\"wrong profile\\"}"\nend if\n'
+)
+# Chrome's own "front window" is not the window the owner last clicked: on 2026-12-11 it
+# stayed a full-screen window after capbench-gold was clicked, and the draw stopped. The
+# capture therefore names its window by id and never depends on what is in front.
+_FOUND: dict[str, int] = {}
 # A missing or wrong window says nothing about the page, so it stops the draw instead of
 # rejecting the candidate: a resumed draw replays every rejection (pilot 2026-12-10).
 _WINDOW = frozenset({"no window", "wrong profile", "bench window did not answer"})
@@ -140,14 +145,15 @@ class PriceBracket:
     volatile: bool
 
 
-def applescript(url: str) -> str:
-    """Open the URL in a new tab of the front window, after Chrome proves its profile."""
+def applescript(url: str, window: int) -> str:
+    """Open the URL in a new tab of the gold window, after Chrome proves its profile again."""
     asked = url.replace("\\", "\\\\").replace('"', '\\"')
     script = _JS.replace("\\", "\\\\").replace('"', '\\"')
     return (
         'tell application "Google Chrome"\n'
-        'if (count of windows) is 0 then return "{\\"error\\":\\"no window\\"}"\n'
-        + _PROBE
+        + _gone(window)
+        + _PROBE.format(window=f"window id {window}")
+        + _REFUSE
         + f'set URL of theTab to "{asked}"\n'
         "set spins to 0\n"
         "repeat while loading of theTab is true and spins < 20\n"
@@ -206,42 +212,68 @@ def _allows_apple_events(profile: Path) -> bool:
 
 def read_page(url: str, run: Runner) -> PageView:
     """Read twice at most. A wrong tab rejects the candidate; a window problem stops the draw."""
-    reason = "bench window did not answer"
+    reason = "no window"
     for _attempt in range(2):
+        window = gold_window(run)
+        if window is None:
+            raise PoolError(f"{_PROFILE} window: {reason}; open one and resume the same draw")
         try:
-            return _read_once(url, run)
+            return _read_once(url, window, run)
         except Reject as error:
             reason = str(error)
+            if reason in _WINDOW:
+                _FOUND.clear()
             if reason not in _RETRY:
                 raise
-    if reason in _WINDOW and not _window_answers(run):
-        raise PoolError(f"{_PROFILE} window: {reason}; open it and resume the same draw")
+    if reason in _WINDOW and gold_window(run) is None:
+        raise PoolError(f"{_PROFILE} window: {reason}; open one and resume the same draw")
     raise Reject(reason)
 
 
-def _window_answers(run: Runner) -> bool:
-    """The gold window answers a check that opens no page, so a failed read was the page's."""
+def gold_window(run: Runner) -> int | None:
+    """The id of the window where Chrome runs the probe, found once and kept while it answers."""
+    if "id" in _FOUND:
+        return _FOUND["id"]
     try:
-        data = json.loads(run(window_check()))
+        data = json.loads(run(find_gold()))
     except (Reject, json.JSONDecodeError):
-        return False
-    return isinstance(data, dict) and data.get("window") == "ok"
+        return None
+    found = data.get("window") if isinstance(data, dict) else None
+    if not isinstance(found, int) or isinstance(found, bool):
+        return None
+    _FOUND["id"] = found
+    return found
 
 
-def window_check() -> str:
-    """The profile proof from applescript(), on a blank tab that is closed again."""
+def find_gold() -> str:
+    """Probe each window with a blank tab and answer the id of the one Chrome lets run it.
+
+    The ids are read first: "window k" is a live position, and opening a tab reorders
+    Chrome's window list, so a position read after the probe can name another window
+    (seen 2026-12-11: the search answered a five-tab window of the owner's).
+    """
     return (
         'tell application "Google Chrome"\n'
-        'if (count of windows) is 0 then return "{\\"error\\":\\"no window\\"}"\n'
-        + _PROBE
+        "set ids to id of every window\n"
+        "repeat with wid in ids\n"
+        "set wid to contents of wid\n"
+        'if mode of window id wid is "normal" then\n'
+        + _PROBE.format(window="window id wid")
         + "close theTab\n"
-        'return "{\\"window\\":\\"ok\\"}"\n'
+        'if probe is "gold" then return "{\\"window\\":" & wid & "}"\n'
+        "end if\n"
+        "end repeat\n"
+        'return "{\\"error\\":\\"no window\\"}"\n'
         "end tell\n"
     )
 
 
-def _read_once(url: str, run: Runner) -> PageView:
-    raw = run(applescript(url))
+def _gone(window: int) -> str:
+    return f'if not (exists window id {window}) then return "{{\\"error\\":\\"no window\\"}}"\n'
+
+
+def _read_once(url: str, window: int, run: Runner) -> PageView:
+    raw = run(applescript(url, window))
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:

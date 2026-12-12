@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from evals.capability.capture_bench import (
+    _FOUND,
     accepted,
     applescript,
     bracket,
+    find_gold,
     read_page,
     require_only_gold,
-    window_check,
 )
 from evals.capability.network import PoolError, Reject
 from evals.capability.shops_b3 import PageView, SpecRow
@@ -29,8 +31,24 @@ def _view(price: str) -> PageView:
     )
 
 
-def test_the_script_reads_the_front_window_and_does_not_attach_a_debugger() -> None:
-    script = applescript("https://shop.example/item")
+@pytest.fixture(autouse=True)
+def _forget_gold_window() -> Iterator[None]:
+    _FOUND.clear()
+    yield
+    _FOUND.clear()
+
+
+def _chrome_with(read_reply: str, gold: str = '{"window":7}') -> Callable[[str], str]:
+    """A stand-in for osascript: answers the window search with gold, every read with read_reply."""
+
+    def run(script: str) -> str:
+        return gold if "set ids to id of every window" in script else read_reply
+
+    return run
+
+
+def test_the_script_reads_the_gold_window_and_does_not_attach_a_debugger() -> None:
+    script = applescript("https://shop.example/item", 7)
     assert "execute" in script and "javascript" in script
     assert "shop.example/item" in script
     assert "remote-debugging" not in script
@@ -43,7 +61,7 @@ def test_a_window_reading_becomes_the_capture_interface() -> None:
         '"specs":[{"label":"Material","value":"wool"}],"price":"40.00","currency":"USD",'
         '"needsZip":false,"needsLogin":false,"multiVariant":false,"priceRange":false}'
     )
-    view = read_page("https://shop.example/item", lambda _script: payload)
+    view = read_page("https://shop.example/item", _chrome_with(payload))
     assert view.specs == (SpecRow("Material", "wool"),)
     assert view.price == "40.00"
     assert view.currency == "USD"
@@ -58,7 +76,9 @@ def test_a_changed_price_is_volatile_and_either_value_stands() -> None:
 def test_a_wrong_tab_is_rejected_after_one_retry() -> None:
     calls = {"n": 0}
 
-    def run(_script: str) -> str:
+    def run(script: str) -> str:
+        if "set ids to id of every window" in script:
+            return '{"window":7}'
         calls["n"] += 1
         return '{"error":"wrong tab"}'
 
@@ -68,7 +88,7 @@ def test_a_wrong_tab_is_rejected_after_one_retry() -> None:
 
 
 def test_the_script_checks_the_gold_profile_and_opens_the_tab() -> None:
-    script = applescript("https://shop.example/item")
+    script = applescript("https://shop.example/item", 7)
     assert "make new tab" in script
     assert "close theTab" in script
     assert "ld+json" in script
@@ -88,15 +108,24 @@ def test_a_missing_gold_window_stops_the_draw_instead_of_rejecting(reply: str) -
     # Pilot 2026-12-10: with no capbench-gold window, all 200 W1 attempts were logged as
     # rejected candidates. A resumed draw replays those rejections, so the row could never fill.
     with pytest.raises(PoolError, match="capbench-gold"):
-        read_page("https://shop.example/item", lambda _script: reply)
+        read_page("https://shop.example/item", _chrome_with(reply, '{"error":"no window"}'))
+
+
+def test_a_window_that_stops_answering_as_gold_stops_the_draw() -> None:
+    searches = iter(['{"window":7}', '{"error":"no window"}'])
+
+    def run(script: str) -> str:
+        if "set ids to id of every window" in script:
+            return next(searches)
+        return '{"error":"wrong profile"}'
+
+    with pytest.raises(PoolError, match="capbench-gold"):
+        read_page("https://shop.example/item", run)
 
 
 def test_a_page_that_hangs_a_live_window_is_rejected_not_stopped() -> None:
     # The window answers the check script, so the failed read belongs to this page.
-    def run(script: str) -> str:
-        if "shop.example" in script:
-            return "not json"
-        return '{"window":"ok"}'
+    run = _chrome_with("not json")
 
     with pytest.raises(Reject, match="bench window did not answer"):
         read_page("https://shop.example/item", run)
@@ -105,24 +134,49 @@ def test_a_page_that_hangs_a_live_window_is_rejected_not_stopped() -> None:
 def test_the_gold_check_needs_no_accessibility_permission() -> None:
     # 2026-12-11: reading Chrome's Profiles menu through System Events needed macOS
     # Accessibility for the whole agent process. Chrome itself now tells the profiles apart.
-    for script in (applescript("https://shop.example/item"), window_check()):
+    for script in (applescript("https://shop.example/item", 7), find_gold()):
         assert "System Events" not in script
         assert "about:blank" in script
 
 
+def test_the_capture_never_depends_on_the_front_window() -> None:
+    # 2026-12-11: Chrome kept a full-screen window as its front window after the owner
+    # clicked capbench-gold, and the draw stopped. The read names its window by id.
+    script = applescript("https://shop.example/item", 7)
+    assert "front window" not in script and "front window" not in find_gold()
+    assert "window id 7" in script
+
+
 def test_the_profile_is_proven_before_the_asked_page_opens() -> None:
     url = "https://shop.example/item"
-    script = applescript(url)
+    script = applescript(url, 7)
     probe = script.index("execute theTab javascript \"'gold'\"")
     refused = script.index("wrong profile")
     opened = script.index(f'set URL of theTab to "{url}"')
     assert probe < refused < opened
 
 
-def test_the_window_check_opens_no_page() -> None:
-    script = window_check()
+def test_the_window_search_opens_no_page_and_closes_its_tabs() -> None:
+    script = find_gold()
     assert "http" not in script
-    assert "close theTab" in script
+    assert script.count("make new tab") == script.count("close theTab") == 1
+
+
+def test_the_gold_window_is_found_once_and_again_after_it_closes() -> None:
+    searches = iter(['{"window":7}', '{"window":9}'])
+    reads: list[str] = []
+    payload = '{"url":"https://shop.example/item","title":"Wool coat","text":"Material wool"}'
+
+    def run(script: str) -> str:
+        if "set ids to id of every window" in script:
+            return next(searches)
+        reads.append(script)
+        return '{"error":"no window"}' if "window id 7" in script else payload
+
+    read_page("https://shop.example/item", run)
+    read_page("https://shop.example/item", run)
+    assert ["window id 7" in s for s in reads] == [True, False, False]
+    assert all("window id 9" in s for s in reads[1:])
 
 
 def _chrome(tmp_path: Path, allowed: dict[str, bool | None]) -> Path:
@@ -161,3 +215,11 @@ def test_a_profile_without_preferences_counts_as_off(tmp_path: Path) -> None:
     chrome = _chrome(tmp_path, {"Own": True, "capbench-gold": True})
     (chrome / "Profile 0" / "Preferences").unlink()
     require_only_gold(chrome)
+
+
+def test_the_window_search_names_windows_by_id_not_position() -> None:
+    # Opening a tab reorders Chrome's window list, so "window k" can change under the loop.
+    script = find_gold()
+    assert "set ids to id of every window" in script
+    assert "window id wid" in script
+    assert "repeat with w in windows" not in script
