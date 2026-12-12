@@ -17,7 +17,7 @@ from evals.capability.authors import prepare as write_task
 from evals.capability.capture_bench import capture_page
 from evals.capability.capture_manual import UNAVAILABLE
 from evals.capability.design_b3 import B3, B3_FIRST, B3_PILOT, B3_PILOT_SEED, tier_for
-from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
+from evals.capability.draw_pauses import B3_PAUSES, B3_SPAN, DownloadPauses
 from evals.capability.find_b3 import bind_name, document_name, name_is_unique
 from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.overlap import key
@@ -266,7 +266,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         except DownloadFailed as failure:
                             if pauses is None or not pauses.exhausted(event, str(failure)):
                                 raise
-                            raise Reject(KEPT_FAILING) from failure
+                            raise Reject(pauses.reason) from failure
                         for field in ("plain_status", "github_homepage_fallback"):
                             if field in evidence:
                                 event[field] = evidence[field]
@@ -425,7 +425,11 @@ def main() -> None:
         partial(write_task, runtime=args.runtime, headings=source.headings),
         record,
         restored=prior.copy(),
-        pauses=DownloadPauses(private / "draw-pauses.jsonl"),
+        pauses=(
+            DownloadPauses(private / "draw-pauses.jsonl", least=B3_PAUSES, span=B3_SPAN)
+            if args.design == "b3-first"
+            else DownloadPauses(private / "draw-pauses.jsonl")
+        ),
         excluded=excluded,
     )
     _publish(args, tasks, prior, plan, source)

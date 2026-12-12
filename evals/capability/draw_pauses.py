@@ -32,10 +32,29 @@ LEAST_SPAN = timedelta(minutes=30)
 IDENTITY = ("row", "ordinal", "attempt", "pool", "source_url")
 
 
+# Benchmark 3's scored draws wait less: a page still answering 429 ten minutes later is
+# refusing the reader, and each stubborn page held the whole draw for 30 minutes (2026-12-12).
+B3_PAUSES = 2
+B3_SPAN = timedelta(minutes=10)
+
+
 class DownloadPauses:
-    def __init__(self, path: Path, clock: Clock = utc_now) -> None:
+    def __init__(
+        self,
+        path: Path,
+        clock: Clock = utc_now,
+        *,
+        least: int = LEAST_PAUSES,
+        span: timedelta = LEAST_SPAN,
+    ) -> None:
         self.path = path
         self.clock = clock
+        self.least = least
+        self.span = span
+        minutes = int(span.total_seconds() // 60)
+        self.reason = (
+            KEPT_FAILING if span == LEAST_SPAN else f"download kept failing for {minutes} minutes"
+        )
         lines = path.read_bytes().splitlines() if path.exists() else []
         self.records: list[dict[str, Any]] = [json.loads(line) for line in lines]
 
@@ -50,4 +69,4 @@ class DownloadPauses:
             for r in self.records
             if all(r.get(k) == v for k, v in candidate.items())
         ]
-        return len(times) >= LEAST_PAUSES and max(times) - min(times) >= LEAST_SPAN
+        return len(times) >= self.least and max(times) - min(times) >= self.span
