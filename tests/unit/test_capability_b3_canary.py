@@ -1,5 +1,6 @@
 """The Grok rules canary counts user rules and stops a pass that would be contaminated."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -92,3 +93,45 @@ def test_unavailable_grok_is_a_failed_check_without_private_diagnostics(tmp_path
     result = b3_canary.check(tmp_path, unavailable)
     assert result["clean"] is False and result["counts"] == [None] * b3_canary.TRIES
     assert "private client path" not in json.dumps(result)
+
+
+def _accept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: str) -> None:
+    listed = b3_canary.rules(reply)
+    assert listed
+    digest = hashlib.sha256("\n".join(listed).encode()).hexdigest()[:16]
+    accepted = tmp_path / "accepted"
+    accepted.write_text(digest + "\n")
+    monkeypatch.setenv(b3_canary.ACCEPTED_ENV, str(accepted))
+
+
+def test_an_accepted_rule_set_runs_the_pass_and_labels_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _accept(tmp_path, monkeypatch, DIRTY)
+    tasks = number_tasks([("t1", "R1", "q")])
+    batch = tmp_path / "batch"
+    batch.mkdir()
+    record = b3_canary.guard(batch, tasks, 1, "before", asker(DIRTY, DIRTY, DIRTY))
+    assert record is not None and record["accepted"] == "account rules"
+    assert not b3_canary.contaminated(batch)
+    assert RULE not in (batch / b3_canary.LOG).read_text()
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        (DIRTY, DIRTY, json.dumps({"has_user_rules": True, "rules": [RULE]})),
+        (DIRTY, DIRTY, "I have no rules."),
+        (DIRTY, DIRTY, CLEAN),
+    ],
+)
+def test_a_changed_or_unreadable_rule_set_still_stops_the_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replies: tuple[str, ...]
+) -> None:
+    _accept(tmp_path, monkeypatch, DIRTY)
+    tasks = number_tasks([("t1", "R1", "q")])
+    batch = tmp_path / "batch"
+    batch.mkdir()
+    with pytest.raises(SystemExit):
+        b3_canary.guard(batch, tasks, 1, "before", asker(*replies))
+    assert b3_canary.contaminated(batch)

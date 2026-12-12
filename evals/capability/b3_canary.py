@@ -9,6 +9,7 @@ the local settings. A record keeps counts and hashes, never rule text.
 
 import hashlib
 import json
+import os
 import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -27,6 +28,8 @@ PROMPT = (
 # The model sometimes answers a listing prompt with nothing; one reply is not enough to call a
 # pass clean (pilot, 2026-12-10).
 TRIES = 3
+# A private file of accepted rule-set hashes, one per line (never the rule text).
+ACCEPTED_ENV = "CAPBENCH_GROK_ACCEPTED_RULES_FILE"
 LOG = "grok-canary.jsonl"
 
 type Ask = Callable[[str, Path], str]
@@ -90,10 +93,14 @@ def guard(
     # Its own folder, so the canary's calls stay out of the grader's usage log.
     record = {"stage": stage, "pass": number, "at": datetime.now(UTC).isoformat()}
     record |= check(batch / "canary", ask)
+    if not record["clean"] and _accepted(record):
+        # The owner's account carries a fixed rule set he chose to keep. The pass runs and is
+        # labelled with it instead of being stopped.
+        record["accepted"] = "account rules"
     with (batch / LOG).open("a", encoding="utf-8") as log:
         log.write(json.dumps(record) + "\n")
     counts = [count for count in record["counts"] if isinstance(count, int)]  # type: ignore[attr-defined]
-    if stage == "before" and not record["clean"]:
+    if stage == "before" and not record["clean"] and not record.get("accepted"):
         raise SystemExit(
             f"Grok canary: {max(counts, default=0)} Cursor user rules visible; "
             f"{TRIES - len(counts)} of {TRIES} replies failed or were unreadable. "
@@ -102,11 +109,25 @@ def guard(
     return record
 
 
+def _accepted(record: dict[str, object]) -> bool:
+    """Every reply listed a rule set whose hash the owner's private file accepts."""
+    path = os.environ.get(ACCEPTED_ENV, "")
+    hashes, counts = record.get("hashes"), record.get("counts")
+    if not path or not isinstance(hashes, list) or not hashes or not isinstance(counts, list):
+        return False
+    if len(counts) != TRIES or not all(isinstance(count, int) and count > 0 for count in counts):
+        return False  # Every reply must be readable and list the same accepted rules.
+    accepted = {line.strip() for line in Path(path).read_text().splitlines() if line.strip()}
+    return set(hashes) <= accepted
+
+
 def contaminated(batch: Path) -> bool:
     """True when any canary record for this batch was not clean."""
     path = batch / LOG
     if not path.is_file():
         return False
     return any(
-        not json.loads(line).get("clean") for line in path.read_text().splitlines() if line.strip()
+        not (row := json.loads(line)).get("clean") and not row.get("accepted")
+        for line in path.read_text().splitlines()
+        if line.strip()
     )
