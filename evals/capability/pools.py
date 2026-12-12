@@ -33,6 +33,7 @@ from evals.capability.network import (
     Reject,
     RenderFailed,
     Rules,
+    TooManyRequests,
     page_rate_limit,
     rate_limited,
 )
@@ -264,8 +265,14 @@ class LiveSource:
         return data
 
     def _refusing(self, url: str, rng: random.Random, recipe: Data) -> Data:
-        snap = self._automated(url)
-        blocked = bool(snap.get("blocked")) or automated_blocked(str(snap.get("text") or ""))
+        try:
+            snap = self._automated(url)
+        except TooManyRequests:
+            # A 429 to the automated reader's first request is a refusal, not our quota.
+            snap = {"text": "", "status": 429, "url": url, "blocked": True}
+        blocked = bool(snap.get("blocked")) or automated_blocked(
+            str(snap.get("text") or ""), int(snap.get("status") or 200)
+        )
         if not blocked:
             raise Reject("not a visitor check")
         if self.page_view is None:

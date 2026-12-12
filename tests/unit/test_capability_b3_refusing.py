@@ -6,7 +6,7 @@ import random
 
 import pytest
 from evals.capability.capture_manual import visitor_check
-from evals.capability.network import Page, Reject
+from evals.capability.network import Page, Reject, TooManyRequests
 from evals.capability.pools import LiveSource
 from evals.capability.refusing_b3 import admit, automated_blocked
 from evals.capability.shops_b3 import PageView
@@ -77,3 +77,46 @@ def test_a_page_without_a_check_is_rejected() -> None:
         admit(PLAIN, _view("The bolt is grade 8 and the length is 40 mm."))
     with pytest.raises(Reject, match="ordinary browser"):
         admit(CHECK, _view("  "))
+
+
+@pytest.mark.parametrize(
+    ("text", "status"),
+    [
+        ("Press & Hold to confirm you are a human (and not a bot). Reference ID 0", 403),
+        ("", 403),
+        ("", 429),
+        (
+            "Pardon Our Interruption. Something about your browser made us think you were a bot.",
+            200,
+        ),
+    ],
+)
+def test_a_refusal_the_cloudflare_signals_miss_is_a_check(text: str, status: int) -> None:
+    # Zillow, G2 and Ticketmaster answered the W2 probe this way on 2026-12-12.
+    assert automated_blocked(text, status)
+
+
+def test_a_long_page_under_a_refusal_word_or_status_is_not_a_check() -> None:
+    article = "The bolt is grade 8 and the length is 40 mm. Access denied lists are a topic. " * 40
+    assert not automated_blocked(article, 200)
+    assert not automated_blocked(article, 403)
+    assert not automated_blocked("The bolt is grade 8 and the length is 40 mm.", 200)
+
+
+def test_a_429_to_the_automated_reader_is_a_refusal_that_opens_the_gold_window() -> None:
+    source = LiveSource.__new__(LiveSource)
+
+    def _limited(_url: str) -> dict[str, object]:
+        raise TooManyRequests("HTTP 429; pause before resuming the same draw")
+
+    opened: list[str] = []
+
+    def _window(url: str) -> PageView:
+        opened.append(url)
+        return _view("  ")
+
+    source.chromium = _limited
+    source.page_view = _window
+    with pytest.raises(Reject, match="ordinary browser"):
+        source._refusing("https://draw.example/item", random.Random(0), {})
+    assert opened == ["https://draw.example/item"]
