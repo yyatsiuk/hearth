@@ -46,8 +46,8 @@ Gold capture drives the `capbench-gold` window with AppleScript (see CAPTURE-B3.
 
 1. In the `capbench-gold` profile, choose View → Developer → Allow JavaScript from Apple
    Events.
-2. In System Settings → Privacy & Security → Accessibility, allow the app that runs the
-   draw: the terminal, or the Claude app when an agent runs it. The capture reads Chrome's
-   Profiles menu through System Events to confirm the front window is `capbench-gold`.
-   Without this, macOS answers "osascript is not allowed assistive access" (-1719) and the
-   draw stops at the first W row with a `capbench-gold window` error.
+2. Leave that setting off in every other profile, `capbench` and your own included. Chrome
+   keeps it per profile, so it is what tells the gold window apart: the capture runs a
+   one-word script in a blank tab of the front window, and Chrome refuses it everywhere else.
+   The draw stops with a `capbench-gold` error if the setting is off in `capbench-gold` or on
+   in any other profile. No macOS Accessibility permission is needed.
