@@ -186,6 +186,7 @@ def test_a_timeout_or_failed_transfer_is_a_download_failure(
     tmp_path: Path, offline: pytest.MonkeyPatch, code: int
 ) -> None:
     offline.setattr(network.subprocess, "run", _curl_exit(code))
+    offline.setattr(network, "reachable", lambda _ip, _port: True)
     net = Network(tmp_path, Rules((), frozenset()))
     with pytest.raises(DownloadFailed, match="pause and retry"):
         data_file(net, FLAKY, False)
@@ -428,3 +429,22 @@ def test_a_provider_or_index_429_still_pauses_as_a_quota(
     with pytest.raises(QuotaError) as caught:
         ask(Index(net, datetime(2026, 12, 7, 10, 25, tzinfo=UTC)), net)
     assert not isinstance(caught.value, DownloadFailed)
+
+
+@pytest.mark.parametrize("code", [7, 28])
+def test_a_host_that_takes_no_connection_while_the_internet_answers_is_rejected(
+    tmp_path: Path, offline: pytest.MonkeyPatch, code: int
+) -> None:
+    offline.setattr(network.subprocess, "run", _curl_exit(code))
+    offline.setattr(network, "reachable", lambda ip, _port: ip == network.ONLINE_PROBE[0])
+    with pytest.raises(Reject, match="host unreachable"):
+        data_file(Network(tmp_path, Rules((), frozenset())), FLAKY, False)
+
+
+def test_no_connection_anywhere_is_still_a_pause(
+    tmp_path: Path, offline: pytest.MonkeyPatch
+) -> None:
+    offline.setattr(network.subprocess, "run", _curl_exit(7))
+    offline.setattr(network, "reachable", lambda _ip, _port: False)
+    with pytest.raises(DownloadFailed, match="pause and retry"):
+        data_file(Network(tmp_path, Rules((), frozenset())), FLAKY, False)

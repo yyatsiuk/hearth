@@ -38,6 +38,22 @@ def request_headers(posting: bool, headers: dict[str, str]) -> list[str]:
     return [arg for line in own + [f"{k}: {v}" for k, v in headers.items()] for arg in ("-H", line)]
 
 
+# curl could not connect (7) or timed out (28). Either may be the whole network, so the host
+# counts as unreachable only when a plain TCP connection to it fails and one to a public
+# resolver succeeds. No HTTP request is sent to the resolver.
+_NO_ANSWER = frozenset({7, 28})
+ONLINE_PROBE = ("1.1.1.1", 443)
+CONNECT_TIMEOUT_S = 10.0
+
+
+def reachable(ip: str, port: int) -> bool:
+    try:
+        with socket.create_connection((ip, port), timeout=CONNECT_TIMEOUT_S):
+            return True
+    except OSError:
+        return False
+
+
 class Reject(Exception):
     """A fixed, public rejection category. Never include source content or addresses."""
 
@@ -540,6 +556,14 @@ class Network:
             )
             if proc.returncode == 63:
                 raise Reject("file too large")
+            if (
+                proc.returncode in _NO_ANSWER
+                and not reachable(ip, port)
+                and reachable(*ONLINE_PROBE)
+            ):
+                # The host takes no connection while the internet answers: a dead site, not a
+                # pause. yuka.dev stalled the overnight pilot this way (2026-12-11).
+                raise Reject("host unreachable")
             if proc.returncode:
                 # Any curl failure, its timeout (exit 28) included.
                 raise DownloadFailed("HTTP transfer failed; pause and retry with the same seed")

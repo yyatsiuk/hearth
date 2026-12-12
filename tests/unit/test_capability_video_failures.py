@@ -119,6 +119,7 @@ def youtube(monkeypatch: pytest.MonkeyPatch) -> Any:
         monkeypatch.setattr(
             network.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("142.250.0.1", 443))]
         )
+        monkeypatch.setattr(network, "reachable", lambda _ip, _port: True)
         return fake
 
     return serve
