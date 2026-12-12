@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -183,10 +184,31 @@ def applescript(url: str, window: int) -> str:
     )
 
 
+# A person opens a shop's pages seconds apart, not back to back. On 2026-12-11 Home Depot
+# began serving its error page to capbench-gold after about 40 reads in one evening.
+GOLD_PACE_S = 15.0
+_LAST_READ: dict[str, float] = {}
+
+
 def capture_page(url: str) -> PageView:
     """The draw's capture. Tests call read_page with a stand-in runner instead."""
     require_only_gold(CHROME)
+    pace(urlsplit(url).hostname or "")
     return read_page(url, osascript)
+
+
+def pace(
+    host: str,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Wait until GOLD_PACE_S has passed since the last gold read of this host."""
+    last = _LAST_READ.get(host)
+    if last is not None:
+        wait = last + GOLD_PACE_S - clock()
+        if wait > 0:
+            sleep(wait)
+    _LAST_READ[host] = clock()
 
 
 def require_only_gold(chrome: Path) -> None:

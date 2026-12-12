@@ -9,10 +9,13 @@ from pathlib import Path
 import pytest
 from evals.capability.capture_bench import (
     _FOUND,
+    _LAST_READ,
+    GOLD_PACE_S,
     accepted,
     applescript,
     bracket,
     find_gold,
+    pace,
     read_page,
     require_only_gold,
 )
@@ -259,3 +262,20 @@ def test_the_read_scrolls_to_the_bottom_before_extracting() -> None:
         < script.index("window.scrollTo")
         < script.index("set payload")
     )
+
+
+def test_gold_reads_of_one_shop_wait_a_persons_pace() -> None:
+    _LAST_READ.clear()
+    now = {"t": 100.0}
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        now["t"] += seconds
+
+    pace("shop.example", lambda: now["t"], sleep)
+    now["t"] += 4.0
+    pace("shop.example", lambda: now["t"], sleep)
+    pace("other.example", lambda: now["t"], sleep)
+    assert waits == [GOLD_PACE_S - 4.0]
+    _LAST_READ.clear()
