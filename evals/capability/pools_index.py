@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin, urlsplit
 
 from defusedxml.ElementTree import fromstring
-from evals.capability.controls_b3 import frame_family
+from evals.capability.controls_b3 import frame_family, wall_article
 from evals.capability.network import Network, Page, PoolError
 from evals.capability.qualify_extreme import VIDEO_FRAMES
 from evals.capability.scanned_b3 import scanned_candidates
@@ -687,8 +687,9 @@ class Index:
         elif family in {"shared", "mixed"}:
             items = self.shared if family == "shared" else self.shared + self.pypi
         elif family == "walled":
-            # Login and paywall controls come from the same public pages as A2 and B1's list.
-            items = self.shared + self.tranco()
+            # Login and paywall controls: the shared and Tranco pages that are articles on a
+            # subscription publisher (controls_b3.WALL_PUBLISHERS says why).
+            items = [c for c in self.shared + self.tranco() if wall_article(c.url)]
         elif family in VIDEO_FRAMES:
             days, points = VIDEO_FRAMES[family]
             items = self.hn(days, videos=True, points=points)
