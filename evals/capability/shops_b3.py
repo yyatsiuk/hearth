@@ -14,7 +14,7 @@ import gzip
 import io
 import random
 import tomllib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -275,8 +275,10 @@ def shop_candidates(
             if state["n"] - start >= 3:
                 break
             yield Candidate(url, "page", retailer.name, catalog=retailer.host in known)
-        if state["n"] - start < 3:
-            raise PoolError(f"W1 {retailer.host} exhausted before 3 pages")
+        if state["n"] - start < 3 and options.report is not None:
+            # A retailer whose pages run out is dropped like one without a sitemap; the next
+            # drawn retailer continues the row (Home Depot, pilot 2026-12-12).
+            options.report["dropped"] = options.report.get("dropped", 0) + 1
 
 
 def _hosts(node: object, found: set[str]) -> None:
@@ -346,7 +348,18 @@ def _root(xml: str) -> str:
 _EXCLUDED = ("price", "stock", "availability", "delivery")
 
 
+# A specification label is a few words on one line. Home Depot's product pages also carry
+# table rows with 92- and 113-character labels, one spanning two lines; questions drawn from
+# them failed the cross-vendor check on all three tries (pilot 2026-12-12).
+SPEC_LABEL_MAX = 60
+SPEC_VALUE_MAX = 120
+
+
 def _spec_ok(row: SpecRow, page: PageView) -> bool:
+    if len(row.label) > SPEC_LABEL_MAX or len(row.value) > SPEC_VALUE_MAX:
+        return False
+    if "\n" in row.label or "\n" in row.value:
+        return False
     label = row.label.casefold()
     value = row.value.casefold()
     if not label or not value or any(part in label for part in _EXCLUDED):
@@ -370,17 +383,36 @@ def retailer_pages(
     sitemaps held store, browse and collection pages while its home page linked products
     (overnight pilot, 2026-12-11)."""
     listed = _collected(fetch, host)
-    shaped = sorted({url for url in listed if looks_like_product(url)})
+    shaped = distinct_products(url for url in listed if looks_like_product(url))
     if len(shaped) >= 3:
         return shaped
     if category is not None:
-        linked = _linked_products(category, host)
+        linked = distinct_products(_linked_products(category, host))
         if len(linked) >= 3:
             return linked
-    items = product_pages(listed)
+    items = distinct_products(product_pages(listed))
     if len(items) >= 3:
         return items
     raise Reject("no product sitemap")
+
+
+def distinct_products(urls: Iterable[str]) -> list[str]:
+    """One URL per product, in sorted order. Tracking parameters do not make a new product;
+    a product key in the query (sku, pid) does. Home Depot's home page linked one product
+    three times with different tracking parameters (pilot 2026-12-12)."""
+    chosen: dict[tuple[str, str, tuple[tuple[str, str], ...]], str] = {}
+    for url in sorted(set(urls)):
+        parts = urlsplit(url)
+        keys = tuple(
+            sorted(
+                (k.casefold(), v)
+                for k, v in parse_qsl(parts.query)
+                if k.casefold() in _PRODUCT_KEYS
+            )
+        )
+        host = (parts.hostname or "").removeprefix("www.")
+        chosen.setdefault((host, parts.path.rstrip("/"), keys), url)
+    return sorted(chosen.values())
 
 
 def _linked_products(category: Callable[[str], list[str]], host: str) -> list[str]:

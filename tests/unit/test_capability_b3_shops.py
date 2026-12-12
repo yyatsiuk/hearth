@@ -15,6 +15,7 @@ from evals.capability.shops_b3 import (
     SpecRow,
     choose,
     decode_sitemap,
+    distinct_products,
     draw_retailers,
     looks_like_product,
     parse_retailers,
@@ -413,3 +414,59 @@ def test_sitemap_item_pages_are_the_last_resort() -> None:
     assert retailer_pages(fetch, "alpha.example", nothing) == [
         f"https://alpha.example/item-{n}" for n in range(3)
     ]
+
+
+def test_tracking_parameters_do_not_make_a_new_product() -> None:
+    # Pilot 2026-12-12: Home Depot's home page linked one product three times.
+    urls = [
+        "https://www.shop.example/p/Drill/312?MERCH=REC-a",
+        "https://www.shop.example/p/Drill/312?MERCH=REC-b",
+        "https://shop.example/p/Drill/312/",
+        "https://shop.example/ip/item?pid=7&ref=x",
+        "https://shop.example/ip/item?pid=8",
+    ]
+    found = distinct_products(urls)
+    assert len(found) == 3
+    assert sum("/p/Drill/312" in url for url in found) == 1
+
+
+def test_long_or_multi_line_spec_rows_are_not_asked() -> None:
+    junk = (
+        SpecRow("x" * 61, "20 V"),
+        SpecRow("Battery\nType", "Li-ion"),
+        SpecRow("Voltage", "v" * 121),
+    )
+    page = PageView("https://shop.example/p/1", "Drill", junk, None, None)
+    with pytest.raises(Reject, match="no specification row"):
+        choose(page, random.Random(0))
+    good = PageView(
+        "https://shop.example/p/1", "Drill", (*junk, SpecRow("Chuck Size", "1/2 in.")), None, None
+    )
+    assert choose(good, random.Random(0)).label == "Chuck Size"
+
+
+def test_a_retailer_whose_pages_run_out_is_dropped_and_the_row_moves_on() -> None:
+    rows = [f"Shop {i},shop-{i}.example,x" for i in range(20)]
+    text = "Retailer,Domain\n" + "\n".join(rows)
+    report: dict[str, int] = {}
+
+    def fetch(url: str) -> str:
+        if not url.endswith("/sitemap.xml"):
+            raise Reject("product sitemap refused")
+        host = urlsplit(url).hostname
+        locs = "".join(f"<url><loc>https://{host}/products/{i}</loc></url>" for i in range(3))
+        return f"<urlset>{locs}</urlset>"
+
+    found = shop_candidates(
+        fetch,
+        text,
+        "# none\n",
+        lambda _host: False,
+        random.Random(0),
+        ShopRun(kept={"n": 0}, report=report),
+    )
+    first_host = urlsplit(next(found).url).hostname
+    for _ in range(2):
+        next(found)
+    assert urlsplit(next(found).url).hostname != first_host
+    assert report["dropped"] == 1
