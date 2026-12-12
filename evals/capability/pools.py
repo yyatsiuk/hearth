@@ -168,6 +168,10 @@ class LiveSource:
         self.gold_observes = False
         # Benchmark 3's R1: the fact's block must be JavaScript-only; the page need not be.
         self.js_block_rule = False
+        # Benchmark 3's scored draw rejects a video whose translated caption track YouTube
+        # refuses, instead of pausing 10 minutes for it: the refusal outlasted every pause on
+        # 2026-12-12 and the video is replaced from the same seeded stream.
+        self.translated_429_rejects = False
         self.freeze = InputFreeze(net.root / "freeze")
         self.index.on_archive = self._archive_order
 
@@ -568,6 +572,8 @@ class LiveSource:
         try:
             return capture.captions(self.net, url, refresh=fresh)
         except capture.TranslatedCaptionRefused as error:
+            if self.translated_429_rejects:
+                raise Reject("translated caption track refused (HTTP 429)") from error
             # Amended during the scored draw (PROTOCOL.md item 5): YouTube refuses a
             # machine-translated track while it serves original tracks, so the refusal is the
             # video's own failed download, rejected after a bounded wait like a page's 429.
