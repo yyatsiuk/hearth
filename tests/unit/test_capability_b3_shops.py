@@ -7,6 +7,7 @@ import random
 from urllib.parse import urlsplit
 
 import pytest
+from evals.capability import shops_b3
 from evals.capability.network import DownloadFailed, PoolError, Reject
 from evals.capability.shops_b3 import (
     BILLIONS_CSV,
@@ -542,3 +543,29 @@ def test_a_small_plan_takes_one_page_per_retailer() -> None:
         hosts.append(urlsplit(next(found).url).hostname)
         state["n"] += 1
     assert len(set(hosts)) == 3
+
+
+def test_a_large_sitemap_index_is_read_only_to_a_bound_product_sitemaps_first() -> None:
+    children = [f"https://big.example/sitemap-blog-{i}.xml" for i in range(40)]
+    children += [f"https://big.example/sitemap-products-{i}.xml" for i in range(40)]
+    index = "<sitemapindex>" + "".join(f"<sitemap><loc>{c}</loc></sitemap>" for c in children)
+    index += "</sitemapindex>"
+    fetched: list[str] = []
+
+    def fetch(url: str) -> str:
+        fetched.append(url)
+        if url == "https://big.example/sitemap.xml":
+            return index
+        if "products" in url:
+            n = url.rsplit("-", 1)[1].split(".", maxsplit=1)[0]
+            locs = "".join(
+                f"<url><loc>https://big.example/products/{n}-{i}</loc></url>" for i in range(5)
+            )
+            return f"<urlset>{locs}</urlset>"
+        raise Reject("not found")
+
+    pages = shops_b3._collected(fetch, "big.example")
+    sitemaps = [u for u in fetched if u.endswith(".xml") and "sitemap-" in u]
+    assert len(set(fetched) - {"https://big.example/robots.txt"}) <= shops_b3.SITEMAP_FILES
+    assert sitemaps and all("products" in u for u in sitemaps)
+    assert pages and all("/products/" in u for u in pages)

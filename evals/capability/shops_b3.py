@@ -13,6 +13,7 @@ import csv
 import gzip
 import io
 import random
+import re
 import tomllib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
@@ -470,6 +471,20 @@ def _fetched(fetch: Fetch, url: str) -> str:
         raise Reject("product sitemap refused") from failure
 
 
+# A large retailer's sitemap index lists hundreds of child sitemaps; reading them all held the
+# first scored draw for over 30 minutes on one retailer (2026-12-12). Product-named children
+# come first, and reading stops at either bound.
+SITEMAP_FILES = 12
+ENOUGH_PAGES = 300
+_PRODUCT_SITEMAP = re.compile(r"product|pdp|item|sku|catalog", re.I)
+
+
+def _product_sitemap(url: str) -> bool:
+    # "sitemap" itself contains "item": test the file name without it.
+    name = urlsplit(url).path.rsplit("/", 1)[-1].casefold().replace("sitemap", "")
+    return bool(_PRODUCT_SITEMAP.search(name))
+
+
 def _collected(fetch: Fetch, host: str) -> list[str]:
     seeds = [f"https://{host}/sitemap.xml", f"https://{host}/sitemap.xml.gz"]
     with contextlib.suppress(Reject):
@@ -478,7 +493,7 @@ def _collected(fetch: Fetch, host: str) -> list[str]:
     seen: set[str] = set()
     pending = list(dict.fromkeys(seeds))
     depth = dict.fromkeys(pending, 0)
-    while pending:
+    while pending and len(seen) < SITEMAP_FILES and len(set(pages)) < ENOUGH_PAGES:
         url = pending.pop(0)
         if url in seen:
             continue
@@ -489,7 +504,8 @@ def _collected(fetch: Fetch, host: str) -> list[str]:
             children = child_sitemaps(xml) if depth[url] == 0 else []
         except Reject:
             continue
-        for child in children:
+        ordered = sorted(children, key=lambda c: (not _product_sitemap(c), c))
+        for child in ordered:
             depth.setdefault(child, 1)
             pending.append(child)
     return sorted(set(pages))
