@@ -209,10 +209,11 @@ class LiveSource:
             self.freeze.add("sitemaps.json", body)
         return text
 
-    def _category_links(self, host: str) -> list[str]:
+    def _category_links(self, where: str) -> list[str]:
+        """Links on a retailer's home page (a bare host) or on one of its category pages."""
         if self.page_view is None:
             raise Reject("bench capture is not wired")
-        view = self.page_view(f"https://{host}/")
+        view = self.page_view(where if where.startswith("https://") else f"https://{where}/")
         if view.visitor_check:
             raise Reject("visitor check")
         return list(view.links)

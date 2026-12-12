@@ -16,6 +16,7 @@ from evals.capability.shops_b3 import (
     choose,
     decode_sitemap,
     draw_retailers,
+    looks_like_product,
     parse_retailers,
     product_urls,
     retailer_pages,
@@ -254,3 +255,89 @@ def test_a_retailer_whose_sitemaps_stall_falls_back_to_its_category_page() -> No
 
     links = [f"https://alpha.example/products/{name}" for name in "abcd"]
     assert retailer_pages(fetch, "alpha.example", lambda _host: links) == sorted(links)
+
+
+@pytest.mark.parametrize(
+    ("url", "product"),
+    [
+        ("https://shop.example/p/Cordless-Drill/312345678", True),
+        ("https://shop.example/pd/Fridge-36-in/1000123", True),
+        ("https://shop.example/ip/Kettle/555123", True),
+        ("https://shop.example/dp/B0ABCDEF12", True),
+        ("https://shop.example/products/wool-coat", True),
+        ("https://shop.example/site/tv-65/6501234.p?skuId=6501234", True),
+        ("https://shop.example/l/Bellevue/WA/Bellevue/98004/4703", False),
+        ("https://shop.example/b/Appliances/N-5yc1vZbv1w", False),
+        ("https://shop.example/c/kitchen", False),
+        ("https://shop.example/", False),
+    ],
+)
+def test_only_product_shaped_links_count_as_product_pages(url: str, product: bool) -> None:
+    # Pilot 2026-12-11: Home Depot has no product sitemap, so its home page links were used,
+    # and every one was a store-locator (/l/) or browse (/b/) page. 34 W1 attempts read pages
+    # with no specification row, some of them the site's error page.
+    assert looks_like_product(url) is product
+
+
+def test_a_home_page_without_products_follows_its_category_pages() -> None:
+    def fetch(_url: str) -> str:
+        raise Reject("product sitemap refused")
+
+    home = [
+        "https://shop.example/l/Bellevue/WA/Bellevue/98004/4703",
+        "https://shop.example/b/Tools/N-1",
+        "https://shop.example/b/Appliances/N-2",
+        "https://shop.example/p/Hammer/100001",
+    ]
+    reads: list[str] = []
+
+    def links(where: str) -> list[str]:
+        reads.append(where)
+        if where == "shop.example":
+            return home
+        dept = where.rsplit("/", 2)[-2]
+        return [f"https://shop.example/p/{dept}-{n}/20000{n}" for n in range(2)]
+
+    pages = retailer_pages(fetch, "shop.example", links)
+    assert reads == [
+        "shop.example",
+        "https://shop.example/b/Appliances/N-2",
+        "https://shop.example/b/Tools/N-1",
+    ]
+    assert all(looks_like_product(page) for page in pages)
+    assert "https://shop.example/l/Bellevue/WA/Bellevue/98004/4703" not in pages
+    assert len(pages) == 5
+
+
+def test_at_most_three_category_pages_are_read() -> None:
+    def fetch(_url: str) -> str:
+        raise Reject("product sitemap refused")
+
+    reads: list[str] = []
+
+    def links(where: str) -> list[str]:
+        reads.append(where)
+        return (
+            [f"https://shop.example/b/Dept-{n}" for n in range(6)]
+            if where == "shop.example"
+            else []
+        )
+
+    with pytest.raises(Reject, match="no product sitemap"):
+        retailer_pages(fetch, "shop.example", links)
+    assert len(reads) == 4
+
+
+def test_a_home_page_with_products_reads_no_category_page() -> None:
+    def fetch(_url: str) -> str:
+        raise Reject("product sitemap refused")
+
+    reads: list[str] = []
+    home = [f"https://shop.example/p/Item/{n}" for n in range(3)] + ["https://shop.example/b/Tools"]
+
+    def links(where: str) -> list[str]:
+        reads.append(where)
+        return home
+
+    assert retailer_pages(fetch, "shop.example", links) == sorted(home[:3])
+    assert reads == ["shop.example"]

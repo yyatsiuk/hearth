@@ -17,7 +17,7 @@ import tomllib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from defusedxml.ElementTree import fromstring
@@ -29,6 +29,32 @@ BILLIONS_CSV = (
     "1GGKIqoj-jqd2e-0SK9CdV3-rMO_pFsFbKj8CMHYNsSI/export?format=csv"
 )
 _SKIP = ("/cart", "/account", "/login", "/search", "/wishlist")
+# Path parts and query keys that mark a product page on common retail sites. A home page
+# link without one is a store locator, a browse page or a promotion (pilot 2026-12-11).
+_PRODUCT_PARTS = (
+    "/p/",
+    "/pd/",
+    "/ip/",
+    "/dp/",
+    "/product/",
+    "/products/",
+    "/prod/",
+    "/item/",
+    "/itm/",
+    "/sku/",
+)
+_PRODUCT_KEYS = frozenset({"skuid", "sku", "pid", "productid"})
+_HUB_PARTS = (
+    "/b/",
+    "/c/",
+    "/category",
+    "/categories",
+    "/collections",
+    "/browse",
+    "/department",
+    "/shop/",
+)
+_HUBS = 3
 Fetch = Callable[[str], str]
 
 
@@ -256,6 +282,17 @@ def _locs(xml: str) -> list[str]:
     ]
 
 
+def looks_like_product(url: str) -> bool:
+    """A link whose path or query names a product, as retail sites mark product pages."""
+    parts = urlsplit(url)
+    path = parts.path.casefold()
+    if not _product_page(url):
+        return False
+    if any(part in path for part in _PRODUCT_PARTS):
+        return True
+    return any(key.casefold() in _PRODUCT_KEYS for key, _ in parse_qsl(parts.query))
+
+
 def _product_page(url: str) -> bool:
     path = urlsplit(url).path.casefold()
     if not path or path.endswith((".xml", ".xml.gz", ".gz")):
@@ -299,10 +336,31 @@ def retailer_pages(
         return pages
     if category is None:
         raise Reject("no product sitemap")
-    found = [url for url in category(host) if _product_page(url)]
+    home = category(host)
+    found = {url for url in home if looks_like_product(url)}
+    if len(found) < 3:
+        for hub in _hubs(home, host):
+            found |= {url for url in category(hub) if looks_like_product(url)}
     if len(found) < 3:
         raise Reject("no product sitemap")
-    return sorted(set(found))
+    return sorted(found)
+
+
+def _hubs(links: list[str], host: str) -> list[str]:
+    """Up to three same-site category pages, in sorted order so a replayed draw reads the same."""
+    same = sorted(
+        {url for url in links if _same_site(url, host) and _product_page(url)}
+        - {url for url in links if looks_like_product(url)}
+    )
+    marked = [
+        url for url in same if any(part in urlsplit(url).path.casefold() for part in _HUB_PARTS)
+    ]
+    return marked[:_HUBS]
+
+
+def _same_site(url: str, host: str) -> bool:
+    found = (urlsplit(url).hostname or "").removeprefix("www.")
+    return found == host.removeprefix("www.")
 
 
 def _fetched(fetch: Fetch, url: str) -> str:
