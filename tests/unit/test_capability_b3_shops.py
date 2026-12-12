@@ -585,3 +585,26 @@ def test_a_rate_limited_sitemap_is_skipped_like_a_refusal() -> None:
     assert shops_b3._collected(fetch, "shop.example") == [
         f"https://shop.example/products/{i}" for i in range(3)
     ]
+
+
+def test_a_retailer_is_left_after_its_tries_even_without_a_keep() -> None:
+    rows = [f"Shop {i},shop-{i}.example,x" for i in range(20)]
+    text = "Retailer,Domain\n" + "\n".join(rows)
+
+    def fetch(url: str) -> str:
+        if not url.endswith("/sitemap.xml"):
+            raise Reject("product sitemap refused")
+        host = urlsplit(url).hostname
+        locs = "".join(f"<url><loc>https://{host}/products/{i}</loc></url>" for i in range(20))
+        return f"<urlset>{locs}</urlset>"
+
+    found = shop_candidates(
+        fetch,
+        text,
+        "# none\n",
+        lambda _host: False,
+        random.Random(0),
+        ShopRun(kept={"n": 0}, per_retailer=1, tries_per_retailer=4),
+    )
+    hosts = [urlsplit(next(found).url).hostname for _ in range(8)]
+    assert len(set(hosts[:4])) == 1 and len(set(hosts[4:])) == 1 and hosts[0] != hosts[4]
