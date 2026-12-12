@@ -366,6 +366,8 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
     if args.design in {"b3", "b3-first"}:
         # Shop and refusing pages are read from the capbench window, not from the driven browser.
         source.page_view = capture_page
+        # The gold window observes the rendered pages a person would otherwise be asked to.
+        source.gold_observes = True
     if args.design == "b3-first":
         # Six shop questions come from six retailers, not two.
         source.shop_per_retailer = 1

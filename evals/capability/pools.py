@@ -163,6 +163,9 @@ class LiveSource:
         self._sitemaps: dict[str, str] = {}
         self.shop_report: dict[str, int] = {}
         self.shop_per_retailer = 3
+        # Benchmark 3: the signed-out capbench-gold window makes the ordinary logged-out
+        # observation a person would otherwise make (capture_manual). Set by the draw.
+        self.gold_observes = False
         self.freeze = InputFreeze(net.root / "freeze")
         self.index.on_archive = self._archive_order
 
@@ -442,6 +445,29 @@ class LiveSource:
             self.net.root, url, fresh, reason=reason, no_manual=self.no_manual, seen=self.net.saw
         )
 
+    def _gold_observation(self, url: str) -> Data:
+        """A readable observation from the gold window; a wall, check or blank page rejects.
+
+        Only for a rendered page whose text cannot show it needs JavaScript (suppressed
+        requests) or is empty: in the first scored draw 75 of 120 R1 candidates were rejected
+        only because no person could observe them under --no-manual (2026-12-12).
+        """
+        view = self.page_view(url)  # type: ignore[misc]
+        text = gold_text(view)
+        self.net.saw(datetime.now(UTC))
+        return {
+            "url": url,
+            "title": view.title,
+            "heading": "",
+            "text": text,
+            "links": list(view.links),
+            "code": [],
+            "status": 200,
+            "plain": "",
+            "manual_outcome": "readable",
+            "cause": "",
+        }
+
     def _snap(
         self, url: str, fresh: bool, *, allow_missing: bool = False, comparison: Page | None = None
     ) -> Data:
@@ -714,7 +740,12 @@ class LiveSource:
                 if not snap["text"].strip()
                 else "suppressed requests and no qualifying JavaScript text"
             )
-            snap = self._observe(url, fresh, reason) | {"plain": snap["plain"]}
+            observed = (
+                self._gold_observation(url)
+                if self.gold_observes and self.page_view is not None
+                else self._observe(url, fresh, reason)
+            )
+            snap = observed | {"plain": snap["plain"]}
         visible = qualify_extreme.visible if qualify_extreme.very_hard(recipe) else qualify.visible
         data = visible(row, snap, rng, recipe)
         if row == "C1":
