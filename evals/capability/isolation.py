@@ -21,7 +21,12 @@ from evals.capability.login import codex_login, login_state
 OWNER = Path.home()
 REPO = Path(__file__).resolve().parents[2]
 CLAUDE = OWNER / ".local/bin/claude"
-CODEX = OWNER / ".local/bin/codex"
+# The benchmark pins Codex CLI 0.170.0 (pin.py). The owner's ~/.local/bin/codex follows the
+# updater: on 2026-12-12 it moved to 0.177.3, whose rollout trace stores payload references as
+# {kind, raw_payload_id, shard} in zstd shards instead of {path}, and every Codex arm failed with
+# KeyError 'path' in steps.trace_payload. Run the pinned release directly.
+CODEX_RELEASE = "0.170.0-aarch64-apple-darwin"
+CODEX = OWNER / ".codex/packages/standalone/releases" / CODEX_RELEASE / "bin/codex"
 BENCH = OWNER / ".hearth-bench"
 OPUS = "claude-opus-5-5"
 SONNET = "claude-sonnet-5-5"
