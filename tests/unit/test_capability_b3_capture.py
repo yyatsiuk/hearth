@@ -291,3 +291,28 @@ def test_the_read_opens_collapsed_specifications_after_scrolling() -> None:
 def test_the_extractor_reads_bold_label_rows() -> None:
     script = applescript("https://shop.example/p/1", 7)
     assert "querySelectorAll('b,strong')" in script
+
+
+def _page(url: str) -> str:
+    return json.dumps({"url": url, "title": "t", "text": "Body", "specs": [], "links": []})
+
+
+def test_a_redirect_is_a_wrong_tab_unless_the_read_follows_it() -> None:
+    landed = _page("https://news.example/login?next=/story")
+    with pytest.raises(Reject, match="wrong tab"):
+        read_page("https://news.example/story", _chrome_with(landed))
+    view = read_page("https://news.example/story", _chrome_with(landed), follow=True)
+    assert view.url == "https://news.example/login?next=/story"
+
+
+def test_www_and_a_trailing_slash_are_the_same_page() -> None:
+    view = read_page(
+        "https://shop.example/item", _chrome_with(_page("https://www.shop.example/item/"))
+    )
+    assert view.url == "https://shop.example/item"
+
+
+def test_the_script_rejects_only_a_tab_that_never_left_about_blank() -> None:
+    script = applescript("https://shop.example/item", 7)
+    assert 'if seen is "about:blank" then' in script
+    assert "does not start with" not in script

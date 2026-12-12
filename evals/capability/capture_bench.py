@@ -183,7 +183,6 @@ class PriceBracket:
 
 def applescript(url: str, window: int) -> str:
     """Navigate the gold window's tab by page script, read it, and leave it on about:blank."""
-    asked = url.replace("\\", "\\\\").replace('"', '\\"')
     navigate = f"location.href = {json.dumps(url)}".replace("\\", "\\\\").replace('"', '\\"')
     script = _JS.replace("\\", "\\\\").replace('"', '\\"')
     return (
@@ -201,7 +200,7 @@ def applescript(url: str, window: int) -> str:
         'if URL of theTab is not "about:blank" and loading of theTab is false then exit repeat\n'
         "end repeat\n"
         "set seen to URL of theTab\n"
-        f'if seen does not start with "{asked}" then\n'
+        'if seen is "about:blank" then\n'
         + _BLANK
         + 'return "{\\"error\\":\\"wrong tab\\"}"\nend if\n'
         + _SCROLL
@@ -220,11 +219,11 @@ GOLD_PACE_S = 15.0
 _LAST_READ: dict[str, float] = {}
 
 
-def capture_page(url: str) -> PageView:
+def capture_page(url: str, *, follow: bool = False) -> PageView:
     """The draw's capture. Tests call read_page with a stand-in runner instead."""
     require_only_gold(CHROME)
     pace(urlsplit(url).hostname or "")
-    return read_page(url, osascript)
+    return read_page(url, osascript, follow=follow)
 
 
 def pace(
@@ -274,8 +273,11 @@ def _allows_apple_events(profile: Path) -> bool:
     return prefs.get("browser", {}).get("allow_javascript_apple_events") is True
 
 
-def read_page(url: str, run: Runner) -> PageView:
-    """Read twice at most. A wrong tab rejects the candidate; a window problem stops the draw."""
+def read_page(url: str, run: Runner, *, follow: bool = False) -> PageView:
+    """Read twice at most. A wrong tab rejects the candidate; a window problem stops the draw.
+
+    With follow, the page a redirect lands on is the page: a login wall is usually a redirect.
+    """
     reason = "no window"
     for _attempt in range(2):
         window = gold_window(run)
@@ -285,7 +287,7 @@ def read_page(url: str, run: Runner) -> PageView:
                 "(not the new-tab page) and resume the same draw"
             )
         try:
-            return _read_once(url, window, run)
+            return _read_once(url, window, run, follow)
         except Reject as error:
             reason = str(error)
             if reason == _HIDDEN:
@@ -347,7 +349,7 @@ def _gone(window: int) -> str:
     return f'if not (exists window id {window}) then return "{{\\"error\\":\\"no window\\"}}"\n'
 
 
-def _read_once(url: str, window: int, run: Runner) -> PageView:
+def _read_once(url: str, window: int, run: Runner, follow: bool = False) -> PageView:
     raw = run(applescript(url, window))
     try:
         data = json.loads(raw)
@@ -360,10 +362,10 @@ def _read_once(url: str, window: int, run: Runner) -> PageView:
     if data.get("visitorCheck"):
         raise Reject("visitor check")
     seen = str(data.get("url") or "")
-    if not _same_page(url, seen):
+    if not follow and not _same_page(url, seen):
         raise Reject("wrong tab")
     return PageView(
-        url=url,
+        url=seen if follow and seen else url,
         title=str(data.get("title") or ""),
         text=str(data.get("text") or ""),
         specs=_specs(data.get("specs")),
@@ -407,7 +409,12 @@ def osascript(script: str) -> str:
 
 def _same_page(asked: str, seen: str) -> bool:
     left, right = urlsplit(asked), urlsplit(seen)
-    return left.netloc == right.netloc and left.path.rstrip("/") == right.path.rstrip("/")
+    same_site = _site(left.netloc) == _site(right.netloc)
+    return same_site and left.path.rstrip("/") == right.path.rstrip("/")
+
+
+def _site(netloc: str) -> str:
+    return netloc.casefold().removeprefix("www.")
 
 
 def _links(value: object) -> tuple[str, ...]:
